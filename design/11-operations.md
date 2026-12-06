@@ -1,0 +1,96 @@
+# 11 Operations, failure and recovery
+
+## Deployment
+
+1. CI on every PR: `gofmt` check, `go vet`, `golangci-lint`, `go test ./...` (with
+   disposable clusters), `govulncheck`, mobile typecheck and lint, axe on key pages.
+2. Merge to `main` (after v2 ships) builds one image tagged with the commit.
+3. Release step: run goose migrations as `ductdelta_owner` (expand-only, 06).
+4. Rolling deploy of server and worker; `/readyz` (DB reachable, migrations at the
+   expected version) must pass before traffic moves; `/healthz` for liveness.
+5. Graceful shutdown: stop taking requests, finish in-flight work up to 30 s, River
+   workers stop fetching and finish or release their jobs.
+6. **Rollback:** redeploy the previous image. Safe because migrations are expand-only;
+   contract steps ship only after the new code has been live for a full release.
+7. Mobile: JavaScript-only fixes via EAS Update; native changes through store builds;
+   the server keeps supporting the previous app version (426 only for retired ones).
+8. Prompts ship with code. A prompt or retrieval change needs a bench run in its PR
+   showing no regression on accuracy and 100% safety compliance.
+
+## Monitoring and alerts
+
+| Signal | Alert when | Goes to |
+|---|---|---|
+| External uptime check (`/healthz`, `/app/sign-in`) | 2 consecutive failures | Phone |
+| API error rate (5xx) | > 2% over 5 min | Phone |
+| Step card p95 latency | > 25 s over 15 min | Email |
+| Claude / Voyage / Deepgram error rate | > 10% over 5 min (enters degraded mode automatically) | Phone |
+| River: dead jobs | Any | Email (daily digest) and phone if > 10/hour |
+| River: queue age | Oldest available job > 15 min | Email |
+| Pending-step leases expired | > 5 in 10 min | Email |
+| LLM spend | Day > 80% of daily budget; any tenant over its budget | Phone |
+| Database storage | > 70% (email), > 85% (phone) | — |
+| Object storage growth | Unusual daily growth (> 3× 7-day average) | Email |
+| Backup job | Failed or missing | Phone |
+
+Logs are structured JSON with request ID, tenant ID and user ID (no message content
+or photos in logs). Metrics via the host's Prometheus-compatible endpoint; OpenTelemetry
+traces added when needed.
+
+## Failure handling
+
+| Failure | Automatic behaviour | Needs a person when |
+|---|---|---|
+| Claude slow | Progress keeps streaming; at 30 s without tokens the call is retried; step p95 alert | Sustained: consider lower effort or a model change |
+| Claude down or refusing repeatedly | Server-side refusal fallbacks; after retries, `error` event and **degraded mode**: library, fault codes, capture and close-out keep working | Over 30 min: post a status note to the pilot |
+| Voyage down | Ingestion pauses its embed jobs (River retries with backoff); search falls back to text-only ranking | Over 24 h |
+| Deepgram down | App falls back to typing | — |
+| Email provider down | Sign-in codes retried via River; existing sessions unaffected | Over 1 h: switch provider key |
+| Server process dies mid-write | The transaction rolls back; the client retries idempotently; pending steps recovered by the lease sweep | — |
+| Worker dies mid-job | River re-runs it after the lease; jobs are idempotent | Job reaches *dead* after 5 attempts |
+| Database unavailable | `/readyz` fails; server returns 503; the mobile outbox keeps queueing | Always (managed provider incident or failover) |
+| Database storage filling | Alert at 70/85%; ingestion pauses at 90% (uploads refused with a clear message) | Increase storage or purge |
+| Object storage unavailable | Uploads fail and the app retries; viewing pages fails gracefully with text-only pages | Over 1 h |
+| Deploy fails readiness | Rollout halts; old instances keep serving | Fix forward or roll back |
+| Bad prompt release (quality drop) | Bench gate prevents most; `feedback` reports spike | Roll back the image |
+| Runaway cost | Per-tenant budget alert at 80%, hard stop at 150% | Always |
+
+## Backups
+
+| What | How | Retention | Stored |
+|---|---|---|---|
+| PostgreSQL | Managed continuous archiving with PITR | 14 days PITR | Provider |
+| PostgreSQL | Nightly logical dump (`pg_dump -Fc`), encrypted | 35 days | Separate R2 bucket in another account, write-only credentials |
+| Object storage | Bucket versioning; deletes kept 30 days | 30 days | R2 |
+| Configuration | Infrastructure and env var names in the repo; secrets exported to the password manager on change | — | Owner |
+
+## Proving restores work
+
+Monthly, and before the pilot (M13), `scripts/restore-drill.sh`:
+
+1. Restore the latest nightly dump into a fresh staging database (Unix-socket local
+   cluster or a staging instance).
+2. Run migrations to head; run the smoke suite (`go test -tags smoke ./...`) against it:
+   sign in a synthetic user, read a document, open a session, count rows per table
+   against the production counts recorded at dump time.
+3. Restore one object by version from R2.
+4. Record in `ops/restore-log.md`: date, dump age, restore duration, row-count match,
+   pass/fail. A failure is an incident; a restore time over 4 hours breaks the RTO in 03.
+
+PITR is drilled quarterly by restoring to a timestamp into a temporary instance.
+
+## Verification matrix (how each supported path is verified)
+
+| Path | Automated check | Manual check |
+|---|---|---|
+| Sign in, roles, tenant isolation | Handler and RLS tests on disposable clusters | Security review (M13) |
+| Manual ingestion | Worker tests with a synthetic PDF and fake providers; one real-provider test on demand | Upload a real manual in staging |
+| Search | Ranking tests on synthetic pages; k6 latency test | — |
+| Step generation and safety | Domain unit tests; bench (synthetic in repo, private set locally) | Usability test |
+| Duplicates, retries, interruptions | Tests for T1–T7, double submit, lease expiry, superseded cards | — |
+| Offline sync | Outbox tests (unit); device test with airplane mode, kill and reboot | Per mobile release |
+| Close-out and review | Handler tests incl. version conflicts | — |
+| Outcome labelling | Worker tests with synthetic histories | Lead spot-check of 20 labels |
+| CSV import | Parser tests incl. bad rows and re-import idempotency | — |
+| Deploy and rollback | Readiness gate; rollback rehearsed once in staging before the pilot | — |
+| Backup and restore | Monthly restore drill | Quarterly PITR drill |
