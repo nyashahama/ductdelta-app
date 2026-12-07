@@ -76,7 +76,7 @@ ductdelta/
 ├── loadtest/                      k6 scripts for the targets in 03
 │
 ├── apps/mobile/                   Expo app
-│   ├── app/                       expo-router screens
+│   ├── src/app/                   expo-router screens (Expo convention: routes under src/app)
 │   │   ├── (auth)/sign-in.tsx
 │   │   ├── (tabs)/jobs.tsx  (tabs)/library.tsx  (tabs)/me.tsx
 │   │   ├── job/[id].tsx  job/[id]/identify.tsx

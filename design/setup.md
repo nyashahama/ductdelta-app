@@ -31,14 +31,14 @@ Put every variable in `.env.example` with a comment and no value. Real values go
 
 ## 3. Local tools
 
-- Go (current stable) — `go.mod` pins the toolchain
-- PostgreSQL 18 server binaries (`initdb`, `pg_ctl`, `postgres`) and **pgvector** built for 18
-- `sqlc`, `goose`, `templ`, `air`, `golangci-lint`, `govulncheck`
+- Go 1.26 — `go.mod` pins the toolchain, and `go` downloads it automatically
+- PostgreSQL 18 server binaries (`initdb`, `pg_ctl`, `postgres`) and **pgvector** built for 18 (on Ubuntu: `postgresql-18` and `postgresql-18-pgvector`)
+- `sqlc`, `goose`, `golangci-lint` v1.64.8 now; `templ` and `air` from M2 (`govulncheck` runs via `go tool`, pinned in `go.mod`)
 - `just`
 - PDFium shared library (`libpdfium.so`) on the library path, for go-pdfium
 - MinIO (local object storage only)
 - k6 (load tests)
-- Node 22 LTS + pnpm; Expo Go on your phone (a development build later, for audio)
+- Node 24 LTS + pnpm 11; Expo Go on your phone (a development build later, for audio)
 
 ## 4. Data to gather (keep it out of the repo)
 
@@ -51,7 +51,7 @@ Put every variable in `.env.example` with a comment and no value. Real values go
 - One synthetic or public manual for `evals/library/`.
 - Baseline numbers from 01 §Baseline (FSM export, ride-alongs, interviews).
 
-## 5. Repo housekeeping (first PR after this design merges into `rewrite`)
+## 5. Repo housekeeping (steps 1–4 done in `v2/scaffold`; step 5 is yours)
 
 1. Delete v1: `src/ frontend/ migrations/ tests/ deploy/ artifacts/ scripts/ target/
    Dockerfile Cargo.toml Cargo.lock` and the old `docs/`.

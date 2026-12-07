@@ -1,9 +1,15 @@
-/target/
-/artifacts/
+# Local state
+/.dev/
+/bin/
 .env
 .env.*
+!.env.example
+
+# Eval results (may contain model output on private cases)
+/evals/results/
+
+# Leftovers from v1 checkouts
+/target/
+/artifacts/
+/frontend/
 __pycache__/
-/frontend/node_modules/
-/frontend/.nuxt/
-/frontend/.output/
-/frontend/dist
