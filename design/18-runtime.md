@@ -1,0 +1,161 @@
+# 18 Runtime, pooling, CLI, packaging and load testing
+
+This document fixes every operational, configuration, pooling, packaging, CLI, and
+verification detail needed to build and run `cmd/server`, `cmd/worker`, `cmd/admin`,
+and `loadtest/` in production.
+
+## 1. Environment variable catalog (`internal/config`)
+
+`config.Load` validates every variable once at process start-up and fails fast with a
+clear error on invalid values.
+
+| Variable | Binaries | Required | Default | Secret | Validation / Notes |
+|---|---|---|---|---|---|
+| `HTTP_ADDR` | server | No | `:8080` | No | `host:port` |
+| `BASE_URL` | server, worker | Yes (prod) | `http://localhost:8080` | No | Valid `http(s)://` origin; drives HSTS, secure cookies, email links |
+| `SHUTDOWN_TIMEOUT` | server, worker | No | `30s` | No | Positive Go duration (`1s..120s`) |
+| `LOG_FORMAT` | all | No | `json` | No | `json` or `text` (local dev) |
+| `LOG_LEVEL` | all | No | `info` | No | `debug`, `info`, `warn`, `error` |
+| `DATABASE_URL` | server, worker | Yes | — | Yes | PostgreSQL 18 DSN as **`ductdelta_app`** (non-owner, `NOBYPASSRLS`) |
+| `DATABASE_OWNER_URL` | admin | Yes (admin) | — | Yes | PostgreSQL 18 DSN as **`ductdelta_owner`** (migrations, provisioning) |
+| `DB_MAX_CONNS` | server, worker | No | `15` (server) / `10` (worker) | No | Integer `2..100` |
+| `DB_MIN_CONNS` | server, worker | No | `2` | No | Integer `0..DB_MAX_CONNS` |
+| `AUTH_CODE_SECRET` | server | Yes (M2+) | — | Yes | Hex/base64 ≥ 32 random bytes for HMAC-SHA256 sign-in codes & web CSRF |
+| `TRUSTED_PROXY_CIDRS` | server | No | `""` | No | Comma-separated CIDRs allowed to supply `Fly-Client-IP`/`X-Forwarded-For` |
+| `MIN_MOBILE_APP_VERSION` | server | No | `1.0.0` | No | Semver; lower `X-App-Version` receives `426` |
+| `ANTHROPIC_API_KEY` | server, worker, bench | Yes (non-fake) | — | Yes | Anthropic API key |
+| `VOYAGE_API_KEY` | server, worker, bench | Yes (non-fake) | — | Yes | Voyage AI API key |
+| `DEEPGRAM_API_KEY` | server | Yes (R1+) | — | Yes | Deepgram pre-recorded API key |
+| `EMAIL_PROVIDER` | worker | No | `resend` | No | `resend`, `postmark`, `ses`, or `log` (dev only) |
+| `EMAIL_API_KEY` | worker | Yes (prod) | — | Yes | Email provider API key |
+| `EMAIL_FROM` | worker | Yes (prod) | `DuctDelta <no-reply@notify.ductdelta.com>` | No | Verified sender |
+| `BLOB_ENDPOINT` | server, worker | Yes (M3+) | — | No | S3/R2 endpoint URL |
+| `BLOB_REGION` | server, worker | No | `auto` | No | `auto` for R2 |
+| `BLOB_BUCKET` | server, worker | Yes (M3+) | — | No | Primary tenant object bucket |
+| `BLOB_ACCESS_KEY` | server, worker | Yes (M3+) | — | Yes | S3/R2 access key ID |
+| `BLOB_SECRET_KEY` | server, worker | Yes (M3+) | — | Yes | S3/R2 secret access key |
+| `INGEST_USE_BATCH` | worker | No | `false` | No | Enable Anthropic Message Batches API for > 20-page manuals |
+| `MAX_CONCURRENT_STEPS_PER_TENANT` | server | No | `20` | No | Matches `03-quality.md` §Limits |
+| `METRICS_ADDR` | server, worker | No | `:9090` | No | Internal-only Prometheus `/metrics` listener (not internet-exposed) |
+
+Marketing site (`apps/site`) uses its own isolated variables (`DUCTDELTA_RESEND_API_KEY`,
+`DUCTDELTA_RESEND_FROM`, `DUCTDELTA_EMAIL_REPLY_TO`) and never shares `DATABASE_URL`.
+
+## 2. PostgreSQL connection pool budget and `LISTEN` multiplexer
+
+### Pool sizing
+
+PostgreSQL `max_connections` on a small managed instance is typically 100. Sizing keeps
+headroom for migrations, backups, and rolling deploys (2× instances briefly during rollout):
+
+| Consumer | Pilot (1 server + 1 worker) | Design point (3 servers + 2 workers) |
+|---|---|---|
+| `cmd/server` `pgxpool` | 15 per instance (15) | 20 per instance (60) |
+| `cmd/server` dedicated `LISTEN` hub | 1 per instance (1) | 1 per instance (3) |
+| `cmd/worker` `pgxpool` (incl. River) | 10 per instance (10) | 15 per instance (30) |
+| Rolling-deploy headroom + admin/backup | ~30 | ~60 |
+| **Total peak** | **~56 (fits 100 `max_connections`)** | **~153 (size PG ≥ 250 `max_connections`)** |
+
+Because `LISTEN`/`NOTIFY` and River require session-level features, connect directly to
+PostgreSQL (or a session-mode pooler), **never** through a transaction-mode pooler.
+
+### Single-connection `LISTEN` multiplexer (`internal/store/notify.go`, ADR-14)
+
+Each `cmd/server` instance maintains **one** dedicated `pgx.Conn` (outside `pgxpool`) for
+all SSE streams on that instance:
+
+1. **Subscribe (`Subscribe(ctx, sessionID)`):** acquires hub mutex, creates a buffered Go
+   channel (cap 32) for the subscriber. When subscriber count for `sessionID` transitions
+   `0 → 1`, executes `LISTEN session_<hex32>` on the dedicated connection **before**
+   returning to the SSE handler.
+2. **Replay-after-listen:** only after `Subscribe` returns does the SSE handler query
+   `session_events WHERE seq > last_event_id` (guaranteeing zero missed events between
+   `POST /events` and `GET /stream`).
+3. **Fan-out:** one background goroutine loops on `conn.WaitForNotification(ctx)` and
+   forwards thin JSON payloads (`{type:"progress", stage, detail}`, `{type:"card", seq}`,
+   `{type:"superseded", for_seq}`, `{type:"error", seq}`) non-blockingly to each
+   subscriber channel. On full buffer (slow client), marks the subscriber dirty so it
+   re-syncs from DB.
+4. **Unsubscribe:** when subscriber count drops `1 → 0`, executes `UNLISTEN session_<hex32>`.
+5. **Reconnect on PG drop:** if `WaitForNotification` errors, the hub reconnects with
+   backoff (0.5 s → 5 s), re-issues `LISTEN` for every active session in its map, and
+   sends a synthetic `resync` signal to every active subscriber so each stream immediately
+   replays any events stored during the disconnect.
+
+## 3. Operator CLI (`cmd/admin`)
+
+Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on success,
+`1` on runtime error, `2` on invalid flags.
+
+| Command | Flags | Behaviour |
+|---|---|---|
+| `admin migrate up` | — | Runs embedded goose migrations forward to head (release step before deploy) |
+| `admin migrate status` | — | Prints current and pending migration versions |
+| `admin provision-tenant` | `--name`, `--tz`, `--units` (`imperial`\|`metric`), `--budget` (default `50`), `--admin-email`, `--admin-name` | Creates tenant + first active `admin` user in one transaction; prints tenant ID; enqueues invite email |
+| `admin mark-offboarding` | `--tenant-id`, `--confirm=<tenant-name>` | Sets `tenants.status = 'offboarding'` (immediately blocks sign-in & live tokens), revokes all `auth_sessions`, writes `audit_log` |
+| `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Verifies `status = 'offboarding'`, deletes all R2 objects under `t/{tenant_id}/`, then calls `delete_tenant(tenant_id)` |
+| `admin seed-catalogue` | `--file=scripts/seed-catalogue.json` | Idempotently inserts global `manufacturers` and `equipment_models` (`ON CONFLICT DO NOTHING`) |
+| `admin backfill-embeddings` | `--tenant-id` (optional), `--batch=200` | Enqueues `embed_page` River jobs for all `pages WHERE status = 'done' AND embedding IS NULL` (uses `pages_unembedded` index) |
+| `admin rebuild-session-states` | `--state-version=<n>`, `--batch=200` | Replays `session_events` through `domain.Reduce` for sessions with `state_version < n` and updates cached `sessions.state` |
+
+## 4. Container packaging and deployment
+
+One multi-stage `Dockerfile` builds all three Go binaries and ships them on minimal
+Debian slim (`debian:bookworm-slim` / `trixie-slim`) with `ca-certificates`, `tzdata`,
+and pinned `libpdfium.so` (matching `go-pdfium`'s pinned PDFium release, verified by
+SHA-256 at image build time):
+
+- Runs as non-root user `ductdelta` (UID `10001`, read-only root filesystem except `/tmp`).
+- Binaries: `/usr/local/bin/ductdelta-server`, `/usr/local/bin/ductdelta-worker`,
+  `/usr/local/bin/ductdelta-admin`.
+- Release step runs `/usr/local/bin/ductdelta-admin migrate up` before rolling server and
+  worker instances.
+- **Pilot sizing:** 1× server (512 MB RAM, 1 shared vCPU) + 1× worker (1 GB RAM, 1 vCPU
+  for PDFium page rendering) + managed PG 18 (1–2 GB RAM, 20 GB storage, PITR enabled).
+- **Design-point sizing:** 3× server (1 GB RAM, 2 vCPU) + 2× worker (2 GB RAM, 2 vCPU)
+  + managed PG 18 (8 GB RAM, 4 vCPU, 100 GB storage, `max_connections >= 250`).
+
+## 5. Load-test specification (`loadtest/`, k6)
+
+Run against staging before pilot (M13) and before scaling past 10 tenants.
+
+- **Seed script (`loadtest/seed.go`):** creates 50 synthetic tenants, 2,000 users,
+  750,000 synthetic manual pages with 1024-dim unit vectors, 25,000 fault codes, and
+  10,000 historical jobs/fix records.
+- **k6 scenarios (`loadtest/design_point.js`, 15 min sustained after 3 min ramp):**
+  - `api_crud` (60% traffic): `GET /v1/jobs`, `GET /v1/assets/{id}`, `POST /v1/jobs`,
+    `POST /v1/sessions/{id}/events` (with fake LLM provider returning deterministic 200 ms
+    cards to isolate server + PG + SSE overhead).
+  - `library_search` (25% traffic): `GET /v1/library/search` mixing fault codes (`E33`),
+    part numbers, and natural-language queries across small and large tenants (verifying
+    pgvector `hnsw.iterative_scan` recall and latency).
+  - `sse_streams` (15% traffic): 300 concurrent SSE connections receiving progress + card
+    events across 3 server instances via `LISTEN`/`NOTIFY`.
+- **Hard pass thresholds (from `03-quality.md`):**
+  - `http_req_failed < 0.005` (0.5%)
+  - `http_req_duration{scenario:api_crud}` `p(95) <= 300ms`
+  - `http_req_duration{scenario:library_search}` `p(95) <= 800ms`
+  - `sse_first_progress_ms` `p(95) <= 1500ms`
+  - Zero cross-tenant leakage assertions failed.
+
+## 6. Initial global OEM seed catalogue (`scripts/seed-catalogue.json`)
+
+Seeded in M1/M3 via `ductdelta-admin seed-catalogue` (additive only; leads can also add
+entries through `POST /v1/equipment-models`):
+
+| Manufacturer | Family | `model_pattern` (anchored regex) | Kind |
+|---|---|---|---|
+| Carrier | `48TC` | `^48TC[A-Z0-9-]*$` | `rooftop` |
+| Carrier | `50TC` | `^50TC[A-Z0-9-]*$` | `rooftop` |
+| Carrier | `48LC / 50LC WeatherExpert` | `^(48\|50)LC[A-Z0-9-]*$` | `rooftop` |
+| Carrier | `30RB / 30RC AquaSnap` | `^30R[BC][A-Z0-9-]*$` | `chiller` |
+| Trane | `Voyager (YSC/TSC/WSC)` | `^[YTW]SC[0-9]{3}[A-Z0-9-]*$` | `rooftop` |
+| Trane | `Precedent (YHC/THC/WHC)` | `^[YTW]HC[0-9]{3}[A-Z0-9-]*$` | `rooftop` |
+| Trane | `IntelliPak` | `^(SXH\|SLH\|SEH\|SAH)[A-Z0-9-]*$` | `rooftop` |
+| Lennox | `Energence / Landmark (LGH/LCH/KGA)` | `^(LGH\|LCH\|KGA\|KCA)[0-9]{3}[A-Z0-9-]*$` | `rooftop` |
+| York | `Sunline / Predator (ZJ/ZF/ZR/ZH)` | `^Z[JFRH][0-9]{2,3}[A-Z0-9-]*$` | `rooftop` |
+| Daikin | `Rebel (DPS)` | `^DPS[0-9]{3}[A-Z0-9-]*$` | `rooftop` |
+| Daikin | `VRV IV / Emerion` | `^R[EQX][YQ][0-9]{2,3}[A-Z0-9-]*$` | `split` |
+| Rheem / Ruud | `Renaissance (RGED/RLNL)` | `^(RGED\|RLNL\|RA14\|RP14)[A-Z0-9-]*$` | `rooftop` |
+| Copeland | `Scroll / Discus Condensing` | `^(ZR\|ZP\|ZB\|ZS\|ZF\|3D\|4D\|6D)[A-Z0-9-]*$` | `refrigeration` |
+| Hussmann | `Protocol / Merchandiser` | `^(D5\|E2\|RL\|C2\|M5)[A-Z0-9-]*$` | `refrigeration` |
