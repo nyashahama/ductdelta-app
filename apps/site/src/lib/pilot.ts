@@ -1,5 +1,6 @@
 // Pilot request handling: validation, the notification email and delivery through Resend.
 // Pure apart from sendPilotEmail, which takes its fetch so tests can replace it.
+import { EMAIL_COLORS, EMAIL_MONO, escapeHtml, renderEmailLayout } from "./email-layout.ts";
 
 export const TECHNICIAN_BANDS = ["1-5", "6-15", "16-50", "51+"] as const;
 export type TechnicianBand = (typeof TECHNICIAN_BANDS)[number];
@@ -76,38 +77,88 @@ export interface ResendEmail {
   html: string;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatUtc(at: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC`;
 }
 
-export function buildPilotEmail(request: PilotRequest, route: { from: string; to: string }): ResendEmail {
+// A dialable number for tel: links, or undefined when the field holds too few digits to call.
+function telNumber(phone: string): string | undefined {
+  const digits = phone.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
+  return digits.replace(/\D/g, "").length >= 6 ? digits : undefined;
+}
+
+function button(href: string, label: string, primary: boolean): string {
+  const c = EMAIL_COLORS;
+  const style = primary
+    ? `background:${c.signal};color:${c.white};border:1px solid ${c.signal}`
+    : `background:${c.white};color:${c.ink};border:1px solid ${c.line}`;
+  return (
+    `<td style="padding:0 8px 8px 0"><a href="${escapeHtml(href)}" ` +
+    `style="display:inline-block;padding:11px 18px;border-radius:8px;font-size:14px;font-weight:600;text-decoration:none;${style}">` +
+    `${escapeHtml(label)}</a></td>`
+  );
+}
+
+export function buildPilotEmail(
+  request: PilotRequest,
+  route: { from: string; to: string },
+  options: { receivedAt?: Date } = {},
+): ResendEmail {
+  const c = EMAIL_COLORS;
+  const received = formatUtc(options.receivedAt ?? new Date());
+  const firstName = request.name.split(/\s+/)[0] || request.name;
+  const summary = `${request.company} · ${request.technicians} technicians`;
+  const replyHref = `mailto:${encodeURIComponent(request.email)}?subject=${encodeURIComponent("Re: Your DuctDelta pilot request")}`;
+  const tel = telNumber(request.phone);
+
   const rows: [string, string][] = [
     ["Name", request.name],
     ["Company", request.company],
-    ["Email", request.email],
+    ["Work email", request.email],
     ["Phone", request.phone || "Not given"],
     ["Technicians", request.technicians],
-    ["Message", request.message || "None"],
   ];
   const subject = `Pilot request: ${request.company} (${request.technicians} techs)`.replace(/[\r\n]+/g, " ");
-  const text = `New DuctDelta pilot request\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n`;
-  const html =
-    `<div style="font-family:system-ui,sans-serif;color:#0f1012">` +
-    `<h2 style="font-weight:500">New DuctDelta pilot request</h2>` +
-    `<table cellpadding="6" style="border-collapse:collapse">` +
-    rows
-      .map(
-        ([k, v]) =>
-          `<tr><td style="color:#5a5f6a;vertical-align:top">${k}</td>` +
-          `<td style="white-space:pre-wrap">${escapeHtml(v)}</td></tr>`,
-      )
-      .join("") +
-    `</table><p style="color:#5a5f6a">Reply to this email to answer ${escapeHtml(request.name)} directly.</p></div>`;
+  const text =
+    `New DuctDelta pilot request\n` +
+    `Received ${received}\n\n` +
+    rows.map(([k, v]) => `${k}: ${v}`).join("\n") +
+    `\n\nMessage:\n${request.message || "None"}\n\n` +
+    `Reply to this email to answer ${request.name} directly.\n`;
+
+  const detailRows = rows
+    .map(
+      ([k, v], i) =>
+        `<tr><td style="padding:10px 0;width:120px;vertical-align:top;font-size:13px;line-height:22px;color:${c.mute};${i ? `border-top:1px solid ${c.line}` : ""}">${k}</td>` +
+        `<td style="padding:10px 0;vertical-align:top;font-size:15px;line-height:22px;color:${c.ink};${i ? `border-top:1px solid ${c.line}` : ""}">${escapeHtml(v)}</td></tr>`,
+    )
+    .join("");
+  const message = request.message
+    ? escapeHtml(request.message).replace(/\r?\n/g, "<br>")
+    : `<span style="color:${c.mute}">No message</span>`;
+
+  const body =
+    `<p style="margin:0 0 20px;font-size:16px;color:${c.ink2}">${escapeHtml(summary)}</p>` +
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px"><tr>` +
+    button(replyHref, `Reply to ${firstName}`, true) +
+    (tel ? button(`tel:${tel}`, `Call ${request.phone}`, false) : "") +
+    `</tr></table>` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px">${detailRows}</table>` +
+    `<p style="margin:0 0 8px;font-family:${EMAIL_MONO};font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:${c.mute}">Message</p>` +
+    `<div style="padding:16px 18px;background:${c.paper};border-left:3px solid ${c.signal};border-radius:4px;font-size:15px;line-height:1.6;color:${c.ink}">${message}</div>` +
+    `<p style="margin:24px 0 0;font-size:14px;color:${c.mute}">Reply to this email to answer ${escapeHtml(request.name)} directly.</p>`;
+
+  const html = renderEmailLayout({
+    title: subject,
+    preheader: `${summary}. ${request.message ? request.message.slice(0, 90) : "No message"}`,
+    eyebrow: "New pilot request",
+    heading: `${request.name} asked for a pilot`,
+    body,
+    footer: `Received ${received} from the pilot form on ductdelta.com.`,
+  });
 
   return { from: route.from, to: [route.to], reply_to: request.email, subject, text, html };
 }

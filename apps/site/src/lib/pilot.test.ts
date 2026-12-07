@@ -58,6 +58,34 @@ test("builds an email to the inbox that replies to the requester and escapes HTM
   assert.ok(email.text.includes("<b>Acme</b> & Sons"));
 });
 
+test("lays out the request with one-tap reply and call actions", () => {
+  const parsed = parsePilotForm({ ...valid, phone: "+1 (555) 010-2030", message: "Line one\nLine <two>" });
+  assert.equal(parsed.kind, "ok");
+  if (parsed.kind !== "ok") return;
+  const email = buildPilotEmail(
+    parsed.request,
+    { from: "a@example.test", to: "b@example.test" },
+    { receivedAt: new Date("2026-12-08T09:30:00Z") },
+  );
+  assert.match(email.html, /^<!DOCTYPE html>/);
+  assert.ok(email.html.includes('href="mailto:sam%40northgate.example?subject=Re%3A%20Your%20DuctDelta%20pilot%20request"'));
+  assert.ok(email.html.includes('href="tel:+15550102030"'));
+  assert.ok(email.html.includes("Line one<br>Line &lt;two&gt;"));
+  assert.ok(email.html.includes("Northgate Mechanical · 6-15 technicians"));
+  assert.ok(email.html.includes("8 Dec 2026, 09:30 UTC"));
+  assert.ok(email.text.includes("Received 8 Dec 2026, 09:30 UTC"));
+  assert.ok(email.text.includes("Reply to this email to answer Sam Rivera directly."));
+});
+
+test("leaves out the call action when no usable phone number was given", () => {
+  const parsed = parsePilotForm({ ...valid, phone: "ask me" });
+  assert.equal(parsed.kind, "ok");
+  if (parsed.kind !== "ok") return;
+  const email = buildPilotEmail(parsed.request, { from: "a@example.test", to: "b@example.test" });
+  assert.ok(!email.html.includes("tel:"));
+  assert.ok(email.html.includes("ask me"));
+});
+
 test("strips line breaks from the subject", () => {
   const parsed = parsePilotForm({ ...valid, company: "Acme\r\nBcc: x@example.test" });
   assert.equal(parsed.kind, "ok");

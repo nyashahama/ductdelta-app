@@ -23,6 +23,9 @@ The site reuses v1's Resend setup (docs/capture.md on main):
 | `DUCTDELTA_EMAIL_REPLY_TO` | The monitored support inbox. Pilot requests go here, and it is the public contact address |
 | `DUCTDELTA_RESEND_API_URL` | Optional; a loopback fake for local checks |
 
+The notification uses the shared email layout in `src/lib/email-layout.ts` (table-based, inline
+styles, plain-text alternative) with one-tap reply and call buttons. Build new emails on that layout.
+
 Pilot emails set `Reply-To` to the requester, carry an idempotency key, and are rate limited
 to five per connection per ten minutes. A filled honeypot field is dropped silently.
 
