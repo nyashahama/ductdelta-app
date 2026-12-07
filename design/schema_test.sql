@@ -1,6 +1,6 @@
 -- Assertions about design/schema.sql. Run by design/tools/check-schema.sh after
--- the schema is applied. Fixtures are created as the owner; every assertion runs
--- as the runtime role ductdelta_app, the way the server and worker connect.
+-- the schema is applied. The bootstrap login switches to the owner for fixtures and
+-- owner operations, and to ductdelta_app to check runtime access.
 -- Each check raises an exception on failure, which stops the run.
 
 \set ON_ERROR_STOP on
@@ -403,11 +403,11 @@ END $$;
 COMMIT;
 
 -- 19. A tenant marked for offboarding is deleted completely (incl. exports, llm_calls, auth_codes).
-RESET ROLE;
+SET ROLE ductdelta_owner;
 UPDATE tenants SET status = 'offboarding' WHERE id = '0190a000-0000-7000-8000-00000000000b';
 SET ROLE ductdelta_app;
 SELECT delete_tenant('0190a000-0000-7000-8000-00000000000b') \gset
-RESET ROLE;
+SET ROLE ductdelta_owner;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM tenants WHERE id = '0190a000-0000-7000-8000-00000000000b')
      OR EXISTS (SELECT 1 FROM jobs WHERE tenant_id = '0190a000-0000-7000-8000-00000000000b')

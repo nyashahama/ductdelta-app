@@ -21,7 +21,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"$bindir/initdb" -D "$work/data" -U ductdelta_owner --auth=trust -E UTF8 --locale=C.UTF-8 >/dev/null
+"$bindir/initdb" -D "$work/data" -U ductdelta_bootstrap --auth-local=trust --auth-host=reject -E UTF8 --locale=C.UTF-8 >/dev/null
 
 opts=(-c "listen_addresses=" -c "unix_socket_directories=$work")
 if [[ -n "${PGVECTOR_PREFIX:-}" ]]; then
@@ -31,9 +31,11 @@ fi
 "$bindir/pg_ctl" -D "$work/data" -l "$work/postgres.log" -w -o "$(printf "'%s' " "${opts[@]}")" start >/dev/null \
   || { cat "$work/postgres.log" >&2; exit 1; }
 
-psql_owner=("$bindir/psql" -X -q -h "$work" -U ductdelta_owner)
-"${psql_owner[@]}" -d postgres -v ON_ERROR_STOP=1 \
+psql_bootstrap=("$bindir/psql" -X -q -h "$work" -U ductdelta_bootstrap -v ON_ERROR_STOP=1)
+"${psql_bootstrap[@]}" -d postgres \
+  -c "CREATE ROLE ductdelta_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS" \
   -c "CREATE ROLE ductdelta_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS" \
   -c "CREATE DATABASE ductdelta OWNER ductdelta_owner"
-"${psql_owner[@]}" -d ductdelta -f "$design/schema.sql"
-"${psql_owner[@]}" -d ductdelta -f "$design/schema_test.sql"
+"${psql_bootstrap[@]}" -d ductdelta -c "CREATE EXTENSION vector"
+"$bindir/psql" -X -q -h "$work" -U ductdelta_owner -d ductdelta -f "$design/schema.sql"
+"${psql_bootstrap[@]}" -d ductdelta -c "SET ROLE ductdelta_owner" -f "$design/schema_test.sql"

@@ -30,14 +30,17 @@
 
 ## Schema
 
-**The authoritative schema is [schema.sql](schema.sql)**: complete DDL with every
-table, constraint, index, trigger, row-level security policy, privileged function and
-grant. [schema_test.sql](schema_test.sql) asserts its guarantees (tenant isolation,
-append-only tables, cross-tenant references rejected, one open session per job,
-versioning, offboarding) as the runtime role. `design/tools/check-schema.sh` applies
-both to a disposable Unix-socket PostgreSQL 18 cluster; CI runs it on every change
-(`.github/workflows/schema.yml`). In M1 the file is split into goose migrations,
-which then become the source of truth.
+The forward-only [goose migrations](../internal/store/migrations) are the source of
+truth. [schema.sql](schema.sql) is a standalone application schema generated with
+`design/tools/generate-schema.sh`. [schema_test.sql](schema_test.sql) checks tenant
+isolation, append-only tables, cross-tenant references, one open session per job,
+versioning and offboarding as the runtime role. Run `design/tools/check-schema.sh`
+to run those checks on a disposable Unix-socket PostgreSQL 18 cluster. Run
+`DUCTDELTA_REQUIRE_POSTGRES=1 go test ./internal/store/... -count=1` to check the embedded
+migrations, readiness and transaction-scoped tenant access with separate database logins.
+Both checks require PostgreSQL 18 and pgvector. Set `PG_BINDIR` if `pg_config` points
+to a different version. Set `PGVECTOR_PREFIX` to the root of an extracted PostgreSQL 18
+pgvector package when pgvector is unavailable system-wide.
 
 ```mermaid
 erDiagram
@@ -146,7 +149,11 @@ Design points the DDL encodes:
 
 ## Database roles
 
-- `ductdelta_owner`: owns the schema; runs migrations.
-- `ductdelta_app`: runtime role for server and worker; not an owner; cannot bypass RLS;
-  no UPDATE/DELETE on `session_events` and `audit_log`.
-- Tests create both roles in each disposable cluster and run as `ductdelta_app`.
+- `ductdelta_owner` owns the application schema and runs migrations. Install the
+  pgvector extension in the target database before running migrations if it requires a
+  database administrator. PostgreSQL 18 supplies `uuidv7()`.
+- `ductdelta_app` runs server and worker queries. It has no ownership, RLS bypass or
+  UPDATE/DELETE grants on `session_events` and `audit_log`. It can read the two
+  migration histories for readiness and run jobs in the dedicated `river` schema.
+- Database integration tests create distinct owner and runtime logins in each private cluster.
+  Tests connect directly as `ductdelta_app` to exercise the runtime path.
