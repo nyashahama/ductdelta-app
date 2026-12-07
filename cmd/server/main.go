@@ -24,7 +24,7 @@ func main() {
 }
 
 func run(logger *slog.Logger) error {
-	cfg, err := config.Load(os.Getenv)
+	cfg, err := config.Load(config.Server, os.Getenv)
 	if err != nil {
 		return err
 	}

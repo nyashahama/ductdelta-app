@@ -22,15 +22,49 @@ linters-settings:
       # design/repo-layout.md: domain imports nothing internal and does no I/O.
       domain:
         files: ["**/internal/domain/**"]
-        allow: ["$gostd"]
+        allow: ["$gostd", "github.com/google/uuid$"]
         deny:
-          - pkg: "net/http"
+          - pkg: "os"
+            desc: "domain does no I/O"
+          - pkg: "syscall"
+            desc: "domain does no I/O"
+          - pkg: "net"
             desc: "domain does no I/O"
           - pkg: "database/sql"
             desc: "only internal/store runs SQL"
       # Only internal/store talks to the database driver.
       sql-only-in-store:
-        files: ["$all", "!**/internal/store/**", "!**/internal/testkit/**"]
+        files: ["$all", "!$test", "!**/internal/store/**", "!**/internal/testkit/**"]
         deny:
           - pkg: "github.com/jackc/pgx/v5"
             desc: "only internal/store runs SQL"
+          - pkg: "database/sql"
+            desc: "only internal/store runs SQL"
+      testkit-callers:
+        files: ["$all", "!$test", "!**/cmd/bench/**", "!**/internal/testkit/**"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/testkit"
+            desc: "testkit is for tests and cmd/bench"
+      transport:
+        files: ["**/internal/web/**", "**/internal/jobs/**", "!$test"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/store"
+            desc: "call application services at the transport boundary"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/brain"
+            desc: "invoke the brain through the application service"
+      lower-layers:
+        files: ["**/internal/store/**", "**/internal/library/**", "**/internal/brain/**", "**/internal/auth/**", "**/internal/app/**", "!$test"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/web"
+            desc: "HTTP is an outer layer"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/jobs"
+            desc: "worker registration is an outer layer"
+      persistence:
+        files: ["**/internal/store/**", "!$test"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/app"
+            desc: "store implements persistence below the application"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/library"
+            desc: "library calls store"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/brain"
+            desc: "brain calls store"

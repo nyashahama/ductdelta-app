@@ -20,7 +20,7 @@ clear error on invalid values.
 | `DATABASE_OWNER_URL` | admin | Yes (admin) | — | Yes | PostgreSQL 18 DSN as **`ductdelta_owner`** (migrations, provisioning) |
 | `DB_MAX_CONNS` | server, worker | No | `15` (server) / `10` (worker) | No | Integer `2..100` |
 | `DB_MIN_CONNS` | server, worker | No | `2` | No | Integer `0..DB_MAX_CONNS` |
-| `AUTH_CODE_SECRET` | server | Yes (M2+) | — | Yes | Hex/base64 ≥ 32 random bytes for HMAC-SHA256 sign-in codes & web CSRF |
+| `AUTH_CODE_SECRET` | server, worker | Yes (M2+) | — | Yes | Hex/base64 ≥ 32 random bytes for HMAC-SHA256 sign-in codes, web CSRF and authenticated encryption of queued codes |
 | `TRUSTED_PROXY_CIDRS` | server | No | `""` | No | Comma-separated CIDRs allowed to supply `Fly-Client-IP`/`X-Forwarded-For` |
 | `MIN_MOBILE_APP_VERSION` | server | No | `1.0.0` | No | Semver; lower `X-App-Version` receives `426` |
 | `ANTHROPIC_API_KEY` | server, worker, bench | Yes (non-fake) | — | Yes | Anthropic API key |
