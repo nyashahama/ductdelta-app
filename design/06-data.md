@@ -20,12 +20,13 @@
 | manufacturer, equipment_model | A make and model family | id; (manufacturer, family) unique | DuctDelta (curated, global, not tenant-owned) |
 | site | A customer location | id; (tenant, external_ref) unique if set | FSM when imported, else DuctDelta |
 | asset | One physical unit | id; (tenant, manufacturer_text, serial) unique when serial present; (tenant, external_ref) | FSM for identity when imported; DuctDelta for nameplate data captured in app |
-| document | One uploaded manual file | id; (tenant, sha256) unique | The uploaded file |
-| page, fault_code, part | Derived from a document | id; page (document, number) unique | Derived; rebuildable from the file |
+| document | One uploaded manual file | id; (tenant, sha256) unique while not failed | The uploaded file |
+| page, fault_code, part | Derived from a document | id; page (document, number) unique; fault_codes & parts keyed by (document, page) | Derived; rebuildable from the file |
 | job | One visit to one asset | id; (tenant, external_ref) unique if set | FSM when imported; DuctDelta for app-created jobs |
 | session, session_event | The guided diagnosis and its log | id; event (session, seq) unique | DuctDelta; events are the source, `sessions.state` is a cache |
-| fix_record (+ parts_used, refrigerant_log) | What was found and done | id; one per job | The technician's confirmation; lead edits audited |
+| fix_record (+ parts_used, refrigerant_log) | What was found and done | id; at most one per session (reopened jobs may accumulate more than one) | The technician's confirmation; lead edits audited |
 | callback | Link from a fix record to a later related job | id; (fix_record, later_job) unique | DuctDelta labeller or lead |
+| export | Tenant data export archive (UC16) | id | DuctDelta (archive expires after 7 days) |
 
 ## Schema
 
@@ -46,7 +47,7 @@ erDiagram
   sites ||--o{ assets : has
   manufacturers ||--o{ equipment_models : makes
   equipment_models |o--o{ assets : "identifies"
-  equipment_models ||--o{ document_models : ""
+  equipment_models ||--o{ document_models : "covered by"
   documents ||--o{ document_models : "covers"
   documents ||--o{ pages : has
   pages ||--o{ fault_codes : "source of"
@@ -56,11 +57,14 @@ erDiagram
   assets ||--o{ jobs : has
   jobs ||--o{ sessions : has
   sessions ||--o{ session_events : "log of"
-  jobs ||--o| fix_records : "ends in"
+  jobs ||--o{ fix_records : "ends in"
+  sessions |o--o| fix_records : "produces"
   fix_records ||--o{ parts_used : lists
   fix_records ||--o{ refrigerant_log : lists
   fix_records ||--o{ callbacks : "labelled by"
   jobs ||--o{ callbacks : "later job"
+  tenants ||--o{ exports : "exports"
+  tenants ||--o{ idempotency_keys : "deduplicates"
   tenants ||--o{ llm_calls : "costs"
   tenants ||--o{ audit_log : "audits"
 ```
@@ -69,17 +73,27 @@ Design points the DDL encodes:
 
 - **Tenant-consistent references:** every child references its parent through
   `(tenant_id, id)`, so a row can never point at another tenant's record, even if
-  application code is wrong.
+  application code is wrong (including `llm_calls.session_id` and `audit_log.user_id`).
 - **Fail closed:** RLS policies compare with `current_tenant()`, which is NULL when
   `app.tenant_id` is not set, so a forgotten setting returns nothing.
 - **Pre-tenant lookups** (sign-in, token resolution) go through two narrow
   `SECURITY DEFINER` functions, `find_sign_in_user` and `resolve_auth_session`.
-- **Privileged maintenance** (`purge_audit_log`, `delete_tenant`) is also through
-  narrow functions with built-in guards (two-year minimum; tenant must be *offboarding*).
+- **Privileged maintenance** (`purge_audit_log`, `purge_llm_calls`, `delete_tenant`)
+  is also through narrow functions with built-in guards (two-year and 13-month minimums;
+  tenant must be *offboarding*).
 - **Optimistic concurrency:** a trigger bumps `version` and `updated_at` on every
   update of people-edited tables.
-- **Uploads** are tracked so unreferenced objects can be swept after 24 hours, and
-  their keys must sit under the owning tenant's prefix.
+- **Uploads and object layout:** keys follow deterministic tenant-prefixed paths
+  (`t/{tenant_id}/uploads/{id}`, `t/{tenant_id}/pages/{document_id}/{number}.png`,
+  `t/{tenant_id}/exports/{export_id}.tar.gz`). `uploads` tracks user-uploaded objects
+  so unreferenced ones sweep after 24 hours; manual uploads carry a verified `sha256`
+  enforced by S3/R2 `ChecksumSHA256` on presigned `PUT`.
+- **Multi-model manuals:** `fault_codes` and `parts` belong to `(document_id, page_id)`
+  and join `document_models` at query time, so linking an existing PDF to another
+  equipment model (UC2) exposes its fault codes and parts immediately without duplication.
+- **Multi-tenant vector recall:** `pages_embedding` HNSW queries run with
+  `SET LOCAL hnsw.iterative_scan = relaxed_order` (pgvector 0.8+) so RLS and
+  `document_models` predicates never starve small tenants of results.
 - **Global catalogue:** manufacturers and equipment models are shared, insert-only
   for the runtime role (no tenant can alter another's view of a model).
 - **Tenant provisioning** is an operator action under the owner role (a
@@ -115,11 +129,13 @@ Design points the DDL encodes:
 | Session events, fix records, callbacks | For the life of the tenant | Deleted with the tenant |
 | Audio clips | 90 days | Deleted; transcript kept |
 | Photos | Life of the record they belong to | Deleted with it |
-| Documents and derived pages | Until an admin deletes the document | Cascade delete; past step cards show "source deleted" for citations to it |
-| `llm_calls` | 13 months | Deleted |
+| Documents and derived pages | Until a lead/admin deletes the document | Cascade delete DB rows + enqueue R2 deletion of PDF and `pages/{document_id}/*`; past step cards show "source deleted" for citations to it |
+| Tenant export archives | 7 days after `ready` | Archive deleted from R2; `exports.status` set to `expired` |
+| `idempotency_keys` | 30 days | Deleted |
+| `llm_calls` | 13 months | Deleted via `purge_llm_calls()` |
 | Auth codes | 24 hours | Deleted |
 | Auth sessions | 30 days after expiry or revocation | Deleted |
-| Audit log | 2 years | Deleted |
+| Audit log | 2 years | Deleted via `purge_audit_log()` |
 | Backups | 35 days | Expire |
 
 - **User removed:** deactivated at once (sessions revoked); after 30 days name and
