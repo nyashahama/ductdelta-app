@@ -1,0 +1,271 @@
+---
+// The technician app's step card, drawn in HTML so it stays sharp and true to the product.
+---
+
+<div class="phone" role="img" aria-label="DuctDelta app showing step 3: check contactor coil voltage, expected 24 VAC, citing RTU-48 Service Manual page 88">
+  <div class="screen" aria-hidden="true">
+    <div class="island"></div>
+    <div class="top">
+      <span class="back">‹</span>
+      <div class="unit">
+        <strong>RTU-48 · Unit 7</strong>
+        <span>Northgate Retail · Roof B</span>
+      </div>
+      <span class="sync"><i></i>Saved</span>
+    </div>
+    <div class="progress"><span style="width: 50%"></span></div>
+    <div class="meta">
+      <span>Step 3 of ~6</span>
+      <span class="kind">Test</span>
+    </div>
+    <div class="safety">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.5 15 14H1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path><path d="M8 6v3.5M8 11.5v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>
+      <div><b>Energized circuit</b> PPE and rated leads. 208–230 V on L1/L2.</div>
+    </div>
+    <h4>Check contactor coil voltage</h4>
+    <p class="instr">With a cooling call active, measure across coil terminals A1–A2.</p>
+    <div class="expect">
+      <div><small>Expect</small><b>24 VAC</b></div>
+      <div><small>Range</small><b>21–27</b></div>
+    </div>
+    <div class="reading">
+      <small>Your reading</small>
+      <div class="value"><span class="num" data-count>24.6</span><span class="u">VAC</span><span class="ok">In range</span></div>
+    </div>
+    <div class="cites">
+      <span class="cite"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 1.5h6l2 2v7H2Z" stroke="currentColor"></path></svg>Service Manual p.88</span>
+      <span class="cite alt">Fix #212 · held</span>
+    </div>
+    <div class="actions">
+      <span class="mic"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="6" y="2" width="6" height="9" rx="3" stroke="currentColor" stroke-width="1.5"></rect><path d="M3.5 9a5.5 5.5 0 0 0 11 0M9 14.5V16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg></span>
+      <span class="submit">Submit reading</span>
+    </div>
+  </div>
+</div>
+
+<style>
+  .phone {
+    width: 320px;
+    aspect-ratio: 320 / 660;
+    padding: 10px;
+    border-radius: 52px;
+    background: linear-gradient(145deg, #3a3d44, #121316 40%, #2a2c31);
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+      0 50px 100px -20px rgba(0, 0, 0, 0.7),
+      0 30px 60px -30px rgba(232, 64, 28, 0.35);
+  }
+  .screen {
+    position: relative;
+    height: 100%;
+    border-radius: 43px;
+    background: #0b0c0e;
+    color: #f4f5f7;
+    padding: 52px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: hidden;
+    font-family: var(--sans);
+  }
+  .island {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    width: 96px;
+    height: 28px;
+    border-radius: 20px;
+    background: #000;
+    transform: translateX(-50%);
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .back {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    background: #1b1d21;
+    border-radius: 10px;
+    font-size: 20px;
+  }
+  .unit {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    line-height: 1.2;
+  }
+  .unit strong {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .unit span {
+    font-size: 11px;
+    color: #8f949d;
+  }
+  .sync {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: #9ea3ad;
+  }
+  .sync i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .progress {
+    height: 3px;
+    background: #22252a;
+    border-radius: 2px;
+  }
+  .progress span {
+    display: block;
+    height: 100%;
+    background: var(--signal);
+    border-radius: 2px;
+  }
+  .meta {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #9ea3ad;
+  }
+  .kind {
+    color: var(--signal-soft);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .safety {
+    display: flex;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #2a1f05;
+    border: 1px solid #5c4507;
+    color: #ffd25a;
+    border-radius: 12px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .safety svg {
+    flex: none;
+    margin-top: 1px;
+  }
+  .safety b {
+    display: block;
+    font-weight: 600;
+  }
+  h4 {
+    margin: 2px 0 0;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+  }
+  .instr {
+    font-size: 13px;
+    line-height: 1.45;
+    color: #b4b8c0;
+  }
+  .expect {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .expect div {
+    background: #16181b;
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+  small {
+    display: block;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: #8f949d;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .expect b {
+    font-size: 18px;
+    font-weight: 500;
+  }
+  .reading {
+    border: 1.5px solid var(--signal);
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+  .value {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .num {
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+  .value .u {
+    font-size: 15px;
+    color: #b4b8c0;
+  }
+  .ok {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--ok);
+    background: rgba(60, 207, 145, 0.12);
+    padding: 4px 7px;
+    border-radius: 6px;
+  }
+  .cites {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .cite {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(232, 64, 28, 0.12);
+    color: var(--signal-soft);
+  }
+  .cite.alt {
+    background: #1b1d21;
+    color: #b4b8c0;
+  }
+  .actions {
+    margin-top: auto;
+    display: flex;
+    gap: 8px;
+  }
+  .mic {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background: #1b1d21;
+    display: grid;
+    place-items: center;
+  }
+  .submit {
+    flex: 1;
+    height: 52px;
+    border-radius: 14px;
+    background: var(--signal);
+    display: grid;
+    place-items: center;
+    font-weight: 600;
+    font-size: 15px;
+  }
+</style>

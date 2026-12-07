@@ -1,0 +1,261 @@
+---
+const words = ["Identify", "Diagnose", "Fix", "Record"];
+---
+
+<section class="onsite on-night" aria-labelledby="onsite-title">
+  <div class="container head">
+    <span class="eyebrow" data-reveal>The way it works on site</span>
+    <h2 id="onsite-title" class="typer" data-reveal style="--delay: 80ms">
+      <span class="sr-only">Identify, diagnose, fix, record.</span>
+      <span aria-hidden="true" data-typer={JSON.stringify(words)}>{words[1]}</span><b aria-hidden="true"></b>
+    </h2>
+    <p class="lead" data-reveal style="--delay: 160ms">
+      From the nameplate photo to the fix record: one technician, one phone, every source cited.
+    </p>
+  </div>
+
+  <div class="container">
+    <div class="grid">
+      <article class="g" data-reveal>
+        <span class="k">Arrive</span>
+        <div><h3>Photo of the plate</h3><p>Unit, manuals and service history open together.</p></div>
+      </article>
+      <article class="g" data-reveal style="--delay: 80ms">
+        <span class="k">Time to diagnosis</span>
+        <div><b class="num">[PILOT]</b><p>Arrival to confirmed cause</p></div>
+      </article>
+      <article class="g wide img" data-reveal style="--delay: 160ms">
+        <svg class="rtu" viewBox="0 0 600 300" fill="none" aria-hidden="true">
+          <path d="M60 170 300 60l240 110-240 110Z" fill="#23262c"></path>
+          <path d="M60 170v50l240 110v-50Z" fill="#17191d"></path>
+          <path d="M540 170v50L300 330v-50Z" fill="#121316"></path>
+          <ellipse cx="340" cy="150" rx="78" ry="38" fill="#121316"></ellipse>
+          <ellipse cx="340" cy="150" rx="64" ry="30" fill="#2b2e35"></ellipse>
+          <g class="fan"><path d="M340 120v60M276 150h128M296 128l88 44M296 172l88-44" stroke="#17191d" stroke-width="5"></path></g>
+          <ellipse cx="200" cy="175" rx="44" ry="21" fill="#2b2e35"></ellipse>
+          <g stroke="#0f1012" stroke-width="3"><path d="M80 200 280 292M80 214 280 306"></path></g>
+          <circle cx="430" cy="215" r="5" fill="#E8401C"></circle>
+          <circle cx="430" cy="215" r="14" stroke="#E8401C" opacity=".45" class="ping"></circle>
+        </svg>
+        <span class="k">90-day callbacks</span>
+        <div><b class="num">[PILOT]</b><p>Related repeat jobs on the same unit, from your own job history</p></div>
+      </article>
+      <article class="g signal" data-reveal>
+        <span class="k">Offline</span>
+        <div><b class="num">0 bars</b><p>Readings, photos and close-outs queue until signal returns.</p></div>
+      </article>
+      <article class="g wide" data-reveal style="--delay: 80ms">
+        <span class="k">Close</span>
+        <div class="closeout">
+          <div><h3>A record that lasts</h3><p>Cause, action, parts and refrigerant, with a summary ready to paste into your job system.</p></div>
+          <pre aria-label="Example job summary">Cause: pitted contactor contacts
+Action: replaced contactor (2P 40 A)
+Readings: coil 24.6 VAC, contacts 0 V
+Refrigerant: none recovered or added</pre>
+        </div>
+      </article>
+      <article class="g" data-reveal style="--delay: 160ms">
+        <span class="k">First-time fix</span>
+        <div><b class="num">[PILOT]</b><p>No return visit within 30 days</p></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<script>
+  const el = document.querySelector<HTMLElement>("[data-typer]");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (el && !reduce) {
+    const words: string[] = JSON.parse(el.dataset.typer ?? "[]");
+    let w = 1;
+    let text = words[w];
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      for (;;) {
+        await sleep(1800);
+        while (text.length) {
+          text = text.slice(0, -1);
+          el.textContent = text || "​";
+          await sleep(45);
+        }
+        w = (w + 1) % words.length;
+        for (const ch of words[w]) {
+          text += ch;
+          el.textContent = text;
+          await sleep(85);
+        }
+      }
+    })();
+  }
+</script>
+
+<style>
+  .onsite {
+    margin: 0 6px;
+    padding: var(--section) 0;
+    background: var(--night);
+    color: var(--white);
+    position: relative;
+    overflow: hidden;
+  }
+  .onsite::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -300px;
+    width: 1000px;
+    height: 700px;
+    transform: translateX(-50%);
+    background: radial-gradient(ellipse, rgba(232, 64, 28, 0.16), transparent 65%);
+    pointer-events: none;
+  }
+  .head {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 22px;
+  }
+  .typer {
+    font-size: clamp(64px, 11vw, 160px);
+    letter-spacing: -0.055em;
+    line-height: 1;
+    min-height: 1em;
+  }
+  .typer b {
+    display: inline-block;
+    width: 0.06em;
+    height: 0.82em;
+    margin-left: 0.06em;
+    background: var(--signal);
+    vertical-align: -0.04em;
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+  .head .lead {
+    max-width: 520px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 88px;
+  }
+  .g {
+    position: relative;
+    min-height: 260px;
+    padding: 22px;
+    background: var(--night-2);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 20px;
+    overflow: hidden;
+  }
+  .g.wide {
+    grid-column: span 2;
+  }
+  .g.signal {
+    background: #8c2410;
+  }
+  .g.signal p,
+  .g.signal .k {
+    color: #ffd6cc;
+  }
+  .k {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--night-mute);
+    position: relative;
+  }
+  .g h3 {
+    font-size: 24px;
+    letter-spacing: -0.025em;
+  }
+  .g p {
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--night-mute);
+    max-width: 340px;
+  }
+  .g > div {
+    position: relative;
+  }
+  .num {
+    display: block;
+    font-size: clamp(40px, 4vw, 60px);
+    font-weight: 500;
+    letter-spacing: -0.05em;
+    line-height: 1;
+  }
+  .img {
+    background: linear-gradient(130deg, var(--night-2), #24272d);
+  }
+  .rtu {
+    position: absolute;
+    right: -40px;
+    bottom: -40px;
+    width: 70%;
+    opacity: 0.9;
+  }
+  .fan {
+    transform-origin: 340px 150px;
+    transform: scaleY(0.47);
+  }
+  .ping {
+    transform-origin: 430px 215px;
+    animation: ping 2.4s var(--ease) infinite;
+  }
+  @keyframes ping {
+    from {
+      transform: scale(0.6);
+      opacity: 0.8;
+    }
+    to {
+      transform: scale(2.2);
+      opacity: 0;
+    }
+  }
+  .closeout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: end;
+  }
+  pre {
+    margin: 0;
+    padding: 14px;
+    background: var(--night);
+    border: 1px solid var(--night-line);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.7;
+    color: #c8ccd3;
+    white-space: pre-wrap;
+  }
+  @media (max-width: 1000px) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 640px) {
+    .grid {
+      grid-template-columns: 1fr;
+    }
+    .g.wide {
+      grid-column: auto;
+    }
+    .closeout {
+      grid-template-columns: 1fr;
+    }
+    .rtu {
+      opacity: 0.35;
+    }
+  }
+</style>

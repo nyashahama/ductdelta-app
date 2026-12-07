@@ -1,0 +1,102 @@
+---
+import Logo from "./Logo.astro";
+
+const year = new Date().getFullYear();
+const cols = [
+  { h: "Product", links: [["How it works", "#how"], ["Safety", "#trust"], ["FAQ", "#faq"]] },
+  { h: "Company", links: [["Pilot programme", "#pilot"], ["Security", "#trust"]] },
+  { h: "Legal", links: [["Privacy", "#"], ["Terms", "#"]] },
+];
+---
+
+<footer class="footer">
+  <div class="container">
+    <div class="top">
+      <div class="brand">
+        <Logo tone="dark" />
+        <p>Field diagnosis for commercial HVAC/R technicians.</p>
+      </div>
+      <nav class="cols" aria-label="Footer">
+        {
+          cols.map((c) => (
+            <div>
+              <h2>{c.h}</h2>
+              <ul>{c.links.map(([label, href]) => <li><a href={href}>{label}</a></li>)}</ul>
+            </div>
+          ))
+        }
+      </nav>
+    </div>
+    <div class="word" aria-hidden="true">DuctDelta</div>
+    <div class="bottom">
+      <span>© {year} DuctDelta</span>
+      <span>Built for the roof, not the office.</span>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .footer {
+    padding: 96px 0 28px;
+    overflow: hidden;
+  }
+  .top {
+    display: flex;
+    justify-content: space-between;
+    gap: 48px;
+    flex-wrap: wrap;
+  }
+  .brand p {
+    margin-top: 14px;
+    color: var(--mute);
+    max-width: 280px;
+    font-size: 15px;
+  }
+  .cols {
+    display: flex;
+    gap: clamp(32px, 6vw, 96px);
+    flex-wrap: wrap;
+  }
+  h2 {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--mute);
+  }
+  ul {
+    list-style: none;
+    margin: 14px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  a {
+    font-size: 15px;
+    transition: color 0.2s var(--ease);
+  }
+  a:hover {
+    color: var(--signal);
+  }
+  .word {
+    margin: 72px 0 12px;
+    font-size: clamp(72px, 19vw, 280px);
+    font-weight: 600;
+    letter-spacing: -0.065em;
+    line-height: 0.8;
+    color: var(--paper-2);
+    white-space: nowrap;
+  }
+  .bottom {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--mute);
+  }
+</style>

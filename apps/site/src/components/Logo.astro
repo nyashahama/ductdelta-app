@@ -1,0 +1,37 @@
+---
+interface Props {
+  tone?: "light" | "dark";
+}
+const { tone = "light" } = Astro.props;
+---
+
+<a href="/" class:list={["logo", tone]} aria-label="DuctDelta home">
+  <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+    <path d="M11 1.5 21 19.5H1Z" fill="#E8401C"></path>
+    <path d="M11 9.5 15.5 17.5H6.5Z" fill="currentColor" class="cut"></path>
+  </svg>
+  <span>DuctDelta</span>
+</a>
+
+<style>
+  .logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 600;
+    font-size: 18px;
+    letter-spacing: -0.03em;
+  }
+  .light {
+    color: var(--white);
+  }
+  .light .cut {
+    color: var(--night);
+  }
+  .dark {
+    color: var(--ink);
+  }
+  .dark .cut {
+    color: var(--paper);
+  }
+</style>

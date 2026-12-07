@@ -1,0 +1,29 @@
+---
+import Base from "../layouts/Base.astro";
+import Nav from "../components/Nav.astro";
+import Hero from "../components/Hero.astro";
+import Product from "../components/Product.astro";
+import Capabilities from "../components/Capabilities.astro";
+import OnSite from "../components/OnSite.astro";
+import Trust from "../components/Trust.astro";
+import Faq from "../components/Faq.astro";
+import Cta from "../components/Cta.astro";
+import Footer from "../components/Footer.astro";
+---
+
+<Base
+  title="DuctDelta: fewer callbacks, the right part first time"
+  description="Field diagnosis for commercial HVAC/R technicians. Step-by-step guidance from your OEM manuals, with the source for every claim."
+>
+  <Nav />
+  <main id="main">
+    <Hero />
+    <Product />
+    <Capabilities />
+    <OnSite />
+    <Trust />
+    <Faq />
+    <Cta />
+  </main>
+  <Footer />
+</Base>
