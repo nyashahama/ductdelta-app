@@ -1,0 +1,122 @@
+# 12 Session events and state
+
+A session is its event log (`session_events`, append-only, ADR-10). This document
+fixes every event kind, its payload, who may write it, when it is valid, and how
+events fold into the session state. Wire schemas for tech-written payloads are in
+[openapi.yaml](openapi.yaml) (`*Payload`); this document is the authority for the
+rest. Go types live in `internal/domain/session.go`.
+
+## Envelope
+
+| Field | Notes |
+|---|---|
+| `id` | UUIDv7; client-generated for tech events, server-generated otherwise |
+| `seq` | 1, 2, 3 … per session, assigned under the session row lock (07 T1/T2) |
+| `actor` | `tech` (with `actor_user_id`), `brain`, or `system` |
+| `kind` | One of the kinds below (database CHECK) |
+| `payload` | JSON object; always has `v` (payload version) |
+| `client_created_at` | Device time for tech events (offline ordering display only; `seq` is the truth) |
+
+**Payload versioning:** within a `v`, changes are additive (new optional fields).
+A breaking change introduces `v: 2`; the reducer and the model-input builder keep
+handling every older version for as long as events of that version exist (forever,
+since events are never rewritten).
+
+## Kinds
+
+| Kind | Actor | Payload (v1) | Valid when | Written by |
+|---|---|---|---|---|
+| `symptom` | tech | `text`, `source` (`typed`/`voice`), `photo_keys[]` | First event of every session (seq 1) | `POST /v1/sessions` |
+| `photo` | tech | `key`, `for_card_seq?`, `caption?` | Session `active` | `POST …/events` |
+| `audio` | tech | `key`, `duration_ms`, `for_card_seq?` | Session `active` | `POST …/events` |
+| `transcript` | system | `audio_seq`, `text`, `confidence`, `provider` | After an `audio` event | Transcription (inline or job) |
+| `reading` | tech | `for_card_seq`, `quantity{value,unit}`, `confirmed_out_of_range` | `for_card_seq` is the awaited card and its kind is `test`; unit compatible with `expected.unit` | `POST …/events` |
+| `answer` | tech | `for_card_seq`, `choice?`, `text?` (one required) | Awaited card of kind `ask` or `inspect`; `choice` must be one of the card's `choices` when it has them | `POST …/events` |
+| `skip` | tech | `for_card_seq`, `reason`, `note?` | Awaited card of any kind except `conclude` | `POST …/events` |
+| `correction` | tech | `corrects_seq`, `replacement` (a reading or answer payload) | `corrects_seq` is a `reading` or `answer` in this session; replacement type matches; session `active` or `concluded` (a correction after conclusion reopens it to `active`) | `POST …/events` |
+| `note` | tech | `text` | Any status except `closed`, `abandoned` | `POST …/events` |
+| `step_card` | brain | `card` (StoredStepCard minus `seq`), `for_seq`, `step_number`, `sources_seen[]`, `llm_call_ids[]`, `validation{unverified_claims, safety_added, escalation, regenerated}` | Lease held for `for_seq` (07 T2) | Brain |
+| `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event | Brain |
+| `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded` | `POST …/conclusion` |
+| `conclusion_rejected` | tech | `card_seq`, `reason` | Same | `POST …/conclusion` |
+| `error` | system | `for_seq`, `code` (`brain_unavailable`, `budget_exceeded`, `invalid_card`), `message` | Generation failed after retries | Brain / sweeper |
+| `abandoned` | tech or system | `reason` (`fixed_without_app`, `wrong_asset`, `escalated`, `idle_timeout`, `other`), `note?` | Status `active` or `concluded` | `POST …/abandon`, idle sweep (7 days) |
+| `resumed` | tech | — | Status `active` after an `error`; asks the brain to try again | `POST …/events` |
+
+Any tech event that fails these rules is rejected with 409 `invalid_transition` and
+nothing is written. Tech events that trigger a new step (`symptom`, `reading`,
+`answer`, `skip`, `correction`, `conclusion_rejected`, `resumed`, and a `transcript`
+that answers a card) take the step lease (07 T1). `photo`, `audio` and `note` do not,
+unless they are the answer to an `inspect` card (`for_card_seq` set to the awaited card).
+
+## Session state (the reducer)
+
+`domain.Reduce(events) → State` is a pure function; `sessions.state` caches its
+output, and `sessions.state_version` records its shape so a shape change rebuilds
+every cache from events. Shape v1:
+
+```json
+{
+  "v": 1,
+  "status": "active",
+  "step_number": 3,
+  "awaiting": { "card_seq": 7, "kind": "test", "expected": { "value": 24, "unit": "VAC", "tolerance": 3 }, "choices": [] },
+  "symptom": { "text": "Fan runs, no cooling", "photo_keys": ["t/…/a.jpg"] },
+  "findings": [
+    { "card_seq": 3, "event_seq": 4, "kind": "reading", "quantity": { "value": 24.6, "unit": "VAC" }, "corrected_by_seq": null },
+    { "card_seq": 5, "event_seq": 6, "kind": "skip", "reason": "no_access" }
+  ],
+  "hypotheses": [ { "cause": "Pitted contactor contacts", "likelihood": 0.55 } ],
+  "sources_seen": ["<page id>", "<fix record id>"],
+  "conclusion": null,
+  "last_error": null
+}
+```
+
+Folding rules, in `seq` order:
+
+1. `symptom` sets `symptom`, `status = active`, `step_number = 0`.
+2. `step_card` (not `superseded_card`) sets `awaiting` to the card, increments
+   `step_number`, replaces `hypotheses`, unions `sources_seen`; a `conclude` card sets
+   `conclusion` and `status = concluded`.
+3. `reading`, `answer`, `skip` append to `findings` and clear `awaiting`.
+4. `correction` marks the corrected finding `corrected_by_seq` and appends the
+   replacement as a new finding; status returns to `active` if it was `concluded`.
+5. `conclusion_rejected` clears `conclusion`, `status = active`.
+6. `conclusion_accepted` keeps `concluded` (closing happens through the fix record,
+   which sets `closed` in the same transaction, 07 T3).
+7. `error` sets `last_error`; `resumed` clears it.
+8. `abandoned` sets `status = abandoned` (terminal).
+9. `photo`, `audio`, `transcript`, `note` are kept for the model input and the
+   transcript view; they do not change state except as rule 3 for `inspect` answers.
+
+The effective findings (those without `corrected_by_seq`) are what the brain and
+the fix-record draft treat as true.
+
+## Model input from events
+
+Prompt caching needs the model's message list to only grow (brain.md §3), so events
+map to messages in `seq` order and are never rewritten:
+
+| Event | Becomes |
+|---|---|
+| `symptom` | First user message: the symptom text and photos (image blocks) |
+| `step_card` | Assistant message: the card JSON as returned |
+| `reading` / `answer` / `skip` | User message: "Step N result: 24.6 VAC" / the answer / "Skipped: no access" |
+| `correction` | User message: "Correction to step N: the reading was 24 VAC, not 2.4 VAC" |
+| `photo` | User message with the image block and caption |
+| `transcript` | User message with the transcribed text (the `audio` event itself is not sent) |
+| `note` | User message: "Technician note: …" |
+| `conclusion_rejected` | User message: "The technician rejected that conclusion: <reason>. Continue diagnosing." |
+| `resumed` | Nothing; the pending turn is simply retried |
+| `superseded_card`, `error`, `abandoned`, `conclusion_accepted` | Not sent |
+
+Consecutive user-side events are merged into one user message so the conversation
+alternates correctly.
+
+## Card validation inputs
+
+`domain.ValidateCard(card, state)` (07 §Safety rules) uses `state.sources_seen` plus the
+sources returned by tools during the current generation to decide `verified` on each
+citation. The final `sources_seen` for the generation is stored on the `step_card`
+event, so validation can be re-run later from the log alone (bench and audits).
