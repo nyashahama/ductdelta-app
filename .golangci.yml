@@ -1,0 +1,36 @@
+# golangci-lint v1 configuration (CI pins the same version as `just check`).
+run:
+  timeout: 5m
+
+linters:
+  disable-all: true
+  enable:
+    - bodyclose
+    - depguard
+    - errcheck
+    - gosec
+    - gosimple
+    - govet
+    - ineffassign
+    - misspell
+    - staticcheck
+    - unused
+
+linters-settings:
+  depguard:
+    rules:
+      # design/repo-layout.md: domain imports nothing internal and does no I/O.
+      domain:
+        files: ["**/internal/domain/**"]
+        allow: ["$gostd"]
+        deny:
+          - pkg: "net/http"
+            desc: "domain does no I/O"
+          - pkg: "database/sql"
+            desc: "only internal/store runs SQL"
+      # Only internal/store talks to the database driver.
+      sql-only-in-store:
+        files: ["$all", "!**/internal/store/**", "!**/internal/testkit/**"]
+        deny:
+          - pkg: "github.com/jackc/pgx/v5"
+            desc: "only internal/store runs SQL"
