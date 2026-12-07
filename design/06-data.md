@@ -29,67 +29,62 @@
 
 ## Schema
 
-```sql
-tenants        (id, name, created_at)
-users          (id, tenant_id, email citext unique, name, role text check (role in ('tech','lead','admin')),
-                active bool, deactivated_at, created_at)
-auth_codes     (id, email citext, code_hash, attempts int, expires_at, used_at)
-auth_sessions  (id, user_id → users on delete cascade, token_hash unique, kind text check (kind in ('bearer','cookie')),
-                expires_at, revoked_at, last_seen_at)
+**The authoritative schema is [schema.sql](schema.sql)**: complete DDL with every
+table, constraint, index, trigger, row-level security policy, privileged function and
+grant. [schema_test.sql](schema_test.sql) asserts its guarantees (tenant isolation,
+append-only tables, cross-tenant references rejected, one open session per job,
+versioning, offboarding) as the runtime role. `design/tools/check-schema.sh` applies
+both to a disposable Unix-socket PostgreSQL 18 cluster; CI runs it on every change
+(`.github/workflows/schema.yml`). In M1 the file is split into goose migrations,
+which then become the source of truth.
 
-manufacturers    (id, name unique)
-equipment_models (id, manufacturer_id, family, model_pattern text,        -- regex over model numbers
-                  kind text check (kind in ('rooftop','split','chiller','refrigeration','other')),
-                  unique (manufacturer_id, family))
-sites            (id, tenant_id, name, address, external_ref, version)
-assets           (id, tenant_id, site_id → sites, equipment_model_id null, manufacturer_text, model_text,
-                  serial, refrigerant, voltage, installed_on date, nameplate_photo_key, external_ref, version)
-
-documents        (id, tenant_id, title, kind, blob_key, sha256, page_count, uploaded_by,
-                  status text check (status in ('uploaded','processing','ready','ready_with_gaps','failed')),
-                  failure_reason, unique (tenant_id, sha256))
-document_models  (document_id → documents on delete cascade, equipment_model_id, primary key (both))
-pages            (id, tenant_id, document_id → documents on delete cascade, number int, image_key, text,
-                  text_source text check (text_source in ('pdf','vision')),
-                  kind text check (kind in ('fault_table','wiring','parts','procedure','spec','other')),
-                  warnings text[], status text check (status in ('pending','done','failed')),
-                  tsv tsvector generated always as (to_tsvector('english', coalesce(text,''))) stored,
-                  embedding vector(1024), unique (document_id, number))
-fault_codes      (id, tenant_id, equipment_model_id, code, meaning, probable_causes text[], page_id → pages on delete cascade)
-parts            (id, tenant_id, equipment_model_id, part_number, description, page_id → pages on delete cascade)
-
-jobs             (id, tenant_id, asset_id → assets, assigned_to → users, external_ref, reported_fault,
-                  status text check (status in ('open','in_progress','closed')), opened_at, closed_at, version)
-sessions         (id, tenant_id, job_id → jobs, started_by → users,
-                  status text check (status in ('active','concluded','closed','abandoned')),
-                  next_seq bigint not null default 1, state jsonb,
-                  pending_step_lease_until timestamptz, pending_step_for_seq bigint,
-                  unique index on (job_id) where status in ('active','concluded'))
-session_events   (id, tenant_id, session_id → sessions, seq bigint, actor text check (actor in ('tech','brain','system')),
-                  kind text, payload jsonb, client_created_at, created_at, unique (session_id, seq))
-
-fix_records      (id, tenant_id, job_id → jobs unique, session_id null, asset_id,
-                  symptom, fault_codes text[], root_cause, action, notes,
-                  confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at,
-                  brain_top_causes jsonb,
-                  outcome text check (outcome in ('pending','held','callback','unknown')) default 'pending',
-                  outcome_source text check (outcome_source in ('labeller','lead')), outcome_checked_at, version)
-parts_used       (id, tenant_id, fix_record_id → fix_records on delete cascade, part_number, description, quantity numeric check (quantity > 0))
-refrigerant_log  (id, tenant_id, fix_record_id → fix_records on delete cascade, refrigerant, recovered_lb numeric, charged_lb numeric)
-callbacks        (id, tenant_id, fix_record_id, later_job_id, days_after int, related bool, rationale, decided_by text,
-                  unique (fix_record_id, later_job_id))
-
-idempotency_keys (tenant_id, key uuid, request_hash bytea, response jsonb, created_at, primary key (tenant_id, key))
-llm_calls        (id, tenant_id, purpose, model, input_tokens, output_tokens, cache_read_tokens, cost_usd numeric,
-                  latency_ms, stop_reason, session_id null, created_at)
-audit_log        (id, tenant_id, user_id null, action, subject_type, subject_id, detail jsonb, at)
--- River creates and migrates its own tables (river_job, river_leader, …).
+```mermaid
+erDiagram
+  tenants ||--o{ users : has
+  tenants ||--o{ sites : has
+  users ||--o{ auth_sessions : "signs in"
+  sites ||--o{ assets : has
+  manufacturers ||--o{ equipment_models : makes
+  equipment_models |o--o{ assets : "identifies"
+  equipment_models ||--o{ document_models : ""
+  documents ||--o{ document_models : "covers"
+  documents ||--o{ pages : has
+  pages ||--o{ fault_codes : "source of"
+  pages ||--o{ parts : "source of"
+  uploads ||--o| documents : "file of"
+  uploads ||--o| imports : "file of"
+  assets ||--o{ jobs : has
+  jobs ||--o{ sessions : has
+  sessions ||--o{ session_events : "log of"
+  jobs ||--o| fix_records : "ends in"
+  fix_records ||--o{ parts_used : lists
+  fix_records ||--o{ refrigerant_log : lists
+  fix_records ||--o{ callbacks : "labelled by"
+  jobs ||--o{ callbacks : "later job"
+  tenants ||--o{ llm_calls : "costs"
+  tenants ||--o{ audit_log : "audits"
 ```
 
-Indexes: GIN on `pages.tsv`; HNSW (cosine) on `pages.embedding`; btree on
-`fault_codes (tenant_id, equipment_model_id, code)`, `parts (tenant_id, part_number)`,
-`jobs (tenant_id, assigned_to, status)`, `jobs (tenant_id, asset_id, opened_at)`,
-`session_events (session_id, seq)`, `fix_records (tenant_id, outcome, confirmed_at)`.
+Design points the DDL encodes:
+
+- **Tenant-consistent references:** every child references its parent through
+  `(tenant_id, id)`, so a row can never point at another tenant's record, even if
+  application code is wrong.
+- **Fail closed:** RLS policies compare with `current_tenant()`, which is NULL when
+  `app.tenant_id` is not set, so a forgotten setting returns nothing.
+- **Pre-tenant lookups** (sign-in, token resolution) go through two narrow
+  `SECURITY DEFINER` functions, `find_sign_in_user` and `resolve_auth_session`.
+- **Privileged maintenance** (`purge_audit_log`, `delete_tenant`) is also through
+  narrow functions with built-in guards (two-year minimum; tenant must be *offboarding*).
+- **Optimistic concurrency:** a trigger bumps `version` and `updated_at` on every
+  update of people-edited tables.
+- **Uploads** are tracked so unreferenced objects can be swept after 24 hours, and
+  their keys must sit under the owning tenant's prefix.
+- **Global catalogue:** manufacturers and equipment models are shared, insert-only
+  for the runtime role (no tenant can alter another's view of a model).
+- **Tenant provisioning** is an operator action under the owner role (a
+  `cmd/admin provision-tenant` command, added in M2) until self-service sign-up is
+  designed.
 
 ## How records change over time
 

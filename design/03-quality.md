@@ -75,6 +75,32 @@ Proved by the monthly restore drill (11).
 
 Tracked from `llm_calls` and a daily cost alert (11).
 
+## Locale, units and time
+
+- English only for R1; all user-facing text sits in one message catalogue per app so
+  translation is possible later.
+- Units: each tenant chooses imperial or metric for display; readings are stored in
+  the unit entered and converted for comparison (`domain/reading`).
+- Times are stored in UTC and shown in the tenant's time zone; outcome windows (30/90
+  days) are counted in whole days in that zone.
+
+## Limits
+
+| Limit | Value | Behaviour when exceeded |
+|---|---|---|
+| API requests per user | 120/min (bursts of 30) | 429 with `Retry-After` |
+| Sign-in codes | 5/hour per email, 20/hour per IP | 429 |
+| Step generations per session | 40 | Escalation card: "This is taking too long; call your lead" |
+| Concurrent generations per tenant | 20 | Queued; progress shows "waiting" |
+| Manuals per tenant | 2,000 documents, 500,000 pages | 413 with a message to contact support |
+| Upload sizes | 08 §Files | 413 |
+| LLM spend per tenant per day | `tenants.llm_daily_budget_usd` (default $50) | Alert at 80%; degraded mode at 150% (10) |
+
+## Observability retention
+
+Application logs 30 days; metrics 13 months; traces (when added) 7 days; `llm_calls`
+13 months (06).
+
 ## Security maintenance
 
 Critical vulnerabilities in dependencies patched and deployed within 7 days of a fix
