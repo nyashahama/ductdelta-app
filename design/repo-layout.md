@@ -5,7 +5,7 @@ named after a domain idea, and depend downward only (enforced by `depguard`).
 
 ```
 ductdelta/
-├── AGENTS.md                      engineering rules (rewrite for v2, see setup.md)
+├── AGENTS.md                      engineering rules for v2
 ├── README.md                      what it is, how to run it
 ├── SECURITY.md                    how to report a vulnerability
 ├── go.mod / go.sum                module github.com/nyashahama/ductdelta-app; toolchain pinned
@@ -14,7 +14,8 @@ ductdelta/
 ├── .golangci.yml                  linters incl. depguard package rules, gosec
 ├── .env.example                   every env var, documented, no values
 ├── .github/
-│   ├── workflows/ci.yml           Go checks, mobile checks, axe
+│   ├── workflows/ci.yml           Go checks, mobile checks, site checks, axe
+│   ├── workflows/schema.yml       disposable PG 18 + pgvector schema checks, Redocly OpenAPI lint
 │   └── dependabot.yml
 │
 ├── design/                        these docs (+ spikes.md, baseline.md when written)
@@ -23,6 +24,7 @@ ductdelta/
 ├── cmd/
 │   ├── server/main.go             HTTP server
 │   ├── worker/main.go             River workers
+│   ├── admin/main.go              operator CLI (provision-tenant, offboarding; M2)
 │   ├── bench/main.go              eval runner
 │   └── spike/                     M0 only; deleted after the decision
 │
@@ -75,19 +77,21 @@ ductdelta/
 │
 ├── loadtest/                      k6 scripts for the targets in 03
 │
-├── apps/mobile/                   Expo app
-│   ├── src/app/                   expo-router screens (Expo convention: routes under src/app)
-│   │   ├── (auth)/sign-in.tsx
-│   │   ├── (tabs)/jobs.tsx  (tabs)/library.tsx  (tabs)/me.tsx
-│   │   ├── job/[id].tsx  job/[id]/identify.tsx
-│   │   └── session/[id].tsx       the step-card screen
-│   ├── src/
-│   │   ├── api/                   typed client + zod schemas
-│   │   ├── offline/               SQLite outbox, sync loop, page cache
-│   │   ├── features/              step-card/ camera/ voice/ readings/ citations/
-│   │   ├── ui/                    design system: Button, Card, Sheet, tokens.ts
-│   │   └── lib/
-│   └── app.json  package.json  tsconfig.json
+├── apps/
+│   ├── mobile/                    Expo app
+│   │   ├── src/app/               expo-router screens (Expo convention: routes under src/app)
+│   │   │   ├── (auth)/sign-in.tsx
+│   │   │   ├── (tabs)/jobs.tsx  (tabs)/library.tsx  (tabs)/me.tsx
+│   │   │   ├── job/[id].tsx  job/[id]/identify.tsx
+│   │   │   └── session/[id].tsx   the step-card screen
+│   │   ├── src/
+│   │   │   ├── api/               typed client + zod schemas
+│   │   │   ├── offline/           SQLite outbox, sync loop, page cache
+│   │   │   ├── features/          step-card/ camera/ voice/ readings/ citations/
+│   │   │   ├── ui/                design system: Button, Card, Sheet, tokens.ts
+│   │   │   └── lib/
+│   │   └── app.json  package.json  tsconfig.json
+│   └── site/                      Astro marketing site and pilot inquiry form
 │
 └── scripts/
     ├── dev-db.sh                  start/stop a local Unix-socket Postgres 18 cluster
@@ -123,7 +127,7 @@ testkit: imported only from _test.go files and cmd/bench
 - API JSON: `snake_case`; timestamps RFC 3339 UTC.
 - Prompts: Markdown in `internal/brain/prompts/`, embedded with `go:embed`, reviewed
   like code.
-- Mobile: routes in `app/`; components `PascalCase.tsx`; hooks `useThing.ts`.
+- Mobile: routes in `src/app/`; components `PascalCase.tsx`; hooks `useThing.ts`.
 - Branches: `v2/<topic>` off `rewrite`.
 
 ## Commands (justfile)
@@ -137,6 +141,8 @@ just check               gofmt check, go vet, golangci-lint, go test ./..., govu
 just bench [--cases p]   run the eval benchmark
 just mobile              expo start (apps/mobile)
 just mobile-check        pnpm typecheck && pnpm lint
+just site                Astro marketing site dev server (apps/site)
+just site-check          marketing site tests and production build
 just seed                load synthetic data
 just loadtest            k6 against staging
 just restore-drill       scripts/restore-drill.sh

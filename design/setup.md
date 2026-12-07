@@ -19,6 +19,8 @@ Everything you need before and during the build. The milestone plan is in
 | Voyage AI | Page embeddings | `VOYAGE_API_KEY` | M0/M3 |
 | Deepgram | Speech-to-text | `DEEPGRAM_API_KEY` | M0 (S3 spike), M10 |
 | Email provider (Resend, Postmark or SES) | Sign-in codes, invites | `EMAIL_API_KEY`, `EMAIL_FROM` | M2 |
+| App auth secret (generated 32-byte key) | HMAC-SHA256 for 6-digit sign-in codes and web CSRF tokens | `AUTH_CODE_SECRET` | M2 |
+| Marketing site email (Resend) | Pilot inquiries on `apps/site` | `DUCTDELTA_RESEND_API_KEY`, `DUCTDELTA_RESEND_FROM`, `DUCTDELTA_EMAIL_REPLY_TO` | Done (`v2/marketing-site`) |
 | Cloudflare R2 (or S3) | Object storage; second account/bucket for backups | `BLOB_ENDPOINT`, `BLOB_BUCKET`, `BLOB_ACCESS_KEY`, `BLOB_SECRET_KEY` | M3 (staging) |
 | Container host (Fly.io or similar) | Staging, production | — | M7 |
 | Managed PostgreSQL 18 | Staging, production | `DATABASE_URL`, `DATABASE_OWNER_URL` | M7 |

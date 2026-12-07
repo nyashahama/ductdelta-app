@@ -17,8 +17,8 @@ original result is returned (07 §Duplicates).
 | Actor | Any user with an active account |
 | Inputs | Email address; then a 6-digit code |
 | Rules | Code valid 10 minutes, single use, 5 wrong attempts invalidates it; max 5 codes per email per hour; unknown or inactive emails get the same response as known ones (no account discovery) |
-| Result | Signed in: bearer token (mobile, 30 days sliding) or cookie (web, 12 hours sliding) |
-| Failure | Expired/used/wrong code → "That code didn't work. Send a new one."; rate limit → "Too many attempts, try again in N minutes" |
+| Result | Signed in: bearer token (mobile, 30 days sliding / 90 days max) or cookie (web, 12 hours sliding / 7 days max) |
+| Failure | Expired/used/wrong code → 401 `invalid_code` "That code didn't work. Send a new one."; rate limit → 429 "Too many attempts, try again in N minutes" |
 
 Examples
 - Given an active tech `t@acme.test`, when they enter the emailed code within 10 minutes, then they land on Jobs.
@@ -29,8 +29,8 @@ Examples
 | | |
 |---|---|
 | Actor | Lead, Admin |
-| Inputs | PDF (≤ 200 MB, ≤ 2,000 pages); title; one or more equipment models; document kind (service, install, wiring, controls, parts, other) |
-| Rules | Duplicate file in the same tenant (same SHA-256) is not re-ingested; the existing document is linked to the new models instead. Encrypted or broken PDFs are rejected |
+| Inputs | PDF (≤ 200 MB, ≤ 2,000 pages) with client-computed SHA-256; title; one or more equipment models (may add a missing model via catalogue); document kind (service, install, wiring, controls, parts, other) |
+| Rules | Presigned upload enforces SHA-256 via S3/R2 checksum. Duplicate active (non-`failed`) file in the same tenant (same SHA-256) is not re-ingested; the existing document is linked to the new models instead and its fault codes/parts immediately appear for them. Encrypted or broken PDFs are rejected |
 | Result | Document appears with status *processing* and a page counter; becomes *ready* when all pages are processed (target in 03) |
 | Failure | Page-level failures retry automatically; after 5 failures the page is marked failed and the document becomes *ready with gaps*, listing the failed pages and a "Retry" action. Whole-file failure → *failed* with the reason |
 
@@ -103,9 +103,9 @@ Example: given the session concluded "pitted contactor contacts" citing page 88,
 |---|---|
 | Actor | Tech |
 | Inputs | Any mutation made while offline: create job, confirm asset (manual entry), photos, readings, notes, close-out |
-| Rules | Every mutation is queued locally with a client-generated ID and replayed in order when online. The brain does not run offline; pages pre-fetched for assigned jobs' assets stay viewable |
+| Rules | Every mutation is queued locally in SQLite with a client-generated ID (plus local photo/audio files) and replayed in order when online (uploading pending blobs via `/v1/uploads` → direct R2 `PUT` before calling `/v1/sync`). The brain does not run offline: a tech can answer the single currently awaited card, attach photos/notes, create jobs/assets, or close a job without a session (UC18), and view pre-fetched pages and fault codes |
 | Result | A banner shows "Offline: N changes waiting"; after sync, "All changes saved" |
-| Failure | A queued item rejected by the server (e.g. the job was closed elsewhere) is shown in a "Needs attention" list with the reason; it is never silently dropped |
+| Failure | A queued item rejected with 4xx (e.g. job closed elsewhere) moves to a "Needs attention" list with the reason, and dependent items on the same `resource_id` are skipped with `424 dependency_failed`; nothing is silently dropped |
 
 Example: given a tech is offline on a roof, when they record 3 readings and a photo and later regain signal, then all 4 items appear on the server once each, in order.
 
@@ -140,8 +140,8 @@ Examples
 |---|---|
 | Actor | Admin |
 | Inputs | Email, name, role; deactivate |
-| Rules | Email unique across the system; an Admin cannot deactivate themself or remove the last Admin; deactivation revokes all sessions immediately |
-| Result | Invite email with a sign-in link |
+| Rules | Email unique across the system; an Admin cannot deactivate themself or remove the last Admin (active admin rows locked `FOR UPDATE` in T7); deactivation revokes all sessions immediately; anonymized users (> 30 days deactivated) cannot be reactivated |
+| Result | Invite email with a sign-in link (or the user can sign in directly via UC1) |
 
 Examples
 - Given an admin invites `new@acme.test` as tech, then the user exists, an invite email is sent, and their first sign-in follows UC1.
@@ -167,7 +167,7 @@ Examples
 |---|---|
 | Actor | Tech (cancel own job with no session); Lead (reopen any closed job) |
 | Inputs | Job; a reason for reopening |
-| Rules | Cancel only when the job has no session; reopening sets the job to *in_progress*, keeps the fix record, and audits the reason; a new session may then be started |
+| Rules | Cancel only when the job has no session; reopening sets the job to *in_progress*, keeps prior fix records intact, and audits the reason; a new session and subsequent close-out record a new fix record on the job |
 | Result | Job cancelled (hidden from active lists) or reopened |
 | Failure | Cancel with a session → 409 "This job has a diagnosis; close or abandon it instead" |
 
@@ -180,7 +180,7 @@ Examples
 |---|---|
 | Actor | Lead, Admin |
 | Inputs | Document; retry or delete |
-| Rules | Retry re-queues only failed pages. Delete removes the file, pages, fault codes and parts; citations to it on past cards show "source deleted"; the deletion is audited |
+| Rules | Retry re-queues only failed pages. Leads may edit title, kind, or linked equipment models (`If-Match`). Delete removes DB rows and enqueues R2 cleanup of the PDF and page PNGs; citations to it on past cards show "source deleted"; the deletion is audited |
 | Result | Document re-processing, or gone from search |
 | Failure | Retry on a document with no failed pages → 409 |
 
@@ -201,7 +201,7 @@ Example: given the tech realises the session is on the wrong unit, when they aba
 |---|---|
 | Actor | Admin (export); operator on the owner's instruction (offboarding) |
 | Inputs | None (export); a signed offboarding request (offboarding) |
-| Rules | Export produces JSON per table plus files, delivered by an emailed link valid 7 days. Offboarding marks the tenant *offboarding* (sign-ins stop), offers a final export, then deletes objects and calls `delete_tenant` within 30 days (06 §Retention) |
+| Rules | Export is tracked as an `exports` job (`POST /v1/exports` + `GET /v1/exports/{id}`): produces JSON per table plus files, delivered by an emailed link and short-lived download URL valid 7 days before the archive expires. Offboarding marks the tenant *offboarding* (sign-ins stop), offers a final export, then deletes objects and calls `delete_tenant` within 30 days (06 §Retention) |
 | Result | Export archive; or the tenant is gone, with backups expiring within 35 days |
 
 Example: given an admin requests an export, then within 1 hour they receive a link to an archive containing every job, session, event, fix record and uploaded file of their tenant, and nothing of any other tenant.

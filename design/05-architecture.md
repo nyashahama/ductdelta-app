@@ -30,13 +30,16 @@
 | PostgreSQL 18 | All records, vectors, the job queue, cross-instance notifications | SQL, LISTEN/NOTIFY | Managed, single primary + PITR |
 | Object store | PDFs, page images, photos, audio | S3 API, presigned URLs | Managed |
 | Mobile app | Capture, offline outbox, page cache | HTTPS/SSE to server; direct PUT to object store | App stores / EAS updates |
+| Marketing site (`apps/site`) | Public landing pages and pilot inquiry form (Astro) | Static HTML/CSS + Resend for pilot inquiries | Decoupled static/edge deploy; no DB access |
 | bench | Eval runs | Calls the brain packages directly | Run on demand, never deployed |
 
-**Live step flow:** the tech's answer is appended (07 T1); the server runs the brain
-(Claude calls happen outside any DB transaction); progress and the final card are
-published with `NOTIFY session_<id>`; whichever server instance holds the client's
-SSE connection forwards them. A client that reconnects to another instance resumes
-with `Last-Event-ID`.
+**Live step flow:** the tech's answer is appended with a fencing token (`pending_step_attempt`,
+07 T1); the server runs the brain (Claude calls happen outside any DB transaction, renewing
+the lease every 20 s); progress and thin card notices (`{type: "card", seq}`, avoiding
+Postgres's 8 KB `NOTIFY` limit) are published on `NOTIFY session_<id>`; whichever server
+instance holds the client's SSE connection executes `LISTEN` before replaying missed rows
+and forwards live events. A client that reconnects to another instance resumes with
+`Last-Event-ID`.
 
 **Background flow:** handlers enqueue River jobs in the same transaction as the record
 that needs them (e.g. the document row and its `ingest_document` job), so work is
@@ -59,6 +62,8 @@ Expensive-to-reverse choices. New ones are appended with a date.
 | 9 | Email-code sign-in built in | Passwords; Clerk/Auth0 | No passwords to manage; techs have email; few moving parts | L |
 | 10 | Append-only session events, derived state cached | Mutable session rows | Audit trail, correction without loss, the dataset itself, replay for evals | H |
 | 11 | Client-generated UUIDv7 IDs for every created record | Server IDs | Offline creation and idempotent retries | H |
+| 12 | Fencing tokens (`pending_step_attempt`) + thin `NOTIFY` envelopes for step streaming | Payload-in-NOTIFY; unfenced seq leases | Prevents duplicate step cards across lease recovery and avoids Postgres's 8 KB `NOTIFY` limit | M |
+| 13 | Static Astro marketing site (`apps/site`) decoupled from the Go backend | Serving marketing pages from `cmd/server` | Zero coupling to application database or deploys; fast static edge delivery | L |
 
 ## Technology
 
@@ -92,7 +97,7 @@ library; Dependabot weekly; `govulncheck` and `pnpm audit` in CI.
 | Local | Developer machine: Unix-socket Postgres 18 cluster, MinIO, fakes or real providers | Development, bench |
 | Test | Disposable Unix-socket clusters created per test package by `internal/testkit` | Automated tests; never another database |
 | Staging | Same host as production, separate app, database and bucket; synthetic data only | Pre-release checks, restore drills |
-| Production | One container image (`ductdelta server` / `ductdelta worker`) on a container host (Fly.io or similar) in the region nearest the pilot; managed PostgreSQL 18 with pgvector and PITR (provider confirmed in M13: must support PG 18 + pgvector); Cloudflare R2; Expo EAS for builds | Pilot |
+| Production | One container image carrying `cmd/server`, `cmd/worker` and `cmd/admin` binaries on a container host (Fly.io or similar) in the region nearest the pilot; managed PostgreSQL 18 with pgvector and PITR (provider confirmed in M13: must support PG 18 + pgvector); Cloudflare R2; Expo EAS for builds; decoupled deploy for `apps/site` | Pilot |
 
 **Who operates it:** the product owner, with alerts to their phone (11). Managed
 services are chosen to keep operations work under ~2 hours a week.
