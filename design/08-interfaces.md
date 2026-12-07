@@ -1,0 +1,111 @@
+# 08 Interfaces
+
+## API conventions (`/v1`)
+
+- JSON, `snake_case`, UTF-8; timestamps RFC 3339 UTC; IDs are UUID strings.
+- Auth: `Authorization: Bearer <token>` (mobile) or session cookie (web, with CSRF token).
+- Every request carries `X-Request-ID` (generated if absent, echoed, logged).
+- Mobile sends `X-App-Version`. Below the minimum supported version the server returns
+  **426** with an upgrade message.
+- Validation: request bodies are decoded strictly (unknown fields rejected), then
+  validated; all field errors are returned together.
+- Errors use RFC 9457 problem details:
+
+```json
+{ "type": "/errors/validation", "title": "Invalid input", "status": 422,
+  "code": "validation", "errors": [{ "field": "reading.unit", "message": "must be a voltage unit" }],
+  "request_id": "…" }
+```
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `bad_request` | Malformed JSON or parameters |
+| 401 | `unauthenticated` | Missing or expired token |
+| 403 | `forbidden` | Role not allowed |
+| 404 | `not_found` | Missing, or in another tenant (never revealed) |
+| 409 | `conflict`, `invalid_transition`, `idempotency_mismatch` | State does not allow it |
+| 412 | `version_mismatch` | `If-Match` failed |
+| 413 | `too_large` | Upload limits |
+| 422 | `validation` | Field errors |
+| 426 | `upgrade_required` | App too old |
+| 429 | `rate_limited` | With `Retry-After` |
+| 503 | `degraded` | A dependency is down; body says which features still work |
+
+**Versioning:** only additive changes within `/v1` (new fields, new endpoints, new
+enum values that clients must tolerate as "unknown"). Breaking changes mean `/v2`,
+with `/v1` kept for at least 90 days and the app's minimum version raised.
+
+## Endpoints
+
+**The complete contract is [openapi.yaml](openapi.yaml)** (OpenAPI 3.1, linted in CI):
+every path, parameter, request and response body, status code and schema, including
+the step card, event payloads and SSE message shapes. Server handlers and the mobile
+client's types are generated from or tested against it.
+
+| Area | Paths |
+|---|---|
+| Health | `/healthz`, `/readyz` |
+| Auth | `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/sign-out`, `/v1/auth/sessions[/{id}]`, `/v1/me` |
+| Users (admin) | `/v1/users[/{id}]` |
+| Sites, assets, catalogue | `/v1/sites`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/equipment-models` |
+| Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close` |
+| Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
+| Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
+| Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
+| Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports`, `/v1/sync` |
+
+Back office and I1 pages are HTML under `/admin` and `/app`, built on the same `app`
+services, so they share the API's validation and authorization.
+
+## SSE events (`/v1/sessions/{id}/stream`)
+
+| Event | Data |
+|---|---|
+| `progress` | `{stage: "looking_up_fault_code" | "reading_pages" | "checking_prior_fixes" | "writing", detail}` |
+| `card` | The full step card (brain.md §3) |
+| `superseded` | `{for_seq}`: a newer answer replaced this generation |
+| `error` | `{code, message, retryable}` |
+| `heartbeat` | every 15 s |
+
+Every event has an `id` (the event seq or a progress counter) for resumption.
+
+## Timeouts: what each side may safely do
+
+| Call | Timeout | After a timeout the caller may |
+|---|---|---|
+| Any mobile mutation | 15 s | Retry with the same ID indefinitely (idempotent) |
+| `POST /events` | 15 s | Retry same ID; then open the stream to get the card |
+| Stream | Heartbeat gap > 45 s | Reconnect with `Last-Event-ID` |
+| Upload PUT | 120 s | Request a new URL and re-upload with the same key |
+| Server → Claude | 30 s with no tokens while streaming; 120 s total per call | SDK retries twice (safe: no side effects); then `error` event, retryable |
+| Server → Voyage | 10 s | Retry 3× with backoff (safe) |
+| Server → Deepgram | 30 s | Retry 2× (safe); then ask the tech to type |
+| Server → email provider | 10 s | Retry 3× via River with the provider's idempotency key |
+| Server → object store | 30 s | Retry (PUT by key is idempotent) |
+
+## Files
+
+| File | Limits | Validation |
+|---|---|---|
+| Manual PDF | ≤ 200 MB, ≤ 2,000 pages | Magic bytes; opens in PDFium; not encrypted |
+| Photo | JPEG/HEIC/PNG ≤ 15 MB | Magic bytes; EXIF location stripped on ingest |
+| Audio | AAC/M4A/WAV ≤ 2 minutes | Magic bytes; duration |
+| CSV import | UTF-8, header row, ≤ 50,000 rows | Per-row validation with an error report |
+
+CSV formats (R1):
+
+```
+sites.csv:  external_ref,name,address
+assets.csv: external_ref,site_external_ref,manufacturer,model,serial,refrigerant,installed_on
+jobs.csv:   external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes
+```
+
+## External integrations
+
+| Service | We send | We get | Contract notes |
+|---|---|---|---|
+| Claude (`claude-opus-5-5`, `claude-haiku-5-5`) | System prompt, session messages, page text and images, photos | Streamed content, tool calls, structured step cards | Official Go SDK; server-side refusal fallbacks on; adaptive thinking; costs logged in `llm_calls` |
+| Voyage | Page text, query text | 1024-dim vectors | Model version pinned; changing it means re-embedding (a River backfill) |
+| Deepgram | Audio clip, keyword list (manufacturer and part terms) | Transcript with confidence | Pre-recorded API |
+| Email provider | Sign-in codes, invites | Delivery status | Templates in repo |
+| FSM (later) | Fix-record summaries | Jobs, assets, history | Adapter per platform behind one interface |

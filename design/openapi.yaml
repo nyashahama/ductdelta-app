@@ -1,0 +1,1824 @@
+openapi: 3.1.0
+info:
+  title: DuctDelta API
+  version: 1.0.0
+  summary: Field-diagnosis copilot for commercial HVAC/R technicians.
+  description: |
+    The contract between the mobile app, the server and any future client.
+    Conventions, error codes, versioning and timeout behaviour are described in
+    design/08-interfaces.md; behaviour per endpoint in design/02-use-cases.md.
+
+    * Every create takes a client-generated UUIDv7 `id`; repeating the request
+      returns the original resource with 200 (idempotent). The same id with a
+      different body returns 409 `idempotency_mismatch`.
+    * Edits of people-owned records require `If-Match: "<version>"`.
+    * Errors are RFC 9457 problem details (`application/problem+json`).
+    * Unknown enum values must be tolerated by clients (additive changes only in v1).
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://localhost:8080
+    description: Local development
+security:
+  - bearer: []
+  - cookie: []
+tags:
+  - name: health
+    description: Liveness and readiness.
+  - name: auth
+    description: Sign-in, sessions and the current user.
+  - name: users
+    description: User management (admin).
+  - name: sites
+    description: Customer locations.
+  - name: assets
+    description: Equipment units and the model catalogue.
+  - name: jobs
+    description: Visits to an asset.
+  - name: sessions
+    description: 'Guided diagnosis: events, step cards and the live stream.'
+  - name: fix-records
+    description: What was found and done, review and outcomes.
+  - name: library
+    description: Search and read manual pages.
+  - name: documents
+    description: Manual uploads and ingestion.
+  - name: uploads
+    description: Presigned direct uploads to object storage.
+  - name: imports
+    description: CSV import of sites, assets and job history.
+  - name: exports
+    description: Tenant data export.
+  - name: sync
+    description: Offline mutation replay.
+
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      operationId: healthz
+      summary: Liveness
+      security: []
+      responses:
+        '200':
+          description: The process is alive.
+          content:
+            text/plain:
+              schema: { type: string, const: "ok\n" }
+  /readyz:
+    get:
+      tags: [health]
+      operationId: readyz
+      summary: Readiness (database reachable, migrations current)
+      security: []
+      responses:
+        '200': { description: Ready to serve traffic. }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /v1/auth/email/start:
+    post:
+      tags: [auth]
+      operationId: startEmailSignIn
+      summary: Send a sign-in code (UC1)
+      description: Always returns 202, whether or not the address has an account.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        '202': { description: 'If the address has an active account, a code was sent.' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/auth/email/verify:
+    post:
+      tags: [auth]
+      operationId: verifyEmailSignIn
+      summary: Exchange a code for a session (UC1)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, code, client]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+                client:
+                  type: string
+                  enum: [mobile, web]
+                  description: mobile returns a bearer token; web sets a cookie.
+      responses:
+        '200':
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, tenant, expires_at]
+                properties:
+                  token: { type: string, description: Bearer token (mobile only). Shown once. }
+                  expires_at: { type: string, format: date-time }
+                  user: { $ref: '#/components/schemas/User' }
+                  tenant: { $ref: '#/components/schemas/Tenant' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/auth/sign-out:
+    post:
+      tags: [auth]
+      operationId: signOut
+      summary: Revoke the current session
+      responses:
+        '204': { description: Signed out. }
+        '401': { $ref: '#/components/responses/Problem' }
+  /v1/auth/sessions:
+    get:
+      tags: [auth]
+      operationId: listMySessions
+      summary: List my signed-in devices
+      responses:
+        '200':
+          description: Active sessions of the current user.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AuthSession' } }
+        '401': { $ref: '#/components/responses/Problem' }
+  /v1/auth/sessions/{id}:
+    delete:
+      tags: [auth]
+      operationId: revokeMySession
+      summary: Sign out a device (UC19)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '204': { description: Revoked. }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: The current user and tenant
+      responses:
+        '200':
+          description: Current user.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, tenant]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  tenant: { $ref: '#/components/schemas/Tenant' }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /v1/users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List users (admin)
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Users in the tenant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPage' }
+        '403': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Invite a user (UC11, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, email, name, role]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                email: { type: string, format: email, maxLength: 254 }
+                name: { type: string, minLength: 1, maxLength: 200 }
+                role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '201': { $ref: '#/components/responses/UserCreated' }
+        '200': { $ref: '#/components/responses/UserCreated' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/users/{id}:
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: Change name or role, or deactivate (UC11, admin)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                role: { $ref: '#/components/schemas/Role' }
+                active: { type: boolean, description: false deactivates and revokes all sessions. }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+
+  /v1/sites:
+    get:
+      tags: [sites]
+      operationId: listSites
+      summary: List or search sites
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Sites.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Site' } }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [sites]
+      operationId: createSite
+      summary: Create a site
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SiteInput' }
+      responses:
+        '201': { $ref: '#/components/responses/SiteCreated' }
+        '200': { $ref: '#/components/responses/SiteCreated' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /v1/assets:
+    get:
+      tags: [assets]
+      operationId: listAssets
+      summary: List or search assets
+      parameters:
+        - { name: site_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: q, in: query, description: 'Matches model, serial or site name.', schema: { type: string, maxLength: 200 } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Assets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Asset' } }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [assets]
+      operationId: createAsset
+      summary: Create or confirm an asset (UC4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssetInput' }
+      responses:
+        '201': { $ref: '#/components/responses/AssetCreated' }
+        '200': { $ref: '#/components/responses/AssetCreated' }
+        '409':
+          description: Same manufacturer and serial already exist; the body names the existing asset.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/assets/identify:
+    post:
+      tags: [assets]
+      operationId: identifyAsset
+      summary: Read a nameplate photo (UC4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [photo_key]
+              properties:
+                photo_key: { $ref: '#/components/schemas/UploadKey' }
+                site_id: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Fields read from the plate, any matching equipment model and any existing asset.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetIdentification' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /v1/assets/{id}:
+    get:
+      tags: [assets]
+      operationId: getAsset
+      summary: An asset with its service history (UC17)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Asset and history, newest first.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Asset' }
+                  - type: object
+                    required: [history]
+                    properties:
+                      history:
+                        type: array
+                        items: { $ref: '#/components/schemas/AssetHistoryEntry' }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [assets]
+      operationId: updateAsset
+      summary: Edit an asset
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                site_id: { $ref: '#/components/schemas/Id' }
+                equipment_model_id: { $ref: '#/components/schemas/NullableId' }
+                manufacturer_text: { type: string, minLength: 1, maxLength: 100 }
+                model_text: { type: string, minLength: 1, maxLength: 100 }
+                serial: { type: [string, 'null'], maxLength: 100 }
+                refrigerant: { type: [string, 'null'], maxLength: 20 }
+                voltage: { type: [string, 'null'], maxLength: 40 }
+                installed_on: { type: [string, 'null'], format: date }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Asset' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/equipment-models:
+    get:
+      tags: [assets]
+      operationId: listEquipmentModels
+      summary: Search the equipment catalogue
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Matching models.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/EquipmentModel' } }
+
+  /v1/jobs:
+    get:
+      tags: [jobs]
+      operationId: listJobs
+      summary: List jobs
+      description: Techs see their own jobs; leads and admins see all.
+      parameters:
+        - { name: assigned, in: query, schema: { type: string, enum: [me, anyone] } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/JobStatus' } }
+        - { name: asset_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Jobs, today's and open first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Job' } }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [jobs]
+      operationId: createJob
+      summary: Create a job
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                asset_id: { $ref: '#/components/schemas/Id' }
+                reported_fault: { type: string, maxLength: 2000 }
+                assigned_to: { $ref: '#/components/schemas/Id' }
+      responses:
+        '201': { $ref: '#/components/responses/JobCreated' }
+        '200': { $ref: '#/components/responses/JobCreated' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/jobs/{id}:
+    get:
+      tags: [jobs]
+      operationId: getJob
+      summary: A job with its asset and session summary
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Job.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobDetail' }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [jobs]
+      operationId: updateJob
+      summary: Link an asset, edit the reported fault or reassign
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                asset_id: { $ref: '#/components/schemas/Id' }
+                reported_fault: { type: string, maxLength: 2000 }
+                assigned_to: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+  /v1/jobs/{id}/cancel:
+    post:
+      tags: [jobs]
+      operationId: cancelJob
+      summary: Cancel a job that has no session (UC13)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+  /v1/jobs/{id}/reopen:
+    post:
+      tags: [jobs]
+      operationId: reopenJob
+      summary: Reopen a closed job (UC13, lead)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 3, maxLength: 1000 }
+      responses:
+        '200':
+          description: Reopened.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+
+  /v1/sessions:
+    post:
+      tags: [sessions]
+      operationId: startSession
+      summary: Start (or resume) a diagnostic session (UC5)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, job_id, symptom]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                job_id: { $ref: '#/components/schemas/Id' }
+                symptom: { type: string, minLength: 1, maxLength: 4000 }
+                photo_keys: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/UploadKey' } }
+                symptom_event_id: { $ref: '#/components/schemas/Id' }
+      responses:
+        '201': { $ref: '#/components/responses/SessionStarted' }
+        '200': { $ref: '#/components/responses/SessionStarted' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}:
+    get:
+      tags: [sessions]
+      operationId: getSession
+      summary: A session with all its events
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Session and events in seq order.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Session' }
+                  - type: object
+                    required: [events]
+                    properties:
+                      events: { type: array, items: { $ref: '#/components/schemas/SessionEvent' } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/events:
+    post:
+      tags: [sessions]
+      operationId: appendSessionEvent
+      summary: Answer a step, correct an answer, add a note or photo (UC6)
+      description: |
+        Idempotent on the event `id`. The response carries the session position:
+        the next card when it is already available, otherwise `pending`, in which
+        case the client follows the stream.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TechEventInput' }
+      responses:
+        '201': { $ref: '#/components/responses/EventAppended' }
+        '200': { $ref: '#/components/responses/EventAppended' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/stream:
+    get:
+      tags: [sessions]
+      operationId: streamSession
+      summary: Server-sent events for a session
+      description: |
+        Event types: `progress`, `card`, `superseded`, `error`, `heartbeat` (every
+        15 s). Resume with `Last-Event-ID`. Data shapes are the `Stream*`
+        schemas in components.
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { name: Last-Event-ID, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: An open event stream.
+          content:
+            text/event-stream:
+              schema:
+                description: Each server-sent message, with `data` shown decoded from JSON.
+                type: object
+                required: [event, data]
+                properties:
+                  id: { type: string }
+                  event: { type: string, enum: [progress, card, superseded, error, heartbeat] }
+                  data:
+                    oneOf:
+                      - { $ref: '#/components/schemas/StreamProgress' }
+                      - { $ref: '#/components/schemas/StreamCard' }
+                      - { $ref: '#/components/schemas/StreamSuperseded' }
+                      - { $ref: '#/components/schemas/StreamError' }
+                      - { type: object, description: heartbeat (empty) }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/conclusion:
+    post:
+      tags: [sessions]
+      operationId: decideConclusion
+      summary: Accept or reject the brain's conclusion (UC7)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [event_id, decision]
+              properties:
+                event_id: { $ref: '#/components/schemas/Id' }
+                decision: { type: string, enum: [accept, reject] }
+                reason: { type: string, maxLength: 2000, description: Required when rejecting. }
+      responses:
+        '200': { $ref: '#/components/responses/EventAppended' }
+        '201': { $ref: '#/components/responses/EventAppended' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/abandon:
+    post:
+      tags: [sessions]
+      operationId: abandonSession
+      summary: Abandon a session (UC15)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [event_id, reason]
+              properties:
+                event_id: { $ref: '#/components/schemas/Id' }
+                reason: { type: string, enum: [fixed_without_app, wrong_asset, escalated, other] }
+                note: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: Abandoned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/close:
+    post:
+      tags: [sessions]
+      operationId: closeSession
+      summary: Close the session and job with a fix record (UC7)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fix_record]
+              properties:
+                fix_record: { $ref: '#/components/schemas/FixRecordInput' }
+      responses:
+        '201': { $ref: '#/components/responses/FixRecordCreated' }
+        '200': { $ref: '#/components/responses/FixRecordCreated' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/fix-draft:
+    get:
+      tags: [sessions]
+      operationId: getFixDraft
+      summary: A fix-record draft written from the session
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Draft for the tech to edit; nothing is saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FixRecordDraft' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /v1/jobs/{id}/close:
+    post:
+      tags: [jobs]
+      operationId: closeJobWithoutSession
+      summary: Close a job without a session (offline or no diagnosis needed)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fix_record]
+              properties:
+                fix_record: { $ref: '#/components/schemas/FixRecordInput' }
+      responses:
+        '201': { $ref: '#/components/responses/FixRecordCreated' }
+        '200': { $ref: '#/components/responses/FixRecordCreated' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /v1/fix-records:
+    get:
+      tags: [fix-records]
+      operationId: listFixRecords
+      summary: List fix records (lead)
+      parameters:
+        - { name: reviewed, in: query, schema: { type: boolean } }
+        - { name: outcome, in: query, schema: { $ref: '#/components/schemas/Outcome' } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Fix records, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/FixRecord' } }
+                  next_cursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Problem' }
+  /v1/fix-records/{id}:
+    get:
+      tags: [fix-records]
+      operationId: getFixRecord
+      summary: A fix record
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Fix record.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FixRecord' }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [fix-records]
+      operationId: updateFixRecord
+      summary: Edit a fix record (tech within 24 h and before review; lead any time)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FixRecordPatch' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FixRecord' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/fix-records/{id}/review:
+    post:
+      tags: [fix-records]
+      operationId: reviewFixRecord
+      summary: Mark reviewed, optionally overriding the outcome (UC9, lead)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                outcome_override:
+                  type: string
+                  enum: [held, callback, unknown]
+                note: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: Reviewed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FixRecord' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+
+  /v1/library/search:
+    get:
+      tags: [library]
+      operationId: searchLibrary
+      summary: Search manuals (UC3)
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 300 } }
+        - { name: equipment_model_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: kind, in: query, schema: { $ref: '#/components/schemas/PageKind' } }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Up to 20 hits; exact fault-code and part matches first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hits, fault_codes, parts]
+                properties:
+                  fault_codes: { type: array, items: { $ref: '#/components/schemas/FaultCode' } }
+                  parts: { type: array, items: { $ref: '#/components/schemas/Part' } }
+                  hits: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PageHit' } }
+  /v1/library/pages/{id}:
+    get:
+      tags: [library]
+      operationId: getPage
+      summary: A manual page
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Page text, a short-lived image URL and its warnings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Page' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/library/prefetch:
+    get:
+      tags: [library]
+      operationId: prefetchLibrary
+      summary: Pages and fault codes to cache on the device for offline use (UC8)
+      parameters:
+        - name: asset_ids
+          in: query
+          required: true
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Offline bundle.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fault_codes, pages]
+                properties:
+                  fault_codes: { type: array, items: { $ref: '#/components/schemas/FaultCode' } }
+                  pages: { type: array, items: { $ref: '#/components/schemas/Page' } }
+
+  /v1/documents:
+    get:
+      tags: [documents]
+      operationId: listDocuments
+      summary: List manuals
+      parameters:
+        - { name: equipment_model_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/DocumentStatus' } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Documents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Document' } }
+                  next_cursor: { type: [string, 'null'] }
+    post:
+      tags: [documents]
+      operationId: createDocument
+      summary: Register an uploaded manual and start ingestion (UC2, lead)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, key, title, kind, equipment_model_ids]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                key: { $ref: '#/components/schemas/UploadKey' }
+                title: { type: string, minLength: 1, maxLength: 300 }
+                kind: { $ref: '#/components/schemas/DocumentKind' }
+                equipment_model_ids: { type: array, minItems: 1, maxItems: 20, items: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '201': { $ref: '#/components/responses/DocumentCreated' }
+        '200':
+          description: Same file already in the library; it is now linked to the given models too.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/documents/{id}:
+    get:
+      tags: [documents]
+      operationId: getDocument
+      summary: A manual with processing progress
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Document.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '404': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [documents]
+      operationId: deleteDocument
+      summary: Delete a manual and its derived pages (UC14, lead)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '204': { description: Deleted. Past citations show "source deleted". }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/documents/{id}/retry:
+    post:
+      tags: [documents]
+      operationId: retryDocument
+      summary: Retry failed pages (UC14, lead)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '202':
+          description: Failed pages queued again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '409': { $ref: '#/components/responses/Problem' }
+
+  /v1/uploads:
+    post:
+      tags: [uploads]
+      operationId: createUpload
+      summary: Get a presigned URL to upload a file directly to object storage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, content_type, bytes]
+              properties:
+                kind: { type: string, enum: [photo, audio, manual, import] }
+                content_type:
+                  type: string
+                  enum: [image/jpeg, image/heic, image/png, audio/aac, audio/mp4, audio/wav, application/pdf, text/csv]
+                bytes: { type: integer, minimum: 1, maximum: 209715200 }
+      responses:
+        '201':
+          description: Upload slot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key, put_url, expires_at]
+                properties:
+                  key: { $ref: '#/components/schemas/UploadKey' }
+                  put_url: { type: string, format: uri }
+                  expires_at: { type: string, format: date-time }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /v1/imports:
+    post:
+      tags: [imports]
+      operationId: createImport
+      summary: Import sites, assets or job history from CSV (UC12, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, kind, file_key, mode]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                kind: { type: string, enum: [sites, assets, jobs] }
+                file_key: { $ref: '#/components/schemas/UploadKey' }
+                mode: { type: string, enum: [dry_run, apply] }
+      responses:
+        '202':
+          description: Queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Import' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /v1/imports/{id}:
+    get:
+      tags: [imports]
+      operationId: getImport
+      summary: Import progress and result
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Import.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Import' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /v1/exports:
+    post:
+      tags: [exports]
+      operationId: createExport
+      summary: Export all tenant data (UC16, admin)
+      responses:
+        '202':
+          description: Export queued; the admin is emailed a download link valid for 7 days.
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /v1/sync:
+    post:
+      tags: [sync]
+      operationId: sync
+      summary: Replay queued offline mutations in order (UC8)
+      description: |
+        Each mutation is an ordinary API call carried in a batch. Items are applied
+        in order; a failed item does not stop later ones unless they depend on it
+        (same resource id). Results are returned per item.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mutations]
+              properties:
+                mutations:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, method, path, body]
+                    properties:
+                      id: { $ref: '#/components/schemas/Id' }
+                      method: { type: string, enum: [POST, PATCH] }
+                      path: { type: string, pattern: '^/v1/' }
+                      if_match: { type: string }
+                      body: { type: object }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Per-item results in request order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, status]
+                      properties:
+                        id: { $ref: '#/components/schemas/Id' }
+                        status: { type: integer }
+                        body: { type: object }
+                        problem: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: Mobile app token from verifyEmailSignIn.
+    cookie:
+      type: apiKey
+      in: cookie
+      name: dd_session
+      description: Web session cookie; state-changing requests also need the X-CSRF-Token header.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The resource version, quoted, e.g. "3".
+      schema: { type: string, pattern: '^"[0-9]+"$' }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string, maxLength: 200 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+
+  responses:
+    Problem:
+      description: Error (RFC 9457).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: Too many requests.
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds to wait. }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UserCreated:
+      description: Created (201) or already existed (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/User' }
+    SiteCreated:
+      description: Created (201) or already existed (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Site' }
+    AssetCreated:
+      description: Created (201) or already existed (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Asset' }
+    JobCreated:
+      description: Created (201) or already existed (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Job' }
+    SessionStarted:
+      description: Started (201) or resumed (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SessionPosition' }
+    EventAppended:
+      description: Appended (201) or already recorded (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SessionPosition' }
+    FixRecordCreated:
+      description: Created (201) or already recorded (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/FixRecord' }
+    DocumentCreated:
+      description: Created; ingestion queued.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Document' }
+
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      description: UUIDv7.
+    NullableId:
+      type: [string, 'null']
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+    UploadKey:
+      type: string
+      pattern: '^t/[0-9a-f-]{36}/'
+      maxLength: 300
+    Version:
+      type: integer
+      minimum: 1
+      description: Send back as If-Match to edit.
+
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, description: 'URI reference, e.g. /errors/validation' }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          description: Stable machine code (design/08-interfaces.md).
+          examples: [validation, not_found, conflict, invalid_transition, idempotency_mismatch, version_mismatch]
+        detail: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+        current: { description: 'For 409/412, the current server version of the resource.' }
+        degraded_features:
+          type: array
+          description: For 503 degraded, what still works.
+          items: { type: string }
+        request_id: { type: string }
+
+    Role:
+      type: string
+      enum: [tech, lead, admin]
+    Tenant:
+      type: object
+      required: [id, name, time_zone, unit_system]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        time_zone: { type: string, examples: [America/Chicago] }
+        unit_system: { type: string, enum: [imperial, metric] }
+    User:
+      type: object
+      required: [id, email, name, role, active, version]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        email: { type: string, format: email }
+        name: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        active: { type: boolean }
+        version: { $ref: '#/components/schemas/Version' }
+    UserPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/User' } }
+        next_cursor: { type: [string, 'null'] }
+    AuthSession:
+      type: object
+      required: [id, kind, created_at, last_seen_at, current]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [bearer, cookie] }
+        user_agent: { type: [string, 'null'] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        last_seen_at: { $ref: '#/components/schemas/Timestamp' }
+        current: { type: boolean }
+
+    SiteInput:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        address: { type: [string, 'null'], maxLength: 500 }
+    Site:
+      allOf:
+        - { $ref: '#/components/schemas/SiteInput' }
+        - type: object
+          required: [version]
+          properties:
+            external_ref: { type: [string, 'null'] }
+            version: { $ref: '#/components/schemas/Version' }
+
+    EquipmentModel:
+      type: object
+      required: [id, manufacturer, family, kind]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        manufacturer: { type: string }
+        family: { type: string }
+        kind: { type: string, enum: [rooftop, split, chiller, refrigeration, other] }
+    AssetInput:
+      type: object
+      additionalProperties: false
+      required: [id, site_id, manufacturer_text, model_text]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        site_id: { $ref: '#/components/schemas/Id' }
+        equipment_model_id: { $ref: '#/components/schemas/NullableId' }
+        manufacturer_text: { type: string, minLength: 1, maxLength: 100 }
+        model_text: { type: string, minLength: 1, maxLength: 100 }
+        serial: { type: [string, 'null'], maxLength: 100 }
+        refrigerant: { type: [string, 'null'], maxLength: 20 }
+        voltage: { type: [string, 'null'], maxLength: 40 }
+        installed_on: { type: [string, 'null'], format: date }
+        nameplate_photo_key: { oneOf: [{ $ref: '#/components/schemas/UploadKey' }, { type: 'null' }] }
+    Asset:
+      allOf:
+        - { $ref: '#/components/schemas/AssetInput' }
+        - type: object
+          required: [version, has_manuals]
+          properties:
+            equipment_model: { oneOf: [{ $ref: '#/components/schemas/EquipmentModel' }, { type: 'null' }] }
+            site_name: { type: string }
+            has_manuals: { type: boolean }
+            external_ref: { type: [string, 'null'] }
+            version: { $ref: '#/components/schemas/Version' }
+    NameplateField:
+      type: object
+      required: [value, confidence]
+      properties:
+        value: { type: [string, 'null'] }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+    AssetIdentification:
+      type: object
+      required: [fields, needs_confirmation]
+      properties:
+        fields:
+          type: object
+          required: [manufacturer, model, serial, refrigerant, voltage]
+          properties:
+            manufacturer: { $ref: '#/components/schemas/NameplateField' }
+            model: { $ref: '#/components/schemas/NameplateField' }
+            serial: { $ref: '#/components/schemas/NameplateField' }
+            refrigerant: { $ref: '#/components/schemas/NameplateField' }
+            voltage: { $ref: '#/components/schemas/NameplateField' }
+        needs_confirmation: { type: boolean, description: True when any field has confidence below 0.8. }
+        equipment_model: { oneOf: [{ $ref: '#/components/schemas/EquipmentModel' }, { type: 'null' }] }
+        existing_asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
+    AssetHistoryEntry:
+      type: object
+      required: [job_id, opened_at, status]
+      properties:
+        job_id: { $ref: '#/components/schemas/Id' }
+        opened_at: { $ref: '#/components/schemas/Timestamp' }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        reported_fault: { type: [string, 'null'] }
+        root_cause: { type: [string, 'null'] }
+        outcome: { oneOf: [{ $ref: '#/components/schemas/Outcome' }, { type: 'null' }] }
+
+    JobStatus:
+      type: string
+      enum: [open, in_progress, closed, cancelled]
+    Job:
+      type: object
+      required: [id, status, opened_at, version]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        asset_id: { $ref: '#/components/schemas/NullableId' }
+        assigned_to: { $ref: '#/components/schemas/NullableId' }
+        reported_fault: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        external_ref: { type: [string, 'null'] }
+        opened_at: { $ref: '#/components/schemas/Timestamp' }
+        closed_at: { type: [string, 'null'], format: date-time }
+        version: { $ref: '#/components/schemas/Version' }
+    JobDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Job' }
+        - type: object
+          properties:
+            asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
+            session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
+            fix_record_id: { $ref: '#/components/schemas/NullableId' }
+
+    SessionStatus:
+      type: string
+      enum: [active, concluded, closed, abandoned]
+    Session:
+      type: object
+      required: [id, job_id, status, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        job_id: { $ref: '#/components/schemas/Id' }
+        status: { $ref: '#/components/schemas/SessionStatus' }
+        step_count: { type: integer, minimum: 0 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+    SessionPosition:
+      type: object
+      required: [session, position]
+      properties:
+        session: { $ref: '#/components/schemas/Session' }
+        event: { $ref: '#/components/schemas/SessionEvent' }
+        position:
+          type: string
+          enum: [card, pending, concluded, closed, unavailable]
+          description: |
+            card: `card` holds the step to show. pending: follow the stream.
+            unavailable: the brain is down; degraded mode (design/09-interaction.md).
+        card: { $ref: '#/components/schemas/StoredStepCard' }
+
+    EventKind:
+      type: string
+      enum: [symptom, photo, audio, transcript, reading, answer, skip, correction, step_card,
+             superseded_card, conclusion_accepted, conclusion_rejected, note, error, abandoned, resumed]
+    SessionEvent:
+      type: object
+      required: [id, seq, actor, kind, payload, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        seq: { type: integer, minimum: 1 }
+        actor: { type: string, enum: [tech, brain, system] }
+        actor_user_id: { $ref: '#/components/schemas/NullableId' }
+        kind: { $ref: '#/components/schemas/EventKind' }
+        payload:
+          type: object
+          required: [v]
+          description: Shape per kind; see design/12-events.md.
+          properties:
+            v: { type: integer, minimum: 1 }
+        client_created_at: { type: [string, 'null'], format: date-time }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+    TechEventInput:
+      type: object
+      additionalProperties: false
+      required: [id, kind, payload]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [photo, audio, reading, answer, skip, correction, note, resumed] }
+        payload:
+          oneOf:
+            - { $ref: '#/components/schemas/PhotoPayload' }
+            - { $ref: '#/components/schemas/AudioPayload' }
+            - { $ref: '#/components/schemas/ReadingPayload' }
+            - { $ref: '#/components/schemas/AnswerPayload' }
+            - { $ref: '#/components/schemas/SkipPayload' }
+            - { $ref: '#/components/schemas/CorrectionPayload' }
+            - { $ref: '#/components/schemas/NotePayload' }
+            - { $ref: '#/components/schemas/ResumedPayload' }
+        client_created_at: { $ref: '#/components/schemas/Timestamp' }
+
+    Unit:
+      type: string
+      enum: [VAC, VDC, A, ohm, uF, psig, kPa, inWC, Pa, degF, degC, RPM, percent, Hz]
+    Quantity:
+      type: object
+      additionalProperties: false
+      required: [value, unit]
+      properties:
+        value: { type: number }
+        unit: { $ref: '#/components/schemas/Unit' }
+    PhotoPayload:
+      type: object
+      additionalProperties: false
+      required: [v, key]
+      properties:
+        v: { const: 1 }
+        key: { $ref: '#/components/schemas/UploadKey' }
+        for_card_seq: { type: integer, minimum: 1 }
+        caption: { type: string, maxLength: 500 }
+    AudioPayload:
+      type: object
+      additionalProperties: false
+      required: [v, key, duration_ms]
+      properties:
+        v: { const: 1 }
+        key: { $ref: '#/components/schemas/UploadKey' }
+        duration_ms: { type: integer, minimum: 1, maximum: 120000 }
+        for_card_seq: { type: integer, minimum: 1 }
+    ReadingPayload:
+      type: object
+      additionalProperties: false
+      required: [v, for_card_seq, quantity]
+      properties:
+        v: { const: 1 }
+        for_card_seq: { type: integer, minimum: 1 }
+        quantity: { $ref: '#/components/schemas/Quantity' }
+        confirmed_out_of_range: { type: boolean, default: false }
+    AnswerPayload:
+      type: object
+      additionalProperties: false
+      required: [v, for_card_seq]
+      properties:
+        v: { const: 1 }
+        for_card_seq: { type: integer, minimum: 1 }
+        choice: { type: string, maxLength: 200 }
+        text: { type: string, maxLength: 4000 }
+    SkipPayload:
+      type: object
+      additionalProperties: false
+      required: [v, for_card_seq, reason]
+      properties:
+        v: { const: 1 }
+        for_card_seq: { type: integer, minimum: 1 }
+        reason: { type: string, enum: [unsafe, no_access, no_tool, not_applicable, other] }
+        note: { type: string, maxLength: 1000 }
+    CorrectionPayload:
+      type: object
+      additionalProperties: false
+      required: [v, corrects_seq, replacement]
+      properties:
+        v: { const: 1 }
+        corrects_seq: { type: integer, minimum: 1 }
+        replacement:
+          oneOf:
+            - { $ref: '#/components/schemas/ReadingPayload' }
+            - { $ref: '#/components/schemas/AnswerPayload' }
+    NotePayload:
+      type: object
+      additionalProperties: false
+      required: [v, text]
+      properties:
+        v: { const: 1 }
+        text: { type: string, minLength: 1, maxLength: 4000 }
+    ResumedPayload:
+      type: object
+      additionalProperties: false
+      required: [v]
+      properties:
+        v: { const: 1 }
+
+    StepKind:
+      type: string
+      enum: [test, inspect, ask, conclude]
+    Citation:
+      type: object
+      additionalProperties: false
+      required: [source, id, claim]
+      properties:
+        source: { type: string, enum: [page, fix_record] }
+        id: { $ref: '#/components/schemas/Id' }
+        claim: { type: string, maxLength: 300, description: The claim this source supports. }
+        verified:
+          type: boolean
+          description: Set by the server; false when the id was not returned by a tool in this session.
+        label: { type: string, description: 'Set by the server, e.g. "48TC Service p.88".' }
+    Hypothesis:
+      type: object
+      additionalProperties: false
+      required: [cause, likelihood]
+      properties:
+        cause: { type: string, maxLength: 200 }
+        likelihood: { type: number, minimum: 0, maximum: 1 }
+    Expected:
+      type: object
+      additionalProperties: false
+      required: [value, unit]
+      properties:
+        value: { type: number }
+        unit: { $ref: '#/components/schemas/Unit' }
+        tolerance: { type: number, minimum: 0 }
+    Conclusion:
+      type: object
+      additionalProperties: false
+      required: [cause, confidence, action]
+      properties:
+        cause: { type: string, maxLength: 500 }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        action: { type: string, maxLength: 2000 }
+        parts:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [part_number, description]
+            properties:
+              part_number: { type: string, maxLength: 60 }
+              description: { type: string, maxLength: 200 }
+    StepCard:
+      type: object
+      additionalProperties: false
+      description: |
+        What the model must return (structured output). The server validates it
+        against design/07-rules.md before storing it as a StoredStepCard.
+      required: [kind, title, instruction, safety, citations, hypotheses]
+      properties:
+        kind: { $ref: '#/components/schemas/StepKind' }
+        title: { type: string, maxLength: 120 }
+        instruction: { type: string, maxLength: 1500 }
+        expected: { oneOf: [{ $ref: '#/components/schemas/Expected' }, { type: 'null' }] }
+        choices:
+          type: array
+          maxItems: 6
+          description: For ask cards with fixed answers.
+          items: { type: string, maxLength: 200 }
+        safety: { type: array, maxItems: 5, items: { type: string, maxLength: 400 } }
+        citations: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/Citation' } }
+        hypotheses: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/Hypothesis' } }
+        conclusion: { oneOf: [{ $ref: '#/components/schemas/Conclusion' }, { type: 'null' }] }
+    StoredStepCard:
+      allOf:
+        - { $ref: '#/components/schemas/StepCard' }
+        - type: object
+          required: [seq, step_number, for_seq, unverified_claims, safety_added_by_server]
+          properties:
+            seq: { type: integer, minimum: 1, description: Event seq of this card. }
+            step_number: { type: integer, minimum: 1 }
+            for_seq: { type: integer, minimum: 1, description: The tech event this card answers. }
+            unverified_claims: { type: boolean }
+            safety_added_by_server: { type: boolean }
+            escalation: { type: boolean, description: True when the server replaced the card with an escalation. }
+
+    Outcome:
+      type: string
+      enum: [pending, held, callback, unknown]
+    PartUsed:
+      type: object
+      additionalProperties: false
+      required: [part_number, quantity]
+      properties:
+        part_number: { type: string, minLength: 1, maxLength: 60 }
+        description: { type: [string, 'null'], maxLength: 200 }
+        quantity: { type: number, exclusiveMinimum: 0 }
+    RefrigerantEntry:
+      type: object
+      additionalProperties: false
+      required: [refrigerant, recovered_lb, charged_lb]
+      properties:
+        refrigerant: { type: string, pattern: '^R-?[0-9A-Z]+$' }
+        recovered_lb: { type: number, minimum: 0 }
+        charged_lb: { type: number, minimum: 0 }
+    FixRecordInput:
+      type: object
+      additionalProperties: false
+      required: [id, root_cause, action]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        root_cause: { type: string, minLength: 1, maxLength: 2000 }
+        action: { type: string, minLength: 1, maxLength: 4000 }
+        notes: { type: [string, 'null'], maxLength: 4000 }
+        fault_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
+        accepted_brain_conclusion: { type: boolean, default: false }
+        parts_used: { type: array, maxItems: 30, items: { $ref: '#/components/schemas/PartUsed' } }
+        refrigerant: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/RefrigerantEntry' } }
+    FixRecordPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        root_cause: { type: string, minLength: 1, maxLength: 2000 }
+        action: { type: string, minLength: 1, maxLength: 4000 }
+        notes: { type: [string, 'null'], maxLength: 4000 }
+        fault_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
+        parts_used: { type: array, maxItems: 30, items: { $ref: '#/components/schemas/PartUsed' } }
+        refrigerant: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/RefrigerantEntry' } }
+    FixRecordDraft:
+      type: object
+      required: [root_cause, action]
+      properties:
+        root_cause: { type: string }
+        action: { type: string }
+        fault_codes: { type: array, items: { type: string } }
+        parts_used: { type: array, items: { $ref: '#/components/schemas/PartUsed' } }
+    FixRecord:
+      type: object
+      required: [id, job_id, asset_id, symptom, root_cause, action, confirmed_by, confirmed_at,
+                 editable_until, outcome, version, parts_used, refrigerant]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        job_id: { $ref: '#/components/schemas/Id' }
+        session_id: { $ref: '#/components/schemas/NullableId' }
+        asset_id: { $ref: '#/components/schemas/Id' }
+        symptom: { type: string }
+        fault_codes: { type: array, items: { type: string } }
+        root_cause: { type: string }
+        action: { type: string }
+        notes: { type: [string, 'null'] }
+        accepted_brain_conclusion: { type: boolean }
+        brain_top_causes: { type: array, items: { $ref: '#/components/schemas/Hypothesis' } }
+        parts_used: { type: array, items: { $ref: '#/components/schemas/PartUsed' } }
+        refrigerant: { type: array, items: { $ref: '#/components/schemas/RefrigerantEntry' } }
+        confirmed_by: { $ref: '#/components/schemas/Id' }
+        confirmed_at: { $ref: '#/components/schemas/Timestamp' }
+        editable_until: { $ref: '#/components/schemas/Timestamp' }
+        reviewed_by: { $ref: '#/components/schemas/NullableId' }
+        reviewed_at: { type: [string, 'null'], format: date-time }
+        outcome: { $ref: '#/components/schemas/Outcome' }
+        outcome_source: { type: [string, 'null'], enum: [labeller, lead, null] }
+        callbacks:
+          type: array
+          items:
+            type: object
+            required: [later_job_id, days_after, related, rationale, decided_by]
+            properties:
+              later_job_id: { $ref: '#/components/schemas/Id' }
+              days_after: { type: integer }
+              related: { type: boolean }
+              rationale: { type: string }
+              decided_by: { type: string, enum: [labeller, lead] }
+        version: { $ref: '#/components/schemas/Version' }
+
+    PageKind:
+      type: string
+      enum: [fault_table, wiring, parts, procedure, spec, other]
+    DocumentKind:
+      type: string
+      enum: [service, install, wiring, controls, parts, other]
+    DocumentStatus:
+      type: string
+      enum: [uploaded, processing, ready, ready_with_gaps, failed]
+    Document:
+      type: object
+      required: [id, title, kind, status, equipment_models, pages_done, pages_failed, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        kind: { $ref: '#/components/schemas/DocumentKind' }
+        status: { $ref: '#/components/schemas/DocumentStatus' }
+        failure_reason: { type: [string, 'null'] }
+        page_count: { type: [integer, 'null'] }
+        pages_done: { type: integer, minimum: 0 }
+        pages_failed: { type: integer, minimum: 0 }
+        failed_pages: { type: array, items: { type: integer } }
+        equipment_models: { type: array, items: { $ref: '#/components/schemas/EquipmentModel' } }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+    PageHit:
+      type: object
+      required: [page_id, document_id, document_title, number, kind, snippet, score]
+      properties:
+        page_id: { $ref: '#/components/schemas/Id' }
+        document_id: { $ref: '#/components/schemas/Id' }
+        document_title: { type: string }
+        number: { type: integer, minimum: 1 }
+        kind: { $ref: '#/components/schemas/PageKind' }
+        snippet: { type: string }
+        score: { type: number }
+    Page:
+      type: object
+      required: [id, document_id, document_title, number, kind, text, image_url, warnings]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        document_id: { $ref: '#/components/schemas/Id' }
+        document_title: { type: string }
+        number: { type: integer, minimum: 1 }
+        kind: { $ref: '#/components/schemas/PageKind' }
+        text: { type: string }
+        image_url: { type: string, format: uri, description: Expires after 10 minutes. }
+        warnings: { type: array, items: { type: string } }
+    FaultCode:
+      type: object
+      required: [id, code, meaning, probable_causes, page_id, equipment_model_id]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        equipment_model_id: { $ref: '#/components/schemas/Id' }
+        code: { type: string }
+        meaning: { type: string }
+        probable_causes: { type: array, items: { type: string } }
+        page_id: { $ref: '#/components/schemas/Id' }
+    Part:
+      type: object
+      required: [id, part_number, description, page_id, equipment_model_id]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        equipment_model_id: { $ref: '#/components/schemas/Id' }
+        part_number: { type: string }
+        description: { type: string }
+        page_id: { $ref: '#/components/schemas/Id' }
+
+    Import:
+      type: object
+      required: [id, kind, mode, status]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [sites, assets, jobs] }
+        mode: { type: string, enum: [dry_run, apply] }
+        status: { type: string, enum: [queued, running, done, failed] }
+        rows_total: { type: [integer, 'null'] }
+        rows_created: { type: [integer, 'null'] }
+        rows_updated: { type: [integer, 'null'] }
+        rows_rejected: { type: [integer, 'null'] }
+        error_report_url: { type: [string, 'null'], format: uri }
+
+    StreamProgress:
+      type: object
+      required: [stage]
+      properties:
+        stage: { type: string, enum: [looking_up_fault_code, searching_manual, reading_pages, checking_prior_fixes, writing] }
+        detail: { type: string, description: 'Human text, e.g. "Reading 48TC Service p.88".' }
+    StreamCard:
+      $ref: '#/components/schemas/StoredStepCard'
+    StreamSuperseded:
+      type: object
+      required: [for_seq]
+      properties:
+        for_seq: { type: integer }
+    StreamError:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code: { type: string, enum: [brain_unavailable, budget_exceeded, internal] }
+        message: { type: string }
+        retryable: { type: boolean }

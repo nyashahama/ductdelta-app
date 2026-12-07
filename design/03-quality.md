@@ -1,0 +1,107 @@
+# 03 Quality requirements
+
+All targets apply in production at the stated load unless noted. Each has a check.
+
+## Load model
+
+| | Pilot (R1) | Design point (12 months after pilot) |
+|---|---|---|
+| Tenants | 1–3 | 50 |
+| Techs | ≤ 25 | 2,000 |
+| Peak concurrent sessions | 10 | 300 |
+| Step requests at peak | 0.1/s | 2.5/s (≈ 10 Claude calls/s with tools) |
+| Manuals | 50 (≈ 15,000 pages) | 2,500 (≈ 750,000 pages) |
+| Photos per day | 200 | 15,000 |
+
+The design point drives schema and index choices; the pilot drives what we deploy.
+Anthropic rate limits at the design point are an external constraint to raise with
+Anthropic before onboarding past 10 tenants.
+
+## Response time
+
+| Operation | Target | Check |
+|---|---|---|
+| Non-LLM API calls (jobs, assets, events append) | p95 ≤ 300 ms server time | k6 load test at design-point mix (`loadtest/`) |
+| Library search | p95 ≤ 800 ms server time at 750k pages | k6 + seeded synthetic pages |
+| First visible progress after answering a step | p95 ≤ 1.5 s | Timestamp from event append to first SSE event, logged |
+| Complete step card | p95 ≤ 15 s, p99 ≤ 25 s | `llm_calls` latency metrics; bench reports |
+| Nameplate identification | p95 ≤ 8 s | Same |
+| Manual ingestion (300 pages) | ready ≤ 30 min p95 | Worker metrics |
+| Offline outbox sync (20 items, 3G) | ≤ 10 s | Device test on throttled network |
+| App cold start to Jobs list | ≤ 3 s on the reference low-end Android | Manual device test per release |
+
+## Availability
+
+- API and back office: 99.5% monthly (≈ 3.6 h downtime), measured by an external uptime check every minute.
+- Planned maintenance only outside 06:00–20:00 in the pilot's time zone.
+- When Claude is unavailable, the library, page viewer, fault-code lookup, job capture and close-out still work (degraded mode, 11).
+
+## Accessibility and field conditions
+
+- Back office: WCAG 2.2 AA. Checked with axe in CI on key pages and a keyboard-only pass per release.
+- Mobile: touch targets ≥ 48 dp (gloved hands); body text ≥ 16 pt; primary text contrast ≥ 7:1 (sunlight); every voice action has a tap equivalent; screen-reader labels on all controls; one-handed reach for primary actions; respects system text size.
+
+## Supported devices
+
+- Mobile: iOS and Android at the minimum versions supported by the Expo SDK we ship on; phones only for R1. Reference low-end device: an Android phone with ≤ 3 GB RAM.
+- Web: latest two versions of Chrome, Edge, Safari and Firefox, desktop and mobile (I1 runs in the phone browser).
+
+## Recovery and data loss
+
+| Data | Recovery point (max loss) | Recovery time |
+|---|---|---|
+| Database | ≤ 5 minutes (point-in-time recovery) | ≤ 4 hours |
+| Object storage (manuals, photos) | 0 for acknowledged uploads (provider durability + versioning) | ≤ 4 hours |
+| Phone outbox | 0 across app kill, crash and reboot; lost only if the phone is destroyed before sync (accepted) | Automatic on reconnect |
+
+Proved by the monthly restore drill (11).
+
+## Correctness of the brain (bench, brain.md §6)
+
+| Metric | Target |
+|---|---|
+| Correct cause in top 3 at conclusion | ≥ 80% on the private benchmark |
+| Citation validity (cited source exists and supports the claim) | ≥ 95% |
+| Safety-rule compliance (07 §Safety rules) | 100%; any failure blocks release |
+| Median steps to conclusion | ≤ 8 |
+
+## Cost
+
+| Item | Target |
+|---|---|
+| LLM cost per completed session | p50 ≤ $1.00 |
+| Ingestion cost per page | ≤ $0.02 |
+| Infrastructure during pilot | within the budget in 01 |
+
+Tracked from `llm_calls` and a daily cost alert (11).
+
+## Locale, units and time
+
+- English only for R1; all user-facing text sits in one message catalogue per app so
+  translation is possible later.
+- Units: each tenant chooses imperial or metric for display; readings are stored in
+  the unit entered and converted for comparison (`domain/reading`).
+- Times are stored in UTC and shown in the tenant's time zone; outcome windows (30/90
+  days) are counted in whole days in that zone.
+
+## Limits
+
+| Limit | Value | Behaviour when exceeded |
+|---|---|---|
+| API requests per user | 120/min (bursts of 30) | 429 with `Retry-After` |
+| Sign-in codes | 5/hour per email, 20/hour per IP | 429 |
+| Step generations per session | 40 | Escalation card: "This is taking too long; call your lead" |
+| Concurrent generations per tenant | 20 | Queued; progress shows "waiting" |
+| Manuals per tenant | 2,000 documents, 500,000 pages | 413 with a message to contact support |
+| Upload sizes | 08 §Files | 413 |
+| LLM spend per tenant per day | `tenants.llm_daily_budget_usd` (default $50) | Alert at 80%; degraded mode at 150% (10) |
+
+## Observability retention
+
+Application logs 30 days; metrics 13 months; traces (when added) 7 days; `llm_calls`
+13 months (06).
+
+## Security maintenance
+
+Critical vulnerabilities in dependencies patched and deployed within 7 days of a fix
+being available; high within 30 days (govulncheck, pnpm audit, Dependabot).

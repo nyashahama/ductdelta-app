@@ -1,0 +1,7 @@
+extends:
+  - recommended
+rules:
+  operation-4xx-response: error
+  no-unused-components: error
+  # The only server listed is local development on purpose.
+  no-server-example.com: off
