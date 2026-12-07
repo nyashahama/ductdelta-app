@@ -64,6 +64,8 @@ Expensive-to-reverse choices. New ones are appended with a date.
 | 11 | Client-generated UUIDv7 IDs for every created record | Server IDs | Offline creation and idempotent retries | H |
 | 12 | Fencing tokens (`pending_step_attempt`) + thin `NOTIFY` envelopes for step streaming | Payload-in-NOTIFY; unfenced seq leases | Prevents duplicate step cards across lease recovery and avoids Postgres's 8 KB `NOTIFY` limit | M |
 | 13 | Static Astro marketing site (`apps/site`) decoupled from the Go backend | Serving marketing pages from `cmd/server` | Zero coupling to application database or deploys; fast static edge delivery | L |
+| 14 | Single dedicated `LISTEN` multiplexer connection per server instance (`18-runtime.md`) | One Postgres connection per SSE client; Redis Pub/Sub | Supports 300+ concurrent SSE streams with 1 DB connection per server and zero extra infrastructure | L |
+| 15 | Per-instance token-bucket API rate limiting + PostgreSQL-backed auth rate limits (`16-web.md`) | Redis rate limiter | Zero external dependency; strict cross-instance cap on sign-in codes where abuse risk sits | L |
 
 ## Technology
 

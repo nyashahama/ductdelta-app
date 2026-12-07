@@ -2,6 +2,10 @@
 
 ## Principles for the field
 
+(See [16-web.md](16-web.md) for the exact `/app/*` and `/admin/*` HTML/HTMX route
+contracts and [17-mobile.md](17-mobile.md) for the Expo Router tree, on-device SQLite
+schema, offline sync state machine, and sunlight ≥ 7:1 design tokens.)
+
 - One thing at a time: the current step card fills the screen; history scrolls above it.
 - Gloves and sunlight: large targets, high contrast, no hover, no small toggles (03).
 - Hands are busy: push-to-talk and the camera are always one tap away; voice is never required.

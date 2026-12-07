@@ -382,6 +382,24 @@ DO $$ BEGIN
           'feedback', '{"v": 1, "for_card_seq": 1, "reason": "wrong_unit_type", "request_alternative": true}');
 END $$;
 
+-- 30. Manual uploads require sha256; audio uploads can be marked purged_at past 90 days.
+DO $$ BEGIN
+  INSERT INTO uploads (key, tenant_id, kind, content_type, bytes, uploaded_by)
+  VALUES ('t/0190a000-0000-7000-8000-00000000000a/uploads/nohash.pdf',
+          '0190a000-0000-7000-8000-00000000000a', 'manual', 'application/pdf', 100,
+          '0190a000-0000-7000-8000-0000000000a1');
+  RAISE EXCEPTION '30: manual upload without sha256 accepted';
+EXCEPTION WHEN check_violation THEN NULL;
+END $$;
+DO $$ BEGIN
+  INSERT INTO uploads (key, tenant_id, kind, content_type, bytes, uploaded_by, referenced_at)
+  VALUES ('t/0190a000-0000-7000-8000-00000000000a/uploads/clip.m4a',
+          '0190a000-0000-7000-8000-00000000000a', 'audio', 'audio/mp4', 5000,
+          '0190a000-0000-7000-8000-0000000000a1', now());
+  UPDATE uploads SET purged_at = now()
+  WHERE key = 't/0190a000-0000-7000-8000-00000000000a/uploads/clip.m4a';
+END $$;
+
 COMMIT;
 
 -- 19. A tenant marked for offboarding is deleted completely (incl. exports, llm_calls, auth_codes).
@@ -415,4 +433,4 @@ BEGIN
   IF missing IS NOT NULL THEN RAISE EXCEPTION '20: RLS missing on %', missing; END IF;
 END $$;
 
-\echo 'schema checks passed (29 groups)'
+\echo 'schema checks passed (30 groups)'

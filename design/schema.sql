@@ -187,12 +187,14 @@ CREATE TABLE uploads (
   uploaded_by   uuid NOT NULL,
   created_at    timestamptz NOT NULL DEFAULT now(),
   referenced_at timestamptz,  -- set when a record starts using the object; NULL after 24 h means sweep it
+  purged_at     timestamptz,  -- set when object blob is deleted from R2 (e.g. 90-day audio retention or document delete)
   UNIQUE (tenant_id, key),
   CHECK (substr(key, 3, 36) = tenant_id::text),
   CHECK (kind <> 'manual' OR sha256 IS NOT NULL),
   FOREIGN KEY (tenant_id, uploaded_by) REFERENCES users (tenant_id, id)
 );
-CREATE INDEX uploads_unreferenced ON uploads (created_at) WHERE referenced_at IS NULL;
+CREATE INDEX uploads_unreferenced ON uploads (created_at) WHERE referenced_at IS NULL AND purged_at IS NULL;
+CREATE INDEX uploads_audio_purge ON uploads (created_at) WHERE kind = 'audio' AND purged_at IS NULL;
 
 -- ---------------------------------------------------------------------------
 -- Library
@@ -258,6 +260,7 @@ CREATE INDEX pages_tsv ON pages USING gin (tsv);
 -- so tenant RLS + document_models filters never starve small tenants of recall.
 CREATE INDEX pages_embedding ON pages USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX pages_pending ON pages (document_id) WHERE status = 'pending';
+CREATE INDEX pages_unembedded ON pages (document_id) WHERE status = 'done' AND embedding IS NULL;
 
 -- Scoped to (document_id, page_id); model filtering joins through document_models
 -- so multi-model manuals and duplicate-upload model links stay in sync automatically.

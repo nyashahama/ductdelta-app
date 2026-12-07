@@ -1,0 +1,135 @@
+# 16 HTTP layer, middleware and web routes (`internal/web`)
+
+`internal/web` serves three surfaces from one `net/http.ServeMux` (`cmd/server`):
+1. **`/v1/*`** — JSON + SSE API ([openapi.yaml](openapi.yaml), [08-interfaces.md](08-interfaces.md)).
+2. **`/app/*`** — I1 phone-browser field UI (server-rendered `templ` + `htmx`).
+3. **`/admin/*`** — Lead and Admin back office (server-rendered `templ` + `htmx`).
+
+Handlers parse, validate, authorize (`auth.Require`), and delegate to `internal/app`
+services. Handlers never contain business logic or run SQL.
+
+## 1. HTTP middleware stack (outermost → innermost)
+
+Every request traverses these layers in strict order:
+
+1. **Request ID (`requestid`):** reads `X-Request-ID` (ASCII printable ≤ 64 chars) or
+   generates a UUIDv7; echoes `X-Request-ID` on response; attaches to `ctx`.
+2. **Panic recovery (`recoverer`):** catches panics, logs structured stack trace with
+   `request_id`, returns `500` Problem JSON (`/v1/*`) or HTML error page (`/app/*`, `/admin/*`).
+3. **Structured access log & Prometheus metrics (`observe`):** records `method`, matched
+   route pattern (never raw IDs), `status`, `duration_ms`, `bytes`, `request_id`,
+   `tenant_id`, `user_id` (enriched after auth). Skips noisy `GET /healthz` success logs.
+4. **Client IP resolution (`realip`):** trusts `Fly-Client-IP` / rightmost non-trusted hop
+   in `X-Forwarded-For` **only** when `RemoteAddr` matches `TRUSTED_PROXY_CIDRS`; otherwise
+   uses `RemoteAddr` directly so callers cannot spoof IP rate limits.
+5. **Security headers (`sec_headers`):**
+   - `X-Content-Type-Options: nosniff`
+   - `X-Frame-Options: DENY`
+   - `Referrer-Policy: strict-origin-when-cross-origin`
+   - `Strict-Transport-Security: max-age=63072000; includeSubDomains` (when `BASE_URL` is `https://`)
+   - `Content-Security-Policy` (HTML routes):
+     `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`
+     (no inline scripts; htmx loaded from `/static/htmx.min.js`).
+6. **Body size cap (`maxbytes`):** wraps `r.Body` with `http.MaxBytesReader` (default
+   1 MB for JSON/form requests; 2 MB for `/v1/sync`).
+7. **Minimum mobile version gate (`appversion`, `/v1/*` only):** if `X-App-Version` is
+   present and semver < `MIN_MOBILE_APP_VERSION`, returns `426 upgrade_required`.
+8. **Authentication (`auth`, skipped on `/healthz`, `/readyz`, `/static/*`, `/v1/auth/email/*`, `/app/sign-in`):**
+   - `/v1/*`: accepts `Authorization: Bearer <token>` OR `dd_session` cookie.
+   - `/app/*`, `/admin/*`: accepts `dd_session` cookie; unauthenticated `GET` redirects
+     `303` to `/app/sign-in?next=<safe-relative-path>` (rejecting `//` or scheme URLs to
+     prevent open redirects); unauthenticated HTMX requests return `HX-Redirect: /app/sign-in`.
+   - Calls `resolve_auth_session(sha256(token))`; extends sliding `expires_at` (capped at
+     `absolute_expires_at`) asynchronously/throttled at most once per 15 min (cookie) or
+     1 hour (bearer).
+9. **CSRF verification (`csrf`):** enforced on every `POST`, `PATCH`, `DELETE` when
+   authenticated via `dd_session` cookie (not required for Bearer tokens). Verifies
+   `X-CSRF-Token` header or `_csrf` form field equals
+   `HMAC-SHA256(AUTH_CODE_SECRET, "csrf:" + session_id)` in constant time. Rejects with
+   `403 forbidden`.
+10. **Rate limiter (`ratelimit`):**
+    - Authenticated API/web requests: in-memory per-instance token bucket keyed by
+      `user_id` — **120 req/min, burst 30** (ADR-15; simple, zero DB overhead, acceptable
+      at 1–5 server instances). Returns `429 rate_limited` with `Retry-After`.
+    - Sign-in endpoints (`/v1/auth/email/start`, `/v1/auth/email/verify`, `/app/sign-in`):
+      **PostgreSQL-backed** sliding 1-hour window on `auth_codes` (**5/hour per email**,
+      **20/hour per resolved IP**) so limits hold strictly across all instances.
+    - SSE streams (`/v1/sessions/{id}/stream`, `/app/sessions/{id}/stream`): max **5
+      concurrent streams per user** (returns `429` above limit).
+
+## 2. Static assets (`/static/*`)
+
+Embedded in the Go binary via `go:embed` (`internal/web/static/`): `htmx.min.js`,
+`htmx-ext-sse.js`, `app.css`, `app.js` (tiny progressive-enhancement helpers for
+copy-to-clipboard, browser SHA-256 manual upload PUT, and nameplate camera preview).
+Served with content-hash query string (`?v=<sha256-8>`) and
+`Cache-Control: public, max-age=31536000, immutable`.
+
+## 3. I1 Field Web routes (`/app/*`, all authenticated roles)
+
+Built mobile-first (touch targets ≥ 48 px, body ≥ 16 px, ≥ 7:1 sunlight contrast).
+HTMX requests (`HX-Request: true`) receive targeted HTML fragments; direct browser
+loads receive the full shell layout.
+
+| Method & Path | Purpose | HTMX / SSE behaviour |
+|---|---|---|
+| `GET /app/sign-in` | Email + 6-digit code sign-in screen (UC1) | Public; supports `?email=` (from invite) and `?next=` |
+| `POST /app/sign-in/start` | Request 6-digit code | Swaps `#sign-in-form` with code-entry step |
+| `POST /app/sign-in/verify` | Verify code, set `dd_session` cookie | `HX-Redirect` to safe `?next=` or `/app/jobs` |
+| `POST /app/sign-out` | Revoke current cookie session, clear cookie | Redirect `303` to `/app/sign-in` |
+| `GET /app/jobs` | Today's & open assigned jobs list | Filter tabs (`open`, `closed`, `cancelled`) swap `#jobs-list` |
+| `POST /app/jobs` | Create new job | Redirect `303` to `/app/jobs/{id}` |
+| `GET /app/jobs/{id}` | Job detail: asset card, manual chip, primary CTA | Shows Identify → Start/Resume diagnosis → Close-out |
+| `POST /app/jobs/{id}/cancel` | Cancel empty job (UC13) | Redirect `303` to `/app/jobs` |
+| `GET /app/jobs/{id}/identify` | Upload/camera nameplate photo + confirm asset form (UC4) | Direct R2 PUT via `app.js` → `POST /v1/assets/identify` → pre-filled form |
+| `POST /app/jobs/{id}/asset` | Confirm new asset or link existing asset | Redirect `303` to `/app/jobs/{id}` |
+| `POST /app/jobs/{id}/start` | Start or resume diagnostic session (UC5) | Redirect `303` to `/app/sessions/{sid}` |
+| `GET /app/jobs/{id}/close` | Close without session form (UC18) | Full page |
+| `POST /app/jobs/{id}/close` | Submit fix record without session | Redirect `303` to `/app/fix-records/{fid}` |
+| `GET /app/sessions/{id}` | Live diagnosis screen (history + current step card) | When `position == pending`, mounts `hx-ext="sse" sse-connect="/app/sessions/{id}/stream"` |
+| `GET /app/sessions/{id}/stream` | HTML-fragment SSE stream (`progress`, `card`, `error`) | Reuses same `LISTEN` multiplexer as `/v1/sessions/{id}/stream`; sends rendered `templ` card fragment on `card` |
+| `POST /app/sessions/{id}/events` | Submit reading, answer, skip, correction, feedback, note, resume | Swaps `#active-step` with skeleton + SSE mount |
+| `POST /app/sessions/{id}/conclusion` | Accept or reject conclusion (UC7) | Accept redirects to `/app/sessions/{id}/close`; reject swaps `#active-step` |
+| `POST /app/sessions/{id}/abandon` | Abandon session (UC15) | Redirect `303` to `/app/jobs/{job_id}` |
+| `GET /app/sessions/{id}/close` | Close-out form pre-filled from `brain.DraftFix` | Fallback empty form if draft 503 |
+| `POST /app/sessions/{id}/close` | Confirm fix record (T3) | Redirect `303` to `/app/fix-records/{fid}` |
+| `GET /app/fix-records/{id}` | Saved confirmation + copyable `fsm_summary` + 24 h edit button | Copy button via `app.js` |
+| `GET /app/assets/{id}` | Asset detail + service history newest first (UC17) | Links to prior fix records and transcripts |
+| `GET /app/library` | Search manuals (UC3) | Live search form (`hx-get`, 250 ms debounce) swaps `#library-results` |
+| `GET /app/library/pages/{id}` | Citation & page viewer (high-res image + text + warnings) | Pinch-zoomable page view |
+| `GET /app/me` | Signed-in devices list, sign out device (UC19), sign out | `POST /app/me/sessions/{id}/revoke` swaps device row |
+
+## 4. Back-office routes (`/admin/*`, Lead & Admin)
+
+All `/admin/*` routes require `Lead` or `Admin`; Admin-only routes return `403` for Leads
+and are omitted from navigation for Leads.
+
+| Method & Path | Role | Purpose |
+|---|---|---|
+| `GET /admin` | Lead+ | Redirect `303` to `/admin/fixes` |
+| `GET /admin/fixes` | Lead+ | Review queue (filterable by `reviewed`, `outcome`) |
+| `GET /admin/fixes/{id}` | Lead+ | Side-by-side fix record editor + full session transcript & citations |
+| `POST /admin/fixes/{id}` | Lead+ | Save edits (`If-Match` version in hidden field); 412 renders side-by-side diff |
+| `POST /admin/fixes/{id}/review` | Lead+ | Mark reviewed + optional outcome override (UC9) |
+| `GET /admin/documents` | Lead+ | Manuals list with live ingestion progress (`hx-trigger="every 5s"` while any processing) |
+| `GET /admin/documents/new` | Lead+ | Upload manual form (browser WebCrypto SHA-256 → `/v1/uploads` → direct R2 PUT → `/v1/documents`) |
+| `GET /admin/documents/{id}` | Lead+ | Document detail, failed pages list, edit title/models, Retry, Delete (UC14) |
+| `POST /admin/documents/{id}` | Lead+ | Update title, kind, or linked `equipment_model_ids` |
+| `POST /admin/documents/{id}/retry` | Lead+ | Retry failed pages |
+| `POST /admin/documents/{id}/delete` | Lead+ | Delete document (with confirmation dialog) |
+| `GET /admin/models` | Lead+ | Equipment catalogue search + add model form |
+| `POST /admin/models` | Lead+ | Create manufacturer + equipment model |
+| `GET /admin/jobs`, `GET /admin/jobs/{id}` | Lead+ | Tenant-wide job list and detail + Reopen closed job form (`POST /admin/jobs/{id}/reopen`) |
+| `GET /admin/sites`, `POST /admin/sites/{id}` | Lead+ | Site list and edit form |
+| `GET /admin/users` | Admin | User directory + invite form (`POST /admin/users`) |
+| `POST /admin/users/{id}` | Admin | Change name/role or deactivate/reactivate (UC11) |
+| `GET /admin/imports` | Admin | CSV import list + upload form (`sites`/`assets`/`jobs`, mandatory dry-run preview before apply, UC12) |
+| `GET /admin/imports/{id}` | Admin | Import progress/counts + Apply button (from dry run) + Download rejected CSV |
+| `GET /admin/exports`, `POST /admin/exports` | Admin | Request & list tenant exports (UC16) |
+| `GET /admin/exports/{id}` | Admin | Export status + authenticated Download button (issues fresh 10-min presigned R2 GET) |
+
+## 5. Error, flash and CSRF conventions for HTML routes
+
+- Every `<head>` includes `<meta name="csrf-token" content="…">`, and `<body hx-headers='{"X-CSRF-Token": "…"}'>` automatically attaches CSRF to all HTMX mutations; plain `<form>` elements include `<input type="hidden" name="_csrf" value="…">`.
+- Validation errors (`422`) re-render the form fragment with HTTP `422` (configured in HTMX via `response-targets` / `hx-on::before-swap` so `422` swaps inline), highlighting invalid fields with `aria-invalid="true"` and `aria-describedby` pointing at plain-language error messages.
+- Flash notices use an `HttpOnly; SameSite=Lax` single-read cookie (`dd_flash`) cleared on render.

@@ -119,7 +119,10 @@ being stored or streamed:
    feedback (`regenerated = true`); if the retry still violates, the server replaces it
    with a deterministic escalation `ask` card (`escalation = true`).
 
-Every rule has table-driven unit tests and bench cases (brain.md §6).
+Every rule has table-driven unit tests and bench cases (brain.md §6). The exact
+unit-conversion matrix, physical out-of-range thresholds, verbatim safety notes,
+bypass detection rules, transition guard table, and FSM summary format are fixed in
+[14-domain.md](14-domain.md).
 
 ## Algorithms
 

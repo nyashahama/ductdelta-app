@@ -7,18 +7,23 @@ job ends as a structured fix record, labelled later by whether the unit came bac
 
 ## Status
 
-**Design v1.1: complete for SDLC phases 1–3** (define, feasibility and plan, design).
-Everything below is the agreed contract that implementation builds on. Code that
-disagrees with the design is a bug in one of them; fix whichever is wrong, in the
-same pull request.
+**Design v2.0: complete and build-ready (M1–M13 implementation contract).**
+Everything below is the agreed, zero-ambiguity contract that implementation builds on
+without guesswork. Code that disagrees with the design is a bug in one of them; fix
+whichever is wrong, in the same pull request.
 
-*v1.1 hardening:* fixes reopened-job multi-fix-record support, multi-model `fault_codes`/
-`parts` sharing via `document_models`, fenced step-generation leases (`pending_step_attempt`)
-with `LISTEN`-before-replay and thin `NOTIFY` envelopes, R2-enforced SHA-256 manual
-uploads, `exports` tracking and `purge_llm_calls()` retention, HMAC-hashed sign-in codes
-with absolute session lifetimes, `Idempotency-Key` retries, `feedback` events,
-the 6-stage deterministic safety pipeline, back-office `/admin` UX, low-cardinality
-Prometheus metrics, and full alignment with the scaffolded `apps/site` and `cmd/admin` layout.
+*v2.0 build-ready expansion:* adds implementation-level contracts for every package in
+[repo-layout.md](repo-layout.md) — [14-domain.md](14-domain.md) (ID types, unit algebra,
+physical bounds, verbatim 5-category safety matrix, bypass rules, FSM summary format),
+expanded [brain.md](brain.md) (exact tool & structured-output schemas, loop caps,
+prompt-cache breakpoints, search regex/RRF math, labeller SQL, 10-case eval matrix),
+[15-jobs.md](15-jobs.md) (all 17 River jobs, queues, concurrency, unique keys, PDFium/EXIF
+pipelines, CSV import, streaming export archive, email templates), [16-web.md](16-web.md)
+(middleware stack, CSP, proxy IP, rate limits, `/app/*` and `/admin/*` route maps),
+[17-mobile.md](17-mobile.md) (on-device SQLite DDL, 250 MB cache cap, sync state machine,
+sunlight ≥ 7:1 tokens), and [18-runtime.md](18-runtime.md) (env catalog, PG pool budget,
+single-connection `LISTEN` multiplexer, `cmd/admin` CLI, Dockerfile, k6 load tests, OEM
+seed catalogue).
 
 Machine-checked parts:
 
@@ -67,6 +72,11 @@ These do not block implementation of M1–M7; each has an owner and a slot in th
 | 11 | [11-operations.md](11-operations.md) | Deployment, monitoring, failure and recovery, backups, restore drills, verification matrix |
 | 12 | [12-events.md](12-events.md) | Every session event kind and payload, validity rules, the state reducer, model input mapping |
 | 13 | [13-flows.md](13-flows.md) | Today's versus the future workflow; sequence diagrams for the key flows |
+| 14 | [14-domain.md](14-domain.md) | Pure domain contract: ID types, sentinel errors, unit algebra & bounds, verbatim safety/bypass rules, transitions, FSM summary |
+| 15 | [15-jobs.md](15-jobs.md) | All 17 River jobs (queues, unique keys, retries), PDFium/EXIF pipelines, CSV import, streaming export archive, email templates |
+| 16 | [16-web.md](16-web.md) | HTTP middleware order, security headers/CSP, rate limiting, complete `/app/*` and `/admin/*` HTMX/SSE route maps |
+| 17 | [17-mobile.md](17-mobile.md) | Expo Router tree, on-device SQLite DDL, sync engine state machine, SSE client, sunlight ≥ 7:1 design tokens |
+| 18 | [18-runtime.md](18-runtime.md) | Complete env catalog, PG connection pool & `LISTEN` multiplexer, `cmd/admin` CLI, Dockerfile, k6 load tests, OEM seed catalogue |
 | — | [schema.sql](schema.sql) | The complete PostgreSQL 18 schema (tables, constraints, RLS, functions, grants) |
 | — | [schema_test.sql](schema_test.sql) | Assertions about the schema, run as the runtime role |
 | — | [openapi.yaml](openapi.yaml) | The complete HTTP API contract (OpenAPI 3.1) |
@@ -86,14 +96,14 @@ These do not block implementation of M1–M7; each has an owner and a slot in th
 | 6 Compare ways to solve the problem | 04 §Options, §Cost model |
 | 7 Test the riskiest assumption | 04 §Spikes |
 | 8 Plan the first usable increment | 04 §First increment, §Delivery plan |
-| 9 Choose the architecture | 05 §Components, §Decision records |
-| 10 Design the data | 06, schema.sql, schema_test.sql |
-| 11 Design rules and algorithms | 07, 12, brain.md |
-| 12 Define the interfaces | 08, openapi.yaml, 12 |
-| 13 Design the user interaction | 09 |
-| 14 Security and privacy | 10 |
-| 15 Technology and operating environment | 05 §Technology, §Operating environment |
-| 16 Failure and recovery | 11, 07 §Interrupted operations |
+| 9 Choose the architecture | 05 §Components, §Decision records; 18 §Pooling & LISTEN |
+| 10 Design the data | 06, schema.sql, schema_test.sql; 17 §SQLite |
+| 11 Design rules and algorithms | 07, 12, 14, brain.md, 15 |
+| 12 Define the interfaces | 08, openapi.yaml, 12, 16 |
+| 13 Design the user interaction | 09, 16, 17 |
+| 14 Security and privacy | 10, 16 §Middleware |
+| 15 Technology and operating environment | 05 §Technology, §Operating environment; 18 |
+| 16 Failure and recovery | 11, 07 §Interrupted operations, 15, 17 §Sync, 18 |
 
 ## Branching
 

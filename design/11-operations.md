@@ -54,7 +54,9 @@ expired/revoked auth sessions > 30 d, `idempotency_keys` > 30 d), `expire_export
 (hourly: delete R2 archives > 7 d, mark `expired`), `cleanup_audio_blobs` (daily: delete
 R2 audio > 90 d), `anonymize_deactivated_users` (daily: > 30 d), `purge_old_logs`
 (weekly: `purge_llm_calls` > 13 months, `purge_audit_log` > 2 years), and `label_outcomes`
-(daily, 30/90-day windows). OpenTelemetry traces added when needed.
+(daily, 30/90-day windows). OpenTelemetry traces added when needed. Full River queue/job
+parameters are fixed in [15-jobs.md](15-jobs.md); environment config, connection pooling,
+`LISTEN` multiplexing, `cmd/admin`, packaging, and k6 load tests are in [18-runtime.md](18-runtime.md).
 
 ## Failure handling
 
