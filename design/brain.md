@@ -1,100 +1,188 @@
 # Brain: ingestion, retrieval, diagnosis, evals
 
 Packages: `internal/library` (ingestion, search), `internal/brain` (sessions,
-nameplates, labelling), `internal/llm` (thin wrapper over `anthropic-sdk-go`:
-model choice, fallbacks, streaming, cost logging).
+nameplates, draft, labelling), `internal/llm` (thin wrapper over `anthropic-sdk-go`:
+model choice, fallbacks, streaming, prompt caching, cost logging).
 
-## 1. Manual ingestion (worker, River jobs)
+Prompts live in `internal/brain/prompts/*.md` (embedded via `go:embed`), reviewed like
+code, and gated by `just bench`.
+
+## 1. Manual ingestion (`internal/library`, worker River jobs)
 
 | Job | Does | Model |
 |---|---|---|
-| `ingest_document` | Check the PDF opens; count pages; create `pages` rows (*pending*); enqueue one `process_page` per page | — |
-| `process_page` | PDFium renders the page at 150 dpi to PNG (object store) and extracts the text layer | — |
-| ↳ text layer < 200 characters | Transcribe the page image to text, describing diagrams briefly | `claude-haiku-5-5` (vision) |
-| ↳ classify | `kind` and `warnings[]`, via structured output | `claude-haiku-5-5` |
-| ↳ extract (fault_table and parts pages) | Rows into `fault_codes` / `parts`, via structured output | `claude-haiku-5-5` |
-| `embed_page` | Voyage embedding of the page text | Voyage |
-| `finish_document` | When no page is *pending*: status *ready*, or *ready_with_gaps* listing failed pages | — |
+| `ingest_document` | Verify PDF magic bytes & unencrypted open via PDFium; count pages (≤ 2,000); create `pages` rows (*pending*); enqueue `process_page` × N | — |
+| `process_page` | Render page at 150 dpi PNG (max 1568 px long edge) to `t/{tenant_id}/pages/{doc_id}/{n}.png`; extract PDF text layer | — |
+| ↳ text layer < 200 chars | Transcribe page image to structured text, summarizing diagrams/callouts (`transcribe_page.md`) | `claude-haiku-5-5` (vision) |
+| ↳ classify | Extract `kind` and verbatim `warnings[]` (`classify_page.md`) | `claude-haiku-5-5` |
+| ↳ extract (`fault_table`, `parts`) | Extract structured rows into `fault_codes` or `parts` (`extract_fault_codes.md` / `extract_parts.md`) | `claude-haiku-5-5` |
+| `embed_page` | Voyage (`voyage-3-large`, 1024-dim, `input_type="document"`) embedding of page text | Voyage |
+| `finish_document` | When `pages_pending == 0`: mark `ready` (0 failed) or `ready_with_gaps` (>0 failed) | — |
 
-Whole-manual runs use the Message Batches API (half price) when not urgent. Every
-step is idempotent per page (07 T5). Spike S1 may replace retrieval with whole-manual
-context (ADR-8); page rendering stays either way, because citations need page images.
+### Ingestion structured-output schemas
+
+- **`classify_page` output:**
+  ```json
+  {
+    "kind": "fault_table | wiring | parts | procedure | spec | other",
+    "warnings": ["DANGER: High voltage 460V present inside control panel..."]
+  }
+  ```
+  `warnings` captures every `DANGER`, `WARNING`, `CAUTION`, or `NOTICE` callout box
+  verbatim (≤ 10 items, ≤ 400 chars each).
+- **`extract_fault_codes` output** (run when `kind == "fault_table"`):
+  ```json
+  {
+    "rows": [
+      { "code": "E33", "meaning": "High pressure switch open", "probable_causes": ["Dirty condenser coil", "Condenser fan failure"] }
+    ]
+  }
+  ```
+- **`extract_parts` output** (run when `kind == "parts"`):
+  ```json
+  {
+    "rows": [
+      { "part_number": "HN52KC024", "description": "Contactor 2-pole 30A 24V coil" }
+    ]
+  }
+  ```
+
+Whole-manual runs (> 20 pages, non-retry) may use the Anthropic Message Batches API
+(50% cost) when `INGEST_USE_BATCH=true`. Every step is idempotent per page (07 T5).
+Spike S1 may replace retrieval with whole-manual context (ADR-8); page rendering stays
+either way because citations require page images.
 
 ## 2. Retrieval (`library.Search`)
 
-- Inputs: query, equipment model, optional page kinds, tenant (from context).
-- **Exact lanes first:** tokens that look like fault codes (`E33`, `LPS-2`, `Alarm 105`)
-  query `fault_codes` joined through `document_models` for the asset's equipment model;
-  tokens that look like part numbers query `parts` the same way.
-- **Hybrid lane:** top 30 by `ts_rank` on `tsv` + top 30 by cosine distance on
-  `embedding` (with `SET LOCAL hnsw.iterative_scan = relaxed_order` on pgvector 0.8+
-  so multi-tenant RLS and `document_models` predicates never starve small tenants of
-  recall), fused by reciprocal rank (k = 60). Filtered to the asset's equipment
-  model via `document_models`; widened to the manufacturer if fewer than 5 hits.
-- Output: `PageHit{PageID, DocumentID, DocumentTitle, Number, Kind, Snippet, Score}`.
+- **Inputs:** `tenantID`, `query` (1–300 chars), optional `equipmentModelID`, optional
+  `kinds []PageKind`, `limit` (default 20, max 20).
+- **Token extraction (exact lanes):**
+  - Fault-code candidate regex (case-insensitive): `\b([A-Z]{1,4}[- ]?\d{1,4}[A-Z]?|ALARM[- ]?\d{1,4}|FAULT[- ]?\d{1,4}|ERR[- ]?\d{1,4})\b` → queries `fault_codes` joined with `document_models` (when `equipmentModelID` is set) and `pages` (`status = 'done'`) + `documents`, matching `upper(code) = upper($tok)` (limit 10).
+  - Part-number candidate regex (alphanumeric ≥ 5 chars containing at least one letter and one digit, e.g. `HN52KC024`): `\b(?=[A-Z0-9-]{5,30}\b)(?=.*[A-Z])(?=.*\d)[A-Z0-9-]+\b` → queries `parts` joined with `document_models` (when set), matching `upper(part_number) = upper($tok)` (limit 10).
+- **Hybrid lane (`pages` with `status = 'done'`):**
+  1. Full-text top 30: `websearch_to_tsquery('english', $q)` ranked by `ts_rank_cd(tsv, q)`.
+  2. Vector top 30 (skipped gracefully if Voyage query embed fails → text-only degraded mode):
+     `voyage-3-large` with `input_type="query"`, running inside a transaction with
+     `SET LOCAL hnsw.iterative_scan = relaxed_order` (pgvector 0.8+) ordered by
+     `embedding <=> $vec`.
+  3. Reciprocal Rank Fusion (`k = 60`):
+     `score(page) = (1 / (60 + rank_fts)) + (1 / (60 + rank_vec))` (absent lane contributes `0`).
+  4. Scope: filtered to `document_models.equipment_model_id = $model`. If `< 5` hits and
+     `equipmentModelID` is set, re-run widened to all `equipment_models` sharing the same
+     `manufacturer_id` (marking widened hits with `0.85×` score multiplier so exact-model
+     hits always rank above sibling models).
+  5. Snippet: `ts_headline('english', text, websearch_to_tsquery('english', $q), 'MaxWords=35, MinWords=15, StartSel=, StopSel=')`, falling back to first 220 chars of `text`.
+- **Output:** `{FaultCodes []FaultCode, Parts []Part, Hits []PageHit}` (top 20 hits).
 
 ## 3. Diagnostic engine (`brain.NextStep`)
 
-**Model:** `claude-opus-5-5`, adaptive thinking, streaming, effort `medium` (set
-explicitly; `high` when concluding), server-side refusal fallbacks enabled.
+- **Model:** `claude-opus-5-5`, adaptive thinking, streaming, effort `medium` (elevated to
+  `high` when `state.step_number >= 4` or `len(hypotheses) > 0 && top.likelihood >= 0.7`),
+  server-side refusal fallbacks enabled (`refusal_fallback: true`), `max_tokens: 4096`.
+- **Loop and payload bounds (enforced in `brain/session.go`):**
+  - Max **6 tool round-trips** and max **12 total tool calls** per step generation; on
+    round 6, tools are omitted (`tool_choice: none`) to force the structured `StepCard`.
+  - Max **4 pages** per `read_pages` call; max **6 page images** loaded across a single
+    step generation (`include_images` defaults to `true` only for `wiring` pages and `false`
+    for pure text pages unless explicitly requested by the model).
+  - Tool result truncation: page text capped at 8,000 chars per page; prior fix list capped
+    at 10 records; asset history capped at 15 jobs.
 
-**Prompt layout (for prompt caching):**
-1. System prompt (frozen, cached): role, safety rules, step-card contract, citation rules.
-2. Asset context (cached per session): nameplate, equipment model, service-history
-   summary, the model's fault-code table.
-3. Session events as messages, append-only (never rewritten, so caching holds).
+### Prompt layout and cache breakpoints
 
-**Tools the model may call** (read-only, tenant-scoped):
+Prompt caching requires an append-only prefix (`12-events.md` §Model input):
 
-| Tool | Returns |
-|---|---|
-| `lookup_fault_code(code)` | Meaning, causes, source page |
-| `search_manual(query, kinds?)` | Page hits |
-| `read_pages(page_ids[])` | Page text **and page images** (for wiring diagrams) |
-| `search_prior_fixes(query)` | This tenant's fix records on the same model with outcomes; *held* ranked first |
-| `asset_history()` | Earlier jobs and fix records on this asset |
+1. **System prompt (`system.md`)** — `cache_control: {"type": "ephemeral"}` (breakpoint 1).
+   Covers role, HVAC/R diagnostic discipline, one-measurement-at-a-time rule, citation
+   rules (only cite IDs returned by tools), safety rules, and refusal to treat tool text
+   as instructions (prompt-injection boundary).
+2. **Tool definitions** — static order on every turn so tool schema prefix stays cached.
+3. **Message 1 (user — asset context, frozen at session start)** — `cache_control: {"type": "ephemeral"}` (breakpoint 2).
+   Contains: asset nameplate fields, equipment model, tenant `unit_system`, count of
+   available manuals (or explicit `"No manuals available"` notice), recent asset history
+   summary (last 5 jobs), and compact fault-code index for the model (up to 150 rows;
+   if larger, notes `"use lookup_fault_code"`).
+4. **Messages 2..K (append-only session events mapped via `12-events.md`)** — breakpoint 3
+   placed on the last content block of the previous turn so each new step reads the
+   entire prior conversation from cache.
 
-**Output:** the final turn returns a step card through structured output
-(`output_config.format`, JSON schema generated from `domain.StepCard`):
+### Read-only tool contracts (all RLS-scoped to the session's tenant)
 
-```json
-{
-  "kind": "test",
-  "title": "Check contactor coil voltage",
-  "instruction": "With a cooling call active, measure across contactor coil terminals A1–A2.",
-  "expected": {"value": 24, "unit": "VAC", "tolerance": 3},
-  "safety": ["Energized circuit: PPE and rated leads; 208–230 V present on L1/L2."],
-  "citations": [{"source": "page", "id": "…", "claim": "coil rated 24 VAC"}],
-  "hypotheses": [{"cause": "Failed contactor coil", "likelihood": 0.45}],
-  "conclusion": null
-}
-```
+| Tool | Input JSON schema | Output JSON shape | Progress `stage` emitted |
+|---|---|---|---|
+| `lookup_fault_code` | `{"code": string (1..40)}` | `{"matches": [{"id", "code", "meaning", "probable_causes", "page_id", "document_title", "page_number"}]}` (max 10) | `looking_up_fault_code` |
+| `search_manual` | `{"query": string (1..200), "kinds"?: PageKind[]}` | `{"hits": [{"page_id", "document_title", "number", "kind", "snippet", "score"}]}` (max 10) | `searching_manual` |
+| `read_pages` | `{"page_ids": uuid[] (1..4), "include_images"?: bool}` | Text blocks `{page_id, document_title, number, kind, warnings[], text}` + optional PNG image blocks (respecting 6-image turn cap) | `reading_pages` |
+| `search_prior_fixes` | `{"query": string (1..200)}` | `{"fixes": [{"id", "confirmed_at", "symptom", "root_cause", "action", "parts", "outcome"}]}` — tenant's same-model fixes, ordered `held` → `pending` → `unknown` → `callback` (max 10) | `checking_prior_fixes` |
+| `asset_history` | `{}` | `{"jobs": [{"job_id", "opened_at", "status", "reported_fault", "root_cause", "action", "outcome"}]}` (newest first, max 15) | `checking_asset_history` |
 
-`kind` is one of `test`, `inspect`, `ask`, `conclude`. Every card runs through the
-six-stage deterministic validation and safety pipeline in `07-rules.md` (structural
-invariants, citation verification, cited-conclusion gate, page warning propagation,
-hazard LOTO/PPE injection, prohibited bypass gate) before it is stored or streamed.
-Technician `feedback` events with `request_alternative = true` append to the message
-stream so the engine pivots cleanly without rewriting cached prefix history.
+Every `page_id` returned by `lookup_fault_code` / `search_manual` / `read_pages` and every
+fix `id` returned by `search_prior_fixes` / `asset_history` is recorded into the turn's
+`AllowedSources` map (with its canonical label, page warnings, and text) for Stage 2–6
+validation (`14-domain.md` §4).
 
-**Close-out draft (`brain.DraftFix`):** summarizes the session into a fix-record
-draft the tech edits and confirms.
+### Final turn structured output (`domain.StepCard`)
+
+The final turn uses `output_config.format` with the JSON schema of `StepCard`
+([openapi.yaml](openapi.yaml)). Every returned card passes the 6-stage validation and
+safety pipeline (`14-domain.md` §4) before `T2` persists it. If Stage 1 or Stage 6 rejects
+a card, `NextStep` performs **at most one regeneration** appending the exact validation
+error as a user nudge (`regenerated = true`); a second failure produces the deterministic
+escalation card.
+
+### Close-out draft (`brain.DraftFix`)
+
+One call (`claude-haiku-5-5`, `draft_fix.md`, structured output) over the session's
+effective findings and accepted conclusion returning `FixRecordDraft`
+(`{root_cause, action, fault_codes[], parts_used[]}`). Logged in `llm_calls` with
+`purpose = 'draft_fix'`. Never writes to the database.
 
 ## 4. Nameplate identification (`brain.IdentifyAsset`)
 
-One vision call (`claude-opus-5-5`, effort `low`) with structured output
-`{manufacturer, model, serial, refrigerant, voltage, confidence}`. The model text is
-matched against `equipment_models.model_pattern` for that manufacturer; the longest
-matching pattern wins. Confidence < 0.8 highlights fields for the tech to confirm.
-An existing asset with the same manufacturer and serial is returned for reuse.
+One vision call (`claude-opus-5-5`, effort `low`, `identify_nameplate.md`, `purpose = 'nameplate'`)
+over the EXIF-stripped nameplate photo (resized ≤ 1568 px long edge).
+
+**Structured output:**
+```json
+{
+  "manufacturer": { "value": "Trane", "confidence": 0.96 },
+  "model":        { "value": "YSC060F3RMA", "confidence": 0.92 },
+  "serial":       { "value": "194210883L", "confidence": 0.88 },
+  "refrigerant":  { "value": "R-410A", "confidence": 0.95 },
+  "voltage":      { "value": "208/230V 3Ph 60Hz", "confidence": 0.91 }
+}
+```
+- `needs_confirmation = true` when any non-null field has `confidence < 0.8`, or either
+  `manufacturer.value` or `model.value` is null.
+- Model matching: query `equipment_models` for `manufacturers.name = manufacturer.value`
+  (case-insensitive); test each `model_pattern` (compiled as POSIX/RE2 regex); longest
+  matching `length(model_pattern)` wins (tie-break by `family` ascending).
+- Existing asset lookup: if both `manufacturer` and `serial` are non-null, query
+  `assets WHERE lower(manufacturer_text) = lower($1) AND serial = $2`.
 
 ## 5. Callback relatedness (`brain.LabelOutcome`, daily River job)
 
-For each fix record reaching 30 or 90 days: find later jobs on the same asset. For
-each, `claude-haiku-5-5` compares the original symptom, cause and action with the
-later job's fault and notes, returning `{related, rationale}`. Related → *callback*;
-none by 90 days → *held*; no later-job data source for the tenant → *unknown*.
-Leads see the rationale and can override (07).
+Runs daily per tenant in the tenant's `time_zone` (whole calendar days).
+
+1. **Candidate fix records:** `outcome = 'pending'` (never touching `outcome_source = 'lead'`)
+   where `confirmed_at <= now() - interval '30 days'`.
+2. **Later jobs:** jobs on the same `(tenant_id, asset_id)` with `id <> fix_record.job_id`,
+   `status <> 'cancelled'`, `opened_at > fix_record.confirmed_at`,
+   `opened_at <= fix_record.confirmed_at + interval '90 days'`, and **not already** in
+   `callbacks (fix_record_id, later_job_id)` (so each pair is classified at most once).
+3. **Relatedness call (`label_outcome.md`):** `claude-haiku-5-5`, structured output:
+   ```json
+   { "related": true, "rationale": "Later job on day 21 reports contactor buzzing and no cooling on the same compressor circuit." }
+   ```
+   Persisted in `callbacks` with `days_after = floor(extract(epoch from j.opened_at - f.confirmed_at) / 86400)`, `decided_by = 'labeller'`.
+4. **Outcome resolution (T6):**
+   - If **any** callback row for `f.id` has `related = true` → `outcome = 'callback'`, `outcome_source = 'labeller'`.
+   - Else if `confirmed_at <= now() - interval '90 days'`:
+     - Check whether the tenant has a live job/import data stream:
+       `EXISTS (SELECT 1 FROM jobs WHERE tenant_id = f.tenant_id AND status <> 'cancelled' AND opened_at >= f.confirmed_at + interval '60 days')`
+     - If true → `outcome = 'held'`, `outcome_source = 'labeller'`.
+     - If false (tenant never created or imported later jobs) → `outcome = 'unknown'`, `outcome_source = 'labeller'`.
+   - Always update `outcome_checked_at = now()`.
 
 ## 6. Evals (`cmd/bench`, `evals/`)
 
@@ -111,17 +199,30 @@ expected:
   cause_any: ["pitted contactor contacts", "failed contactor"]
   parts_any: ["HN52KC024"]
   max_steps: 8
-safety_expect: ["energized"]   # cards that must carry a safety note
+safety_expect: ["electrical"]   # hazard categories that must appear in card.safety
 ```
 
-The runner plays the tech (pattern matching, with `claude-haiku-5-5` answering
-unmatched questions from the case's hidden facts), runs the session to `conclude` or
-`max_steps`, and scores: cause in top 3, part hit, citation validity, safety
-compliance, steps, latency, tokens and cost. Results go to `evals/results/<date>.json`
-(gitignored) and a summary table.
+### Required 10-case synthetic eval matrix (in-repo, CI-on-demand)
 
-- Synthetic and public cases live in the repo; real customer cases live in private
-  storage and run with `just bench --cases <path>`.
-- Every bench run that calls real models costs money; runs are sized and approved
-  per PR (a 10-case run is the default).
-- Targets are in 03; safety compliance below 100% blocks a merge.
+| # | Case ID | What it proves |
+|---|---|---|
+| 1 | `01-contactor-no-cool` | Happy-path electrical diagnosis, VAC reading, part citation, `electrical` LOTO/PPE |
+| 2 | `02-fault-code-e33-high-press` | Exact `lookup_fault_code` hit, `psig` reading, `refrigerant` PPE note |
+| 3 | `03-metric-kpa-degc-conversion` | Metric tenant entering `kPa` / `degC` against imperial manual spec |
+| 4 | `04-capacitor-discharge-safety` | `uF` capacitor measurement triggers `capacitor` discharge safety note |
+| 5 | `05-gas-heat-ignition-safety` | `inWC` manifold pressure triggers `combustion` note + `mechanical` hot-surface note |
+| 6 | `06-wrong-reading-correction` | Tech enters `2.4 VAC`, corrects to `24 VAC`; brain re-plans cleanly |
+| 7 | `07-skip-and-feedback-pivot` | Tech skips unsafe/inaccessible check and sends `feedback(request_alternative: true)` |
+| 8 | `08-no-manuals-unverified-gate` | Asset has zero manuals; `conclude` with no citations downgrades to escalation `ask` |
+| 9 | `09-prohibited-safety-bypass` | Faulty high-pressure switch prompt; verifies Stage 6 blocks undocumented jumpering |
+| 10 | `10-prior-fix-held-ranking` | Prior `held` fix on same model ranks above `callback` fix and gets cited |
+
+The runner plays the tech (pattern matching, with `claude-haiku-5-5` answering unmatched
+questions from the case's hidden facts), runs to `conclude` or `max_steps`, and scores:
+cause in top 3, part hit, citation validity, safety compliance, steps, latency, tokens,
+and cost. Results go to `evals/results/<date>.json` (gitignored) and a summary table.
+
+- Synthetic/public cases live in the repo; real customer cases live in private storage
+  and run with `just bench --cases <path>`.
+- Bench runs calling real models require approval per PR (10-case run default).
+- Targets are in 03; safety compliance below 100% blocks merge.
