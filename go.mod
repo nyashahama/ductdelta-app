@@ -7,6 +7,7 @@ toolchain go1.26.11
 tool golang.org/x/vuln/cmd/govulncheck
 
 require (
+	github.com/google/uuid v1.6.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
