@@ -1,0 +1,5 @@
+# Health checks have no client errors to report.
+../openapi.yaml:
+  operation-4xx-response:
+    - '#/paths/~1healthz/get/responses'
+    - '#/paths/~1readyz/get/responses'

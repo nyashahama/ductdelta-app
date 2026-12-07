@@ -37,41 +37,25 @@ with `/v1` kept for at least 90 days and the app's minimum version raised.
 
 ## Endpoints
 
-```
-POST /v1/auth/email/start      {email}                         → 202 (always)
-POST /v1/auth/email/verify     {email, code}                   → {token, user}
-POST /v1/auth/sign-out                                         → 204
-GET  /v1/me                                                    → {user, tenant}
+**The complete contract is [openapi.yaml](openapi.yaml)** (OpenAPI 3.1, linted in CI):
+every path, parameter, request and response body, status code and schema, including
+the step card, event payloads and SSE message shapes. Server handlers and the mobile
+client's types are generated from or tested against it.
 
-GET  /v1/jobs?assigned=me&status=open                          → {items, next_cursor}
-POST /v1/jobs                  {id, asset_id?, reported_fault, assigned_to?}   → job
-GET  /v1/jobs/{id}                                             → job + asset + session summary
+| Area | Paths |
+|---|---|
+| Health | `/healthz`, `/readyz` |
+| Auth | `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/sign-out`, `/v1/auth/sessions[/{id}]`, `/v1/me` |
+| Users (admin) | `/v1/users[/{id}]` |
+| Sites, assets, catalogue | `/v1/sites`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/equipment-models` |
+| Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close` |
+| Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
+| Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
+| Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
+| Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports`, `/v1/sync` |
 
-POST /v1/assets/identify       {photo_key, site_id?}           → {fields{…, confidence}, equipment_model?, existing_asset?}
-POST /v1/assets                {id, site_id, manufacturer_text, model_text, serial, …}  → asset
-GET  /v1/assets/{id}                                           → asset + history
-PATCH /v1/assets/{id}          If-Match                        → asset
-
-POST /v1/sessions              {id, job_id, symptom, photo_keys[]}             → session (+ pending)
-POST /v1/sessions/{id}/events  {id, kind, payload, client_created_at}         → {event, position: card|pending}
-GET  /v1/sessions/{id}                                         → session + events
-GET  /v1/sessions/{id}/stream  (SSE, Last-Event-ID)            → events below
-POST /v1/sessions/{id}/close   {idempotency_key, fix_record{…}}               → fix_record
-
-GET  /v1/fix-records/{id}                                      → fix_record
-PATCH /v1/fix-records/{id}     If-Match                        → fix_record
-POST /v1/fix-records/{id}/review  {outcome_override?}          → fix_record (lead)
-
-GET  /v1/library/search?q=&equipment_model_id=&kind=           → {hits}
-GET  /v1/library/pages/{id}                                    → {text, image_url, warnings}
-GET  /v1/library/prefetch?asset_ids=…                          → pages + fault codes for offline cache
-POST /v1/uploads               {kind, content_type, bytes}     → {key, put_url, expires_at}
-POST /v1/documents             {id, key, title, kind, equipment_model_ids[]}   → document (lead)
-
-POST /v1/sync                  {mutations: [{id, method, path, body}]}         → per-item results
-```
-
-Back office and I1 pages are HTML under `/admin` and `/app`, using the same services.
+Back office and I1 pages are HTML under `/admin` and `/app`, built on the same `app`
+services, so they share the API's validation and authorization.
 
 ## SSE events (`/v1/sessions/{id}/stream`)
 
