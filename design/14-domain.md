@@ -186,7 +186,7 @@ prepend the category's **Standard note** and set `validation.SafetyAddedByServer
 
 ### Stage 6: Prohibited safety-device bypass gate
 
-Match `card.Title + "\n" + card.Instruction` for a **bypass verb** (`\b(jumper|jump\s+out|bypass|short\s+across|bridge|defeat|tape\s+down|override)\b`) within the same sentence or card as a **safety device** (`\b(pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+switch|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat)\b`).
+Match `card.Title + "\n" + card.Instruction + "\n" + conclusion.Action` for a **bypass verb** (`\b(jumper|jump\s+out|bypass|short\s+across|bridge|defeat|tape\s+down|override)\b`) within the same sentence or card as a **safety device** (`\b(pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+switch|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat)\b`).
 
 - Allowed **only** if at least one verified `page` citation on the card has `meta.Text`
   matching both the named safety device and a diagnostic test phrase (`\b(test|check|verify|troubleshoot|diagnos|temporar)\b`).
