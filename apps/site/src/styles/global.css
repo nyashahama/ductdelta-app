@@ -304,8 +304,13 @@ html:not(.js) .acc-panel {
   transition:
     opacity 0.9s var(--ease),
     transform 0.9s var(--ease);
-  transition-delay: var(--delay, 0ms);
 }
+
+.js [data-reveal="80"] { transition-delay: 80ms; }
+.js [data-reveal="160"] { transition-delay: 160ms; }
+.js [data-reveal="200"] { transition-delay: 200ms; }
+.js [data-reveal="240"] { transition-delay: 240ms; }
+.js [data-reveal="320"] { transition-delay: 320ms; }
 
 .js [data-reveal].is-in {
   opacity: 1;
@@ -329,4 +334,53 @@ html:not(.js) .acc-panel {
     opacity: 1;
     transform: none;
   }
+}
+
+/* Long-form pages (security, privacy, terms) */
+.prose {
+  max-width: 720px;
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+
+.prose h2 {
+  margin: 56px 0 14px;
+  font-size: 28px;
+  color: var(--ink);
+}
+
+.prose h3 {
+  margin: 32px 0 8px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.prose p,
+.prose ul {
+  margin: 0 0 16px;
+}
+
+.prose ul {
+  padding-left: 20px;
+}
+
+.prose li {
+  margin-bottom: 6px;
+}
+
+.prose li::marker {
+  color: var(--signal);
+}
+
+.prose a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--signal);
+  text-underline-offset: 3px;
+}
+
+.prose a:hover {
+  color: var(--signal);
 }

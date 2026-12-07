@@ -32,9 +32,9 @@ const items = [
     <div class="top">
       <div class="title">
         <span class="eyebrow" data-reveal>What it does</span>
-        <h2 id="caps-title" class="h2" data-reveal style="--delay: 80ms">Four jobs, one app<br />in every tech's pocket</h2>
+        <h2 id="caps-title" class="h2" data-reveal="80">Four jobs, one app<br />in every tech's pocket</h2>
       </div>
-      <a class="btn btn--night" href="#pilot" data-reveal>Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+      <a class="btn btn--night" href="/pilot" data-reveal>Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
     </div>
 
     <div class="acc" data-accordion data-reveal>
@@ -79,7 +79,7 @@ const items = [
                       <div class="v-part">
                         <span class="tag">Conclusion</span>
                         <strong>Pitted contactor contacts</strong>
-                        <div class="bar"><span style="width:82%" /><em>0.82</em></div>
+                        <div class="bar"><span class="w82" /><em>0.82</em></div>
                         <div class="row"><span>Part</span><b>Contactor, 2-pole 40 A, 24 V coil</b></div>
                         <div class="row"><span>OEM no.</span><b>CT-2P40-24</b></div>
                         <div class="row"><span>Source</span><b class="s">RT-48 Parts List · p.14</b></div>
@@ -285,6 +285,7 @@ const items = [
     position: relative;
   }
   .bar span {
+    width: 82%;
     height: 100%;
     background: var(--signal);
   }

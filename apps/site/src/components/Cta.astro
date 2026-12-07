@@ -1,19 +1,18 @@
 ---
-// Pilot call to action. PILOT_URL is a placeholder until the booking link exists.
-const PILOT_URL = "#pilot";
+// Closing call to action, shared by every page.
 ---
 
-<section id="pilot" class="cta on-night" aria-labelledby="cta-title">
+<section class="cta on-night" aria-labelledby="cta-title">
   <div class="rings" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="container inner">
     <span class="eyebrow" data-reveal>Pilot places are limited</span>
-    <h2 id="cta-title" data-reveal style="--delay: 80ms">Send the right tech home on time.</h2>
-    <p class="lead" data-reveal style="--delay: 160ms">
+    <h2 id="cta-title" data-reveal="80">Send the right tech home on time.</h2>
+    <p class="lead" data-reveal="160">
       We are working with a small number of commercial service contractors to prove DuctDelta on their own jobs.
     </p>
-    <div class="ctas" data-reveal style="--delay: 240ms">
-      <a class="btn btn--signal" href={PILOT_URL}>Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
-      <a class="btn btn--ghost" href="#faq">Read the FAQ <span class="arrow" aria-hidden="true">↳</span></a>
+    <div class="ctas" data-reveal="240">
+      <a class="btn btn--signal" href="/pilot">Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+      <a class="btn btn--ghost" href="/#faq">Read the FAQ <span class="arrow" aria-hidden="true">↳</span></a>
     </div>
   </div>
 </section>

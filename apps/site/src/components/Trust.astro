@@ -1,4 +1,7 @@
 ---
+import { Image } from "astro:assets";
+import panel from "../assets/photos/panel-test.jpg";
+
 const checks = [
   { t: "Safety rules", d: "Lockout, PPE and refrigerant-handling notes are added on the server wherever a step needs them." },
   { t: "Citation check", d: "Every source must be a page the system actually retrieved for this job, or the claim is marked unverified." },
@@ -16,18 +19,22 @@ const data = [
   <div class="container split">
     <div class="intro">
       <span class="eyebrow" data-reveal>Safety and trust</span>
-      <h2 id="trust-title" class="h2" data-reveal style="--delay: 80ms">Every step is checked before it reaches the roof</h2>
-      <p class="lead" data-reveal style="--delay: 160ms">
+      <h2 id="trust-title" class="h2" data-reveal="80">Every step is checked before it reaches the roof</h2>
+      <p class="lead" data-reveal="160">
         The model suggests. The server checks. The technician decides. Four checks run on every step card before a tech ever sees it.
       </p>
-      <div class="data" data-reveal style="--delay: 240ms">
+      <figure class="photo" data-reveal="200">
+        <Image src={panel} alt="Technician in a hard hat testing an electrical panel" widths={[560, 900, 1200]} sizes="(max-width: 900px) 100vw, 560px" class="photo-img" />
+        <figcaption>The technician takes every reading and confirms every cause.</figcaption>
+      </figure>
+      <div class="data" data-reveal="240">
         {data.map((x) => <div><h3>{x.t}</h3><p>{x.d}</p></div>)}
       </div>
     </div>
     <ol class="checks">
       {
         checks.map((c, i) => (
-          <li data-reveal style={`--delay: ${i * 80}ms`}>
+          <li data-reveal={String(i * 80)}>
             <span class="n">0{i + 1}</span>
             <div><h3>{c.t}</h3><p>{c.d}</p></div>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="9" stroke="currentColor" opacity=".25" /><path d="m6 10.5 2.5 2.5L14 7.5" stroke="currentColor" stroke-width="1.8" /></svg>
@@ -52,8 +59,23 @@ const data = [
     display: flex;
     flex-direction: column;
     gap: 22px;
-    position: sticky;
-    top: 120px;
+  }
+  .photo {
+    margin: 8px 0 0;
+    position: relative;
+  }
+  .photo :global(.photo-img) {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    object-position: 50% 30%;
+  }
+  figcaption {
+    margin-top: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--mute);
   }
   .data {
     display: grid;
@@ -117,9 +139,6 @@ const data = [
   @media (max-width: 900px) {
     .split {
       grid-template-columns: 1fr;
-    }
-    .intro {
-      position: static;
     }
     .data {
       grid-template-columns: 1fr;

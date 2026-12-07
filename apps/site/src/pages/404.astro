@@ -1,0 +1,31 @@
+---
+import Page from "../layouts/Page.astro";
+---
+
+<Page
+  title="Page not found | DuctDelta"
+  description="This page does not exist."
+  eyebrow="404"
+  heading="That page isn't on the roof."
+  intro="The link may be out of date or mistyped."
+  cta={false}
+  noindex
+>
+  <section class="next">
+    <div class="container">
+      <a class="btn btn--night" href="/">Go to the homepage <span class="arrow" aria-hidden="true">↳</span></a>
+      <a class="btn btn--ghost" href="/pilot">Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .next {
+    padding: 72px 0 var(--section);
+  }
+  .next .container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+</style>

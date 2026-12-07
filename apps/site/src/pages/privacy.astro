@@ -1,0 +1,70 @@
+---
+import Page from "../layouts/Page.astro";
+import { contactEmail } from "../lib/contact";
+
+export const prerender = false;
+const email = contactEmail();
+const updated = "7 December 2026";
+---
+
+<Page
+  title="Privacy notice | DuctDelta"
+  description="How DuctDelta collects and uses personal information on this website and in the pilot programme."
+  eyebrow="Legal"
+  heading="Privacy notice"
+  intro={`Last updated ${updated}.`}
+  cta={false}
+>
+  <section class="doc">
+    <div class="container prose">
+      <p>This notice explains what personal information DuctDelta collects through this website and the pilot programme, why we collect it and what choices you have. Use of the DuctDelta application by your company is also covered by the agreement between your company and DuctDelta.</p>
+
+      <h2>What we collect</h2>
+      <h3>When you request a pilot call</h3>
+      <p>Your name, company, work email, phone number if you give it, the size of your technician team and anything you write in the message field. We use this only to reply to you about the pilot.</p>
+      <h3>When you visit this website</h3>
+      <p>Our servers record standard request information such as IP address, browser type, the page requested and the time. We use it to keep the site running and secure, and to limit abuse of the pilot form. This website does not use advertising or analytics cookies and does not track you across other sites.</p>
+      <h3>When your company uses DuctDelta</h3>
+      <p>Your name, work email and role; the jobs, readings, photos, voice notes and fix records you create; and technical logs. Your company controls this data. We process it to provide the service on your company's behalf.</p>
+
+      <h2>How we use it</h2>
+      <ul>
+        <li>To reply to pilot requests and arrange calls.</li>
+        <li>To provide, secure and support the DuctDelta service.</li>
+        <li>To meet legal obligations.</li>
+      </ul>
+      <p>We do not sell personal information, and we do not use customer records to train AI models.</p>
+
+      <h2>Who we share it with</h2>
+      <p>Service providers that help us run DuctDelta, under contracts that limit their use of the data to that purpose:</p>
+      <ul>
+        <li>Hosting and database providers.</li>
+        <li>Resend, which delivers our email.</li>
+        <li>AI, transcription and search providers that process diagnostic requests under terms that exclude training on customer data.</li>
+      </ul>
+      <p>We may also disclose information when the law requires it.</p>
+
+      <h2>How long we keep it</h2>
+      <p>We keep pilot requests for up to two years unless you ask us to delete them sooner. Server logs are kept for up to 90 days. Customer records are kept for as long as your company's account is active and are deleted after the company closes its account and receives its export.</p>
+
+      <h2>Your choices</h2>
+      <p>You can ask to see, correct or delete the personal information we hold about you, or object to how we use it. If your information is part of your employer's DuctDelta account, we may refer your request to your employer.</p>
+      {
+        email ? (
+          <p>To make a request or ask a question about this notice, email <a href={`mailto:${email}?subject=Privacy%20request`}>{email}</a>.</p>
+        ) : (
+          <p>To make a request or ask a question about this notice, reply to any email you have received from DuctDelta.</p>
+        )
+      }
+
+      <h2>Changes</h2>
+      <p>We will update this notice when our practices change and show the date of the latest version at the top of this page.</p>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .doc {
+    padding: clamp(64px, 9vw, 120px) 0 var(--section);
+  }
+</style>

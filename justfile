@@ -44,4 +44,4 @@ site:
 
 # The required checks for marketing site changes.
 site-check:
-    cd apps/site && pnpm install --frozen-lockfile && pnpm build
+    cd apps/site && pnpm install --frozen-lockfile && pnpm test && pnpm build

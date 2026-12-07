@@ -1,5 +1,7 @@
 ---
+import { Picture } from "astro:assets";
 import PhoneStepCard from "./PhoneStepCard.astro";
+import rooftop from "../assets/photos/rooftop-condensers.jpg";
 
 const equipment = [
   "Rooftop units",
@@ -15,6 +17,8 @@ const equipment = [
 
 <section class="hero on-night" aria-labelledby="hero-title">
   <div class="bg" aria-hidden="true">
+    <Picture src={rooftop} alt="" formats={["avif", "webp"]} widths={[828, 1280, 1920]} sizes="100vw" loading="eager" fetchpriority="high" class="photo" />
+    <div class="shade"></div>
     <div class="grid"></div>
     <div class="glow"></div>
     <svg class="noise"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="3" stitchTiles="stitch"></feTurbulence></filter><rect width="100%" height="100%" filter="url(#n)"></rect></svg>
@@ -23,25 +27,25 @@ const equipment = [
   <div class="container inner">
     <div class="copy">
       <span class="eyebrow" data-reveal>For commercial HVAC/R service contractors</span>
-      <h1 id="hero-title" class="display" data-reveal style="--delay: 80ms">
+      <h1 id="hero-title" class="display" data-reveal="80">
         Fewer callbacks.<br /><span class="soft">The right part,</span> first time.
       </h1>
-      <p class="lead" data-reveal style="--delay: 160ms">
+      <p class="lead" data-reveal="160">
         DuctDelta puts your OEM manuals and your best technician's judgment in every tech's pocket.
         It guides each diagnosis one measured step at a time, with the source for every claim.
       </p>
-      <div class="ctas" data-reveal style="--delay: 240ms">
-        <a class="btn btn--signal" href="#pilot">Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
-        <a class="btn btn--ghost" href="#how">See how it works <span class="arrow" aria-hidden="true">↳</span></a>
+      <div class="ctas" data-reveal="240">
+        <a class="btn btn--signal" href="/pilot">Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+        <a class="btn btn--ghost" href="/#how">See how it works <span class="arrow" aria-hidden="true">↳</span></a>
       </div>
-      <ul class="ticks" data-reveal style="--delay: 320ms">
+      <ul class="ticks" data-reveal="320">
         <li>Cites the OEM manual</li>
         <li>Safety notes first</li>
         <li>Works without signal</li>
       </ul>
     </div>
 
-    <div class="stage" data-reveal style="--delay: 200ms">
+    <div class="stage" data-reveal="200">
       <div class="float">
         <PhoneStepCard />
       </div>
@@ -87,6 +91,23 @@ const equipment = [
     position: absolute;
     inset: 0;
     z-index: -1;
+  }
+  .bg :global(.photo) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 60% 40%;
+    opacity: 0.42;
+    filter: saturate(0.7) contrast(1.05);
+  }
+  .shade {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, var(--night) 18%, rgba(15, 16, 18, 0.82) 48%, rgba(15, 16, 18, 0.35) 100%),
+      linear-gradient(0deg, var(--night) 0%, transparent 35%);
   }
   .grid {
     position: absolute;

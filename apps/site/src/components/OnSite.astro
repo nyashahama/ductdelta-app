@@ -1,15 +1,22 @@
 ---
+import { Image } from "astro:assets";
+import contactor from "../assets/photos/contactor-test.jpg";
+import rows from "../assets/photos/condenser-rows.jpg";
+
 const words = ["Identify", "Diagnose", "Fix", "Record"];
 ---
 
 <section class="onsite on-night" aria-labelledby="onsite-title">
+  <div class="band" aria-hidden="true">
+    <Image src={contactor} alt="" widths={[828, 1280, 1920]} sizes="100vw" formats={["avif", "webp"]} class="band-img" />
+  </div>
   <div class="container head">
     <span class="eyebrow" data-reveal>The way it works on site</span>
-    <h2 id="onsite-title" class="typer" data-reveal style="--delay: 80ms">
+    <h2 id="onsite-title" class="typer" data-reveal="80">
       <span class="sr-only">Identify, diagnose, fix, record.</span>
       <span aria-hidden="true" data-typer={JSON.stringify(words)}>{words[1]}</span><b aria-hidden="true"></b>
     </h2>
-    <p class="lead" data-reveal style="--delay: 160ms">
+    <p class="lead" data-reveal="160">
       From the nameplate photo to the fix record: one technician, one phone, every source cited.
     </p>
   </div>
@@ -20,23 +27,12 @@ const words = ["Identify", "Diagnose", "Fix", "Record"];
         <span class="k">Arrive</span>
         <div><h3>Photo of the plate</h3><p>Unit, manuals and service history open together.</p></div>
       </article>
-      <article class="g" data-reveal style="--delay: 80ms">
+      <article class="g" data-reveal="80">
         <span class="k">Time to diagnosis</span>
         <div><b class="num">[PILOT]</b><p>Arrival to confirmed cause</p></div>
       </article>
-      <article class="g wide img" data-reveal style="--delay: 160ms">
-        <svg class="rtu" viewBox="0 0 600 300" fill="none" aria-hidden="true">
-          <path d="M60 170 300 60l240 110-240 110Z" fill="#23262c"></path>
-          <path d="M60 170v50l240 110v-50Z" fill="#17191d"></path>
-          <path d="M540 170v50L300 330v-50Z" fill="#121316"></path>
-          <ellipse cx="340" cy="150" rx="78" ry="38" fill="#121316"></ellipse>
-          <ellipse cx="340" cy="150" rx="64" ry="30" fill="#2b2e35"></ellipse>
-          <g class="fan"><path d="M340 120v60M276 150h128M296 128l88 44M296 172l88-44" stroke="#17191d" stroke-width="5"></path></g>
-          <ellipse cx="200" cy="175" rx="44" ry="21" fill="#2b2e35"></ellipse>
-          <g stroke="#0f1012" stroke-width="3"><path d="M80 200 280 292M80 214 280 306"></path></g>
-          <circle cx="430" cy="215" r="5" fill="#E8401C"></circle>
-          <circle cx="430" cy="215" r="14" stroke="#E8401C" opacity=".45" class="ping"></circle>
-        </svg>
+      <article class="g wide img" data-reveal="160">
+        <Image src={rows} alt="Rows of condensing units on a commercial roof" widths={[640, 1000]} sizes="(max-width: 640px) 100vw, 50vw" class="tile-img" />
         <span class="k">90-day callbacks</span>
         <div><b class="num">[PILOT]</b><p>Related repeat jobs on the same unit, from your own job history</p></div>
       </article>
@@ -44,7 +40,7 @@ const words = ["Identify", "Diagnose", "Fix", "Record"];
         <span class="k">Offline</span>
         <div><b class="num">0 bars</b><p>Readings, photos and close-outs queue until signal returns.</p></div>
       </article>
-      <article class="g wide" data-reveal style="--delay: 80ms">
+      <article class="g wide" data-reveal="80">
         <span class="k">Close</span>
         <div class="closeout">
           <div><h3>A record that lasts</h3><p>Cause, action, parts and refrigerant, with a summary ready to paste into your job system.</p></div>
@@ -54,7 +50,7 @@ Readings: coil 24.6 VAC, contacts 0 V
 Refrigerant: none recovered or added</pre>
         </div>
       </article>
-      <article class="g" data-reveal style="--delay: 160ms">
+      <article class="g" data-reveal="160">
         <span class="k">First-time fix</span>
         <div><b class="num">[PILOT]</b><p>No return visit within 30 days</p></div>
       </article>
@@ -99,6 +95,7 @@ Refrigerant: none recovered or added</pre>
     overflow: hidden;
   }
   .onsite::before {
+    z-index: 1;
     content: "";
     position: absolute;
     left: 50%;
@@ -111,6 +108,7 @@ Refrigerant: none recovered or added</pre>
   }
   .head {
     position: relative;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -141,6 +139,8 @@ Refrigerant: none recovered or added</pre>
     max-width: 520px;
   }
   .grid {
+    position: relative;
+    z-index: 2;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
@@ -197,30 +197,42 @@ Refrigerant: none recovered or added</pre>
   .img {
     background: linear-gradient(130deg, var(--night-2), #24272d);
   }
-  .rtu {
+  .band {
     position: absolute;
-    right: -40px;
-    bottom: -40px;
-    width: 70%;
-    opacity: 0.9;
+    inset: 0 0 auto;
+    height: 820px;
+    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9), transparent 92%);
+    -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9), transparent 92%);
   }
-  .fan {
-    transform-origin: 340px 150px;
-    transform: scaleY(0.47);
+  .band :global(.band-img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.32;
+    filter: grayscale(0.35);
   }
-  .ping {
-    transform-origin: 430px 215px;
-    animation: ping 2.4s var(--ease) infinite;
+  .g :global(.tile-img) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.5;
+    filter: grayscale(1) contrast(1.1);
+    transition: transform 1.2s var(--ease), opacity 0.6s var(--ease);
   }
-  @keyframes ping {
-    from {
-      transform: scale(0.6);
-      opacity: 0.8;
-    }
-    to {
-      transform: scale(2.2);
-      opacity: 0;
-    }
+  .g.img::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(0deg, rgba(23, 25, 29, 0.95) 10%, rgba(23, 25, 29, 0.2) 70%);
+  }
+  .g.img:hover :global(.tile-img) {
+    transform: scale(1.04);
+    opacity: 0.62;
+  }
+  .g.img > * {
+    z-index: 1;
   }
   .closeout {
     display: grid;
@@ -253,9 +265,6 @@ Refrigerant: none recovered or added</pre>
     }
     .closeout {
       grid-template-columns: 1fr;
-    }
-    .rtu {
-      opacity: 0.35;
     }
   }
 </style>
