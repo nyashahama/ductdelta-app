@@ -42,6 +42,7 @@ listed in `astro.config.mjs` (`security.allowedDomains`); add any new domain the
 
 ## Content rules
 
-No invented customer names, logos, testimonials or statistics: metrics show `[PILOT]` until
-pilot results exist. Equipment model and part numbers are fictional. Photo licences are in
+No invented customer names, logos, testimonials or statistics. Large figures describe how the
+product works (30/90-day callback check, one-tap citations), never results; add measured
+results only once a pilot produces them. Equipment model and part numbers are fictional. Photo licences are in
 `src/assets/photos/SOURCES.md`. Regenerate the social image with `pnpm images`.
