@@ -1,0 +1,68 @@
+---
+const faqs = [
+  { q: "Which manuals does it use?", a: "Yours. You upload the service, wiring and parts manuals you already have access to, and they are used only inside your company's account." },
+  { q: "Does it replace my technicians' judgment?", a: "No. It suggests the next test and shows its source. The technician takes every reading, can correct any answer, and confirms the cause." },
+  { q: "What happens on a roof with no signal?", a: "Manual pages for the day's units are saved ahead of time. Readings, photos and close-outs queue on the phone and sync when signal returns." },
+  { q: "Who can see our data?", a: "Only your company. Records are isolated per customer at the database level and are never shared with other contractors." },
+  { q: "Does it work with our job management software?", a: "Every close-out produces a summary you can paste into your current system. Direct integrations are planned with pilot customers." },
+  { q: "What does a pilot involve?", a: "Three to five technicians use DuctDelta on live calls for about six weeks, with a lead reviewing fix records. We measure results against your own job history." },
+];
+---
+
+<section id="faq" class="faq" aria-labelledby="faq-title">
+  <div class="container split">
+    <div class="title">
+      <span class="eyebrow" data-reveal>FAQ</span>
+      <h2 id="faq-title" class="h2" data-reveal="80">You ask,<br />we answer</h2>
+      <p class="lead" data-reveal="160">Something else? Ask us on the pilot call.</p>
+    </div>
+    <div class="acc" data-accordion data-reveal>
+      {
+        faqs.map((f, i) => (
+          <div class="acc-item" data-open={i === 0 ? "" : undefined}>
+            <h3>
+              <button class="acc-trigger" type="button" aria-expanded={i === 0 ? "true" : "false"} aria-controls={`faq-${i}`} id={`faq-${i}-t`}>
+                <span class="acc-num">0{i + 1}</span>
+                <span>{f.q}</span>
+                <span class="acc-icon" aria-hidden="true" />
+              </button>
+            </h3>
+            <div class="acc-panel" id={`faq-${i}`} role="region" aria-labelledby={`faq-${i}-t`}>
+              <div class="acc-inner">
+                <p class="lead answer">{f.a}</p>
+              </div>
+            </div>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .faq {
+    padding: 0 0 var(--section);
+  }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr);
+    gap: clamp(40px, 6vw, 96px);
+    align-items: start;
+  }
+  .title {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .answer {
+    padding: 0 56px 24px 88px;
+  }
+  @media (max-width: 900px) {
+    .split {
+      grid-template-columns: 1fr;
+    }
+    .answer {
+      padding: 0 16px 24px;
+    }
+  }
+</style>

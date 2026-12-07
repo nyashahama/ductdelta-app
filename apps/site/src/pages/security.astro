@@ -1,0 +1,116 @@
+---
+import Page from "../layouts/Page.astro";
+import { contactEmail } from "../lib/contact";
+
+export const prerender = false;
+const email = contactEmail();
+---
+
+<Page
+  title="Security and data | DuctDelta"
+  description="How DuctDelta isolates company data, checks every diagnostic step and handles manuals, readings and fix records."
+  eyebrow="Security and data"
+  heading="Your records, your manuals, your company only."
+  intro="DuctDelta is built for service contractors who answer to their own customers. Here is how we protect the data your technicians create."
+>
+  <section class="doc">
+    <div class="container layout">
+      <nav class="toc" aria-label="On this page">
+        <a href="#isolation">Company isolation</a>
+        <a href="#checks">Checked steps</a>
+        <a href="#records">Records and audit</a>
+        <a href="#access">Access</a>
+        <a href="#infrastructure">Infrastructure</a>
+        <a href="#report">Report an issue</a>
+      </nav>
+      <div class="prose">
+        <h2 id="isolation">Company isolation</h2>
+        <p>Every record belongs to one company. The database enforces this with row-level security on every company table, so a query can only ever see the signed-in company's rows. If the company context is missing, the database returns nothing rather than everything.</p>
+        <ul>
+          <li>Manuals you upload are used only inside your account. They are never shared with other contractors or used to answer anyone else's questions.</li>
+          <li>Job records, readings, photos and fix records are never used to train AI models.</li>
+        </ul>
+
+        <h2 id="checks">Every step is checked</h2>
+        <p>The AI model suggests the next step. The server checks it before a technician sees it:</p>
+        <ul>
+          <li><strong>Safety rules.</strong> Lockout, PPE and refrigerant-handling notes are added on the server for energized and pressurized steps.</li>
+          <li><strong>Citations.</strong> Every cited source must be a page the system actually retrieved for this job. Anything else is marked unverified.</li>
+          <li><strong>Units and ranges.</strong> Readings are checked against the expected unit and tolerance.</li>
+          <li><strong>Escalation.</strong> When a fault goes beyond the manuals, the step says so and hands off to a senior technician.</li>
+        </ul>
+        <p>The technician always takes the reading, can correct any answer, and confirms the cause.</p>
+
+        <h2 id="records">Records and audit trail</h2>
+        <p>Each diagnosis is stored as an append-only log of events: every step shown, reading entered and correction made. Nothing is overwritten, so leads can see exactly how a conclusion was reached. Administrative actions are recorded in a separate audit log.</p>
+
+        <h2 id="access">Access</h2>
+        <ul>
+          <li>Sign-in uses one-time email codes. There are no passwords to reuse or leak.</li>
+          <li>Roles separate technicians, leads and administrators. Each role sees only what it needs.</li>
+          <li>Signing out a lost phone ends its session immediately.</li>
+          <li>Companies can export their records and close their account. Deletion removes the company's data after the offboarding export.</li>
+        </ul>
+
+        <h2 id="infrastructure">Infrastructure</h2>
+        <ul>
+          <li>All traffic is encrypted in transit with TLS. Data is encrypted at rest by our hosting providers.</li>
+          <li>Database backups support recovery to within five minutes, and restores are tested.</li>
+          <li>Dependencies are scanned for known vulnerabilities on every change.</li>
+          <li>AI providers process requests under terms that exclude training on customer data.</li>
+        </ul>
+
+        <h2 id="report">Report a security issue</h2>
+        {
+          email ? (
+            <p>If you believe you have found a vulnerability, email <a href={`mailto:${email}?subject=Security%20report`}>{email}</a> with "Security report" in the subject. Please give us reasonable time to fix the issue before disclosing it. We do not take legal action against good-faith research.</p>
+          ) : (
+            <p>If you believe you have found a vulnerability, reply to any email you have received from DuctDelta with "Security report" in the subject. Please give us reasonable time to fix the issue before disclosing it.</p>
+          )
+        }
+      </div>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .doc {
+    padding: clamp(64px, 9vw, 120px) 0 var(--section);
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: clamp(32px, 6vw, 96px);
+    align-items: start;
+  }
+  .toc {
+    position: sticky;
+    top: 110px;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--line);
+  }
+  .toc a {
+    padding: 8px 0 8px 16px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--mute);
+    margin-left: -1px;
+    border-left: 1px solid transparent;
+  }
+  .toc a:hover {
+    color: var(--ink);
+    border-left-color: var(--signal);
+  }
+  .prose h2:first-child {
+    margin-top: 0;
+  }
+  @media (max-width: 900px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+    .toc {
+      display: none;
+    }
+  }
+</style>

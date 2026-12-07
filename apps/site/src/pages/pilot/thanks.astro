@@ -1,0 +1,31 @@
+---
+import Page from "../../layouts/Page.astro";
+---
+
+<Page
+  title="Request received | DuctDelta"
+  description="Thanks for your interest in the DuctDelta pilot."
+  eyebrow="Request received"
+  heading="Thanks. We'll be in touch."
+  intro="Your request reached our team. We will reply by email to the address you gave us."
+  cta={false}
+  noindex
+>
+  <section class="next">
+    <div class="container">
+      <a class="btn btn--night" href="/">Back to the homepage <span class="arrow" aria-hidden="true">↳</span></a>
+      <a class="btn btn--ghost" href="/security">Read about security <span class="arrow" aria-hidden="true">↳</span></a>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .next {
+    padding: 72px 0 var(--section);
+  }
+  .next .container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+</style>

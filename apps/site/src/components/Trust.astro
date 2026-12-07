@@ -1,0 +1,147 @@
+---
+import { Image } from "astro:assets";
+import panel from "../assets/photos/panel-test.jpg";
+
+const checks = [
+  { t: "Safety rules", d: "Lockout, PPE and refrigerant-handling notes are added on the server wherever a step needs them." },
+  { t: "Citation check", d: "Every source must be a page the system actually retrieved for this job, or the claim is marked unverified." },
+  { t: "Units and ranges", d: "Readings are checked against the expected unit and tolerance before they count." },
+  { t: "Escalation", d: "When the fault is beyond the manuals, the step says so and hands off to a senior tech." },
+];
+const data = [
+  { t: "Isolated per company", d: "Records are separated per customer at the database level." },
+  { t: "Your manuals stay yours", d: "Uploaded documents are used only inside your account." },
+  { t: "Full audit trail", d: "Every step, reading and correction is kept as an append-only log." },
+];
+---
+
+<section id="trust" class="trust" aria-labelledby="trust-title">
+  <div class="container split">
+    <div class="intro">
+      <span class="eyebrow" data-reveal>Safety and trust</span>
+      <h2 id="trust-title" class="h2" data-reveal="80">Every step is checked before it reaches the roof</h2>
+      <p class="lead" data-reveal="160">
+        The model suggests. The server checks. The technician decides. Four checks run on every step card before a tech ever sees it.
+      </p>
+      <figure class="photo" data-reveal="200">
+        <Image src={panel} alt="Technician in a hard hat testing an electrical panel" widths={[560, 900, 1200]} sizes="(max-width: 900px) 100vw, 560px" class="photo-img" />
+        <figcaption>The technician takes every reading and confirms every cause.</figcaption>
+      </figure>
+      <div class="data" data-reveal="240">
+        {data.map((x) => <div><h3>{x.t}</h3><p>{x.d}</p></div>)}
+      </div>
+    </div>
+    <ol class="checks">
+      {
+        checks.map((c, i) => (
+          <li data-reveal={String(i * 80)}>
+            <span class="n">0{i + 1}</span>
+            <div><h3>{c.t}</h3><p>{c.d}</p></div>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="9" stroke="currentColor" opacity=".25" /><path d="m6 10.5 2.5 2.5L14 7.5" stroke="currentColor" stroke-width="1.8" /></svg>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<style>
+  .trust {
+    padding: var(--section) 0;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(40px, 6vw, 96px);
+    align-items: start;
+  }
+  .intro {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .photo {
+    margin: 8px 0 0;
+    position: relative;
+  }
+  .photo :global(.photo-img) {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    object-position: 50% 30%;
+  }
+  figcaption {
+    margin-top: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--mute);
+  }
+  .data {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+    margin-top: 16px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+  }
+  .data h3 {
+    font-size: 15px;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+  .data p {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--mute);
+  }
+  .checks {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .checks li {
+    display: grid;
+    grid-template-columns: 48px 1fr 20px;
+    gap: 12px;
+    padding: 28px 24px;
+    background: var(--white);
+    border: 1px solid transparent;
+    transition:
+      border-color 0.3s var(--ease),
+      transform 0.3s var(--ease);
+  }
+  .checks li:hover {
+    border-color: var(--signal);
+  }
+  .checks svg {
+    color: var(--signal);
+  }
+  .n {
+    font-family: var(--mono);
+    font-size: 14px;
+    color: var(--signal);
+  }
+  .checks h3 {
+    font-size: 22px;
+    letter-spacing: -0.025em;
+  }
+  .checks p {
+    margin-top: 8px;
+    color: var(--mute);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  @media (max-width: 900px) {
+    .split {
+      grid-template-columns: 1fr;
+    }
+    .data {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

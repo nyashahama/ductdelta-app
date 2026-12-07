@@ -1,0 +1,56 @@
+---
+import Page from "../layouts/Page.astro";
+import { contactEmail } from "../lib/contact";
+
+export const prerender = false;
+const email = contactEmail();
+const updated = "7 December 2026";
+---
+
+<Page
+  title="Website terms | DuctDelta"
+  description="Terms of use for the DuctDelta website."
+  eyebrow="Legal"
+  heading="Website terms"
+  intro={`Last updated ${updated}.`}
+  cta={false}
+>
+  <section class="doc">
+    <div class="container prose">
+      <p>These terms apply to your use of this website. Use of the DuctDelta application, including the pilot programme, is governed by a separate written agreement between your company and DuctDelta.</p>
+
+      <h2>Information on this site</h2>
+      <p>We describe DuctDelta as accurately as we can, but features may change and examples on this site are illustrative. Equipment model numbers, part numbers and readings shown on this site are fictional. Metrics marked as pilot results will be published only from measured customer data.</p>
+
+      <h2>Not a substitute for safe practice</h2>
+      <p>DuctDelta supports qualified technicians. It does not replace training, manufacturer instructions, lockout and tagout procedures, refrigerant-handling certification or applicable codes. Always follow your company's safety procedures.</p>
+
+      <h2>Acceptable use</h2>
+      <p>Do not misuse this website, including by attempting to gain unauthorized access, disrupting it, submitting false pilot requests or sending automated requests that overload it.</p>
+
+      <h2>Intellectual property</h2>
+      <p>The DuctDelta name, logo, site design and content belong to DuctDelta or its licensors. Photographs are used under their licenses. You may link to this site but may not copy its design or content for commercial use without permission.</p>
+
+      <h2>Liability</h2>
+      <p>This website is provided as is. To the extent the law allows, DuctDelta is not liable for losses arising from your use of this website. Nothing in these terms limits liability that cannot be limited by law.</p>
+
+      <h2>Changes</h2>
+      <p>We may update these terms and will show the date of the latest version at the top of this page.</p>
+
+      <h2>Contact</h2>
+      {
+        email ? (
+          <p>Questions about these terms: <a href={`mailto:${email}`}>{email}</a>.</p>
+        ) : (
+          <p>Questions about these terms: reply to any email you have received from DuctDelta.</p>
+        )
+      }
+    </div>
+  </section>
+</Page>
+
+<style>
+  .doc {
+    padding: clamp(64px, 9vw, 120px) 0 var(--section);
+  }
+</style>

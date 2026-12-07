@@ -1,0 +1,164 @@
+---
+import Logo from "./Logo.astro";
+
+const links = [
+  { href: "/#product", label: "Product" },
+  { href: "/#how", label: "How it works" },
+  { href: "/security", label: "Security" },
+  { href: "/#faq", label: "FAQ" },
+];
+---
+
+<header class="nav" data-nav>
+  <div class="bar">
+    <Logo />
+    <nav aria-label="Primary" class="pills">
+      {links.map((l) => <a href={l.href}>{l.label}</a>)}
+    </nav>
+    <div class="end">
+      <a class="btn cta" href="/pilot">Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+      <button class="menu" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">
+        <span></span><span></span>
+      </button>
+    </div>
+  </div>
+  <nav id="mobile-menu" class="sheet" aria-label="Mobile" hidden>
+    {links.map((l) => <a href={l.href}>{l.label}</a>)}
+    <a class="btn btn--signal" href="/pilot">Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+  </nav>
+</header>
+
+<script>
+  const nav = document.querySelector<HTMLElement>("[data-nav]");
+  const menu = nav?.querySelector<HTMLButtonElement>(".menu");
+  const sheet = nav?.querySelector<HTMLElement>(".sheet");
+  const onScroll = () => nav?.toggleAttribute("data-solid", window.scrollY > 24);
+  onScroll();
+  window.addEventListener("scroll", onScroll, { passive: true });
+  const setOpen = (open: boolean) => {
+    menu?.setAttribute("aria-expanded", String(open));
+    menu?.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+    if (sheet) sheet.hidden = !open;
+    nav?.toggleAttribute("data-open", open);
+  };
+  menu?.addEventListener("click", () => setOpen(menu.getAttribute("aria-expanded") !== "true"));
+  sheet?.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setOpen(false)));
+</script>
+
+<style>
+  .nav {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 50;
+    padding: 12px 12px 0;
+    color: var(--white);
+  }
+  .bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 12px 10px 18px;
+    transition:
+      background 0.4s var(--ease),
+      backdrop-filter 0.4s var(--ease);
+  }
+  .nav[data-solid] .bar,
+  .nav[data-open] .bar {
+    background: rgba(15, 16, 18, 0.78);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+  }
+  .pills {
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .pills a {
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 8px 14px;
+    color: #d5d8de;
+    transition:
+      background 0.25s var(--ease),
+      color 0.25s var(--ease);
+  }
+  .pills a:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--white);
+  }
+  .end {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .cta {
+    min-height: 40px;
+    gap: 24px;
+  }
+  .menu {
+    display: none;
+    width: 44px;
+    height: 44px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: transparent;
+    position: relative;
+    cursor: pointer;
+  }
+  .menu span {
+    position: absolute;
+    left: 13px;
+    right: 13px;
+    height: 1.5px;
+    background: currentColor;
+    transition: transform 0.35s var(--ease);
+  }
+  .menu span:first-child {
+    top: 17px;
+  }
+  .menu span:last-child {
+    top: 25px;
+  }
+  .menu[aria-expanded="true"] span:first-child {
+    transform: translateY(4px) rotate(45deg);
+  }
+  .menu[aria-expanded="true"] span:last-child {
+    transform: translateY(-4px) rotate(-45deg);
+  }
+  .sheet {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 18px 20px;
+    background: rgba(15, 16, 18, 0.92);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .sheet[hidden] {
+    display: none;
+  }
+  .sheet a:not(.btn) {
+    padding: 16px 0;
+    font-size: 22px;
+    letter-spacing: -0.02em;
+    border-bottom: 1px solid var(--night-line);
+  }
+  .sheet .btn {
+    margin-top: 20px;
+  }
+  @media (max-width: 900px) {
+    .bar {
+      grid-template-columns: 1fr auto;
+    }
+    .pills,
+    .cta {
+      display: none;
+    }
+    .menu {
+      display: block;
+    }
+  }
+</style>

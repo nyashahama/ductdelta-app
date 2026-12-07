@@ -1,0 +1,334 @@
+---
+import { Picture } from "astro:assets";
+import PhoneStepCard from "./PhoneStepCard.astro";
+import rooftop from "../assets/photos/rooftop-condensers.jpg";
+
+const equipment = [
+  "Rooftop units",
+  "Split systems",
+  "Heat pumps",
+  "Chillers",
+  "Condensing units",
+  "Walk-in coolers",
+  "Reach-in refrigeration",
+  "Make-up air units",
+];
+---
+
+<section class="hero on-night" aria-labelledby="hero-title">
+  <div class="bg" aria-hidden="true">
+    <Picture src={rooftop} alt="" formats={["avif", "webp"]} widths={[828, 1280, 1920]} sizes="100vw" loading="eager" fetchpriority="high" class="photo" />
+    <div class="shade"></div>
+    <div class="grid"></div>
+    <div class="glow"></div>
+    <svg class="noise"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="3" stitchTiles="stitch"></feTurbulence></filter><rect width="100%" height="100%" filter="url(#n)"></rect></svg>
+  </div>
+
+  <div class="container inner">
+    <div class="copy">
+      <span class="eyebrow" data-reveal>For commercial HVAC/R service contractors</span>
+      <h1 id="hero-title" class="display" data-reveal="80">
+        Fewer callbacks.<br /><span class="soft">The right part,</span> first time.
+      </h1>
+      <p class="lead" data-reveal="160">
+        DuctDelta puts your OEM manuals and your best technician's judgment in every tech's pocket.
+        It guides each diagnosis one measured step at a time, with the source for every claim.
+      </p>
+      <div class="ctas" data-reveal="240">
+        <a class="btn btn--signal" href="/pilot">Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+        <a class="btn btn--ghost" href="/#how">See how it works <span class="arrow" aria-hidden="true">↳</span></a>
+      </div>
+      <ul class="ticks" data-reveal="320">
+        <li>Cites the OEM manual</li>
+        <li>Safety notes first</li>
+        <li>Works without signal</li>
+      </ul>
+    </div>
+
+    <div class="stage" data-reveal="200">
+      <div class="float">
+        <PhoneStepCard />
+      </div>
+      <aside class="chip chip-cite" aria-hidden="true">
+        <span class="dot"></span>
+        <div><b>Cited</b><span>RTU-48 Service Manual · p.88</span></div>
+      </aside>
+      <aside class="record" aria-label="Example fix record">
+        <span class="eyebrow">Fix record</span>
+        <dl>
+          <div><dt>Symptom</dt><dd>Fan runs, no cooling</dd></div>
+          <div><dt>Cause</dt><dd>Pitted contactor contacts</dd></div>
+          <div><dt>Part</dt><dd>Contactor, 2-pole 40 A</dd></div>
+          <div><dt>90-day check</dt><dd class="hl">Scheduled</dd></div>
+        </dl>
+      </aside>
+    </div>
+  </div>
+
+  <div class="marquee" aria-label="Equipment DuctDelta supports">
+    <ul class="track">
+      {equipment.map((e) => <li>{e}</li>)}
+    </ul>
+    <ul class="track" aria-hidden="true">
+      {equipment.map((e) => <li>{e}</li>)}
+    </ul>
+  </div>
+</section>
+
+<style>
+  .hero {
+    position: relative;
+    margin: 6px;
+    min-height: max(760px, calc(100svh - 12px));
+    background: var(--night);
+    color: var(--white);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    isolation: isolate;
+  }
+  .bg {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+  .bg :global(.photo) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 60% 40%;
+    opacity: 0.42;
+    filter: saturate(0.7) contrast(1.05);
+  }
+  .shade {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, var(--night) 18%, rgba(15, 16, 18, 0.82) 48%, rgba(15, 16, 18, 0.35) 100%),
+      linear-gradient(0deg, var(--night) 0%, transparent 35%);
+  }
+  .grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse 70% 70% at 70% 40%, #000 30%, transparent 80%);
+  }
+  .glow {
+    position: absolute;
+    width: 900px;
+    height: 900px;
+    right: -200px;
+    top: -120px;
+    background: radial-gradient(circle, rgba(232, 64, 28, 0.32), rgba(232, 64, 28, 0.06) 45%, transparent 70%);
+    filter: blur(20px);
+  }
+  .noise {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0.07;
+    mix-blend-mode: overlay;
+  }
+  .inner {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    align-items: center;
+    gap: 48px;
+    padding-top: 128px;
+    padding-bottom: 72px;
+  }
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  .soft {
+    color: #8f949d;
+  }
+  .copy .lead {
+    max-width: 540px;
+  }
+  .ctas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .ticks {
+    list-style: none;
+    padding: 0;
+    margin: 4px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    font-size: 14px;
+    color: #c8ccd3;
+  }
+  .ticks li {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ticks li::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    background: no-repeat center / contain
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23E8401C' stroke-width='2'%3E%3Cpath d='m2.5 7.5 3 3 6-7'/%3E%3C/svg%3E");
+  }
+  .stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 680px;
+  }
+  .float {
+    animation: bob 8s ease-in-out infinite;
+  }
+  @keyframes bob {
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+  .chip {
+    position: absolute;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 12px 14px;
+    background: rgba(23, 25, 29, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    font-size: 13px;
+  }
+  .chip b {
+    display: block;
+    font-weight: 600;
+  }
+  .chip span:not(.dot) {
+    color: var(--night-mute);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--signal);
+    box-shadow: 0 0 0 4px rgba(232, 64, 28, 0.2);
+  }
+  .chip-cite {
+    top: 9%;
+    right: -36px;
+    animation: bob 8s ease-in-out -3s infinite;
+  }
+  .record {
+    position: absolute;
+    left: -72px;
+    bottom: 2%;
+    width: 260px;
+    padding: 16px;
+    background: rgba(23, 25, 29, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    animation: bob 8s ease-in-out -5s infinite;
+  }
+  .record .eyebrow {
+    font-size: 12px;
+  }
+  dl {
+    margin: 10px 0 0;
+  }
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    border-top: 1px solid var(--night-line);
+    font-size: 13px;
+  }
+  dt {
+    color: var(--night-mute);
+  }
+  dd {
+    margin: 0;
+    text-align: right;
+  }
+  .hl {
+    color: var(--signal-soft);
+  }
+  .marquee {
+    display: flex;
+    overflow: hidden;
+    border-top: 1px solid var(--night-line);
+    mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  }
+  .track {
+    flex: none;
+    display: flex;
+    list-style: none;
+    margin: 0;
+    padding: 18px 0;
+    animation: slide 40s linear infinite;
+  }
+  .track li {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    padding-right: 28px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: #aeb3bc;
+    white-space: nowrap;
+  }
+  .track li::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    background: var(--signal);
+  }
+  @keyframes slide {
+    to {
+      transform: translateX(-100%);
+    }
+  }
+  @media (max-width: 1000px) {
+    .inner {
+      grid-template-columns: 1fr;
+      padding-top: 112px;
+    }
+    .stage {
+      min-height: 0;
+      padding: 24px 0 40px;
+    }
+    .record {
+      left: 0;
+    }
+    .chip-cite {
+      right: 0;
+    }
+  }
+  @media (max-width: 560px) {
+    .stage :global(.phone) {
+      width: 280px;
+    }
+    .record {
+      position: relative;
+      left: auto;
+      bottom: auto;
+      width: 100%;
+      margin-top: 16px;
+    }
+    .chip-cite {
+      display: none;
+    }
+  }
+</style>

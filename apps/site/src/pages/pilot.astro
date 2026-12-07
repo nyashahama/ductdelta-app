@@ -1,0 +1,331 @@
+---
+// Pilot request form. Rendered on the server so it works without JavaScript; a valid POST is
+// emailed to the support inbox through Resend and redirected to /pilot/thanks.
+import { createHash } from "node:crypto";
+import Page from "../layouts/Page.astro";
+import roofWalk from "../assets/photos/roof-walk.jpg";
+import {
+  TECHNICIAN_BANDS,
+  buildPilotEmail,
+  loadMailConfig,
+  parsePilotForm,
+  pilotLimiter,
+  sendPilotEmail,
+  type PilotField,
+} from "../lib/pilot";
+
+export const prerender = false;
+
+let errors: Partial<Record<PilotField, string>> = {};
+let values: Record<string, string> = {};
+let failure = "";
+
+if (Astro.request.method === "POST") {
+  const ip = Astro.clientAddress;
+  if (!pilotLimiter.allow(ip)) {
+    Astro.response.status = 429;
+    failure = "Too many requests from this connection. Please try again in a few minutes.";
+  } else {
+    const form = await Astro.request.formData();
+    const parsed = parsePilotForm(form);
+    if (parsed.kind === "spam") {
+      return Astro.redirect("/pilot/thanks", 303);
+    }
+    if (parsed.kind === "invalid") {
+      Astro.response.status = 422;
+      errors = parsed.errors;
+      values = parsed.values;
+    } else {
+      values = { ...parsed.request };
+      const mail = loadMailConfig(process.env);
+      if (mail.kind === "missing") {
+        console.error(JSON.stringify({ event: "pilot_request_unconfigured", missing: mail.missing }));
+        Astro.response.status = 503;
+        failure = "We couldn't send your request just now. Please try again shortly.";
+      } else {
+        const r = parsed.request;
+        const idempotencyKey = createHash("sha256").update([r.email, r.company, r.message].join("\n")).digest("hex");
+        try {
+          await sendPilotEmail(buildPilotEmail(r, { from: mail.config.from, to: mail.config.inbox }), {
+            apiKey: mail.config.apiKey,
+            apiUrl: mail.config.apiUrl,
+            idempotencyKey,
+          });
+          console.info(JSON.stringify({ event: "pilot_request_sent", technicians: r.technicians }));
+          return Astro.redirect("/pilot/thanks", 303);
+        } catch (err) {
+          console.error(JSON.stringify({ event: "pilot_request_failed", error: String(err) }));
+          Astro.response.status = 502;
+          failure = "We couldn't send your request just now. Please try again shortly.";
+        }
+      }
+    }
+  }
+}
+
+const bands: Record<string, string> = { "1-5": "1–5", "6-15": "6–15", "16-50": "16–50", "51+": "51 or more" };
+const v = (k: string) => values[k] ?? "";
+---
+
+<Page
+  title="Book a pilot call | DuctDelta"
+  description="Apply for the DuctDelta pilot: guided HVAC/R diagnosis tested on your own jobs with three to five of your technicians."
+  eyebrow="Pilot programme"
+  heading="Prove it on your own jobs."
+  intro="We are working with a small number of commercial HVAC/R service contractors. Tell us about your team and we'll set up a 30-minute call."
+  image={roofWalk}
+  cta={false}
+>
+  <section class="pilot">
+    <div class="container split">
+      <aside class="what">
+        <h2>What the pilot looks like</h2>
+        <ol>
+          <li><span>01</span><div><h3>Load your manuals</h3><p>Service, wiring and parts manuals for the units you see most.</p></div></li>
+          <li><span>02</span><div><h3>Three to five techs, six weeks</h3><p>Live calls, with a lead reviewing every fix record.</p></div></li>
+          <li><span>03</span><div><h3>Measured against your baseline</h3><p>Time to diagnosis, first-time fix and callbacks from your own job history.</p></div></li>
+        </ol>
+        <p class="note">No long-term commitment. Your manuals and records stay in your company's account.</p>
+      </aside>
+
+      <form method="post" action="/pilot" class="form" novalidate>
+        {failure && <p class="alert" role="alert">{failure}</p>}
+        {Object.keys(errors).length > 0 && <p class="alert" role="alert">Please check the highlighted fields.</p>}
+
+        <div class="row">
+          <label class:list={["field", { bad: errors.name }]}>
+            <span>Name</span>
+            <input name="name" autocomplete="name" required maxlength="100" value={v("name")} aria-invalid={errors.name ? "true" : undefined} aria-describedby={errors.name ? "e-name" : undefined} />
+            {errors.name && <small id="e-name">{errors.name}</small>}
+          </label>
+          <label class:list={["field", { bad: errors.company }]}>
+            <span>Company</span>
+            <input name="company" autocomplete="organization" required maxlength="150" value={v("company")} aria-invalid={errors.company ? "true" : undefined} aria-describedby={errors.company ? "e-company" : undefined} />
+            {errors.company && <small id="e-company">{errors.company}</small>}
+          </label>
+        </div>
+        <div class="row">
+          <label class:list={["field", { bad: errors.email }]}>
+            <span>Work email</span>
+            <input name="email" type="email" autocomplete="email" required maxlength="254" value={v("email")} aria-invalid={errors.email ? "true" : undefined} aria-describedby={errors.email ? "e-email" : undefined} />
+            {errors.email && <small id="e-email">{errors.email}</small>}
+          </label>
+          <label class:list={["field", { bad: errors.phone }]}>
+            <span>Phone <em>(optional)</em></span>
+            <input name="phone" type="tel" autocomplete="tel" maxlength="40" value={v("phone")} aria-invalid={errors.phone ? "true" : undefined} />
+            {errors.phone && <small>{errors.phone}</small>}
+          </label>
+        </div>
+        <fieldset class:list={["field", "bands", { bad: errors.technicians }]} aria-describedby={errors.technicians ? "e-tech" : undefined}>
+          <legend>How many field technicians do you have?</legend>
+          <div class="choices">
+            {TECHNICIAN_BANDS.map((b) => (
+              <label class="choice">
+                <input type="radio" name="technicians" value={b} required checked={v("technicians") === b} />
+                <span>{bands[b]}</span>
+              </label>
+            ))}
+          </div>
+          {errors.technicians && <small id="e-tech">{errors.technicians}</small>}
+        </fieldset>
+        <label class:list={["field", { bad: errors.message }]}>
+          <span>What equipment do your crews service most? <em>(optional)</em></span>
+          <textarea name="message" rows="4" maxlength="2000">{v("message")}</textarea>
+          {errors.message && <small>{errors.message}</small>}
+        </label>
+        <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off" /></label>
+
+        <div class="submit">
+          <button class="btn btn--signal" type="submit">Request a pilot call <span class="arrow" aria-hidden="true">↳</span></button>
+          <p>We use these details only to reply about the pilot. See our <a href="/privacy">privacy notice</a>.</p>
+        </div>
+      </form>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .pilot {
+    padding: clamp(64px, 9vw, 120px) 0 var(--section);
+  }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: clamp(40px, 6vw, 96px);
+    align-items: start;
+  }
+  .what h2 {
+    font-size: 28px;
+  }
+  .what ol {
+    list-style: none;
+    margin: 28px 0 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+  }
+  .what li {
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    padding: 22px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .what li > span {
+    font-family: var(--mono);
+    font-size: 14px;
+    color: var(--signal);
+  }
+  .what h3 {
+    font-size: 19px;
+    letter-spacing: -0.02em;
+  }
+  .what p {
+    margin-top: 6px;
+    color: var(--mute);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .what .note {
+    margin-top: 24px;
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+  .form {
+    background: var(--white);
+    padding: clamp(24px, 4vw, 44px);
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .field > span,
+  legend {
+    font-size: 14px;
+    font-weight: 500;
+    padding: 0;
+  }
+  legend {
+    margin-bottom: 8px;
+  }
+  em {
+    font-style: normal;
+    color: var(--mute);
+    font-weight: 400;
+  }
+  input:not([type="radio"]),
+  textarea {
+    width: 100%;
+    min-height: 48px;
+    padding: 12px 14px;
+    font: inherit;
+    font-size: 16px;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 0;
+    transition: border-color 0.2s var(--ease), background 0.2s var(--ease);
+  }
+  textarea {
+    resize: vertical;
+  }
+  input:not([type="radio"]):focus,
+  textarea:focus {
+    outline: none;
+    border-color: var(--ink);
+    background: var(--white);
+  }
+  .bad input:not([type="radio"]),
+  .bad textarea {
+    border-color: var(--signal);
+  }
+  small {
+    color: #b42d12;
+    font-size: 13px;
+  }
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .choice {
+    position: relative;
+  }
+  .choice input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+  .choice span {
+    display: grid;
+    place-items: center;
+    min-height: 48px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    font-family: var(--mono);
+    font-size: 14px;
+    transition: all 0.2s var(--ease);
+  }
+  .choice input:checked + span {
+    background: var(--night);
+    border-color: var(--night);
+    color: var(--white);
+  }
+  .choice input:focus-visible + span {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+  .hp {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .alert {
+    padding: 14px 16px;
+    background: #fdecea;
+    border-left: 3px solid var(--signal);
+    font-size: 15px;
+  }
+  .submit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px 24px;
+    padding-top: 8px;
+  }
+  .submit p {
+    flex: 1 1 240px;
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .submit a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--signal);
+  }
+  @media (max-width: 900px) {
+    .split,
+    .row {
+      grid-template-columns: 1fr;
+    }
+    .choices {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>

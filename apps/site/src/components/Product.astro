@@ -1,0 +1,287 @@
+---
+// Statement plus three tiles, each showing one product mechanism.
+---
+
+<section id="product" class="product" aria-labelledby="product-title">
+  <div class="container">
+    <header class="head">
+      <span class="eyebrow" data-reveal>Why DuctDelta</span>
+      <h2 id="product-title" data-reveal="80">
+        Field diagnosis built on <em>your</em> manuals, your readings and the fixes that actually held.
+      </h2>
+    </header>
+
+    <div class="bento">
+      <article class="tile night" data-reveal>
+        <div class="scan" aria-hidden="true">
+          <div class="plate">
+            <span>MODEL NO.</span><b>RT48-C08-A2A5</b>
+            <span>SERIAL NO.</span><b>2419C12345</b>
+            <span>REFRIGERANT</span><b>R-410A</b>
+            <span>VOLTS-PH-HZ</span><b>208/230-3-60</b>
+          </div>
+          <div class="beam"></div>
+          <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+        </div>
+        <div class="cap">
+          <span class="k">01 · Identify</span>
+          <h3>One photo of the nameplate</h3>
+          <p>Model, serial and refrigerant read and matched to your manuals in seconds.</p>
+        </div>
+      </article>
+
+      <article class="tile night alt" data-reveal="80">
+        <div class="gauge" aria-hidden="true">
+          <svg viewBox="0 0 220 130" fill="none">
+            <path d="M20 120a90 90 0 0 1 180 0" stroke="#2b2e35" stroke-width="10" stroke-linecap="round"></path>
+            <path class="band" d="M20 120a90 90 0 0 1 180 0" stroke="#3ccf91" stroke-width="10" stroke-linecap="round" pathLength="100" stroke-dasharray="22 100" stroke-dashoffset="-39"></path>
+            <g stroke="#5a5f6a" stroke-width="1.5">
+              <path d="M30 120h10M180 120h10M110 30v10M46 56l7 7M174 56l-7 7"></path>
+            </g>
+            <g class="needle"><path d="M110 120 110 46" stroke="#E8401C" stroke-width="3" stroke-linecap="round"></path></g>
+            <circle cx="110" cy="120" r="7" fill="#E8401C"></circle>
+          </svg>
+          <div class="read"><b>24.6</b><span>VAC</span></div>
+        </div>
+        <div class="cap">
+          <span class="k">02 · Test</span>
+          <h3>Readings checked against range</h3>
+          <p>Every value is checked against the expected unit and tolerance before it counts.</p>
+        </div>
+      </article>
+
+      <article class="tile paper" data-reveal="200">
+        <div class="metric">
+          <span class="k">Measured in every pilot</span>
+          <b>3 numbers</b>
+          <small>Time to diagnosis, first-time fix and callbacks, against your own job history</small>
+        </div>
+        <ul>
+          <li>Cited steps</li>
+          <li>Safety notes first</li>
+          <li>Offline capture</li>
+          <li>Callback-labelled fixes</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<style>
+  .product {
+    padding: var(--section) 0;
+  }
+  .head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    text-align: center;
+    max-width: 760px;
+    margin: 0 auto;
+  }
+  h2 {
+    font-size: clamp(28px, 3vw, 40px);
+    line-height: 1.18;
+    letter-spacing: -0.03em;
+  }
+  em {
+    font-style: normal;
+    color: var(--signal);
+  }
+  .bento {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 64px;
+  }
+  .tile {
+    min-height: 460px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .night {
+    background: var(--night-2);
+    color: var(--white);
+  }
+  .night.alt {
+    background: var(--night-3);
+  }
+  .paper {
+    background: var(--white);
+  }
+  .k {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--signal-soft);
+  }
+  .paper .k {
+    color: var(--signal);
+  }
+  .cap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .cap h3 {
+    font-size: 22px;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+  }
+  .cap p {
+    color: var(--night-mute);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  /* Nameplate scan */
+  .scan {
+    position: relative;
+    margin: 28px 8px 0;
+    padding: 18px;
+  }
+  .plate {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 14px;
+    padding: 18px;
+    background: linear-gradient(160deg, #c9ccd1, #9fa3aa);
+    color: #1d1f23;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .plate span {
+    color: #4a4e56;
+  }
+  .plate b {
+    font-weight: 500;
+  }
+  .beam {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    height: 2px;
+    background: var(--signal);
+    box-shadow: 0 0 18px 4px rgba(232, 64, 28, 0.5);
+    animation: scan 3.2s var(--ease) infinite alternate;
+  }
+  @keyframes scan {
+    from {
+      top: 18px;
+    }
+    to {
+      top: calc(100% - 20px);
+    }
+  }
+  .c {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    border-color: var(--signal);
+    border-style: solid;
+    border-width: 0;
+  }
+  .tl {
+    top: 0;
+    left: 0;
+    border-top-width: 2px;
+    border-left-width: 2px;
+  }
+  .tr {
+    top: 0;
+    right: 0;
+    border-top-width: 2px;
+    border-right-width: 2px;
+  }
+  .bl {
+    bottom: 0;
+    left: 0;
+    border-bottom-width: 2px;
+    border-left-width: 2px;
+  }
+  .br {
+    bottom: 0;
+    right: 0;
+    border-bottom-width: 2px;
+    border-right-width: 2px;
+  }
+  /* Gauge */
+  .gauge {
+    position: relative;
+    margin-top: 40px;
+    padding: 0 12px;
+  }
+  .needle {
+    transform-origin: 110px 120px;
+    transform: rotate(-80deg);
+    transition: transform 1.8s var(--ease) 0.3s;
+  }
+  :global(.is-in) .needle {
+    transform: rotate(12deg);
+  }
+  .read {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .read b {
+    font-size: 44px;
+    font-weight: 500;
+    letter-spacing: -0.04em;
+  }
+  .read span {
+    font-family: var(--mono);
+    color: var(--night-mute);
+  }
+  /* Metric tile */
+  .metric {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .metric b {
+    font-size: clamp(48px, 5vw, 72px);
+    font-weight: 500;
+    letter-spacing: -0.05em;
+    line-height: 1;
+  }
+  .metric small {
+    color: var(--mute);
+    font-size: 14px;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 15px;
+  }
+  li::before {
+    content: "›";
+    color: var(--signal);
+    font-family: var(--mono);
+  }
+  @media (max-width: 900px) {
+    .bento {
+      grid-template-columns: 1fr;
+    }
+    .tile {
+      min-height: 400px;
+    }
+  }
+</style>
