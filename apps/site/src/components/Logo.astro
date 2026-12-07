@@ -6,9 +6,10 @@ const { tone = "light" } = Astro.props;
 ---
 
 <a href="/" class:list={["logo", tone]} aria-label="DuctDelta home">
-  <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-    <path d="M11 1.5 21 19.5H1Z" fill="#E8401C"></path>
-    <path d="M11 9.5 15.5 17.5H6.5Z" fill="currentColor" class="cut"></path>
+  <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <path d="M5.6 23.5A11.5 11.5 0 1 1 26.4 23.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path>
+    <path d="M16 19.5 23 11" stroke="#E8401C" stroke-width="3" stroke-linecap="round"></path>
+    <circle cx="16" cy="19.5" r="2.6" fill="#E8401C"></circle>
   </svg>
   <span>DuctDelta</span>
 </a>
@@ -25,13 +26,7 @@ const { tone = "light" } = Astro.props;
   .light {
     color: var(--white);
   }
-  .light .cut {
-    color: var(--night);
-  }
   .dark {
     color: var(--ink);
-  }
-  .dark .cut {
-    color: var(--paper);
   }
 </style>
