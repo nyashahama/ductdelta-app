@@ -22,6 +22,8 @@ jobs:
       - uses: golangci/golangci-lint-action@v6
         with:
           version: v1.64.8
+          # The prebuilt v1 binary is built with an older Go than go.mod targets.
+          install-mode: goinstall
       - run: go test ./...
       - run: go tool govulncheck ./...
 
