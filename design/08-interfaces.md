@@ -63,7 +63,9 @@ client's types are generated from or tested against it.
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
 
 Back office and I1 pages are HTML under `/admin` and `/app`, built on the same `app`
-services, so they share the API's validation and authorization.
+services, so they share the API's validation and authorization (full route map,
+middleware order, CSP, rate limiting, and HTMX/SSE contracts in [16-web.md](16-web.md);
+CSV import, export archive, and email templates in [15-jobs.md](15-jobs.md)).
 
 ## SSE events (`/v1/sessions/{id}/stream`)
 
