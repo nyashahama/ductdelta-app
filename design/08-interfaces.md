@@ -5,6 +5,13 @@
 - JSON, `snake_case`, UTF-8; timestamps RFC 3339 UTC; IDs are UUID strings.
 - Auth: `Authorization: Bearer <token>` (mobile) or session cookie (web, with CSRF token).
 - Every request carries `X-Request-ID` (generated if absent, echoed, logged).
+- Non-entity state-changing actions (`cancel`, `reopen`, `close`, `review`, `retry`,
+  `PATCH` edits) accept `Idempotency-Key: <uuidv7>` (stored 30 days) so retries after
+  a lost response return the original result instead of failing with `412`. Mobile
+  always sends `Idempotency-Key`.
+- Pagination: list endpoints use opaque base64url keyset cursors (`cursor`, `limit`
+  1–100 default 50) over a deterministic sort order (newest first by UUIDv7 `id`, or
+  explicit priority order for Jobs); `next_cursor: null` marks the end.
 - Mobile sends `X-App-Version`. Below the minimum supported version the server returns
   **426** with an upgrade message.
 - Validation: request bodies are decoded strictly (unknown fields rejected), then
@@ -20,13 +27,14 @@
 | Status | `code` | Meaning |
 |---|---|---|
 | 400 | `bad_request` | Malformed JSON or parameters |
-| 401 | `unauthenticated` | Missing or expired token |
+| 401 | `unauthenticated`, `invalid_code` | Missing/expired token, or invalid/expired sign-in code |
 | 403 | `forbidden` | Role not allowed |
 | 404 | `not_found` | Missing, or in another tenant (never revealed) |
 | 409 | `conflict`, `invalid_transition`, `idempotency_mismatch` | State does not allow it |
 | 412 | `version_mismatch` | `If-Match` failed |
 | 413 | `too_large` | Upload limits |
 | 422 | `validation` | Field errors |
+| 424 | `dependency_failed` | In `/v1/sync`, skipped because an earlier item for the same `resource_id` failed with 4xx |
 | 426 | `upgrade_required` | App too old |
 | 429 | `rate_limited` | With `Retry-After` |
 | 503 | `degraded` | A dependency is down; body says which features still work |
@@ -47,12 +55,12 @@ client's types are generated from or tested against it.
 | Health | `/healthz`, `/readyz` |
 | Auth | `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/sign-out`, `/v1/auth/sessions[/{id}]`, `/v1/me` |
 | Users (admin) | `/v1/users[/{id}]` |
-| Sites, assets, catalogue | `/v1/sites`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/equipment-models` |
+| Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/equipment-models` |
 | Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close` |
 | Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
 | Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
 | Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
-| Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports`, `/v1/sync` |
+| Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
 
 Back office and I1 pages are HTML under `/admin` and `/app`, built on the same `app`
 services, so they share the API's validation and authorization.
@@ -61,13 +69,21 @@ services, so they share the API's validation and authorization.
 
 | Event | Data |
 |---|---|
-| `progress` | `{stage: "looking_up_fault_code" | "reading_pages" | "checking_prior_fixes" | "writing", detail}` |
-| `card` | The full step card (brain.md §3) |
+| `progress` | `{stage: "waiting" | "looking_up_fault_code" | "searching_manual" | "reading_pages" | "checking_prior_fixes" | "checking_asset_history" | "writing", detail}` |
+| `card` | The full `StoredStepCard` (brain.md §3) |
 | `superseded` | `{for_seq}`: a newer answer replaced this generation |
-| `error` | `{code, message, retryable}` |
+| `error` | `{code: "brain_unavailable" | "budget_exceeded" | "invalid_card" | "internal", message, retryable}` |
 | `heartbeat` | every 15 s |
 
-Every event has an `id` (the event seq or a progress counter) for resumption.
+Every event has an `id` (the event `seq`, or a progress cursor) for resumption.
+
+**Stream ordering and `NOTIFY` safety:** when a client connects (or reconnects with
+`Last-Event-ID`), the handler executes `LISTEN session_<id>` **before** querying
+`session_events WHERE seq > last_event_id`, replays any missed `step_card` or `error`
+events, and deduplicates by `seq` while forwarding live notifications. PostgreSQL
+`NOTIFY` carries only a thin envelope (never the full card JSON, avoiding Postgres's
+8 KB `NOTIFY` payload limit); for `card` and `error` notices, the stream handler
+loads the full row from `session_events` by `seq`.
 
 ## Timeouts: what each side may safely do
 
@@ -87,7 +103,7 @@ Every event has an `id` (the event seq or a progress counter) for resumption.
 
 | File | Limits | Validation |
 |---|---|---|
-| Manual PDF | ≤ 200 MB, ≤ 2,000 pages | Magic bytes; opens in PDFium; not encrypted |
+| Manual PDF | ≤ 200 MB, ≤ 2,000 pages | Client supplies `sha256` on `POST /v1/uploads`, enforced by R2 via `x-amz-checksum-sha256` on `PUT`; worker verifies magic bytes, PDFium open, and not encrypted |
 | Photo | JPEG/HEIC/PNG ≤ 15 MB | Magic bytes; EXIF location stripped on ingest |
 | Audio | AAC/M4A/WAV ≤ 2 minutes | Magic bytes; duration |
 | CSV import | UTF-8, header row, ≤ 50,000 rows | Per-row validation with an error report |
