@@ -8,7 +8,7 @@ ductdelta/
 ├── AGENTS.md                      engineering rules (rewrite for v2, see setup.md)
 ├── README.md                      what it is, how to run it
 ├── SECURITY.md                    how to report a vulnerability
-├── go.mod / go.sum                module github.com/nyashahama/ductdelta; toolchain pinned
+├── go.mod / go.sum                module github.com/nyashahama/ductdelta-app; toolchain pinned
 ├── justfile                       every dev command
 ├── sqlc.yaml                      sqlc config (queries → internal/store/db)
 ├── .golangci.yml                  linters incl. depguard package rules, gosec
