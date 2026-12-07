@@ -14,6 +14,8 @@
 | Action | Tech | Lead | Admin |
 |---|---|---|---|
 | View and create own jobs; run sessions; close own jobs | ✓ | ✓ | ✓ |
+| Cancel own job without a session; abandon own session; close own job without a session; sign out own devices | ✓ | ✓ | ✓ |
+| View asset history | ✓ | ✓ | ✓ |
 | View all jobs and sessions in tenant | — | ✓ | ✓ |
 | Search library, view pages | ✓ | ✓ | ✓ |
 | Upload, retry, delete documents | — | ✓ | ✓ |

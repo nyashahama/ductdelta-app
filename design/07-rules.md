@@ -17,10 +17,12 @@ Handlers parse and authorize; they contain no business rules.
 
 ```
 Job:      open ──start session──▶ in_progress ──close──▶ closed
+          open/in_progress (no session) ──close without session (UC18)──▶ closed
+          open (no session) ──cancel──▶ cancelled
           closed ──lead reopens (audited)──▶ in_progress
 Session:  active ──conclude card accepted──▶ concluded ──fix record confirmed──▶ closed
           active/concluded ──tech abandons, or 7 days idle──▶ abandoned
-          concluded ──tech rejects conclusion──▶ active
+          concluded ──tech rejects conclusion, or corrects an answer──▶ active
 Document: uploaded ──▶ processing ──▶ ready | ready_with_gaps | failed
           ready_with_gaps/failed ──retry──▶ processing
 Fix outcome: pending ──labeller──▶ held | callback | unknown
