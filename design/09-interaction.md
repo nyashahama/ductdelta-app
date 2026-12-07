@@ -16,7 +16,7 @@
 | Jobs | Home tab; assigned jobs first, today's first | Tap a job, or "+ New job" | Job opens | Pull to refresh; jobs created by mistake can be cancelled while empty |
 | Job | From Jobs | "Identify unit" → "Start diagnosis" (primary button changes with state) | Asset card shows model and manuals available | Edit asset; change linked asset |
 | Identify | Job → "Identify unit" | Camera with nameplate frame → review fields → Confirm | "Carrier 48TC · 2 manuals" chip | Retake; edit any field; choose an existing asset |
-| Session | Job → "Start diagnosis" | Answer the card: number pad with unit chips for readings, big choice buttons, photo, hold-to-talk, "Skip / can't do this" | Next card slides in; previous card collapses into history with the answer | "Correct last answer" on the latest answered card; "This doesn't look right" sends feedback and asks for another approach |
+| Session | Job → "Start diagnosis" | Answer the card: number pad with unit chips for readings, big choice buttons, photo, hold-to-talk, "Skip / can't do this" | Next card slides in; previous card collapses into history with the answer | "Correct last answer" on the latest answered card; "This doesn't look right" sends a `feedback` event (`request_alternative: true`) and asks for another approach |
 | Citation viewer | Tap a citation chip | Page image with the cited region highlighted when known; pinch zoom | — | Back returns to the same card |
 | Conclusion | `conclude` card | Accept or "I found something else"; then the close-out form | "Saved" with a copyable summary for the FSM | Edit for 24 h or until reviewed |
 | Library | Tab | Search box with model filter; recent pages | — | Clear filters |
@@ -43,6 +43,20 @@
   Likely: contactor 45% · capacitor 20% ▸   (collapsed hypotheses)
 ```
 
+## Back-office screens (`/admin`, server-rendered templ + htmx)
+
+Used by Leads and Admins on desktop or tablet (WCAG 2.2 AA, keyboard-accessible).
+
+| Screen | Role | Discover | Complete | Recognise success | Recover from a mistake |
+|---|---|---|---|---|---|
+| Review queue | Lead, Admin | `/admin/fixes` (default landing; unreviewed & callbacks first) | Open fix record alongside full session transcript and citations → edit cause/parts (`If-Match`), override outcome, mark reviewed | Badge flips to *Reviewed*; audit entry recorded | 412 conflict shows both versions side-by-side; lead can re-edit any time |
+| Library & manuals | Lead, Admin | `/admin/documents` | Upload PDF (SHA-256 computed in browser, direct R2 PUT), choose/add equipment models, watch live page counters | Status changes *processing* → *ready* | *ready with gaps* lists failed page numbers with one-click Retry; edit linked models; delete with confirmation |
+| Equipment catalogue | Lead, Admin | From manual upload or `/admin/models` | Add manufacturer + model family + regex pattern + kind | Model immediately selectable for manuals and asset matching | Contact operator if a global pattern needs adjustment |
+| Jobs & assets | Lead, Admin | `/admin/jobs`, `/admin/assets` | Filter across tenant; view asset history; edit sites/assets; reopen closed jobs with an audited reason | Updated status/version shown | Reopened job keeps prior fix record intact |
+| Users & roles | Admin | `/admin/users` | Invite user (email, name, role), change role, deactivate | User appears active; invite email queued | Last-admin guard blocks accidental lockout; deactivated user can be reactivated within 30 days (before anonymization) |
+| CSV imports | Admin | `/admin/imports` | Upload `sites.csv` / `assets.csv` / `jobs.csv` → mandatory Dry run preview → Apply | Counts of created/updated/rejected shown | Download rejected-rows CSV with error column; fix and re-import idempotently |
+| Exports & settings | Admin | `/admin/exports` | Request full tenant export; monitor status; download archive within 7 days | Status *ready* with download button + email sent | Request a fresh export if the 7-day archive expired |
+
 ## States
 
 | State | Treatment |
@@ -50,7 +64,7 @@
 | Empty: no jobs | "No jobs assigned. Create one to start." with "+ New job" |
 | Empty: no manuals for this model | Session still allowed; banner: "No manuals for this model. Answers will be marked unverified." Lead sees an upload prompt |
 | Empty: library | "Upload your first manual" (lead) / "Ask your lead to add manuals" (tech) |
-| Loading: step card | Skeleton card plus live progress lines from SSE ("Looking up fault code E33… Reading 48TC Service p.88…"); a "Still working" note after 10 s; cancel available |
+| Loading: step card | Skeleton card plus live progress lines from SSE ("Looking up fault code E33… Reading 48TC Service p.88…"); a "Still working" note after 10 s; "Stop waiting" detaches the stream (generation continues in background or can be superseded by a new answer/feedback) |
 | Loading: lists | Cached data shown immediately; quiet refresh indicator |
 | Offline | Persistent banner "Offline: N changes waiting"; the brain is replaced by "The assistant needs a connection. Your readings are saved." plus cached pages and fault codes for this asset |
 | Brain degraded | "The assistant is unavailable right now." with fault-code lookup and page search |

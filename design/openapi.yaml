@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DuctDelta API
-  version: 1.0.0
+  version: 1.1.0
   summary: Field-diagnosis copilot for commercial HVAC/R technicians.
   description: |
     The contract between the mobile app, the server and any future client.
@@ -131,7 +131,8 @@ paths:
                   expires_at: { type: string, format: date-time }
                   user: { $ref: '#/components/schemas/User' }
                   tenant: { $ref: '#/components/schemas/Tenant' }
-        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/RateLimited' }
   /v1/auth/sign-out:
     post:
@@ -288,6 +289,48 @@ paths:
         '200': { $ref: '#/components/responses/SiteCreated' }
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /v1/sites/{id}:
+    get:
+      tags: [sites]
+      operationId: getSite
+      summary: A site
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Site.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [sites]
+      operationId: updateSite
+      summary: Edit a site (lead)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                address: { type: [string, 'null'], maxLength: 500 }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
 
   /v1/assets:
     get:
@@ -425,6 +468,30 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/EquipmentModel' } }
+    post:
+      tags: [assets]
+      operationId: createEquipmentModel
+      summary: Add a manufacturer and model family to the catalogue (lead)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, manufacturer, family, model_pattern, kind]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                manufacturer: { type: string, minLength: 1, maxLength: 100 }
+                family: { type: string, minLength: 1, maxLength: 100 }
+                model_pattern: { type: string, minLength: 1, maxLength: 200 }
+                kind: { type: string, enum: [rooftop, split, chiller, refrigeration, other] }
+      responses:
+        '201': { $ref: '#/components/responses/EquipmentModelCreated' }
+        '200': { $ref: '#/components/responses/EquipmentModelCreated' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
 
   /v1/jobs:
     get:
@@ -521,6 +588,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/Id' }
         - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200':
           description: Cancelled.
@@ -537,6 +605,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/Id' }
         - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
@@ -574,6 +643,8 @@ paths:
                 id: { $ref: '#/components/schemas/Id' }
                 job_id: { $ref: '#/components/schemas/Id' }
                 symptom: { type: string, minLength: 1, maxLength: 4000 }
+                source: { type: string, enum: [typed, voice], default: typed }
+                audio_key: { $ref: '#/components/schemas/UploadKey' }
                 photo_keys: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/UploadKey' } }
                 symptom_event_id: { $ref: '#/components/schemas/Id' }
       responses:
@@ -680,6 +751,7 @@ paths:
       tags: [sessions]
       operationId: abandonSession
       summary: Abandon a session (UC15)
+      description: Idempotent on `event_id`; repeating returns 200 with the abandoned session.
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
         required: true
@@ -700,12 +772,15 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
         '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
   /v1/sessions/{id}/close:
     post:
       tags: [sessions]
       operationId: closeSession
       summary: Close the session and job with a fix record (UC7)
-      parameters: [{ $ref: '#/components/parameters/Id' }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
@@ -740,7 +815,9 @@ paths:
       tags: [jobs]
       operationId: closeJobWithoutSession
       summary: Close a job without a session (offline or no diagnosis needed)
-      parameters: [{ $ref: '#/components/parameters/Id' }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
@@ -821,6 +898,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/Id' }
         - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
@@ -964,6 +1042,36 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Document' }
         '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [documents]
+      operationId: updateDocument
+      summary: Edit manual title, kind or linked equipment models (UC14, lead)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 1, maxLength: 300 }
+                kind: { $ref: '#/components/schemas/DocumentKind' }
+                equipment_model_ids: { type: array, minItems: 1, maxItems: 20, items: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
     delete:
       tags: [documents]
       operationId: deleteDocument
@@ -978,7 +1086,9 @@ paths:
       tags: [documents]
       operationId: retryDocument
       summary: Retry failed pages (UC14, lead)
-      parameters: [{ $ref: '#/components/parameters/Id' }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '202':
           description: Failed pages queued again.
@@ -1006,6 +1116,10 @@ paths:
                   type: string
                   enum: [image/jpeg, image/heic, image/png, audio/aac, audio/mp4, audio/wav, application/pdf, text/csv]
                 bytes: { type: integer, minimum: 1, maximum: 209715200 }
+                sha256:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                  description: Hex-encoded SHA-256 digest. Required when kind is manual; signed into the presigned PUT as x-amz-checksum-sha256.
       responses:
         '201':
           description: Upload slot.
@@ -1013,10 +1127,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [key, put_url, expires_at]
+                required: [key, put_url, required_headers, expires_at]
                 properties:
                   key: { $ref: '#/components/schemas/UploadKey' }
                   put_url: { type: string, format: uri }
+                  required_headers:
+                    type: object
+                    additionalProperties: { type: string }
+                    description: Headers the client must send verbatim on the PUT (e.g. Content-Type, x-amz-checksum-sha256).
                   expires_at: { type: string, format: date-time }
         '413': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
@@ -1061,14 +1179,59 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
 
   /v1/exports:
+    get:
+      tags: [exports]
+      operationId: listExports
+      summary: List tenant data exports (UC16, admin)
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Exports, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Export' } }
+                  next_cursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Problem' }
     post:
       tags: [exports]
       operationId: createExport
       summary: Export all tenant data (UC16, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
       responses:
-        '202':
-          description: Export queued; the admin is emailed a download link valid for 7 days.
+        '202': { $ref: '#/components/responses/ExportQueued' }
+        '200': { $ref: '#/components/responses/ExportQueued' }
         '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/exports/{id}:
+    get:
+      tags: [exports]
+      operationId: getExport
+      summary: Export status and short-lived download link (UC16, admin)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Export.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Export' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
 
   /v1/sync:
     post:
@@ -1076,9 +1239,11 @@ paths:
       operationId: sync
       summary: Replay queued offline mutations in order (UC8)
       description: |
-        Each mutation is an ordinary API call carried in a batch. Items are applied
-        in order; a failed item does not stop later ones unless they depend on it
-        (same resource id). Results are returned per item.
+        Each mutation is an ordinary API call carried in a batch. Pending photo or
+        audio attachments are uploaded via `POST /v1/uploads` and direct `PUT` to
+        object storage before calling `/v1/sync`. Items are applied in order; a 4xx
+        item does not stop unrelated items, while later items with the same
+        `resource_id` are skipped with status `424` (`dependency_failed`).
       requestBody:
         required: true
         content:
@@ -1098,9 +1263,11 @@ paths:
                     required: [id, method, path, body]
                     properties:
                       id: { $ref: '#/components/schemas/Id' }
+                      resource_id: { $ref: '#/components/schemas/Id', description: Target resource id for dependency skipping on 4xx. }
                       method: { type: string, enum: [POST, PATCH] }
                       path: { type: string, pattern: '^/v1/' }
                       if_match: { type: string }
+                      idempotency_key: { $ref: '#/components/schemas/Id' }
                       body: { type: object }
       responses:
         '401': { $ref: '#/components/responses/Problem' }
@@ -1147,6 +1314,12 @@ components:
       required: true
       description: The resource version, quoted, e.g. "3".
       schema: { type: string, pattern: '^"[0-9]+"$' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Client-generated UUIDv7 for safe retries of non-entity actions (stored 30 days).
+      schema: { $ref: '#/components/schemas/Id' }
     Cursor:
       name: cursor
       in: query
@@ -1209,6 +1382,16 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Document' }
+    EquipmentModelCreated:
+      description: Created (201) or already existed (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/EquipmentModel' }
+    ExportQueued:
+      description: Export queued (202) or already existed (200).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Export' }
 
   schemas:
     Id:
@@ -1240,7 +1423,7 @@ components:
         code:
           type: string
           description: Stable machine code (design/08-interfaces.md).
-          examples: [validation, not_found, conflict, invalid_transition, idempotency_mismatch, version_mismatch]
+          examples: [validation, invalid_code, not_found, conflict, invalid_transition, idempotency_mismatch, version_mismatch, dependency_failed]
         detail: { type: string }
         errors:
           type: array
@@ -1402,7 +1585,8 @@ components:
           properties:
             asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
             session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
-            fix_record_id: { $ref: '#/components/schemas/NullableId' }
+            fix_record_id: { $ref: '#/components/schemas/NullableId', description: Latest confirmed fix record on this job. }
+            fix_record_ids: { type: array, items: { $ref: '#/components/schemas/Id' }, description: 'All fix records on this job, newest first (multiple when reopened).' }
 
     SessionStatus:
       type: string
@@ -1432,8 +1616,9 @@ components:
 
     EventKind:
       type: string
-      enum: [symptom, photo, audio, transcript, reading, answer, skip, correction, step_card,
-             superseded_card, conclusion_accepted, conclusion_rejected, note, error, abandoned, resumed]
+      enum: [symptom, photo, audio, transcript, reading, answer, skip, correction, feedback,
+             step_card, superseded_card, conclusion_accepted, conclusion_rejected, note, error,
+             abandoned, resumed]
     SessionEvent:
       type: object
       required: [id, seq, actor, kind, payload, created_at]
@@ -1457,7 +1642,7 @@ components:
       required: [id, kind, payload]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        kind: { type: string, enum: [photo, audio, reading, answer, skip, correction, note, resumed] }
+        kind: { type: string, enum: [photo, audio, reading, answer, skip, correction, feedback, note, resumed] }
         payload:
           oneOf:
             - { $ref: '#/components/schemas/PhotoPayload' }
@@ -1466,6 +1651,7 @@ components:
             - { $ref: '#/components/schemas/AnswerPayload' }
             - { $ref: '#/components/schemas/SkipPayload' }
             - { $ref: '#/components/schemas/CorrectionPayload' }
+            - { $ref: '#/components/schemas/FeedbackPayload' }
             - { $ref: '#/components/schemas/NotePayload' }
             - { $ref: '#/components/schemas/ResumedPayload' }
         client_created_at: { $ref: '#/components/schemas/Timestamp' }
@@ -1536,6 +1722,16 @@ components:
           oneOf:
             - { $ref: '#/components/schemas/ReadingPayload' }
             - { $ref: '#/components/schemas/AnswerPayload' }
+    FeedbackPayload:
+      type: object
+      additionalProperties: false
+      required: [v, for_card_seq, reason, request_alternative]
+      properties:
+        v: { const: 1 }
+        for_card_seq: { type: integer, minimum: 1 }
+        reason: { type: string, enum: [wrong_unit_type, already_checked, unsafe_suggestion, inaccurate_citation, other] }
+        note: { type: string, maxLength: 1000 }
+        request_alternative: { type: boolean, description: 'When true, takes the step lease so the brain proposes a different approach.' }
     NotePayload:
       type: object
       additionalProperties: false
@@ -1657,6 +1853,11 @@ components:
       required: [id, root_cause, action]
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        symptom:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: Defaults to the session symptom or job reported_fault; required when neither is set.
         root_cause: { type: string, minLength: 1, maxLength: 2000 }
         action: { type: string, minLength: 1, maxLength: 4000 }
         notes: { type: [string, 'null'], maxLength: 4000 }
@@ -1685,8 +1886,8 @@ components:
         parts_used: { type: array, items: { $ref: '#/components/schemas/PartUsed' } }
     FixRecord:
       type: object
-      required: [id, job_id, asset_id, symptom, root_cause, action, confirmed_by, confirmed_at,
-                 editable_until, outcome, version, parts_used, refrigerant]
+      required: [id, job_id, asset_id, symptom, root_cause, action, fsm_summary, confirmed_by,
+                 confirmed_at, editable_until, outcome, version, parts_used, refrigerant]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         job_id: { $ref: '#/components/schemas/Id' }
@@ -1696,6 +1897,7 @@ components:
         fault_codes: { type: array, items: { type: string } }
         root_cause: { type: string }
         action: { type: string }
+        fsm_summary: { type: string, description: Plain-text summary formatted for pasting into FSM job notes. }
         notes: { type: [string, 'null'] }
         accepted_brain_conclusion: { type: boolean }
         brain_top_causes: { type: array, items: { $ref: '#/components/schemas/Hypothesis' } }
@@ -1732,7 +1934,7 @@ components:
       enum: [uploaded, processing, ready, ready_with_gaps, failed]
     Document:
       type: object
-      required: [id, title, kind, status, equipment_models, pages_done, pages_failed, created_at]
+      required: [id, title, kind, status, equipment_models, pages_done, pages_failed, version, created_at]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         title: { type: string }
@@ -1744,6 +1946,7 @@ components:
         pages_failed: { type: integer, minimum: 0 }
         failed_pages: { type: array, items: { type: integer } }
         equipment_models: { type: array, items: { $ref: '#/components/schemas/EquipmentModel' } }
+        version: { $ref: '#/components/schemas/Version' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
     PageHit:
       type: object
@@ -1770,23 +1973,27 @@ components:
         warnings: { type: array, items: { type: string } }
     FaultCode:
       type: object
-      required: [id, code, meaning, probable_causes, page_id, equipment_model_id]
+      required: [id, document_id, document_title, page_id, page_number, code, meaning, probable_causes]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        equipment_model_id: { $ref: '#/components/schemas/Id' }
+        document_id: { $ref: '#/components/schemas/Id' }
+        document_title: { type: string }
+        page_id: { $ref: '#/components/schemas/Id' }
+        page_number: { type: integer, minimum: 1 }
         code: { type: string }
         meaning: { type: string }
         probable_causes: { type: array, items: { type: string } }
-        page_id: { $ref: '#/components/schemas/Id' }
     Part:
       type: object
-      required: [id, part_number, description, page_id, equipment_model_id]
+      required: [id, document_id, document_title, page_id, page_number, part_number, description]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        equipment_model_id: { $ref: '#/components/schemas/Id' }
+        document_id: { $ref: '#/components/schemas/Id' }
+        document_title: { type: string }
+        page_id: { $ref: '#/components/schemas/Id' }
+        page_number: { type: integer, minimum: 1 }
         part_number: { type: string }
         description: { type: string }
-        page_id: { $ref: '#/components/schemas/Id' }
 
     Import:
       type: object
@@ -1801,12 +2008,26 @@ components:
         rows_updated: { type: [integer, 'null'] }
         rows_rejected: { type: [integer, 'null'] }
         error_report_url: { type: [string, 'null'], format: uri }
+    Export:
+      type: object
+      required: [id, status, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        status: { type: string, enum: [queued, running, ready, expired, failed] }
+        failure_reason: { type: [string, 'null'] }
+        download_url: { type: [string, 'null'], format: uri, description: Short-lived presigned URL when status is ready. }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        finished_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
 
     StreamProgress:
       type: object
       required: [stage]
       properties:
-        stage: { type: string, enum: [looking_up_fault_code, searching_manual, reading_pages, checking_prior_fixes, writing] }
+        stage:
+          type: string
+          enum: [waiting, looking_up_fault_code, searching_manual, reading_pages,
+                 checking_prior_fixes, checking_asset_history, writing]
         detail: { type: string, description: 'Human text, e.g. "Reading 48TC Service p.88".' }
     StreamCard:
       $ref: '#/components/schemas/StoredStepCard'
@@ -1819,6 +2040,6 @@ components:
       type: object
       required: [code, message, retryable]
       properties:
-        code: { type: string, enum: [brain_unavailable, budget_exceeded, internal] }
+        code: { type: string, enum: [brain_unavailable, budget_exceeded, invalid_card, internal] }
         message: { type: string }
         retryable: { type: boolean }

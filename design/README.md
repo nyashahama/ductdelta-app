@@ -7,10 +7,18 @@ job ends as a structured fix record, labelled later by whether the unit came bac
 
 ## Status
 
-**Design v1.0: complete for SDLC phases 1–3** (define, feasibility and plan, design).
+**Design v1.1: complete for SDLC phases 1–3** (define, feasibility and plan, design).
 Everything below is the agreed contract that implementation builds on. Code that
 disagrees with the design is a bug in one of them; fix whichever is wrong, in the
 same pull request.
+
+*v1.1 hardening:* fixes reopened-job multi-fix-record support, multi-model `fault_codes`/
+`parts` sharing via `document_models`, fenced step-generation leases (`pending_step_attempt`)
+with `LISTEN`-before-replay and thin `NOTIFY` envelopes, R2-enforced SHA-256 manual
+uploads, `exports` tracking and `purge_llm_calls()` retention, HMAC-hashed sign-in codes
+with absolute session lifetimes, `Idempotency-Key` retries, `feedback` events,
+the 6-stage deterministic safety pipeline, back-office `/admin` UX, low-cardinality
+Prometheus metrics, and full alignment with the scaffolded `apps/site` and `cmd/admin` layout.
 
 Machine-checked parts:
 

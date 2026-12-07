@@ -6,8 +6,10 @@
    disposable clusters), `govulncheck`, mobile typecheck and lint, axe on key pages.
 2. Merge to `main` (after v2 ships) builds one image tagged with the commit.
 3. Release step: run goose migrations as `ductdelta_owner` (expand-only, 06).
-4. Rolling deploy of server and worker; `/readyz` (DB reachable, migrations at the
-   expected version) must pass before traffic moves; `/healthz` for liveness.
+4. Rolling deploy of server and worker; `/readyz` checks **only** PostgreSQL
+   reachability and expected migration version (never external AI providers, so
+   degraded mode stays serving if Claude/Voyage/Deepgram are down); `/healthz`
+   checks process liveness.
 5. Graceful shutdown: stop taking requests, finish in-flight work up to 30 s, River
    workers stop fetching and finish or release their jobs.
 6. **Rollback:** redeploy the previous image. Safe because migrations are expand-only;
@@ -33,9 +35,26 @@
 | Object storage growth | Unusual daily growth (> 3× 7-day average) | Email |
 | Backup job | Failed or missing | Phone |
 
-Logs are structured JSON with request ID, tenant ID and user ID (no message content
-or photos in logs). Metrics via the host's Prometheus-compatible endpoint; OpenTelemetry
-traces added when needed.
+Logs are structured JSON (`request_id`, `tenant_id`, `user_id`, `session_id`, `event_seq`,
+`method`, `route`, `status`, `duration_ms`; never message content, readings, or photos).
+Prometheus metrics (low-cardinality labels only — **never** `tenant_id`, `user_id`, or
+`session_id` in metric labels):
+
+- `ductdelta_http_requests_total{route, method, status_class}` and `ductdelta_http_duration_seconds{route}`
+- `ductdelta_step_generation_duration_seconds{outcome}` (`card`, `superseded`, `error`, `escalated`)
+- `ductdelta_step_safety_actions_total{action}` (`safety_injected`, `unverified_citation`, `conclude_downgraded`, `bypass_regenerated`, `escalated`)
+- `ductdelta_llm_calls_total{purpose, model, outcome}` and `ductdelta_llm_cost_usd_total{purpose, model}`
+- `ductdelta_river_jobs_total{kind, state}` and `ductdelta_river_queue_oldest_seconds{queue}`
+- `ductdelta_pending_leases_expired_total` and `ductdelta_sse_streams_active`
+
+**Scheduled retention jobs (River periodic):** `sweep_pending_steps` (every 30 s),
+`abandon_idle_sessions` (hourly, 7-day threshold on `active`/`concluded`),
+`sweep_unreferenced_uploads` (hourly, > 24 h), `cleanup_auth` (daily: auth codes > 24 h,
+expired/revoked auth sessions > 30 d, `idempotency_keys` > 30 d), `expire_exports`
+(hourly: delete R2 archives > 7 d, mark `expired`), `cleanup_audio_blobs` (daily: delete
+R2 audio > 90 d), `anonymize_deactivated_users` (daily: > 30 d), `purge_old_logs`
+(weekly: `purge_llm_calls` > 13 months, `purge_audit_log` > 2 years), and `label_outcomes`
+(daily, 30/90-day windows). OpenTelemetry traces added when needed.
 
 ## Failure handling
 

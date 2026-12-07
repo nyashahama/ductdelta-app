@@ -24,11 +24,14 @@ context (ADR-8); page rendering stays either way, because citations need page im
 
 - Inputs: query, equipment model, optional page kinds, tenant (from context).
 - **Exact lanes first:** tokens that look like fault codes (`E33`, `LPS-2`, `Alarm 105`)
-  query `fault_codes`; tokens that look like part numbers query `parts`.
+  query `fault_codes` joined through `document_models` for the asset's equipment model;
+  tokens that look like part numbers query `parts` the same way.
 - **Hybrid lane:** top 30 by `ts_rank` on `tsv` + top 30 by cosine distance on
-  `embedding`, fused by reciprocal rank (k = 60). Filtered to the asset's equipment
-  model; widened to the manufacturer if fewer than 5 hits.
-- Output: `PageHit{PageID, DocumentTitle, Number, Kind, Snippet, Score}`.
+  `embedding` (with `SET LOCAL hnsw.iterative_scan = relaxed_order` on pgvector 0.8+
+  so multi-tenant RLS and `document_models` predicates never starve small tenants of
+  recall), fused by reciprocal rank (k = 60). Filtered to the asset's equipment
+  model via `document_models`; widened to the manufacturer if fewer than 5 hits.
+- Output: `PageHit{PageID, DocumentID, DocumentTitle, Number, Kind, Snippet, Score}`.
 
 ## 3. Diagnostic engine (`brain.NextStep`)
 
@@ -67,8 +70,12 @@ explicitly; `high` when concluding), server-side refusal fallbacks enabled.
 }
 ```
 
-`kind` is one of `test`, `inspect`, `ask`, `conclude`. Validation and safety rules in
-07 run on every card before it is stored or shown.
+`kind` is one of `test`, `inspect`, `ask`, `conclude`. Every card runs through the
+six-stage deterministic validation and safety pipeline in `07-rules.md` (structural
+invariants, citation verification, cited-conclusion gate, page warning propagation,
+hazard LOTO/PPE injection, prohibited bypass gate) before it is stored or streamed.
+Technician `feedback` events with `request_alternative = true` append to the message
+stream so the engine pivots cleanly without rewriting cached prefix history.
 
 **Close-out draft (`brain.DraftFix`):** summarizes the session into a fix-record
 draft the tech edits and confirms.

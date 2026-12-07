@@ -36,21 +36,25 @@ Any other transition is rejected by the domain function with `ErrInvalidTransiti
 
 | # | Operation | One transaction contains |
 |---|---|---|
-| T1 | Tech answers a step | Lock session row (`SELECT … FOR UPDATE`); insert event with `seq = next_seq`; `next_seq += 1`; set `pending_step_for_seq = seq`, `pending_step_lease_until = now() + 60s` |
-| — | Brain generates the card | **No transaction is open** during Claude calls |
-| T2 | Store the card | Lock session; if `pending_step_for_seq` still equals the answer's seq: insert the card event, clear the lease, update `state`; otherwise store the card as `superseded` (kept for analysis) and do nothing else |
-| T3 | Close-out | Insert fix record, parts, refrigerant; session → closed; job → closed; audit entry |
-| T4 | Upload manual | Insert document; enqueue `ingest_document` (River, same transaction) |
-| T5 | Process a page | Update page; delete and re-insert that page's fault codes and parts; mark page done; if it was the last page, enqueue `finish_document` |
+| T1 | Tech answers a step | Lock session row (`SELECT … FOR UPDATE`); insert event with `seq = next_seq`; `next_seq += 1`; set `pending_step_for_seq = seq`, `pending_step_attempt = new_uuid`, `pending_step_lease_until = now() + 60s` |
+| — | Brain generates the card | **No transaction is open** during Claude calls; generator renews `pending_step_lease_until = now() + 60s` every 20 s (`WHERE pending_step_attempt = $attempt`) so multi-tool turns never expire prematurely |
+| T2 | Store the card | Lock session; if `pending_step_for_seq = for_seq AND pending_step_attempt = attempt`: insert `step_card`, clear lease fields, update `state`, emit thin `NOTIFY session_<id> {type:"card", seq}`; otherwise store `superseded_card` (kept for analysis) and do nothing else |
+| T3 | Close-out | Lock job row; verify `open`/`in_progress`; insert fix record, parts, refrigerant; session → `closed` (lease cleared); job → `closed` with `closed_at`; audit entry |
+| T4 | Upload manual | Verify upload row and its R2-enforced `sha256`; if an active (non-`failed`) document has that `(tenant_id, sha256)`, link `document_models` and return `200` (duplicate upload sweeps in 24 h); else mark `uploads.referenced_at`, insert document + `document_models`, enqueue `ingest_document` (River, same tx) |
+| T5 | Process a page | Update page; delete and re-insert that page's `fault_codes` and `parts` keyed by `(document_id, page_id)`; mark page done; if it was the last pending page, enqueue `finish_document` |
 | T6 | Label an outcome | Insert callback rows; update outcome unless `outcome_source = 'lead'` |
-| T7 | Deactivate user | Set inactive; revoke all auth sessions; audit entry |
+| T7 | Update/deactivate user | Lock tenant's active admin rows (`FOR UPDATE`) when changing role/active so concurrent requests can never leave zero admins; reject reactivating an anonymized user; on deactivate, revoke all auth sessions; audit entry |
+| T8 | Delete document | Delete document row (cascades pages, fault codes, parts, `document_models`); enqueue `delete_document_objects` (removes PDF and `pages/{document_id}/*` in R2); audit entry |
 
 ## Duplicates
 
 - Every create and every session event carries a client-generated UUID. The insert is
   `ON CONFLICT (id) DO NOTHING`, then the existing row is returned with 200.
-- The same ID with a different payload returns 409 `idempotency_mismatch`
-  (payload hash compared via `idempotency_keys` for non-entity actions such as close-out).
+- The same ID with a different payload returns 409 `idempotency_mismatch`.
+- Non-entity state-changing actions (`cancel`, `reopen`, `review`, `retry`, `close`,
+  and `PATCH` edits) record their response in `idempotency_keys` (30-day retention)
+  keyed by `(tenant_id, Idempotency-Key)` with the request SHA-256 hash, so retrying
+  after a lost response returns the original `2xx` instead of `412 version_mismatch`.
 - **Submitted twice, first response lost:** the client retries with the same event ID.
   The server finds the event, returns it with the session's current position: the
   card if it is ready, or `pending` so the client opens the stream. No second answer,
@@ -73,7 +77,7 @@ Any other transition is rejected by the domain function with `ErrInvalidTransiti
 
 | Interruption | Recovery |
 |---|---|
-| Server dies during a Claude call | The lease expires after 60 s; a River periodic job (`sweep_pending_steps`, every 30 s) or the next stream connection re-runs the step for that seq |
+| Server dies during a Claude call | Without 20 s lease heartbeats, the lease expires after 60 s; `sweep_pending_steps` (every 30 s) or the next stream connection claims the session with a new `pending_step_attempt` fencing token and re-runs the step for that seq (any late write from the old attempt is fenced out as `superseded_card`) |
 | Client disconnects during generation | Generation continues; the card is stored; the client gets it on reconnect (`Last-Event-ID`) |
 | Worker dies mid-job | River retries the job (leases); page processing is idempotent (T5) |
 | Phone killed mid-sync | The outbox item stays until a 2xx; replay is idempotent |
@@ -82,22 +86,40 @@ Any other transition is rejected by the domain function with `ErrInvalidTransiti
 
 ## Safety rules (enforced in `domain/safety` and `domain/step`, not only in prompts)
 
-1. Every factual claim on a step card cites a library page or fix record that a tool
-   returned in this session. Anything else is marked **unverified** and styled differently.
-2. A step that involves energized circuits, refrigerant under pressure, capacitors,
-   rotating parts or stored energy shows the lockout/tagout and PPE note **before**
-   the instruction. Trigger words and units (V, A, capacitor, contactor, compressor,
-   fan, belt, refrigerant, psig, discharge, high side …) are matched by the domain
-   package, which adds the standard note and the cited pages' warnings if the model
-   left them out.
-3. A `conclude` card without a citation becomes an `ask` card suggesting escalation.
-4. Warnings stored on a cited page are always shown on the card.
-5. An instruction to bypass or jumper a safety control (pressure switch, limit,
-   interlock, flame sensor) is allowed only when the cited page describes it as a
-   test; otherwise the card is rejected and regenerated once, then replaced with an
-   escalation card.
+Every card returned by the model passes this deterministic validation pipeline before
+being stored or streamed:
 
-Every safety rule has table-driven unit tests and bench cases (brain.md §6).
+1. **Structural invariants (`domain/step`):** `test` cards must carry `expected`;
+   `conclude` cards must carry `conclusion` and omit `expected`/`choices`; `ask` cards
+   with `choices` must have 2–6 non-empty unique choices; at the 40-step session cap
+   (03 §Limits), replace the card with a deterministic escalation card (`escalation = true`).
+2. **Citation verification:** every citation's `id` must exist in
+   `state.sources_seen ∪ current_turn_tool_sources`. Unmatched citations are marked
+   `verified = false` (`unverified_claims = true`) and styled differently; matched
+   citations are enriched with canonical `label` and their page's `warnings[]`.
+3. **Cited conclusion gate:** a `conclude` card with zero verified citations is
+   downgraded to an `ask` card suggesting escalation (`conclusion = null`, `escalation = true`).
+4. **Page warning propagation:** every warning stored on any verified cited page is
+   merged into `card.safety` (deduplicated) and shown before the instruction.
+5. **Hazard keyword and unit injection (`domain/safety`):** text and expected units are
+   checked across five deterministic hazard categories — **electrical/energized**
+   (`V`, `VAC`, `VDC`, `A`, contactor, relay, breaker, transformer, disconnect, `L1`/`L2`/`L3`),
+   **stored energy** (`uF`, `µF`, capacitor, discharge), **pressurized refrigerant**
+   (`psig`, `kPa`, refrigerant, `R-410A`/`R-22`/`R-32`/`R-454B`, manifold, gauges,
+   discharge/liquid line, high side), **rotating/hot machinery** (fan, blower, belt,
+   pulley, shaft, compressor, heat exchanger, burner, flue), and **combustion/gas**
+   (gas valve, manifold pressure, `inWC`, igniter, flame, CO). If a category triggers
+   and the model omitted the matching LOTO/PPE note, the server prepends the standard
+   note and sets `safety_added_by_server = true`.
+6. **Prohibited safety-device bypass gate:** any instruction to bypass, jumper, jump
+   out, short across, defeat, or tape down a safety control (pressure switch, high
+   limit, rollout switch, interlock, flame sensor, low-water cutoff, thermal overload)
+   is allowed **only** when a verified cited page from this session explicitly describes
+   that test. Otherwise the card is rejected and regenerated once with explicit refusal
+   feedback (`regenerated = true`); if the retry still violates, the server replaces it
+   with a deterministic escalation `ask` card (`escalation = true`).
+
+Every rule has table-driven unit tests and bench cases (brain.md §6).
 
 ## Algorithms
 

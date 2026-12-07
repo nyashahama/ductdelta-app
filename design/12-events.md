@@ -26,28 +26,36 @@ since events are never rewritten).
 
 | Kind | Actor | Payload (v1) | Valid when | Written by |
 |---|---|---|---|---|
-| `symptom` | tech | `text`, `source` (`typed`/`voice`), `photo_keys[]` | First event of every session (seq 1) | `POST /v1/sessions` |
+| `symptom` | tech | `text`, `source` (`typed`/`voice`), `audio_key?`, `photo_keys[]` | First event of every session (seq 1) | `POST /v1/sessions` |
 | `photo` | tech | `key`, `for_card_seq?`, `caption?` | Session `active` | `POST …/events` |
 | `audio` | tech | `key`, `duration_ms`, `for_card_seq?` | Session `active` | `POST …/events` |
-| `transcript` | system | `audio_seq`, `text`, `confidence`, `provider` | After an `audio` event | Transcription (inline or job) |
+| `transcript` | system | `audio_seq`, `text`, `confidence`, `provider` | After an `audio` event | Transcription (inline Deepgram call on `audio` append; fallback to typing on failure) |
 | `reading` | tech | `for_card_seq`, `quantity{value,unit}`, `confirmed_out_of_range` | `for_card_seq` is the awaited card and its kind is `test`; unit compatible with `expected.unit` | `POST …/events` |
 | `answer` | tech | `for_card_seq`, `choice?`, `text?` (one required) | Awaited card of kind `ask` or `inspect`; `choice` must be one of the card's `choices` when it has them | `POST …/events` |
 | `skip` | tech | `for_card_seq`, `reason`, `note?` | Awaited card of any kind except `conclude` | `POST …/events` |
 | `correction` | tech | `corrects_seq`, `replacement` (a reading or answer payload) | `corrects_seq` is a `reading` or `answer` in this session; replacement type matches; session `active` or `concluded` (a correction after conclusion reopens it to `active`) | `POST …/events` |
+| `feedback` | tech | `for_card_seq`, `reason`, `note?`, `request_alternative` | `for_card_seq` is a `step_card` in this session; session `active` or `concluded` (if `request_alternative` is true while `concluded`, reopens to `active`) | `POST …/events` |
 | `note` | tech | `text` | Any status except `closed`, `abandoned` | `POST …/events` |
-| `step_card` | brain | `card` (StoredStepCard minus `seq`), `for_seq`, `step_number`, `sources_seen[]`, `llm_call_ids[]`, `validation{unverified_claims, safety_added, escalation, regenerated}` | Lease held for `for_seq` (07 T2) | Brain |
-| `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event | Brain |
+| `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
+| `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event or newer attempt | Brain |
 | `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded` | `POST …/conclusion` |
 | `conclusion_rejected` | tech | `card_seq`, `reason` | Same | `POST …/conclusion` |
-| `error` | system | `for_seq`, `code` (`brain_unavailable`, `budget_exceeded`, `invalid_card`), `message` | Generation failed after retries | Brain / sweeper |
+| `error` | system | `for_seq`, `code` (`brain_unavailable`, `budget_exceeded`, `invalid_card`, `internal`), `message` | Generation failed after retries | Brain / sweeper |
 | `abandoned` | tech or system | `reason` (`fixed_without_app`, `wrong_asset`, `escalated`, `idle_timeout`, `other`), `note?` | Status `active` or `concluded` | `POST …/abandon`, idle sweep (7 days) |
 | `resumed` | tech | — | Status `active` after an `error`; asks the brain to try again | `POST …/events` |
 
 Any tech event that fails these rules is rejected with 409 `invalid_transition` and
 nothing is written. Tech events that trigger a new step (`symptom`, `reading`,
-`answer`, `skip`, `correction`, `conclusion_rejected`, `resumed`, and a `transcript`
-that answers a card) take the step lease (07 T1). `photo`, `audio` and `note` do not,
-unless they are the answer to an `inspect` card (`for_card_seq` set to the awaited card).
+`answer`, `skip`, `correction`, `feedback` with `request_alternative = true`,
+`conclusion_rejected`, `resumed`, and a `transcript` that answers an awaited card)
+take the step lease (07 T1). `photo`, `audio`, `note` and `feedback` with
+`request_alternative = false` do not, unless `photo` is the answer to an `inspect`
+card (`for_card_seq` set to the awaited card).
+
+**Offline capture boundary (UC8):** while offline, a tech can queue an answer
+(`reading`, `answer`, `skip`) for the single currently awaited card, attach `photo`
+or `note` events, or close the job without a session (UC18). They cannot advance to
+subsequent cards until online, because the brain does not run on-device.
 
 ## Session state (the reducer)
 
@@ -82,12 +90,15 @@ Folding rules, in `seq` order:
 3. `reading`, `answer`, `skip` append to `findings` and clear `awaiting`.
 4. `correction` marks the corrected finding `corrected_by_seq` and appends the
    replacement as a new finding; status returns to `active` if it was `concluded`.
-5. `conclusion_rejected` clears `conclusion`, `status = active`.
-6. `conclusion_accepted` keeps `concluded` (closing happens through the fix record,
+5. `feedback` with `request_alternative = true` clears `awaiting` and `conclusion` and
+   returns `status = active` if it was `concluded`; with `request_alternative = false`
+   it leaves state unchanged (logged for review and metrics).
+6. `conclusion_rejected` clears `conclusion`, `status = active`.
+7. `conclusion_accepted` keeps `concluded` (closing happens through the fix record,
    which sets `closed` in the same transaction, 07 T3).
-7. `error` sets `last_error`; `resumed` clears it.
-8. `abandoned` sets `status = abandoned` (terminal).
-9. `photo`, `audio`, `transcript`, `note` are kept for the model input and the
+8. `error` sets `last_error`; `resumed` clears it.
+9. `abandoned` sets `status = abandoned` (terminal).
+10. `photo`, `audio`, `transcript`, `note` are kept for the model input and the
    transcript view; they do not change state except as rule 3 for `inspect` answers.
 
 The effective findings (those without `corrected_by_seq`) are what the brain and
@@ -104,6 +115,7 @@ map to messages in `seq` order and are never rewritten:
 | `step_card` | Assistant message: the card JSON as returned |
 | `reading` / `answer` / `skip` | User message: "Step N result: 24.6 VAC" / the answer / "Skipped: no access" |
 | `correction` | User message: "Correction to step N: the reading was 24 VAC, not 2.4 VAC" |
+| `feedback` | If `request_alternative`: user message "Technician flagged step N (`<reason>`): `<note>`. Propose a different diagnostic approach." Otherwise not sent |
 | `photo` | User message with the image block and caption |
 | `transcript` | User message with the transcribed text (the `audio` event itself is not sent) |
 | `note` | User message: "Technician note: …" |

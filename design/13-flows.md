@@ -56,27 +56,30 @@ sequenceDiagram
   participant C as Claude
   participant S2 as Server (instance 2)
   App->>S: POST /v1/sessions/{id}/events {id, reading}
-  S->>DB: T1: lock session · insert event seq=n · take lease for n
+  S->>DB: T1: lock session · insert event seq=n · take lease (n, attempt)
   S-->>App: 201 {position: pending}
   App->>S2: GET /v1/sessions/{id}/stream (Last-Event-ID)
-  S2->>DB: LISTEN session_{id}
-  loop tool use
+  S2->>DB: LISTEN session_{id} (first, before replay)
+  S2->>DB: SELECT missed events WHERE seq > Last-Event-ID
+  loop tool use (lease renewed every 20s)
     S->>C: messages (cached prefix + new events), tools
     C-->>S: tool_use (search_manual / read_pages / …)
     S->>DB: run tool (RLS-scoped)
-    S->>DB: NOTIFY progress
+    S->>DB: NOTIFY progress (thin envelope)
     DB-->>S2: progress
     S2-->>App: event: progress
   end
   C-->>S: structured step card
-  S->>S: domain.ValidateCard + safety rules
-  S->>DB: T2: lease still n? insert step_card, clear lease, update state · NOTIFY card
-  DB-->>S2: card
+  S->>S: domain.ValidateCard + 6-stage safety pipeline
+  S->>DB: T2: (n, attempt) matches? insert step_card, clear lease · NOTIFY {card, seq}
+  DB-->>S2: {card, seq}
+  S2->>DB: load stored step_card by seq
   S2-->>App: event: card
 ```
 
-If S dies after T1, the lease expires; `sweep_pending_steps` re-runs generation for
-seq n on any instance (07 §Interrupted operations).
+If S dies after T1, heartbeats stop and the lease expires in ≤ 60 s; `sweep_pending_steps`
+(or the next stream connection) claims the session with a fresh `pending_step_attempt`
+fencing token and re-runs generation for seq n on any instance (07 §Interrupted operations).
 
 ### Duplicate submit after a lost response (07 §Duplicates)
 
@@ -94,6 +97,31 @@ sequenceDiagram
   Note over Server: no second event, no second Claude call
 ```
 
+### Nameplate identification (UC4)
+
+```mermaid
+sequenceDiagram
+  participant Tech
+  participant App
+  participant Server
+  participant R2 as Object store
+  participant C as Claude
+  participant DB as PostgreSQL
+  Tech->>App: photograph unit nameplate
+  App->>Server: POST /v1/uploads {kind: photo}
+  Server-->>App: {key, put_url, required_headers}
+  App->>R2: PUT photo directly
+  App->>Server: POST /v1/assets/identify {photo_key, site_id}
+  Server->>R2: fetch photo (EXIF location stripped)
+  Server->>C: vision structured output (effort low)
+  C-->>Server: {manufacturer, model, serial, refrigerant, voltage, confidence}
+  Server->>DB: match equipment_models.model_pattern · check duplicate (manufacturer, serial)
+  Server-->>App: 200 {fields, needs_confirmation, equipment_model, existing_asset}
+  Tech->>App: review/edit fields and confirm
+  App->>Server: POST /v1/assets {id, site_id, …} (or reuse existing_asset)
+  Server-->>App: 201 Asset
+```
+
 ### Manual ingestion (UC2)
 
 ```mermaid
@@ -105,16 +133,16 @@ sequenceDiagram
   participant W as Worker
   participant H as Claude Haiku
   participant V as Voyage
-  Lead->>Server: POST /v1/uploads {kind: manual}
-  Server-->>Lead: {key, put_url}
-  Lead->>R2: PUT PDF
-  Lead->>Server: POST /v1/documents {id, key, models}
-  Server->>DB: T4: insert document (or link existing sha256) + enqueue ingest_document
+  Lead->>Server: POST /v1/uploads {kind: manual, sha256}
+  Server-->>Lead: {key, put_url, required_headers (x-amz-checksum-sha256)}
+  Lead->>R2: PUT PDF (R2 verifies SHA-256)
+  Lead->>Server: POST /v1/documents {id, key, title, kind, equipment_model_ids}
+  Server->>DB: T4: active sha256 exists? link document_models (200) · else insert + enqueue ingest_document (201)
   W->>DB: claim ingest_document · create pages (pending) · enqueue process_page × N
   par per page
-    W->>R2: render PNG, store
+    W->>R2: render PNG to t/{tenant}/pages/{doc}/{n}.png
     W->>H: transcribe (if no text layer), classify, extract
-    W->>DB: T5: page done + fault codes + parts
+    W->>DB: T5: page done + fault_codes + parts (keyed by document_id, page_id)
     W->>V: embed
     W->>DB: store embedding
   end
@@ -129,15 +157,46 @@ sequenceDiagram
   participant App
   participant Q as SQLite outbox
   participant Server
+  participant R2 as Object store
   Tech->>App: reading, photo, close-out (no signal)
-  App->>Q: enqueue mutations with client ids (ordered)
+  App->>Q: store local photo + enqueue ordered mutations with client ids
   App-->>Tech: "Offline: 3 changes waiting"
   Note over App: signal returns
-  App->>Server: PUT photo to presigned URL
+  App->>Server: POST /v1/uploads {kind: photo}
+  Server-->>App: {key, put_url, required_headers}
+  App->>R2: PUT photo directly to object store
+  App->>Q: replace local photo ref with key
   App->>Server: POST /v1/sync {mutations[1..3]}
-  Server-->>App: per-item results
-  App->>Q: delete 2xx items · move 4xx to "Needs attention"
+  Server-->>App: per-item results (2xx, 4xx, or 424 dependency_failed)
+  App->>Q: delete 2xx items · move 4xx/424 to "Needs attention"
   App-->>Tech: "All changes saved" or the attention list
+```
+
+### Voice input and degraded fallback (UC6, R1)
+
+```mermaid
+sequenceDiagram
+  participant Tech
+  participant App
+  participant R2 as Object store
+  participant Server
+  participant D as Deepgram
+  participant DB as PostgreSQL
+  Tech->>App: hold to talk beside running unit
+  App->>Server: POST /v1/uploads {kind: audio}
+  Server-->>App: {key, put_url, required_headers}
+  App->>R2: PUT audio clip
+  App->>Server: POST /v1/sessions/{id}/events {kind: audio, key, for_card_seq}
+  Server->>D: transcribe with HVAC/OEM keyword boost (30s timeout)
+  alt Deepgram succeeds
+    D-->>Server: transcript + confidence
+    Server->>DB: insert audio + transcript events · take step lease if awaited
+    Server-->>App: 201 {event, position: pending}
+  else Deepgram fails or times out
+    Server->>DB: insert audio event (kept for retry)
+    Server-->>App: 503 {code: degraded, degraded_features: ["typed_input"]}
+    App-->>Tech: "Voice unavailable — type your reading or note"
+  end
 ```
 
 ### Close-out and outcome labelling (UC7, UC10)
@@ -151,7 +210,7 @@ sequenceDiagram
   participant H as Claude Haiku
   App->>Server: POST /v1/sessions/{id}/close {fix_record}
   Server->>DB: T3: fix record + parts + refrigerant · session closed · job closed · audit
-  Server-->>App: 201 fix record (+ FSM summary text)
+  Server-->>App: 201 fix record (incl. fsm_summary text)
   Note over W: daily label_outcomes
   W->>DB: fix records at 30 / 90 days · later jobs on same asset
   W->>H: related? (symptom, cause, action vs later fault)

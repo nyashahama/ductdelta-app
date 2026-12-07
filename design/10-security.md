@@ -2,10 +2,14 @@
 
 ## Identity
 
-- Email one-time codes (UC1): 6 digits from a CSPRNG, stored as a hash, 10-minute
-  expiry, single use, 5 attempts, 5 codes/hour per email and 20/hour per IP.
-- Tokens: 256-bit random, stored as SHA-256 hashes. Bearer (mobile) 30 days sliding;
-  cookie (web) 12 hours sliding, `HttpOnly; Secure; SameSite=Lax`, CSRF token on forms.
+- Email one-time codes (UC1): 6 digits from a CSPRNG, stored as `HMAC-SHA256(AUTH_CODE_SECRET, code)`
+  (32 bytes, constant-time compare — prevents offline brute-force of the 10^6 space from a DB dump),
+  10-minute expiry, single use, 5 attempts, 5 codes/hour per email and 20/hour per IP.
+- Tokens: 256-bit random, stored as SHA-256 hashes.
+  - Bearer (mobile): 30 days sliding, **90 days absolute maximum** (`absolute_expires_at`).
+  - Cookie (web): 12 hours sliding, **7 days absolute maximum**, `HttpOnly; Secure; SameSite=Lax`.
+  - Sliding-window extension throttled to at most once per 15 min (web) or 1 hour (mobile) to avoid DB writes on every read.
+- CSRF (web cookie auth only): session-bound HMAC token delivered in HTML `<meta>` / hidden form input and required via `X-CSRF-Token` on every state-changing request (`POST`, `PATCH`, `DELETE`). Not required for Bearer-authenticated mobile API requests.
 - Deactivation revokes every session at once. Sign-out revokes the current one.
 - Later: SSO (OIDC) for larger customers; passkeys.
 
@@ -13,16 +17,17 @@
 
 | Action | Tech | Lead | Admin |
 |---|---|---|---|
-| View and create own jobs; run sessions; close own jobs | ✓ | ✓ | ✓ |
+| View and create own jobs; run sessions; flag/feedback steps; close own jobs | ✓ | ✓ | ✓ |
 | Cancel own job without a session; abandon own session; close own job without a session; sign out own devices | ✓ | ✓ | ✓ |
-| View asset history | ✓ | ✓ | ✓ |
+| View asset history, sites, assets, equipment models | ✓ | ✓ | ✓ |
 | View all jobs and sessions in tenant | — | ✓ | ✓ |
 | Search library, view pages | ✓ | ✓ | ✓ |
-| Upload, retry, delete documents | — | ✓ | ✓ |
+| Edit sites; add equipment models to catalogue | — | ✓ | ✓ |
+| Upload, edit, retry, delete documents | — | ✓ | ✓ |
 | Edit own fix record (24 h, unreviewed) | ✓ | ✓ | ✓ |
 | Edit any fix record, review, override outcome, reopen job | — | ✓ | ✓ |
 | Manage users and roles | — | — | ✓ |
-| Import CSV, export tenant data, offboarding | — | — | ✓ |
+| Import CSV, request/download tenant exports, offboarding | — | — | ✓ |
 
 **Where it is enforced**
 1. Middleware authenticates and loads user, role and tenant.

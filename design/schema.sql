@@ -73,15 +73,17 @@ CREATE TABLE users (
   updated_at     timestamptz NOT NULL DEFAULT now(),
   version        integer NOT NULL DEFAULT 1,
   UNIQUE (tenant_id, id),
-  CHECK (active = (deactivated_at IS NULL))
+  CHECK (active = (deactivated_at IS NULL)),
+  CHECK (anonymized_at IS NULL OR NOT active)
 );
 
 -- One-time sign-in codes. Keyed by email, not tenant: sign-in starts before the
--- tenant is known. Holds no tenant data.
+-- tenant is known. Holds no tenant data. code_hash is HMAC-SHA256(secret, code)
+-- so a leaked dump cannot brute-force the 6-digit space offline.
 CREATE TABLE auth_codes (
   id           uuid PRIMARY KEY DEFAULT uuidv7(),
   email        citext NOT NULL,
-  code_hash    bytea NOT NULL,
+  code_hash    bytea NOT NULL CHECK (length(code_hash) = 32),
   attempts     integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
   requested_ip inet,
   expires_at   timestamptz NOT NULL,
@@ -89,21 +91,26 @@ CREATE TABLE auth_codes (
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX auth_codes_email_created ON auth_codes (email, created_at DESC);
+CREATE INDEX auth_codes_ip_created ON auth_codes (requested_ip, created_at DESC) WHERE requested_ip IS NOT NULL;
+CREATE INDEX auth_codes_created ON auth_codes (created_at);
 
 CREATE TABLE auth_sessions (
-  id           uuid PRIMARY KEY DEFAULT uuidv7(),
-  tenant_id    uuid NOT NULL,
-  user_id      uuid NOT NULL,
-  token_hash   bytea NOT NULL UNIQUE,
-  kind         text NOT NULL CHECK (kind IN ('bearer', 'cookie')),
-  user_agent   text,
-  created_at   timestamptz NOT NULL DEFAULT now(),
-  last_seen_at timestamptz NOT NULL DEFAULT now(),
-  expires_at   timestamptz NOT NULL,
-  revoked_at   timestamptz,
-  FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+  id                  uuid PRIMARY KEY DEFAULT uuidv7(),
+  tenant_id           uuid NOT NULL,
+  user_id             uuid NOT NULL,
+  token_hash          bytea NOT NULL UNIQUE,
+  kind                text NOT NULL CHECK (kind IN ('bearer', 'cookie')),
+  user_agent          text,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  last_seen_at        timestamptz NOT NULL DEFAULT now(),
+  expires_at          timestamptz NOT NULL,
+  absolute_expires_at timestamptz NOT NULL,
+  revoked_at          timestamptz,
+  FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
+  CHECK (expires_at <= absolute_expires_at)
 );
 CREATE INDEX auth_sessions_user ON auth_sessions (user_id) WHERE revoked_at IS NULL;
+CREATE INDEX auth_sessions_cleanup ON auth_sessions (expires_at);
 
 -- ---------------------------------------------------------------------------
 -- Equipment catalogue (global, not tenant-owned)
@@ -176,11 +183,13 @@ CREATE TABLE uploads (
   kind          text NOT NULL CHECK (kind IN ('photo', 'audio', 'manual', 'import')),
   content_type  text NOT NULL,
   bytes         bigint NOT NULL CHECK (bytes > 0),
+  sha256        bytea CHECK (sha256 IS NULL OR length(sha256) = 32),  -- enforced via S3/R2 ChecksumSHA256 on PUT; required for manuals
   uploaded_by   uuid NOT NULL,
   created_at    timestamptz NOT NULL DEFAULT now(),
   referenced_at timestamptz,  -- set when a record starts using the object; NULL after 24 h means sweep it
   UNIQUE (tenant_id, key),
   CHECK (substr(key, 3, 36) = tenant_id::text),
+  CHECK (kind <> 'manual' OR sha256 IS NOT NULL),
   FOREIGN KEY (tenant_id, uploaded_by) REFERENCES users (tenant_id, id)
 );
 CREATE INDEX uploads_unreferenced ON uploads (created_at) WHERE referenced_at IS NULL;
@@ -205,11 +214,12 @@ CREATE TABLE documents (
   updated_at     timestamptz NOT NULL DEFAULT now(),
   version        integer NOT NULL DEFAULT 1,
   UNIQUE (tenant_id, id),
-  UNIQUE (tenant_id, sha256),
   FOREIGN KEY (tenant_id, blob_key) REFERENCES uploads (tenant_id, key),
   FOREIGN KEY (tenant_id, uploaded_by) REFERENCES users (tenant_id, id),
   CHECK ((status = 'failed') = (failure_reason IS NOT NULL))
 );
+-- Deduplicate active manuals per tenant without letting a failed upload block retry.
+CREATE UNIQUE INDEX documents_unique_sha256 ON documents (tenant_id, sha256) WHERE status <> 'failed';
 
 CREATE TABLE document_models (
   tenant_id          uuid NOT NULL,
@@ -237,36 +247,44 @@ CREATE TABLE pages (
   last_error  text,
   updated_at  timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, document_id, id),
   UNIQUE (document_id, number),
   FOREIGN KEY (tenant_id, document_id) REFERENCES documents (tenant_id, id) ON DELETE CASCADE,
   CHECK (status <> 'done' OR (text IS NOT NULL AND text_source IS NOT NULL AND kind IS NOT NULL AND image_key IS NOT NULL))
 );
+CREATE INDEX pages_document ON pages (tenant_id, document_id, number);
 CREATE INDEX pages_tsv ON pages USING gin (tsv);
+-- Vector queries run with SET LOCAL hnsw.iterative_scan = relaxed_order (pgvector 0.8+)
+-- so tenant RLS + document_models filters never starve small tenants of recall.
 CREATE INDEX pages_embedding ON pages USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX pages_pending ON pages (document_id) WHERE status = 'pending';
 
+-- Scoped to (document_id, page_id); model filtering joins through document_models
+-- so multi-model manuals and duplicate-upload model links stay in sync automatically.
 CREATE TABLE fault_codes (
-  id                 uuid PRIMARY KEY DEFAULT uuidv7(),
-  tenant_id          uuid NOT NULL,
-  equipment_model_id uuid NOT NULL REFERENCES equipment_models (id),
-  page_id            uuid NOT NULL,
-  code               text NOT NULL CHECK (length(code) BETWEEN 1 AND 40),
-  meaning            text NOT NULL,
-  probable_causes    text[] NOT NULL DEFAULT '{}',
-  FOREIGN KEY (tenant_id, page_id) REFERENCES pages (tenant_id, id) ON DELETE CASCADE
+  id              uuid PRIMARY KEY DEFAULT uuidv7(),
+  tenant_id       uuid NOT NULL,
+  document_id     uuid NOT NULL,
+  page_id         uuid NOT NULL,
+  code            text NOT NULL CHECK (length(code) BETWEEN 1 AND 40),
+  meaning         text NOT NULL,
+  probable_causes text[] NOT NULL DEFAULT '{}',
+  FOREIGN KEY (tenant_id, document_id, page_id) REFERENCES pages (tenant_id, document_id, id) ON DELETE CASCADE
 );
-CREATE INDEX fault_codes_lookup ON fault_codes (tenant_id, equipment_model_id, upper(code));
+CREATE INDEX fault_codes_lookup ON fault_codes (tenant_id, upper(code), document_id);
+CREATE INDEX fault_codes_document ON fault_codes (tenant_id, document_id);
 
 CREATE TABLE parts (
-  id                 uuid PRIMARY KEY DEFAULT uuidv7(),
-  tenant_id          uuid NOT NULL,
-  equipment_model_id uuid NOT NULL REFERENCES equipment_models (id),
-  page_id            uuid NOT NULL,
-  part_number        text NOT NULL CHECK (length(part_number) BETWEEN 1 AND 60),
-  description        text NOT NULL,
-  FOREIGN KEY (tenant_id, page_id) REFERENCES pages (tenant_id, id) ON DELETE CASCADE
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  tenant_id   uuid NOT NULL,
+  document_id uuid NOT NULL,
+  page_id     uuid NOT NULL,
+  part_number text NOT NULL CHECK (length(part_number) BETWEEN 1 AND 60),
+  description text NOT NULL,
+  FOREIGN KEY (tenant_id, document_id, page_id) REFERENCES pages (tenant_id, document_id, id) ON DELETE CASCADE
 );
-CREATE INDEX parts_lookup ON parts (tenant_id, upper(part_number));
+CREATE INDEX parts_lookup ON parts (tenant_id, upper(part_number), document_id);
+CREATE INDEX parts_document ON parts (tenant_id, document_id);
 
 -- ---------------------------------------------------------------------------
 -- Work: jobs, sessions, events
@@ -310,17 +328,20 @@ CREATE TABLE sessions (
   state                    jsonb NOT NULL DEFAULT '{}',  -- cache derived from events (design/12-events.md)
   state_version            integer NOT NULL DEFAULT 1,   -- shape version of state; a bump triggers a rebuild
   pending_step_for_seq     bigint,
+  pending_step_attempt     uuid,                         -- fencing token for the active generation attempt
   pending_step_lease_until timestamptz,
   last_activity_at         timestamptz NOT NULL DEFAULT now(),
   created_at               timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, id),
   FOREIGN KEY (tenant_id, job_id) REFERENCES jobs (tenant_id, id),
   FOREIGN KEY (tenant_id, started_by) REFERENCES users (tenant_id, id),
-  CHECK ((pending_step_for_seq IS NULL) = (pending_step_lease_until IS NULL))
+  CHECK ((pending_step_for_seq IS NULL) = (pending_step_lease_until IS NULL)
+     AND (pending_step_for_seq IS NULL) = (pending_step_attempt IS NULL)),
+  CHECK (status NOT IN ('closed', 'abandoned') OR pending_step_for_seq IS NULL)
 );
 CREATE UNIQUE INDEX sessions_one_open_per_job ON sessions (job_id) WHERE status IN ('active', 'concluded');
 CREATE INDEX sessions_expired_leases ON sessions (pending_step_lease_until) WHERE pending_step_lease_until IS NOT NULL;
-CREATE INDEX sessions_idle ON sessions (last_activity_at) WHERE status = 'active';
+CREATE INDEX sessions_idle ON sessions (last_activity_at) WHERE status IN ('active', 'concluded');
 
 -- Append-only: the runtime role may INSERT and SELECT only.
 CREATE TABLE session_events (
@@ -332,7 +353,7 @@ CREATE TABLE session_events (
   actor_user_id     uuid,
   kind              text NOT NULL CHECK (kind IN (
                       'symptom', 'photo', 'audio', 'transcript', 'reading', 'answer', 'skip',
-                      'correction', 'step_card', 'superseded_card', 'conclusion_accepted',
+                      'correction', 'feedback', 'step_card', 'superseded_card', 'conclusion_accepted',
                       'conclusion_rejected', 'note', 'error', 'abandoned', 'resumed')),
   payload           jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object' AND payload ? 'v'),
   client_created_at timestamptz,
@@ -372,7 +393,6 @@ CREATE TABLE fix_records (
   updated_at         timestamptz NOT NULL DEFAULT now(),
   version            integer NOT NULL DEFAULT 1,
   UNIQUE (tenant_id, id),
-  UNIQUE (job_id),
   FOREIGN KEY (tenant_id, job_id) REFERENCES jobs (tenant_id, id),
   FOREIGN KEY (tenant_id, session_id) REFERENCES sessions (tenant_id, id),
   FOREIGN KEY (tenant_id, asset_id) REFERENCES assets (tenant_id, id),
@@ -381,6 +401,10 @@ CREATE TABLE fix_records (
   CHECK ((reviewed_by IS NULL) = (reviewed_at IS NULL)),
   CHECK ((outcome = 'pending') = (outcome_source IS NULL))
 );
+-- A reopened job (UC13) keeps its prior fix record and records a new one on re-close;
+-- each session still produces at most one fix record.
+CREATE UNIQUE INDEX fix_records_one_per_session ON fix_records (session_id) WHERE session_id IS NOT NULL;
+CREATE INDEX fix_records_job ON fix_records (tenant_id, job_id, confirmed_at DESC);
 CREATE INDEX fix_records_outcome_due ON fix_records (confirmed_at) WHERE outcome = 'pending';
 CREATE INDEX fix_records_asset ON fix_records (tenant_id, asset_id, confirmed_at);
 
@@ -443,8 +467,28 @@ CREATE TABLE imports (
   FOREIGN KEY (tenant_id, requested_by) REFERENCES users (tenant_id, id)
 );
 
--- Results of non-entity actions (such as close-out) keyed by the client's
--- idempotency key, so a retry returns the original result.
+CREATE TABLE exports (
+  id             uuid PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants (id),
+  status         text NOT NULL DEFAULT 'queued'
+                 CHECK (status IN ('queued', 'running', 'ready', 'expired', 'failed')),
+  archive_key    text,
+  failure_reason text,
+  requested_by   uuid NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  finished_at    timestamptz,
+  expires_at     timestamptz,
+  FOREIGN KEY (tenant_id, requested_by) REFERENCES users (tenant_id, id),
+  CHECK (archive_key IS NULL OR (archive_key ~ '^t/[0-9a-f-]{36}/exports/' AND substr(archive_key, 3, 36) = tenant_id::text)),
+  CHECK (status <> 'ready' OR (archive_key IS NOT NULL AND expires_at IS NOT NULL)),
+  CHECK (status NOT IN ('queued', 'running', 'failed') OR archive_key IS NULL),
+  CHECK ((status = 'failed') = (failure_reason IS NOT NULL))
+);
+CREATE INDEX exports_tenant_created ON exports (tenant_id, created_at DESC);
+CREATE INDEX exports_expiring ON exports (expires_at) WHERE status = 'ready';
+
+-- Results of non-entity actions (such as close-out, cancel, reopen, review) keyed
+-- by the client's idempotency key, so a retry returns the original result.
 CREATE TABLE idempotency_keys (
   tenant_id    uuid NOT NULL REFERENCES tenants (id),
   key          uuid NOT NULL,
@@ -454,29 +498,31 @@ CREATE TABLE idempotency_keys (
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, key)
 );
+CREATE INDEX idempotency_keys_created ON idempotency_keys (created_at);
 
--- Insert-only for the runtime role.
+-- Insert-only for the runtime role; purged past 13 months via purge_llm_calls().
 CREATE TABLE llm_calls (
-  id                uuid PRIMARY KEY DEFAULT uuidv7(),
-  tenant_id         uuid NOT NULL REFERENCES tenants (id),
-  session_id        uuid,
-  purpose           text NOT NULL CHECK (purpose IN (
-                      'step', 'nameplate', 'draft_fix', 'transcribe_page', 'classify_page',
-                      'extract_page', 'label_outcome', 'bench')),
-  model             text NOT NULL,
-  input_tokens      integer NOT NULL CHECK (input_tokens >= 0),
-  output_tokens     integer NOT NULL CHECK (output_tokens >= 0),
-  cache_read_tokens integer NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+  id                 uuid PRIMARY KEY DEFAULT uuidv7(),
+  tenant_id          uuid NOT NULL REFERENCES tenants (id),
+  session_id         uuid,
+  purpose            text NOT NULL CHECK (purpose IN (
+                       'step', 'nameplate', 'draft_fix', 'transcribe_page', 'classify_page',
+                       'extract_page', 'label_outcome', 'bench')),
+  model              text NOT NULL,
+  input_tokens       integer NOT NULL CHECK (input_tokens >= 0),
+  output_tokens      integer NOT NULL CHECK (output_tokens >= 0),
+  cache_read_tokens  integer NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
   cache_write_tokens integer NOT NULL DEFAULT 0 CHECK (cache_write_tokens >= 0),
-  cost_usd          numeric(12, 6) NOT NULL CHECK (cost_usd >= 0),
-  latency_ms        integer NOT NULL CHECK (latency_ms >= 0),
-  stop_reason       text,
-  request_id        text,
-  created_at        timestamptz NOT NULL DEFAULT now()
+  cost_usd           numeric(12, 6) NOT NULL CHECK (cost_usd >= 0),
+  latency_ms         integer NOT NULL CHECK (latency_ms >= 0),
+  stop_reason        text,
+  request_id         text,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (tenant_id, session_id) REFERENCES sessions (tenant_id, id)
 );
 CREATE INDEX llm_calls_tenant_day ON llm_calls (tenant_id, created_at);
 
--- Append-only for the runtime role.
+-- Append-only for the runtime role; purged past 2 years via purge_audit_log().
 CREATE TABLE audit_log (
   id           uuid PRIMARY KEY DEFAULT uuidv7(),
   tenant_id    uuid NOT NULL REFERENCES tenants (id),
@@ -486,7 +532,8 @@ CREATE TABLE audit_log (
   subject_id   uuid,
   detail       jsonb NOT NULL DEFAULT '{}',
   request_id   text,
-  at           timestamptz NOT NULL DEFAULT now()
+  at           timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id)
 );
 CREATE INDEX audit_log_subject ON audit_log (tenant_id, subject_type, subject_id, at);
 
@@ -512,7 +559,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'users', 'auth_sessions', 'sites', 'assets', 'uploads', 'documents', 'document_models',
     'pages', 'fault_codes', 'parts', 'jobs', 'sessions', 'session_events', 'fix_records',
-    'parts_used', 'refrigerant_log', 'callbacks', 'imports', 'idempotency_keys',
+    'parts_used', 'refrigerant_log', 'callbacks', 'imports', 'exports', 'idempotency_keys',
     'llm_calls', 'audit_log']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
@@ -542,12 +589,13 @@ $$;
 
 -- Authentication: resolve a token hash to its live session before the tenant is known.
 CREATE FUNCTION resolve_auth_session(p_token_hash bytea)
-RETURNS TABLE (session_id uuid, user_id uuid, tenant_id uuid, role text, kind text, expires_at timestamptz)
+RETURNS TABLE (session_id uuid, user_id uuid, tenant_id uuid, role text, kind text, expires_at timestamptz, absolute_expires_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT s.id, u.id, u.tenant_id, u.role, s.kind, s.expires_at
+  SELECT s.id, u.id, u.tenant_id, u.role, s.kind, s.expires_at, s.absolute_expires_at
   FROM auth_sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
   JOIN tenants t ON t.id = u.tenant_id
-  WHERE s.token_hash = p_token_hash AND s.revoked_at IS NULL AND s.expires_at > now()
+  WHERE s.token_hash = p_token_hash AND s.revoked_at IS NULL
+    AND s.expires_at > now() AND s.absolute_expires_at > now()
     AND u.active AND t.status = 'active'
 $$;
 
@@ -567,6 +615,22 @@ BEGIN
 END
 $$;
 
+-- Retention: delete LLM cost logs older than 13 months (never newer).
+CREATE FUNCTION purge_llm_calls(p_before timestamptz)
+RETURNS bigint
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  n bigint;
+BEGIN
+  IF p_before > now() - interval '13 months' THEN
+    RAISE EXCEPTION 'llm_calls entries are kept for 13 months';
+  END IF;
+  DELETE FROM llm_calls WHERE created_at < p_before;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END
+$$;
+
 -- Offboarding: hard-delete every row of a tenant already marked 'offboarding'.
 -- Object storage is deleted separately by the worker before this runs.
 CREATE FUNCTION delete_tenant(p_tenant uuid)
@@ -580,25 +644,27 @@ BEGIN
   DELETE FROM refrigerant_log WHERE tenant_id = p_tenant;
   DELETE FROM parts_used WHERE tenant_id = p_tenant;
   DELETE FROM fix_records WHERE tenant_id = p_tenant;
+  DELETE FROM llm_calls WHERE tenant_id = p_tenant;
   DELETE FROM session_events WHERE tenant_id = p_tenant;
   DELETE FROM sessions WHERE tenant_id = p_tenant;
   DELETE FROM jobs WHERE tenant_id = p_tenant;
   DELETE FROM documents WHERE tenant_id = p_tenant;  -- cascades to models, pages, fault codes, parts
   DELETE FROM imports WHERE tenant_id = p_tenant;
+  DELETE FROM exports WHERE tenant_id = p_tenant;
   DELETE FROM uploads WHERE tenant_id = p_tenant;
   DELETE FROM assets WHERE tenant_id = p_tenant;
   DELETE FROM sites WHERE tenant_id = p_tenant;
   DELETE FROM idempotency_keys WHERE tenant_id = p_tenant;
-  DELETE FROM llm_calls WHERE tenant_id = p_tenant;
   DELETE FROM audit_log WHERE tenant_id = p_tenant;
   DELETE FROM auth_sessions WHERE tenant_id = p_tenant;
+  DELETE FROM auth_codes WHERE email IN (SELECT email FROM users WHERE tenant_id = p_tenant);
   DELETE FROM users WHERE tenant_id = p_tenant;
   DELETE FROM tenants WHERE id = p_tenant;
 END
 $$;
 
 REVOKE ALL ON FUNCTION find_sign_in_user(citext), resolve_auth_session(bytea),
-  purge_audit_log(timestamptz), delete_tenant(uuid) FROM PUBLIC;
+  purge_audit_log(timestamptz), purge_llm_calls(timestamptz), delete_tenant(uuid) FROM PUBLIC;
 
 -- ---------------------------------------------------------------------------
 -- Grants for the runtime role
@@ -611,7 +677,7 @@ GRANT USAGE ON SCHEMA public TO ductdelta_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   users, auth_sessions, sites, assets, uploads, documents, document_models, pages,
   fault_codes, parts, jobs, sessions, fix_records, parts_used, refrigerant_log,
-  callbacks, imports, idempotency_keys
+  callbacks, imports, exports, idempotency_keys
 TO ductdelta_app;
 
 -- Append-only and insert-only tables.
@@ -627,5 +693,6 @@ GRANT SELECT, INSERT ON manufacturers, equipment_models TO ductdelta_app;
 GRANT SELECT ON tenants TO ductdelta_app;
 
 GRANT EXECUTE ON FUNCTION current_tenant(), find_sign_in_user(citext),
-  resolve_auth_session(bytea), purge_audit_log(timestamptz), delete_tenant(uuid)
+  resolve_auth_session(bytea), purge_audit_log(timestamptz), purge_llm_calls(timestamptz),
+  delete_tenant(uuid)
 TO ductdelta_app;
