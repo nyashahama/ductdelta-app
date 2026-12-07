@@ -38,11 +38,11 @@ sequenceDiagram
   participant DB as PostgreSQL
   participant Mail as Email provider
   App->>Server: POST /v1/auth/email/start {email}
-  Server->>DB: find_sign_in_user(email); rate-limit check; insert auth_code (hash)
+  Server->>DB: find_sign_in_user(email) · rate-limit check · insert auth_code (hash)
   Server-->>Mail: send code (River job, retried)
   Server-->>App: 202 (same answer for unknown emails)
   App->>Server: POST /v1/auth/email/verify {email, code}
-  Server->>DB: check hash, expiry, attempts; mark used; insert auth_session (token hash)
+  Server->>DB: check hash, expiry, attempts · mark used · insert auth_session (token hash)
   Server-->>App: 200 {token, user, tenant}
 ```
 
@@ -56,7 +56,7 @@ sequenceDiagram
   participant C as Claude
   participant S2 as Server (instance 2)
   App->>S: POST /v1/sessions/{id}/events {id, reading}
-  S->>DB: T1: lock session; insert event seq=n; take lease for n
+  S->>DB: T1: lock session · insert event seq=n · take lease for n
   S-->>App: 201 {position: pending}
   App->>S2: GET /v1/sessions/{id}/stream (Last-Event-ID)
   S2->>DB: LISTEN session_{id}
@@ -70,7 +70,7 @@ sequenceDiagram
   end
   C-->>S: structured step card
   S->>S: domain.ValidateCard + safety rules
-  S->>DB: T2: lease still n? insert step_card, clear lease, update state; NOTIFY card
+  S->>DB: T2: lease still n? insert step_card, clear lease, update state · NOTIFY card
   DB-->>S2: card
   S2-->>App: event: card
 ```
@@ -110,7 +110,7 @@ sequenceDiagram
   Lead->>R2: PUT PDF
   Lead->>Server: POST /v1/documents {id, key, models}
   Server->>DB: T4: insert document (or link existing sha256) + enqueue ingest_document
-  W->>DB: claim ingest_document; create pages (pending); enqueue process_page × N
+  W->>DB: claim ingest_document · create pages (pending) · enqueue process_page × N
   par per page
     W->>R2: render PNG, store
     W->>H: transcribe (if no text layer), classify, extract
@@ -136,7 +136,7 @@ sequenceDiagram
   App->>Server: PUT photo to presigned URL
   App->>Server: POST /v1/sync {mutations[1..3]}
   Server-->>App: per-item results
-  App->>Q: delete 2xx items; move 4xx to "Needs attention"
+  App->>Q: delete 2xx items · move 4xx to "Needs attention"
   App-->>Tech: "All changes saved" or the attention list
 ```
 
@@ -150,10 +150,10 @@ sequenceDiagram
   participant W as Worker
   participant H as Claude Haiku
   App->>Server: POST /v1/sessions/{id}/close {fix_record}
-  Server->>DB: T3: fix record + parts + refrigerant; session closed; job closed; audit
+  Server->>DB: T3: fix record + parts + refrigerant · session closed · job closed · audit
   Server-->>App: 201 fix record (+ FSM summary text)
   Note over W: daily label_outcomes
-  W->>DB: fix records at 30 / 90 days; later jobs on same asset
+  W->>DB: fix records at 30 / 90 days · later jobs on same asset
   W->>H: related? (symptom, cause, action vs later fault)
   W->>DB: T6: callbacks + outcome (unless lead override)
 ```
