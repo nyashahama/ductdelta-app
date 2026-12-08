@@ -79,7 +79,7 @@ DUCTDELTA_REQUIRE_POSTGRES=1 DUCTDELTA_RUN_INGEST_SCALE=1 \
 | Object storage (manuals, photos) | 0 for acknowledged uploads (provider durability, immutable upload keys and retention-locked backup copies) | ≤ 4 hours |
 | Phone outbox | 0 across app kill, crash and reboot; lost only if the phone is destroyed before sync (accepted) | Automatic on reconnect |
 
-Proved by the monthly restore drill (11).
+Measure database and object recovery in the restore drills (11). The server crash test interrupts a 20-item sync batch after ten commits, restarts PostgreSQL and replays the batch. The phone outbox target requires the native client to retain its queue across app kill and device reboot. Measure its sync time on throttled 3G.
 
 ## Correctness of the brain (bench, brain.md §6)
 

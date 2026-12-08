@@ -146,7 +146,7 @@ PITR is drilled quarterly by restoring to a timestamp into a temporary instance.
 | Search | Ranking tests on synthetic pages; k6 latency test | — |
 | Step generation and safety | Domain unit tests; bench (synthetic in repo, private set locally) | Usability test |
 | Duplicates, retries, interruptions | Tests for T1–T7, double submit, lease expiry, superseded cards | — |
-| Offline sync | Outbox tests (unit); device test with airplane mode, kill and reboot | Per mobile release |
+| Offline sync | `/v1/sync` replays 20 edits after a server kill midway through the batch and an immediate PostgreSQL restart. The check compares every result, both job versions and the receipt count. | Per mobile release, test the native outbox on a phone through airplane mode, app kill, reboot and reconnect. |
 | Close-out and review | Handler tests incl. version conflicts | — |
 | Outcome labelling | Worker tests with synthetic histories | Lead spot-check of 20 labels |
 | CSV import | Parser tests incl. bad rows and re-import idempotency | — |

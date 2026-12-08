@@ -56,7 +56,16 @@ func startPostgres(t testing.TB, serverOptions []string) *Postgres {
 	})
 
 	dataDir := filepath.Join(root, "data")
-	initArgs := []string{"-D", dataDir, "-U", "ductdelta_bootstrap", "--auth-local=trust", "--auth-host=reject", "-E", "UTF8", "--locale=C"}
+	// initdb persists the settings in postgresql.conf. pg_ctl can then restart
+	// without interpreting PostgreSQL's literal $system and $libdir as shell variables.
+	initArgs := []string{"-D", dataDir, "-U", "ductdelta_bootstrap", "--auth-local=trust", "--auth-host=reject", "-E", "UTF8", "--locale=C",
+		"-c", "listen_addresses=", "-c", "unix_socket_directories=" + root, "-c", "unix_socket_permissions=0700"}
+	if prefix := os.Getenv("PGVECTOR_PREFIX"); prefix != "" {
+		initArgs = append(initArgs,
+			"-c", "extension_control_path=$system:"+filepath.Join(prefix, "usr/share/postgresql/18"),
+			"-c", "dynamic_library_path=$libdir:"+filepath.Join(prefix, "usr/lib/postgresql/18/lib"))
+	}
+	initArgs = append(initArgs, serverOptions...)
 	if output, err := postgresCommand(ctx, bin, "initdb", initArgs...).CombinedOutput(); err != nil {
 		t.Fatalf("init disposable PostgreSQL: %v\n%s", err, output)
 	}
@@ -66,15 +75,8 @@ func startPostgres(t testing.TB, serverOptions []string) *Postgres {
 		t.Fatal(err)
 	}
 	defer func() { _ = logFile.Close() }()
-	args := []string{"-D", dataDir, "-c", "listen_addresses=", "-c", "unix_socket_directories=" + root, "-c", "unix_socket_permissions=0700"}
-	if prefix := os.Getenv("PGVECTOR_PREFIX"); prefix != "" {
-		args = append(args,
-			"-c", "extension_control_path=$system:"+filepath.Join(prefix, "usr/share/postgresql/18"),
-			"-c", "dynamic_library_path=$libdir:"+filepath.Join(prefix, "usr/lib/postgresql/18/lib"))
-	}
-	args = append(args, serverOptions...)
 	// The cluster lives until test cleanup, independent of the setup context.
-	cmd := postgresCommand(context.Background(), bin, "postgres", args...)
+	cmd := postgresCommand(context.Background(), bin, "postgres", "-D", dataDir)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start disposable PostgreSQL: %v", err)

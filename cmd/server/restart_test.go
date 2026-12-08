@@ -99,10 +99,11 @@ func TestServerSurvivesOfflineReplayAfterKill(t *testing.T) {
 		}
 	}
 	replay(201)
-	kill()
-	if err := c.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	otherID := uuid.Must(uuid.NewV7()).String()
+	call("/v1/jobs", fmt.Sprintf(`{"id":%q,"reported_fault":"Second synthetic job"}`, otherID), 201)
+
+	edits, batch := queuedOfflineEdits(t, id, otherID)
+	killDuringOfflineBatch(t, c, base, token, batch, id, otherID, kill)
 	pg.RestartAfterCrash(t)
 	base, _ = startPrivateServer(t, pg.AppDSN, secret)
 	replay(200)
@@ -111,10 +112,16 @@ func TestServerSurvivesOfflineReplayAfterKill(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = recovered.Close(context.Background()) }()
-	var n int
-	if err := recovered.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE id=$1", id).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("persisted jobs=%d error=%v", n, err)
+	checkOfflineState(t, recovered, id, otherID, editsPerJob+1, 1, editsPerJob)
+	started := time.Now()
+	resumed := call("/v1/sync", batch, 200)
+	elapsed := time.Since(started)
+	checkOfflineResults(t, resumed, edits)
+	if again := call("/v1/sync", batch, 200); !bytes.Equal(again, resumed) {
+		t.Fatal("replaying the completed batch changed an acknowledged result")
 	}
+	checkOfflineState(t, recovered, id, otherID, editsPerJob+1, editsPerJob+1, len(edits))
+	t.Logf("Recovered %d committed edits and applied the remaining %d in one %s loopback replay. A second replay returned the same responses and left %d receipts.", editsPerJob, len(edits)-editsPerJob, elapsed.Round(time.Millisecond), len(edits))
 }
 
 // startPrivateServer runs the real server binary entry point on loopback.
