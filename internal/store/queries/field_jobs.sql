@@ -1,0 +1,38 @@
+-- name: GetFieldJob :one
+SELECT * FROM jobs WHERE id = $1;
+
+-- name: InsertFieldJob :one
+INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint)
+VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(asset_id), sqlc.arg(assigned_to),
+        sqlc.arg(created_by), sqlc.narg(reported_fault), sqlc.arg(create_fingerprint))
+ON CONFLICT (id) DO NOTHING
+RETURNING *;
+
+-- name: FieldAssetExists :one
+SELECT EXISTS (SELECT 1 FROM assets WHERE id = sqlc.arg(id));
+
+-- name: ActiveFieldAssignee :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active);
+
+-- name: ListFieldJobs :many
+WITH ranked AS (
+  SELECT jobs.*,
+    CASE
+      WHEN jobs.status IN ('open', 'in_progress')
+        AND (jobs.opened_at AT TIME ZONE tenants.time_zone)::date = (now() AT TIME ZONE tenants.time_zone)::date THEN 0
+      WHEN jobs.status IN ('open', 'in_progress') THEN 1
+      ELSE 2
+    END::integer AS priority
+  FROM jobs JOIN tenants ON tenants.id = jobs.tenant_id
+  WHERE (sqlc.narg(owner_id)::uuid IS NULL OR coalesce(jobs.assigned_to, jobs.created_by) = sqlc.narg(owner_id))
+    AND (sqlc.narg(asset_filter)::uuid IS NULL OR jobs.asset_id = sqlc.narg(asset_filter))
+    AND (sqlc.arg(status_filter)::text = '' OR jobs.status = sqlc.arg(status_filter))
+    AND (NOT sqlc.arg(active_only)::boolean OR jobs.status IN ('open', 'in_progress'))
+)
+SELECT ranked.*
+FROM ranked
+WHERE sqlc.narg(cursor_id)::uuid IS NULL
+   OR priority > sqlc.arg(cursor_priority)::integer
+   OR (priority = sqlc.arg(cursor_priority) AND (opened_at, id) < (sqlc.narg(cursor_time)::timestamptz, sqlc.narg(cursor_id)))
+ORDER BY priority, opened_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::bigint;

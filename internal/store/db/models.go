@@ -186,21 +186,22 @@ type Import struct {
 }
 
 type Job struct {
-	ID              pgtype.UUID
-	TenantID        pgtype.UUID
-	AssetID         pgtype.UUID
-	AssignedTo      pgtype.UUID
-	CreatedBy       pgtype.UUID
-	ExternalRef     pgtype.Text
-	ReportedFault   pgtype.Text
-	Source          string
-	Status          string
-	OpenedAt        pgtype.Timestamptz
-	ClosedAt        pgtype.Timestamptz
-	ResolutionNotes pgtype.Text
-	CreatedAt       pgtype.Timestamptz
-	UpdatedAt       pgtype.Timestamptz
-	Version         int32
+	ID                pgtype.UUID
+	TenantID          pgtype.UUID
+	AssetID           pgtype.UUID
+	AssignedTo        pgtype.UUID
+	CreatedBy         pgtype.UUID
+	ExternalRef       pgtype.Text
+	ReportedFault     pgtype.Text
+	Source            string
+	Status            string
+	OpenedAt          pgtype.Timestamptz
+	ClosedAt          pgtype.Timestamptz
+	ResolutionNotes   pgtype.Text
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	Version           int32
+	CreateFingerprint []byte
 }
 
 type LlmCall struct {

@@ -702,3 +702,8 @@ GRANT USAGE ON SCHEMA river TO ductdelta_app;
 ALTER TABLE auth_codes
   ADD COLUMN purpose text NOT NULL DEFAULT 'issue' CHECK (purpose IN ('issue', 'verify')),
   ADD COLUMN sign_in_user_id uuid;
+
+-- 00030_job_create_fingerprint.sql
+-- Keep retry comparison stable when a job's assignment or fault changes.
+ALTER TABLE jobs ADD COLUMN create_fingerprint bytea
+  CHECK (create_fingerprint IS NULL OR length(create_fingerprint) = 32);

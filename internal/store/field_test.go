@@ -1,0 +1,104 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/testkit"
+)
+
+type fieldTest struct {
+	app               *app.Field
+	owner             *pgx.Conn
+	tech, lead, other auth.Principal
+}
+
+func openFieldTest(t *testing.T) fieldTest {
+	t.Helper()
+	ctx := t.Context()
+	cluster := testkit.StartPostgres(t)
+	if err := store.MigrateUp(ctx, cluster.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := pgx.Connect(ctx, cluster.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = owner.Close(context.Background()) })
+	pool, err := store.OpenPool(ctx, cluster.AppDSN, 0, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	makeActor := func(email string, role auth.Role, tenantID domain.TenantID) auth.Principal {
+		t.Helper()
+		if tenantID.IsZero() {
+			var rawTenant string
+			if err := owner.QueryRow(ctx, `INSERT INTO tenants (name) VALUES ('Synthetic contractor') RETURNING id::text`).Scan(&rawTenant); err != nil {
+				t.Fatal(err)
+			}
+			tenantID, err = domain.ParseTenantID(rawTenant)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		var userText string
+		err := owner.QueryRow(ctx, `INSERT INTO users (tenant_id, name, email, role)
+			VALUES ($1, 'Synthetic user', $2, $3) RETURNING id::text`, tenantID.String(), email, role).Scan(&userText)
+		if err != nil {
+			t.Fatal(err)
+		}
+		userID, err := domain.ParseUserID(userText)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return auth.Principal{TenantID: tenantID, UserID: userID, Role: role}
+	}
+	tech := makeActor("field-tech@example.test", auth.Tech, domain.TenantID{})
+	lead := makeActor("field-lead@example.test", auth.Lead, tech.TenantID)
+	other := makeActor("field-other@example.test", auth.Tech, domain.TenantID{})
+	return fieldTest{app: app.NewField(store.NewField(pool)), owner: owner, tech: tech, lead: lead, other: other}
+}
+
+func TestFieldJobsScopeAndCreateReplay(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5ca1")
+	fault := "Fan fails to start"
+	input := domain.JobInput{ID: id, ReportedFault: &fault}
+	job, created, err := f.app.CreateJob(ctx, f.tech, input, "create")
+	if err != nil || !created || job.ID != id || job.Status != domain.JobOpen || *job.AssignedTo != f.tech.UserID {
+		t.Fatalf("create job = %+v, %t, %v", job, created, err)
+	}
+	replay, created, err := f.app.CreateJob(ctx, f.tech, input, "retry")
+	if err != nil || created || replay.ID != job.ID {
+		t.Fatalf("replay job = %+v, %t, %v", replay, created, err)
+	}
+	different := "Different fault"
+	input.ReportedFault = &different
+	if _, _, err := f.app.CreateJob(ctx, f.tech, input, "changed"); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("mismatched create = %v", err)
+	}
+	if _, err := f.app.Job(ctx, f.other, id); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign tenant job = %v", err)
+	}
+	if _, err := f.app.Job(ctx, f.lead, id); err != nil {
+		t.Fatalf("lead cannot open tenant job: %v", err)
+	}
+	list, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Limit: 10})
+	if err != nil || len(list) != 1 || list[0].ID != id {
+		t.Fatalf("list jobs = %+v, %v", list, err)
+	}
+	input.ID, _ = domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5ca2")
+	input.AssignedTo = &f.lead.UserID
+	if _, _, err := f.app.CreateJob(ctx, f.tech, input, "forbidden"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tech assigned another user: %v", err)
+	}
+}
