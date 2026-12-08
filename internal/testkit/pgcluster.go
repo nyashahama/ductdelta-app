@@ -95,7 +95,9 @@ func startPostgres(t testing.TB, serverOptions []string) *Postgres {
 
 	dsn := func(database, role string) string {
 		query := url.Values{"host": {root}, "port": {"5432"}, "sslmode": {"disable"}}
-		return (&url.URL{Scheme: "postgresql", Path: "/" + database, User: url.User(role), RawQuery: query.Encode()}).String()
+		// PostgreSQL connection URIs use %20 for a space and read a plus literally.
+		rawQuery := strings.ReplaceAll(query.Encode(), "+", "%20")
+		return (&url.URL{Scheme: "postgresql", Path: "/" + database, User: url.User(role), RawQuery: rawQuery}).String()
 	}
 	admin := connectWhenReady(t, ctx, dsn("postgres", "ductdelta_bootstrap"), logFile.Name())
 	defer func() { _ = admin.Close(context.Background()) }()

@@ -20,7 +20,9 @@ The integrated exercises took 3.325 s with local S3 and 1.159 s with the file-ar
 
 Run `just restore-drill` for the local-file exercise. With uv and Moto 5.2.7 cached, run `DUCTDELTA_RESTORE_MOTO=1 just restore-drill` for the local S3 exercise.
 
-The four-argument drill also rejected a wrong object hash and mismatched counts
+The four-argument drill also ran its PostgreSQL socket under a temporary directory containing a space and a literal `+`. All 42 table counts and the PDF digest matched. Sign-in, manual viewing and session creation passed. Database restore and service checks took 229 ms in that run.
+
+The four-argument drill rejected a wrong object hash and mismatched counts
 before the service checks. Reproduce it with a disposable PostgreSQL 18 environment.
 
 ```sh

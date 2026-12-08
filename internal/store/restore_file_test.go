@@ -35,6 +35,10 @@ func TestRestoreFileArguments(t *testing.T) {
 	runSQL(t, ctx, owner, `INSERT INTO river.river_job(kind,queue,args) VALUES ('send_email','urgent',
 		'{"template":"sign_in_code","to":"existing-user@example.test","vars":{"SealedCode":"preexisting-sign-in-sentinel"}}')`)
 	dir := t.TempDir()
+	restoreTemp := filepath.Join(dir, "private volume+")
+	if err := os.Mkdir(restoreTemp, 0700); err != nil {
+		t.Fatal(err)
+	}
 	dump := filepath.Join(dir, "local backup.dump")
 	counts := filepath.Join(dir, "local counts.tsv")
 	object := filepath.Join(dir, "local backup.pdf")
@@ -56,7 +60,7 @@ func TestRestoreFileArguments(t *testing.T) {
 		// #nosec G204 -- inputs are the synthetic files produced in this test.
 		cmd := exec.CommandContext(ctx, script, filepath.Base(dump), filepath.Base(counts), filepath.Base(object), digest)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "PGHOSTADDR=127.0.0.1", "PGPORT=1", "PGSERVICE=restore-drill-must-ignore",
+		cmd.Env = append(os.Environ(), "TMPDIR="+restoreTemp, "PGHOSTADDR=127.0.0.1", "PGPORT=1", "PGSERVICE=restore-drill-must-ignore",
 			"DATABASE_OWNER_URL=postgres://127.0.0.1:1/never-use-this-database")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
