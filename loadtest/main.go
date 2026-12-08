@@ -76,7 +76,7 @@ func run(ctx context.Context, args []string) error {
 		if err := loadseed.CheckDSN(dsn, *root, "ductdelta_app"); err != nil {
 			return err
 		}
-		pool, err := store.OpenPool(ctx, dsn, 0, 32)
+		pool, err := store.OpenPool(ctx, dsn, 0, 20)
 		if err != nil {
 			return err
 		}
