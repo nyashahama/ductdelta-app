@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"strings"
 	ttemplate "text/template"
-	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
@@ -75,11 +74,13 @@ type Sender interface {
 func NewSender(provider, key, from string, log *slog.Logger) (Sender, error) {
 	switch provider {
 	case "resend":
-		return &resendSender{&http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}, "https://api.resend.com/emails", key, from}, nil
+		return &resendSender{sendHTTPClient(), "https://api.resend.com/emails", key, from}, nil
+	case "postmark":
+		return &postmarkSender{sendHTTPClient(), "https://api.postmarkapp.com/email", key, from}, nil
 	case "log":
 		return localSender{log}, nil
 	default:
-		return nil, fmt.Errorf("no idempotent delivery adapter for EMAIL_PROVIDER %q", provider)
+		return nil, fmt.Errorf("unsupported email transport for EMAIL_PROVIDER %q", provider)
 	}
 }
 
@@ -98,30 +99,38 @@ type resendSender struct {
 }
 
 func (s *resendSender) Send(ctx context.Context, m domain.EmailMessage, b Body) error {
+	_, err := s.SendReceipt(ctx, m, b)
+	return err
+}
+
+func (s *resendSender) SendReceipt(ctx context.Context, m domain.EmailMessage, b Body) (string, error) {
 	payload, err := json.Marshal(map[string]any{"from": s.from, "to": []string{m.To}, "subject": b.Subject, "text": b.Text, "html": b.HTML})
 	if err != nil {
-		return err
+		return "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.key)
 	req.Header.Set("Idempotency-Key", m.IdempotencyKey)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("email delivery: %w", err)
+		return "", providerTransportFailure(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("email provider returned HTTP %d", resp.StatusCode)
+		return "", providerHTTPFailure(resp.StatusCode)
 	}
 	var ack struct {
 		ID string `json:"id"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&ack); err != nil || ack.ID == "" {
-		return errors.New("email provider did not acknowledge delivery")
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&ack); err != nil {
+		return "", fmt.Errorf("%w: Resend acknowledgement is incomplete", ErrAmbiguousSend)
 	}
-	return nil
+	if err := validateReceipt(ack.ID); err != nil {
+		return "", err
+	}
+	return ack.ID, nil
 }
