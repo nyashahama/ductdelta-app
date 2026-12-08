@@ -357,6 +357,14 @@ type Tenant struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type TranscriptionClaim struct {
+	TenantID     pgtype.UUID
+	SessionID    pgtype.UUID
+	AudioEventID pgtype.UUID
+	AttemptID    pgtype.UUID
+	ExpiresAt    pgtype.Timestamptz
+}
+
 type Upload struct {
 	Key             string
 	TenantID        pgtype.UUID

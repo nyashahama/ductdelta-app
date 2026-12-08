@@ -18,6 +18,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/llm"
 	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
 	"github.com/nyashahama/ductdelta-app/internal/providers/embed"
+	"github.com/nyashahama/ductdelta-app/internal/providers/voice"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
@@ -66,6 +67,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *sto
 		engine = brain.New(model, brain.NewRetrieval(sessions, svc.Search))
 	}
 	svc.Diagnosis = app.NewDiagnosisWithTenantLimit(sessions, engine, ctx, log, cfg.MaxConcurrentStepsPerTenant, svc.Library)
+	if cfg.DeepgramAPIKey != "" {
+		svc.Diagnosis.UseTranscriber(voice.NewDeepgram(cfg.DeepgramAPIKey))
+	}
 	return &svc, nil
 }
 

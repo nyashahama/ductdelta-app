@@ -11,6 +11,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/brain"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/providers/voice"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
@@ -27,6 +28,7 @@ type Diagnosis struct {
 	slots       chan struct{}
 	workers     sync.WaitGroup
 	tenantLimit int
+	speech      voice.Transcriber
 	media       UploadMediaVerifier
 }
 
@@ -66,6 +68,9 @@ func (d *Diagnosis) Append(ctx context.Context, p auth.Principal, id domain.Sess
 			return store.SessionChange{}, err
 		}
 		result, err = d.repo.Append(ctx, p, id, event)
+	}
+	if err == nil && event.Kind == domain.EventAudio {
+		result, err = d.transcribe(ctx, p, id, result)
 	}
 	if err == nil {
 		d.launch(p.TenantID, result.ID, result.Lease)
