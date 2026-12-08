@@ -53,3 +53,19 @@ type JobUpdate struct {
 	ReportedFault *string  `json:"reported_fault"`
 	AssignedTo    *UserID  `json:"assigned_to"`
 }
+
+type JobDetail struct {
+	JobRecord
+	Asset        *AssetRecord   `json:"asset"`
+	Session      *SessionHeader `json:"session"`
+	FixRecordID  *FixRecordID   `json:"fix_record_id"`
+	FixRecordIDs []FixRecordID  `json:"fix_record_ids"`
+}
+
+type SessionHeader struct {
+	ID        SessionID     `json:"id"`
+	JobID     JobID         `json:"job_id"`
+	Status    SessionStatus `json:"status"`
+	CreatedAt time.Time     `json:"created_at"`
+	StepCount int64         `json:"step_count"`
+}

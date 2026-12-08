@@ -1,0 +1,250 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ fieldDiagnosisPage(data fieldSessionData) {
+	<div id="diagnosis">
+		<a href={ templ.SafeURL("/app/jobs/" + data.JobID.String()) }>Back to job</a>
+		if data.State.Symptom != nil {
+			<p>{ data.State.Symptom.Text }</p>
+		}
+		if data.Message != "" {
+			<p role="alert">{ data.Message }</p>
+		}
+		if data.Pending {
+			<div hx-ext="sse" sse-connect={ "/app/sessions/" + data.ID.String() + "/stream" }>
+				<div id="active-step" sse-swap="card,error" hx-swap="outerHTML">
+					<h2>Preparing the next step</h2>
+					<p role="status" sse-swap="progress">Checking job evidence</p>
+					<a href={ templ.SafeURL("/app/sessions/" + data.ID.String()) }>Refresh diagnosis</a>
+				</div>
+			</div>
+		} else {
+			@fieldDiagnosisStep(data)
+		}
+		@fieldTranscript(data, true)
+		if data.State.Status == domain.SessionActive || data.State.Status == domain.SessionConcluded {
+			<details>
+				<summary>Add a note</summary>
+				<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") } hx-post={ "/app/sessions/" + data.ID.String() + "/events" } hx-target="#diagnosis" hx-swap="outerHTML">
+					@diagnosisEventFields(data, "note", 0)
+					<label for="diagnosis-note">Note</label>
+					<textarea id="diagnosis-note" name="note" maxlength="4000" required></textarea>
+					<button type="submit">Save note</button>
+				</form>
+			</details>
+			<details>
+				<summary>Abandon diagnosis</summary>
+				<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/abandon") }>
+					@diagnosisEventFields(data, "", 0)
+					<label for="abandon-reason">Reason</label>
+					<select id="abandon-reason" name="reason" required>
+						<option value="fixed_without_app">Fixed without the assistant</option>
+						<option value="wrong_asset">Wrong asset</option>
+						<option value="escalated">Escalated</option>
+						<option value="other">Other</option>
+					</select>
+					<label for="abandon-note">Note</label>
+					<textarea id="abandon-note" name="note" maxlength="2000"></textarea>
+					<button type="submit">Abandon diagnosis</button>
+				</form>
+			</details>
+		}
+	</div>
+}
+
+templ fieldDiagnosisStep(data fieldSessionData) {
+	<section id="active-step">
+		switch data.State.Status {
+			case domain.SessionClosed:
+				<p>This diagnosis is closed.</p>
+			case domain.SessionAbandoned:
+				<p>This diagnosis was abandoned.</p>
+			case domain.SessionConcluded:
+				if data.State.Conclusion != nil {
+					<h2>{ data.State.Conclusion.Cause }</h2>
+					<p>{ data.State.Conclusion.Action }</p>
+				}
+				<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Confirm fix</a>
+			default:
+				if data.Card != nil {
+					@fieldCurrentCard(data, *data.Card)
+				} else {
+					<h2>Diagnosis unavailable</h2>
+					if data.State.LastError != nil {
+						<p>{ data.State.LastError.Message }</p>
+					}
+					<a href="/app/library">Search manuals</a>
+					<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") } hx-post={ "/app/sessions/" + data.ID.String() + "/events" } hx-target="#diagnosis" hx-swap="outerHTML">
+						@diagnosisEventFields(data, "resumed", 0)
+						<button type="submit">Try again</button>
+					</form>
+				}
+		}
+	</section>
+}
+
+templ fieldCurrentCard(data fieldSessionData, card storedStep) {
+	<h2>{ card.Title }</h2>
+	<p>{ card.Instruction }</p>
+	if len(card.Safety) > 0 {
+		<h3>Safety</h3>
+		<ul>
+			for _, warning := range card.Safety {
+				<li>{ warning }</li>
+			}
+		</ul>
+	}
+	@fieldCitations(card.Citations)
+	if card.Kind == domain.StepConclude {
+		if card.UnverifiedClaims {
+			<p role="alert">This conclusion is unverified. Consider escalating before replacing parts.</p>
+		}
+		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/conclusion") }>
+			@diagnosisEventFields(data, "", 0)
+			<button name="decision" value="accept" type="submit">Accept conclusion</button>
+		</form>
+		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/conclusion") } hx-post={ "/app/sessions/" + data.ID.String() + "/conclusion" } hx-target="#diagnosis" hx-swap="outerHTML">
+			@diagnosisEventFields(data, "", 0)
+			<input type="hidden" name="decision" value="reject"/>
+			<label for="reject-reason">Reason for rejecting the conclusion</label>
+			<textarea id="reject-reason" name="reason" maxlength="2000" required></textarea>
+			<button class="secondary" type="submit">Reject and continue diagnosis</button>
+		</form>
+	} else {
+		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") } hx-post={ "/app/sessions/" + data.ID.String() + "/events" } hx-target="#diagnosis" hx-swap="outerHTML">
+			if card.Expected != nil && card.Kind == domain.StepTest {
+				@diagnosisEventFields(data, "reading", card.Seq)
+				@readingFields(card.Expected.Unit)
+			} else {
+				@diagnosisEventFields(data, "answer", card.Seq)
+				if len(card.Choices) > 0 {
+					<label for="record-choice">Result</label>
+					<select id="record-choice" name="choice" required>
+						<option value="">Select the result</option>
+						for _, choice := range card.Choices {
+							<option value={ choice }>{ choice }</option>
+						}
+					</select>
+				} else {
+					<label for="record-answer">Result</label>
+					<textarea id="record-answer" name="answer" maxlength="4000" required></textarea>
+				}
+			}
+			<button type="submit">Save result</button>
+		</form>
+		@fieldSkipAndFeedback(data, card.Seq)
+	}
+}
+
+templ diagnosisEventFields(data fieldSessionData, kind string, seq int64) {
+	<input type="hidden" name="_csrf" value={ data.CSRF }/>
+	<input type="hidden" name="event_id" value={ newFieldKey() }/>
+	if kind != "" {
+		<input type="hidden" name="kind" value={ kind }/>
+	}
+	if seq > 0 {
+		<input type="hidden" name="for_card_seq" value={ strconv.FormatInt(seq, 10) }/>
+	}
+}
+
+templ readingFields(unit domain.Unit) {
+	<input type="hidden" name="unit" value={ string(unit) }/>
+	<label>Reading ({ string(unit) }) <input type="number" step="any" name="value" required/></label>
+	<label class="check"><input type="checkbox" name="confirmed_out_of_range" value="yes"/> I verified this reading if it is outside the expected range</label>
+}
+
+templ fieldCitations(citations []domain.Citation) {
+	if len(citations) > 0 {
+		<h3>References</h3>
+		<ul>
+			for _, citation := range citations {
+				<li>
+					if target := fieldCitationURL(citation); target != "" {
+						<a href={ templ.SafeURL(target) }>{ citation.Label }</a>
+					}
+					<p>{ citation.Claim }</p>
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ fieldSkipAndFeedback(data fieldSessionData, seq int64) {
+	<details>
+		<summary>Skip this step</summary>
+		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") } hx-post={ "/app/sessions/" + data.ID.String() + "/events" } hx-target="#diagnosis" hx-swap="outerHTML">
+			@diagnosisEventFields(data, "skip", seq)
+			<label>Reason
+				<select name="reason" required>
+					<option value="unsafe">Unsafe</option>
+					<option value="no_access">Cannot access the equipment</option>
+					<option value="no_tool">Tool unavailable</option>
+					<option value="not_applicable">Does not apply</option>
+					<option value="other">Other</option>
+				</select>
+			</label>
+			<label>Notes <textarea name="note" maxlength="1000"></textarea></label>
+			<button type="submit">Skip step</button>
+		</form>
+	</details>
+	<details>
+		<summary>Flag this step</summary>
+		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") } hx-post={ "/app/sessions/" + data.ID.String() + "/events" } hx-target="#diagnosis" hx-swap="outerHTML">
+			@diagnosisEventFields(data, "feedback", seq)
+			<label>Reason
+				<select name="reason" required>
+					<option value="wrong_unit_type">Wrong equipment type</option>
+					<option value="already_checked">Already checked</option>
+					<option value="unsafe_suggestion">Unsafe suggestion</option>
+					<option value="inaccurate_citation">Inaccurate citation</option>
+					<option value="other">Other</option>
+				</select>
+			</label>
+			<label>Notes <textarea name="note" maxlength="1000"></textarea></label>
+			<label class="check"><input type="checkbox" name="alternative" value="yes"/> Request an alternative step</label>
+			<button type="submit">Send feedback</button>
+		</form>
+	</details>
+}
+
+templ fieldTranscript(data fieldSessionData, canCorrect bool) {
+	<details>
+		<summary>Diagnosis history</summary>
+		<ul class="records">
+			for _, event := range diagnosisHistory(data.Events) {
+				<li>
+					<strong>{ event.Title }</strong>
+					if event.Text != "" {
+						<p>{ event.Text }</p>
+					}
+					if event.Card != nil {
+						@fieldCitations(event.Card.Citations)
+					}
+					if canCorrect && data.State.Status == domain.SessionActive && (event.Reading != nil || event.Answer != nil) {
+						<details>
+							<summary>Correct this result</summary>
+							<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") } hx-post={ "/app/sessions/" + data.ID.String() + "/events" } hx-target="#diagnosis" hx-swap="outerHTML">
+								<input type="hidden" name="corrects_seq" value={ strconv.FormatInt(event.Event.Seq, 10) }/>
+								if event.Reading != nil {
+									@diagnosisEventFields(data, "correction", event.Reading.ForCardSeq)
+									<input type="hidden" name="replacement" value="reading"/>
+									@readingFields(event.Reading.Quantity.Unit)
+								} else {
+									@diagnosisEventFields(data, "correction", event.Answer.ForCardSeq)
+									<input type="hidden" name="replacement" value="answer"/>
+									<label>Corrected result <textarea name="answer" maxlength="4000" required></textarea></label>
+								}
+								<button type="submit">Save correction</button>
+							</form>
+						</details>
+					}
+				</li>
+			}
+		</ul>
+	</details>
+}

@@ -17,6 +17,8 @@ templ fieldPage(title, csrf string, canManage bool, content templ.Component) {
 			<title>{ title } | DuctDelta</title>
 			<link rel="stylesheet" href="/static/field.css"/>
 			<script src="/static/htmx.min.js" defer></script>
+			<script src="/static/htmx-ext-sse.js" defer></script>
+			<script src="/static/field.js" defer></script>
 		</head>
 		<body>
 			<header class="site-header">
@@ -25,7 +27,9 @@ templ fieldPage(title, csrf string, canManage bool, content templ.Component) {
 					<a href="/app/jobs">Jobs</a>
 					<a href="/app/me">My devices</a>
 					if canManage {
-						<a href="/admin/jobs">Back office</a>
+						<a href="/admin/jobs">Tenant jobs</a>
+						<a href="/admin/fixes">Fix reviews</a>
+						<a href="/admin/sites">Sites</a>
 					}
 				</nav>
 			</header>
@@ -85,9 +89,9 @@ templ fieldJobList(page jobPageData, status, base string) {
 	</section>
 }
 
-templ fieldJobDetails(job domain.JobRecord, csrf string, admin bool) {
+templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) {
 	<p class="tag">{ jobStatusText(job.Status) }</p>
-	<h2>{ fieldJobTitle(job) }</h2>
+	<h2>{ fieldJobTitle(job.JobRecord) }</h2>
 	<p>Opened <time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time></p>
 	if job.AssetID == nil {
 		<p>No asset linked.</p>
@@ -97,7 +101,29 @@ templ fieldJobDetails(job domain.JobRecord, csrf string, admin bool) {
 	} else {
 		<a href={ templ.SafeURL("/app/assets/" + job.AssetID.String()) }>View asset history</a>
 	}
-	if !admin && job.Status == domain.JobOpen {
+	if job.Asset != nil {
+		<p>{ assetOption(*job.Asset) }</p>
+	}
+	if job.FixRecordID != nil {
+		<a href={ templ.SafeURL("/app/fix-records/" + job.FixRecordID.String()) }>View confirmed fix</a>
+	}
+	if !admin && job.AssetID != nil && (job.Status == domain.JobOpen || job.Status == domain.JobInProgress) {
+		if job.Session != nil && diagnosis && (job.Session.Status == domain.SessionActive || job.Session.Status == domain.SessionConcluded) {
+			<a href={ templ.SafeURL("/app/sessions/" + job.Session.ID.String()) }>Resume diagnosis</a>
+		} else {
+			if diagnosis {
+				<form method="post" action={ templ.SafeURL("/app/jobs/" + job.ID.String() + "/start") }>
+					<input type="hidden" name="_csrf" value={ csrf }/>
+					<input type="hidden" name="session_id" value={ newFieldKey() }/>
+					<label for="diagnosis-symptom">Symptom</label>
+					<textarea id="diagnosis-symptom" name="symptom" maxlength="4000" required>{ textValue(job.ReportedFault) }</textarea>
+					<button type="submit">Start diagnosis</button>
+				</form>
+			}
+			<a href={ templ.SafeURL("/app/jobs/" + job.ID.String() + "/close") }>Close without diagnosis</a>
+		}
+	}
+	if !admin && job.Status == domain.JobOpen && job.Session == nil {
 		<form method="post" action={ templ.SafeURL("/app/jobs/" + job.ID.String() + "/cancel") }>
 			<input type="hidden" name="_csrf" value={ csrf }/>
 			<input type="hidden" name="version" value={ strconv.Itoa(job.Version) }/>

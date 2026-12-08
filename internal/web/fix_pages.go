@@ -1,0 +1,285 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+type fixFormData struct {
+	Target, CSRF, Key string
+	Fix               domain.FixInput
+	Version           int
+	Existing          bool
+	Message           string
+}
+
+func (h fieldHandlers) closeJobPage(w http.ResponseWriter, r *http.Request) {
+	job, err := h.jobByPath(r)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	if job.AssetID == nil {
+		webIdentityRedirect(w, r, "/app/jobs/"+job.ID.String()+"/identify")
+		return
+	}
+	data := h.newFixForm(r, "/app/jobs/"+job.ID.String()+"/close")
+	data.Fix.Symptom = textValue(job.ReportedFault)
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Close without diagnosis", data.CSRF, requireBackOffice(r) == nil, fixForm(data)))
+}
+
+func (h fieldHandlers) newFixForm(r *http.Request, target string) fixFormData {
+	id, _ := domain.ParseFixRecordID(newFieldKey())
+	return fixFormData{
+		Target: target, CSRF: h.creds.CSRF(fieldActor(r).SessionID.String()), Key: newFieldKey(),
+		Fix: domain.FixInput{ID: id},
+	}
+}
+
+func (h fieldHandlers) submitJobClose(w http.ResponseWriter, r *http.Request) {
+	id, err := domain.ParseJobID(r.PathValue("id"))
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	h.submitFixForm(w, r, domain.FixClose{JobID: id}, "Close without diagnosis")
+}
+
+func (h fieldHandlers) submitFixForm(w http.ResponseWriter, r *http.Request, close domain.FixClose, title string) {
+	data, err := h.parseFixForm(r, false)
+	if err == nil {
+		close.Fix = data.Fix
+		close.Key, err = fieldKey(data.Key)
+	}
+	if err == nil {
+		record, _, err := h.service.CloseFix(r.Context(), fieldActor(r), close, requestID(r.Context()))
+		if err == nil {
+			webIdentityRedirect(w, r, "/app/fix-records/"+record.ID.String())
+			return
+		}
+		h.renderCloseFailure(w, r, data, title, err)
+		return
+	}
+	h.renderCloseFailure(w, r, data, title, err)
+}
+
+func (h fieldHandlers) renderCloseFailure(w http.ResponseWriter, r *http.Request, data fixFormData, title string, err error) {
+	if validation, ok := errors.AsType[*domain.ValidationError](err); ok && len(validation.Fields) > 0 {
+		data.Message = validation.Fields[0].Message
+		renderIdentityHTML(w, r, http.StatusUnprocessableEntity, fieldPage(title, data.CSRF, requireBackOffice(r) == nil, fixForm(data)))
+		return
+	}
+	WriteProblem(w, r, err)
+}
+
+func (h fieldHandlers) parseFixForm(r *http.Request, existing bool) (fixFormData, error) {
+	data := fixFormData{Target: r.URL.Path, CSRF: h.creds.CSRF(fieldActor(r).SessionID.String()), Existing: existing}
+	if err := r.ParseForm(); err != nil {
+		return data, identityBodyError(err)
+	}
+	fields := r.PostForm
+	data.Key = fields.Get("idempotency_key")
+	rawID := fields.Get("fix_id")
+	if existing {
+		rawID = r.PathValue("id")
+	}
+	id, err := domain.ParseFixRecordID(rawID)
+	if err != nil {
+		return data, err
+	}
+	if existing {
+		data.Version, err = strconv.Atoi(fields.Get("version"))
+		if err != nil || data.Version < 1 {
+			return data, domain.ErrBadRequest
+		}
+	}
+	data.Fix = domain.FixInput{
+		ID: id, Symptom: fields.Get("symptom"), RootCause: fields.Get("root_cause"),
+		Action: fields.Get("action"), Notes: formText(r, "notes"), AcceptedBrainConclusion: fields.Get("accepted") == "yes",
+	}
+	for _, code := range strings.FieldsFunc(fields.Get("fault_codes"), func(r rune) bool { return r == ',' || r == '\n' }) {
+		if code = strings.TrimSpace(code); code != "" {
+			data.Fix.FaultCodes = append(data.Fix.FaultCodes, code)
+		}
+	}
+	return parseFixLedger(data, fields)
+}
+
+func parseFixLedger(data fixFormData, fields url.Values) (fixFormData, error) {
+	parts, descriptions, quantities := fields["part_number"], fields["part_description"], fields["part_quantity"]
+	if len(parts) != len(descriptions) || len(parts) != len(quantities) || len(parts) > 30 {
+		return data, domain.ErrBadRequest
+	}
+	for i, part := range parts {
+		if part == "" && descriptions[i] == "" && quantities[i] == "" {
+			continue
+		}
+		var description *string
+		if value := strings.TrimSpace(descriptions[i]); value != "" {
+			description = &value
+		}
+		quantity, err := strconv.ParseFloat(quantities[i], 64)
+		data.Fix.PartsUsed = append(data.Fix.PartsUsed, domain.FixPart{PartNumber: part, Description: description, Quantity: quantity})
+		if err != nil {
+			return data, &domain.ValidationError{Fields: []domain.FieldError{{Field: "parts_used", Message: "Enter a quantity for each part used."}}}
+		}
+	}
+	refrigerants, recovered, charged := fields["refrigerant"], fields["recovered_lb"], fields["charged_lb"]
+	if len(refrigerants) != len(recovered) || len(refrigerants) != len(charged) || len(refrigerants) > 5 {
+		return data, domain.ErrBadRequest
+	}
+	for i, refrigerant := range refrigerants {
+		if refrigerant == "" && recovered[i] == "" && charged[i] == "" {
+			continue
+		}
+		recoveredLB, recoveryErr := parseOptionalQuantity(recovered[i])
+		chargedLB, chargeErr := parseOptionalQuantity(charged[i])
+		data.Fix.Refrigerant = append(data.Fix.Refrigerant, domain.FixRefrigerant{
+			Refrigerant: refrigerant, RecoveredLB: recoveredLB, ChargedLB: chargedLB,
+		})
+		if recoveryErr != nil || chargeErr != nil {
+			return data, &domain.ValidationError{Fields: []domain.FieldError{{Field: "refrigerant", Message: "Enter refrigerant amounts in pounds."}}}
+		}
+	}
+	return data, nil
+}
+
+func parseOptionalQuantity(raw string) (float64, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	return strconv.ParseFloat(raw, 64)
+}
+
+func (h fieldHandlers) fixPage(w http.ResponseWriter, r *http.Request) {
+	fix, err := h.fixByPath(r)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	h.renderFixPage(w, r, fix, false)
+}
+
+func (h fieldHandlers) adminFixPage(w http.ResponseWriter, r *http.Request) {
+	if err := requireBackOffice(r); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	fix, err := h.fixByPath(r)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	h.renderFixPage(w, r, fix, true)
+}
+
+func (h fieldHandlers) renderFixPage(w http.ResponseWriter, r *http.Request, fix domain.ConfirmedFix, admin bool) {
+	actor := fieldActor(r)
+	csrf := h.creds.CSRF(actor.SessionID.String())
+	canEdit := admin || canEditConfirmedFix(actor, fix)
+	form := fixFormData{
+		Target: r.URL.Path, CSRF: csrf, Key: newFieldKey(), Fix: fix.FixInput, Version: fix.Version, Existing: true,
+	}
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Confirmed fix", csrf, requireBackOffice(r) == nil, fixConfirmation(fix, form, canEdit, admin)))
+}
+
+func (h fieldHandlers) editFixPage(w http.ResponseWriter, r *http.Request) {
+	admin := strings.HasPrefix(r.URL.Path, "/admin/")
+	if admin {
+		if err := requireBackOffice(r); err != nil {
+			WriteProblem(w, r, err)
+			return
+		}
+	}
+	form, err := h.parseFixForm(r, true)
+	if err != nil {
+		h.renderCloseFailure(w, r, form, "Edit fix", err)
+		return
+	}
+	key, err := fieldKey(form.Key)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	input := domain.FixEdit{
+		ID: form.Fix.ID, Version: form.Version, Key: key,
+		Patch: domain.FixPatch{
+			RootCause: &form.Fix.RootCause, Action: &form.Fix.Action,
+			Notes: domain.FieldChange[string]{Present: true, Value: form.Fix.Notes}, FaultCodes: &form.Fix.FaultCodes,
+			PartsUsed: &form.Fix.PartsUsed, Refrigerant: &form.Fix.Refrigerant,
+		},
+	}
+	if _, err := h.service.EditFix(r.Context(), fieldActor(r), input, requestID(r.Context())); err != nil {
+		if stale, ok := errors.AsType[*domain.VersionMismatchError](err); ok {
+			if current, ok := stale.Current.(domain.ConfirmedFix); ok {
+				renderIdentityHTML(w, r, http.StatusPreconditionFailed, fieldPage("Fix changed", form.CSRF, requireBackOffice(r) == nil, staleFix(form, current)))
+				return
+			}
+		}
+		h.renderCloseFailure(w, r, form, "Edit fix", err)
+		return
+	}
+	webIdentityRedirect(w, r, r.URL.Path)
+}
+
+func (h fieldHandlers) reviewFixPage(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		WriteProblem(w, r, identityBodyError(err))
+		return
+	}
+	id, err := domain.ParseFixRecordID(r.PathValue("id"))
+	version, versionErr := strconv.Atoi(r.PostForm.Get("version"))
+	key, keyErr := fieldKey(r.PostForm.Get("idempotency_key"))
+	if err != nil || versionErr != nil || keyErr != nil || version < 1 {
+		WriteProblem(w, r, domain.ErrBadRequest)
+		return
+	}
+	actor := fieldActor(r)
+	_, err = h.service.ReviewFix(r.Context(), actor, domain.FixReview{
+		ID: id, Version: version, Key: key, OutcomeOverride: domain.Outcome(r.PostForm.Get("outcome_override")),
+		Note: r.PostForm.Get("note"),
+	}, requestID(r.Context()))
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	webIdentityRedirect(w, r, "/admin/fixes/"+id.String())
+}
+
+func (h fieldHandlers) adminFixesPage(w http.ResponseWriter, r *http.Request) {
+	items, err := h.fixList(r)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Fix reviews", csrf, true, reviewFixList(items, r.URL.Query())))
+}
+
+func nextFixPage(query url.Values, cursor string) string {
+	next := url.Values{"cursor": {cursor}}
+	for _, field := range []string{"reviewed", "outcome", "limit"} {
+		if value := query.Get(field); value != "" {
+			next.Set(field, value)
+		}
+	}
+	return "/admin/fixes?" + next.Encode()
+}
+
+func canEditConfirmedFix(actor auth.Principal, fix domain.ConfirmedFix) bool {
+	return actor.UserID == fix.ConfirmedBy && fix.ReviewedAt == nil && time.Now().Before(fix.EditableUntil)
+}
+
+func quantityValue(quantity float64) string {
+	if quantity == 0 {
+		return ""
+	}
+	return strconv.FormatFloat(quantity, 'f', -1, 64)
+}

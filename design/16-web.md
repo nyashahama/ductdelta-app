@@ -84,6 +84,7 @@ loads receive the full shell layout.
 | `POST /app/jobs/{id}/cancel` | Cancel empty job (UC13) | Redirect `303` to `/app/jobs` |
 | `GET /app/jobs/{id}/identify` | Upload/camera nameplate photo + confirm asset form (UC4) | Direct R2 PUT via `app.js` → `POST /v1/assets/identify` → pre-filled form |
 | `POST /app/jobs/{id}/asset` | Confirm new asset or link existing asset | Redirect `303` to `/app/jobs/{id}` |
+| `POST /app/jobs/{id}/identify/site` | Add a site while identifying an asset | Redirect `303` back to the identify form |
 | `POST /app/jobs/{id}/start` | Start or resume diagnostic session (UC5) | Redirect `303` to `/app/sessions/{sid}` |
 | `GET /app/jobs/{id}/close` | Close without session form (UC18) | Full page |
 | `POST /app/jobs/{id}/close` | Submit fix record without session | Redirect `303` to `/app/fix-records/{fid}` |
@@ -92,8 +93,9 @@ loads receive the full shell layout.
 | `POST /app/sessions/{id}/events` | Submit reading, answer, skip, correction, feedback, note, resume | Swaps `#active-step` with skeleton + SSE mount |
 | `POST /app/sessions/{id}/conclusion` | Accept or reject conclusion (UC7) | Accept redirects to `/app/sessions/{id}/close`; reject swaps `#active-step` |
 | `POST /app/sessions/{id}/abandon` | Abandon session (UC15) | Redirect `303` to `/app/jobs/{job_id}` |
-| `GET /app/sessions/{id}/close` | Close-out form pre-filled from `brain.DraftFix` | Fallback empty form if draft 503 |
+| `GET /app/sessions/{id}/close` | Close-out form pre-filled from the accepted conclusion | The technician enters any fields without a validated proposal and records parts actually used |
 | `POST /app/sessions/{id}/close` | Confirm fix record (T3) | Redirect `303` to `/app/fix-records/{fid}` |
+| `POST /app/fix-records/{id}` | Edit an owned, unreviewed fix during its edit window | Save the versioned edit or show the current record on conflict |
 | `GET /app/fix-records/{id}` | Saved confirmation + copyable `fsm_summary` + 24 h edit button | Copy button via `app.js` |
 | `GET /app/assets/{id}` | Asset detail + service history newest first (UC17) | Links to prior fix records and transcripts |
 | `GET /app/library` | Search manuals (UC3) | Live search form (`hx-get`, 250 ms debounce) swaps `#library-results` |

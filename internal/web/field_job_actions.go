@@ -167,13 +167,13 @@ func (h fieldHandlers) adminJobPage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, err)
 		return
 	}
-	job, err := h.jobByPath(r)
+	job, err := h.jobDetailByPath(r)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
 	csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Job", csrf, true, fieldJobDetails(job, csrf, true)))
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Job", csrf, true, fieldJobDetails(job, csrf, true, h.features.Diagnosis != nil)))
 }
 
 func (h fieldHandlers) reopenJobPage(w http.ResponseWriter, r *http.Request) {

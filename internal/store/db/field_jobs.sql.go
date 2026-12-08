@@ -44,6 +44,58 @@ func (q *Queries) FieldAssetExists(ctx context.Context, id pgtype.UUID) (bool, e
 	return exists, err
 }
 
+const fieldJobFixIDs = `-- name: FieldJobFixIDs :many
+SELECT id FROM fix_records WHERE job_id = $1 ORDER BY confirmed_at DESC, id DESC
+`
+
+func (q *Queries) FieldJobFixIDs(ctx context.Context, jobID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, fieldJobFixIDs, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const fieldJobSessionHeader = `-- name: FieldJobSessionHeader :one
+SELECT s.id, s.job_id, s.status, s.created_at,
+  (SELECT count(*) FROM session_events e WHERE e.session_id = s.id AND e.kind = 'step_card') AS step_count
+FROM sessions s WHERE s.job_id = $1
+ORDER BY (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC LIMIT 1
+`
+
+type FieldJobSessionHeaderRow struct {
+	ID        pgtype.UUID
+	JobID     pgtype.UUID
+	Status    string
+	CreatedAt pgtype.Timestamptz
+	StepCount int64
+}
+
+func (q *Queries) FieldJobSessionHeader(ctx context.Context, jobID pgtype.UUID) (FieldJobSessionHeaderRow, error) {
+	row := q.db.QueryRow(ctx, fieldJobSessionHeader, jobID)
+	var i FieldJobSessionHeaderRow
+	err := row.Scan(
+		&i.ID,
+		&i.JobID,
+		&i.Status,
+		&i.CreatedAt,
+		&i.StepCount,
+	)
+	return i, err
+}
+
 const getFieldJob = `-- name: GetFieldJob :one
 SELECT id, tenant_id, asset_id, assigned_to, created_by, external_ref, reported_fault, source, status, opened_at, closed_at, resolution_notes, created_at, updated_at, version, create_fingerprint FROM jobs WHERE id = $1
 `

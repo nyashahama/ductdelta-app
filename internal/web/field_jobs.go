@@ -71,7 +71,7 @@ func (h fieldHandlers) listJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h fieldHandlers) getJob(w http.ResponseWriter, r *http.Request) {
-	job, err := h.jobByPath(r)
+	job, err := h.jobDetailByPath(r)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
@@ -160,7 +160,7 @@ func (h fieldHandlers) createJobPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h fieldHandlers) jobDetailPage(w http.ResponseWriter, r *http.Request) {
-	job, err := h.jobByPath(r)
+	job, err := h.jobDetailByPath(r)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
@@ -168,7 +168,7 @@ func (h fieldHandlers) jobDetailPage(w http.ResponseWriter, r *http.Request) {
 	actor := fieldActor(r)
 	csrf := h.creds.CSRF(actor.SessionID.String())
 	canManage := auth.Require(actor, auth.ViewTenantJobs, auth.Resource{TenantID: actor.TenantID}) == nil
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Job", csrf, canManage, fieldJobDetails(job, csrf, false)))
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Job", csrf, canManage, fieldJobDetails(job, csrf, false, h.features.Diagnosis != nil)))
 }
 
 func fieldJobTitle(job domain.JobRecord) string {
@@ -194,4 +194,12 @@ func jobStatusText(status domain.JobStatus) string {
 
 func nextJobPage(path, status, cursor string) string {
 	return path + "?" + url.Values{"status": {status}, "cursor": {cursor}}.Encode()
+}
+
+func (h fieldHandlers) jobDetailByPath(r *http.Request) (domain.JobDetail, error) {
+	id, err := domain.ParseJobID(r.PathValue("id"))
+	if err != nil {
+		return domain.JobDetail{}, err
+	}
+	return h.service.JobDetail(r.Context(), fieldActor(r), id)
 }

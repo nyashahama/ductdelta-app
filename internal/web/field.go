@@ -15,18 +15,47 @@ import (
 //go:embed field.css
 var fieldCSS string
 
+//go:embed field.js
+var fieldScript string
+
+// FieldFeatures connects optional field surfaces to their application services.
+type FieldFeatures struct {
+	Diagnosis *app.Diagnosis
+	Sessions  SessionNotifier
+	Identity  *app.Identity
+}
+
 type fieldHandlers struct {
-	service *app.Field
-	creds   *auth.Credentials
+	features FieldFeatures
+	service  *app.Field
+	creds    *auth.Credentials
 }
 
 // RegisterField mounts the field-work API and its server-rendered pages.
-func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Credentials) {
+func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Credentials, features ...FieldFeatures) {
 	h := fieldHandlers{service: service, creds: credentials}
+	if len(features) > 0 {
+		h.features = features[0]
+	}
+	if h.features.Diagnosis != nil {
+		h.registerDiagnosisPages(mux)
+	}
 	h.registerAssetRoutes(mux)
+	h.registerFixRoutes(mux)
 	mux.HandleFunc("GET /static/field.css", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = w.Write([]byte(fieldCSS))
+	})
+	mux.HandleFunc("GET /static/field.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write([]byte(fieldScript))
+	})
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		if err := requireBackOffice(r); err != nil {
+			WriteProblem(w, r, err)
+			return
+		}
+		http.Redirect(w, r, "/admin/fixes", http.StatusSeeOther)
 	})
 	mux.HandleFunc("GET /v1/jobs", h.listJobs)
 	mux.HandleFunc("POST /v1/jobs", h.createJob)

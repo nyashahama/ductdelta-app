@@ -162,3 +162,48 @@ func fieldJob(row db.Job) domain.JobRecord {
 		OpenedAt: row.OpenedAt.Time.UTC(), ClosedAt: nullableFieldTime(row.ClosedAt), Version: int(row.Version),
 	}
 }
+
+func (f *Field) GetJobDetail(ctx context.Context, actor auth.Principal, id domain.JobID) (domain.JobDetail, error) {
+	var result domain.JobDetail
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		q := db.New(tx)
+		job, err := q.GetFieldJob(ctx, pgUUID(id))
+		if err != nil {
+			return fieldNotFound(err)
+		}
+		if err := requireJobAccess(actor, job); err != nil {
+			return err
+		}
+		result.JobRecord = fieldJob(job)
+		if job.AssetID.Valid {
+			asset, err := q.GetFieldAsset(ctx, job.AssetID)
+			if err != nil {
+				return err
+			}
+			detail := fieldAsset(asset)
+			result.Asset = &detail
+		}
+		session, err := q.FieldJobSessionHeader(ctx, job.ID)
+		if err == nil {
+			result.Session = &domain.SessionHeader{
+				ID: domain.SessionID(session.ID.Bytes), JobID: id, Status: domain.SessionStatus(session.Status),
+				CreatedAt: session.CreatedAt.Time.UTC(), StepCount: session.StepCount,
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		fixes, err := q.FieldJobFixIDs(ctx, job.ID)
+		if err != nil {
+			return err
+		}
+		result.FixRecordIDs = make([]domain.FixRecordID, 0, len(fixes))
+		for _, id := range fixes {
+			result.FixRecordIDs = append(result.FixRecordIDs, domain.FixRecordID(id.Bytes))
+		}
+		if len(result.FixRecordIDs) > 0 {
+			result.FixRecordID = &result.FixRecordIDs[0]
+		}
+		return nil
+	})
+	return result, err
+}

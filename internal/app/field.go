@@ -27,6 +27,7 @@ type FieldRepository interface {
 	UpdateAsset(context.Context, auth.Principal, domain.AssetUpdate) (domain.AssetRecord, error)
 	CreateJob(context.Context, auth.Principal, domain.JobInput, string) (domain.JobRecord, bool, error)
 	GetJob(context.Context, auth.Principal, domain.JobID) (domain.JobRecord, error)
+	GetJobDetail(context.Context, auth.Principal, domain.JobID) (domain.JobDetail, error)
 	ListJobs(context.Context, auth.Principal, domain.JobFilter) ([]domain.JobRecord, error)
 	UpdateJob(context.Context, auth.Principal, domain.JobUpdate) (domain.JobRecord, error)
 	CancelJob(context.Context, auth.Principal, domain.JobAction, string) (domain.JobRecord, error)
@@ -126,4 +127,11 @@ func (f *Field) ReopenJob(ctx context.Context, actor auth.Principal, input domai
 		return domain.JobRecord{}, validate(validateField(nil, "reason", "Enter a reason between 3 and 1,000 characters.", false))
 	}
 	return f.repo.ReopenJob(ctx, actor, input, reason, requestID)
+}
+
+func (f *Field) JobDetail(ctx context.Context, actor auth.Principal, id domain.JobID) (domain.JobDetail, error) {
+	if err := fieldAccess(actor); err != nil {
+		return domain.JobDetail{}, err
+	}
+	return f.repo.GetJobDetail(ctx, actor, id)
 }

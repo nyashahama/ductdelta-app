@@ -806,7 +806,7 @@ paths:
       responses:
         '401': { $ref: '#/components/responses/Problem' }
         '200':
-          description: Draft for the tech to edit; nothing is saved.
+          description: Draft from the accepted, validated conclusion for the tech to edit. An unavailable conclusion returns empty draft fields. Nothing is saved.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FixRecordDraft' }

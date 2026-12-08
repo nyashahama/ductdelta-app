@@ -19,3 +19,13 @@ button { justify-self: start; background: #214939; color: white; font-weight: 65
 .records li { padding: .75rem 0; border-bottom: 1px solid #a6b4aa; overflow-wrap: anywhere; }
 .records li a { display: inline-flex; min-height: 3rem; align-items: center; font-weight: 650; }
 .tag { display: inline-block; padding: .25rem .6rem; border-radius: .35rem; background: #e0eee5; font-weight: 600; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: white; border: 1px solid #b8c8bf; }
+summary { cursor: pointer; padding: .75rem .25rem; font-weight: 650; }
+fieldset { border: 1px solid #b8c8bf; padding: .75rem; margin: .5rem 0 1rem; display: grid; gap: .5rem; }
+fieldset label { display: grid; gap: .25rem; }
+.secondary { background: white; color: #214939; }
+.comparison { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+.comparison section { border: 1px solid #b8c8bf; padding: 1rem; }
+.check { display: flex; align-items: center; gap: .5rem; min-height: 3rem; }
+.check input { min-height: auto; }
+form label:has(input:not([type="checkbox"])), form label:has(textarea), form label:has(select) { display: grid; gap: .25rem; }
