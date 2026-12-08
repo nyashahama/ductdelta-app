@@ -4,10 +4,13 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -45,9 +48,19 @@ func run(logger *slog.Logger) error {
 	defer hub.Close()
 	logger = cfg.Logger(os.Stdout)
 	mux := web.NewMux(func(probe context.Context) error { return store.Ready(probe, pool) })
+	credentials, err := auth.NewCredentials(cfg.AuthCodeSecret)
+	if err != nil {
+		return err
+	}
+	queue, err := store.NewEmailQueue(pool)
+	if err != nil {
+		return err
+	}
+	identity := app.NewIdentity(store.NewIdentity(pool, queue), credentials)
+	web.RegisterAuth(mux, identity, credentials, strings.HasPrefix(cfg.BaseURL, "https://"))
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           web.Middleware(cfg, logger, mux),
+		Handler:           web.Middleware(cfg, logger, web.Authenticate(identity, credentials, mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
