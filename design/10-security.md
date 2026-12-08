@@ -5,6 +5,9 @@
 - Email one-time codes (UC1): 6 digits from a CSPRNG, stored as `HMAC-SHA256(AUTH_CODE_SECRET, code)`
   (32 bytes, constant-time compare — prevents offline brute-force of the 10^6 space from a DB dump),
   10-minute expiry, single use, 5 attempts, 5 codes/hour per email and 20/hour per IP.
+  A newly issued code supersedes earlier codes. Issued codes are bound to the active
+  user and invalidated on deactivation. The queued email holds an AES-GCM sealed
+  code with a key derived from `AUTH_CODE_SECRET`. Only the email worker opens it.
 - Tokens: 256-bit random, stored as SHA-256 hashes.
   - Bearer (mobile): 30 days sliding, **90 days absolute maximum** (`absolute_expires_at`).
   - Cookie (web): 12 hours sliding, **7 days absolute maximum**, `HttpOnly; Secure; SameSite=Lax`.

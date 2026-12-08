@@ -40,8 +40,8 @@ Every request traverses these layers in strict order:
      `303` to `/app/sign-in?next=<safe-relative-path>` (rejecting `//` or scheme URLs to
      prevent open redirects); unauthenticated HTMX requests return `HX-Redirect: /app/sign-in`.
    - Calls `resolve_auth_session(sha256(token))`; extends sliding `expires_at` (capped at
-     `absolute_expires_at`) asynchronously/throttled at most once per 15 min (cookie) or
-     1 hour (bearer).
+     `absolute_expires_at`) with a guarded update at most once per 15 min (cookie) or
+     1 hour (bearer). Concurrent requests recheck the throttle before writing.
 9. **CSRF verification (`csrf`):** enforced on every `POST`, `PATCH`, `DELETE` when
    authenticated via `dd_session` cookie (not required for Bearer tokens). Verifies
    `X-CSRF-Token` header or `_csrf` form field equals
@@ -53,7 +53,8 @@ Every request traverses these layers in strict order:
       at 1–5 server instances). Returns `429 rate_limited` with `Retry-After`.
     - Sign-in endpoints (`/v1/auth/email/start`, `/v1/auth/email/verify`, `/app/sign-in`):
       **PostgreSQL-backed** sliding 1-hour window on `auth_codes` (**5/hour per email**,
-      **20/hour per resolved IP**) so limits hold strictly across all instances.
+      **20/hour per resolved IP**) so limits hold strictly across all instances. Code issues
+      and verification requests count separately, including requests for unknown accounts.
     - SSE streams (`/v1/sessions/{id}/stream`, `/app/sessions/{id}/stream`): max **5
       concurrent streams per user** (returns `429` above limit).
 

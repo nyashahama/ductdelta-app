@@ -86,3 +86,50 @@ func TestSignInRedirectSafety(t *testing.T) {
 		t.Fatalf("allowed next path changed: %q", got)
 	}
 }
+
+func (r identityHTTPRepository) IssueCode(context.Context, auth.IssueCode) error {
+	return nil
+}
+
+func TestBrowserSignInFormAndRedirect(t *testing.T) {
+	credentials, err := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := app.NewIdentity(identityHTTPRepository{}, credentials)
+	mux := http.NewServeMux()
+	RegisterAuth(mux, service, credentials, true)
+	handler := Authenticate(service, credentials, mux)
+
+	for _, test := range []struct {
+		method, path, form, expectedBody, location, origin string
+		status                                             int
+	}{
+		{method: "GET", path: "/app/sign-in?email=alice%40example.test", expectedBody: `value="alice@example.test"`, status: 200},
+		{method: "POST", path: "/app/sign-in/start", form: "email=alice%40example.test", expectedBody: "If that address has an account", status: 200},
+		{method: "POST", path: "/app/sign-in/start", form: "email=bad", expectedBody: "Enter a valid email address", status: 422},
+		{method: "POST", path: "/app/sign-in/verify", form: "email=alice%40example.test&code=123456&next=%2Fapp%2Fme", location: "/app/me", status: 303},
+		{method: "POST", path: "/app/sign-in/verify", form: "email=alice%40example.test&code=123456&next=%2F%2Fevil.test", location: "/app/jobs", status: 303},
+		{method: "POST", path: "/app/sign-in/start", origin: "https://external.test", form: "email=alice%40example.test", status: 403},
+		{method: "GET", path: "/app/me", location: "/app/sign-in?next=%2Fapp%2Fme", status: 303},
+	} {
+		t.Run(test.method+" "+test.path+" "+test.form, func(t *testing.T) {
+			req := httptest.NewRequest(test.method, test.path, strings.NewReader(test.form))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if test.origin != "" {
+				req.Header.Set("Origin", test.origin)
+			}
+			out := httptest.NewRecorder()
+			handler.ServeHTTP(out, req)
+			if out.Code != test.status {
+				t.Fatalf("status = %d, want %d (%s)", out.Code, test.status, out.Body.String())
+			}
+			if got := out.Header().Get("Location"); got != test.location {
+				t.Fatalf("Location = %q, want %q", got, test.location)
+			}
+			if !strings.Contains(out.Body.String(), test.expectedBody) {
+				t.Fatalf("response missing %q", test.expectedBody)
+			}
+		})
+	}
+}
