@@ -45,6 +45,14 @@ check:
 bench *args:
     go run ./cmd/bench {{args}}
 
+# Exercise live model accuracy using the operator's configured per-run spending limit.
+bench-live:
+    DUCTDELTA_RUN_LIVE_BENCH=1 go test -count=1 -v ./cmd/bench -run '^TestLiveBenchmark$'
+
+# Run synthetic traffic against three local server processes.
+loadtest profile="smoke":
+    ./loadtest/run.sh {{profile}}
+
 # Restore a disposable synthetic PostgreSQL backup and run service checks.
 restore-drill:
     scripts/restore-drill.sh

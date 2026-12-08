@@ -28,9 +28,10 @@ type Services struct {
 	Embedder interface {
 		Embed(context.Context, string, string) ([]float32, error)
 	}
-	Analyzer  *llm.ManualAnalyzer
-	Search    *library.Searcher
-	Diagnosis *app.Diagnosis
+	FieldModel llm.FieldModel
+	Analyzer   *llm.ManualAnalyzer
+	Search     *library.Searcher
+	Diagnosis  *app.Diagnosis
 }
 
 func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *store.Sessions, pages *store.SearchStore, manuals *store.LibraryStore) (*Services, error) {
@@ -64,6 +65,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *sto
 		if err != nil {
 			return nil, err
 		}
+		svc.FieldModel = model
 		engine = brain.New(model, brain.NewRetrieval(sessions, svc.Search))
 	}
 	svc.Diagnosis = app.NewDiagnosisWithTenantLimit(sessions, engine, ctx, log, cfg.MaxConcurrentStepsPerTenant, svc.Library)

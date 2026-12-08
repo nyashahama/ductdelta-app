@@ -78,8 +78,12 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer func() { stopGeneration(); svc.Diagnosis.Wait() }()
-	web.RegisterField(mux, app.NewField(store.NewField(pool), svc.Library), credentials, web.FieldFeatures{Diagnosis: svc.Diagnosis, Sessions: hub, Identity: identity})
-	web.RegisterLibrary(mux, svc.Library, web.Principal)
+	fieldRepo := store.NewField(pool)
+	web.RegisterField(mux, app.NewField(fieldRepo, svc.Library), credentials, web.FieldFeatures{
+		Diagnosis: svc.Diagnosis, Sessions: hub, Identity: identity,
+		Assistant: app.NewFieldAssistant(svc.Library, fieldRepo, svc.FieldModel, store.NewModelBudget(pool)),
+	})
+	web.RegisterLibrary(mux, svc.Library, web.Principal, credentials)
 	web.RegisterSearch(mux, &app.ManualSearch{Reader: svc.Search, Bundles: pages, Signer: svc.Objects}, web.Principal)
 	web.RegisterSessions(mux, svc.Diagnosis, hub, web.Principal)
 	web.RegisterTenantData(mux, app.NewTenantData(store.NewTenantData(pool, queueClient), svc.Objects), web.Principal, credentials)
