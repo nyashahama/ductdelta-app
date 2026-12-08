@@ -10,8 +10,10 @@ import (
 	"strings"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/brain"
 	"github.com/nyashahama/ductdelta-app/internal/config"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/library"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
 	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
@@ -20,6 +22,7 @@ import (
 )
 
 type Services struct {
+	Library  *app.Library
 	Objects  blob.Store
 	Embedder interface {
 		Embed(context.Context, string, string) ([]float32, error)
@@ -29,7 +32,7 @@ type Services struct {
 	Diagnosis *app.Diagnosis
 }
 
-func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *store.Sessions, pages *store.SearchStore) (*Services, error) {
+func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *store.Sessions, pages *store.SearchStore, manuals *store.LibraryStore) (*Services, error) {
 	var svc Services
 	var err error
 	if cfg.BlobEndpoint != "" || cfg.BlobBucket != "" || cfg.BlobAccessKey != "" || cfg.BlobSecretKey != "" {
@@ -38,6 +41,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *sto
 			return nil, err
 		}
 	}
+	svc.Library = app.NewLibrary(manuals, svc.Objects)
 	if cfg.VoyageAPIKey != "" {
 		svc.Embedder, err = embed.NewVoyage("", cfg.VoyageAPIKey, nil)
 		if err != nil {
@@ -49,7 +53,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *sto
 	if cfg.AnthropicAPIKey != "" {
 		var image llm.StepImage
 		if svc.Objects != nil {
-			image = manualImage(svc.Objects)
+			image = evidenceImage(svc.Objects, svc.Library)
 		}
 		model, err := llm.NewAnthropicSteps(cfg.AnthropicAPIKey, image)
 		if err != nil {
@@ -65,11 +69,19 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *sto
 	return &svc, nil
 }
 
-// Manual image keys originate in tenant-scoped page retrieval. Only derived
-// PNGs meet the renderer's privacy and byte contract.
-func manualImage(objects blob.Store) llm.StepImage {
-	return func(ctx context.Context, key string) (string, []byte, error) {
+// Image access is bound to the generation's persisted tenant and session owner.
+func evidenceImage(objects blob.Store, manuals *app.Library) llm.StepImage {
+	return func(ctx context.Context, actor llm.StepIdentity, key string) (string, []byte, error) {
+		if actor.TenantID.IsZero() || actor.UserID.IsZero() || !strings.HasPrefix(key, "t/"+actor.TenantID.String()+"/") {
+			return "", nil, domain.ErrNotFound
+		}
 		parts := strings.Split(key, "/")
+		if len(parts) == 4 && parts[2] == "uploads" {
+			// The reader also checks the recorded owner, digest, type and dimensions.
+			p := auth.Principal{TenantID: actor.TenantID, UserID: actor.UserID, Role: auth.Tech}
+			data, kind, err := manuals.ReadPhoto(ctx, p, domain.UploadKey(key))
+			return kind, data, err
+		}
 		if len(parts) != 5 || parts[0] != "t" || parts[2] != "pages" || !strings.HasSuffix(parts[4], ".png") {
 			return "", nil, errors.New("unsupported evidence image")
 		}

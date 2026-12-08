@@ -10,9 +10,11 @@ import (
 
 	"github.com/nyashahama/ductdelta-app/cmd/internal/services"
 	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/brain"
 	"github.com/nyashahama/ductdelta-app/internal/config"
 	"github.com/nyashahama/ductdelta-app/internal/jobs"
 	"github.com/nyashahama/ductdelta-app/internal/library"
+	"github.com/nyashahama/ductdelta-app/internal/llm"
 	"github.com/nyashahama/ductdelta-app/internal/providers/email"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/riverqueue/river"
@@ -51,9 +53,14 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &jobs.EmailWorker{Delivery: &app.MailDelivery{BaseURL: cfg.BaseURL, Secret: cfg.AuthCodeSecret, Sender: sender}})
 	logger := cfg.Logger(os.Stdout)
+	inserts, err := store.NewJobClient(pool, &river.Config{})
+	if err != nil {
+		return err
+	}
+	manuals := store.NewLibraryStore(pool, inserts)
 	sessions := store.NewSessions(pool)
 	generationCtx, stopGeneration := context.WithCancel(ctx)
-	svc, err := services.New(generationCtx, cfg, logger, sessions, store.NewSearchStore(pool))
+	svc, err := services.New(generationCtx, cfg, logger, sessions, store.NewSearchStore(pool), manuals)
 	if err != nil {
 		stopGeneration()
 		return err
@@ -68,15 +75,23 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 		return err
 	}
 	periodic = append(periodic, retention...)
-	queues := map[string]river.QueueConfig{"urgent": {MaxWorkers: 10}, "maintenance": {MaxWorkers: 2}}
-	if svc.Objects != nil && svc.Embedder != nil && svc.Analyzer != nil {
-		inserts, err := store.NewJobClient(pool, &river.Config{})
+	var labelModel llm.CallbackModel
+	if cfg.AnthropicAPIKey != "" {
+		labelModel, err = llm.NewAnthropicLabels(cfg.AnthropicAPIKey)
 		if err != nil {
 			return err
 		}
+	}
+	labels, err := jobs.RegisterOutcomeLabeller(workers, app.NewOutcomeLabeller(store.NewOutcomeLabels(pool), brain.NewCallbackClassifier(labelModel)))
+	if err != nil {
+		return err
+	}
+	periodic = append(periodic, labels)
+	queues := map[string]river.QueueConfig{"urgent": {MaxWorkers: 10}, "maintenance": {MaxWorkers: 2}}
+	if svc.Objects != nil && svc.Embedder != nil && svc.Analyzer != nil {
 		pdf := library.NewPDFium()
 		defer func() { _ = pdf.Close() }()
-		if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: store.NewLibraryStore(pool, inserts), Objects: svc.Objects, Renderer: pdf, Analyzer: svc.Analyzer, Embedder: svc.Embedder}); err != nil {
+		if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: manuals, Objects: svc.Objects, Renderer: pdf, Analyzer: svc.Analyzer, Embedder: svc.Embedder}); err != nil {
 			return err
 		}
 		queues["ingest"] = river.QueueConfig{MaxWorkers: 4}

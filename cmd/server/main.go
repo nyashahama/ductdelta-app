@@ -66,14 +66,14 @@ func run(logger *slog.Logger) error {
 	}
 	pages := store.NewSearchStore(pool)
 	generationCtx, stopGeneration := context.WithCancel(ctx)
-	svc, err := services.New(generationCtx, cfg, logger, store.NewSessions(pool), pages)
+	svc, err := services.New(generationCtx, cfg, logger, store.NewSessions(pool), pages, store.NewLibraryStore(pool, queueClient))
 	if err != nil {
 		stopGeneration()
 		return err
 	}
 	defer func() { stopGeneration(); svc.Diagnosis.Wait() }()
 	web.RegisterField(mux, app.NewField(store.NewField(pool)), credentials)
-	web.RegisterLibrary(mux, app.NewLibrary(store.NewLibraryStore(pool, queueClient), svc.Objects), web.Principal)
+	web.RegisterLibrary(mux, svc.Library, web.Principal)
 	web.RegisterSearch(mux, &app.ManualSearch{Reader: svc.Search, Bundles: pages, Signer: svc.Objects}, web.Principal)
 	web.RegisterSessions(mux, svc.Diagnosis, hub, web.Principal)
 	web.RegisterSync(mux)
