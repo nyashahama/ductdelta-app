@@ -42,14 +42,16 @@ type AuditLog struct {
 }
 
 type AuthCode struct {
-	ID          pgtype.UUID
-	Email       string
-	CodeHash    []byte
-	Attempts    int32
-	RequestedIp *netip.Addr
-	ExpiresAt   pgtype.Timestamptz
-	UsedAt      pgtype.Timestamptz
-	CreatedAt   pgtype.Timestamptz
+	ID           pgtype.UUID
+	Email        string
+	CodeHash     []byte
+	Attempts     int32
+	RequestedIp  *netip.Addr
+	ExpiresAt    pgtype.Timestamptz
+	UsedAt       pgtype.Timestamptz
+	CreatedAt    pgtype.Timestamptz
+	Purpose      string
+	SignInUserID pgtype.UUID
 }
 
 type AuthSession struct {

@@ -695,3 +695,10 @@ TO ductdelta_app;
 -- Separate operational schema for jobs. River applies its own migrations here.
 CREATE SCHEMA river;
 GRANT USAGE ON SCHEMA river TO ductdelta_app;
+
+-- 00005_auth_limits.sql
+-- Keep verification attempts in the same managed one-day retention boundary as
+-- code requests, but count the two operations independently.
+ALTER TABLE auth_codes
+  ADD COLUMN purpose text NOT NULL DEFAULT 'issue' CHECK (purpose IN ('issue', 'verify')),
+  ADD COLUMN sign_in_user_id uuid;
