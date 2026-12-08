@@ -17,8 +17,15 @@ type libraryResponse struct {
 	body   any
 }
 
-func RegisterLibrary(mux *http.ServeMux, service *app.Library, identify func(*http.Request) (auth.Principal, error)) {
-	registerLibraryPages(mux, service, identify)
+func RegisterLibrary(mux *http.ServeMux, service *app.Library, identify func(*http.Request) (auth.Principal, error), credentials ...*auth.Credentials) {
+	var editor *auth.Credentials
+	if len(credentials) > 0 {
+		editor = credentials[0]
+	}
+	registerLibraryPages(mux, service, identify, editor)
+	if editor != nil {
+		registerLibraryEditor(mux, service, identify, editor)
+	}
 	handle := func(pattern string, fn func(http.ResponseWriter, *http.Request, auth.Principal) (libraryResponse, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")

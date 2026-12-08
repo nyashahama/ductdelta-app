@@ -117,6 +117,7 @@ and are omitted from navigation for Leads.
 | `GET /admin/documents` | Lead+ | Manuals list with live ingestion progress (`hx-trigger="every 5s"` while any processing) |
 | `GET /admin/documents/new` | Lead+ | Upload manual form (browser WebCrypto SHA-256 → `/v1/uploads` → direct R2 PUT → `/v1/documents`) |
 | `GET /admin/documents/{id}` | Lead+ | Document detail, failed pages list, edit title/models, Retry, Delete (UC14) |
+| `GET /admin/documents/{id}/status` | Lead+ | Live ingestion status fragment. Updates leave the editor fields in place |
 | `POST /admin/documents/{id}` | Lead+ | Update title, kind, or linked `equipment_model_ids` |
 | `POST /admin/documents/{id}/retry` | Lead+ | Retry failed pages |
 | `POST /admin/documents/{id}/delete` | Lead+ | Delete document (with confirmation dialog) |

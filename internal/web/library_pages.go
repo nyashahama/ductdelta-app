@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"html/template"
 	"io"
 	"net/http"
@@ -22,23 +23,57 @@ var libraryPageTemplate = template.Must(template.New("manual page").Parse(`<!doc
 <details open><summary>Page text</summary><pre>{{.Text}}</pre></details>
 </main></body></html>`))
 
-var manualProgressTemplate = template.Must(template.New("manual progress").Parse(`<!doctype html>
+var manualProgressTemplate = template.Must(template.New("manual progress").Funcs(template.FuncMap{"newKey": newFieldKey}).Parse(`<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/library.css">
-{{if or (eq .Status "uploaded") (eq .Status "processing")}}<meta http-equiv="refresh" content="5">{{end}}
+{{if and (not .CanEdit) (or (eq .Status "uploaded") (eq .Status "processing"))}}<meta http-equiv="refresh" content="5">{{end}}
+{{if .CanEdit}}<meta name="csrf-token" content="{{.CSRF}}"><script src="/static/manual-editor.js" defer></script><script src="/static/htmx.min.js" defer></script>{{end}}
 <title>{{.Title}}</title></head>
 <body><main><p><a href="/admin/documents">Manuals</a></p><h1>{{.Title}}</h1>
+<section id="manual-progress" {{if and .CanEdit (or (eq .Status "uploaded") (eq .Status "processing"))}}hx-get="/admin/documents/{{.ID}}/status" hx-trigger="every 5s" hx-swap="outerHTML"{{end}}>
 <p role="status">{{if eq .Status "ready_with_gaps"}}Ready with gaps{{else}}{{.Status}}{{end}}</p>
 <p>{{.PagesDone}} {{if eq .PagesDone 1}}page{{else}}pages{{end}} processed{{with .PageCount}} of {{.}}{{end}}</p>
 {{if .FailureReason}}<p>{{.FailureReason}}</p>{{end}}
 {{if .FailedPages}}<section><h2>Pages that need retry</h2><ul>
 {{range .FailedPages}}<li>Page {{.}}</li>{{end}}</ul></section>{{end}}
+</section>
+{{if .CanEdit}}
+<h2>Manual details</h2>
+<form method="post" action="/admin/documents/{{.ID}}">
+<input type="hidden" name="_csrf" value="{{.CSRF}}">
+<input type="hidden" name="idempotency_key" value="{{newKey}}">
+<input type="hidden" name="version" value="{{.Version}}">
+<label>Title <input name="title" value="{{.Title}}" maxlength="300" required></label>
+<label>Kind <select name="kind">
+{{range .Kinds}}<option value="{{.}}" {{if eq . $.Kind}}selected{{end}}>{{.}}</option>{{end}}
+</select></label>
+<fieldset data-catalogue-picker><legend>Equipment models</legend>
+<label>Find model <input type="search" data-model-search maxlength="100"></label>
+<button type="button" data-find-models>Find models</button>
+<div data-model-results>
+{{range .Models}}<label><input name="equipment_model_ids" type="checkbox" value="{{.ID}}" checked data-model-label="{{.Manufacturer}} {{.Family}}"> {{.Manufacturer}} {{.Family}}</label>{{end}}
+</div>
+<p role="status" data-model-status></p>
+</fieldset>
+<button type="submit">Save manual details</button>
+</form>
+{{if or (eq .Status "failed") (eq .Status "ready_with_gaps")}}
+<form method="post" action="/admin/documents/{{.ID}}/retry">
+<input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="idempotency_key" value="{{newKey}}">
+<button type="submit">Retry failed pages</button>
+</form>{{end}}
+<form method="post" action="/admin/documents/{{.ID}}/delete" data-manual-delete>
+<input type="hidden" name="_csrf" value="{{.CSRF}}">
+<button type="submit">Delete manual</button>
+</form>
+{{end}}
 </main></body></html>`))
 
 var manualListTemplate = template.Must(template.New("manuals").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/library.css">
 <title>Manuals</title></head>
 <body><main><h1>Manuals</h1>
+{{if .CanEdit}}<p><a href="/admin/documents/new">Upload manual</a></p>{{end}}
 {{if .Items}}<table><thead><tr><th scope="col">Manual</th><th scope="col">Status</th><th scope="col">Pages processed</th></tr></thead>
 <tbody>{{range .Items}}<tr><th scope="row"><a href="/admin/documents/{{.ID}}">{{.Title}}</a></th>
 <td>{{if eq .Status "ready_with_gaps"}}Ready with gaps{{else}}{{.Status}}{{end}}</td>
@@ -55,9 +90,15 @@ img { max-width: 100%; height: auto; border: 1px solid #b9c7d3; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; vertical-align: top; padding: .5rem; border-bottom: 1px solid #b9c7d3; overflow-wrap: anywhere; }
+form, fieldset { display: grid; gap: .625rem; max-width: 36rem; margin: 1rem 0; }
+fieldset div { display: grid; gap: .25rem; }
+label { display: block; }
+input:not([type="checkbox"]), select, button { font: inherit; min-height: 3rem; max-width: 100%; padding: .45rem; }
+button { justify-self: start; }
+:focus-visible { outline: 3px solid #16202b; outline-offset: 3px; }
 `
 
-func registerLibraryPages(mux *http.ServeMux, service *app.Library, identify func(*http.Request) (auth.Principal, error)) {
+func registerLibraryPages(mux *http.ServeMux, service *app.Library, identify func(*http.Request) (auth.Principal, error), credentials *auth.Credentials) {
 	mux.HandleFunc("GET /assets/library.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = io.WriteString(w, libraryCSS)
@@ -98,7 +139,11 @@ func registerLibraryPages(mux *http.ServeMux, service *app.Library, identify fun
 			}
 			filter.BeforeID = id.String()
 		}
-		return service.Documents(r.Context(), who, filter)
+		docs, err := service.Documents(r.Context(), who, filter)
+		return struct {
+			domain.ManualList
+			CanEdit bool
+		}{docs, credentials != nil}, err
 	})
 	render("GET /admin/documents/{id}", manualProgressTemplate, func(r *http.Request, who auth.Principal) (any, error) {
 		if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {
@@ -108,6 +153,17 @@ func registerLibraryPages(mux *http.ServeMux, service *app.Library, identify fun
 		if err != nil {
 			return nil, err
 		}
-		return service.Document(r.Context(), who, id)
+		manual, err := service.Document(r.Context(), who, id)
+		if err != nil {
+			return nil, err
+		}
+		data := manualProgressData{Manual: manual, CanEdit: credentials != nil, Kinds: manualKinds}
+		if credentials != nil {
+			data.CSRF = credentials.CSRF(who.SessionID.String())
+			if err := json.Unmarshal(manual.EquipmentModels, &data.Models); err != nil {
+				return nil, err
+			}
+		}
+		return data, nil
 	})
 }
