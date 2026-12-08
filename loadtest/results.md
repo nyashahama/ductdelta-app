@@ -45,6 +45,14 @@ The same release binaries and workload ran again on the retained corpus with Pos
 
 A separate comparison ran the generated ranking statement at four arrivals per second across the same 50 tenants. It compared the original external vector storage with an inline copy. The ordered page IDs and exact scores matched for all 400 paired searches. SQL p95 went from 2,267 ms to 2,456 ms with the inline copy. Heap and TOAST block reads grew from 4.84 million to 11.48 million. The original release storage format remains in use.
 
+### Ranking checks on the retained corpus
+
+At four arrivals per second across all 50 tenants, two small representations each reproduced all 200 ordered results and their float64 fusion scores. The canonical SQL statement took 3,919 ms p95 from scheduled arrival in that comparison. A 128-coordinate bound took 561 ms and a full 1,024-coordinate half-precision bound took 1,225 ms. A subsequent comparison measured 3,028 ms for the prefix and 4,054 ms for the canonical query. These short measurements varied on the shared workstation.
+
+The half-precision representation also matched stock pgvector on all 17 independent cases covering diffuse data, clusters, rank-30 ties, missing projections, zero vectors and out-of-band norms. On 211 eligible diffuse vectors it retained 40 for full-precision evaluation. The prefix retained all 211. The release uses the half-precision bound and performs the final ordering on the original vectors. The private harness directory `search-investigation` contains the SQL, the paired measurements and the independent case results. [Ranking contract and error bounds](../design/brain.md#exact-cosine-ranking-at-the-design-point)
+
+The owner backfilled all 750,000 projections in 94.71 seconds on the retained synthetic database. The projection table and its primary key occupied 2,085,904,384 bytes. Removing one projection reproduced an older fixture awaiting backfill. The old resume command left 749,999. The updated resume command restored the missing row before starting the servers.
+
 ## Sustained release concurrency
 
 On 2026-12-08 the `504edc9` release sources ran three servers and two workers

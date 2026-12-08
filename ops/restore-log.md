@@ -18,6 +18,8 @@
 | 2026-12-08 | Release `1ef2cf4`, two local S3 buckets | 25.620 s | 1.833 s | 42 tables matched | Deleted PDF restored and hash verified | Passed |
 | 2026-12-08 | Release `1ef2cf4`, operator file arguments | Fresh synthetic dump | 2.877 s | 42 tables matched | Retained upload and attachment matched | Passed |
 
+The migration-85 local-file drill on `89b1b95` reconciled all 43 tables and recovered the deleted manual with its original SHA-256. The exported snapshot was 1.055 s old. Database restore and service checks took 352 ms. The separate point-in-time drill retained the first job edit, excluded the later edit and deduplicated the retry. Recovery and service checks took 289 ms.
+
 The restored runtime role signed in with an email code, read a tenant manual page and opened a new diagnostic session. The database dump and the expected counts shared an exported snapshot. A separate transaction committed a new tenant after that snapshot. The restored database contained exactly the expected rows.
 
 The second drill used two local Moto buckets. The backup key rejected an attempted conditional replacement with HTTP 412. After deletion, the primary key returned HTTP 404. The recovered PDF matched the SHA-256 in the restored document and upload rows, `3155e404fdd78db8b3f14ee685fed5f1178de5927799c4d5f58050d0f738c2a4`.
