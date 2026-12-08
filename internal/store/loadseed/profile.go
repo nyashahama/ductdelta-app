@@ -16,8 +16,12 @@ func ProfileFor(name string) (Profile, error) {
 	switch name {
 	case "smoke":
 		return Profile{Tenants: 4, SmallDocuments: 2, LargeDocuments: 8, PagesPerDoc: 20, CodesPerDoc: 4, UsersPerTenant: 6, JobsPerTenant: 10, WatchersPerTenant: 3}, nil
-	case "full":
-		return Profile{Tenants: 50, SmallDocuments: 20, LargeDocuments: 80, PagesPerDoc: 300, CodesPerDoc: 10, UsersPerTenant: 40, JobsPerTenant: 200, WatchersPerTenant: 6}, nil
+	case "full", "concurrency":
+		pages := 300
+		if name == "concurrency" {
+			pages = 20
+		}
+		return Profile{Tenants: 50, SmallDocuments: 20, LargeDocuments: 80, PagesPerDoc: pages, CodesPerDoc: 10, UsersPerTenant: 40, JobsPerTenant: 200, WatchersPerTenant: 6}, nil
 	default:
 		return Profile{}, fmt.Errorf("unknown load fixture profile %q", name)
 	}

@@ -35,7 +35,7 @@ psql -X --set=ON_ERROR_STOP=1 "$DATABASE_OWNER_URL" -c \
   'ANALYZE public.pages, public.fault_codes, public.documents, public.document_models, public.jobs, public.fix_records'
 ```
 
-Compare restored cardinalities to `cardinality.csv`. Restart from a fresh
+Check the restored counts against `cardinality.csv`, including the `pages` row. Keep this file beside `fixture.json` for the k6 preflight. Restart from a fresh
 synthetic archive if the data or token lifetime falls outside the intended
 test window.
 

@@ -9,8 +9,14 @@ const base = (__ENV.BASE_URLS || '').split(',');
 if (base.length !== 3 || new Set(base).size !== 3 || !base.every((url) => /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(url))) {
   throw new Error('The load harness requires three distinct loopback HTTP origins');
 }
-if (!['smoke', 'full'].includes(__ENV.LOAD_PROFILE)) {
-  throw new Error('Set LOAD_PROFILE to smoke or full');
+const libraryPages = { smoke: 400, concurrency: 50000, full: 750000 };
+if (!Object.hasOwn(libraryPages, __ENV.LOAD_PROFILE)) {
+  throw new Error('Set LOAD_PROFILE to smoke, concurrency or full');
+}
+const cardinality = open(__ENV.FIXTURE_FILE.replace(/[^/]+$/, 'cardinality.csv'));
+const pages = /^pages,(\d+)$/m.exec(cardinality);
+if (!pages || Number(pages[1]) !== libraryPages[__ENV.LOAD_PROFILE]) {
+  throw new Error('Database page count does not match the requested load profile');
 }
 const tenants = new SharedArray('Synthetic tenant fixtures', () => JSON.parse(open(__ENV.FIXTURE_FILE)).tenants);
 const watched = tenants.flatMap((t) => t.accounts.filter((a) => a.session_id));

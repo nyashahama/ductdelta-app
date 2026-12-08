@@ -7,7 +7,19 @@ import (
 )
 
 func TestDesignPointSeedCardinality(t *testing.T) {
-	p, err := ProfileFor("full")
+	for _, tc := range []struct {
+		name  string
+		pages int
+	}{{"full", 750000}, {"concurrency", 50000}} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkDesignCardinality(t, tc.name, tc.pages)
+		})
+	}
+}
+
+func checkDesignCardinality(t *testing.T, name string, wantPages int) {
+	t.Helper()
+	p, err := ProfileFor(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +35,7 @@ func TestDesignPointSeedCardinality(t *testing.T) {
 		smallest = min(smallest, documents)
 		largest = max(largest, documents)
 	}
-	if p.Tenants != 50 || docs != 2500 || pages != 750000 || users != 2000 || codes != 25000 || jobs != 10000 || largest <= smallest {
+	if p.Tenants != 50 || docs != 2500 || pages != wantPages || p.Tenants*p.WatchersPerTenant != 300 || users != 2000 || codes != 25000 || jobs != 10000 || largest <= smallest {
 		t.Fatalf("tenants=%d docs=%d pages=%d users=%d codes=%d jobs=%d min/max=%d/%d", p.Tenants, docs, pages, users, codes, jobs, smallest, largest)
 	}
 }

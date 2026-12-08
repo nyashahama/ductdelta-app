@@ -7,8 +7,8 @@ unset DATABASE_URL DATABASE_OWNER_URL PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER
 profile="${1:-smoke}"
 mode="${2:-run}"
 resume="${3:-}"
-if [[ "$profile" != smoke && "$profile" != full ]] || [[ "$mode" != run && "$mode" != seed-only && "$mode" != export && "$mode" != resume ]]; then
-  echo "Usage: loadtest/run.sh smoke|full [run|seed-only|export|resume <run-directory>]" >&2
+if [[ "$profile" != smoke && "$profile" != concurrency && "$profile" != full ]] || [[ "$mode" != run && "$mode" != seed-only && "$mode" != export && "$mode" != resume ]]; then
+  echo "Usage: loadtest/run.sh smoke|concurrency|full [run|seed-only|export|resume <run-directory>]" >&2
   exit 2
 fi
 root="${DD_LOAD_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"

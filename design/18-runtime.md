@@ -163,7 +163,9 @@ before the pilot and before scaling past 10 tenants.
 
 - **Seed command (`loadtest/run.sh full`):** creates 50 synthetic tenants, 2,000 users,
   750,000 synthetic manual pages with 1024-dim unit vectors, 25,000 fault codes, and
-  10,000 historical jobs/fix records.
+  10,000 historical jobs/fix records. `loadtest/run.sh concurrency` exercises the
+  same traffic and connection budget with 50,000 pages. Record its corpus size
+  with the results. The 750,000-page run measures design-point search.
 - **k6 scenarios (`loadtest/design_point.js`, 15 min sustained after 3 min ramp):**
   - `api_crud` (about 60% of paced iterations) loads jobs and assets, creates
     and updates jobs, and cancels some jobs.

@@ -50,6 +50,13 @@ sets the first of nine consecutive loopback ports. `traffic-start.txt`
 records when k6 begins in UTC. `queue-proof.txt` records the synthetic email
 job consumed by a worker before k6 starts.
 
+For a sustained concurrency check on a smaller disk, run
+`K6_BIN=/tmp/ductdelta-k6 ./loadtest/run.sh concurrency`. It keeps the full
+18-minute traffic schedule, 50 tenants, 2,000 users, 2,500 documents, 25,000
+fault codes, 10,000 fixes and 300 watcher sessions. Each document has 20 pages,
+for 50,000 pages total. The `full` run uses 750,000 pages for the search target.
+k6 checks the page count recorded from PostgreSQL before sending traffic.
+
 ## Fixture and traffic
 
 | Profile | Tenants | Users | Manuals | Vector pages | Fault codes | Historical jobs and fixes | SSE watcher VUs |
