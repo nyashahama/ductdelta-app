@@ -4,16 +4,17 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
+
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/store"
-	"io"
 )
 
 func backfillCommand(name string, fs *flag.FlagSet, parseFlags func() error) (operation, error) {
 	batch := fs.Int("batch", 200, "records per committed batch (1 to 2000)")
 	var tenant string
 	var version int
-	if name == "backfill-embeddings" {
+	if name != "rebuild-session-states" {
 		fs.StringVar(&tenant, "tenant-id", "", "optional tenant UUID")
 	} else {
 		fs.IntVar(&version, "state-version", domain.StateVersion, "target reducer version")
@@ -24,7 +25,7 @@ func backfillCommand(name string, fs *flag.FlagSet, parseFlags func() error) (op
 	if *batch < 1 || *batch > 2000 {
 		return nil, badUsage
 	}
-	if name == "backfill-embeddings" {
+	if name != "rebuild-session-states" {
 		var id *domain.TenantID
 		if tenant != "" {
 			v, err := domain.ParseTenantID(tenant)
@@ -33,10 +34,14 @@ func backfillCommand(name string, fs *flag.FlagSet, parseFlags func() error) (op
 			}
 			id = &v
 		}
+		backfill, result := store.BackfillEmbeddings, "eligible pages checked"
+		if name == "backfill-search-vectors" {
+			backfill, result = store.BackfillSearchVectors, "search projections inserted"
+		}
 		return func(ctx context.Context, dsn string, out io.Writer) error {
-			n, err := store.BackfillEmbeddings(ctx, dsn, id, *batch)
+			n, err := backfill(ctx, dsn, id, *batch)
 			if err == nil {
-				_, err = fmt.Fprintf(out, "%d eligible pages checked\n", n)
+				_, err = fmt.Fprintf(out, "%d %s\n", n, result)
 			}
 			return err
 		}, nil

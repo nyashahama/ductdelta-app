@@ -32,6 +32,11 @@ func TestAdminProvisionAtomicAndMigrations(t *testing.T) {
 		t.Fatal(out)
 	}
 	run(0, "migrate", "up")
+	run(2, "backfill-search-vectors", "--batch=0")
+	run(2, "backfill-search-vectors", "--tenant-id=malformed")
+	if out := run(0, "backfill-search-vectors", "--batch=1"); out != "0 search projections inserted\n" {
+		t.Fatal(out)
+	}
 	run(2, "record-storage-usage", "--used-percent=90", "--observed-at=bad")
 	run(1, "record-storage-usage", "--used-percent=100.01", "--observed-at=2020-01-01T00:00:00Z")
 	if out := run(0, "record-storage-usage", "--used-percent=90.25", "--observed-at=2020-01-01T00:00:00Z"); !strings.Contains(out, "90.25%") {

@@ -112,6 +112,7 @@ Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on succ
 | `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Requires the final export disposition, waits out live upload URLs and running jobs, removes queued work and tenant objects, then finalizes deletion |
 | `admin seed-catalogue` | `--file=scripts/seed-catalogue.json` | Idempotently inserts global `manufacturers` and `equipment_models` (`ON CONFLICT DO NOTHING`) |
 | `admin backfill-embeddings` | `--tenant-id` (optional), `--batch=200` | Enqueues `embed_page` River jobs for all `pages WHERE status = 'done' AND embedding IS NULL` (uses `pages_unembedded` index) |
+| `admin backfill-search-vectors` | `--tenant-id` (optional), `--batch=200` | Builds missing search projections from stored embeddings on pgvector 0.8.1 without provider calls. A later run can revisit locked pages skipped by the command. Search uses the exact source path while a projection is missing |
 | `admin rebuild-session-states` | `--state-version=<n>`, `--batch=200` | Replays `session_events` through `domain.Reduce` for sessions with `state_version < n` and updates cached `sessions.state` |
 
 ### Final tenant export
