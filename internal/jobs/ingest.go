@@ -16,7 +16,6 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/llm"
 	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
 	"github.com/nyashahama/ductdelta-app/internal/providers/embed"
-	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/riverqueue/river"
 )
 
@@ -27,8 +26,23 @@ type PageEmbedder interface {
 	Embed(context.Context, string, string) ([]float32, error)
 }
 
+// LibraryRepository defines the database operations the ingest workers use.
+type LibraryRepository interface {
+	IngestSource(context.Context, domain.IngestDocument) (domain.IngestSource, error)
+	StartIngestPages(context.Context, domain.IngestDocument, int) error
+	FailIngest(context.Context, domain.IngestDocument, string) error
+	PendingPageSource(context.Context, domain.ProcessPage) (domain.IngestSource, error)
+	CompletePage(context.Context, domain.ProcessPage, domain.ProcessedPage, int, func(context.Context, string) error) error
+	FailPage(context.Context, domain.ProcessPage, int, string, bool) error
+	FinishIngest(context.Context, domain.FinishDocument) error
+	TextForEmbedding(context.Context, domain.EmbedPage) (string, error)
+	CompleteEmbedding(context.Context, domain.EmbedPage, string, []float32) error
+	MarkUploadPurged(context.Context, string, string) error
+	RecordManualModelCall(context.Context, string, string, string, int, int, int, int, float64, int, string, string) error
+}
+
 type LibraryWorkers struct {
-	Repository *store.LibraryStore
+	Repository LibraryRepository
 	Objects    blob.Store
 	Renderer   library.Renderer
 	Analyzer   PageAnalyzer
@@ -43,7 +57,7 @@ func RegisterLibraryWorkers(workers *river.Workers, deps LibraryWorkers) error {
 		addLibraryWorker(workers, 5*time.Minute, deps.ingest),
 		addLibraryWorker(workers, 2*time.Minute, deps.process),
 		addLibraryWorker(workers, 30*time.Second, deps.embed),
-		addLibraryWorker(workers, 15*time.Second, func(ctx context.Context, job *river.Job[store.FinishDocument]) error {
+		addLibraryWorker(workers, 15*time.Second, func(ctx context.Context, job *river.Job[domain.FinishDocument]) error {
 			return deps.Repository.FinishIngest(ctx, job.Args)
 		}),
 		addLibraryWorker(workers, 5*time.Minute, deps.deleteObjects),
@@ -64,7 +78,7 @@ func addLibraryWorker[T river.JobArgs](workers *river.Workers, timeout time.Dura
 	return river.AddWorkerSafely(workers, &libraryWorker[T]{timeout: timeout, work: fn})
 }
 
-func (d LibraryWorkers) ingest(ctx context.Context, job *river.Job[store.IngestDocument]) error {
+func (d LibraryWorkers) ingest(ctx context.Context, job *river.Job[domain.IngestDocument]) error {
 	a := job.Args
 	source, err := d.Repository.IngestSource(ctx, a)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -113,7 +127,7 @@ func (d LibraryWorkers) ingest(ctx context.Context, job *river.Job[store.IngestD
 	return err
 }
 
-func (d LibraryWorkers) process(ctx context.Context, job *river.Job[store.ProcessPage]) error {
+func (d LibraryWorkers) process(ctx context.Context, job *river.Job[domain.ProcessPage]) error {
 	a := job.Args
 	source, err := d.Repository.PendingPageSource(ctx, a)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -131,7 +145,7 @@ func (d LibraryWorkers) process(ctx context.Context, job *river.Job[store.Proces
 	return errors.Join(err, d.Repository.FailPage(statusCtx, a, job.Attempt, "The page could not be processed.", job.Attempt >= job.MaxAttempts))
 }
 
-func (d LibraryWorkers) renderAndStore(ctx context.Context, a store.ProcessPage, source store.IngestSource, attempt int) error {
+func (d LibraryWorkers) renderAndStore(ctx context.Context, a domain.ProcessPage, source domain.IngestSource, attempt int) error {
 	file, err := d.downloadManual(ctx, source)
 	if err != nil {
 		return err
@@ -147,12 +161,12 @@ func (d LibraryWorkers) renderAndStore(ctx context.Context, a store.ProcessPage,
 	if err != nil {
 		return err
 	}
-	page := store.ProcessedPage{Text: analyzed.Text, TextSource: analyzed.TextSource, Kind: analyzed.Kind, Warnings: analyzed.Warnings}
+	page := domain.ProcessedPage{Text: analyzed.Text, TextSource: analyzed.TextSource, Kind: analyzed.Kind, Warnings: analyzed.Warnings}
 	for _, fault := range analyzed.Faults {
-		page.Faults = append(page.Faults, store.PageFault{Code: fault.Code, Meaning: fault.Meaning, ProbableCauses: fault.ProbableCauses})
+		page.Faults = append(page.Faults, domain.PageFault{Code: fault.Code, Meaning: fault.Meaning, ProbableCauses: fault.ProbableCauses})
 	}
 	for _, part := range analyzed.Parts {
-		page.Parts = append(page.Parts, store.PagePart{Number: part.Number, Description: part.Description})
+		page.Parts = append(page.Parts, domain.PagePart{Number: part.Number, Description: part.Description})
 	}
 	return d.Repository.CompletePage(ctx, a, page, attempt, func(ctx context.Context, key string) error {
 		putCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -161,7 +175,7 @@ func (d LibraryWorkers) renderAndStore(ctx context.Context, a store.ProcessPage,
 	})
 }
 
-func (d LibraryWorkers) embed(ctx context.Context, job *river.Job[store.EmbedPage]) error {
+func (d LibraryWorkers) embed(ctx context.Context, job *river.Job[domain.EmbedPage]) error {
 	text, err := d.Repository.TextForEmbedding(ctx, job.Args)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
@@ -182,7 +196,7 @@ func (d LibraryWorkers) embed(ctx context.Context, job *river.Job[store.EmbedPag
 	return d.Repository.CompleteEmbedding(ctx, job.Args, text, values)
 }
 
-func (d LibraryWorkers) deleteObjects(ctx context.Context, job *river.Job[store.DeleteDocumentObjects]) error {
+func (d LibraryWorkers) deleteObjects(ctx context.Context, job *river.Job[domain.DeleteDocumentObjects]) error {
 	a := job.Args
 	tenant, tenantErr := domain.ParseTenantID(a.Tenant)
 	document, documentErr := domain.ParseDocumentID(a.Document)
@@ -191,7 +205,7 @@ func (d LibraryWorkers) deleteObjects(ctx context.Context, job *river.Job[store.
 		return river.JobCancel(fmt.Errorf("invalid document deletion arguments"))
 	}
 	for index := 1; index <= a.PageCount; index++ {
-		if err := d.Objects.Delete(ctx, store.PageImageKey(a.Tenant, a.Document, index)); err != nil {
+		if err := d.Objects.Delete(ctx, domain.PageImageKey(a.Tenant, a.Document, index)); err != nil {
 			return err
 		}
 	}
@@ -203,7 +217,7 @@ func (d LibraryWorkers) deleteObjects(ctx context.Context, job *river.Job[store.
 
 var errManualChanged = errors.New("uploaded manual no longer matches its SHA-256 digest")
 
-func (d LibraryWorkers) downloadManual(ctx context.Context, source store.IngestSource) (*os.File, error) {
+func (d LibraryWorkers) downloadManual(ctx context.Context, source domain.IngestSource) (*os.File, error) {
 	if source.Bytes < 5 || source.Bytes > 200<<20 {
 		return nil, library.ErrInvalidPDF
 	}

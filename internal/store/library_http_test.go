@@ -33,11 +33,13 @@ import (
 )
 
 const (
-	libraryTenant = "0190a000-0000-7000-8000-00000000000a"
-	libraryLead   = "0190a000-0000-7000-8000-00000000000b"
-	libraryModel  = "0190a000-0000-7000-8000-00000000000c"
-	libraryDoc1   = "0190a000-0000-7000-8000-00000000000d"
-	libraryDoc2   = "0190a000-0000-7000-8000-00000000000e"
+	libraryTenant      = "0190a000-0000-7000-8000-00000000000a"
+	libraryLead        = "0190a000-0000-7000-8000-00000000000b"
+	libraryModel       = "0190a000-0000-7000-8000-00000000000c"
+	libraryDoc1        = "0190a000-0000-7000-8000-00000000000d"
+	libraryDoc2        = "0190a000-0000-7000-8000-00000000000e"
+	libraryOtherTenant = "0190a000-0000-7000-8000-000000000010"
+	libraryOtherLead   = "0190a000-0000-7000-8000-000000000011"
 )
 
 func TestLibraryRegistration(t *testing.T) {
@@ -53,6 +55,8 @@ func TestLibraryRegistration(t *testing.T) {
 	t.Cleanup(func() { _ = owner.Close(context.Background()) })
 	for _, s := range []string{
 		"INSERT INTO tenants (id,name) VALUES ('" + libraryTenant + "','Tenant A')",
+		"INSERT INTO tenants (id,name) VALUES ('" + libraryOtherTenant + "','Tenant B')",
+		"INSERT INTO users (id,tenant_id,email,name,role) VALUES ('" + libraryOtherLead + "','" + libraryOtherTenant + "','lead@b.test','Lead','lead')",
 		"INSERT INTO users (id,tenant_id,email,name,role) VALUES ('" + libraryLead + "','" + libraryTenant + "','lead@a.test','Lead','lead')",
 		"WITH m AS (INSERT INTO manufacturers (name) VALUES ('Synthetic') RETURNING id) INSERT INTO equipment_models (id,manufacturer_id,family,model_pattern,kind) SELECT '" + libraryModel + "', id, 'Synthetic', '.*', 'rooftop' FROM m",
 	} {
@@ -85,8 +89,13 @@ func TestLibraryRegistration(t *testing.T) {
 	}
 	tenant, _ := domain.ParseTenantID(libraryTenant)
 	lead, _ := domain.ParseUserID(libraryLead)
+	otherTenant, _ := domain.ParseTenantID(libraryOtherTenant)
+	otherLead, _ := domain.ParseUserID(libraryOtherLead)
 	mux := http.NewServeMux()
 	web.RegisterLibrary(mux, app.NewLibrary(repo, objects), func(r *http.Request) (auth.Principal, error) {
+		if r.Header.Get("Role") == "other-lead" {
+			return auth.Principal{TenantID: otherTenant, UserID: otherLead, Role: auth.Lead}, nil
+		}
 		return auth.Principal{TenantID: tenant, UserID: lead, Role: auth.Role(r.Header.Get("Role"))}, nil
 	})
 	request := func(method, path, body, role string) *httptest.ResponseRecorder {
@@ -181,7 +190,7 @@ func TestLibraryRegistration(t *testing.T) {
 	}
 	manualStatus := func(status string) bool {
 		out := request(http.MethodGet, "/v1/documents/"+registeredID, "", "tech")
-		var actual store.Manual
+		var actual domain.Manual
 		return out.Code == 200 && json.Unmarshal(out.Body.Bytes(), &actual) == nil && actual.Status == status
 	}
 	await("ready with gaps following five failed attempts", func() bool { return manualStatus("ready_with_gaps") })
@@ -204,6 +213,11 @@ func TestLibraryRegistration(t *testing.T) {
 	if err := owner.QueryRow(ctx, "SELECT code FROM fault_codes WHERE page_id=$1", pageID).Scan(&fault); err != nil || fault != "E33" {
 		t.Fatalf("extracted fault = %q, %v", fault, err)
 	}
+	for _, path := range []string{"/v1/documents/" + registeredID, "/v1/library/pages/" + pageID} {
+		if isolated := request(http.MethodGet, path, "", "other-lead"); isolated.Code != 404 {
+			t.Fatalf("cross-tenant read %s = %d %s", path, isolated.Code, isolated.Body)
+		}
+	}
 	page := request(http.MethodGet, "/v1/library/pages/"+pageID, "", "tech")
 	if page.Code != 200 || !bytes.Contains(page.Body.Bytes(), []byte("http://example.test/page")) {
 		t.Fatalf("page response = %d %s", page.Code, page.Body)
@@ -212,7 +226,7 @@ func TestLibraryRegistration(t *testing.T) {
 	if view.Code != 200 || !bytes.Contains(view.Body.Bytes(), []byte("Synthetic duct manual")) {
 		t.Fatalf("signed-in browser viewer = %d %s", view.Code, view.Body)
 	}
-	if browser := request(http.MethodGet, "/admin/documents/"+registeredID, "", "lead"); browser.Code != 200 || !bytes.Contains(browser.Body.Bytes(), []byte("1 pages processed")) {
+	if browser := request(http.MethodGet, "/admin/documents/"+registeredID, "", "lead"); browser.Code != 200 || !bytes.Contains(browser.Body.Bytes(), []byte("1 page processed")) {
 		t.Fatalf("manual status view = %d %s", browser.Code, browser.Body)
 	}
 	if deleted := request(http.MethodDelete, "/v1/documents/"+registeredID, "", "lead"); deleted.Code != 204 {
@@ -220,7 +234,7 @@ func TestLibraryRegistration(t *testing.T) {
 	}
 	await("source and rendered page purge", func() bool {
 		_, sourceErr := objects.Head(ctx, originalKey)
-		_, pageErr := objects.Head(ctx, store.PageImageKey(libraryTenant, registeredID, 1))
+		_, pageErr := objects.Head(ctx, domain.PageImageKey(libraryTenant, registeredID, 1))
 		return errors.Is(sourceErr, blob.ErrNotFound) && errors.Is(pageErr, blob.ErrNotFound)
 	})
 	if deleted := request(http.MethodGet, "/v1/library/pages/"+pageID, "", "tech"); deleted.Code != 404 {

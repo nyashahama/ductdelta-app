@@ -31,6 +31,7 @@ func NewLibraryStore(pool *pgxpool.Pool, queue LibraryQueue) *LibraryStore {
 
 type UploadSlot struct {
 	Key, Kind, ContentType string
+	UploadedBy             string
 	Bytes                  int64
 	SHA256                 []byte
 	CreatedAt              time.Time
@@ -49,42 +50,11 @@ func (s *LibraryStore) CreateUpload(ctx context.Context, tenantID, userID string
 func (s *LibraryStore) Upload(ctx context.Context, tenantID, key string) (UploadSlot, error) {
 	var slot UploadSlot
 	err := WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT key,kind,content_type,bytes,sha256,created_at,referenced_at
+		return tx.QueryRow(ctx, `SELECT key,kind,content_type,bytes,sha256,created_at,referenced_at,uploaded_by::text
 			FROM uploads WHERE key=$1 AND purged_at IS NULL`, key).
-			Scan(&slot.Key, &slot.Kind, &slot.ContentType, &slot.Bytes, &slot.SHA256, &slot.CreatedAt, &slot.ReferencedAt)
+			Scan(&slot.Key, &slot.Kind, &slot.ContentType, &slot.Bytes, &slot.SHA256, &slot.CreatedAt, &slot.ReferencedAt, &slot.UploadedBy)
 	})
 	return slot, libraryError(err)
-}
-
-type ManualInput struct {
-	ID       string   `json:"id"`
-	Key      string   `json:"key"`
-	Title    string   `json:"title"`
-	Kind     string   `json:"kind"`
-	ModelIDs []string `json:"equipment_model_ids"`
-}
-type Manual struct {
-	ID              string          `json:"id"`
-	Title           string          `json:"title"`
-	Kind            string          `json:"kind"`
-	Status          string          `json:"status"`
-	FailureReason   *string         `json:"failure_reason"`
-	PageCount       *int            `json:"page_count"`
-	PagesDone       int             `json:"pages_done"`
-	PagesFailed     int             `json:"pages_failed"`
-	FailedPages     []int           `json:"failed_pages"`
-	EquipmentModels json.RawMessage `json:"equipment_models"`
-	Version         int             `json:"version"`
-	CreatedAt       time.Time       `json:"created_at"`
-}
-type ManualList struct {
-	Items      []Manual `json:"items"`
-	NextCursor *string  `json:"next_cursor"`
-}
-
-type ManualFilter struct {
-	Model, Status, BeforeID string
-	Limit                   int
 }
 
 const manualColumns = `d.id::text,d.title,d.kind,d.status,d.failure_reason,d.page_count,d.version,d.created_at,
@@ -94,20 +64,20 @@ const manualColumns = `d.id::text,d.title,d.kind,d.status,d.failure_reason,d.pag
 		FROM document_models dm JOIN equipment_models e ON dm.equipment_model_id=e.id
 		JOIN manufacturers m ON e.manufacturer_id=m.id WHERE dm.document_id=d.id),'[]'::jsonb)`
 
-func scanManual(row pgx.Row) (Manual, error) {
-	var d Manual
+func scanManual(row pgx.Row) (domain.Manual, error) {
+	var d domain.Manual
 	err := row.Scan(&d.ID, &d.Title, &d.Kind, &d.Status, &d.FailureReason, &d.PageCount, &d.Version, &d.CreatedAt,
 		&d.PagesDone, &d.FailedPages, &d.EquipmentModels)
 	d.PagesFailed = len(d.FailedPages)
 	return d, libraryError(err)
 }
 
-func getManual(ctx context.Context, tx pgx.Tx, id string) (Manual, error) {
+func getManual(ctx context.Context, tx pgx.Tx, id string) (domain.Manual, error) {
 	return scanManual(tx.QueryRow(ctx, "SELECT "+manualColumns+" FROM documents d WHERE d.id=$1", id))
 }
 
-func (s *LibraryStore) Manual(ctx context.Context, tenant, id string) (Manual, error) {
-	var d Manual
+func (s *LibraryStore) Manual(ctx context.Context, tenant, id string) (domain.Manual, error) {
+	var d domain.Manual
 	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
 		var err error
 		d, err = getManual(ctx, tx, id)
@@ -116,8 +86,8 @@ func (s *LibraryStore) Manual(ctx context.Context, tenant, id string) (Manual, e
 	return d, err
 }
 
-func (s *LibraryStore) Manuals(ctx context.Context, tenant string, f ManualFilter) (ManualList, error) {
-	out := ManualList{Items: []Manual{}}
+func (s *LibraryStore) Manuals(ctx context.Context, tenant string, f domain.ManualFilter) (domain.ManualList, error) {
+	out := domain.ManualList{Items: []domain.Manual{}}
 	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, "SELECT "+manualColumns+` FROM documents d
 			WHERE (NULLIF($1,'') IS NULL OR d.status=$1)
@@ -144,8 +114,8 @@ func (s *LibraryStore) Manuals(ctx context.Context, tenant string, f ManualFilte
 	return out, err
 }
 
-func (s *LibraryStore) RegisterManual(ctx context.Context, tenant, user string, input ManualInput) (Manual, bool, error) {
-	var doc Manual
+func (s *LibraryStore) RegisterManual(ctx context.Context, tenant, user string, input domain.ManualInput) (domain.Manual, bool, error) {
+	var doc domain.Manual
 	var created bool
 	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
 		var hash []byte
@@ -190,7 +160,7 @@ func (s *LibraryStore) RegisterManual(ctx context.Context, tenant, user string, 
 				if _, err := tx.Exec(ctx, `UPDATE uploads SET referenced_at=now() WHERE key=$1`, input.Key); err != nil {
 					return err
 				}
-				if err := s.enqueue(ctx, tx, IngestDocument{Tenant: tenant, Document: id, Generation: 1}); err != nil {
+				if err := s.enqueue(ctx, tx, domain.IngestDocument{Tenant: tenant, Document: id, Generation: 1}); err != nil {
 					return err
 				}
 				created = true
@@ -239,8 +209,8 @@ func libraryError(err error) error {
 	return err
 }
 
-func libraryAction(ctx context.Context, tx pgx.Tx, tenant, key, signature string, statusCode int, prepare func() (Manual, error)) (Manual, error) {
-	var result Manual
+func libraryAction(ctx context.Context, tx pgx.Tx, tenant, key, signature string, statusCode int, prepare func() (domain.Manual, error)) (domain.Manual, error) {
+	var result domain.Manual
 	if err := lockLibraryKey(ctx, tx, tenant, "idempotency", key); err != nil {
 		return result, err
 	}
@@ -260,7 +230,7 @@ func libraryAction(ctx context.Context, tx pgx.Tx, tenant, key, signature string
 	}
 	result, err = prepare()
 	if err != nil {
-		return Manual{}, err
+		return domain.Manual{}, err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO idempotency_keys (tenant_id,key,request_hash,status_code,response) VALUES ($1,$2,$3,$4,$5)`, tenant, key, hash[:], statusCode, result)
 	return result, err

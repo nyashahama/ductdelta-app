@@ -2,17 +2,17 @@ package web
 
 import (
 	"html/template"
+	"io"
 	"net/http"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
-	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
 var libraryPageTemplate = template.Must(template.New("manual page").Parse(`<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/library.css">
 <title>{{.DocumentTitle}}, page {{.Number}}</title></head>
 <body><main><p><a href="/app/library">Library</a></p>
 <h1>{{.DocumentTitle}}</h1><p>Page {{.Number}}</p>
@@ -24,19 +24,19 @@ var libraryPageTemplate = template.Must(template.New("manual page").Parse(`<!doc
 
 var manualProgressTemplate = template.Must(template.New("manual progress").Parse(`<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/library.css">
 {{if or (eq .Status "uploaded") (eq .Status "processing")}}<meta http-equiv="refresh" content="5">{{end}}
 <title>{{.Title}}</title></head>
 <body><main><p><a href="/admin/documents">Manuals</a></p><h1>{{.Title}}</h1>
 <p role="status">{{if eq .Status "ready_with_gaps"}}Ready with gaps{{else}}{{.Status}}{{end}}</p>
-<p>{{.PagesDone}} pages processed{{with .PageCount}} of {{.}}{{end}}</p>
+<p>{{.PagesDone}} {{if eq .PagesDone 1}}page{{else}}pages{{end}} processed{{with .PageCount}} of {{.}}{{end}}</p>
 {{if .FailureReason}}<p>{{.FailureReason}}</p>{{end}}
 {{if .FailedPages}}<section><h2>Pages that need retry</h2><ul>
 {{range .FailedPages}}<li>Page {{.}}</li>{{end}}</ul></section>{{end}}
 </main></body></html>`))
 
 var manualListTemplate = template.Must(template.New("manuals").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/library.css">
 <title>Manuals</title></head>
 <body><main><h1>Manuals</h1>
 {{if .Items}}<table><thead><tr><th scope="col">Manual</th><th scope="col">Status</th><th scope="col">Pages processed</th></tr></thead>
@@ -47,7 +47,21 @@ var manualListTemplate = template.Must(template.New("manuals").Parse(`<!doctype 
 {{else}}<p>No manuals have been uploaded.</p>{{end}}
 </main></body></html>`))
 
+const libraryCSS = `
+body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; color: #16202b; background: #f8fafc; }
+main { box-sizing: border-box; margin-inline: auto; padding: 1.25rem; max-width: 60rem; }
+a { color: #17578d; }
+img { max-width: 100%; height: auto; border: 1px solid #b9c7d3; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: .5rem; border-bottom: 1px solid #b9c7d3; overflow-wrap: anywhere; }
+`
+
 func registerLibraryPages(mux *http.ServeMux, service *app.Library, identify func(*http.Request) (auth.Principal, error)) {
+	mux.HandleFunc("GET /assets/library.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = io.WriteString(w, libraryCSS)
+	})
 	render := func(pattern string, tpl *template.Template, f func(*http.Request, auth.Principal) (any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			who, err := identify(r)
@@ -76,7 +90,7 @@ func registerLibraryPages(mux *http.ServeMux, service *app.Library, identify fun
 		if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {
 			return nil, err
 		}
-		filter := store.ManualFilter{Limit: 50}
+		filter := domain.ManualFilter{Limit: 50}
 		if cursor := r.URL.Query().Get("cursor"); cursor != "" {
 			id, err := domain.ParseDocumentID(cursor)
 			if err != nil {

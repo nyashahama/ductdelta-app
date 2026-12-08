@@ -10,7 +10,6 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
-	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
 type libraryResponse struct {
@@ -51,7 +50,7 @@ func RegisterLibrary(mux *http.ServeMux, service *app.Library, identify func(*ht
 		return libraryResponse{http.StatusCreated, out}, err
 	})
 	handle("POST /v1/documents", func(w http.ResponseWriter, r *http.Request, who auth.Principal) (libraryResponse, error) {
-		var in store.ManualInput
+		var in domain.ManualInput
 		if err := decodeLibrary(w, r, &in); err != nil {
 			return libraryResponse{}, err
 		}
@@ -64,7 +63,7 @@ func RegisterLibrary(mux *http.ServeMux, service *app.Library, identify func(*ht
 	})
 	handle("GET /v1/documents", func(_ http.ResponseWriter, r *http.Request, who auth.Principal) (libraryResponse, error) {
 		query := r.URL.Query()
-		filter := store.ManualFilter{Limit: 50, Status: query.Get("status")}
+		filter := domain.ManualFilter{Limit: 50, Status: query.Get("status")}
 		switch filter.Status {
 		case "", "uploaded", "processing", "ready", "ready_with_gaps", "failed":
 		default:
@@ -115,7 +114,7 @@ func RegisterLibrary(mux *http.ServeMux, service *app.Library, identify func(*ht
 		if err != nil || version < 1 {
 			return libraryResponse{}, domain.ErrBadRequest
 		}
-		var in store.ManualPatch
+		var in domain.ManualPatch
 		if err := decodeLibrary(w, r, &in); err != nil {
 			return libraryResponse{}, err
 		}

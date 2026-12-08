@@ -108,30 +108,30 @@ func validateUpload(r UploadRequest) error {
 	return nil
 }
 
-func (s *Library) Register(ctx context.Context, who auth.Principal, input store.ManualInput) (store.Manual, bool, error) {
+func (s *Library) Register(ctx context.Context, who auth.Principal, input domain.ManualInput) (domain.Manual, bool, error) {
 	if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {
-		return store.Manual{}, false, err
+		return domain.Manual{}, false, err
 	}
 	if err := s.libraryAvailable(true); err != nil {
-		return store.Manual{}, false, err
+		return domain.Manual{}, false, err
 	}
 	id, err := domain.ParseDocumentID(input.ID)
 	if err != nil || !strings.HasPrefix(input.Key, "t/"+who.TenantID.String()+"/uploads/") {
-		return store.Manual{}, false, libraryField("key", "Provide an upload key in this tenant and a document ID.")
+		return domain.Manual{}, false, libraryField("key", "Provide an upload key in this tenant and a document ID.")
 	}
 	input.ID = id.String()
 	if err := validateManual(input.Title, input.Kind, input.ModelIDs); err != nil {
-		return store.Manual{}, false, err
+		return domain.Manual{}, false, err
 	}
 	slot, err := s.repo.Upload(ctx, who.TenantID.String(), input.Key)
 	if err != nil {
-		return store.Manual{}, false, err
+		return domain.Manual{}, false, err
 	}
 	if slot.Kind != "manual" || (slot.ReferencedAt == nil && time.Since(slot.CreatedAt) > 24*time.Hour) {
-		return store.Manual{}, false, libraryField("key", "Create a new manual upload slot.")
+		return domain.Manual{}, false, libraryField("key", "Create a new manual upload slot.")
 	}
 	if err := s.verifyManualObject(ctx, slot); err != nil {
-		return store.Manual{}, false, err
+		return domain.Manual{}, false, err
 	}
 	return s.repo.RegisterManual(ctx, who.TenantID.String(), who.UserID.String(), input)
 }
@@ -212,30 +212,30 @@ func libraryField(field, message string) error {
 	return &domain.ValidationError{Fields: []domain.FieldError{{Field: field, Message: message}}}
 }
 
-func (s *Library) Documents(ctx context.Context, who auth.Principal, filter store.ManualFilter) (store.ManualList, error) {
+func (s *Library) Documents(ctx context.Context, who auth.Principal, filter domain.ManualFilter) (domain.ManualList, error) {
 	if err := auth.Require(who, auth.SearchLibrary, auth.Resource{TenantID: who.TenantID}); err != nil {
-		return store.ManualList{}, err
+		return domain.ManualList{}, err
 	}
 	if err := s.libraryAvailable(false); err != nil {
-		return store.ManualList{}, err
+		return domain.ManualList{}, err
 	}
 	return s.repo.Manuals(ctx, who.TenantID.String(), filter)
 }
-func (s *Library) Document(ctx context.Context, who auth.Principal, id domain.DocumentID) (store.Manual, error) {
+func (s *Library) Document(ctx context.Context, who auth.Principal, id domain.DocumentID) (domain.Manual, error) {
 	if err := auth.Require(who, auth.SearchLibrary, auth.Resource{TenantID: who.TenantID}); err != nil {
-		return store.Manual{}, err
+		return domain.Manual{}, err
 	}
 	if err := s.libraryAvailable(false); err != nil {
-		return store.Manual{}, err
+		return domain.Manual{}, err
 	}
 	return s.repo.Manual(ctx, who.TenantID.String(), id.String())
 }
-func (s *Library) Page(ctx context.Context, who auth.Principal, id domain.PageID) (store.ManualPage, error) {
+func (s *Library) Page(ctx context.Context, who auth.Principal, id domain.PageID) (domain.ManualPage, error) {
 	if err := auth.Require(who, auth.SearchLibrary, auth.Resource{TenantID: who.TenantID}); err != nil {
-		return store.ManualPage{}, err
+		return domain.ManualPage{}, err
 	}
 	if err := s.libraryAvailable(true); err != nil {
-		return store.ManualPage{}, err
+		return domain.ManualPage{}, err
 	}
 	page, err := s.repo.ManualPage(ctx, who.TenantID.String(), id.String())
 	if err != nil {
@@ -243,16 +243,16 @@ func (s *Library) Page(ctx context.Context, who auth.Principal, id domain.PageID
 	}
 	page.ImageURL, err = s.objects.PresignGet(ctx, page.ImageKey, uploadExpiry)
 	if err != nil {
-		return store.ManualPage{}, libraryObjectUnavailable()
+		return domain.ManualPage{}, libraryObjectUnavailable()
 	}
 	return page, nil
 }
-func (s *Library) Retry(ctx context.Context, who auth.Principal, id domain.DocumentID, key domain.IdempotencyKey) (store.Manual, error) {
+func (s *Library) Retry(ctx context.Context, who auth.Principal, id domain.DocumentID, key domain.IdempotencyKey) (domain.Manual, error) {
 	if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {
-		return store.Manual{}, err
+		return domain.Manual{}, err
 	}
 	if err := s.libraryAvailable(false); err != nil {
-		return store.Manual{}, err
+		return domain.Manual{}, err
 	}
 	return s.repo.RetryManual(ctx, who.TenantID.String(), id.String(), key.String())
 }
@@ -265,29 +265,29 @@ func (s *Library) Delete(ctx context.Context, who auth.Principal, id domain.Docu
 	}
 	return s.repo.DeleteManual(ctx, who.TenantID.String(), who.UserID.String(), id.String())
 }
-func (s *Library) Patch(ctx context.Context, who auth.Principal, id domain.DocumentID, key domain.IdempotencyKey, version int, patch store.ManualPatch) (store.Manual, error) {
+func (s *Library) Patch(ctx context.Context, who auth.Principal, id domain.DocumentID, key domain.IdempotencyKey, version int, patch domain.ManualPatch) (domain.Manual, error) {
 	if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {
-		return store.Manual{}, err
+		return domain.Manual{}, err
 	}
 	if err := s.libraryAvailable(false); err != nil {
-		return store.Manual{}, err
+		return domain.Manual{}, err
 	}
 	if patch.Kind == nil && patch.Title == nil && patch.ModelIDs == nil {
-		return store.Manual{}, domain.ErrValidation
+		return domain.Manual{}, domain.ErrValidation
 	}
 	if patch.Title != nil {
 		if err := validateManualTitle(*patch.Title); err != nil {
-			return store.Manual{}, err
+			return domain.Manual{}, err
 		}
 	}
 	if patch.Kind != nil {
 		if err := validateManualKind(*patch.Kind); err != nil {
-			return store.Manual{}, err
+			return domain.Manual{}, err
 		}
 	}
 	if patch.ModelIDs != nil {
 		if err := validateModels(*patch.ModelIDs); err != nil {
-			return store.Manual{}, err
+			return domain.Manual{}, err
 		}
 	}
 	return s.repo.UpdateManual(ctx, who.TenantID.String(), id.String(), key.String(), version, patch)

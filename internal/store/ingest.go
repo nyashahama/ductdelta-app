@@ -2,20 +2,14 @@ package store
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/pgvector/pgvector-go"
 )
 
-type IngestSource struct {
-	Key    string
-	Bytes  int64
-	SHA256 []byte
-}
-
-func (s *LibraryStore) IngestSource(ctx context.Context, a IngestDocument) (IngestSource, error) {
-	var source IngestSource
+func (s *LibraryStore) IngestSource(ctx context.Context, a domain.IngestDocument) (domain.IngestSource, error) {
+	var source domain.IngestSource
 	err := WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT u.key,u.bytes,d.sha256 FROM documents d JOIN uploads u ON u.key=d.blob_key
 			WHERE d.id=$1 AND d.ingest_generation=$2 AND d.status IN ('uploaded','processing') AND u.purged_at IS NULL`, a.Document, a.Generation).
@@ -24,7 +18,7 @@ func (s *LibraryStore) IngestSource(ctx context.Context, a IngestDocument) (Inge
 	return source, libraryError(err)
 }
 
-func (s *LibraryStore) StartIngestPages(ctx context.Context, a IngestDocument, count int) error {
+func (s *LibraryStore) StartIngestPages(ctx context.Context, a domain.IngestDocument, count int) error {
 	return WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		result, err := tx.Exec(ctx, `UPDATE documents SET status='processing',page_count=$2
 			WHERE id=$1 AND ingest_generation=$3 AND status IN ('uploaded','processing')`, a.Document, count, a.Generation)
@@ -40,7 +34,7 @@ func (s *LibraryStore) StartIngestPages(ctx context.Context, a IngestDocument, c
 	})
 }
 
-func (s *LibraryStore) FailIngest(ctx context.Context, a IngestDocument, reason string) error {
+func (s *LibraryStore) FailIngest(ctx context.Context, a domain.IngestDocument, reason string) error {
 	return WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE documents SET status='failed',failure_reason=$2
 			WHERE id=$1 AND ingest_generation=$3 AND status IN ('uploaded','processing') AND page_count IS NULL`, a.Document, reason, a.Generation)
@@ -48,8 +42,8 @@ func (s *LibraryStore) FailIngest(ctx context.Context, a IngestDocument, reason 
 	})
 }
 
-func (s *LibraryStore) PendingPageSource(ctx context.Context, a ProcessPage) (IngestSource, error) {
-	var source IngestSource
+func (s *LibraryStore) PendingPageSource(ctx context.Context, a domain.ProcessPage) (domain.IngestSource, error) {
+	var source domain.IngestSource
 	err := WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT u.key,u.bytes,d.sha256 FROM pages p JOIN documents d ON p.document_id=d.id
 			JOIN uploads u ON u.key=d.blob_key WHERE p.id=$1 AND d.id=$2 AND p.number=$3 AND p.status='pending'
@@ -59,32 +53,12 @@ func (s *LibraryStore) PendingPageSource(ctx context.Context, a ProcessPage) (In
 	return source, libraryError(err)
 }
 
-type PageFault struct {
-	Code           string   `json:"code"`
-	Meaning        string   `json:"meaning"`
-	ProbableCauses []string `json:"probable_causes"`
-}
-type PagePart struct {
-	Number      string `json:"part_number"`
-	Description string `json:"description"`
-}
-type ProcessedPage struct {
-	Text, TextSource, Kind string
-	Warnings               []string
-	Faults                 []PageFault
-	Parts                  []PagePart
-}
-
-func PageImageKey(tenant, document string, number int) string {
-	return "t/" + tenant + "/pages/" + document + "/" + strconv.Itoa(number) + ".png"
-}
-
-func (s *LibraryStore) CompletePage(ctx context.Context, a ProcessPage, page ProcessedPage, attempt int, writeImage func(context.Context, string) error) error {
+func (s *LibraryStore) CompletePage(ctx context.Context, a domain.ProcessPage, page domain.ProcessedPage, attempt int, writeImage func(context.Context, string) error) error {
 	return WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		if err := lockProcessingDocument(ctx, tx, a.Document); err != nil {
 			return err
 		}
-		key := PageImageKey(a.Tenant, a.Document, a.Number)
+		key := domain.PageImageKey(a.Tenant, a.Document, a.Number)
 		tag, err := tx.Exec(ctx, `UPDATE pages SET status='done',image_key=$4,text=$5,text_source=$6,kind=$7,
 			warnings=COALESCE($8::text[],'{}'),embedding=NULL,attempts=$9,last_error=NULL,updated_at=now()
 			WHERE id=$1 AND document_id=$2 AND number=$3 AND ingest_generation=$10 AND status='pending'`,
@@ -119,14 +93,14 @@ func (s *LibraryStore) CompletePage(ctx context.Context, a ProcessPage, page Pro
 				return err
 			}
 		}
-		if err := s.enqueue(ctx, tx, EmbedPage{Tenant: a.Tenant, Page: a.Page}); err != nil {
+		if err := s.enqueue(ctx, tx, domain.EmbedPage{Tenant: a.Tenant, Page: a.Page}); err != nil {
 			return err
 		}
-		return s.enqueue(ctx, tx, FinishDocument{Tenant: a.Tenant, Document: a.Document})
+		return s.enqueue(ctx, tx, domain.FinishDocument{Tenant: a.Tenant, Document: a.Document})
 	})
 }
 
-func (s *LibraryStore) FailPage(ctx context.Context, a ProcessPage, attempt int, reason string, final bool) error {
+func (s *LibraryStore) FailPage(ctx context.Context, a domain.ProcessPage, attempt int, reason string, final bool) error {
 	return WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		status := "pending"
 		if final {
@@ -137,7 +111,7 @@ func (s *LibraryStore) FailPage(ctx context.Context, a ProcessPage, attempt int,
 		if err != nil || tag.RowsAffected() == 0 || !final {
 			return err
 		}
-		return s.enqueue(ctx, tx, FinishDocument{Tenant: a.Tenant, Document: a.Document})
+		return s.enqueue(ctx, tx, domain.FinishDocument{Tenant: a.Tenant, Document: a.Document})
 	})
 }
 
@@ -145,7 +119,7 @@ func lockProcessingDocument(ctx context.Context, tx pgx.Tx, document string) err
 	return libraryError(tx.QueryRow(ctx, `SELECT id::text FROM documents WHERE id=$1 AND status='processing' FOR UPDATE`, document).Scan(new(string)))
 }
 
-func (s *LibraryStore) FinishIngest(ctx context.Context, a FinishDocument) error {
+func (s *LibraryStore) FinishIngest(ctx context.Context, a domain.FinishDocument) error {
 	return WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE documents d SET status=CASE WHEN EXISTS
 			(SELECT 1 FROM pages p WHERE p.document_id=d.id AND p.status='failed') THEN 'ready_with_gaps' ELSE 'ready' END
@@ -155,7 +129,7 @@ func (s *LibraryStore) FinishIngest(ctx context.Context, a FinishDocument) error
 	})
 }
 
-func (s *LibraryStore) TextForEmbedding(ctx context.Context, a EmbedPage) (string, error) {
+func (s *LibraryStore) TextForEmbedding(ctx context.Context, a domain.EmbedPage) (string, error) {
 	var text string
 	err := WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT text FROM pages WHERE id=$1 AND status='done' AND embedding IS NULL`, a.Page).Scan(&text)
@@ -163,7 +137,7 @@ func (s *LibraryStore) TextForEmbedding(ctx context.Context, a EmbedPage) (strin
 	return text, libraryError(err)
 }
 
-func (s *LibraryStore) CompleteEmbedding(ctx context.Context, a EmbedPage, text string, vector []float32) error {
+func (s *LibraryStore) CompleteEmbedding(ctx context.Context, a domain.EmbedPage, text string, vector []float32) error {
 	return WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE pages SET embedding=$1::text::vector WHERE id=$2 AND status='done'
 			AND embedding IS NULL AND text=$3`, pgvector.NewVector(vector).String(), a.Page, text)
