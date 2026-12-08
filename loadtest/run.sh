@@ -123,6 +123,8 @@ export DD_LOAD_APP_DSN="user=ductdelta_app dbname=ductdelta_load host='$run/sock
 go build -o "$run/loadtest" ./loadtest
 if [[ "$mode" != resume ]]; then
   "$run/loadtest" seed -run-dir "$run" -profile "$profile" 2>&1 | tee "$run/seed.log"
+else
+  "$run/loadtest" migrate -run-dir "$run"
 fi
 "$bindir/psql" -h "$run/socket" -U ductdelta_bootstrap -d ductdelta_load -X -At -F, -v ON_ERROR_STOP=1 <<'SQL' >"$run/cardinality.csv"
 SELECT 'tenants', count(*) FROM tenants UNION ALL

@@ -32,7 +32,9 @@ It retains the raw metrics and server logs.
 `DD_LOAD_KEEP_DB=1` retains the private fixture for a separate local inspection.
 Pass `seed-only` as the second recipe argument to build and probe the dataset
 without waiting for the sustained HTTP workload. Keep a stopped fixture, then
-restart its probes and traffic without rebuilding its index:
+restart its probes and traffic without rebuilding its index. The resume
+command applies any pending migrations to the same private cluster before
+starting the release binary:
 
 ```sh
 DD_LOAD_KEEP_DB=1 ./loadtest/run.sh full seed-only

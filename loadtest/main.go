@@ -39,7 +39,7 @@ func main() {
 }
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: loadtest seed|probe|serve [flags]")
+		return errors.New("usage: loadtest seed|migrate|probe|serve [flags]")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	root := flags.String("run-dir", "", "disposable run directory")
@@ -50,6 +50,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	path := *root + "/fixture.json"
 	switch args[0] {
+	case "migrate":
+		dsn := os.Getenv("DD_LOAD_OWNER_DSN")
+		if err := loadseed.CheckOwnerDSN(ctx, dsn, *root); err != nil {
+			return err
+		}
+		return store.MigrateUp(ctx, dsn)
 	case "seed":
 		spec, err := loadseed.ProfileFor(*profile)
 		if err != nil {
@@ -129,7 +135,7 @@ func run(ctx context.Context, args []string) error {
 		diagnosis.Wait()
 		return err
 	default:
-		return errors.New("usage: loadtest seed|probe|serve [flags]")
+		return errors.New("usage: loadtest seed|migrate|probe|serve [flags]")
 	}
 }
 
