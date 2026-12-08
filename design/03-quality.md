@@ -48,7 +48,15 @@ first run. On `7b984f1`, after adding the search projection trigger, the same
 fixture reached `ready` with all 300 embeddings in **75.59 s**. Registration
 and the workers each downloaded the source once through the production S3
 adapter against Moto. All three observations fall within the 30-minute target.
-Live inference latency, live object storage latency and p95 require further runs.
+In a second run on `6528e48`, the River workers, fixture and disposable
+PostgreSQL server shared one CPU and 1 GiB of RAM with swap disabled. A local
+Moto service ran outside that limit. All 300 pages were ready and embedded
+in **2 min 59.82 s**, with the same two source reads. The group peaked at
+483,094,528 bytes (460.7 MiB) and recorded zero out-of-memory events. Three
+separate cold PDFium runs in the release container, each limited to one CPU
+and 1 GiB, rendered and read back the test page in 5.59, 8.18 and 6.10 s.
+These timings cover the local software path. Live inference latency, live
+object storage latency and p95 require further runs.
 
 Run the opt-in fixture against a disposable Unix-socket PostgreSQL environment.
 To use Moto, create `ductdelta-ingest-proof` in a local instance and set
