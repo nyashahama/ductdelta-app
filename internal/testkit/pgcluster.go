@@ -20,6 +20,9 @@ type Postgres struct {
 	OwnerDSN     string
 	AppDSN       string
 	BootstrapDSN string
+	binDir       string
+	dataDir      string
+	logPath      string
 }
 
 // StartPostgres starts a private Unix-socket-only PostgreSQL 18 cluster and
@@ -86,6 +89,7 @@ func StartPostgres(t testing.TB) *Postgres {
 	execSQL(t, ctx, admin, "CREATE DATABASE ductdelta OWNER ductdelta_owner")
 
 	cluster := &Postgres{
+		binDir: bin, dataDir: dataDir, logPath: logFile.Name(),
 		OwnerDSN:     dsn("ductdelta", "ductdelta_owner"),
 		AppDSN:       dsn("ductdelta", "ductdelta_app"),
 		BootstrapDSN: dsn("ductdelta", "ductdelta_bootstrap"),
@@ -103,6 +107,18 @@ func StartPostgres(t testing.TB) *Postgres {
 		t.Fatalf("install pgvector in disposable PostgreSQL: %v", err)
 	}
 	return cluster
+}
+
+// RestartAfterCrash stops the disposable cluster without a checkpoint and
+// starts it again using its original socket and data directory. PostgreSQL
+// must recover the acknowledged transactions from WAL.
+func (p *Postgres) RestartAfterCrash(t testing.TB) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if output, err := postgresCommand(ctx, p.binDir, "pg_ctl", "-D", p.dataDir, "-m", "immediate", "-l", p.logPath, "-w", "restart").CombinedOutput(); err != nil {
+		t.Fatalf("restart disposable PostgreSQL after crash: %v\n%s", err, output)
+	}
 }
 
 func postgresBin(t testing.TB, ctx context.Context) string {

@@ -152,10 +152,19 @@ func TestServerSurvivesOfflineReplayAfterKill(t *testing.T) {
 	}
 	replay(201)
 	kill()
+	if err := c.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pg.RestartAfterCrash(t)
 	base, _ = start()
 	replay(200)
+	recovered, err := pgx.Connect(ctx, pg.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = recovered.Close(context.Background()) }()
 	var n int
-	if err := c.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE id=$1", id).Scan(&n); err != nil || n != 1 {
+	if err := recovered.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE id=$1", id).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("persisted jobs=%d error=%v", n, err)
 	}
 }
