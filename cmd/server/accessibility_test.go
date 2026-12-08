@@ -71,6 +71,13 @@ func TestWorkspaceAccessibility(t *testing.T) {
 	  SELECT uuidv7(),tenant_id,id,'Fixture','Bench' FROM fixture_site`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := owner.Exec(ctx, `WITH sample AS (
+		SELECT uuidv7() AS id, tenant_id, id AS user_id FROM users WHERE role='admin'
+	) INSERT INTO exports(id,tenant_id,requested_by,status,archive_key,archive_sha256,expires_at)
+	  SELECT id,tenant_id,user_id,'ready','t/'||tenant_id||'/exports/'||id||'.tar.gz',
+	    sha256('Synthetic browser archive'::bytea),now()+interval '7 days' FROM sample`); err != nil {
+		t.Fatal(err)
+	}
 	credentials, err := json.Marshal(accounts)
 	if err != nil {
 		t.Fatal(err)

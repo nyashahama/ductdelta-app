@@ -23,7 +23,7 @@ func NewTenantData(pool *pgxpool.Pool, queue LibraryQueue) *TenantData {
 }
 
 const importCols = `id::text,kind,file_key,mode,status,rows_total,rows_created,rows_updated,rows_rejected,error_report_key,failure_reason`
-const exportCols = `id::text,status,archive_key,failure_reason,created_at,finished_at,expires_at`
+const exportCols = `id::text,status,archive_key,failure_reason,created_at,finished_at,expires_at,encode(archive_sha256,'hex')`
 
 func importRecord(row pgx.Row) (domain.ImportRecord, error) {
 	var out domain.ImportRecord
@@ -38,7 +38,7 @@ func importRecord(row pgx.Row) (domain.ImportRecord, error) {
 func exportRecord(row pgx.Row) (domain.ExportRecord, error) {
 	var out domain.ExportRecord
 	var id string
-	err := row.Scan(&id, &out.Status, &out.ArchiveKey, &out.FailureReason, &out.CreatedAt, &out.FinishedAt, &out.ExpiresAt)
+	err := row.Scan(&id, &out.Status, &out.ArchiveKey, &out.FailureReason, &out.CreatedAt, &out.FinishedAt, &out.ExpiresAt, &out.ArchiveSHA256)
 	if err == nil {
 		out.ID, err = domain.ParseExportID(id)
 	}

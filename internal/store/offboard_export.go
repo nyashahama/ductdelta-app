@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -75,7 +76,7 @@ func PrepareOffboardingExport(ctx context.Context, dsn string, tenant domain.Ten
 		if h.exportID != nil {
 			out, err = exportRecord(tx.QueryRow(ctx, "SELECT "+exportCols+` FROM exports
 				WHERE tenant_id=$1 AND id=$2 AND final_offboarding
-				AND (status IN ('queued','running') OR (status='ready' AND expires_at>clock_timestamp()))`, raw, *h.exportID))
+				AND (status IN ('queued','running') OR (status='ready' AND archive_sha256 IS NOT NULL AND expires_at>clock_timestamp()))`, raw, *h.exportID))
 			if !errors.Is(err, domain.ErrNotFound) {
 				return err
 			}
@@ -135,10 +136,14 @@ func DownloadOffboardingExport(ctx context.Context, dsn string, tenant domain.Te
 			return domain.ErrNotFound
 		}
 		var key string
-		err = tx.QueryRow(ctx, `SELECT archive_key FROM exports WHERE tenant_id=$1 AND id=$2 AND final_offboarding
-			AND status='ready' AND expires_at>clock_timestamp() FOR SHARE`, raw, export.String()).Scan(&key)
+		var published []byte
+		err = tx.QueryRow(ctx, `SELECT archive_key,archive_sha256 FROM exports WHERE tenant_id=$1 AND id=$2 AND final_offboarding
+			AND status='ready' AND expires_at>clock_timestamp() FOR SHARE`, raw, export.String()).Scan(&key, &published)
 		if err != nil {
 			return libraryError(err)
+		}
+		if len(published) != sha256.Size {
+			return errors.New("this final export has no published checksum; prepare a fresh export")
 		}
 		if key != "t/"+raw+"/exports/"+export.String()+".tar.gz" {
 			return errors.New("invalid final export archive key")
@@ -148,14 +153,17 @@ func DownloadOffboardingExport(ctx context.Context, dsn string, tenant domain.Te
 			return err
 		}
 		hash := sha256.New()
-		bytes, copyErr := io.Copy(io.MultiWriter(destination, hash), body)
+		size, copyErr := io.Copy(io.MultiWriter(destination, hash), body)
 		if err := errors.Join(copyErr, body.Close()); err != nil {
 			return err
 		}
-		if bytes == 0 {
+		if size == 0 {
 			return errors.New("final export archive was empty")
 		}
-		digest = hex.EncodeToString(hash.Sum(nil))
+		if !bytes.Equal(hash.Sum(nil), published) {
+			return errors.New("downloaded final archive differs from its published SHA-256")
+		}
+		digest = hex.EncodeToString(published)
 		_, err = tx.Exec(ctx, `UPDATE offboarding_receipts SET archive_sha256=$2,downloaded_at=now() WHERE tenant_id=$1`, raw, digest)
 		return err
 	})
@@ -195,9 +203,17 @@ func RecordOffboardingDisposition(ctx context.Context, dsn string, tenant domain
 		if err != nil {
 			return err
 		}
-		if receipt.Kind == "delivered" &&
-			(h.exportID == nil || *h.exportID != receipt.ExportID.String() || h.sha256 == nil || *h.sha256 != receipt.SHA256) {
-			return fmt.Errorf("%w: delivery requires the current archive ID and downloaded SHA-256", domain.ErrConflict)
+		if receipt.Kind == "delivered" {
+			if h.exportID == nil || *h.exportID != receipt.ExportID.String() || h.sha256 == nil || *h.sha256 != receipt.SHA256 {
+				return fmt.Errorf("%w: delivery requires the current archive ID and downloaded SHA-256", domain.ErrConflict)
+			}
+			var verified bool
+			if err := tx.QueryRow(ctx, "SELECT offboarding_archive_matches($1,$2,$3)", raw, *h.exportID, *h.sha256).Scan(&verified); err != nil {
+				return err
+			}
+			if !verified {
+				return fmt.Errorf("%w: the final export no longer matches its receipt", domain.ErrConflict)
+			}
 		}
 		if h.disposition != nil {
 			if *h.disposition == receipt.Kind && h.evidence != nil && *h.evidence == receipt.EvidenceRef {

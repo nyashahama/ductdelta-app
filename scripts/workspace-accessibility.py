@@ -1,4 +1,5 @@
 """Exercise the packaged field and admin pages in Chromium with axe-core."""
+import hashlib
 import json
 import os
 import shutil
@@ -53,8 +54,17 @@ with sync_playwright() as driver:
         for route in routes:
             audit(page, route)
             check_page_width(page, route)
+        page.goto(base + "/admin/exports")
+        page.locator("main .records a").click()
+        detail = page.url.removeprefix(base)
+        audit(page, detail)
+        checksum = hashlib.sha256(b"Synthetic browser archive").hexdigest()
+        expect(page.locator("main code")).to_have_text(checksum)
+        expect(page.get_by_role("link", name="Download archive")).to_be_visible()
+        check_page_width(page, detail)
         if width == 390:
             page.set_viewport_size({"width": 320, "height": height})
+            check_page_width(page, detail)
             page.goto(base + "/admin/imports")
             page.get_by_label("CSV file").set_input_files({
                 "name": "annual-maintenance-records.csv",
@@ -88,4 +98,4 @@ with sync_playwright() as driver:
     browser.close()
 if issues:
     raise AssertionError(f"WCAG violations by page: {issues}")
-print(f"Passed WCAG axe checks on sign-in and {len(routes)} signed-in pages at 390px and 1440px, CSV import at 320px, and keyboard navigation.")
+print(f"Passed WCAG axe checks on sign-in and {len(routes) + 1} signed-in pages at 390px and 1440px, CSV import and export checksum at 320px, and keyboard navigation.")

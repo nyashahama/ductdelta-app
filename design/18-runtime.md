@@ -111,7 +111,7 @@ Exit code `0` means success, `1` means a runtime error, and `2` means invalid fl
 | `admin provision-tenant` | `--name`, `--tz`, `--units` (`imperial`\|`metric`), `--budget` (default `50`), `--admin-email`, `--admin-name` | Creates tenant + first active `admin` user in one transaction; prints tenant ID; enqueues invite email |
 | `admin mark-offboarding` | `--tenant-id`, `--confirm=<tenant-name>`, `--request-ref` | Records the verified signed request reference, immediately blocks sign-in and revokes live sessions |
 | `admin offboarding-export prepare` | `--tenant-id`, `--confirm`, `--request-ref` | Queues or reports the current final export. Prints the export ID and state |
-| `admin offboarding-export download` | `--tenant-id`, `--confirm`, `--request-ref`, `--export-id`, `--output` | Downloads a ready final export to a new mode-0600 file and prints its SHA-256 |
+| `admin offboarding-export download` | `--tenant-id`, `--confirm`, `--request-ref`, `--export-id`, `--output` | Checks the downloaded bytes against the worker’s published SHA-256, writes a new mode-0600 file and prints the digest |
 | `admin offboarding-export record` | `--tenant-id`, `--confirm`, `--request-ref`, `--disposition=delivered\|declined`, `--evidence-ref`; for delivery, `--export-id` and `--sha256` | Attests documented delivery or the owner's documented decline. Ends CLI download access |
 | `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Requires the final export disposition, waits out live upload URLs and running jobs, and holds final deletion until the original uploads have verified archives |
 | `admin archive-originals` | `--limit=20`, `--verify-legacy-photos` (optional) | Runs with a separate backup login and the storage settings in the [deployment runbook](../ops/deployment.md#original-upload-disposition). Copies and verifies a batch of pending originals. |
@@ -133,7 +133,8 @@ Exit code `0` means success, `1` means a runtime error, and `2` means invalid fl
    failed or expired export can be prepared again. Preparation waits for running
    tenant jobs and stops queued tenant work so it cannot change the final
    snapshot. Download into a private directory and transfer the archive through
-   the approved secure channel.
+   the approved secure channel. The command publishes the local file only after its
+   SHA-256 matches the one the worker recorded when it produced the archive.
 4. Obtain confirmation of receipt. Run `offboarding-export record` using
    `delivered`, the export ID, its SHA-256 and the confirmation reference.
    If the owner declines, use `declined` and the decline reference. An identical
@@ -143,8 +144,10 @@ Exit code `0` means success, `1` means a runtime error, and `2` means invalid fl
    retry. Process pending originals in the separate backup environment, then
    run `offboard-tenant` again. Repeat within the 30-day offboarding window.
    The ordinary seven-day archive expiry applies to final exports as well. Recording a disposition
-   ends application download access. Copies already transferred follow the
-   recipient's agreed handling process.
+   ends application download access. An archive downloaded and verified before
+   expiry can be recorded as delivered after expiry. The finalizer checks
+   the recorded ID and digest before it removes any tenant objects. Copies
+   already transferred follow the recipient's agreed handling process.
 
 ## 4. Container packaging and deployment
 

@@ -31,6 +31,7 @@ type ExportRecord struct {
 	Status        string     `json:"status"`
 	FailureReason *string    `json:"failure_reason"`
 	ArchiveKey    *string    `json:"-"`
+	ArchiveSHA256 *string    `json:"archive_sha256,omitempty"`
 	DownloadURL   *string    `json:"download_url"`
 	CreatedAt     time.Time  `json:"created_at"`
 	FinishedAt    *time.Time `json:"finished_at"`

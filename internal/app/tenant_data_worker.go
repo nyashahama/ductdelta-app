@@ -33,7 +33,7 @@ func (s *TenantDataWorker) RunExport(ctx context.Context, job domain.ExportJob, 
 	if err := s.repo.StartExport(ctx, job); err != nil {
 		return err
 	}
-	err := s.repo.BuildExport(ctx, job, func(data store.ExportSnapshot, key string) error {
+	err := s.repo.BuildExport(ctx, job, func(data store.ExportSnapshot, key string) ([]byte, error) {
 		return s.streamArchive(ctx, job, data, key)
 	})
 	if errors.Is(err, domain.ErrNotFound) {
@@ -56,7 +56,7 @@ type exportManifest struct {
 	FileCount     int             `json:"file_count"`
 }
 
-func (s *TenantDataWorker) streamArchive(ctx context.Context, job domain.ExportJob, data store.ExportSnapshot, key string) error {
+func (s *TenantDataWorker) streamArchive(ctx context.Context, job domain.ExportJob, data store.ExportSnapshot, key string) ([]byte, error) {
 	reader, writer := io.Pipe()
 	result := make(chan error, 1)
 	go func() {
@@ -65,7 +65,8 @@ func (s *TenantDataWorker) streamArchive(ctx context.Context, job domain.ExportJ
 		result <- err
 	}()
 	root := "ductdelta-export-" + job.ExportID.String()
-	compressed := gzip.NewWriter(writer)
+	digest := sha256.New()
+	compressed := gzip.NewWriter(io.MultiWriter(writer, digest))
 	archive := tar.NewWriter(compressed)
 	manifest := exportManifest{SchemaVersion: 1, ExportedAt: time.Now().UTC(), TenantID: job.TenantID, TenantName: data.TenantName,
 		TableCounts: make(map[string]int), FileCount: len(data.Files)}
@@ -77,7 +78,10 @@ func (s *TenantDataWorker) streamArchive(ctx context.Context, job domain.ExportJ
 		writeErr = compressed.Close()
 	}
 	_ = writer.CloseWithError(writeErr)
-	return errors.Join(writeErr, <-result)
+	if err := errors.Join(writeErr, <-result); err != nil {
+		return nil, err
+	}
+	return digest.Sum(nil), nil
 }
 
 func (s *TenantDataWorker) writeExport(ctx context.Context, root string, data store.ExportSnapshot, archive *tar.Writer, manifest *exportManifest) error {

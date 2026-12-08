@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -275,7 +276,16 @@ func TestTenantDataHTTP(t *testing.T) {
 		t.Fatalf("missing ready export link: %+v", result)
 	}
 	archiveKey := "t/" + tenant + "/exports/" + exportID + ".tar.gz"
-	members := tenantArchive(t, objects.contents(archiveKey), exportID)
+	archiveBytes := objects.contents(archiveKey)
+	wantDigest := fmt.Sprintf("%x", sha256.Sum256(archiveBytes))
+	var integrity struct {
+		ArchiveSHA256 string `json:"archive_sha256"`
+	}
+	info := request(http.MethodGet, "/v1/exports/"+exportID, "admin", nil)
+	if err := json.Unmarshal(info.Body.Bytes(), &integrity); err != nil || integrity.ArchiveSHA256 != wantDigest || !strings.Contains(html.Body.String(), wantDigest) {
+		t.Fatal("API and download page must report the SHA-256 of the published compressed archive")
+	}
+	members := tenantArchive(t, archiveBytes, exportID)
 	if !bytes.Contains(members["tables/sites.ndjson"], []byte("First Site")) ||
 		bytes.Contains(members["tables/sites.ndjson"], []byte("Foreign site")) ||
 		!bytes.Contains(members["tables/jobs.ndjson"], []byte("Repaired wiring")) ||

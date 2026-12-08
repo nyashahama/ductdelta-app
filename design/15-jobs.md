@@ -145,7 +145,13 @@ ductdelta-export-<export_id>/
 Only one export can be queued or running for a tenant. A retry with the original export ID returns its current record. An archive is available for seven days and each download URL expires after at most ten minutes.
 
 Final offboarding exports use the same archive worker. The owner CLI controls
-download access and the worker skips the standard administrator email.
+download access and the worker skips the standard administrator email. The worker
+hashes the compressed bytes sent to storage and commits the SHA-256 with
+the ready state after multipart upload completes. The export API and admin page
+expose the digest so a recipient can check the downloaded file. Older ordinary
+exports can still be downloaded and have no recorded digest. The offboarding
+command verifies the downloaded file against the worker’s digest before
+publishing it locally or recording a download.
 
 For each source object, the worker checks the exact byte count recorded in the
 database snapshot. It hashes manuals while streaming them into the archive

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -18,10 +19,15 @@ import (
 func TestAdminOffboardingExportDownloadAndReceipt(t *testing.T) {
 	ctx := t.Context()
 	pg := testkit.StartPostgres(t)
+	var correct atomic.Bool
 	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || !strings.HasPrefix(r.URL.Path, "/synthetic/t/") ||
 			!strings.Contains(r.URL.Path, "/exports/") {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		if !correct.Load() {
+			_, _ = io.WriteString(w, "different archive")
 			return
 		}
 		_, _ = io.WriteString(w, "synthetic archive")
@@ -58,12 +64,20 @@ func TestAdminOffboardingExportDownloadAndReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close(ctx) }()
-	if _, err := db.Exec(ctx, `UPDATE exports SET status='ready',archive_key=$2,expires_at=now()+interval '7 days' WHERE id=$1`, id,
+	if _, err := db.Exec(ctx, "UPDATE exports SET status='running' WHERE id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE exports SET status='ready',archive_key=$2,archive_sha256=sha256('synthetic archive'::bytea),expires_at=now()+interval '7 days' WHERE id=$1`, id,
 		"t/"+tenant+"/exports/"+id+".tar.gz"); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "archive.tar.gz")
 	flags := []string{"--export-id=" + id, "--output=" + file}
+	sub(1, "download", flags...)
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("changed final archive was published at the requested path")
+	}
+	correct.Store(true)
 	digest := sub(0, "download", flags...)
 	if len(digest) != 64 {
 		t.Fatalf("download digest = %q", digest)

@@ -3,6 +3,9 @@ package store_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
 	"testing"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
@@ -126,6 +129,24 @@ func TestTenantExportRejectsChangedSources(t *testing.T) {
 			checkState("ready", true, wantEmails)
 			archive := objects.contents(keyForArchive)
 			if tc.offboarding {
+				changed := bytes.Clone(archive)
+				changed[len(changed)/2] ^= 1
+				for _, changed := range [][]byte{changed, archive[:len(archive)/2]} {
+					if err := objects.Put(ctx, keyForArchive, "application/gzip", changed); err != nil {
+						t.Fatal(err)
+					}
+					got, downloadErr := store.DownloadOffboardingExport(ctx, cluster.OwnerDSN, tenantID, tenantName, caseRef, row.ID, io.Discard, objects.Get)
+					wrong := sha256.Sum256(changed)
+					recordErr := store.RecordOffboardingDisposition(ctx, cluster.OwnerDSN, tenantID, tenantName, caseRef, store.OffboardingDisposition{
+						Kind: "delivered", EvidenceRef: "synthetic-delivery", ExportID: row.ID, SHA256: hex.EncodeToString(wrong[:]),
+					})
+					if downloadErr == nil || got != "" || !errors.Is(recordErr, domain.ErrConflict) {
+						t.Fatalf("changed final archive accepted: downloadSucceeded=%t digestReturned=%t deliveryRecorded=%t", downloadErr == nil, got != "", recordErr == nil)
+					}
+				}
+				if err := objects.Put(ctx, keyForArchive, "application/gzip", archive); err != nil {
+					t.Fatal(err)
+				}
 				var downloaded bytes.Buffer
 				if _, err := store.DownloadOffboardingExport(ctx, cluster.OwnerDSN, tenantID, tenantName, caseRef, row.ID, &downloaded, objects.Get); err != nil || !bytes.Equal(downloaded.Bytes(), archive) {
 					t.Fatalf("owner archive download after retry: %v", err)

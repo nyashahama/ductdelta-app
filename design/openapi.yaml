@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DuctDelta API
-  version: 1.1.0
+  version: 1.2.0
   summary: Field-diagnosis copilot for commercial HVAC/R technicians.
   description: |
     The contract between the mobile app, the server and any future client.
@@ -2041,6 +2041,7 @@ components:
         status: { type: string, enum: [queued, running, ready, expired, failed] }
         failure_reason: { type: [string, 'null'] }
         download_url: { type: [string, 'null'], format: uri, description: Short-lived presigned URL when status is ready. }
+        archive_sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 of the complete compressed archive when recorded at publication. }
         created_at: { $ref: '#/components/schemas/Timestamp' }
         finished_at: { type: [string, 'null'], format: date-time }
         expires_at: { type: [string, 'null'], format: date-time }

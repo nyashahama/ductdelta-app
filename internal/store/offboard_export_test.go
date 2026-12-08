@@ -81,16 +81,17 @@ func TestOffboardingExportHandoff(t *testing.T) {
 		if err := repo.StartExport(ctx, job); err != nil {
 			t.Fatal(err)
 		}
-		if err := repo.BuildExport(ctx, job, func(data store.ExportSnapshot, key string) error {
+		if err := repo.BuildExport(ctx, job, func(data store.ExportSnapshot, key string) ([]byte, error) {
 			blobKey = key
 			var result strings.Builder
 			if _, err := data.WriteTable(ctx, "sites", &result); err != nil {
-				return err
+				return nil, err
 			}
 			if !strings.Contains(result.String(), "Tenant archive site") || strings.Contains(result.String(), "Unrelated tenant site") {
 				t.Fatalf("wrong archive scope: %s", result.String())
 			}
-			return nil
+			digest := sha256.Sum256([]byte("synthetic archive"))
+			return digest[:], nil
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -138,6 +139,10 @@ func TestOffboardingExportHandoff(t *testing.T) {
 	if err != nil || digest != hex.EncodeToString(want[:]) {
 		t.Fatalf("downloaded digest = %q, %v", digest, err)
 	}
+	runSQL(t, ctx, owner, "UPDATE exports SET expires_at=now()-interval '1 second' WHERE id=$1", newRecord.ID.String())
+	if err := repo.ExpireExports(ctx, id, func(context.Context, string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
 	receipt.ExportID, receipt.SHA256 = newRecord.ID, digest
 	if err := store.RecordOffboardingDisposition(ctx, cluster.OwnerDSN, id, name, "wrong-case", receipt); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("wrong signed request reference: %v", err)
@@ -159,6 +164,18 @@ func TestOffboardingExportHandoff(t *testing.T) {
 		store.OffboardingDisposition{Kind: "declined", EvidenceRef: "unrelated-decline"}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("rewrote delivery receipt to a decline: %v", err)
 	}
+	// Both entry points require the verified export to belong to this handoff.
+	runSQL(t, ctx, owner, "UPDATE exports SET final_offboarding=false WHERE id=$1", newRecord.ID.String())
+	if err := store.RecordOffboardingDisposition(ctx, cluster.OwnerDSN, id, name, request, receipt); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("receipt replay accepted an export missing its supporting evidence: %v", err)
+	}
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, name, purger); err == nil || purger.tenant != "" {
+		t.Fatalf("missing final-export evidence reached physical deletion: %v", err)
+	}
+	if _, err := owner.Exec(ctx, "SELECT public.delete_tenant($1)", key); err == nil {
+		t.Fatal("owner SQL removed the tenant after the handoff's evidence changed")
+	}
+	runSQL(t, ctx, owner, "UPDATE exports SET final_offboarding=true WHERE id=$1", newRecord.ID.String())
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, name, purger); err != nil {
 		t.Fatal(err)
 	}

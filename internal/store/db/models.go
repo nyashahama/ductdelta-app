@@ -153,6 +153,7 @@ type Export struct {
 	FinishedAt       pgtype.Timestamptz
 	ExpiresAt        pgtype.Timestamptz
 	FinalOffboarding bool
+	ArchiveSha256    []byte
 }
 
 type FaultCode struct {
@@ -317,6 +318,7 @@ type OffboardingReceipt struct {
 	RecordedAt    pgtype.Timestamptz
 	RecordedBy    pgtype.Text
 	FinalizedAt   pgtype.Timestamptz
+	LegacyHandoff []byte
 }
 
 type Page struct {

@@ -100,6 +100,9 @@ templ exportDetails(item domain.ExportRecord) {
 	if item.DownloadURL != nil {
 		<a href={ templ.URL(*item.DownloadURL) }>Download archive</a>
 	}
+	if item.ArchiveSHA256 != nil {
+		<p>Archive SHA-256 <code>{ *item.ArchiveSHA256 }</code></p>
+	}
 	if item.Status == "queued" || item.Status == "running" {
 		<a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>Refresh progress</a>
 	}

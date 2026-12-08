@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -83,7 +84,7 @@ func (s *TenantData) StartExport(ctx context.Context, job domain.ExportJob) erro
 	})
 }
 
-func (s *TenantData) BuildExport(ctx context.Context, job domain.ExportJob, write func(ExportSnapshot, string) error) error {
+func (s *TenantData) BuildExport(ctx context.Context, job domain.ExportJob, write func(ExportSnapshot, string) ([]byte, error)) error {
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		if err := SetTenant(ctx, tx, job.TenantID.String()); err != nil {
 			return err
@@ -105,11 +106,15 @@ func (s *TenantData) BuildExport(ctx context.Context, job domain.ExportJob, writ
 		}
 		key := "t/" + job.TenantID.String() + "/exports/" + job.ExportID.String() + ".tar.gz"
 		data := ExportSnapshot{tx: tx, TenantName: name, Files: files}
-		if err := write(data, key); err != nil {
+		digest, err := write(data, key)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE exports SET status='ready',archive_key=$2,finished_at=now(),expires_at=now()+interval '7 days'
-			WHERE id=$1`, job.ExportID.String(), key); err != nil {
+		if len(digest) != sha256.Size {
+			return fmt.Errorf("export writer returned no SHA-256")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE exports SET status='ready',archive_key=$2,archive_sha256=$3,finished_at=now(),expires_at=now()+interval '7 days'
+			WHERE id=$1`, job.ExportID.String(), key, digest); err != nil {
 			return err
 		}
 		if finalOffboarding {

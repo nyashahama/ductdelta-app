@@ -98,7 +98,8 @@ func checkOffboardingPurge(ctx context.Context, tx pgx.Tx, tenant domain.TenantI
 	}
 	var cleared bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM offboarding_receipts
-		WHERE tenant_id=$1 AND disposition IS NOT NULL)`, tenant.String()).Scan(&cleared)
+		WHERE tenant_id=$1 AND (disposition='declined' OR (disposition='delivered'
+		AND offboarding_archive_matches(tenant_id,export_id,archive_sha256))))`, tenant.String()).Scan(&cleared)
 	if err != nil {
 		return err
 	}
