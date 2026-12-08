@@ -36,5 +36,22 @@ vector recall separately from the end-to-end search timing.
 The local artifact directory is `ductdelta-load-uvWQCD` under the harness
 state directory.
 
-The fixture and process boundaries are local. The smoke does not establish
-the staging or live-provider service-level targets.
+Staging and live-provider verification remain open.
+
+
+## Exact fixture build and recovery
+
+A first full local attempt counted 50 tenants, 2,000 users, 2,500 manuals,
+750,000 vector pages, 25,000 fault codes, 10,000 closed jobs, 10,000 fixes, and
+300 watcher sessions. The database occupied 4,909,020,863 bytes before HNSW.
+Seeding took 5 minutes 26 seconds. HNSW completed after 29 minutes 10 seconds
+total. The data directory reached about 12 GiB including WAL.
+
+The shell script was edited while Bash was reading that first attempt. It
+stopped with exit 127 before probe or traffic and disposed of the fixture.
+The resumable runner uses a committed copy of the script and preserves a
+fully seeded cluster if a later stage fails. A subsequent smoke seeded a
+private cluster, stopped it, then resumed probes and k6 from the same dataset
+with 20 connections per instance. Its p95 was 96.47 ms for API, 212.77 ms for
+search, and 196.40 ms for first SSE progress. All thresholds passed with zero
+HTTP failures or tenant leaks.

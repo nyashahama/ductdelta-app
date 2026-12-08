@@ -20,8 +20,13 @@ parent="${DD_LOAD_PARENT:-${XDG_STATE_HOME:-$HOME/.local/state}/ductdelta-load}"
 mkdir -p "$parent"
 parent="$(cd "$parent" && pwd -P)"
 if [[ "$mode" != seed-only ]]; then
-  command -v "${K6_BIN:-k6}" >/dev/null || { echo "k6 with the SSE extension is required." >&2; exit 2; }
+  if ! command -v "${K6_BIN:-k6}" >/dev/null ||
+     ! "${K6_BIN:-k6}" version | rg -Fq 'k6/x/sse'; then
+    echo "A k6 binary with the built-in SSE extension is required." >&2
+    exit 2
+  fi
 fi
+export K6_NO_USAGE_REPORT=true K6_AUTO_EXTENSION_RESOLUTION=false
 if [[ "$profile" == full && "$mode" != resume ]]; then
   free_kib="$(df -Pk "$parent" | awk 'END{print $4}')"
   if (( free_kib < 20 * 1024 * 1024 )); then
