@@ -24,11 +24,21 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
 		t.Fatalf("active tenant storage deletion: %v, %q", err, purger.tenant)
 	}
-	if err := store.MarkOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant"); err != nil {
+	if err := store.MarkOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", "signed-case-1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Wrong name", purger); err == nil || purger.tenant != "" {
 		t.Fatalf("wrong confirmation storage deletion: %v, %q", err, purger.tenant)
+	}
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("deletion without a final export disposition = %v, %q", err, purger.tenant)
+	}
+	if _, err := owner.Exec(ctx, "SELECT delete_tenant($1)", key); err == nil {
+		t.Fatal("owner SQL finalized offboarding without a handoff")
+	}
+	receipt := store.OffboardingDisposition{Kind: "declined", EvidenceRef: "owner-decline-1"}
+	if err := store.RecordOffboardingDisposition(ctx, cluster.OwnerDSN, id, "Synthetic tenant", "signed-case-1", receipt); err != nil {
+		t.Fatal(err)
 	}
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); !errors.Is(err, purger.err) || purger.tenant != key {
 		t.Fatalf("partial deletion = %v, %q", err, purger.tenant)

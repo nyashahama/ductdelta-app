@@ -139,13 +139,19 @@ Design points the DDL encodes:
 | Auth codes | 24 hours | Deleted |
 | Auth sessions | 30 days after expiry or revocation | Deleted |
 | Audit log | 2 years | Deleted via `purge_audit_log()` |
+| Final offboarding receipt | 2 years after finalization | Owner-only receipt with opaque references, retained separately from tenant data |
 | Backups | 35 days | Expire |
 
 - **User removed:** deactivated at once (sessions revoked); after 30 days name and
   email are replaced with placeholders; their records keep the user id.
-- **Tenant offboarding:** a full export (JSON + files) is offered; then all rows and
-  objects are hard-deleted within 30 days; backups age out within 35 days.
-- Deletion runs as River jobs and writes an audit entry.
+- **Tenant offboarding:** the operator offers a full export (JSON + files). The
+  finalization command checks the recorded delivery or owner decline before it
+  removes objects and tenant-owned rows. The target is 30 days. Backups age out
+  within 35 days. The owner-only receipt stores opaque request and evidence
+  references, timestamps, the database login and the delivered archive digest
+  when available. It survives deletion for the audit retention period.
+- Routine retention runs as River jobs. The tenant finalization command records
+  its completion on the receipt.
 
 ## Database roles
 

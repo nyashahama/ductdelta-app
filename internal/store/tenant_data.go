@@ -100,7 +100,7 @@ func (s *TenantData) CreateExport(ctx context.Context, p auth.Principal, id doma
 		if err := lockLibraryKey(ctx, tx, p.TenantID.String(), "export", "active"); err != nil {
 			return err
 		}
-		existing, err := exportRecord(tx.QueryRow(ctx, "SELECT "+exportCols+" FROM exports WHERE id=$1", id.String()))
+		existing, err := exportRecord(tx.QueryRow(ctx, "SELECT "+exportCols+" FROM exports WHERE id=$1 AND NOT final_offboarding", id.String()))
 		if err == nil {
 			out = existing
 			return nil
@@ -151,7 +151,7 @@ func (s *TenantData) Export(ctx context.Context, tenant domain.TenantID, id doma
 	var out domain.ExportRecord
 	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
 		var err error
-		out, err = exportRecord(tx.QueryRow(ctx, "SELECT "+exportCols+" FROM exports WHERE id=$1", id.String()))
+		out, err = exportRecord(tx.QueryRow(ctx, "SELECT "+exportCols+" FROM exports WHERE id=$1 AND NOT final_offboarding", id.String()))
 		return err
 	})
 	return out, err
@@ -164,13 +164,13 @@ func (s *TenantData) Exports(ctx context.Context, tenant domain.TenantID, limit 
 		var dateArg any
 		if cursor != nil {
 			var date time.Time
-			if err := tx.QueryRow(ctx, `SELECT created_at FROM exports WHERE id=$1`, cursor.String()).Scan(&date); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT created_at FROM exports WHERE id=$1 AND NOT final_offboarding`, cursor.String()).Scan(&date); err != nil {
 				return libraryError(err)
 			}
 			dateArg, idArg = date, cursor.String()
 		}
 		rows, err := tx.Query(ctx, "SELECT "+exportCols+` FROM exports
-			WHERE $1::timestamptz IS NULL OR (created_at,id)<($1::timestamptz,$2::uuid)
+			WHERE NOT final_offboarding AND ($1::timestamptz IS NULL OR (created_at,id)<($1::timestamptz,$2::uuid))
 			ORDER BY created_at DESC,id DESC LIMIT $3`, dateArg, idArg, limit+1)
 		if err != nil {
 			return err

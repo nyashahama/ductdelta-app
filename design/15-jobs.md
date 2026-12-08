@@ -129,6 +129,9 @@ ductdelta-export-<export_id>/
 
 Only one export can be queued or running for a tenant. A retry with the original export ID returns its current record. An archive is available for seven days and each download URL expires after at most ten minutes.
 
+Final offboarding exports use the same archive worker. The owner CLI controls
+download access and the worker skips the standard administrator email.
+
 Exported photos keep their dimensions and orientation and lose EXIF, GPS and XMP metadata. Exported audio keeps its frames and timings while its container metadata is removed. Internal creation fingerprints are omitted from entity records.
 
 Derived rebuildable artifacts (`pages` PNGs/embeddings, `fault_codes`, `parts`,

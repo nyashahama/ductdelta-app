@@ -30,19 +30,17 @@ func FinalizeTenantOffboarding(ctx context.Context, dsn string, tenant domain.Te
 		if err := lockManualBatchScheduling(ctx, tx, tenant); err != nil {
 			return err
 		}
-		q := db.New(tx)
-		row, err := q.AdminTenantLock(ctx, pgtype.UUID{Bytes: tenant, Valid: true})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.ErrNotFound
+		if err := lockOffboardingTenant(ctx, tx, tenant, confirm); err != nil {
+			return err
 		}
+		var cleared bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM offboarding_receipts
+			WHERE tenant_id=$1 AND disposition IS NOT NULL)`, tenant.String()).Scan(&cleared)
 		if err != nil {
 			return err
 		}
-		if row.Name != confirm {
-			return errors.New("confirmation must equal the tenant name")
-		}
-		if row.Status != "offboarding" {
-			return errors.New("tenant must be marked offboarding first")
+		if !cleared {
+			return errors.New("record final export delivery or the owner's documented decline before offboarding")
 		}
 		var recentSlots bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM uploads WHERE tenant_id=$1 AND created_at>now()-interval '10 minutes')`, tenant.String()).Scan(&recentSlots)
@@ -61,6 +59,20 @@ func FinalizeTenantOffboarding(ctx context.Context, dsn string, tenant domain.Te
 		_, err = tx.Exec(ctx, "SELECT public.delete_tenant($1)", tenant.String())
 		return err
 	})
+}
+
+func lockOffboardingTenant(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, confirm string) error {
+	row, err := db.New(tx).AdminTenantLock(ctx, pgtype.UUID{Bytes: tenant, Valid: true})
+	if err != nil {
+		return libraryError(err)
+	}
+	if row.Name != confirm {
+		return errors.New("confirmation must equal the tenant name")
+	}
+	if row.Status != "offboarding" {
+		return errors.New("tenant must be marked offboarding first")
+	}
+	return nil
 }
 
 func removeTenantJobs(ctx context.Context, tx pgx.Tx, tenant domain.TenantID) error {

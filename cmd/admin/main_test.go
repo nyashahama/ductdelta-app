@@ -50,8 +50,10 @@ func TestAdminProvisionAtomicAndMigrations(t *testing.T) {
 			t.Fatalf("%s: count=%d error=%v", q, count, err)
 		}
 	}
-	run(1, "mark-offboarding", "--tenant-id="+id, "--confirm=Other")
-	run(0, "mark-offboarding", "--tenant-id="+id, "--confirm=Example Cooling")
+	run(2, "mark-offboarding", "--tenant-id="+id, "--confirm=Example Cooling")
+	run(1, "mark-offboarding", "--tenant-id="+id, "--confirm=Other", "--request-ref=case-1")
+	run(0, "mark-offboarding", "--tenant-id="+id, "--confirm=Example Cooling", "--request-ref=case-1")
+	run(1, "mark-offboarding", "--tenant-id="+id, "--confirm=Example Cooling", "--request-ref=other-case")
 	var status string
 	if err := db.QueryRow(ctx, "SELECT status FROM tenants WHERE id=$1", id).Scan(&status); err != nil || status != "offboarding" {
 		t.Fatal(status, err)

@@ -413,6 +413,8 @@ COMMIT;
 -- 19. A tenant marked for offboarding is deleted completely (incl. exports, llm_calls, auth_codes).
 SET ROLE ductdelta_owner;
 UPDATE tenants SET status = 'offboarding' WHERE id = '0190a000-0000-7000-8000-00000000000b';
+INSERT INTO offboarding_receipts (tenant_id,request_ref,disposition,evidence_ref,recorded_at,recorded_by)
+VALUES ('0190a000-0000-7000-8000-00000000000b','case-b','declined','decline-b',now(),current_user);
 SELECT delete_tenant('0190a000-0000-7000-8000-00000000000b') \gset
 SET ROLE ductdelta_owner;
 DO $$ BEGIN
@@ -423,6 +425,9 @@ DO $$ BEGIN
      OR EXISTS (SELECT 1 FROM llm_calls WHERE tenant_id = '0190a000-0000-7000-8000-00000000000b')
      OR EXISTS (SELECT 1 FROM auth_codes WHERE email = 'tech@b.test') THEN
     RAISE EXCEPTION '19: offboarded tenant rows remain';
+  END IF;
+  IF NOT EXISTS (SELECT FROM offboarding_receipts WHERE tenant_id = '0190a000-0000-7000-8000-00000000000b' AND finalized_at IS NOT NULL) THEN
+    RAISE EXCEPTION '19: offboarding receipt missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM tenants WHERE id = '0190a000-0000-7000-8000-00000000000a') THEN
     RAISE EXCEPTION '19: deleting tenant B removed tenant A';

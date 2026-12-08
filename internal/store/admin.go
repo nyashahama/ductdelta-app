@@ -48,7 +48,10 @@ func ProvisionTenant(ctx context.Context, dsn string, in TenantSetup) (domain.Te
 	return id, nil
 }
 
-func MarkOffboarding(ctx context.Context, dsn string, tenantID domain.TenantID, confirm string) error {
+func MarkOffboarding(ctx context.Context, dsn string, tenantID domain.TenantID, confirm, request string) error {
+	if !offboardingRef.MatchString(request) {
+		return fmt.Errorf("%w: provide the signed request's opaque reference", domain.ErrValidation)
+	}
 	pool, err := openOwnerPool(ctx, dsn)
 	if err != nil {
 		return err
@@ -63,6 +66,13 @@ func MarkOffboarding(ctx context.Context, dsn string, tenantID domain.TenantID, 
 		}
 		if t.Name != confirm {
 			return errors.New("confirmation must equal the tenant name")
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO offboarding_receipts(tenant_id,request_ref) VALUES($1,$2)
+			ON CONFLICT(tenant_id) DO NOTHING`, tenantID.String(), request); err != nil {
+			return err
+		}
+		if _, err := openHandoff(ctx, tx, tenantID.String(), request); err != nil {
+			return err
 		}
 		if t.Status == "offboarding" {
 			return nil

@@ -201,7 +201,7 @@ Example: given the tech realises the session is on the wrong unit, when they aba
 |---|---|
 | Actor | Admin (export); operator on the owner's instruction (offboarding) |
 | Inputs | None (export); a signed offboarding request (offboarding) |
-| Rules | Export is tracked as an `exports` job (`POST /v1/exports` + `GET /v1/exports/{id}`): produces JSON per table plus files, delivered by an emailed link and short-lived download URL valid 7 days before the archive expires. Offboarding marks the tenant *offboarding* (sign-ins stop), offers a final export, then deletes objects and calls `delete_tenant` within 30 days (06 §Retention) |
+| Rules | Export is tracked as an `exports` job (`POST /v1/exports` + `GET /v1/exports/{id}`): produces JSON per table plus files, delivered by an emailed link and short-lived download URL valid 7 days before the archive expires. Offboarding records the verified signed request reference when it stops sign-ins. The operator offers a final export through an authorized owner handoff and records evidence of delivery or the owner's decline. The operator then deletes objects and calls `delete_tenant` within 30 days (06 §Retention) |
 | Result | Export archive; or the tenant is gone, with backups expiring within 35 days |
 
 Example: given an admin requests an export, then within 1 hour they receive a link to an archive containing every job, session, event, fix record and uploaded file of their tenant, and nothing of any other tenant.

@@ -37,9 +37,12 @@ type operation func(ctx context.Context, dsn string, stdout io.Writer) error
 func execute(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	var op operation
 	var err error
-	if len(args) > 0 && args[0] == "offboard-tenant" {
+	switch {
+	case len(args) > 0 && args[0] == "offboard-tenant":
 		op, err = parseOffboard(args[1:], stderr, getenv)
-	} else {
+	case len(args) > 0 && args[0] == "offboarding-export":
+		op, err = parseOffboardingExport(args[1:], stderr, getenv)
+	default:
 		op, err = parse(args, stderr)
 	}
 	if err != nil {
@@ -133,15 +136,16 @@ func parse(args []string, stderr io.Writer) (operation, error) {
 	case "mark-offboarding":
 		raw := fs.String("tenant-id", "", "tenant UUID")
 		confirm := fs.String("confirm", "", "exact tenant name")
+		request := fs.String("request-ref", "", "opaque reference to the verified signed request")
 		if err := parseFlags(); err != nil {
 			return nil, err
 		}
 		id, err := domain.ParseTenantID(*raw)
-		if err != nil || *confirm == "" {
+		if err != nil || *confirm == "" || *request == "" {
 			return nil, badUsage
 		}
 		return func(ctx context.Context, dsn string, _ io.Writer) error {
-			return store.MarkOffboarding(ctx, dsn, id, *confirm)
+			return store.MarkOffboarding(ctx, dsn, id, *confirm, *request)
 		}, nil
 	case "seed-catalogue":
 		path := fs.String("file", "scripts/seed-catalogue.json", "OEM catalogue JSON")

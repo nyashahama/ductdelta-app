@@ -89,9 +89,10 @@ func (s *TenantData) BuildExport(ctx context.Context, job domain.ExportJob, writ
 			return err
 		}
 		var status, name, email string
-		err := tx.QueryRow(ctx, `SELECT e.status,t.name,u.email::text FROM exports e
+		var finalOffboarding bool
+		err := tx.QueryRow(ctx, `SELECT e.status,t.name,u.email::text,e.final_offboarding FROM exports e
 			JOIN tenants t ON t.id=e.tenant_id JOIN users u ON u.id=e.requested_by
-			WHERE e.id=$1 FOR UPDATE OF e`, job.ExportID.String()).Scan(&status, &name, &email)
+			WHERE e.id=$1 FOR UPDATE OF e`, job.ExportID.String()).Scan(&status, &name, &email, &finalOffboarding)
 		if err != nil {
 			return libraryError(err)
 		}
@@ -110,6 +111,9 @@ func (s *TenantData) BuildExport(ctx context.Context, job domain.ExportJob, writ
 		if _, err := tx.Exec(ctx, `UPDATE exports SET status='ready',archive_key=$2,finished_at=now(),expires_at=now()+interval '7 days'
 			WHERE id=$1`, job.ExportID.String(), key); err != nil {
 			return err
+		}
+		if finalOffboarding {
+			return nil
 		}
 		message := domain.EmailMessage{IdempotencyKey: "export_ready/" + job.ExportID.String(),
 			Template: "export_ready", To: email, Vars: map[string]string{"ExportID": job.ExportID.String()}}

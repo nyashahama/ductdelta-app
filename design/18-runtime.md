@@ -96,11 +96,39 @@ Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on succ
 | `admin email-delivery show` | `--ref` | Prints durable submission state and a provider receipt when known |
 | `admin email-delivery reconcile` | `--ref`, `--provider`, `--message-id` | Records independently confirmed provider acceptance for a held or interrupted send. Never resubmits it |
 | `admin provision-tenant` | `--name`, `--tz`, `--units` (`imperial`\|`metric`), `--budget` (default `50`), `--admin-email`, `--admin-name` | Creates tenant + first active `admin` user in one transaction; prints tenant ID; enqueues invite email |
-| `admin mark-offboarding` | `--tenant-id`, `--confirm=<tenant-name>` | Sets `tenants.status = 'offboarding'` (immediately blocks sign-in & live tokens), revokes all `auth_sessions`, writes `audit_log` |
-| `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Verifies the exact name and offboarding status, waits out live upload URLs and running jobs, removes queued work, aborts multipart uploads and verifies the tenant's object prefix is empty, then calls `delete_tenant(tenant_id)` |
+| `admin mark-offboarding` | `--tenant-id`, `--confirm=<tenant-name>`, `--request-ref` | Records the verified signed request reference, immediately blocks sign-in and revokes live sessions |
+| `admin offboarding-export prepare` | `--tenant-id`, `--confirm`, `--request-ref` | Queues or reports the current final export. Prints the export ID and state |
+| `admin offboarding-export download` | `--tenant-id`, `--confirm`, `--request-ref`, `--export-id`, `--output` | Downloads a ready final export to a new mode-0600 file and prints its SHA-256 |
+| `admin offboarding-export record` | `--tenant-id`, `--confirm`, `--request-ref`, `--disposition=delivered\|declined`, `--evidence-ref`; for delivery, `--export-id` and `--sha256` | Attests documented delivery or the owner's documented decline. Ends CLI download access |
+| `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Requires the final export disposition, waits out live upload URLs and running jobs, removes queued work and tenant objects, then finalizes deletion |
 | `admin seed-catalogue` | `--file=scripts/seed-catalogue.json` | Idempotently inserts global `manufacturers` and `equipment_models` (`ON CONFLICT DO NOTHING`) |
 | `admin backfill-embeddings` | `--tenant-id` (optional), `--batch=200` | Enqueues `embed_page` River jobs for all `pages WHERE status = 'done' AND embedding IS NULL` (uses `pages_unembedded` index) |
 | `admin rebuild-session-states` | `--state-version=<n>`, `--batch=200` | Replays `session_events` through `domain.Reduce` for sessions with `state_version < n` and updates cached `sessions.state` |
+
+### Final tenant export
+
+1. Verify the tenant owner's signed request and recipient through the approved
+   support process. Keep the request, authorization and communication evidence
+   in that restricted system. Use opaque case references in command flags.
+2. Run `mark-offboarding` with the request reference. For a tenant marked by an
+   older release, rerun the command with the verified request reference. The
+   same reference is required for later handoff commands.
+3. Offer the archive to the verified recipient. If accepted, run
+   `offboarding-export prepare` and repeat it until the export is ready. A
+   failed or expired export can be prepared again. Preparation waits for running
+   tenant jobs and stops queued tenant work so it cannot change the final
+   snapshot. Download into a private directory and transfer the archive through
+   the approved secure channel.
+4. Obtain confirmation of receipt. Run `offboarding-export record` using
+   `delivered`, the export ID, its SHA-256 and the confirmation reference.
+   If the owner declines, use `declined` and the decline reference. An identical
+   record command can be retried. Keep the archive local only as long as the
+   approved transfer requires.
+5. Run `offboard-tenant`. A failed purge leaves the disposition in place for a
+   retry. Repeat within the 30-day offboarding window. The ordinary seven-day
+   archive expiry applies to final exports as well. Recording a disposition
+   ends application download access. Copies already transferred follow the
+   recipient's agreed handling process.
 
 ## 4. Container packaging and deployment
 

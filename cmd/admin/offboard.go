@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"io"
+	"net/http"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
@@ -23,13 +24,17 @@ func parseOffboard(args []string, stderr io.Writer, getenv func(string) string) 
 		return nil, badUsage
 	}
 	return func(ctx context.Context, dsn string, _ io.Writer) error {
-		objects, err := blob.NewS3(blob.S3Config{
-			Endpoint: getenv("BLOB_ENDPOINT"), Region: getenv("BLOB_REGION"), Bucket: getenv("BLOB_BUCKET"),
-			AccessKey: getenv("BLOB_ACCESS_KEY"), SecretKey: getenv("BLOB_SECRET_KEY"),
-		})
+		objects, err := offboardObjects(getenv, nil)
 		if err != nil {
 			return err
 		}
 		return store.FinalizeTenantOffboarding(ctx, dsn, id, *confirm, objects)
 	}, nil
+}
+
+func offboardObjects(getenv func(string) string, client *http.Client) (*blob.S3, error) {
+	return blob.NewS3(blob.S3Config{
+		Endpoint: getenv("BLOB_ENDPOINT"), Region: getenv("BLOB_REGION"), Bucket: getenv("BLOB_BUCKET"),
+		AccessKey: getenv("BLOB_ACCESS_KEY"), SecretKey: getenv("BLOB_SECRET_KEY"), HTTPClient: client,
+	})
 }

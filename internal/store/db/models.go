@@ -143,15 +143,16 @@ type EquipmentModel struct {
 }
 
 type Export struct {
-	ID            pgtype.UUID
-	TenantID      pgtype.UUID
-	Status        string
-	ArchiveKey    pgtype.Text
-	FailureReason pgtype.Text
-	RequestedBy   pgtype.UUID
-	CreatedAt     pgtype.Timestamptz
-	FinishedAt    pgtype.Timestamptz
-	ExpiresAt     pgtype.Timestamptz
+	ID               pgtype.UUID
+	TenantID         pgtype.UUID
+	Status           string
+	ArchiveKey       pgtype.Text
+	FailureReason    pgtype.Text
+	RequestedBy      pgtype.UUID
+	CreatedAt        pgtype.Timestamptz
+	FinishedAt       pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
+	FinalOffboarding bool
 }
 
 type FaultCode struct {
@@ -295,6 +296,19 @@ type ModelCallReservation struct {
 	Purpose    string
 	MaximumUsd pgtype.Numeric
 	StartedAt  pgtype.Timestamptz
+}
+
+type OffboardingReceipt struct {
+	TenantID      pgtype.UUID
+	RequestRef    string
+	ExportID      pgtype.UUID
+	ArchiveSha256 pgtype.Text
+	DownloadedAt  pgtype.Timestamptz
+	Disposition   pgtype.Text
+	EvidenceRef   pgtype.Text
+	RecordedAt    pgtype.Timestamptz
+	RecordedBy    pgtype.Text
+	FinalizedAt   pgtype.Timestamptz
 }
 
 type Page struct {
