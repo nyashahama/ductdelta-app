@@ -12,6 +12,14 @@ import (
 
 // FieldRepository persists field work in a tenant-scoped transaction.
 type FieldRepository interface {
+	CreateSite(context.Context, auth.Principal, domain.SiteInput) (domain.SiteRecord, bool, error)
+	GetSite(context.Context, auth.Principal, domain.SiteID) (domain.SiteRecord, error)
+	ListSites(context.Context, auth.Principal, domain.SiteFilter) ([]domain.SiteRecord, error)
+	UpdateSite(context.Context, auth.Principal, domain.SiteUpdate) (domain.SiteRecord, error)
+	CreateAsset(context.Context, auth.Principal, domain.AssetInput) (domain.AssetRecord, bool, error)
+	GetAsset(context.Context, auth.Principal, domain.AssetID) (domain.AssetDetail, error)
+	ListAssets(context.Context, auth.Principal, domain.AssetFilter) ([]domain.AssetRecord, error)
+	UpdateAsset(context.Context, auth.Principal, domain.AssetUpdate) (domain.AssetRecord, error)
 	CreateJob(context.Context, auth.Principal, domain.JobInput, string) (domain.JobRecord, bool, error)
 	GetJob(context.Context, auth.Principal, domain.JobID) (domain.JobRecord, error)
 	ListJobs(context.Context, auth.Principal, domain.JobFilter) ([]domain.JobRecord, error)

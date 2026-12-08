@@ -27,6 +27,7 @@ type Asset struct {
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	Version           int32
+	CreateFingerprint []byte
 }
 
 type AuditLog struct {
@@ -304,14 +305,15 @@ type SessionEvent struct {
 }
 
 type Site struct {
-	ID          pgtype.UUID
-	TenantID    pgtype.UUID
-	Name        string
-	Address     pgtype.Text
-	ExternalRef pgtype.Text
-	CreatedAt   pgtype.Timestamptz
-	UpdatedAt   pgtype.Timestamptz
-	Version     int32
+	ID                pgtype.UUID
+	TenantID          pgtype.UUID
+	Name              string
+	Address           pgtype.Text
+	ExternalRef       pgtype.Text
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	Version           int32
+	CreateFingerprint []byte
 }
 
 type Tenant struct {

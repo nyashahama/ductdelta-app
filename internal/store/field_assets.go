@@ -1,0 +1,257 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store/db"
+)
+
+func (f *Field) CreateAsset(ctx context.Context, actor auth.Principal, input domain.AssetInput) (domain.AssetRecord, bool, error) {
+	hash, err := fieldFingerprint(input)
+	if err != nil {
+		return domain.AssetRecord{}, false, err
+	}
+	date, err := fieldDate(input.InstalledOn)
+	if err != nil {
+		return domain.AssetRecord{}, false, err
+	}
+	var asset domain.AssetRecord
+	var created bool
+	err = WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		q := db.New(tx)
+		row, err := q.GetFieldAsset(ctx, pgUUID(input.ID))
+		if err == nil {
+			asset, err = replayAsset(row, hash)
+			return err
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err := checkAssetLinks(ctx, q, pgUUID(input.SiteID), nullableFieldID(input.EquipmentModelID)); err != nil {
+			return err
+		}
+		var photo pgtype.Text
+		if input.NameplatePhotoKey != nil {
+			photo = pgtype.Text{String: string(*input.NameplatePhotoKey), Valid: true}
+		}
+		id, err := q.InsertFieldAsset(ctx, db.InsertFieldAssetParams{
+			ID: pgUUID(input.ID), TenantID: pgUUID(actor.TenantID), SiteID: pgUUID(input.SiteID),
+			EquipmentModelID: nullableFieldID(input.EquipmentModelID), ManufacturerText: input.ManufacturerText,
+			ModelText: input.ModelText, Serial: fieldText(input.Serial), Refrigerant: fieldText(input.Refrigerant),
+			Voltage: fieldText(input.Voltage), InstalledOn: date, NameplatePhotoKey: photo, CreateFingerprint: hash,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			asset, err = assetInsertConflict(ctx, q, input, hash)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if photo.Valid {
+			updated, err := q.ReferenceAssetPhoto(ctx, db.ReferenceAssetPhotoParams{
+				PhotoKey: photo.String, UserID: pgUUID(actor.UserID),
+			})
+			if err != nil {
+				return err
+			}
+			if updated == 0 {
+				return domain.ErrNotFound
+			}
+		}
+		row, err = q.GetFieldAsset(ctx, id)
+		asset, created = fieldAsset(row), true
+		return err
+	})
+	return asset, created, err
+}
+
+func replayAsset(row db.GetFieldAssetRow, hash []byte) (domain.AssetRecord, error) {
+	if !bytes.Equal(row.Asset.CreateFingerprint, hash) {
+		return domain.AssetRecord{}, domain.ErrIdempotencyMismatch
+	}
+	return fieldAsset(row), nil
+}
+
+func assetInsertConflict(ctx context.Context, q *db.Queries, input domain.AssetInput, hash []byte) (domain.AssetRecord, error) {
+	row, err := q.GetFieldAsset(ctx, pgUUID(input.ID))
+	if err == nil {
+		return replayAsset(row, hash)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return domain.AssetRecord{}, err
+	}
+	if input.Serial == nil {
+		return domain.AssetRecord{}, domain.ErrConflict
+	}
+	id, err := q.FindAssetBySerial(ctx, db.FindAssetBySerialParams{
+		Manufacturer: input.ManufacturerText, Serial: fieldText(input.Serial),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.AssetRecord{}, domain.ErrConflict
+	}
+	if err != nil {
+		return domain.AssetRecord{}, err
+	}
+	row, err = q.GetFieldAsset(ctx, id)
+	if err != nil {
+		return domain.AssetRecord{}, err
+	}
+	return domain.AssetRecord{}, &domain.ConflictError{Current: fieldAsset(row)}
+}
+
+func checkAssetLinks(ctx context.Context, q *db.Queries, site, model pgtype.UUID) error {
+	if site.Valid {
+		if _, err := q.GetFieldSite(ctx, site); err != nil {
+			return fieldNotFound(err)
+		}
+	}
+	if model.Valid {
+		exists, err := q.FieldEquipmentExists(ctx, model)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return domain.ErrNotFound
+		}
+	}
+	return nil
+}
+
+func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.AssetID) (domain.AssetDetail, error) {
+	var detail domain.AssetDetail
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		q := db.New(tx)
+		row, err := q.GetFieldAsset(ctx, pgUUID(id))
+		if err != nil {
+			return fieldNotFound(err)
+		}
+		detail.AssetRecord = fieldAsset(row)
+		detail.History = []domain.AssetHistory{}
+		rows, err := q.ListAssetHistory(ctx, pgUUID(id))
+		for _, item := range rows {
+			entry := domain.AssetHistory{
+				JobID: domain.JobID(item.JobID.Bytes), OpenedAt: item.OpenedAt.Time.UTC(), Status: domain.JobStatus(item.Status),
+				ReportedFault: nullableFieldText(item.ReportedFault), FixRecordID: fieldID[domain.FixRecordID](item.FixRecordID),
+				SessionID: fieldID[domain.SessionID](item.SessionID),
+			}
+			if item.RootCause != "" {
+				entry.RootCause = &item.RootCause
+			}
+			if item.Outcome != "" {
+				outcome := domain.Outcome(item.Outcome)
+				entry.Outcome = &outcome
+			}
+			detail.History = append(detail.History, entry)
+		}
+		return err
+	})
+	return detail, err
+}
+
+func (f *Field) ListAssets(ctx context.Context, actor auth.Principal, filter domain.AssetFilter) ([]domain.AssetRecord, error) {
+	items := []domain.AssetRecord{}
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		rows, err := db.New(tx).ListFieldAssets(ctx, db.ListFieldAssetsParams{
+			BeforeID: pgUUID(filter.Before), SiteFilter: pgUUID(filter.Site), Query: filter.Query, PageSize: int64(filter.Limit),
+		})
+		for _, row := range rows {
+			items = append(items, fieldAsset(db.GetFieldAssetRow(row)))
+		}
+		return err
+	})
+	return items, err
+}
+
+func (f *Field) UpdateAsset(ctx context.Context, actor auth.Principal, patch domain.AssetUpdate) (domain.AssetRecord, error) {
+	date, err := fieldDate(patch.InstalledOn.Value)
+	if err != nil {
+		return domain.AssetRecord{}, err
+	}
+	var updated domain.AssetRecord
+	err = WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		q := db.New(tx)
+		request := struct {
+			ID      domain.AssetID
+			Version int
+			Patch   domain.AssetUpdate
+		}{patch.ID, patch.Version, patch}
+		updated, _, err = ReplayMutation(ctx, tx, actor, patch.Key, "patch_asset", request, func() (domain.AssetRecord, int, error) {
+			current, err := q.LockFieldAsset(ctx, pgUUID(patch.ID))
+			if err != nil {
+				return domain.AssetRecord{}, 0, fieldNotFound(err)
+			}
+			if patch.Version != int(current.Version) {
+				row, err := q.GetFieldAsset(ctx, current.ID)
+				if err != nil {
+					return domain.AssetRecord{}, 0, err
+				}
+				return domain.AssetRecord{}, 0, &domain.VersionMismatchError{Current: fieldAsset(row)}
+			}
+			site, model := nullableFieldID(patch.SiteID), nullableFieldID(patch.EquipmentModelID.Value)
+			if err := checkAssetLinks(ctx, q, site, model); err != nil {
+				return domain.AssetRecord{}, 0, err
+			}
+			err = q.PatchFieldAsset(ctx, db.PatchFieldAssetParams{
+				ID: current.ID, SiteID: site, SetEquipment: patch.EquipmentModelID.Present, EquipmentID: model,
+				Manufacturer: fieldText(patch.ManufacturerText), Model: fieldText(patch.ModelText),
+				SetSerial: patch.Serial.Present, Serial: fieldText(patch.Serial.Value),
+				SetRefrigerant: patch.Refrigerant.Present, Refrigerant: fieldText(patch.Refrigerant.Value),
+				SetVoltage: patch.Voltage.Present, Voltage: fieldText(patch.Voltage.Value),
+				SetInstalled: patch.InstalledOn.Present, InstalledOn: date,
+			})
+			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "assets_unique_serial" {
+				return domain.AssetRecord{}, 0, domain.ErrConflict
+			}
+			if err != nil {
+				return domain.AssetRecord{}, 0, err
+			}
+			row, err := q.GetFieldAsset(ctx, current.ID)
+			return fieldAsset(row), http.StatusOK, err
+		})
+		return err
+	})
+	return updated, err
+}
+
+func fieldDate(raw *string) (pgtype.Date, error) {
+	if raw == nil {
+		return pgtype.Date{}, nil
+	}
+	d, err := time.Parse(time.DateOnly, *raw)
+	return pgtype.Date{Time: d, Valid: err == nil}, err
+}
+
+func fieldAsset(row db.GetFieldAssetRow) domain.AssetRecord {
+	a := row.Asset
+	asset := domain.AssetRecord{
+		AssetInput: domain.AssetInput{
+			ID: domain.AssetID(a.ID.Bytes), SiteID: domain.SiteID(a.SiteID.Bytes),
+			EquipmentModelID: fieldID[domain.EquipmentModelID](a.EquipmentModelID), ManufacturerText: a.ManufacturerText, ModelText: a.ModelText,
+			Serial: nullableFieldText(a.Serial), Refrigerant: nullableFieldText(a.Refrigerant), Voltage: nullableFieldText(a.Voltage),
+		},
+		SiteName: row.SiteName, HasManuals: row.HasManuals, ExternalRef: nullableFieldText(a.ExternalRef), Version: int(a.Version),
+	}
+	if a.NameplatePhotoKey.Valid {
+		key := domain.UploadKey(a.NameplatePhotoKey.String)
+		asset.NameplatePhotoKey = &key
+	}
+	if a.InstalledOn.Valid {
+		date := a.InstalledOn.Time.Format(time.DateOnly)
+		asset.InstalledOn = &date
+	}
+	if asset.EquipmentModelID != nil {
+		asset.EquipmentModel = &domain.EquipmentModel{
+			ID: *asset.EquipmentModelID, Manufacturer: row.Manufacturer, Family: row.Family, Kind: row.Kind,
+		}
+	}
+	return asset
+}

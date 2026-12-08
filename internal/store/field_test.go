@@ -142,3 +142,40 @@ func TestFieldJobVersionedActionsReplayAndProtectAssignment(t *testing.T) {
 		t.Fatalf("former assignee read after reassign = %v", err)
 	}
 }
+
+func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5cd1")
+	site := domain.SiteInput{ID: siteID, Name: "Synthetic site"}
+	if _, created, err := f.app.CreateSite(ctx, f.tech, site); err != nil || !created {
+		t.Fatalf("site created = %t, %v", created, err)
+	}
+	if _, err := f.app.Site(ctx, f.other, siteID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign tenant site = %v", err)
+	}
+	first, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5cd2")
+	second, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5cd3")
+	serial := "A-741"
+	input := domain.AssetInput{ID: first, SiteID: siteID, ManufacturerText: "Trane", ModelText: "YSC", Serial: &serial}
+	saved, created, err := f.app.CreateAsset(ctx, f.tech, input)
+	if err != nil || !created || saved.SiteName != site.Name || saved.HasManuals {
+		t.Fatalf("new asset = %+v, %t, %v", saved, created, err)
+	}
+	if _, created, err := f.app.CreateAsset(ctx, f.tech, input); err != nil || created {
+		t.Fatalf("asset retry created = %t, %v", created, err)
+	}
+	input.ID = second
+	input.ManufacturerText = "TRANE"
+	var conflict *domain.ConflictError
+	if _, _, err := f.app.CreateAsset(ctx, f.tech, input); !errors.As(err, &conflict) || conflict.Current.(domain.AssetRecord).ID != first {
+		t.Fatalf("duplicate asset = %v", err)
+	}
+	if _, _, err := f.app.CreateAsset(ctx, f.other, input); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("asset linked to foreign site = %v", err)
+	}
+	detail, err := f.app.Asset(ctx, f.tech, first)
+	if err != nil || detail.ID != first || len(detail.History) != 0 {
+		t.Fatalf("asset detail = %+v, %v", detail, err)
+	}
+}
