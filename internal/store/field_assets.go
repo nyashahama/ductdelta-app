@@ -36,6 +36,15 @@ func (f *Field) CreateAsset(ctx context.Context, actor auth.Principal, input dom
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if input.EquipmentModelID == nil {
+			match, err := matchEquipmentModel(ctx, q, input.ManufacturerText, input.ModelText)
+			if err != nil {
+				return err
+			}
+			if match != nil {
+				input.EquipmentModelID = &match.ID
+			}
+		}
 		if err := checkAssetLinks(ctx, q, pgUUID(input.SiteID), nullableFieldID(input.EquipmentModelID)); err != nil {
 			return err
 		}

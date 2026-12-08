@@ -1,0 +1,97 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ fieldModels(models []domain.EquipmentModel, query, csrf string) {
+	<form method="get" action="/admin/models">
+		<label for="equipment-model-search">Find a model</label>
+		<input id="equipment-model-search" name="q" value={ query } maxlength="100" type="search"/>
+		<button type="submit">Search catalogue</button>
+	</form>
+	<details>
+		<summary>Add equipment model</summary>
+		<form method="post" action="/admin/models">
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="id" value={ newFieldKey() }/>
+			<label for="model-manufacturer">Manufacturer</label>
+			<input id="model-manufacturer" name="manufacturer" maxlength="100" required/>
+			<label for="model-family">Model family</label>
+			<input id="model-family" name="family" maxlength="100" required/>
+			<label for="model-pattern">Model number pattern</label>
+			<input id="model-pattern" name="model_pattern" maxlength="200" placeholder="^48TC" required/>
+			<label for="model-kind">Equipment type</label>
+			<select id="model-kind" name="kind" required>
+				<option value="rooftop">Rooftop</option>
+				<option value="split">Split</option>
+				<option value="chiller">Chiller</option>
+				<option value="refrigeration">Refrigeration</option>
+				<option value="other">Other</option>
+			</select>
+			<button type="submit">Add model</button>
+		</form>
+	</details>
+	if len(models) == 0 {
+		<p>No matching models.</p>
+	}
+	<ul class="records">
+		for _, model := range models {
+			<li>
+				<strong>{ model.Manufacturer + " " + model.Family }</strong>
+				<p>{ model.Kind }</p>
+			</li>
+		}
+	</ul>
+}
+
+templ fieldUsers(page fieldItems[auth.User], current domain.UserID, csrf string) {
+	<details>
+		<summary>Invite user</summary>
+		<form method="post" action="/admin/users">
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="id" value={ newFieldKey() }/>
+			<label for="invite-name">Name</label>
+			<input id="invite-name" name="name" maxlength="200" required/>
+			<label for="invite-email">Work email</label>
+			<input id="invite-email" name="email" type="email" maxlength="254" required/>
+			<label>Role @workspaceRole(auth.Tech)</label>
+			<button type="submit">Send invite</button>
+		</form>
+	</details>
+	<ul class="records">
+		for _, user := range page.Items {
+			<li>
+				<details>
+					<summary>{ user.Name }</summary>
+					<p>{ user.Email }</p>
+					<form method="post" action={ templ.SafeURL("/admin/users/" + user.ID.String()) }>
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<input type="hidden" name="version" value={ strconv.Itoa(user.Version) }/>
+						<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+						<label>Name <input name="name" value={ user.Name } maxlength="200" required/></label>
+						<label>Role @workspaceRole(user.Role)</label>
+						if user.ID != current {
+							<label class="check"><input type="checkbox" name="active" value="yes" checked?={ user.Active }/> Active account</label>
+						}
+						<button type="submit">Save user</button>
+					</form>
+				</details>
+			</li>
+		}
+	</ul>
+	if page.NextCursor != nil {
+		<a href={ templ.SafeURL(fieldUserNext(*page.NextCursor)) }>More users</a>
+	}
+}
+
+templ workspaceRole(current auth.Role) {
+	<select name="role" required>
+		<option value="tech" selected?={ current == auth.Tech }>Technician</option>
+		<option value="lead" selected?={ current == auth.Lead }>Lead</option>
+		<option value="admin" selected?={ current == auth.Admin }>Admin</option>
+	</select>
+}

@@ -30,6 +30,10 @@ templ fieldPage(title, csrf string, canManage bool, content templ.Component) {
 						<a href="/admin/jobs">Tenant jobs</a>
 						<a href="/admin/fixes">Fix reviews</a>
 						<a href="/admin/sites">Sites</a>
+						<a href="/admin/models">Models</a>
+						if isWorkspaceAdmin(ctx) {
+							<a href="/admin/users">Users</a>
+						}
 					}
 				</nav>
 			</header>

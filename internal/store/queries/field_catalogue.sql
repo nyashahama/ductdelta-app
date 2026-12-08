@@ -1,0 +1,35 @@
+-- name: ListEquipmentCatalogue :many
+SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
+FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
+WHERE sqlc.arg(query)::text = ''
+   OR strpos(lower(m.name::text), lower(sqlc.arg(query))) > 0
+   OR strpos(lower(e.family), lower(sqlc.arg(query))) > 0
+ORDER BY m.name, e.family, e.id
+LIMIT 100;
+
+-- name: CatalogueManufacturer :one
+SELECT id FROM manufacturers WHERE name = sqlc.arg(name);
+
+-- name: InsertCatalogueManufacturer :exec
+INSERT INTO manufacturers (name) VALUES ($1) ON CONFLICT (name) DO NOTHING;
+
+-- name: InsertCatalogueModel :one
+INSERT INTO equipment_models (id, manufacturer_id, family, model_pattern, kind)
+VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING
+RETURNING id;
+
+-- name: CatalogueModelByID :one
+SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
+FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
+WHERE e.id = sqlc.arg(id);
+
+-- name: CatalogueModelByFamily :one
+SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
+FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
+WHERE e.manufacturer_id = sqlc.arg(manufacturer_id) AND e.family = sqlc.arg(family);
+
+-- name: CatalogueModelsForManufacturer :many
+SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
+FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
+WHERE m.name = sqlc.arg(manufacturer)
+ORDER BY e.id;

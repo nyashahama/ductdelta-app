@@ -12,6 +12,8 @@ import (
 
 // FieldRepository persists field work in a tenant-scoped transaction.
 type FieldRepository interface {
+	CreateEquipmentModel(context.Context, auth.Principal, domain.EquipmentModelInput) (domain.EquipmentModel, bool, error)
+	ListEquipmentModels(context.Context, auth.Principal, string) ([]domain.EquipmentModel, error)
 	CloseFix(context.Context, auth.Principal, domain.FixClose, string) (domain.ConfirmedFix, int, error)
 	GetFix(context.Context, auth.Principal, domain.FixRecordID) (domain.ConfirmedFix, error)
 	ListFixes(context.Context, auth.Principal, domain.FixFilter) ([]domain.ConfirmedFix, error)

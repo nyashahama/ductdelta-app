@@ -180,3 +180,35 @@ func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
 		t.Fatalf("asset detail = %+v, %v", detail, err)
 	}
 }
+
+func TestEquipmentCatalogueRolesAndAssetMatching(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	modelID, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d11")
+	model := domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: modelID, Manufacturer: "Trane", Family: "Voyager", Kind: "rooftop"},
+		ModelPattern:   "^YSC",
+	}
+	if _, _, err := f.app.CreateEquipmentModel(ctx, f.tech, model); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tech created global model: %v", err)
+	}
+	if _, created, err := f.app.CreateEquipmentModel(ctx, f.lead, model); err != nil || !created {
+		t.Fatalf("lead created model = %t, %v", created, err)
+	}
+	if _, created, err := f.app.CreateEquipmentModel(ctx, f.lead, model); err != nil || created {
+		t.Fatalf("model retry created = %t, %v", created, err)
+	}
+	model.ModelPattern = "^TS"
+	if _, _, err := f.app.CreateEquipmentModel(ctx, f.lead, model); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("mismatched model retry = %v", err)
+	}
+	items, err := f.app.EquipmentModels(ctx, f.other, "voyager")
+	if err != nil || len(items) != 1 || items[0].ID != modelID {
+		t.Fatalf("global catalogue search = %+v, %v", items, err)
+	}
+	jobID := createFixJob(t, f)
+	job, err := f.app.JobDetail(ctx, f.tech, jobID)
+	if err != nil || job.Asset == nil || job.Asset.EquipmentModelID == nil || *job.Asset.EquipmentModelID != modelID {
+		t.Fatalf("confirmed asset match = %+v, %v", job.Asset, err)
+	}
+}

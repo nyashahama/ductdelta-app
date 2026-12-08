@@ -40,6 +40,10 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 	if h.features.Diagnosis != nil {
 		h.registerDiagnosisPages(mux)
 	}
+	if h.features.Identity != nil {
+		h.registerAdminUsers(mux)
+	}
+	h.registerCatalogueRoutes(mux)
 	h.registerAssetRoutes(mux)
 	h.registerFixRoutes(mux)
 	mux.HandleFunc("GET /static/field.css", func(w http.ResponseWriter, _ *http.Request) {
