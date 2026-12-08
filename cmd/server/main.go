@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/config"
+	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/web"
 )
 
@@ -32,9 +33,21 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	pool, err := store.OpenPool(ctx, cfg.DatabaseURL, cfg.DBMinConns, cfg.DBMaxConns)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	hub, err := store.OpenNotifyHub(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer hub.Close()
+	logger = cfg.Logger(os.Stdout)
+	mux := web.NewMux(func(probe context.Context) error { return store.Ready(probe, pool) })
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           web.NewHandler(),
+		Handler:           web.Middleware(cfg, logger, mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
