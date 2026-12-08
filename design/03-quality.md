@@ -30,6 +30,31 @@ Anthropic before onboarding past 10 tenants.
 | Offline outbox sync (20 items, 3G) | ≤ 10 s | Device test on throttled network |
 | App cold start to Jobs list | ≤ 3 s on the reference low-end Android | Manual device test per release |
 
+### Local manual ingestion measurement
+
+On 8 December 2026, a 300-page synthetic manual with selectable text and diagrams
+reached `ready` with all 300 embeddings in **6 min 49 s** from the start of
+registration. The source was **10,027,222 bytes**. Registration downloaded it once
+to verify the upload and the ingest worker downloaded it once. Both reads came
+from the production S3 adapter against a local Moto emulator.
+
+The run used disposable PostgreSQL 18, River with four ingest workers and four
+embedding workers, and production PDFium. The test analyzer and embedder returned
+synthetic responses. River recovered from a PDFium startup deadline and page-image
+upload deadlines during the run. This observation is within the 30-minute target.
+Live inference latency, live object storage latency, and p95 require further runs.
+
+Run the opt-in fixture against a disposable Unix-socket PostgreSQL environment.
+To use Moto, create `ductdelta-ingest-proof` in a local instance and set
+`DUCTDELTA_INGEST_SCALE_S3_URL` to its loopback URL. Omitting the URL uses the in-memory
+object store fixture.
+
+```sh
+DUCTDELTA_REQUIRE_POSTGRES=1 DUCTDELTA_RUN_INGEST_SCALE=1 \
+  DUCTDELTA_INGEST_SCALE_S3_URL=http://127.0.0.1:58374 \
+  go test -v ./internal/store -run '^TestManualIngest300Pages$' -count=1 -timeout 35m
+```
+
 ## Availability
 
 - API and back office: 99.5% monthly (≈ 3.6 h downtime), measured by an external uptime check every minute.
