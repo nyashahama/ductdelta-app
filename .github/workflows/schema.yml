@@ -3,6 +3,8 @@ name: Schema
 on:
   pull_request:
     paths:
+      - internal/store/migrations/**
+      - design/tools/generate-schema.sh
       - design/schema.sql
       - design/schema_test.sql
       - design/tools/check-schema.sh
@@ -25,6 +27,7 @@ jobs:
           echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/no-main.conf
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-18 postgresql-18-pgvector
+      - run: design/tools/generate-schema.sh --check
       - name: Apply and test the schema on a disposable cluster
         run: design/tools/check-schema.sh
         env:

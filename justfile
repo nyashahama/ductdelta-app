@@ -18,12 +18,27 @@ db-down:
 dev:
     go run ./cmd/server
 
+# Apply the release migrations as the owner.
+migrate:
+    go run ./cmd/admin migrate up
+
+# Start the River worker with the runtime role.
+worker:
+    go run ./cmd/worker
+
+# Regenerate the SQL bindings, HTML templates, and schema snapshot.
+gen:
+    test "$(sqlc version)" = "v1.31.1"
+    sqlc generate
+    go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate
+    design/tools/generate-schema.sh
+
 # The required checks for Go changes.
 check:
     test -z "$(gofmt -l .)" || (gofmt -l . && echo "gofmt: files above need formatting" && exit 1)
     go vet ./...
     golangci-lint run ./...
-    go test ./...
+    DUCTDELTA_REQUIRE_POSTGRES=1 go test ./...
     go tool govulncheck ./...
 
 # Format Go code.

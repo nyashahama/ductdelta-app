@@ -9,7 +9,7 @@ v2 is in progress on the `rewrite` branch. Start with [the design](design/README
 
 ## Layout
 
-- `cmd/` — binaries (`server` today; `worker` and `bench` arrive with their milestones)
+- `cmd/` — binaries (HTTP server, River worker and owner-only admin CLI)
 - `internal/` — Go packages, one domain idea each (see [repo layout](design/repo-layout.md))
 - `apps/mobile/` — the Expo field app
 - `design/` — the design and decisions
@@ -20,9 +20,16 @@ v2 is in progress on the `rewrite` branch. Start with [the design](design/README
 Requirements are in [setup](design/setup.md). Then:
 
 ```sh
+just db-up          # print the two DSNs for the local Unix socket
 cp .env.example .env
-just db-up          # local PostgreSQL 18 on a Unix socket
-just dev            # server on :8080 (GET /healthz)
+# Fill in DATABASE_URL and DATABASE_OWNER_URL from db-up and set AUTH_CODE_SECRET
+# with openssl rand -hex 32. Use EMAIL_PROVIDER=log only for a local inbox.
+set -a
+. ./.env
+set +a
+just migrate
+just dev            # server on :8080, with /healthz and /readyz
+# In a second terminal, export the same .env and run just worker.
 just check          # gofmt, vet, lint, tests, govulncheck
 just mobile         # Expo dev server
 just mobile-check   # mobile typecheck
