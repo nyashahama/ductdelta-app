@@ -91,6 +91,9 @@ templ fieldJobDetails(job domain.JobRecord, csrf string, admin bool) {
 	<p>Opened <time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time></p>
 	if job.AssetID == nil {
 		<p>No asset linked.</p>
+		if !admin && (job.Status == domain.JobOpen || job.Status == domain.JobInProgress) {
+			<a href={ templ.SafeURL("/app/jobs/" + job.ID.String() + "/identify") }>Link an asset</a>
+		}
 	} else {
 		<a href={ templ.SafeURL("/app/assets/" + job.AssetID.String()) }>View asset history</a>
 	}

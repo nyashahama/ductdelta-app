@@ -23,6 +23,7 @@ type fieldHandlers struct {
 // RegisterField mounts the field-work API and its server-rendered pages.
 func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Credentials) {
 	h := fieldHandlers{service: service, creds: credentials}
+	h.registerAssetRoutes(mux)
 	mux.HandleFunc("GET /static/field.css", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = w.Write([]byte(fieldCSS))
