@@ -41,6 +41,10 @@ On 8 December 2026, three `cmd/server` processes and two `cmd/worker` processes 
 
 k6 exited 99. All 300 watchers connected. Independent five-second samples from the three servers showed at least 300 open streams in 172 of the 180 sustained-phase observations. The other eight showed 296–299. There were 28–68 runtime database connections during this interval. The release sign-in endpoint returned 202 and a worker completed its queued email. The original measurements are under `ductdelta-load-eUbfTF/baseline-1ef2cf4` in the local harness state directory. [Staging workload](staging.md)
 
+The same release binaries and workload ran again on the retained corpus with PostgreSQL `shared_buffers=2GB`. The first run used 128 MB. The server, worker and k6 scenario checksums matched across runs. Across 3,998 searches, p95 was 1,954.54 ms and p99 was 4,137.36 ms. Six arrivals dropped. CRUD was 26.42 ms p95 and first progress was 81 ms p95. All 51,018 completed checks passed, the HTTP error rate was zero and tenant leakage was zero. There were 300 distinct watchers and 172 of 180 sustained-phase observations had at least 300 open streams. Seven of nine thresholds passed. The two trials used a shared development workstation. The second trial establishes that changing the buffer allocation alone did not meet the gates in this workload. Its measurements are in `ductdelta-load-eUbfTF/buffers-2gb-eed39fe`.
+
+A separate comparison ran the generated ranking statement at four arrivals per second across the same 50 tenants. It compared the original external vector storage with an inline copy. The ordered page IDs and exact scores matched for all 400 paired searches. SQL p95 went from 2,267 ms to 2,456 ms with the inline copy. Heap and TOAST block reads grew from 4.84 million to 11.48 million. The original release storage format remains in use.
+
 ## Sustained release concurrency
 
 On 2026-12-08 the `504edc9` release sources ran three servers and two workers
