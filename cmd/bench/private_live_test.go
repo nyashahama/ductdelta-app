@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
@@ -24,6 +25,8 @@ func TestPrivateCorpusUsesProductionHybridSearchAndPageImages(t *testing.T) {
 	const distractorText = "Compressor coolant temperature varies by mode."
 	const query = "Damper movement"
 	const privateImage = "synthetic image bytes"
+	const caseLabel = "evaluation-case-hidden-answer"
+	nameplate := "Trainer model A " + strings.Repeat("Ω", 100) + " second label"
 	var queryCalls, docCalls int
 	embedder := &benchEmbedder{provider: localEmbedder(func(_ context.Context, input, kind string) ([]float32, error) {
 		vector := make([]float32, embed.Dimensions)
@@ -48,6 +51,19 @@ func TestPrivateCorpusUsesProductionHybridSearchAndPageImages(t *testing.T) {
 		last := req.Messages[len(req.Messages)-1]
 		switch {
 		case len(last.Tools) == 0:
+			var snapshot struct {
+				Source  string
+				Manuals int `json:"available_manual_count"`
+			}
+			prefix := req.Messages[0].Text
+			if strings.Contains(prefix, caseLabel) {
+				t.Fatal("private case identifier leaked into the diagnostic prompt")
+			}
+			if json.Unmarshal([]byte(prefix), &snapshot) != nil || snapshot.Source != "session_start" ||
+				snapshot.Manuals != 2 || !strings.Contains(prefix, "Trainer model A") || !strings.Contains(prefix, "Debris in track") ||
+				!strings.Contains(last.Text, nameplate) {
+				t.Fatal("private benchmark skipped the production session snapshot or lost its supplied evidence")
+			}
 			return llm.TurnResult{Calls: []llm.ToolCall{{ID: "search", Name: "search_manual", Input: json.RawMessage(`{"query":"Damper movement"}`)}}}, nil
 		case last.Tools[0].ID == "search":
 			var body struct{ Hits []domain.PageHit }
@@ -76,8 +92,8 @@ func TestPrivateCorpusUsesProductionHybridSearchAndPageImages(t *testing.T) {
 		return llm.TurnResult{Output: data, Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 10, OutputTokens: 10, CostUSD: .0002}}, err
 	})
 	run := startLiveBench(t, model, 25, embedder)
-	s := scenario{ID: "scope-test", Symptom: "Supply does not respond."}
-	c := privateCase{Nameplate: "Trainer model A", Pages: []sourcePage{{ID: "relevant", Title: "Trainer service guide", Number: 2, Kind: "wiring", text: targetText, image: []byte(privateImage)},
+	s := scenario{ID: caseLabel, Symptom: "Supply does not respond."}
+	c := privateCase{Nameplate: nameplate, Pages: []sourcePage{{ID: "relevant", Title: "Trainer service guide", Number: 2, Kind: "wiring", text: targetText, image: []byte(privateImage)},
 		{ID: "other", Title: "Distractor", Number: 3, Kind: "spec", text: distractorText}},
 		PriorFixes: []sourceFix{{ID: "held-fix", Symptom: "Damper movement was restricted", Cause: "Debris in track", Action: "Removed debris", Outcome: "held"}}}
 	unit := run.seedPrivateCase(t, s, c, images)

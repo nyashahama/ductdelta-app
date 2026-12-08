@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/brain"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/library"
@@ -167,22 +168,24 @@ func TestLiveBenchmark(t *testing.T) {
 }
 
 type liveBudgetJob struct {
-	context   brain.Context
-	tenant    domain.TenantID
-	startedBy domain.UserID
-	aliases   map[string]string
-	evidence  map[string]string
-	private   bool
+	context       brain.Context
+	tenant        domain.TenantID
+	startedBy     domain.UserID
+	aliases       map[string]string
+	evidence      map[string]string
+	private       bool
+	nameplateNote string
 }
 type liveBench struct {
-	engine                           *brain.Engine
-	retrieval                        *brain.LibraryRetrieval
-	budget                           *store.ModelBudget
-	technician                       technicianSelector
-	embedder                         *benchEmbedder
-	owner                            *pgx.Conn
-	tenant, user, site, manufacturer string
-	ceiling, committed, unresolved   int64
+	engine                         *brain.Engine
+	retrieval                      *brain.LibraryRetrieval
+	sessions                       *store.Sessions
+	budget                         *store.ModelBudget
+	technician                     technicianSelector
+	embedder                       *benchEmbedder
+	owner                          *pgx.Conn
+	tenant, user, site, model      string
+	ceiling, committed, unresolved int64
 }
 
 func newLiveBench(t *testing.T, model llm.StepModel, ceiling float64) *liveBench {
@@ -214,13 +217,13 @@ func startLiveBench(t *testing.T, model llm.StepModel, ceiling float64, embedder
 	if embedder != nil {
 		queryEmbedder = embedder
 	}
-	r.retrieval = brain.NewRetrieval(store.NewSessions(pool), library.NewSearcher(store.NewSearchStore(pool), queryEmbedder))
+	r.sessions = store.NewSessions(pool)
+	r.retrieval = brain.NewRetrieval(r.sessions, library.NewSearcher(store.NewSearchStore(pool), queryEmbedder))
 	r.engine = brain.New(model, r.retrieval)
-	r.manufacturer = r.id(t)
-	r.exec(t, "INSERT INTO manufacturers(id,name) VALUES($1,'Benchmark Equipment')", r.manufacturer)
-	if embedder == nil {
-		r.initTenant(t)
-	}
+	maker := r.id(t)
+	r.model = r.id(t)
+	r.exec(t, "INSERT INTO manufacturers(id,name) VALUES($1,'Benchmark Equipment')", maker)
+	r.exec(t, "INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind) VALUES($1,$2,'Training equipment','DD','other')", r.model, maker)
 	return r
 }
 
@@ -249,7 +252,7 @@ func (r *liveBench) exec(t *testing.T, query string, args ...any) {
 }
 func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 	t.Helper()
-	unit := r.seedJob(t, s, "Synthetic Bench "+s.ID+"; see related manual pages and service history.")
+	unit := r.seedJob(t, s, "Synthetic trainer")
 	model := unit.context.EquipmentModelID.String()
 	if s.Tool != "" && len(s.PriorFixes) == 0 {
 		doc, page := r.id(t), r.id(t)
@@ -258,7 +261,7 @@ func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 		r.exec(t, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,sha256,uploaded_by,referenced_at)
 			VALUES($1,$2,'manual','application/pdf',1,$3,$4,now())`, key, r.tenant, digest[:], r.user)
 		r.exec(t, `INSERT INTO documents(id,tenant_id,title,kind,blob_key,sha256,page_count,status,uploaded_by)
-			VALUES($1,$2,$3,'service',$4,$5,1,'ready',$6)`, doc, r.tenant, "Synthetic Service "+s.ID, key, digest[:], r.user)
+			VALUES($1,$2,$3,'service',$4,$5,1,'ready',$6)`, doc, r.tenant, "Synthetic service manual", key, digest[:], r.user)
 		r.exec(t, `INSERT INTO document_models(tenant_id,document_id,equipment_model_id) VALUES($1,$2,$3)`, r.tenant, doc, model)
 		text := livePage(s)
 		unit.aliases["manual-"+s.ID], unit.evidence[page] = page, text
@@ -276,6 +279,24 @@ func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 	for _, f := range s.PriorFixes {
 		r.seedFix(t, unit, sourceFix{ID: f.ID, Symptom: s.Symptom, Cause: f.Cause, Action: "Documented inspection", Outcome: f.Outcome})
 	}
+	return r.snapshotSession(t, s, unit)
+}
+
+func (r *liveBench) snapshotSession(t *testing.T, s scenario, unit liveBudgetJob) liveBudgetJob {
+	t.Helper()
+	ctx := t.Context()
+	sessionID, _ := domain.ParseSessionID(r.id(t))
+	p := auth.Principal{TenantID: unit.tenant, UserID: unit.startedBy, Role: auth.Tech}
+	started, err := r.sessions.Start(ctx, p, store.StartSession{ID: sessionID, JobID: unit.context.JobID, Symptom: s.Symptom, Source: "typed"})
+	if err != nil || started.Lease == nil {
+		t.Fatal("could not start the benchmark diagnostic session")
+	}
+	generation, err := r.sessions.Generation(ctx, unit.tenant, sessionID, *started.Lease)
+	if err != nil {
+		t.Fatal("could not load the benchmark session context")
+	}
+	unit.context = brain.Context{JobID: generation.JobID, AssetID: generation.AssetID,
+		EquipmentModelID: generation.ModelID, PromptContext: generation.PromptContext}
 	return unit
 }
 
@@ -295,22 +316,31 @@ func (r *liveBench) seedFix(t *testing.T, unit liveBudgetJob, f sourceFix) {
 
 func (r *liveBench) seedJob(t *testing.T, s scenario, nameplate string) liveBudgetJob {
 	t.Helper()
-	model, asset, job := r.id(t), r.id(t), r.id(t)
-	r.exec(t, `INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind) VALUES($1,$2,$3,$3,'other')`, model, r.manufacturer, s.ID)
+	r.initTenant(t)
+	asset, job := r.id(t), r.id(t)
+	label := []rune(nameplate)
+	modelText := string(label[:min(len(label), 100)])
+	var note string
+	if len(label) > 100 {
+		// A corpus can supply a longer free-form nameplate than the asset field.
+		// Preserve it as a technician observation in the same session.
+		note = nameplate
+	}
 	r.exec(t, `INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text)
-	         VALUES($1,$2,$3,$4,'Synthetic Bench',$5)`, asset, r.tenant, r.site, model, s.ID)
+	         VALUES($1,$2,$3,$4,'Synthetic Bench',$5)`, asset, r.tenant, r.site, r.model, modelText)
 	r.exec(t, `INSERT INTO jobs(id,tenant_id,asset_id,assigned_to,created_by,reported_fault) VALUES($1,$2,$3,$4,$4,$5)`, job, r.tenant, asset, r.user, s.Symptom)
 	tenant, _ := domain.ParseTenantID(r.tenant)
 	user, _ := domain.ParseUserID(r.user)
-	modelID, _ := domain.ParseEquipmentModelID(model)
+	modelID, _ := domain.ParseEquipmentModelID(r.model)
 	jobID, _ := domain.ParseJobID(job)
 	assetID, _ := domain.ParseAssetID(asset)
 	unit := domain.Imperial
 	if slices.ContainsFunc(s.Readings, func(q domain.Quantity) bool { return q.Unit == domain.KPa || q.Unit == domain.DegC }) {
 		unit = domain.Metric
 	}
-	return liveBudgetJob{tenant: tenant, startedBy: user, aliases: map[string]string{}, evidence: map[string]string{}, context: brain.Context{
-		JobID: jobID, AssetID: assetID, EquipmentModelID: &modelID, Nameplate: nameplate, UnitSystem: unit,
+	r.exec(t, "UPDATE tenants SET unit_system=$2 WHERE id=$1", r.tenant, unit)
+	return liveBudgetJob{tenant: tenant, startedBy: user, nameplateNote: note, aliases: map[string]string{}, evidence: map[string]string{}, context: brain.Context{
+		JobID: jobID, AssetID: assetID, EquipmentModelID: &modelID,
 	}}
 }
 
@@ -352,6 +382,13 @@ func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob
 	events := logEvents{}
 	if err := events.add(domain.EventSymptom, domain.SymptomPayload{PayloadVersion: v, Text: s.Symptom, Source: "typed"}); err != nil {
 		return got, total, err
+	}
+	for label := []rune(unit.nameplateNote); len(label) > 0; {
+		n := min(len(label), 4000)
+		if err := events.add(domain.EventNote, domain.NotePayload{PayloadVersion: v, Text: string(label[:n])}); err != nil {
+			return got, total, err
+		}
+		label = label[n:]
 	}
 	readings := append([]domain.Quantity{}, s.Readings...)
 	usedCorrection, skipped := false, false
@@ -479,15 +516,22 @@ func (f localWireModel) Turn(ctx context.Context, req llm.TurnRequest) (llm.Turn
 }
 
 func TestLiveHarnessUsesProductionTenantRetrieval(t *testing.T) {
+	const caseLabel = "evaluation-case-hidden-answer"
 	seenEvidence := false
 	model := localWireModel(func(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
 		last := req.Messages[len(req.Messages)-1]
 		if len(last.Tools) == 0 {
+			if strings.Contains(req.Messages[0].Text, caseLabel) {
+				t.Fatal("synthetic case identifier leaked into the asset context")
+			}
 			return llm.TurnResult{Calls: []llm.ToolCall{{ID: "local", Name: "search_manual", Input: json.RawMessage(`{"query":"contactor"}`)}}}, nil
 		}
 		var body struct{ Hits []domain.PageHit }
 		if err := json.Unmarshal([]byte(last.Tools[0].Text), &body); err != nil || len(body.Hits) != 1 {
 			t.Fatalf("retrieved evidence = %+v, %v", body, err)
+		}
+		if strings.Contains(body.Hits[0].Title, caseLabel) {
+			t.Fatal("synthetic case identifier leaked into the manual title")
 		}
 		seenEvidence = true
 		card := domain.StepCard{Kind: domain.StepConclude, Title: "Review findings", Instruction: "Review the result with your lead.",
@@ -497,7 +541,7 @@ func TestLiveHarnessUsesProductionTenantRetrieval(t *testing.T) {
 		return llm.TurnResult{Output: data, Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 10, OutputTokens: 10, CostUSD: .0002}}, err
 	})
 	run := newLiveBench(t, model, 25)
-	s := scenario{ID: "scope-test", Symptom: "No contactor response.", Cause: "Pitted contactor contacts", Tool: "search_manual"}
+	s := scenario{ID: caseLabel, Symptom: "No contactor response.", Cause: "Pitted contactor contacts", Tool: "search_manual"}
 	unit := run.seed(t, s)
 	got, _, err := run.evaluate(t.Context(), s, unit, 2)
 	if err != nil || !seenEvidence || len(got.Cards) != 1 || !got.Cards[0].Citations[0].Verified {

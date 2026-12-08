@@ -81,7 +81,6 @@ func newPrivateEmbedder() (*benchEmbedder, *voyageBudget, error) {
 
 func (r *liveBench) seedPrivateCase(t *testing.T, s scenario, c privateCase, images benchmarkImages) liveBudgetJob {
 	t.Helper()
-	r.initTenant(t)
 	unit := r.seedJob(t, s, c.Nameplate)
 	unit.private = true
 	pageCount := map[string]int{}
@@ -100,7 +99,7 @@ func (r *liveBench) seedPrivateCase(t *testing.T, s scenario, c privateCase, ima
 	for _, fix := range c.PriorFixes {
 		r.seedFix(t, unit, fix)
 	}
-	return unit
+	return r.snapshotSession(t, s, unit)
 }
 
 func (r *liveBench) seedPrivateDocument(t *testing.T, unit liveBudgetJob, title string, pageCount int) string {

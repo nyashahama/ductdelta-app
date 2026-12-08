@@ -87,9 +87,11 @@ references in the team's approved storage.
 
 The live runner requires a separate, approved spending ceiling and a configured
 Anthropic credential. It seeds synthetic manuals and prior fixes into a
-disposable socket-only PostgreSQL 18 cluster, runs the production text
-retrieval and structured-output paths, and applies the independent oracle to
-the resulting cards. The provider is never invoked by the default test suite.
+disposable socket-only PostgreSQL 18 cluster. Each case starts a session through the
+production store after its library and history are present. The model receives the
+same frozen asset context as a technician session. Each case has its own tenant. Case
+identifiers stay out of the model input and generated manual titles. The runner exercises production
+retrieval and structured output, then applies the independent oracle to the cards. The provider is never invoked by the default test suite.
 
 Set `DUCTDELTA_BENCH_MAX_USD` to the approved ceiling and invoke
 `DUCTDELTA_RUN_LIVE_BENCH=1 go test -count=1 -v ./cmd/bench -run '^TestLiveBenchmark$'`.
@@ -126,7 +128,8 @@ numbers and source aliases in the oracle. Use `corpus.json` to supply the
 nameplate and a case-specific library built independently from the diagnosis.
 Include relevant source pages and plausible distractors. Add prior fixes only
 where the records establish that history. Use empty arrays for an explicit
-no-library case.
+no-library case. For free-form nameplates longer than the asset model field, the
+runner also sends the complete supplied text as a technician observation.
 
 ```json
 {
