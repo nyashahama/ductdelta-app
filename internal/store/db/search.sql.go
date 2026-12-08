@@ -133,20 +133,24 @@ WITH input AS MATERIALIZED (
   WHERE tsv @@ (SELECT terms FROM input)
   ORDER BY relevance DESC,id LIMIT 30
 ), coarse AS MATERIALIZED (
-  SELECT e.id, v.coarse <=> (SELECT search_halfvector(vector) FROM input) AS distance
+  SELECT e.id,e.embedding, v.coarse <=> (SELECT search_halfvector(vector) FROM input) AS distance
   FROM eligible e LEFT JOIN page_search_vectors v ON v.tenant_id=(SELECT current_tenant()) AND v.page_id=e.id
   WHERE e.embedding IS NOT NULL AND (SELECT vector FROM input) IS NOT NULL
+), seed AS (
+  SELECT embedding FROM coarse WHERE distance IS NOT NULL ORDER BY distance,id LIMIT 30
+), bounds AS (
+  SELECT count(*) AS seeded, max(embedding <=> (SELECT vector FROM input)) AS exact FROM seed
 ), cutoff AS (
-  SELECT max(seed.distance) AS distance FROM (
-    SELECT distance FROM coarse WHERE distance IS NOT NULL ORDER BY distance LIMIT 30
-  ) seed
+  -- Thirty real distances give an upper bound on the true 30th result.
+  -- Convert it to a half-precision bound using both direction and kernel errors.
+  SELECT CASE WHEN seeded=30 AND exact BETWEEN 0 AND 2 THEN least(
+    exact + 0.002,
+    0.000252 + 0.5 * power(sqrt(2 * (exact + 0.000252)) + 0.000984, 2)
+  ) ELSE 'Infinity'::float8 END AS distance FROM bounds
 ), nearest AS MATERIALIZED (
-  -- Each certified distance differs from the original by less than 0.002.
-  -- Keep both error margins at the cutoff and rank survivors at full precision.
-  SELECT p.id, (p.embedding <=> (SELECT vector FROM input)) + 0.0 AS distance
-  FROM coarse c JOIN pages p ON p.id=c.id
-  WHERE c.distance IS NULL OR c.distance <= (SELECT distance FROM cutoff) + 0.004
-  ORDER BY distance,p.id LIMIT 30
+  SELECT c.id,(c.embedding <=> (SELECT vector FROM input)) + 0.0 AS distance
+  FROM coarse c WHERE c.distance IS NULL OR c.distance <= (SELECT distance FROM cutoff)
+  ORDER BY distance,c.id LIMIT 30
 ), ranks AS (
   SELECT id,row_number() OVER(ORDER BY relevance DESC,id) AS rank FROM keywords
   UNION ALL

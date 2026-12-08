@@ -11,6 +11,44 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+func TestSearchKeepsWinnerOutsideExactSeedCutoff(t *testing.T) {
+	searcher, tenant, model, pg := searchFixture(t, 40)
+	ctx := t.Context()
+	owner, err := pgx.Connect(ctx, pg.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close(context.Background()) }()
+	query := make([]float32, 1024)
+	query[0] = 1
+	rows, err := owner.Query(ctx, `WITH changed AS (
+		UPDATE pages p SET embedding=((CASE WHEN number=1
+			THEN ARRAY[1.00048::real,1.00050::real]
+			ELSE ARRAY[1.00051::real,1.00055::real] END) || array_fill(0::real,ARRAY[1022]))::vector
+		FROM documents d WHERE d.id=p.document_id AND d.tenant_id=$1 AND d.title='Manual 0'
+		RETURNING p.number,p.embedding
+	) SELECT embedding <=> $2::text::vector,
+	         search_halfvector(embedding) <=> search_halfvector($2::text::vector)
+	  FROM changed WHERE number IN (1,2) ORDER BY number`, tenant.String(), pgvector.NewVector(query).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type distances struct{ Exact, Coarse float64 }
+	pair, err := pgx.CollectRows(rows, pgx.RowToStructByPos[distances])
+	if err != nil || len(pair) != 2 {
+		t.Fatalf("seed distances: %v, %v", pair, err)
+	}
+	// All 39 seed alternatives have the second row's scores. A cutoff with
+	// zero error margin would exclude the actual winner, including after reranking the seeds.
+	if pair[0].Exact >= pair[1].Exact || pair[0].Coarse <= math.Max(pair[1].Exact, pair[1].Coarse) {
+		t.Fatalf("fixture does not invert the first full and coarse ranks: %v", pair)
+	}
+	result, err := searcher.Search(ctx, tenant, domain.SearchRequest{Query: "unmatched", EquipmentModelID: &model})
+	if err != nil || len(result.Hits) == 0 || result.Hits[0].PageNumber != 1 {
+		t.Fatalf("full precision winner: %+v, %v", result.Hits, err)
+	}
+}
+
 func TestSearchMatchesExactCosineWithNearTiesAndMissingVectors(t *testing.T) {
 	_, tenant, model, pg := searchFixture(t, 64)
 	ctx := t.Context()
