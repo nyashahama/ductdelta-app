@@ -259,7 +259,10 @@ steps, latency, tokens, and cost. Both runners save private JSON files with
 unique UTC timestamps in the ignored `evals/results/` directory and emit a
 summary table. The offline command also emits machine-readable JSON on
 standard output. Semantic citation validity requires independent review of
-the claim and supporting source.
+the claim and supporting source. The private pilot command checks a review for
+each citation against the exact candidate report and the quality thresholds
+in 03. It also checks the accepted baseline against the same case and corpus
+fingerprint. [Review and comparison commands](../evals/README.md#private-pilot-acceptance)
 
 Private hybrid evaluations use an approved independent corpus. Each case has
 its own tenant and retrieved manual pages, prior fixes, or an explicitly

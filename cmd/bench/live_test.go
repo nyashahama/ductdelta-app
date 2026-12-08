@@ -60,7 +60,7 @@ func TestLiveBenchmark(t *testing.T) {
 	expected := map[string]expectation{}
 	for _, w := range oracle {
 		if _, seen := expected[w.ID]; seen {
-			t.Fatalf("duplicate oracle %s", w.ID)
+			t.Fatal("duplicate oracle case ID")
 		}
 		expected[w.ID] = w
 	}
@@ -79,7 +79,7 @@ func TestLiveBenchmark(t *testing.T) {
 	var readImage llm.StepImage
 	images := make(benchmarkImages)
 	if private {
-		mode = "provider-backed-private-hybrid"
+		mode = privateHybridMode
 		embedder, embeddingBudget, err = newPrivateEmbedder()
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +104,7 @@ func TestLiveBenchmark(t *testing.T) {
 		want := expected[input.ID]
 		t.Run(fmt.Sprintf("case_%02d", index+1), func(t *testing.T) {
 			started := time.Now()
-			result := caseResult{ID: input.ID, Usage: &benchmarkUsage{},
+			result := caseResult{ID: input.ID, ExecutionFailed: true, Usage: &benchmarkUsage{},
 				caseAssessment: assessCase(want, observation{})}
 			result.Problems = append(result.Problems, "case setup failed")
 			defer func() {
@@ -123,6 +123,7 @@ func TestLiveBenchmark(t *testing.T) {
 			if private {
 				err = errors.Join(err, embedder.failure)
 			}
+			result.ExecutionFailed = err != nil
 			usage.UnresolvedUSD = float64(run.unresolved-before) / 1e6
 			result.Steps, result.Concluded, result.Usage = len(got.Cards), terminalConclusion(got.Cards), &usage
 			result.caseAssessment = assessLive(want, got, unit)
@@ -142,8 +143,10 @@ func TestLiveBenchmark(t *testing.T) {
 		})
 	}
 	report := summarize(mode, results, time.Now())
+	report.FixtureSHA256, report.SourceRevision = fixtures.SHA256, sourceRevision()
 	if embeddingBudget != nil {
-		t.Logf("Voyage reserved $%.6f of the approved $%.6f ceiling", float64(embeddingBudget.reserved)/1e6, float64(embeddingBudget.ceiling)/1e6)
+		reserved, limit := float64(embeddingBudget.reserved)/1e6, float64(embeddingBudget.ceiling)/1e6
+		report.VoyageReservedUSD, report.VoyageSpendingCeilingUSD = &reserved, &limit
 	}
 	ceilingUSD := float64(run.ceiling) / 1e6
 	report.SpendingCeilingUSD = &ceilingUSD
@@ -156,6 +159,11 @@ func TestLiveBenchmark(t *testing.T) {
 		t.Fatal("could not render benchmark summary")
 	}
 	t.Logf("Saved benchmark result to %s\n%s", path, table.String())
+	if private {
+		if err := privateTargets(report); err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 type liveBudgetJob struct {

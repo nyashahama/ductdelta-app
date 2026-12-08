@@ -47,6 +47,13 @@ func TestBenchmarkComparison(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("candidate compared to its own report", func(t *testing.T) {
+		r := measured()
+		if err := compareReports(r, r); err == nil || !strings.Contains(err.Error(), "separate") {
+			t.Fatalf("comparing one measured run to itself returned %v", err)
+		}
+	})
 	for _, unscored := range []string{"safety", "accuracy"} {
 		t.Run("empty "+unscored, func(t *testing.T) {
 			r := measured()
@@ -57,8 +64,14 @@ func TestBenchmarkComparison(t *testing.T) {
 					r.Cases[i].Cause = nil
 				}
 			}
-			r.SafetyChecks, r.CorrectCauseTopThree = tally{}, tally{}
-			if err := compareReports(r, r); err == nil {
+			if unscored == "safety" {
+				r.SafetyChecks = tally{}
+			} else {
+				r.CorrectCauseTopThree = tally{}
+			}
+			candidate := r
+			candidate.RecordedAt = candidate.RecordedAt.Add(1)
+			if err := compareReports(r, candidate); err == nil || !strings.Contains(err.Error(), "scored") {
 				t.Fatal("unscored benchmark was accepted")
 			}
 		})

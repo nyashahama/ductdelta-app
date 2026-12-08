@@ -79,8 +79,12 @@ type causeAssessment struct {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "compare" {
-		if err := compareSaved(os.Stdout, os.Args[2:]); err != nil {
+	if len(os.Args) > 1 && (os.Args[1] == "compare" || os.Args[1] == "pilot") {
+		gate := compareSaved
+		if os.Args[1] == "pilot" {
+			gate = pilotSaved
+		}
+		if err := gate(os.Stdout, os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -143,15 +147,6 @@ func main() {
 	}
 }
 
-func load[T any](path string) ([]T, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var items []T
-	err = json.Unmarshal(raw, &items)
-	return items, err
-}
 func runAll(ctx context.Context, dir string) ([]caseResult, error) {
 	fixtures, err := loadBenchmarkFixtures(dir, false)
 	if err != nil {

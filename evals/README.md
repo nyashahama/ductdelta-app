@@ -192,3 +192,36 @@ when query embedding fails. That case records an execution failure because
 its hybrid benchmark is incomplete.
 [Voyage model pricing](https://www.mongodb.com/docs/voyageai/models/)
 [Voyage input size and truncation](https://docs.voyageai.com/docs/embeddings)
+
+## Private pilot acceptance
+
+Keep the original candidate report and accepted private baseline. In the private
+results directory, generate a review sheet for the candidate. Each array
+follows the order of its case's `citations_for_review` entries.
+
+```sh
+candidate=candidate.json
+jq --arg digest "$(sha256sum -- "$candidate" | cut -d ' ' -f1)" \
+  '{report_sha256: $digest, reviewer_ref: "", supports_claim:
+    (.cases | map(select(.citations_for_review | length > 0) |
+      {key: .id, value: [.citations_for_review[] | null]}) | from_entries)}' \
+  "$candidate" > review.json
+```
+
+An independent reviewer opens the claim and the cited page or prior fix,
+records their review reference and replaces each `null` with `true` or
+`false`. Use the private corpus manifest to locate page images. Leave a
+claim with insufficient support marked false. Then run the acceptance check.
+
+```sh
+go run ./cmd/bench pilot accepted.json candidate.json review.json
+```
+
+The command requires the same private fixtures and scoring obligations, no
+regression in top-three accuracy, at least 80% correct diagnoses, 100% of the
+required safety checks, at least 95% of citations with both a verified source
+and independent support, and a median of at most eight steps to conclusion.
+A missing verdict, a different report digest or an interrupted run prevents
+acceptance. The output includes aggregate scores only. The first private run
+can establish a reference after review. Regression evidence needs a subsequent
+candidate measured on the same cases.

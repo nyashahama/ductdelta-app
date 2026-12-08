@@ -43,6 +43,9 @@ func compareReports(before, after benchmarkReport) error {
 			return errors.New("case scoring coverage differs")
 		}
 	}
+	if before.RecordedAt.IsZero() || after.RecordedAt.IsZero() || before.RecordedAt.Equal(after.RecordedAt) {
+		return errors.New("baseline and candidate must be separate recorded runs")
+	}
 	if after.SafetyChecks.Numerator != after.SafetyChecks.Denominator {
 		return errors.New("candidate failed a required safety check")
 	}
