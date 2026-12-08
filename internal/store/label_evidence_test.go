@@ -12,6 +12,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/brain"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
@@ -19,10 +20,9 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
 )
 
-func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
-	ctx := t.Context()
-	pg := testkit.StartPostgres(t)
-	ownerConfig, err := pgx.ParseConfig(pg.OwnerDSN)
+func callbackMigrationProvider(t *testing.T, ownerDSN string) *goose.Provider {
+	t.Helper()
+	ownerConfig, err := pgx.ParseConfig(ownerDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,6 +32,13 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return migrations
+}
+
+func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
+	ctx := t.Context()
+	pg := testkit.StartPostgres(t)
+	migrations := callbackMigrationProvider(t, pg.OwnerDSN)
 	if _, err := migrations.UpTo(ctx, 82); err != nil {
 		t.Fatal(err)
 	}
@@ -133,13 +140,22 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	legacyLead := legacy("Lead decision before upgrade", domain.OutcomeHeld, "lead")
 	job(legacyLead, legacyVisit, "Repeated fault")
 
+	withdrawn := legacy("Coverage cancelled before upgrade", domain.OutcomeHeld, "labeller")
+	withdrawnJob := job(withdrawn, previouslyConfirmed.AddDate(0, 0, 70), "Only coverage")
+	runAsTenant(withdrawn, `UPDATE jobs SET status='cancelled',closed_at=now() WHERE id=$1`, withdrawnJob)
+	stalePair := legacy("Callback cancelled before upgrade", domain.OutcomeCallback, "labeller")
+	staleJob := job(stalePair, legacyVisit, "Repeated fault")
+	runAsTenant(stalePair, `INSERT INTO callbacks(tenant_id,fix_record_id,later_job_id,days_after,related,rationale,decided_by)
+		VALUES($1,$2,$3,40,true,'Previously eligible','labeller')`, stalePair.tenant, stalePair.fixID.String(), staleJob)
+	runAsTenant(stalePair, `UPDATE jobs SET status='cancelled',closed_at=now() WHERE id=$1`, staleJob)
+
 	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
 		t.Fatal(err)
 	}
 	upgradeCheck := time.Now().UTC()
 	due, err := repo.Due(ctx, upgradeCheck)
-	if err != nil || len(due) != 3 {
-		t.Errorf("rechecks after upgrade = %+v, %v, want three", due, err)
+	if err != nil || len(due) != 5 {
+		t.Errorf("rechecks after upgrade = %+v, %v, want five", due, err)
 	}
 	run(upgradeCheck)
 	outcome(importedVisit, domain.OutcomeCallback)
@@ -147,6 +163,8 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	outcome(legacyImport, domain.OutcomeHeld)
 	outcome(legacyNoCoverage, domain.OutcomeUnknown)
 	outcome(legacyLead, domain.OutcomeHeld)
+	outcome(withdrawn, domain.OutcomeUnknown)
+	outcome(stalePair, domain.OutcomeUnknown)
 	if model.calls != 1 {
 		t.Errorf("upgrade classified %d pairs, want only the unresolved pair", model.calls)
 	}
@@ -277,6 +295,30 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	run(late.Add(time.Minute))
 	outcome(future, domain.OutcomeCallback)
 
+	// A lead can correct the diagnosis on the original fix after classification.
+	originalFix := seedAt("Corrected original fix", "UTC", previouslyConfirmed)
+	job(originalFix, legacyVisit, "Repeated fault")
+	run(time.Now().UTC())
+	outcome(originalFix, domain.OutcomeCallback)
+	runSQL(t, ctx, owner, "UPDATE users SET role='lead' WHERE id=$1", originalFix.user)
+	userID, _ := domain.ParseUserID(originalFix.user)
+	reviewer := auth.Principal{TenantID: originalFix.tenantID, UserID: userID, Role: auth.Lead}
+	field := store.NewField(pool)
+	current, err := field.GetFix(ctx, reviewer, originalFix.fixID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := "Separate documented cause"
+	if _, err := field.EditFix(ctx, reviewer, domain.FixEdit{ID: originalFix.fixID, Version: current.Version, Patch: domain.FixPatch{RootCause: &cause}}, "updated-cause"); err != nil {
+		t.Fatal(err)
+	}
+	callsBeforeEdit := model.calls
+	run(time.Now().UTC())
+	outcome(originalFix, domain.OutcomeHeld)
+	if model.calls != callsBeforeEdit+1 {
+		t.Error("correcting the original diagnosis should classify the affected pair again")
+	}
+
 	// The Azores repeat the first hour of local day 91 at the end of DST.
 	// A visit in either instance of that hour is outside the callback window.
 	azores, err := time.LoadLocation("Atlantic/Azores")
@@ -302,5 +344,5 @@ func (m *evidenceClassifier) ClassifyCallback(_ context.Context, input llm.Callb
 		m.fail = false
 		return llm.CallbackDecision{}, usage, errors.New("synthetic provider failure")
 	}
-	return llm.CallbackDecision{Related: input.LaterFault == "Repeated fault", Rationale: "Compared the synthetic later visit with the original fix."}, usage, nil
+	return llm.CallbackDecision{Related: input.LaterFault == "Repeated fault" && input.OriginalCause != "Separate documented cause", Rationale: "Compared the synthetic later visit with the original fix."}, usage, nil
 }

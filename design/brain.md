@@ -203,7 +203,9 @@ result is committed.
    local opening date within 90 calendar days of confirmation and `opened_at <= now()`, and **not already** in
    `callbacks (fix_record_id, later_job_id)`. An unchanged classified pair is reused.
    A change to an imported job's classification evidence invalidates the affected
-   machine pair and any in-flight claim for it.
+   machine pair and any in-flight claim for it. A correction to the original
+   symptom, cause or action invalidates machine classifications for that fix
+   when the text sent to the classifier changes. Lead decisions take priority.
 3. **Relatedness call (`label_outcome.md`):** `claude-haiku-5-5`, structured output:
    ```json
    { "related": true, "rationale": "Later job on day 21 reports contactor buzzing and no cooling on the same compressor circuit." }
