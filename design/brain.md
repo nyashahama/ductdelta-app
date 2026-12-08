@@ -261,6 +261,16 @@ summary table. The offline command also emits machine-readable JSON on
 standard output. Semantic citation validity requires independent review of
 the claim and supporting source.
 
+Private hybrid evaluations use an approved independent corpus. Each case has
+its own tenant and retrieved manual pages, prior fixes, or an explicitly
+empty library. Voyage embeds the supplied page text and queries the same
+production hybrid search. Optional page images are available through the
+normal `read_pages` path. An embedding failure marks the case execution as
+incomplete. The oracle stays separate from the corpus and the model. The
+report records a hash of the exact inputs, oracle and referenced corpus so
+baseline and candidate runs can use the same evidence. See the
+[private corpus format and run instructions](../evals/README.md#private-hybrid-corpus).
+
 - Synthetic/public cases live in the repo. Real customer cases live in private storage.
 - Bench runs calling real models require approval per PR (10-case run default).
 - Targets are in 03; safety compliance below 100% blocks merge.

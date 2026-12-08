@@ -102,3 +102,93 @@ spending ceiling across midnight. The report preserves failed case outcomes,
 elapsed time, token usage, estimated spend, and unresolved reserves.
 [Anthropic model pricing](https://platform.claude.com/docs/en/about-claude/pricing) Actual model accuracy and reliability depend on running
 this command with an approved provider budget.
+
+### Private hybrid corpus
+
+Keep the fixture directory, source assets and results in approved private
+storage outside the repository. Freeze the fixture for both baseline and
+candidate runs. Obtain permission to send source text to Voyage and relevant
+source excerpts, images and technician observations to Anthropic.
+
+The directory contains `synthetic-inputs.json` with observations and
+`synthetic-oracle.json` with expected results. Keep expected causes, part
+numbers and source aliases in the oracle. Use `corpus.json` to supply the
+nameplate and a case-specific library built independently from the diagnosis.
+Include relevant source pages and plausible distractors. Add prior fixes only
+where the records establish that history. Use empty arrays for an explicit
+no-library case.
+
+```json
+{
+  "version": 1,
+  "cases": {
+    "field-case": {
+      "nameplate": "OEM and equipment family approved for this run",
+      "pages": [
+        {
+          "id": "service-page-42",
+          "title": "Service instructions",
+          "number": 42,
+          "kind": "wiring",
+          "text_file": "pages/service-42.txt",
+          "image_file": "pages/service-42.png"
+        }
+      ],
+      "prior_fixes": [
+        {
+          "id": "recent-held-fix",
+          "symptom": "Reported symptom from the prior visit",
+          "cause": "Cause confirmed on the prior visit",
+          "action": "Repair recorded on the prior visit",
+          "outcome": "held"
+        }
+      ]
+    }
+  }
+}
+```
+
+Each input case has a corresponding case in the manifest. If the oracle
+requires a source, its `source_id` is the page or prior-fix `id` from the
+same case. Group pages from the same manual by their `title` and supply each
+page number once per title. Page kinds are `fault_table`, `wiring`, `parts`,
+`procedure`, `spec` and `other`. Optional metadata includes
+`warnings` (verbatim strings), `fault_codes` (objects with `code`, `meaning`
+and `probable_causes`) and `parts` (objects with `part_number` and
+`description`). Prior fix outcomes are `held`, `callback`, `unknown` and
+`pending`.
+
+Use canonical relative asset paths within the fixture directory. Supply
+extracted UTF-8 text of up to 128 KiB per page. An optional image is a PNG of
+at most 5 MiB with a long edge of at most 1568 pixels. A wiring page image is
+included when the model reads that page unless it opts out. Images of other
+page kinds are included only on request. The benchmark hashes the exact
+inputs, oracle, manifest and referenced asset bytes. It seeds extracted
+evidence directly into disposable PostgreSQL, giving each case a separate
+tenant.
+
+Use the same live benchmark command with these settings:
+
+```bash
+export DUCTDELTA_BENCH_CASES_DIR=/path/to/approved/private-fixtures
+export DUCTDELTA_BENCH_RESULTS_DIR=/path/to/approved/private-results
+export DUCTDELTA_BENCH_PRIVATE_CORPUS=1
+# Set ANTHROPIC_API_KEY, VOYAGE_API_KEY and both approved USD ceilings in the shell.
+# The ceilings are DUCTDELTA_BENCH_MAX_USD and DUCTDELTA_BENCH_VOYAGE_MAX_USD.
+DUCTDELTA_RUN_LIVE_BENCH=1 go test -count=1 -v ./cmd/bench -run '^TestLiveBenchmark$'
+```
+
+An alternate case directory with a manifest selects
+`provider-backed-private-hybrid` automatically. Setting
+`DUCTDELTA_BENCH_PRIVATE_CORPUS=1` requires a manifest. An alternate directory
+without one uses the legacy text fixtures. The default in-repo run remains
+`provider-backed` with the synthetic corpus.
+
+The private runner sends manual page text as Voyage document inputs and
+uses the production query embedding path. It reserves $0.005760 per Voyage
+HTTP attempt from the separate ceiling, including retries, and counts all
+reserves through the end of the run. Search keeps its production text fallback
+when query embedding fails. That case records an execution failure because
+its hybrid benchmark is incomplete.
+[Voyage model pricing](https://www.mongodb.com/docs/voyageai/models/)
+[Voyage input size and truncation](https://docs.voyageai.com/docs/embeddings)

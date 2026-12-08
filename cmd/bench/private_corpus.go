@@ -52,7 +52,7 @@ type sourceFix struct {
 }
 
 func loadPrivateCorpus(root *os.Root, inputs []scenario, oracle []expectation, digest hash.Hash) (*privateCorpus, error) {
-	manifest, err := readPrivateAsset(root, privateManifestName, 2<<20)
+	manifest, err := readPrivateAsset(root, privateManifestName, 2<<20, nil)
 	if err != nil {
 		return nil, fmt.Errorf("read private corpus manifest: %w", err)
 	}
@@ -66,6 +66,14 @@ func loadPrivateCorpus(root *os.Root, inputs []scenario, oracle []expectation, d
 		return nil, errors.New("expected private corpus version 1 with an entry for each input case")
 	}
 	hashFixture(digest, privateManifestName, manifest)
+	var controls []os.FileInfo
+	for _, name := range []string{privateManifestName, "synthetic-inputs.json", "synthetic-oracle.json"} {
+		info, err := root.Stat(name)
+		if err != nil {
+			return nil, err
+		}
+		controls = append(controls, info)
+	}
 	files := map[string][]byte{}
 	seen := map[string]bool{}
 	for _, input := range inputs {
@@ -77,7 +85,7 @@ func loadPrivateCorpus(root *os.Root, inputs []scenario, oracle []expectation, d
 			input.Unit != "" || input.Target != 0 || input.SecondUnit != "" || input.SecondTarget != 0 {
 			return nil, errors.New("private case inputs contain simulator fixture data")
 		}
-		if err := c.loadSources(root, files); err != nil {
+		if err := c.loadSources(root, files, controls); err != nil {
 			return nil, err
 		}
 		seen[input.ID] = true
@@ -98,24 +106,22 @@ func (c privateCase) containsSource(id string) bool {
 		slices.ContainsFunc(c.PriorFixes, func(fix sourceFix) bool { return fix.ID == id })
 }
 
-func (c privateCase) loadSources(root *os.Root, files map[string][]byte) error {
+func (c privateCase) loadSources(root *os.Root, files map[string][]byte, controls []os.FileInfo) error {
 	read := func(name string, maxBytes int64) ([]byte, error) {
-		if name == privateManifestName || name == "synthetic-inputs.json" || name == "synthetic-oracle.json" {
-			return nil, errors.New("benchmark control files cannot also supply evidence")
-		}
 		if data, ok := files[name]; ok {
 			if int64(len(data)) > maxBytes {
 				return nil, errors.New("private source exceeds the file size limit")
 			}
 			return data, nil
 		}
-		data, err := readPrivateAsset(root, name, maxBytes)
+		data, err := readPrivateAsset(root, name, maxBytes, controls)
 		if err == nil {
 			files[name] = data
 		}
 		return data, err
 	}
 	aliases := map[string]bool{}
+	pageNumbers := map[string]map[int]bool{}
 	for i := range c.Pages {
 		page := &c.Pages[i]
 		if page.ID == "" || aliases[page.ID] || strings.TrimSpace(page.Title) == "" || utf8.RuneCountInString(page.Title) > 300 ||
@@ -123,6 +129,13 @@ func (c privateCase) loadSources(root *os.Root, files map[string][]byte) error {
 			return errors.New("invalid private manual page metadata or duplicated source alias")
 		}
 		aliases[page.ID] = true
+		if pageNumbers[page.Title] == nil {
+			pageNumbers[page.Title] = map[int]bool{}
+		}
+		if pageNumbers[page.Title][page.Number] {
+			return errors.New("private manual page number is duplicated for the same title")
+		}
+		pageNumbers[page.Title][page.Number] = true
 		data, err := read(page.TextFile, 128<<10)
 		if err != nil || !utf8.Valid(data) || strings.TrimSpace(string(data)) == "" || bytes.Contains(data, []byte{0}) {
 			return errors.New("private manual pages need nonempty UTF-8 text files inside the fixture directory")
@@ -149,18 +162,25 @@ func (c privateCase) loadSources(root *os.Root, files map[string][]byte) error {
 	return nil
 }
 
-func readPrivateAsset(root *os.Root, name string, limit int64) ([]byte, error) {
+func readPrivateAsset(root *os.Root, name string, limit int64, controls []os.FileInfo) ([]byte, error) {
 	if !filepath.IsLocal(name) || filepath.Clean(name) != name || name == "." {
 		return nil, errors.New("private fixture paths must be canonical and relative to the fixture directory")
+	}
+	info, err := root.Stat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, errors.New("private fixture asset must be a regular file within the size limit")
 	}
 	f, err := root.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return nil, errors.New("private fixture asset must be a regular file within the size limit")
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, errors.New("private fixture asset changed during read")
+	}
+	if slices.ContainsFunc(controls, func(control os.FileInfo) bool { return os.SameFile(control, opened) }) {
+		return nil, errors.New("benchmark control files cannot also supply evidence")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || int64(len(data)) > limit {

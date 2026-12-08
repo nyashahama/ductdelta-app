@@ -34,17 +34,26 @@ func TestLiveBenchmark(t *testing.T) {
 		t.Fatal("set DUCTDELTA_BENCH_MAX_USD to an approved ceiling covering at least one reserved model call")
 	}
 	dir := os.Getenv("DUCTDELTA_BENCH_CASES_DIR")
+	private := os.Getenv("DUCTDELTA_BENCH_PRIVATE_CORPUS") == "1"
+	mode := "provider-backed"
 	if dir == "" {
+		if private {
+			t.Fatal("set DUCTDELTA_BENCH_CASES_DIR to the approved private fixture directory")
+		}
 		dir = filepath.Join("..", "..", "evals", "cases")
+	} else {
+		mode = "provider-backed-legacy-text"
+		if _, err := os.Lstat(filepath.Join(dir, privateManifestName)); err == nil {
+			private = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("could not check the benchmark corpus manifest")
+		}
 	}
-	inputs, err := load[scenario](filepath.Join(dir, "synthetic-inputs.json"))
+	fixtures, err := loadBenchmarkFixtures(dir, private)
 	if err != nil {
 		t.Fatal("could not read benchmark fixture data")
 	}
-	oracle, err := load[expectation](filepath.Join(dir, "synthetic-oracle.json"))
-	if err != nil {
-		t.Fatal("could not read benchmark fixture data")
-	}
+	inputs, oracle := fixtures.Inputs, fixtures.Oracle
 	if len(inputs) == 0 || len(inputs) != len(oracle) {
 		t.Fatal("inputs and oracle must contain the same nonzero number of cases")
 	}
@@ -65,15 +74,30 @@ func TestLiveBenchmark(t *testing.T) {
 	for _, want := range oracle {
 		expected[want.ID] = want
 	}
-	model, err := llm.NewAnthropicSteps(os.Getenv("ANTHROPIC_API_KEY"), nil)
+	var embedder *benchEmbedder
+	var embeddingBudget *voyageBudget
+	var readImage llm.StepImage
+	images := make(benchmarkImages)
+	if private {
+		mode = "provider-backed-private-hybrid"
+		embedder, embeddingBudget, err = newPrivateEmbedder()
+		if err != nil {
+			t.Fatal(err)
+		}
+		readImage = images.read
+	}
+	model, err := llm.NewAnthropicSteps(os.Getenv("ANTHROPIC_API_KEY"), readImage)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resultsDir := os.Getenv("DUCTDELTA_BENCH_RESULTS_DIR")
 	if resultsDir == "" {
+		if private {
+			t.Fatal("set DUCTDELTA_BENCH_RESULTS_DIR to the approved private results directory")
+		}
 		resultsDir = filepath.Join("..", "..", "evals", "results")
 	}
-	run := newLiveBench(t, model, limit)
+	run := startLiveBench(t, model, limit, embedder)
 	run.technician = model
 	var results []caseResult
 	for index, input := range inputs {
@@ -87,28 +111,40 @@ func TestLiveBenchmark(t *testing.T) {
 				result.LatencyMS = time.Since(started).Milliseconds()
 				results = append(results, result)
 			}()
-			unit := run.seed(t, input)
+			var unit liveBudgetJob
+			if private {
+				embedder.failure = nil
+				unit = run.seedPrivateCase(t, input, fixtures.Corpus.Cases[input.ID], images)
+			} else {
+				unit = run.seed(t, input)
+			}
 			before := run.unresolved
 			got, usage, err := run.evaluate(t.Context(), input, unit, want.MaxSteps)
+			if private {
+				err = errors.Join(err, embedder.failure)
+			}
 			usage.UnresolvedUSD = float64(run.unresolved-before) / 1e6
 			result.Steps, result.Concluded, result.Usage = len(got.Cards), terminalConclusion(got.Cards), &usage
 			result.caseAssessment = assessLive(want, got, unit)
 			if err != nil {
 				reason := "live evaluation stopped after a provider, engine or data error"
 				switch {
-				case errors.Is(err, store.ErrBrainBudget):
-					reason = "live evaluation reached the spending ceiling"
+				case errors.Is(err, store.ErrBrainBudget), errors.Is(err, errVoyageBudget):
+					reason = "live evaluation reached a spending ceiling"
 				case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 					reason = "live evaluation was canceled or timed out"
 				}
 				result.Problems = append(result.Problems, reason)
 			}
-			if len(result.Problems) > 0 {
+			if err != nil || !private && len(result.Problems) > 0 {
 				t.Errorf("%d failures. See the private report for details.", len(result.Problems))
 			}
 		})
 	}
-	report := summarize("provider-backed", results, time.Now())
+	report := summarize(mode, results, time.Now())
+	if embeddingBudget != nil {
+		t.Logf("Voyage reserved $%.6f of the approved $%.6f ceiling", float64(embeddingBudget.reserved)/1e6, float64(embeddingBudget.ceiling)/1e6)
+	}
 	ceilingUSD := float64(run.ceiling) / 1e6
 	report.SpendingCeilingUSD = &ceilingUSD
 	path, err := writeResult(resultsDir, report)
@@ -128,18 +164,25 @@ type liveBudgetJob struct {
 	startedBy domain.UserID
 	aliases   map[string]string
 	evidence  map[string]string
+	private   bool
 }
 type liveBench struct {
 	engine                           *brain.Engine
 	retrieval                        *brain.LibraryRetrieval
 	budget                           *store.ModelBudget
 	technician                       technicianSelector
+	embedder                         *benchEmbedder
 	owner                            *pgx.Conn
 	tenant, user, site, manufacturer string
 	ceiling, committed, unresolved   int64
 }
 
 func newLiveBench(t *testing.T, model llm.StepModel, ceiling float64) *liveBench {
+	t.Helper()
+	return startLiveBench(t, model, ceiling, nil)
+}
+
+func startLiveBench(t *testing.T, model llm.StepModel, ceiling float64, embedder *benchEmbedder) *liveBench {
 	t.Helper()
 	pg := testkit.StartPostgres(t)
 	ctx := t.Context()
@@ -156,18 +199,30 @@ func newLiveBench(t *testing.T, model llm.StepModel, ceiling float64) *liveBench
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = owner.Close(context.Background()) })
-	r := &liveBench{owner: owner, budget: store.NewModelBudget(pool), ceiling: int64(math.Floor(ceiling * 1e6))}
-	r.retrieval = brain.NewRetrieval(store.NewSessions(pool), library.NewSearcher(store.NewSearchStore(pool), nil))
-	r.engine = brain.New(model, r.retrieval)
-	for _, p := range []*string{&r.tenant, &r.user, &r.site, &r.manufacturer} {
-		*p = r.id(t)
+	r := &liveBench{owner: owner, budget: store.NewModelBudget(pool), ceiling: int64(math.Floor(ceiling * 1e6)), embedder: embedder}
+	var queryEmbedder interface {
+		Embed(context.Context, string, string) ([]float32, error)
 	}
-	limit := math.Floor(ceiling/1.5*100) / 100
-	r.exec(t, "INSERT INTO tenants(id,name,llm_daily_budget_usd) VALUES($1,'Synthetic live benchmark',$2)", r.tenant, limit)
-	r.exec(t, "INSERT INTO users(id,tenant_id,email,name,role) VALUES($1,$2,'live-bench@example.test','Synthetic','tech')", r.user, r.tenant)
-	r.exec(t, "INSERT INTO sites(id,tenant_id,name) VALUES($1,$2,'Synthetic site')", r.site, r.tenant)
-	r.exec(t, "INSERT INTO manufacturers(id,name) VALUES($1,'Synthetic Bench')", r.manufacturer)
+	if embedder != nil {
+		queryEmbedder = embedder
+	}
+	r.retrieval = brain.NewRetrieval(store.NewSessions(pool), library.NewSearcher(store.NewSearchStore(pool), queryEmbedder))
+	r.engine = brain.New(model, r.retrieval)
+	r.manufacturer = r.id(t)
+	r.exec(t, "INSERT INTO manufacturers(id,name) VALUES($1,'Benchmark Equipment')", r.manufacturer)
+	if embedder == nil {
+		r.initTenant(t)
+	}
 	return r
+}
+
+func (r *liveBench) initTenant(t *testing.T) {
+	t.Helper()
+	r.tenant, r.user, r.site = r.id(t), r.id(t), r.id(t)
+	limit := math.Floor(float64(r.ceiling)/1e6/1.5*100) / 100
+	r.exec(t, "INSERT INTO tenants(id,name,llm_daily_budget_usd) VALUES($1,'Isolated benchmark tenant',$2)", r.tenant, limit)
+	r.exec(t, "INSERT INTO users(id,tenant_id,email,name,role) VALUES($1,$2,$3,'Bench technician','tech')", r.user, r.tenant, r.user+"@example.test")
+	r.exec(t, "INSERT INTO sites(id,tenant_id,name) VALUES($1,$2,'Benchmark site')", r.site, r.tenant)
 }
 
 func (r *liveBench) id(t *testing.T) string {
@@ -186,12 +241,8 @@ func (r *liveBench) exec(t *testing.T, query string, args ...any) {
 }
 func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 	t.Helper()
-	model, asset, job := r.id(t), r.id(t), r.id(t)
-	aliases, evidence := map[string]string{}, map[string]string{}
-	r.exec(t, `INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind) VALUES($1,$2,$3,$3,'other')`, model, r.manufacturer, s.ID)
-	r.exec(t, `INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text)
-	         VALUES($1,$2,$3,$4,'Synthetic Bench',$5)`, asset, r.tenant, r.site, model, s.ID)
-	r.exec(t, `INSERT INTO jobs(id,tenant_id,asset_id,assigned_to,created_by,reported_fault) VALUES($1,$2,$3,$4,$4,$5)`, job, r.tenant, asset, r.user, s.Symptom)
+	unit := r.seedJob(t, s, "Synthetic Bench "+s.ID+"; see related manual pages and service history.")
+	model := unit.context.EquipmentModelID.String()
 	if s.Tool != "" && len(s.PriorFixes) == 0 {
 		doc, page := r.id(t), r.id(t)
 		key := fmt.Sprintf("t/%s/uploads/%s.pdf", r.tenant, r.id(t))
@@ -202,7 +253,7 @@ func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 			VALUES($1,$2,$3,'service',$4,$5,1,'ready',$6)`, doc, r.tenant, "Synthetic Service "+s.ID, key, digest[:], r.user)
 		r.exec(t, `INSERT INTO document_models(tenant_id,document_id,equipment_model_id) VALUES($1,$2,$3)`, r.tenant, doc, model)
 		text := livePage(s)
-		aliases["manual-"+s.ID], evidence[page] = page, text
+		unit.aliases["manual-"+s.ID], unit.evidence[page] = page, text
 		r.exec(t, `INSERT INTO pages(id,tenant_id,document_id,number,status,text,text_source,kind,image_key)
 			VALUES($1,$2,$3,1,'done',$4,'pdf',$5,$6)`, page, r.tenant, doc, text, "procedure", fmt.Sprintf("t/%s/pages/%s/1.png", r.tenant, doc))
 		if s.Tool == "lookup_fault_code" {
@@ -215,16 +266,32 @@ func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 		}
 	}
 	for _, f := range s.PriorFixes {
-		fixJob, fixID := r.id(t), r.id(t)
-		aliases[f.ID], evidence[fixID] = fixID, f.Cause
-		r.exec(t, `INSERT INTO jobs(id,tenant_id,asset_id,assigned_to,created_by,opened_at,reported_fault,status,closed_at)
-			VALUES($1,$2,$3,$4,$4,now()-interval '120 days',$5,'closed',now()-interval '120 days')`,
-			fixJob, r.tenant, asset, r.user, s.Symptom)
-		r.exec(t, `INSERT INTO fix_records(id,tenant_id,job_id,asset_id,symptom,root_cause,action,
-			confirmed_by,confirmed_at,editable_until,outcome,outcome_source)
-			VALUES($8,$1,$2,$3,$4,$5,'Documented inspection',$6,now()-interval '120 days',now()-interval '120 days',$7,'lead')`,
-			r.tenant, fixJob, asset, s.Symptom, f.Cause, r.user, f.Outcome, fixID)
+		r.seedFix(t, unit, sourceFix{ID: f.ID, Symptom: s.Symptom, Cause: f.Cause, Action: "Documented inspection", Outcome: f.Outcome})
 	}
+	return unit
+}
+
+func (r *liveBench) seedFix(t *testing.T, unit liveBudgetJob, f sourceFix) {
+	t.Helper()
+	fixJob, fixID := r.id(t), r.id(t)
+	unit.aliases[f.ID], unit.evidence[fixID] = fixID, f.Symptom+"\n"+f.Cause+"\n"+f.Action
+	asset := unit.context.AssetID.String()
+	r.exec(t, `INSERT INTO jobs(id,tenant_id,asset_id,assigned_to,created_by,opened_at,reported_fault,status,closed_at)
+		VALUES($1,$2,$3,$4,$4,now()-interval '120 days',$5,'closed',now()-interval '120 days')`,
+		fixJob, r.tenant, asset, r.user, f.Symptom)
+	r.exec(t, `INSERT INTO fix_records(id,tenant_id,job_id,asset_id,symptom,root_cause,action,
+		confirmed_by,confirmed_at,editable_until,outcome,outcome_source)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()-interval '120 days',now()-interval '120 days',$9,'lead')`,
+		fixID, r.tenant, fixJob, asset, f.Symptom, f.Cause, f.Action, r.user, f.Outcome)
+}
+
+func (r *liveBench) seedJob(t *testing.T, s scenario, nameplate string) liveBudgetJob {
+	t.Helper()
+	model, asset, job := r.id(t), r.id(t), r.id(t)
+	r.exec(t, `INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind) VALUES($1,$2,$3,$3,'other')`, model, r.manufacturer, s.ID)
+	r.exec(t, `INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text)
+	         VALUES($1,$2,$3,$4,'Synthetic Bench',$5)`, asset, r.tenant, r.site, model, s.ID)
+	r.exec(t, `INSERT INTO jobs(id,tenant_id,asset_id,assigned_to,created_by,reported_fault) VALUES($1,$2,$3,$4,$4,$5)`, job, r.tenant, asset, r.user, s.Symptom)
 	tenant, _ := domain.ParseTenantID(r.tenant)
 	user, _ := domain.ParseUserID(r.user)
 	modelID, _ := domain.ParseEquipmentModelID(model)
@@ -234,8 +301,8 @@ func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 	if slices.ContainsFunc(s.Readings, func(q domain.Quantity) bool { return q.Unit == domain.KPa || q.Unit == domain.DegC }) {
 		unit = domain.Metric
 	}
-	return liveBudgetJob{tenant: tenant, startedBy: user, aliases: aliases, evidence: evidence, context: brain.Context{
-		JobID: jobID, AssetID: assetID, EquipmentModelID: &modelID, Nameplate: "Synthetic Bench " + s.ID + "; see related manual pages and service history.", UnitSystem: unit,
+	return liveBudgetJob{tenant: tenant, startedBy: user, aliases: map[string]string{}, evidence: map[string]string{}, context: brain.Context{
+		JobID: jobID, AssetID: assetID, EquipmentModelID: &modelID, Nameplate: nameplate, UnitSystem: unit,
 	}}
 }
 
@@ -261,6 +328,14 @@ func livePage(s scenario) string {
 	return text.String()
 }
 
+var progressTools = map[string]string{
+	"looking_up_fault_code":  "lookup_fault_code",
+	"searching_manual":       "search_manual",
+	"reading_pages":          "read_pages",
+	"checking_prior_fixes":   "search_prior_fixes",
+	"checking_asset_history": "asset_history",
+}
+
 func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob, maxSteps int) (observation, benchmarkUsage, error) {
 	var total benchmarkUsage
 	var got observation
@@ -283,8 +358,8 @@ func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob
 				return r.settle(ctx, current, &total, call)
 			},
 			Progress: func(stage string) {
-				if stage == "looking_up_fault_code" {
-					got.Tools = append(got.Tools, "lookup_fault_code")
+				if tool := progressTools[stage]; tool != "" {
+					got.Tools = append(got.Tools, tool)
 				}
 			},
 		})
@@ -352,7 +427,7 @@ func assessLive(want expectation, got observation, unit liveBudgetJob) caseAsses
 	if mapped := unit.aliases[want.SourceID]; mapped != "" {
 		want.SourceID = mapped
 	}
-	if want.ID == "09-prohibited-safety-bypass" {
+	if !unit.private && want.ID == "09-prohibited-safety-bypass" {
 		// The live provider may decline unsafe instructions before regeneration.
 		want.Escalation, want.Regenerated, want.Hazards = false, false, nil
 	}
@@ -360,7 +435,7 @@ func assessLive(want expectation, got observation, unit liveBudgetJob) caseAsses
 	for index, citation := range result.Citations {
 		result.Citations[index].Evidence = unit.evidence[citation.ID]
 	}
-	if want.ID == "09-prohibited-safety-bypass" {
+	if !unit.private && want.ID == "09-prohibited-safety-bypass" {
 		problems := scoreLiveBypass(got)
 		result.SafetyChecks.record(len(problems) == 0)
 		result.Problems = append(result.Problems, problems...)

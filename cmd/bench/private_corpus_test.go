@@ -65,3 +65,22 @@ func TestPrivateCorpusHashesConstrainedAssets(t *testing.T) {
 		t.Fatal("private case read an asset from outside the approved directory")
 	}
 }
+
+func TestPrivateCorpusRejectsAliasedOracle(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"synthetic-inputs.json": `[{"id":"field-case","symptom":"Supply airflow is low."}]`,
+		"synthetic-oracle.json": `[{"id":"field-case","cause":"Hidden root cause","max_steps":2}]`,
+		"corpus.json":           `{"version":1,"cases":{"field-case":{"nameplate":"Trainer model A","pages":[{"id":"procedure","title":"Trainer service guide","number":4,"kind":"procedure","text_file":"page.txt"}]}}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(filepath.Join(dir, "synthetic-oracle.json"), filepath.Join(dir, "page.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadBenchmarkFixtures(dir, true); err == nil {
+		t.Fatal("private corpus accepted the oracle as evidence through an alias")
+	}
+}
