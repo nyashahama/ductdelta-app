@@ -26,6 +26,27 @@ just rollout-drill "$PREVIOUS_IMAGE" "$CANDIDATE_IMAGE"
 
 The drill signs in and creates a job with the previous release. For an expand migration it holds the last pending migration open, checks the old server can still serve the technician and confirms the candidate stays unready until the migration commits. It writes a job edit on the candidate, then starts the previous server and worker against the upgraded database. The same sign-in must work, the saved edit must replay once, and a second edit must advance the job. Both worker versions must process a new email job. Repeat the rollout and rollback through the actual staging ingress before the pilot.
 
+### Upgrading imports and final exports through migration 91
+
+Finish or drain the previous release's data workers and stop any running owner
+offboarding commands before migrating. Use the upgraded worker and owner CLI
+for imports, exports and offboarding throughout an application rollback. An
+older finalizer can start deleting objects before its database write is checked.
+
+A new asset apply needs a fresh dry run if its last preview completed before
+migration 91. A current worker restarts any partial legacy preview from row one.
+An already approved apply resumes from its recorded progress and checks its
+original CSV checksum.
+
+For a tenant still offboarding at migration 90, prepare a fresh final export if
+the existing one has no worker checksum. Download it, deliver it and record the
+recipient's confirmation. The migration preserves earlier delivery evidence in
+the owner-only receipt. A finalized receipt or a documented decline keeps its
+effect. If a previous purge already removed required source objects, recover
+them before generating the replacement. If the required sources cannot be
+recovered, keep the case open unless the owner explicitly declines the export.
+A documented decline requires its own evidence.
+
 Wire the staging managed database's volume-used metric to the 70% and 85% alerts.
 Set up an owner-operated path to record the provider's actual usage at 90% and
 post updates through recovery. Verify the pause and recovery with staging's real

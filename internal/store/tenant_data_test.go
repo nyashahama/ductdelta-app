@@ -295,8 +295,10 @@ func TestTenantDataHTTP(t *testing.T) {
 	if _, ok := members["tables/auth_sessions.ndjson"]; ok {
 		t.Fatal("archive includes auth sessions")
 	}
-	if bytes.Contains(members["tables/imports.ndjson"], []byte("source_sha256")) {
-		t.Fatal("export includes the internal CSV verification field")
+	for _, field := range []string{"rows_processed", "source_sha256", "asset_preview_rows", "asset_preview_completed"} {
+		if bytes.Contains(members["tables/imports.ndjson"], []byte(`"`+field+`":`)) {
+			t.Fatalf("export includes the internal import field %s", field)
+		}
 	}
 	for _, name := range []string{"sites", "fix_records", "jobs", "assets"} {
 		if bytes.Contains(members["tables/"+name+".ndjson"], []byte("create_fingerprint")) {
