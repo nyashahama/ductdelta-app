@@ -140,6 +140,15 @@ Only one export can be queued or running for a tenant. A retry with the original
 Final offboarding exports use the same archive worker. The owner CLI controls
 download access and the worker skips the standard administrator email.
 
+For each source object, the worker checks the exact byte count recorded in the
+database snapshot. It hashes manuals while streaming them into the archive
+and compares the result with the matching SHA-256 recorded on the document
+and upload. It verifies any recorded photo or audio SHA-256 on the original
+bytes before stripping metadata. Historical media without a digest still
+receives the byte-count check. An integrity failure stops the export and
+aborts any active multipart upload. Only a successful attempt can mark the
+export ready or queue its notification.
+
 Exported photos keep their dimensions and orientation and lose EXIF, GPS and XMP metadata. Exported audio keeps its frames and timings while its container metadata is removed. Internal creation fingerprints are omitted from entity records.
 
 Derived rebuildable artifacts (`pages` PNGs/embeddings, `fault_codes`, `parts`,

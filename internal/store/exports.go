@@ -123,10 +123,11 @@ func (s *TenantData) BuildExport(ctx context.Context, job domain.ExportJob, writ
 }
 
 func archiveFiles(ctx context.Context, tx pgx.Tx, tenant domain.TenantID) ([]domain.ArchiveFile, error) {
-	rows, err := tx.Query(ctx, `SELECT d.blob_key,'manuals/'||d.id::text||'.pdf','manual',u.content_type FROM documents d
-		JOIN uploads u ON u.key=d.blob_key WHERE u.purged_at IS NULL
+	rows, err := tx.Query(ctx, `SELECT d.blob_key,'manuals/'||d.id::text||'.pdf','manual',u.content_type,u.bytes,
+		CASE WHEN u.sha256=d.sha256 THEN d.sha256 END FROM documents d
+		JOIN uploads u ON u.tenant_id=d.tenant_id AND u.key=d.blob_key WHERE u.purged_at IS NULL
 		UNION ALL
-		SELECT key,CASE kind WHEN 'photo' THEN 'photos/' ELSE 'audio/' END || split_part(key,'/',4),kind,content_type
+		SELECT key,CASE kind WHEN 'photo' THEN 'photos/' ELSE 'audio/' END || split_part(key,'/',4),kind,content_type,bytes,sha256
 		FROM uploads WHERE purged_at IS NULL AND referenced_at IS NOT NULL AND kind IN ('photo','audio')
 		AND (kind<>'audio' OR created_at>now()-interval '90 days') ORDER BY 2`)
 	if err != nil {
@@ -134,8 +135,11 @@ func archiveFiles(ctx context.Context, tx pgx.Tx, tenant domain.TenantID) ([]dom
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.ArchiveFile, error) {
 		var file domain.ArchiveFile
-		if err := row.Scan(&file.Key, &file.Name, &file.Kind, &file.ContentType); err != nil {
+		if err := row.Scan(&file.Key, &file.Name, &file.Kind, &file.ContentType, &file.Bytes, &file.SHA256); err != nil {
 			return file, err
+		}
+		if file.Kind == "manual" && len(file.SHA256) == 0 {
+			return file, fmt.Errorf("manual digest differs between document and upload")
 		}
 		if !strings.HasPrefix(file.Key, "t/"+tenant.String()+"/uploads/") ||
 			path.Base(file.Name) == "." || strings.HasSuffix(file.Name, "/") || path.Clean(file.Name) != file.Name {

@@ -2,8 +2,10 @@ package app
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -132,41 +134,54 @@ func (s *TenantDataWorker) writeExportFile(ctx context.Context, archive *tar.Wri
 	if err != nil {
 		return err
 	}
+	if meta.Bytes != file.Bytes {
+		return fmt.Errorf("export object size differs from the recorded upload")
+	}
 	body, err := s.objects.Get(ctx, file.Key)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = body.Close() }()
 	if file.Kind == "photo" || file.Kind == "audio" {
-		return writeRedactedMedia(archive, name, file, body, meta.Bytes)
+		return writeRedactedMedia(archive, name, file, body)
 	}
-	if err := archive.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: meta.Bytes}); err != nil {
+	if err := archive.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: file.Bytes}); err != nil {
 		return err
 	}
-	if _, err := io.CopyN(archive, body, meta.Bytes); err != nil {
+	digest := sha256.New()
+	if _, err := io.CopyN(io.MultiWriter(archive, digest), body, file.Bytes); err != nil {
 		return err
 	}
 	var extra [1]byte
-	if n, err := body.Read(extra[:]); n != 0 || err != io.EOF {
+	if n, err := io.ReadFull(body, extra[:]); n != 0 || !errors.Is(err, io.EOF) {
 		return fmt.Errorf("object changed during tenant export")
+	}
+	if !bytes.Equal(digest.Sum(nil), file.SHA256) {
+		return fmt.Errorf("export manual digest differs from the recorded document")
 	}
 	return nil
 }
 
-func writeRedactedMedia(archive *tar.Writer, name string, file domain.ArchiveFile, body io.Reader, expectedSize int64) error {
+func writeRedactedMedia(archive *tar.Writer, name string, file domain.ArchiveFile, body io.Reader) error {
 	var limit int64 = media.MaxAudioBytes
 	if file.Kind == "photo" {
 		limit = media.MaxPhotoBytes
 	}
-	if expectedSize < 1 || expectedSize > limit {
+	if file.Bytes < 1 || file.Bytes > limit {
 		return fmt.Errorf("export media exceeds limits")
 	}
-	payload, err := io.ReadAll(io.LimitReader(body, expectedSize+1))
+	payload, err := io.ReadAll(io.LimitReader(body, file.Bytes+1))
 	if err != nil {
 		return err
 	}
-	if int64(len(payload)) != expectedSize {
+	if int64(len(payload)) != file.Bytes {
 		return fmt.Errorf("export media size changed")
+	}
+	if len(file.SHA256) != 0 {
+		digest := sha256.Sum256(payload)
+		if !bytes.Equal(digest[:], file.SHA256) {
+			return fmt.Errorf("export media digest differs from the recorded upload")
+		}
 	}
 	if file.Kind == "photo" {
 		payload, _, err = media.StripPhotoMetadata(file.ContentType, payload)

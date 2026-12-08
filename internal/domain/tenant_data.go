@@ -67,4 +67,8 @@ type ImportProgress struct {
 	Processed, Created, Updated, Rejected int
 }
 
-type ArchiveFile struct{ Key, Name, Kind, ContentType string }
+type ArchiveFile struct {
+	Key, Name, Kind, ContentType string
+	Bytes                        int64
+	SHA256                       []byte // Optional for historical media.
+}
