@@ -105,13 +105,15 @@ fi
 if [[ "$profile" == full ]]; then
   maintenance="${DD_LOAD_MAINTENANCE_MEM:-5GB}"
   parallel="${DD_LOAD_INDEX_WORKERS:-4}"
+  shared_buffers="${DD_LOAD_SHARED_BUFFERS:-2GB}"
 else
   maintenance=128MB
   parallel=1
+  shared_buffers=128MB
 fi
 pg_opts=("-c" "listen_addresses=" "-c" "unix_socket_directories=$run/socket" "-c" "unix_socket_permissions=0700"
          "-c" "maintenance_work_mem=$maintenance" "-c" "max_parallel_maintenance_workers=$parallel"
-         "-c" "max_connections=250" "-c" "max_wal_size=2GB")
+         "-c" "max_connections=250" "-c" "max_wal_size=2GB" "-c" "shared_buffers=$shared_buffers")
 if [[ -n "${PGVECTOR_PREFIX:-}" ]]; then
   pg_opts+=("-c" "extension_control_path=\$system:$PGVECTOR_PREFIX/usr/share/postgresql/18"
              "-c" "dynamic_library_path=\$libdir:$PGVECTOR_PREFIX/usr/lib/postgresql/18/lib")
@@ -149,6 +151,8 @@ SELECT 'tenants', count(*) FROM tenants UNION ALL
 SELECT 'users', count(*) FROM users UNION ALL
 SELECT 'documents', count(*) FROM documents UNION ALL
 SELECT 'pages', count(*) FROM pages UNION ALL
+SELECT 'search_projections', count(*) FROM page_search_vectors UNION ALL
+SELECT 'shared_buffers_bytes', pg_size_bytes(current_setting('shared_buffers')) UNION ALL
 SELECT 'fault_codes', count(*) FROM fault_codes UNION ALL
 SELECT 'historical_jobs', count(*) FROM jobs WHERE status = 'closed' UNION ALL
 SELECT 'fix_records', count(*) FROM fix_records UNION ALL

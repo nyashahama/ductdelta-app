@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/store/loadseed"
 )
@@ -44,7 +45,18 @@ func run(ctx context.Context, args []string) error {
 		if err := loadseed.CheckOwnerDSN(ctx, dsn, *root); err != nil {
 			return err
 		}
-		return store.MigrateUp(ctx, dsn)
+		if err := store.MigrateUp(ctx, dsn); err != nil {
+			return err
+		}
+		added, err := store.BackfillSearchVectors(ctx, dsn, nil, 2000)
+		if errors.Is(err, domain.ErrDegraded) {
+			fmt.Fprintln(os.Stderr, err)
+			return nil // This pgvector version uses full precision for every page.
+		}
+		if err == nil {
+			fmt.Fprintf(os.Stderr, "%d missing search projections built\n", added)
+		}
+		return err
 	case "seed":
 		spec, err := loadseed.ProfileFor(*profile)
 		if err != nil {

@@ -23,7 +23,7 @@ K6_BIN=/tmp/ductdelta-k6 just --justfile scripts/loadtest.just loadtest smoke
 K6_BIN=/tmp/ductdelta-k6 just --justfile scripts/loadtest.just loadtest full
 ```
 
-The full profile needs 20 GiB free on the run filesystem. It normally uses
+The full profile needs 20 GiB free on the run filesystem. It sets `shared_buffers=2GB` for the documented 8 GB database size. Set `DD_LOAD_SHARED_BUFFERS` to reproduce a different database allocation. The smaller profiles use 128 MB. It normally uses
 `${XDG_STATE_HOME:-$HOME/.local/state}/ductdelta-load`. Use a shorter or larger
 filesystem path with `DD_LOAD_PARENT`. Avoid a RAM-backed filesystem for the
 full fixture. The script prints the run directory and removes its database and
@@ -34,8 +34,7 @@ It retains the raw metrics and server logs.
 Pass `seed-only` as the second recipe argument to build and probe the dataset
 without waiting for the sustained HTTP workload. Keep a stopped fixture, then
 restart its probes and traffic without rebuilding its index. The resume
-command applies any pending migrations to the same private cluster before
-starting the release binaries.
+command applies pending migrations to the private cluster and backfills eligible search projections on pgvector 0.8.1 before it starts the release binaries. The cardinality report includes the number of projections and the database buffer allocation in bytes.
 
 ```sh
 DD_LOAD_KEEP_DB=1 ./loadtest/run.sh full seed-only
