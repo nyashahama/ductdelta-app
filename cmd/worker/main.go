@@ -113,6 +113,8 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 			pdf := library.NewPDFium()
 			defer func() { _ = pdf.Close() }()
 			deps.Renderer, deps.Analyzer = pdf, svc.Analyzer
+			deps.ManualSources = jobs.NewManualSources()
+			defer deps.ManualSources.Close()
 			batches := app.NewManualBatches(manuals, store.NewModelBudget(pool), svc.Analyzer, svc.Objects)
 			deps.Batches, deps.IngestUseBatch = batches, cfg.IngestUseBatch
 			recovery, err := jobs.RegisterManualBatches(workers, batches)
