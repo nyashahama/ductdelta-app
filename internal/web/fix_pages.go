@@ -187,7 +187,13 @@ func (h fieldHandlers) renderFixPage(w http.ResponseWriter, r *http.Request, fix
 	form := fixFormData{
 		Target: r.URL.Path, CSRF: csrf, Key: newFieldKey(), Fix: fix.FixInput, Version: fix.Version, Existing: true,
 	}
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Confirmed fix", csrf, requireBackOffice(r) == nil, fixConfirmation(fix, form, canEdit, admin)))
+	var transcript *fieldSessionData
+	if admin && fix.SessionID != nil && h.features.Diagnosis != nil {
+		if data, err := h.sessionData(r, *fix.SessionID); err == nil {
+			transcript = &data
+		}
+	}
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Confirmed fix", csrf, requireBackOffice(r) == nil, fixConfirmation(fix, form, canEdit, admin, transcript)))
 }
 
 func (h fieldHandlers) editFixPage(w http.ResponseWriter, r *http.Request) {

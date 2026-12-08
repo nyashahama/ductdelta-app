@@ -40,10 +40,10 @@ SELECT EXISTS (SELECT 1 FROM equipment_models WHERE id = sqlc.arg(id));
 -- name: ListAssetHistory :many
 SELECT j.id AS job_id, j.opened_at, j.status, j.reported_fault,
   coalesce(f.root_cause, j.resolution_notes, '')::text AS root_cause, coalesce(f.outcome, '')::text AS outcome,
-  f.id AS fix_record_id, f.session_id
+  f.id AS fix_record_id, f.session_id, f.confirmed_by, coalesce(j.assigned_to, j.created_by, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS job_owner
 FROM jobs j
 LEFT JOIN LATERAL (
-  SELECT id, root_cause, outcome, session_id FROM fix_records
+  SELECT id, root_cause, outcome, session_id, confirmed_by FROM fix_records
   WHERE job_id = j.id ORDER BY confirmed_at DESC, id DESC LIMIT 1
 ) f ON true
 WHERE j.asset_id = sqlc.arg(asset_id)

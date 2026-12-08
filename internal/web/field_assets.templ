@@ -41,6 +41,12 @@ templ fieldAssetHistory(asset domain.AssetDetail) {
 				if visit.Outcome != nil {
 					<p>Outcome { string(*visit.Outcome) }</p>
 				}
+				if visit.FixRecordID != nil {
+					<a href={ templ.SafeURL("/app/fix-records/" + visit.FixRecordID.String()) }>View repair details</a>
+				}
+				if visit.SessionID != nil {
+					<a href={ templ.SafeURL("/app/sessions/" + visit.SessionID.String()) }>View diagnosis</a>
+				}
 			</li>
 		}
 	</ul>

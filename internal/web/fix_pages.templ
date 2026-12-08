@@ -88,7 +88,7 @@ templ refrigerantLedgerRow(entry domain.FixRefrigerant) {
 	</fieldset>
 }
 
-templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit, admin bool) {
+templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit, admin bool, transcript *fieldSessionData) {
 	<p>Confirmed <time datetime={ fix.ConfirmedAt.Format(time.RFC3339) }>{ fix.ConfirmedAt.Format("2 Jan 2006 15:04 UTC") }</time></p>
 	<p>Outcome { string(fix.Outcome) }</p>
 	<a href={ templ.SafeURL("/app/jobs/" + fix.JobID.String()) }>View job</a>
@@ -100,10 +100,15 @@ templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit, admin 
 	<button type="button" data-copy="#fsm-summary">Copy notes</button>
 	<p role="status" data-copy-status></p>
 	if canEdit {
-		<details open?={ admin }>
-			<summary>Edit fix</summary>
-			@fixForm(form)
-		</details>
+		<div class="fix-review-layout">
+			<details open?={ admin }>
+				<summary>Edit fix</summary>
+				@fixForm(form)
+			</details>
+			if transcript != nil {
+				@fieldTranscript(*transcript, false)
+			}
+		</div>
 	}
 	if admin {
 		<h2>Review</h2>

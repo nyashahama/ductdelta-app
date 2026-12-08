@@ -148,8 +148,15 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 		for _, item := range rows {
 			entry := domain.AssetHistory{
 				JobID: domain.JobID(item.JobID.Bytes), OpenedAt: item.OpenedAt.Time.UTC(), Status: domain.JobStatus(item.Status),
-				ReportedFault: nullableFieldText(item.ReportedFault), FixRecordID: fieldID[domain.FixRecordID](item.FixRecordID),
-				SessionID: fieldID[domain.SessionID](item.SessionID),
+				ReportedFault: nullableFieldText(item.ReportedFault),
+			}
+			jobResource := auth.Resource{TenantID: actor.TenantID, OwnerID: domain.UserID(item.JobOwner.Bytes)}
+			mayReadJob := auth.Require(actor, auth.UseOwnJobs, jobResource) == nil || auth.Require(actor, auth.ViewTenantJobs, jobResource) == nil
+			if mayReadJob || item.ConfirmedBy.Bytes == actor.UserID {
+				entry.FixRecordID = fieldID[domain.FixRecordID](item.FixRecordID)
+			}
+			if mayReadJob {
+				entry.SessionID = fieldID[domain.SessionID](item.SessionID)
 			}
 			if item.RootCause != "" {
 				entry.RootCause = &item.RootCause

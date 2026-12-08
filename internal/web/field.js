@@ -57,9 +57,9 @@ document.addEventListener('submit', async (event) => {
     })
     if (!slotResponse.ok) throw new Error('upload preparation failed')
     const slot = await slotResponse.json()
-    const uploadHeaders = {...slot.required_headers}
-    delete uploadHeaders.host
-    delete uploadHeaders['content-length']
+    const uploadHeaders = new Headers(slot.required_headers)
+    uploadHeaders.delete('host')
+    uploadHeaders.delete('content-length')
     const uploaded = await fetch(slot.put_url, {method: 'PUT', body: file, headers: uploadHeaders})
     if (!uploaded.ok) throw new Error('upload failed')
     const payload = {photo_key: slot.key}

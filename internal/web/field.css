@@ -30,3 +30,4 @@ fieldset label { display: grid; gap: .25rem; }
 .check input { min-height: auto; }
 form label:has(input:not([type="checkbox"])), form label:has(textarea), form label:has(select) { display: grid; gap: .25rem; }
 [hidden] { display: none !important; }
+.fix-review-layout { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
