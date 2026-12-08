@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"math"
 	"testing"
 
@@ -43,9 +44,24 @@ func TestSearchKeepsWinnerOutsideExactSeedCutoff(t *testing.T) {
 	if pair[0].Exact >= pair[1].Exact || pair[0].Coarse <= math.Max(pair[1].Exact, pair[1].Coarse) {
 		t.Fatalf("fixture does not invert the first full and coarse ranks: %v", pair)
 	}
-	result, err := searcher.Search(ctx, tenant, domain.SearchRequest{Query: "unmatched", EquipmentModelID: &model})
+	req := domain.SearchRequest{Query: "unmatched", EquipmentModelID: &model}
+	result, err := searcher.Search(ctx, tenant, req)
 	if err != nil || len(result.Hits) == 0 || result.Hits[0].PageNumber != 1 {
 		t.Fatalf("full precision winner: %+v, %v", result.Hits, err)
+	}
+
+	// After an extension upgrade, legacy projections must not affect ranking
+	// until that version's conversion and distance kernels are certified.
+	winner := result.Hits[0].PageID
+	bootstrap := connectOwner(t, ctx, pg.BootstrapDSN)
+	runSQL(t, ctx, bootstrap, `UPDATE pg_catalog.pg_extension SET extversion='uncertified-test' WHERE extname='vector'`)
+	runSQL(t, ctx, owner, `UPDATE public.page_search_vectors SET coarse=$2::text::public.halfvec WHERE page_id=$1`, winner.String(), searchAxis(0, -1))
+	if _, err := store.BackfillSearchVectors(ctx, pg.OwnerDSN, nil, 10); !errors.Is(err, domain.ErrDegraded) {
+		t.Fatalf("backfill on an uncertified version: %v", err)
+	}
+	result, err = searcher.Search(ctx, tenant, req)
+	if err != nil || len(result.Hits) == 0 || result.Hits[0].PageID != winner {
+		t.Fatalf("canonical winner after extension change: %+v, %v", result.Hits, err)
 	}
 }
 

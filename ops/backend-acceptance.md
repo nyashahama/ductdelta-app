@@ -1,6 +1,6 @@
 # DuctDelta v2 backend acceptance
 
-**The backend passed local release verification. Pilot sign-off is open.** At 750,000 pages and 300 watcher sessions, the latest release run achieved 222.58 ms search p95 against an 800 ms target. All 51,053 k6 checks passed. The local release candidate uses synthetic records and disposable PostgreSQL 18 databases. Staging, actual provider accounts, the private accuracy benchmark, the technician study and native phone recovery still need acceptance evidence. [Quality targets](../design/03-quality.md)
+**The backend passed local release verification. Pilot sign-off is open.** At 750,000 pages and 300 watcher sessions, the `5a994c4` release run achieved 222.58 ms search p95 against an 800 ms target. All 51,053 k6 checks passed. The local release candidate uses synthetic records and disposable PostgreSQL 18 databases. Staging, actual provider accounts, the private accuracy benchmark, the technician study and native phone recovery still need acceptance evidence. [Quality targets](../design/03-quality.md)
 
 ## Milestone evidence
 
@@ -78,6 +78,14 @@ go test -race -count=1 ./internal/store ./cmd/admin \
 ```
 
 The first three runs of the interrupted sync batch returned HTTP 500 on edit eleven. Restarting the disposable database stripped `$libdir` and `$system` from its search paths. Persisting these settings in `postgresql.conf` restored new writes after the crash. [Disposable database setup](../internal/testkit/pgcluster.go)
+
+The first hosted benchmark on PR #41 installed pgvector 0.8.7. Its ten diagnosis
+cases passed. Two retrieval checks failed because migration 85 only created
+search projections on 0.8.1. Migration 86 recognizes both reviewed versions.
+The native packages for 0.8.1 and 0.8.7 passed the same near-tie, backfill,
+row-isolation and owner-command checks. With an uncertified version and a stale
+projection on the winning page, search returned the canonical winner and the
+owner backfill declined to run. [Source and bound](../design/brain.md#exact-cosine-ranking-at-the-design-point) · [Hosted checks and release results](https://github.com/nyashahama/ductdelta-app/pull/41)
 
 ## Rolling upgrade and rollback
 

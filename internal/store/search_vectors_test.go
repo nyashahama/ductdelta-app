@@ -105,10 +105,14 @@ func TestSearchVectorProjectionMaintainedByExistingWriters(t *testing.T) {
 		}
 	}
 	bootstrap := connectOwner(t, ctx, pg.BootstrapDSN)
-	runSQL(t, ctx, bootstrap, `UPDATE pg_catalog.pg_extension SET extversion='0.8.2' WHERE extname='vector'`)
+	var version string
+	if err := bootstrap.QueryRow(ctx, `SELECT extversion FROM pg_catalog.pg_extension WHERE extname='vector'`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, ctx, bootstrap, `UPDATE pg_catalog.pg_extension SET extversion='uncertified-test' WHERE extname='vector'`)
 	update(literal)
 	assertProjection(nil)
-	runSQL(t, ctx, bootstrap, `UPDATE pg_catalog.pg_extension SET extversion='0.8.1' WHERE extname='vector'`)
+	runSQL(t, ctx, bootstrap, `UPDATE pg_catalog.pg_extension SET extversion=$1 WHERE extname='vector'`, version)
 	update(literal)
 	assertProjection(literal)
 	inTenant(a.tenant, func(tx pgx.Tx) error {

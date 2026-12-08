@@ -19,11 +19,11 @@ func BackfillSearchVectors(ctx context.Context, dsn string, tenant *domain.Tenan
 	}
 	defer pool.Close()
 	var supported bool
-	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_catalog.pg_extension WHERE extname='vector' AND extversion='0.8.1')`).Scan(&supported); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT public.search_projection_supported()`).Scan(&supported); err != nil {
 		return 0, err
 	}
 	if !supported {
-		return 0, fmt.Errorf("%w: backfill requires pgvector 0.8.1", domain.ErrDegraded)
+		return 0, fmt.Errorf("%w: backfill requires a certified pgvector version", domain.ErrDegraded)
 	}
 	var scope any
 	if tenant != nil {
