@@ -1,7 +1,7 @@
 set working-directory := ".."
 
 # Run the network-free diagnosis benchmark.
-bench *args:
+@bench *args:
     ./scripts/bench.sh {{args}}
 
 # Requires an approved DUCTDELTA_BENCH_MAX_USD and an Anthropic API key.

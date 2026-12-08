@@ -4,7 +4,11 @@ Run `just bench` for the ten synthetic cases and the production retrieval checks
 against disposable, socket-only PostgreSQL 18 with pgvector. The **Synthetic
 diagnosis benchmark** workflow runs the same command script on demand. Use
 `go run ./cmd/bench` to emit the synthetic report by itself. Standard output
-is JSON and standard error contains the summary table and artifact path.
+is JSON and standard error contains the test diagnostics, summary table and
+artifact path. Use `just bench > results.json` to capture machine-readable
+output with diagnostics still visible. Just's global `--quiet` discards
+console output. The harness runs the report even if a focused check fails
+and exits nonzero if either phase fails.
 
 `cases/synthetic-inputs.json` contains simulated evidence and technician
 observations. `cases/synthetic-oracle.json` defines what the evaluator checks

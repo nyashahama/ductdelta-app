@@ -41,7 +41,7 @@ check:
     go tool govulncheck ./...
 
 # Run the ten synthetic diagnosis cases against their acceptance criteria.
-bench *args:
+@bench *args:
     ./scripts/bench.sh {{args}}
 
 # Exercise live model accuracy using the operator's configured per-run spending limit.
