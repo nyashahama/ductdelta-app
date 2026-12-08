@@ -111,7 +111,7 @@ func validateUpload(r UploadRequest) error {
 	return nil
 }
 
-func (s *Library) Register(ctx context.Context, who auth.Principal, input domain.ManualInput) (domain.Manual, bool, error) {
+func (s *Library) Register(ctx context.Context, who auth.Principal, input domain.ManualInput, requestID string) (domain.Manual, bool, error) {
 	if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {
 		return domain.Manual{}, false, err
 	}
@@ -143,7 +143,7 @@ func (s *Library) Register(ctx context.Context, who auth.Principal, input domain
 	if err := s.verifyManualObject(ctx, slot); err != nil {
 		return domain.Manual{}, false, err
 	}
-	doc, created, err := s.repo.RegisterManual(ctx, who.TenantID.String(), who.UserID.String(), input)
+	doc, created, err := s.repo.RegisterManual(ctx, who, input, requestID)
 	if errors.Is(err, domain.ErrStoragePressure) {
 		doc, err = s.repo.ReplayManualRegistration(ctx, who.TenantID.String(), input)
 	}
@@ -270,14 +270,14 @@ func (s *Library) Retry(ctx context.Context, who auth.Principal, id domain.Docum
 	}
 	return s.repo.RetryManual(ctx, who.TenantID.String(), id.String(), key.String())
 }
-func (s *Library) Delete(ctx context.Context, who auth.Principal, id domain.DocumentID) error {
+func (s *Library) Delete(ctx context.Context, who auth.Principal, id domain.DocumentID, requestID string) error {
 	if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {
 		return err
 	}
 	if err := s.libraryAvailable(false); err != nil {
 		return err
 	}
-	return s.repo.DeleteManual(ctx, who.TenantID.String(), who.UserID.String(), id.String())
+	return s.repo.DeleteManual(ctx, who, id, requestID)
 }
 func (s *Library) Patch(ctx context.Context, who auth.Principal, id domain.DocumentID, key domain.IdempotencyKey, version int, patch domain.ManualPatch) (domain.Manual, error) {
 	if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
@@ -92,16 +93,15 @@ func (s *LibraryStore) RetryManual(ctx context.Context, tenant, id, key string) 
 	return doc, err
 }
 
-func (s *LibraryStore) DeleteManual(ctx context.Context, tenant, user, id string) error {
-	return WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
-		args := domain.DeleteDocumentObjects{Tenant: tenant, Document: id}
-		err := tx.QueryRow(ctx, `DELETE FROM documents WHERE id=$1 RETURNING blob_key,COALESCE(page_count,0)`, id).
+func (s *LibraryStore) DeleteManual(ctx context.Context, actor auth.Principal, id domain.DocumentID, requestID string) error {
+	return WithTenantTx(ctx, s.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		args := domain.DeleteDocumentObjects{Tenant: actor.TenantID.String(), Document: id.String()}
+		err := tx.QueryRow(ctx, `DELETE FROM documents WHERE id=$1 RETURNING blob_key,COALESCE(page_count,0)`, pgUUID(id)).
 			Scan(&args.SourceKey, &args.PageCount)
 		if err != nil {
 			return libraryError(err)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO audit_log (tenant_id,user_id,action,subject_type,subject_id)
-			VALUES ($1,$2,'document.delete','document',$3)`, tenant, user, id); err != nil {
+		if err := recordIdentityAudit(ctx, tx, actor.TenantID, actor.UserID, "document.delete", "document", pgUUID(id), requestID, nil); err != nil {
 			return err
 		}
 		return s.enqueue(ctx, tx, args)

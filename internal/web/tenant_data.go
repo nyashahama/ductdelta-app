@@ -66,7 +66,7 @@ func (h tenantDataHTTP) createImport(w http.ResponseWriter, r *http.Request, p a
 	if err := decodeLibrary(w, r, &form); err != nil {
 		return nil, 0, err
 	}
-	imported, err := h.service.CreateImport(r.Context(), p, form)
+	imported, err := h.service.CreateImport(r.Context(), p, form, requestID(r.Context()))
 	return imported, http.StatusAccepted, err
 }
 func (h tenantDataHTTP) getImport(_ http.ResponseWriter, r *http.Request, p auth.Principal) (any, int, error) {
@@ -82,7 +82,7 @@ func (h tenantDataHTTP) createExport(w http.ResponseWriter, r *http.Request, p a
 	if err := decodeLibrary(w, r, &form); err != nil {
 		return nil, 0, err
 	}
-	out, created, err := h.service.CreateExport(r.Context(), p, form.ID)
+	out, created, err := h.service.CreateExport(r.Context(), p, form.ID, requestID(r.Context()))
 	status := http.StatusOK
 	if created {
 		status = http.StatusAccepted
@@ -186,7 +186,7 @@ func (h tenantDataHTTP) applyPage(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return err
 	}
-	applied, err := h.service.CreateImport(r.Context(), p, domain.ImportRequest{ID: newID, Kind: preview.Kind, FileKey: preview.FileKey, Mode: "apply"})
+	applied, err := h.service.CreateImport(r.Context(), p, domain.ImportRequest{ID: newID, Kind: preview.Kind, FileKey: preview.FileKey, Mode: "apply"}, requestID(r.Context()))
 	if err != nil {
 		return err
 	}
@@ -214,7 +214,7 @@ func (h tenantDataHTTP) requestExportPage(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return err
 	}
-	out, _, err := h.service.CreateExport(r.Context(), p, id)
+	out, _, err := h.service.CreateExport(r.Context(), p, id, requestID(r.Context()))
 	if err != nil {
 		return err
 	}

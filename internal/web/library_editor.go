@@ -93,7 +93,7 @@ func registerLibraryEditor(mux *http.ServeMux, service *app.Library,
 		if err != nil {
 			return err
 		}
-		if err := service.Delete(r.Context(), actor, id); err != nil {
+		if err := service.Delete(r.Context(), actor, id, requestID(r.Context())); err != nil {
 			return err
 		}
 		webIdentityRedirect(w, r, "/admin/documents")

@@ -31,7 +31,7 @@ func (s *TenantData) available() error {
 	return nil
 }
 
-func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in domain.ImportRequest) (domain.ImportRecord, error) {
+func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in domain.ImportRequest, requestID string) (domain.ImportRecord, error) {
 	if err := dataAccess(p); err != nil {
 		return domain.ImportRecord{}, err
 	}
@@ -42,7 +42,7 @@ func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in doma
 		(in.Kind != "sites" && in.Kind != "assets" && in.Kind != "jobs") || (in.Mode != "dry_run" && in.Mode != "apply") {
 		return domain.ImportRecord{}, domain.ErrValidation
 	}
-	return s.repo.CreateImport(ctx, p, in)
+	return s.repo.CreateImport(ctx, p, in, requestID)
 }
 func (s *TenantData) Imports(ctx context.Context, p auth.Principal) ([]domain.ImportRecord, error) {
 	if err := dataAccess(p); err != nil {
@@ -71,7 +71,7 @@ func (s *TenantData) Import(ctx context.Context, p auth.Principal, id domain.Imp
 	out.ErrorReportURL = &signed
 	return out, nil
 }
-func (s *TenantData) CreateExport(ctx context.Context, p auth.Principal, id domain.ExportID) (domain.ExportRecord, bool, error) {
+func (s *TenantData) CreateExport(ctx context.Context, p auth.Principal, id domain.ExportID, requestID string) (domain.ExportRecord, bool, error) {
 	if err := dataAccess(p); err != nil {
 		return domain.ExportRecord{}, false, err
 	}
@@ -81,7 +81,7 @@ func (s *TenantData) CreateExport(ctx context.Context, p auth.Principal, id doma
 	if !validV7(id) {
 		return domain.ExportRecord{}, false, domain.ErrValidation
 	}
-	return s.repo.CreateExport(ctx, p, id)
+	return s.repo.CreateExport(ctx, p, id, requestID)
 }
 func (s *TenantData) Exports(ctx context.Context, p auth.Principal, limit int, cursor *domain.ExportID) (domain.ExportList, error) {
 	if err := dataAccess(p); err != nil {

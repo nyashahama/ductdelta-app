@@ -61,7 +61,7 @@ func RegisterLibrary(mux *http.ServeMux, service *app.Library, identify func(*ht
 		if err := decodeLibrary(w, r, &in); err != nil {
 			return libraryResponse{}, err
 		}
-		out, created, err := service.Register(r.Context(), who, in)
+		out, created, err := service.Register(r.Context(), who, in, requestID(r.Context()))
 		status := http.StatusOK
 		if created {
 			status = http.StatusCreated
@@ -141,7 +141,7 @@ func RegisterLibrary(mux *http.ServeMux, service *app.Library, identify func(*ht
 		if err != nil {
 			return libraryResponse{}, err
 		}
-		return libraryResponse{status: http.StatusNoContent}, service.Delete(r.Context(), who, id)
+		return libraryResponse{status: http.StatusNoContent}, service.Delete(r.Context(), who, id, requestID(r.Context()))
 	})
 	handle("GET /v1/library/pages/{id}", func(_ http.ResponseWriter, r *http.Request, who auth.Principal) (libraryResponse, error) {
 		id, err := domain.ParsePageID(r.PathValue("id"))

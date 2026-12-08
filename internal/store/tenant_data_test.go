@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/config"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/jobs"
 	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
@@ -84,12 +86,13 @@ func TestTenantDataHTTP(t *testing.T) {
 	web.RegisterTenantData(mux, service, func(r *http.Request) (auth.Principal, error) {
 		return auth.Principal{TenantID: tenantID, UserID: userID, Role: auth.Role(r.Header.Get("Role"))}, nil
 	}, credentials)
+	handler := web.Middleware(config.Config{}, slog.New(slog.DiscardHandler), mux)
 	request := func(method, path, role string, body any) *httptest.ResponseRecorder {
 		raw, _ := json.Marshal(body)
 		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
 		req.Header.Set("Role", role)
 		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, req)
+		handler.ServeHTTP(w, req)
 		return w
 	}
 	assertStatus := func(w *httptest.ResponseRecorder, want int) {
@@ -123,8 +126,10 @@ func TestTenantDataHTTP(t *testing.T) {
 			t.Helper()
 			id := uuidText(t, ctx, owner)
 			body := map[string]string{"id": id, "kind": kind, "file_key": key, "mode": mode}
+			accepted := request(http.MethodPost, "/v1/imports", "admin", body)
+			assertStatus(accepted, 202)
 			assertStatus(request(http.MethodPost, "/v1/imports", "admin", body), 202)
-			assertStatus(request(http.MethodPost, "/v1/imports", "admin", body), 202)
+			assertRequestAudit(t, owner, tenant, user, "import_requested", "import", id, accepted)
 			var result domain.ImportRecord
 			await(kind+" "+mode, func() bool {
 				w := request(http.MethodGet, "/v1/imports/"+id, "admin", nil)
@@ -221,8 +226,10 @@ func TestTenantDataHTTP(t *testing.T) {
 	exportID := uuidText(t, ctx, owner)
 	exportBody := map[string]string{"id": exportID}
 	assertStatus(request(http.MethodPost, "/v1/exports", "lead", exportBody), 403)
-	assertStatus(request(http.MethodPost, "/v1/exports", "admin", exportBody), 202)
+	accepted := request(http.MethodPost, "/v1/exports", "admin", exportBody)
+	assertStatus(accepted, 202)
 	assertStatus(request(http.MethodPost, "/v1/exports", "admin", exportBody), 200)
+	assertRequestAudit(t, owner, tenant, user, "export_requested", "export", exportID, accepted)
 	var result domain.ExportRecord
 	await("ready export", func() bool {
 		w := request(http.MethodGet, "/v1/exports/"+exportID, "admin", nil)
@@ -281,6 +288,19 @@ func TestTenantDataHTTP(t *testing.T) {
 	if json.Unmarshal(after.Body.Bytes(), &result) != nil || result.Status != "expired" || objects.contents(archiveKey) != nil {
 		t.Fatalf("archive expiry did not complete: %s", after.Body)
 	}
+
+	formID := uuidText(t, ctx, owner)
+	form := httptest.NewRequest(http.MethodPost, "/admin/exports", strings.NewReader("export_id="+formID))
+	form.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	form.Header.Set("Role", "admin")
+	form.Header.Set("X-Request-ID", "synthetic-admin-export")
+	receipt := httptest.NewRecorder()
+	handler.ServeHTTP(receipt, form)
+	assertStatus(receipt, http.StatusSeeOther)
+	if receipt.Header().Get("Location") != "/admin/exports/"+formID || receipt.Header().Get("X-Request-ID") != "synthetic-admin-export" {
+		t.Fatal("export form did not return its record location and request ID")
+	}
+	assertRequestAudit(t, owner, tenant, user, "export_requested", "export", formID, receipt)
 }
 
 func tenantArchive(t *testing.T, data []byte, id string) map[string][]byte {

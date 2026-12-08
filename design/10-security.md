@@ -78,6 +78,12 @@ reviews and outcome overrides, job reopen, CSV imports, data exports, tenant
 deletion steps, and support access to a tenant. Each entry has who, what, which
 record, when and the request ID. Retained 2 years.
 
+Manual registrations, deletions, CSV imports and exports commit the audit entry in
+the same transaction as the state change and its queued work. The entry carries
+the request ID returned to the caller. A repeated request that makes no change
+keeps the original entry. Registering a duplicate manual for another equipment
+model records the canonical document ID and only the newly added model IDs.
+
 ## Secure development practices (NIST SSDF SP 800-218)
 
 | SSDF group | What we do |

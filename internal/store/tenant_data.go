@@ -45,7 +45,7 @@ func exportRecord(row pgx.Row) (domain.ExportRecord, error) {
 	return out, libraryError(err)
 }
 
-func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in domain.ImportRequest) (domain.ImportRecord, error) {
+func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in domain.ImportRequest, requestID string) (domain.ImportRecord, error) {
 	var out domain.ImportRecord
 	err := WithTenantTx(ctx, s.pool, p.TenantID.String(), func(tx pgx.Tx) error {
 		if err := lockLibraryKey(ctx, tx, p.TenantID.String(), "import-id", in.ID.String()); err != nil {
@@ -91,12 +91,12 @@ func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in doma
 		if _, err := s.queue.InsertTx(ctx, tx, domain.ImportJob{TenantID: p.TenantID, ImportID: in.ID}, &river.InsertOpts{Queue: "data", MaxAttempts: 3}); err != nil {
 			return err
 		}
-		return dataAudit(ctx, tx, p, "import_requested", "import", in.ID.String())
+		return recordIdentityAudit(ctx, tx, p.TenantID, p.UserID, "import_requested", "import", pgUUID(in.ID), requestID, nil)
 	})
 	return out, err
 }
 
-func (s *TenantData) CreateExport(ctx context.Context, p auth.Principal, id domain.ExportID) (domain.ExportRecord, bool, error) {
+func (s *TenantData) CreateExport(ctx context.Context, p auth.Principal, id domain.ExportID, requestID string) (domain.ExportRecord, bool, error) {
 	var out domain.ExportRecord
 	var created bool
 	err := WithTenantTx(ctx, s.pool, p.TenantID.String(), func(tx pgx.Tx) error {
@@ -119,16 +119,11 @@ func (s *TenantData) CreateExport(ctx context.Context, p auth.Principal, id doma
 			return err
 		}
 		created = true
-		return dataAudit(ctx, tx, p, "export_requested", "export", id.String())
+		return recordIdentityAudit(ctx, tx, p.TenantID, p.UserID, "export_requested", "export", pgUUID(id), requestID, nil)
 	})
 	return out, created, err
 }
 
-func dataAudit(ctx context.Context, tx pgx.Tx, p auth.Principal, action, kind, id string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO audit_log (tenant_id,user_id,action,subject_type,subject_id)
-		VALUES ($1,$2,$3,$4,$5)`, p.TenantID.String(), p.UserID.String(), action, kind, id)
-	return err
-}
 func (s *TenantData) Import(ctx context.Context, tenant domain.TenantID, id domain.ImportID) (domain.ImportRecord, error) {
 	var out domain.ImportRecord
 	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {

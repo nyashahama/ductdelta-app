@@ -82,7 +82,7 @@ func TestManualIngest300Pages(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if _, _, err := api.Register(ctx, who, domain.ManualInput{ID: libraryDoc1, Key: upload.Key, Title: "Synthetic manual 300 pages", Kind: "service", ModelIDs: []string{libraryModel}}); err != nil {
+	if _, _, err := api.Register(ctx, who, domain.ManualInput{ID: libraryDoc1, Key: upload.Key, Title: "Synthetic manual 300 pages", Kind: "service", ModelIDs: []string{libraryModel}}, "synthetic-ingestion-measurement"); err != nil {
 		t.Fatal(err)
 	}
 	registrationGETs, registrationBytes := objects.gets.Load(), objects.bytes.Load()

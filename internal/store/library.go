@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -140,7 +141,8 @@ func (s *LibraryStore) ReplayManualRegistration(ctx context.Context, tenant stri
 	return doc, err
 }
 
-func (s *LibraryStore) RegisterManual(ctx context.Context, tenant, user string, input domain.ManualInput) (domain.Manual, bool, error) {
+func (s *LibraryStore) RegisterManual(ctx context.Context, actor auth.Principal, input domain.ManualInput, requestID string) (domain.Manual, bool, error) {
+	tenant := actor.TenantID.String()
 	var doc domain.Manual
 	var created bool
 	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
@@ -183,7 +185,7 @@ func (s *LibraryStore) RegisterManual(ctx context.Context, tenant, user string, 
 				}
 				id = input.ID
 				if _, err := tx.Exec(ctx, `INSERT INTO documents (id,tenant_id,title,kind,blob_key,sha256,uploaded_by)
-					VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, tenant, input.Title, input.Kind, input.Key, hash, user); err != nil {
+					VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, tenant, input.Title, input.Kind, input.Key, hash, actor.UserID.String()); err != nil {
 					return libraryError(err)
 				}
 				if _, err := tx.Exec(ctx, `UPDATE uploads SET referenced_at=now() WHERE key=$1`, input.Key); err != nil {
@@ -201,21 +203,37 @@ func (s *LibraryStore) RegisterManual(ctx context.Context, tenant, user string, 
 		if err != nil {
 			return err
 		}
-		if added && !created {
+		if len(added) > 0 && !created {
 			if _, err := tx.Exec(ctx, `UPDATE documents SET updated_at=now() WHERE id=$1`, id); err != nil {
 				return err
 			}
 		}
 		doc, err = getManual(ctx, tx, id)
-		return err
+		if err != nil || (!created && len(added) == 0) {
+			return err
+		}
+		documentID, err := domain.ParseDocumentID(id)
+		if err != nil {
+			return err
+		}
+		action := "document.upload"
+		if !created {
+			action = "document.models_linked"
+		}
+		return recordIdentityAudit(ctx, tx, actor.TenantID, actor.UserID, action, "document", pgUUID(documentID), requestID, map[string]any{"equipment_model_ids": added})
 	})
 	return doc, created, err
 }
 
-func linkModels(ctx context.Context, tx pgx.Tx, tenant, id string, ids []string) (bool, error) {
-	result, err := tx.Exec(ctx, `INSERT INTO document_models (tenant_id, document_id, equipment_model_id)
-		SELECT $1,$2,v::uuid FROM unnest($3::text[]) AS v ON CONFLICT DO NOTHING`, tenant, id, ids)
-	return result.RowsAffected() != 0, libraryError(err)
+func linkModels(ctx context.Context, tx pgx.Tx, tenant, id string, ids []string) ([]string, error) {
+	rows, err := tx.Query(ctx, `INSERT INTO document_models (tenant_id, document_id, equipment_model_id)
+		SELECT $1,$2,v::uuid FROM unnest($3::text[]) AS v ON CONFLICT DO NOTHING
+		RETURNING equipment_model_id::text`, tenant, id, ids)
+	if err != nil {
+		return nil, libraryError(err)
+	}
+	added, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	return added, libraryError(err)
 }
 
 func lockLibraryKey(ctx context.Context, tx pgx.Tx, tenant, kind, key string) error {

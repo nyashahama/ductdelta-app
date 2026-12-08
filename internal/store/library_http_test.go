@@ -11,6 +11,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/config"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/jobs"
 	"github.com/nyashahama/ductdelta-app/internal/library"
@@ -98,13 +100,14 @@ func TestLibraryRegistration(t *testing.T) {
 		}
 		return auth.Principal{TenantID: tenant, UserID: lead, Role: auth.Role(r.Header.Get("Role"))}, nil
 	})
+	handler := web.Middleware(config.Config{}, slog.New(slog.DiscardHandler), mux)
 	request := func(method, path, body, role string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
 		req.Header.Set("Idempotency-Key", "0190a000-0000-7000-8000-00000000000f")
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Role", role)
 		out := httptest.NewRecorder()
-		mux.ServeHTTP(out, req)
+		handler.ServeHTTP(out, req)
 		return out
 	}
 	post := func(path, body, role string) *httptest.ResponseRecorder {
@@ -140,15 +143,29 @@ func TestLibraryRegistration(t *testing.T) {
 		t.Fatalf("wrong checksum registration = %d %s", failed.Code, failed.Body)
 	}
 	a, b := newSlot(good), newSlot(good)
+	invalidLink := fmt.Sprintf(`{"id":%q,"key":%q,"title":"Manual","kind":"service","equipment_model_ids":[%q]}`, libraryDoc1, a, libraryOtherTenant)
+	if invalid := post("/v1/documents", invalidLink, "lead"); invalid.Code != 422 {
+		t.Fatalf("registration with a missing equipment model returned %d", invalid.Code)
+	}
+	var partial bool
+	if err := owner.QueryRow(ctx, `SELECT EXISTS(SELECT FROM documents)
+		OR EXISTS(SELECT FROM uploads WHERE key=$1 AND referenced_at IS NOT NULL)
+		OR EXISTS(SELECT FROM river.river_job WHERE kind='ingest_document')
+		OR EXISTS(SELECT FROM audit_log WHERE subject_type='document')`, a).Scan(&partial); err != nil || partial {
+		t.Fatalf("failed registration left committed work=%t, err=%v", partial, err)
+	}
 	var wg sync.WaitGroup
-	status := make(chan int, 2)
+	responses := make(chan *httptest.ResponseRecorder, 2)
 	for id, key := range map[string]string{libraryDoc1: a, libraryDoc2: b} {
-		wg.Go(func() { status <- register(id, key).Code })
+		wg.Go(func() { responses <- register(id, key) })
 	}
 	wg.Wait()
-	got := <-status + <-status
-	if got != 401 {
-		t.Fatalf("concurrent duplicate statuses sum = %d, want 201 + 200", got)
+	created, duplicate := <-responses, <-responses
+	if created.Code == http.StatusOK {
+		created, duplicate = duplicate, created
+	}
+	if created.Code != http.StatusCreated || duplicate.Code != http.StatusOK {
+		t.Fatalf("concurrent registrations returned %d and %d", created.Code, duplicate.Code)
 	}
 	var docs, tasks int
 	if err := owner.QueryRow(ctx, "SELECT (SELECT count(*) FROM documents), (SELECT count(*) FROM river.river_job WHERE kind='ingest_document')").Scan(&docs, &tasks); err != nil || docs != 1 || tasks != 1 {
@@ -164,6 +181,24 @@ func TestLibraryRegistration(t *testing.T) {
 	}
 	if replay := register(registeredID, originalKey); replay.Code != 200 {
 		t.Fatalf("registration replay = %d %s", replay.Code, replay.Body)
+	}
+	assertRequestAudit(t, owner, libraryTenant, libraryLead, "document.upload", "document", registeredID, created)
+	var secondModel string
+	if err := owner.QueryRow(ctx, `INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind)
+		SELECT uuidv7(),manufacturer_id,'Another synthetic family','.*','rooftop' FROM equipment_models WHERE id=$1
+		RETURNING id::text`, libraryModel).Scan(&secondModel); err != nil {
+		t.Fatal(err)
+	}
+	addModel := fmt.Sprintf(`{"id":%q,"key":%q,"title":"Manual","kind":"service","equipment_model_ids":[%q,%q]}`, registeredID, originalKey, libraryModel, secondModel)
+	linked := post("/v1/documents", addModel, "lead")
+	if linked.Code != 200 || post("/v1/documents", addModel, "lead").Code != 200 {
+		t.Fatal("could not associate the existing manual with a second model")
+	}
+	assertRequestAudit(t, owner, libraryTenant, libraryLead, "document.models_linked", "document", registeredID, linked)
+	var linkedModels []string
+	if err := owner.QueryRow(ctx, `SELECT ARRAY(SELECT jsonb_array_elements_text(detail->'equipment_model_ids'))
+		FROM audit_log WHERE action='document.models_linked' AND subject_id=$1`, registeredID).Scan(&linkedModels); err != nil || len(linkedModels) != 1 || linkedModels[0] != secondModel {
+		t.Fatalf("audited equipment model changes=%v, want only the new association, err=%v", linkedModels, err)
 	}
 	if err := queue.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -229,8 +264,19 @@ func TestLibraryRegistration(t *testing.T) {
 	if browser := request(http.MethodGet, "/admin/documents/"+registeredID, "", "lead"); browser.Code != 200 || !bytes.Contains(browser.Body.Bytes(), []byte("1 page processed")) {
 		t.Fatalf("manual status view = %d %s", browser.Code, browser.Body)
 	}
-	if deleted := request(http.MethodDelete, "/v1/documents/"+registeredID, "", "lead"); deleted.Code != 204 {
+	deleted := request(http.MethodDelete, "/v1/documents/"+registeredID, "", "lead")
+	if deleted.Code != 204 {
 		t.Fatalf("delete = %d %s", deleted.Code, deleted.Body)
+	}
+	assertRequestAudit(t, owner, libraryTenant, libraryLead, "document.delete", "document", registeredID, deleted)
+	for scope, want := range map[string]int{libraryTenant: 3, libraryOtherTenant: 0} {
+		var visible int
+		err := store.WithTenantTx(ctx, pool, scope, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE subject_type='document' AND subject_id=$1`, registeredID).Scan(&visible)
+		})
+		if err != nil || visible != want {
+			t.Fatalf("document audit rows for tenant %s=%d, want %d, err=%v", scope, visible, want, err)
+		}
 	}
 	await("source and rendered page purge", func() bool {
 		_, sourceErr := objects.Head(ctx, originalKey)
