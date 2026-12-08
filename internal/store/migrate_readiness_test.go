@@ -13,15 +13,14 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
 	"github.com/pressly/goose/v3"
+	"github.com/riverqueue/river/rivermigrate"
 )
 
 func TestEarlierReaderStaysReadyWhenNextMigrationFails(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+	const readerHead = 82
 	cluster := testkit.StartPostgres(t)
-	if err := MigrateUp(ctx, cluster.OwnerDSN); err != nil {
-		t.Fatal(err)
-	}
 	owner, err := openOwnerPool(ctx, cluster.OwnerDSN)
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +36,32 @@ func TestEarlierReaderStaysReadyWhenNextMigrationFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := current.DownTo(ctx, 82); err != nil {
+	var newerVersions []int64
+	for _, migration := range current.ListSources() {
+		if migration.Version > readerHead {
+			newerVersions = append(newerVersions, migration.Version)
+		}
+	}
+	previous, err := goose.NewProvider(goose.DialectPostgres, ownerDB, files,
+		goose.WithDisableGlobalRegistry(true), goose.WithExcludeVersions(newerVersions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bootstrap the historical release directly. Future migrations can be
+	// irreversible and must never run during setup.
+	if _, err := previous.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	river, err := riverMigrator(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := river.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
+		return grantRuntimeMigrationAccess(ctx, tx)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(t *testing.T, conn interface {
@@ -54,12 +78,6 @@ func TestEarlierReaderStaysReadyWhenNextMigrationFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	readerDB := stdlib.OpenDBFromPool(runtime)
-	defer readerDB.Close()
-	previous, err := goose.NewProvider(goose.DialectPostgres, readerDB, files, goose.WithDisableGlobalRegistry(true), goose.WithExcludeVersions([]int64{83, 84}))
-	if err != nil {
-		t.Fatal(err)
-	}
 	previousReady := func() error {
 		return pgx.BeginTxFunc(ctx, runtime, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			if err := checkRuntimeRole(ctx, tx); err != nil {
@@ -174,14 +192,11 @@ func TestEarlierReaderStaysReadyWhenNextMigrationFails(t *testing.T) {
 		}
 	}
 	readState(t)
-	if head != 84 || !state83 || !state84 || !objects84 {
-		t.Fatalf("retry state is head %d, 83 applied %t, 84 applied %t, 84 function exists %t", head, state83, state84, objects84)
+	if want := schemaHead(current); head != want || !state83 || !state84 {
+		t.Fatalf("retry state is head %d (want %d), 83 applied %t, 84 applied %t", head, want, state83, state84)
 	}
 	if err := Ready(ctx, runtime); err != nil {
 		t.Fatalf("current binary not ready after retry: %v", err)
-	}
-	if err := previousReady(); err != nil {
-		t.Fatalf("reader at 82 not ready after completed expand: %v", err)
 	}
 	if err := pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
 		_, err := applicationStatus(ctx, tx, previous, false)
@@ -189,16 +204,31 @@ func TestEarlierReaderStaysReadyWhenNextMigrationFails(t *testing.T) {
 	}); err == nil || !strings.Contains(err.Error(), "unexpected application migration version") {
 		t.Fatalf("previous owner accepted newer application history: %v", err)
 	}
-	exec(t, owner, "UPDATE schema_compatibility SET minimum_reader=84")
-	if err := previousReady(); err == nil || !strings.Contains(err.Error(), "minimum supported reader 84") {
-		t.Fatalf("old reader accepted newer minimum reader: %v", err)
+	// The retry also runs any newer migrations embedded in this binary. Test
+	// the old reader against the actual floor or raise it to exercise a contract.
+	var floor int64
+	if err := owner.QueryRow(ctx, "SELECT minimum_reader FROM schema_compatibility WHERE singleton").Scan(&floor); err != nil {
+		t.Fatal(err)
 	}
-	exec(t, owner, "UPDATE schema_compatibility SET minimum_reader=0")
-	exec(t, owner, "INSERT INTO goose_db_version(version_id,is_applied) VALUES(90000,true)")
-	if err := previousReady(); err == nil || !strings.Contains(err.Error(), "unexpected application migration version 90000") {
-		t.Fatalf("old reader accepted an unacknowledged out-of-band migration: %v", err)
+	if floor <= readerHead {
+		if err := previousReady(); err != nil {
+			t.Fatalf("reader at 82 not ready after a compatible release: %v", err)
+		}
+		exec(t, owner, "UPDATE schema_compatibility SET minimum_reader=release_head")
+		floor = head
 	}
-	if err := MigrateUp(ctx, cluster.OwnerDSN); err == nil || !strings.Contains(err.Error(), "unexpected application migration version 90000") {
+	if err := previousReady(); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("minimum supported reader %d", floor)) {
+		t.Fatalf("old reader accepted newer minimum reader %d: %v", floor, err)
+	}
+	unknown := head + 1
+	if _, err := owner.Exec(ctx, "INSERT INTO goose_db_version(version_id,is_applied) VALUES($1,true)", unknown); err != nil {
+		t.Fatal(err)
+	}
+	problem := fmt.Sprintf("unexpected application migration version %d", unknown)
+	if err := Ready(ctx, runtime); err == nil || !strings.Contains(err.Error(), problem) {
+		t.Fatalf("reader accepted an unacknowledged out-of-band migration: %v", err)
+	}
+	if err := MigrateUp(ctx, cluster.OwnerDSN); err == nil || !strings.Contains(err.Error(), problem) {
 		t.Fatalf("owner accepted an out-of-band migration: %v", err)
 	}
 }
