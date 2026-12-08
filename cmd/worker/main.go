@@ -88,17 +88,26 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 	}
 	periodic = append(periodic, labels)
 	queues := map[string]river.QueueConfig{"urgent": {MaxWorkers: 10}, "maintenance": {MaxWorkers: 2}}
-	if svc.Objects != nil && svc.Embedder != nil && svc.Analyzer != nil {
-		pdf := library.NewPDFium()
-		defer func() { _ = pdf.Close() }()
-		if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: manuals, Objects: svc.Objects, Renderer: pdf, Analyzer: svc.Analyzer, Embedder: svc.Embedder}); err != nil {
+	if svc.Objects != nil {
+		deps := jobs.LibraryWorkers{Repository: manuals, Objects: svc.Objects, Embedder: svc.Embedder}
+		if svc.Analyzer != nil {
+			pdf := library.NewPDFium()
+			defer func() { _ = pdf.Close() }()
+			deps.Renderer, deps.Analyzer = pdf, svc.Analyzer
+			queues["ingest"] = river.QueueConfig{MaxWorkers: 4}
+		}
+		if svc.Embedder != nil {
+			queues["embed"] = river.QueueConfig{MaxWorkers: 4}
+		}
+		if err := jobs.RegisterLibraryWorkers(workers, deps); err != nil {
 			return err
 		}
-		queues["ingest"] = river.QueueConfig{MaxWorkers: 4}
-		queues["embed"] = river.QueueConfig{MaxWorkers: 4}
+		data, err := jobs.RegisterTenantDataWorkers(workers, app.NewTenantDataWorker(store.NewTenantData(pool, inserts), svc.Objects))
+		if err != nil {
+			return err
+		}
+		periodic = append(periodic, data...)
 		queues["data"] = river.QueueConfig{MaxWorkers: 2}
-	} else {
-		logger.Warn("library queues paused until blob, extraction and embedding providers are configured")
 	}
 	client, err := store.NewJobClient(pool, &river.Config{
 		Workers: workers, Logger: logger, Queues: queues, PeriodicJobs: periodic,

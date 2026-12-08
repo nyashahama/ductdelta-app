@@ -24,7 +24,7 @@ import (
 
 type Services struct {
 	Library  *app.Library
-	Objects  blob.Store
+	Objects  blob.ArchiveStore
 	Embedder interface {
 		Embed(context.Context, string, string) ([]float32, error)
 	}

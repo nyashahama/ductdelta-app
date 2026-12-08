@@ -76,6 +76,7 @@ func run(logger *slog.Logger) error {
 	web.RegisterLibrary(mux, svc.Library, web.Principal)
 	web.RegisterSearch(mux, &app.ManualSearch{Reader: svc.Search, Bundles: pages, Signer: svc.Objects}, web.Principal)
 	web.RegisterSessions(mux, svc.Diagnosis, hub, web.Principal)
+	web.RegisterTenantData(mux, app.NewTenantData(store.NewTenantData(pool, queueClient), svc.Objects), web.Principal, credentials)
 	web.RegisterSync(mux)
 	web.RegisterAuth(mux, identity, credentials, strings.HasPrefix(cfg.BaseURL, "https://"))
 	srv := &http.Server{

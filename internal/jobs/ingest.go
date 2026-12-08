@@ -50,18 +50,25 @@ type LibraryWorkers struct {
 }
 
 func RegisterLibraryWorkers(workers *river.Workers, deps LibraryWorkers) error {
-	if deps.Repository == nil || deps.Objects == nil || deps.Renderer == nil || deps.Analyzer == nil || deps.Embedder == nil {
-		return fmt.Errorf("library workers require repository, object storage, PDF renderer, analyzer and embedder")
+	if deps.Repository == nil || deps.Objects == nil {
+		return errors.New("library workers require repository and object storage")
 	}
-	return errors.Join(
-		addLibraryWorker(workers, 5*time.Minute, deps.ingest),
-		addLibraryWorker(workers, 2*time.Minute, deps.process),
-		addLibraryWorker(workers, 30*time.Second, deps.embed),
-		addLibraryWorker(workers, 15*time.Second, func(ctx context.Context, job *river.Job[domain.FinishDocument]) error {
-			return deps.Repository.FinishIngest(ctx, job.Args)
-		}),
-		addLibraryWorker(workers, 5*time.Minute, deps.deleteObjects),
-	)
+	err := addLibraryWorker(workers, 5*time.Minute, deps.deleteObjects)
+	if deps.Analyzer != nil {
+		if deps.Renderer == nil {
+			return errors.New("page extraction requires a PDF renderer")
+		}
+		err = errors.Join(err,
+			addLibraryWorker(workers, 5*time.Minute, deps.ingest),
+			addLibraryWorker(workers, 2*time.Minute, deps.process),
+			addLibraryWorker(workers, 15*time.Second, func(ctx context.Context, job *river.Job[domain.FinishDocument]) error {
+				return deps.Repository.FinishIngest(ctx, job.Args)
+			}))
+	}
+	if deps.Embedder != nil {
+		err = errors.Join(err, addLibraryWorker(workers, 30*time.Second, deps.embed))
+	}
+	return err
 }
 
 type libraryWorker[T river.JobArgs] struct {

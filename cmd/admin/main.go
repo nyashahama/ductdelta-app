@@ -35,7 +35,13 @@ var budgetPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,7})(\.[0-9]{1,2})?$`)
 type operation func(ctx context.Context, dsn string, stdout io.Writer) error
 
 func execute(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	op, err := parse(args, stderr)
+	var op operation
+	var err error
+	if len(args) > 0 && args[0] == "offboard-tenant" {
+		op, err = parseOffboard(args[1:], stderr, getenv)
+	} else {
+		op, err = parse(args, stderr)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
