@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f7faf8; color: #17211b; font: 1rem/1.5 system-ui, sans-serif; }
+.site-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; padding: .5rem max(1rem, calc((100% - 64rem) / 2)); background: white; border-bottom: 1px solid #b8c8bf; }
+.wordmark { font-size: 1.125rem; font-weight: 750; text-decoration: none; }
+main { max-width: 66rem; margin: 0 auto; padding: 1.5rem 1rem; }
+h1, h2 { line-height: 1.2; }
+h1 { margin: 0 0 1rem; }
+p { margin: .5rem 0; overflow-wrap: anywhere; }
+nav { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+a { color: #214939; }
+nav a, .site-header > a { display: inline-flex; min-height: 3rem; align-items: center; padding: .25rem .4rem; }
+nav [aria-current="page"] { background: #e0eee5; border-radius: .3rem; font-weight: 750; }
+form { display: grid; gap: .5rem; margin-bottom: 1.25rem; max-width: 36rem; }
+label { font-weight: 650; }
+button, input, select, textarea { min-height: 3rem; border: 2px solid #284838; border-radius: .35rem; font: inherit; padding: .5rem .75rem; max-width: 100%; }
+button { justify-self: start; background: #214939; color: white; font-weight: 650; }
+:focus-visible { outline: 3px solid #17211b; outline-offset: 3px; }
+.records { padding: 0; margin: .5rem 0; list-style: none; border-top: 1px solid #a6b4aa; }
+.records li { padding: .75rem 0; border-bottom: 1px solid #a6b4aa; overflow-wrap: anywhere; }
+.records li a { display: inline-flex; min-height: 3rem; align-items: center; font-weight: 650; }
+.tag { display: inline-block; padding: .25rem .6rem; border-radius: .35rem; background: #e0eee5; font-weight: 600; }

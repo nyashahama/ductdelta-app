@@ -1,0 +1,96 @@
+package web
+
+import (
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ fieldPage(title, csrf string, canManage bool, content templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="csrf-token" content={ csrf }/>
+			<title>{ title } | DuctDelta</title>
+			<link rel="stylesheet" href="/static/field.css"/>
+			<script src="/static/htmx.min.js" defer></script>
+		</head>
+		<body>
+			<header class="site-header">
+				<a class="wordmark" href="/app/jobs">DuctDelta</a>
+				<nav aria-label="Workspace">
+					<a href="/app/jobs">Jobs</a>
+					<a href="/app/me">My devices</a>
+					if canManage {
+						<a href="/admin/jobs">Back office</a>
+					}
+				</nav>
+			</header>
+			<main>
+				<h1>{ title }</h1>
+				@content
+			</main>
+		</body>
+	</html>
+}
+
+templ jobWorkspace(page jobPageData, status, newID, csrf string) {
+	<form class="create" action="/app/jobs" method="post">
+		<input type="hidden" name="_csrf" value={ csrf }/>
+		<input type="hidden" name="id" value={ newID }/>
+		<label for="reported-fault">Reported fault</label>
+		<textarea id="reported-fault" name="reported_fault" maxlength="2000" rows="2"></textarea>
+		<button type="submit">Create job</button>
+	</form>
+	@fieldJobList(page, status, "/app/jobs")
+}
+
+templ fieldJobList(page jobPageData, status, base string) {
+	<section id="jobs-list" aria-label="Jobs by status">
+		<nav aria-label="Job status">
+			for _, item := range []string{"open", "closed", "cancelled"} {
+				<a
+					href={ templ.SafeURL(base + "?status=" + item) }
+					hx-get={ base + "?status=" + item }
+					hx-target="#jobs-list"
+					hx-swap="outerHTML"
+					hx-push-url="true"
+					if item == status {
+						aria-current="page"
+					}
+				>{ jobStatusText(domain.JobStatus(item)) }</a>
+			}
+		</nav>
+		if len(page.Items) == 0 {
+			<p>No { status } jobs.</p>
+		}
+		<ul class="records">
+			for _, job := range page.Items {
+				<li>
+					<a href={ templ.SafeURL(base + "/" + job.ID.String()) }>{ fieldJobTitle(job) }</a>
+					<p>
+						{ jobStatusText(job.Status) }
+						<span aria-hidden="true"> · </span>
+						<time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time>
+					</p>
+				</li>
+			}
+		</ul>
+		if page.NextCursor != nil {
+			<a href={ templ.SafeURL(nextJobPage(base, status, *page.NextCursor)) }>More jobs</a>
+		}
+	</section>
+}
+
+templ fieldJobDetails(job domain.JobRecord) {
+	<p class="tag">{ jobStatusText(job.Status) }</p>
+	<h2>{ fieldJobTitle(job) }</h2>
+	<p>Opened <time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time></p>
+	if job.AssetID == nil {
+		<p>No asset linked.</p>
+	} else {
+		<a href={ templ.SafeURL("/app/assets/" + job.AssetID.String()) }>View asset history</a>
+	}
+}

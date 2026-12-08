@@ -1,0 +1,76 @@
+package web
+
+import (
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+//go:embed field.css
+var fieldCSS string
+
+type fieldHandlers struct {
+	service *app.Field
+	creds   *auth.Credentials
+}
+
+// RegisterField mounts the field-work API and its server-rendered pages.
+func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Credentials) {
+	h := fieldHandlers{service: service, creds: credentials}
+	mux.HandleFunc("GET /static/field.css", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write([]byte(fieldCSS))
+	})
+	mux.HandleFunc("GET /v1/jobs", h.listJobs)
+	mux.HandleFunc("POST /v1/jobs", h.createJob)
+	mux.HandleFunc("GET /v1/jobs/{id}", h.getJob)
+	mux.HandleFunc("GET /app/jobs", h.jobsPage)
+	mux.HandleFunc("POST /app/jobs", h.createJobPage)
+	mux.HandleFunc("GET /app/jobs/{id}", h.jobDetailPage)
+}
+
+func fieldActor(r *http.Request) auth.Principal {
+	session, _ := AuthenticatedSession(r.Context())
+	return session.Principal
+}
+
+func makeFieldCursor(value any) *string {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	encoded := base64.RawURLEncoding.EncodeToString(raw)
+	return &encoded
+}
+
+func readFieldCursor(query string, destination any) error {
+	if query == "" {
+		return nil
+	}
+	if len(query) > 200 {
+		return domain.ErrBadRequest
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(query)
+	if err != nil || json.Unmarshal(raw, destination) != nil {
+		return domain.ErrBadRequest
+	}
+	return nil
+}
+
+func fieldPageLimit(r *http.Request) (int, error) {
+	raw := r.URL.Query().Get("limit")
+	if raw == "" {
+		return 50, nil
+	}
+	limit, err := strconv.Atoi(raw)
+	if err != nil || limit < 1 || limit > 100 {
+		return 0, domain.ErrBadRequest
+	}
+	return limit, nil
+}
