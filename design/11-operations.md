@@ -90,6 +90,29 @@ parameters are fixed in [15-jobs.md](15-jobs.md); environment config, connection
 | Object storage | Copy objects to immutable, timestamped keys in a separate account before deletion or replacement. Record their SHA-256 digests and lock the backup prefix against changes. | 30 days | Separate R2 backup bucket |
 | Configuration | Infrastructure and env var names in the repo; secrets exported to the password manager on change | — | Owner |
 
+### Managed database storage pressure
+
+Use the managed database provider's actual volume-used percentage and observation
+UTC timestamp. Configure staging alerts at 70% and 85% and connect the trusted
+operator workflow to record observations at and after the 90% threshold. Alert
+and metric wiring for the provisioned staging provider still needs verification.
+
+Run the command with `DATABASE_OWNER_URL` set.
+
+```sh
+go run ./cmd/admin record-storage-usage --used-percent 90.12 --observed-at 2026-12-08T02:00:00Z
+```
+
+A reading of at least 90% pauses new upload URLs and manual/CSV ingestion. New
+uploads and registrations receive HTTP 503 with `storage_pressure` and `Retry-After`.
+Acknowledged manual registrations still replay without changes. Existing uploads
+with an unexpired signed URL can finish sending their bytes. Sign-in, reads, and
+cleanup remain available. Running jobs can finish their admitted work. Queued stages
+check again after one minute without spending retry attempts. Report a newer reading
+below 90% to resume. Older readings cannot overwrite a newer one. The application
+allows ingestion until the first reading. A recorded high reading remains in force
+until a newer healthy one arrives, so monitor the age of the provider signal.
+
 ## Proving restores work
 
 Monthly, and before the pilot (M13), `scripts/restore-drill.sh`:

@@ -22,7 +22,7 @@ func RegisterTenantDataWorkers(workers *river.Workers, service *app.TenantDataWo
 			if errors.Is(err, app.ErrInvalidImportFile) {
 				return river.JobCancel(err)
 			}
-			return err
+			return snoozeStoragePressure(err)
 		}),
 		addLibraryWorker(workers, 30*time.Minute, func(ctx context.Context, j *river.Job[domain.ExportJob]) error {
 			return service.RunExport(ctx, j.Args, j.Attempt >= j.MaxAttempts)

@@ -93,6 +93,7 @@ Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on succ
 |---|---|---|
 | `admin migrate up` | — | Runs embedded goose migrations forward to head (release step before deploy) |
 | `admin migrate status` | — | Prints current and pending migration versions |
+| `admin record-storage-usage` | `--used-percent`, `--observed-at` (RFC3339) | Stores the actual managed-volume usage observation. At 90% or above, new uploads and ingestion pause until a newer healthy reading |
 | `admin email-delivery show` | `--ref` | Prints durable submission state and a provider receipt when known |
 | `admin email-delivery reconcile` | `--ref`, `--provider`, `--message-id` | Records independently confirmed provider acceptance for a held or interrupted send. Never resubmits it |
 | `admin provision-tenant` | `--name`, `--tz`, `--units` (`imperial`\|`metric`), `--budget` (default `50`), `--admin-email`, `--admin-name` | Creates tenant + first active `admin` user in one transaction; prints tenant ID; enqueues invite email |

@@ -38,7 +38,7 @@ func (s *TenantDataWorker) RunImport(ctx context.Context, job domain.ImportJob, 
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
-	if err != nil && (final || errors.Is(err, ErrInvalidImportFile)) {
+	if err != nil && !errors.Is(err, domain.ErrStoragePressure) && (final || errors.Is(err, ErrInvalidImportFile)) {
 		state, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		reason := "The CSV import did not finish after automatic retries."

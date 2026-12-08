@@ -68,6 +68,9 @@ func (s *Library) Upload(ctx context.Context, who auth.Principal, request Upload
 	if len(digest) == 0 {
 		digest = nil
 	}
+	if err := s.repo.CheckIngestAdmission(ctx); err != nil {
+		return SignedUpload{}, err
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return SignedUpload{}, err
@@ -123,6 +126,13 @@ func (s *Library) Register(ctx context.Context, who auth.Principal, input domain
 	if err := validateManual(input.Title, input.Kind, input.ModelIDs); err != nil {
 		return domain.Manual{}, false, err
 	}
+	if err := s.repo.CheckIngestAdmission(ctx); err != nil {
+		if errors.Is(err, domain.ErrStoragePressure) {
+			doc, err := s.repo.ReplayManualRegistration(ctx, who.TenantID.String(), input)
+			return doc, false, err
+		}
+		return domain.Manual{}, false, err
+	}
 	slot, err := s.repo.Upload(ctx, who.TenantID.String(), input.Key)
 	if err != nil {
 		return domain.Manual{}, false, err
@@ -133,7 +143,11 @@ func (s *Library) Register(ctx context.Context, who auth.Principal, input domain
 	if err := s.verifyManualObject(ctx, slot); err != nil {
 		return domain.Manual{}, false, err
 	}
-	return s.repo.RegisterManual(ctx, who.TenantID.String(), who.UserID.String(), input)
+	doc, created, err := s.repo.RegisterManual(ctx, who.TenantID.String(), who.UserID.String(), input)
+	if errors.Is(err, domain.ErrStoragePressure) {
+		doc, err = s.repo.ReplayManualRegistration(ctx, who.TenantID.String(), input)
+	}
+	return doc, created, err
 }
 
 // verifyManualObject checks the uploaded bytes for both native S3 checksums and

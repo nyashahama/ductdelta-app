@@ -62,6 +62,9 @@ func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in doma
 		if !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
+		if err := checkIngestAdmission(ctx, tx); err != nil {
+			return err
+		}
 		var upload string
 		err = tx.QueryRow(ctx, `SELECT key FROM uploads WHERE key=$1 AND kind='import' AND uploaded_by=$2 AND purged_at IS NULL
 			AND (referenced_at IS NOT NULL OR created_at>now()-interval '24 hours') FOR UPDATE`, string(in.FileKey), p.UserID.String()).Scan(&upload)

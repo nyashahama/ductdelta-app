@@ -264,6 +264,12 @@ type LlmCall struct {
 	CreatedAt        pgtype.Timestamptz
 }
 
+type ManagedStorageUsage struct {
+	Singleton   bool
+	UsedPercent pgtype.Numeric
+	ObservedAt  pgtype.Timestamptz
+}
+
 type ManualBatchCall struct {
 	ID            pgtype.UUID
 	TenantID      pgtype.UUID

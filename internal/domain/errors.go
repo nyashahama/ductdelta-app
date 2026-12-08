@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const StoragePressureRetry = time.Minute
+
 var (
 	ErrValidation           = errors.New("validation")
 	ErrBadRequest           = errors.New("bad request")
@@ -21,6 +23,7 @@ var (
 	ErrModelBudgetExhausted = errors.New("tenant language model budget exhausted")
 	ErrUpgradeRequired      = errors.New("upgrade required")
 	ErrRateLimited          = errors.New("rate limited")
+	ErrStoragePressure      = errors.New("database storage is near capacity")
 	ErrDegraded             = errors.New("degraded")
 	ErrInvalidCard          = errors.New("invalid step card")
 	ErrProhibitedBypass     = errors.New("prohibited safety-device bypass")

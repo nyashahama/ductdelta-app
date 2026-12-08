@@ -25,7 +25,7 @@ func RegisterManualBatches(workers *river.Workers, service *app.ManualBatches) (
 	}
 	// The tenant argument lets final offboarding wait for work using its documents.
 	if err := addLibraryWorker(workers, 2*time.Minute, func(ctx context.Context, job *river.Job[domain.ManualBatchTenantCycle]) error {
-		return service.RunTenantCycle(ctx, job.Args.Tenant)
+		return snoozeStoragePressure(service.RunTenantCycle(ctx, job.Args.Tenant))
 	}); err != nil {
 		return nil, err
 	}

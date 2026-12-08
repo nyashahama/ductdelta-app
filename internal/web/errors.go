@@ -42,6 +42,7 @@ var errorCodes = []struct {
 	{domain.ErrTooLarge, 413, "too_large"},
 	{domain.ErrUpgradeRequired, 426, "upgrade_required"},
 	{domain.ErrRateLimited, 429, "rate_limited"},
+	{domain.ErrStoragePressure, 503, "storage_pressure"},
 	{domain.ErrDegraded, 503, "degraded"},
 }
 
@@ -88,6 +89,10 @@ func WriteProblem(w http.ResponseWriter, r *http.Request, err error) {
 			after = v.RetryAfter
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(after.Seconds())))))
+	}
+	if errors.Is(err, domain.ErrStoragePressure) {
+		w.Header().Set("Retry-After", strconv.Itoa(int(domain.StoragePressureRetry.Seconds())))
+		p.Detail = "Uploads and ingestion are temporarily paused because database storage is near capacity. Try again later."
 	}
 	if errors.Is(err, domain.ErrInvalidCode) {
 		p.Detail = "That code didn't work. Send a new one."

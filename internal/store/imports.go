@@ -16,6 +16,9 @@ func (s *TenantData) StartImport(ctx context.Context, job domain.ImportJob) (dom
 	var slot UploadSlot
 	var zone string
 	err := WithTenantTx(ctx, s.pool, job.TenantID.String(), func(tx pgx.Tx) error {
+		if err := checkIngestAdmission(ctx, tx); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `UPDATE imports SET status='running',rows_total=0,rows_created=0,rows_updated=0,rows_rejected=0
 			WHERE id=$1 AND status='queued'`, job.ImportID.String())
 		if err != nil {

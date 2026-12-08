@@ -76,6 +76,8 @@ func parse(args []string, stderr io.Writer) (operation, error) {
 		return nil
 	}
 	switch args[0] {
+	case "record-storage-usage":
+		return parseStorageUsage(args[1:], stderr)
 	case "email-delivery":
 		return parseEmailDelivery(args[1:], stderr)
 	case "migrate":

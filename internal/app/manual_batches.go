@@ -37,6 +37,12 @@ func (s *ManualBatches) Analyze(ctx context.Context, page domain.ProcessPage, te
 }
 
 func (s *ManualBatches) Schedule(ctx context.Context) error {
+	if err := s.repo.CheckIngestAdmission(ctx); err != nil {
+		if errors.Is(err, domain.ErrStoragePressure) {
+			return nil
+		}
+		return err
+	}
 	tenants, err := s.repo.DueManualBatchTenants(ctx)
 	if err != nil {
 		return err
@@ -52,6 +58,9 @@ func (s *ManualBatches) Schedule(ctx context.Context) error {
 }
 
 func (s *ManualBatches) RunTenantCycle(ctx context.Context, tenant domain.TenantID) error {
+	if err := s.repo.CheckIngestAdmission(ctx); err != nil {
+		return err
+	}
 	active, err := s.repo.ManualBatchTenantActive(ctx, tenant)
 	if err != nil || !active {
 		return err

@@ -40,6 +40,9 @@ type UploadSlot struct {
 
 func (s *LibraryStore) CreateUpload(ctx context.Context, tenantID, userID string, slot UploadSlot) error {
 	return WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		if err := checkIngestAdmission(ctx, tx); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO uploads (key,tenant_id,kind,content_type,bytes,sha256,uploaded_by)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)`, slot.Key, tenantID, slot.Kind, slot.ContentType, slot.Bytes, slot.SHA256, userID)
@@ -114,10 +117,36 @@ func (s *LibraryStore) Manuals(ctx context.Context, tenant string, f domain.Manu
 	return out, err
 }
 
+// ReplayManualRegistration returns the acknowledged document during a pause without
+// reading its source object, changing model links, or queuing another job.
+func (s *LibraryStore) ReplayManualRegistration(ctx context.Context, tenant string, input domain.ManualInput) (domain.Manual, error) {
+	var doc domain.Manual
+	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
+		var id string
+		err := tx.QueryRow(ctx, `SELECT d.id::text FROM documents d
+			WHERE d.id=$1 AND d.blob_key=$2 AND d.title=$3 AND d.kind=$4
+			AND NOT EXISTS (SELECT FROM unnest($5::text[]) requested(id)
+				WHERE NOT EXISTS (SELECT FROM document_models m WHERE m.document_id=d.id AND m.equipment_model_id::text=requested.id))`,
+			input.ID, input.Key, input.Title, input.Kind, input.ModelIDs).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrStoragePressure
+		}
+		if err != nil {
+			return err
+		}
+		doc, err = getManual(ctx, tx, id)
+		return err
+	})
+	return doc, err
+}
+
 func (s *LibraryStore) RegisterManual(ctx context.Context, tenant, user string, input domain.ManualInput) (domain.Manual, bool, error) {
 	var doc domain.Manual
 	var created bool
 	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
+		if err := checkIngestAdmission(ctx, tx); err != nil {
+			return err
+		}
 		var hash []byte
 		var used *time.Time
 		err := tx.QueryRow(ctx, `SELECT sha256,referenced_at FROM uploads

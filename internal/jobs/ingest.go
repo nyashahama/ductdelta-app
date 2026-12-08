@@ -26,6 +26,7 @@ type PageEmbedder interface {
 
 // LibraryRepository defines the database operations the ingest workers use.
 type LibraryRepository interface {
+	CheckIngestAdmission(context.Context) error
 	IngestSource(context.Context, domain.IngestDocument) (domain.IngestSource, error)
 	StartIngestPages(context.Context, domain.IngestDocument, int, bool) error
 	SavePreparedBatchPage(context.Context, domain.ProcessPage, string, func(context.Context, string) error) error
@@ -61,14 +62,14 @@ func RegisterLibraryWorkers(workers *river.Workers, deps LibraryWorkers) error {
 			return errors.New("page extraction requires a PDF renderer")
 		}
 		err = errors.Join(err,
-			addLibraryWorker(workers, 5*time.Minute, deps.ingest),
-			addLibraryWorker(workers, 2*time.Minute, deps.process),
-			addLibraryWorker(workers, 15*time.Second, func(ctx context.Context, job *river.Job[domain.FinishDocument]) error {
+			addIngestWorker(workers, 5*time.Minute, deps.Repository.CheckIngestAdmission, deps.ingest),
+			addIngestWorker(workers, 2*time.Minute, deps.Repository.CheckIngestAdmission, deps.process),
+			addIngestWorker(workers, 15*time.Second, deps.Repository.CheckIngestAdmission, func(ctx context.Context, job *river.Job[domain.FinishDocument]) error {
 				return deps.Repository.FinishIngest(ctx, job.Args)
 			}))
 	}
 	if deps.Embedder != nil {
-		err = errors.Join(err, addLibraryWorker(workers, 30*time.Second, deps.embed))
+		err = errors.Join(err, addIngestWorker(workers, 30*time.Second, deps.Repository.CheckIngestAdmission, deps.embed))
 	}
 	return err
 }
@@ -85,6 +86,22 @@ func (w *libraryWorker[T]) Work(ctx context.Context, job *river.Job[T]) error {
 }
 func addLibraryWorker[T river.JobArgs](workers *river.Workers, timeout time.Duration, fn func(context.Context, *river.Job[T]) error) error {
 	return river.AddWorkerSafely(workers, &libraryWorker[T]{timeout: timeout, work: fn})
+}
+
+func addIngestWorker[T river.JobArgs](workers *river.Workers, timeout time.Duration, admission func(context.Context) error, fn func(context.Context, *river.Job[T]) error) error {
+	return addLibraryWorker(workers, timeout, func(ctx context.Context, job *river.Job[T]) error {
+		if err := admission(ctx); err != nil {
+			return snoozeStoragePressure(err)
+		}
+		return fn(ctx, job)
+	})
+}
+
+func snoozeStoragePressure(err error) error {
+	if errors.Is(err, domain.ErrStoragePressure) {
+		return river.JobSnooze(domain.StoragePressureRetry)
+	}
+	return err
 }
 
 func (d LibraryWorkers) ingest(ctx context.Context, job *river.Job[domain.IngestDocument]) error {

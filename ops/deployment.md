@@ -14,6 +14,11 @@ Run `ductdelta-admin migrate up` once with the owner DSN, then `ductdelta-admin 
 
 Run `just container-smoke` on a Linux Docker host with PostgreSQL 18, pgvector and setfacl to check the built executables. It starts a fresh private database, migrates it, seeds the catalogue, checks the HTTP server and waits for a queued invitation to finish in the worker. It uses a local mail sink.
 
+Wire the staging managed database's volume-used metric to the 70% and 85% alerts.
+Set up an owner-operated path to record the provider's actual usage at 90% and
+post updates through recovery. Verify the pause and recovery with staging's real
+signal before the pilot. [Managed database storage pressure](../design/11-operations.md#managed-database-storage-pressure)
+
 Use `/readyz` for server readiness and `/healthz` for liveness. Send SIGTERM on replacement and allow at least `SHUTDOWN_TIMEOUT` before forced termination. During an expand-only release, rolling back the application image preserves the database. A contract migration must declare its minimum supported reader before deployment. [Deployment and recovery](../design/11-operations.md)
 
 A backup operator exports a consistent PostgreSQL snapshot, captures `scripts/backup-counts.sql` in that snapshot using `psql -X -qAt -F $'\t'`, and passes its snapshot ID to `pg_dump -Fc --snapshot` while the exporting transaction remains open. Store the encrypted dump, manifest, UTC timestamp and object digests under immutable backup keys. Retain the database dump for 35 days and tenant objects for 30 days. Configure the separate R2 backup account's bucket lock. [R2 bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)
