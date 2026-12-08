@@ -61,7 +61,7 @@ func (s sessionRoutes) stream(w http.ResponseWriter, r *http.Request, p auth.Pri
 		}
 		return nil
 	}
-	if replay(events) != nil {
+	if !streamSessionActive(ctx) || replay(events) != nil {
 		return nil
 	}
 	defer observe.Stream()()
@@ -72,7 +72,7 @@ func (s sessionRoutes) stream(w http.ResponseWriter, r *http.Request, p auth.Pri
 		case <-ctx.Done():
 			return nil
 		case notice, ok := <-notices:
-			if !ok {
+			if !ok || !streamSessionActive(ctx) {
 				return nil
 			}
 			var thin struct {
@@ -90,6 +90,9 @@ func (s sessionRoutes) stream(w http.ResponseWriter, r *http.Request, p auth.Pri
 				return nil
 			}
 		case <-heartbeat.C:
+			if !streamSessionActive(ctx) {
+				return nil
+			}
 			events, err := s.diagnosis.Replay(ctx, p, id, cursor)
 			if err != nil || replay(events) != nil || writeSessionFrame(w, 0, "heartbeat", struct{}{}) != nil {
 				return nil

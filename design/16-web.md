@@ -42,6 +42,8 @@ Every request traverses these layers in strict order:
    - Calls `resolve_auth_session(sha256(token))`; extends sliding `expires_at` (capped at
      `absolute_expires_at`) with a guarded update at most once per 15 min (cookie) or
      1 hour (bearer). Concurrent requests recheck the throttle before writing.
+   - Open session streams recheck the device, account, tenant and role when data arrives
+     and at the heartbeat. Revocation closes the connection without sending further updates.
 9. **CSRF verification (`csrf`):** enforced on every `POST`, `PATCH`, `DELETE` when
    authenticated via `dd_session` cookie (not required for Bearer tokens). Verifies
    `X-CSRF-Token` header or `_csrf` form field equals

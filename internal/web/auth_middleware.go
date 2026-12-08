@@ -15,6 +15,12 @@ import (
 )
 
 type authenticatedKey struct{}
+type streamSessionKey struct{}
+
+func streamSessionActive(ctx context.Context) bool {
+	check, ok := ctx.Value(streamSessionKey{}).(func(context.Context) error)
+	return !ok || check(ctx) == nil
+}
 
 // AuthenticatedSession returns the live session attached by Authenticate.
 func AuthenticatedSession(ctx context.Context) (auth.Session, bool) {
@@ -59,6 +65,11 @@ func Authenticate(service *app.Identity, credentials *auth.Credentials, next htt
 			defer limits.closeStream(session.Principal.UserID)
 		}
 		ctx := context.WithValue(r.Context(), authenticatedKey{}, session)
+		if stream {
+			ctx = context.WithValue(ctx, streamSessionKey{}, func(ctx context.Context) error {
+				return service.CheckStreamSession(ctx, session.Principal)
+			})
+		}
 		inner := r.WithContext(ctx)
 		next.ServeHTTP(w, inner)
 		r.Pattern = inner.Pattern

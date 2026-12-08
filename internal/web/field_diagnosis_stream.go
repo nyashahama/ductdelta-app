@@ -54,6 +54,9 @@ func (h fieldHandlers) diagnosisPageStream(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if !data.Pending {
+			if !streamSessionActive(ctx) {
+				return
+			}
 			kind := "card"
 			if data.Card == nil && data.State.LastError != nil {
 				kind = "error"
@@ -65,7 +68,7 @@ func (h fieldHandlers) diagnosisPageStream(w http.ResponseWriter, r *http.Reques
 		case <-ctx.Done():
 			return
 		case notice, ok := <-notices:
-			if !ok {
+			if !ok || !streamSessionActive(ctx) {
 				return
 			}
 			var thin struct {
@@ -78,7 +81,7 @@ func (h fieldHandlers) diagnosisPageStream(w http.ResponseWriter, r *http.Reques
 				}
 			}
 		case <-timer.C:
-			if writeFieldFrame(w, "heartbeat", "") != nil {
+			if !streamSessionActive(ctx) || writeFieldFrame(w, "heartbeat", "") != nil {
 				return
 			}
 		}

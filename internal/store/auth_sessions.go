@@ -46,6 +46,16 @@ func (i *Identity) ResolveSession(ctx context.Context, tokenHash [32]byte, kind 
 	return session, err
 }
 
+func (i *Identity) CheckStreamSession(ctx context.Context, p auth.Principal) error {
+	return WithTenantTx(ctx, i.pool, p.TenantID.String(), func(tx pgx.Tx) error {
+		current, err := db.New(tx).GetSessionProfile(ctx, db.GetSessionProfileParams{SessionID: pgUUID(p.SessionID), UserID: pgUUID(p.UserID)})
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && auth.Role(current.Role) != p.Role {
+			return domain.ErrUnauthenticated
+		}
+		return err
+	})
+}
+
 func (i *Identity) ListDevices(ctx context.Context, principal auth.Principal) ([]auth.Device, error) {
 	items := []auth.Device{}
 	err := WithTenantTx(ctx, i.pool, principal.TenantID.String(), func(tx pgx.Tx) error {

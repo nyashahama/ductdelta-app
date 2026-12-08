@@ -16,6 +16,7 @@ type IdentityRepository interface {
 	IssueCode(context.Context, auth.IssueCode) error
 	ExchangeCode(context.Context, auth.ExchangeCode) (auth.Session, error)
 	ResolveSession(context.Context, [32]byte, auth.SessionKind) (auth.Session, error)
+	CheckStreamSession(context.Context, auth.Principal) error
 	ListDevices(context.Context, auth.Principal) ([]auth.Device, error)
 	RevokeDevice(context.Context, auth.Principal, domain.AuthSessionID, string) error
 	ListUsers(context.Context, auth.Principal, domain.UserID, int) ([]auth.User, error)
@@ -105,6 +106,11 @@ func (i *Identity) Authenticate(ctx context.Context, token string, kind auth.Ses
 		return auth.Session{}, domain.ErrUnauthenticated
 	}
 	return i.repo.ResolveSession(ctx, hash, kind)
+}
+
+// CheckStreamSession revalidates an established stream without extending its device expiry.
+func (i *Identity) CheckStreamSession(ctx context.Context, p auth.Principal) error {
+	return i.repo.CheckStreamSession(ctx, p)
 }
 
 func (i *Identity) Devices(ctx context.Context, principal auth.Principal) ([]auth.Device, error) {
