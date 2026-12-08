@@ -44,8 +44,11 @@ synthetic responses. River recovered from a PDFium startup deadline and page-ima
 upload deadlines during the first run. On revision `4d7c373` with tenant page
 admission enabled, the same 300-page fixture reached `ready` with all embeddings
 in **1 min 25.18 s**. The source size and the two verified downloads matched the
-first run. Both observations fall within the 30-minute target. Live inference
-latency, live object storage latency, and p95 require further runs.
+first run. On `7b984f1`, after adding the search projection trigger, the same
+fixture reached `ready` with all 300 embeddings in **75.59 s**. Registration
+and the workers each downloaded the source once through the production S3
+adapter against Moto. All three observations fall within the 30-minute target.
+Live inference latency, live object storage latency and p95 require further runs.
 
 Run the opt-in fixture against a disposable Unix-socket PostgreSQL environment.
 To use Moto, create `ductdelta-ingest-proof` in a local instance and set
