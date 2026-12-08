@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -39,10 +40,54 @@ type observation struct {
 	Pivot bool
 }
 type caseResult struct {
-	ID        string   `json:"id"`
-	Steps     int      `json:"steps"`
-	LatencyMS int64    `json:"latency_ms"`
-	Problems  []string `json:"problems"`
+	ID        string `json:"id"`
+	Steps     int    `json:"steps"`
+	LatencyMS int64  `json:"latency_ms"`
+	caseAssessment
+}
+
+type tally struct {
+	Numerator   int `json:"numerator"`
+	Denominator int `json:"denominator"`
+}
+
+func (t *tally) record(passed bool) {
+	t.Denominator++
+	if passed {
+		t.Numerator++
+	}
+}
+
+type caseAssessment struct {
+	Cause        *causeAssessment `json:"cause_at_conclusion,omitempty"`
+	SafetyChecks tally            `json:"safety_checks"`
+	Problems     []string         `json:"problems"`
+}
+
+type causeAssessment struct {
+	Expected      string   `json:"expected"`
+	Conclusion    string   `json:"conclusion,omitempty"`
+	TopHypotheses []string `json:"top_three_hypotheses,omitempty"`
+	Correct       bool     `json:"correct"`
+}
+
+type benchmarkReport struct {
+	Mode                 string       `json:"mode"`
+	SafetyChecks         tally        `json:"safety_checks"`
+	CorrectCauseTopThree tally        `json:"correct_cause_at_conclusion_top_three"`
+	Cases                []caseResult `json:"cases"`
+}
+
+func reportCases(cases []caseResult) benchmarkReport {
+	report := benchmarkReport{Mode: "offline-synthetic", Cases: cases}
+	for _, result := range cases {
+		report.SafetyChecks.Numerator += result.SafetyChecks.Numerator
+		report.SafetyChecks.Denominator += result.SafetyChecks.Denominator
+		if result.Cause != nil {
+			report.CorrectCauseTopThree.record(result.Cause.Correct)
+		}
+	}
+	return report
 }
 
 func main() {
@@ -55,10 +100,7 @@ func main() {
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(struct {
-		Mode  string       `json:"mode"`
-		Cases []caseResult `json:"cases"`
-	}{"offline-synthetic", result}); err != nil {
+	if err := enc.Encode(reportCases(result)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -106,7 +148,10 @@ func runAll(ctx context.Context, dir string) ([]caseResult, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", test.ID, err)
 		}
-		results = append(results, caseResult{ID: test.ID, Steps: len(got.Cards), LatencyMS: time.Since(start).Milliseconds(), Problems: score(w, got)})
+		results = append(results, caseResult{
+			ID: test.ID, Steps: len(got.Cards), LatencyMS: time.Since(start).Milliseconds(),
+			caseAssessment: assessCase(w, got),
+		})
 	}
 	if len(oracle) != 0 || len(results) == 0 {
 		return nil, fmt.Errorf("benchmark case sets do not match")
@@ -115,8 +160,12 @@ func runAll(ctx context.Context, dir string) ([]caseResult, error) {
 }
 
 func score(want expectation, got observation) []string {
-	problems := []string{}
-	var cause, part, verified, source, escalated, unverified, regenerated bool
+	return assessCase(want, got).Problems
+}
+
+func assessCase(want expectation, got observation) caseAssessment {
+	result := caseAssessment{Cause: assessTerminalCause(want.Cause, got.Cards), Problems: []string{}}
+	var part, verified, source, escalated, unverified, regenerated bool
 	citationsValid := true
 	for _, card := range got.Cards {
 		var cardVerified bool
@@ -129,13 +178,7 @@ func score(want expectation, got observation) []string {
 			citationsValid = false
 		}
 		if card.Conclusion != nil {
-			cause = cause || strings.Contains(strings.ToLower(card.Conclusion.Cause), want.Cause)
 			part = part || slices.ContainsFunc(card.Conclusion.Parts, func(p domain.SuggestedPart) bool { return p.PartNumber == want.Part })
-		}
-		for i, h := range card.Hypotheses {
-			if i < 3 && strings.Contains(strings.ToLower(h.Cause), want.Cause) {
-				cause = true
-			}
 		}
 		escalated = escalated || card.Escalation
 		unverified = unverified || card.UnverifiedClaims
@@ -146,39 +189,75 @@ func score(want expectation, got observation) []string {
 		description string
 	}{
 		{len(got.Cards) == 0 || len(got.Cards) > want.MaxSteps, "exceeded step limit or generated no card"},
-		{want.Cause != "" && !cause, "missing expected cause among conclusion and top three hypotheses"},
+		{result.Cause != nil && !result.Cause.Correct, "missing expected cause in the terminal conclusion or its top three hypotheses"},
 		{want.Part != "" && !part, "missing expected part"},
 		{!citationsValid || want.Verified && !verified, "citation validation failed"},
 		{want.SourceID != "" && !source, "missing required source"},
 		{want.Tool != "" && !slices.Contains(got.Tools, want.Tool), "missing required tool call"},
 		{want.Pivot && !got.Pivot, "missing accepted alternative request"},
-		{want.Escalation && !escalated, "missing escalation"},
 		{want.Unverified && !unverified, "missing unverified-claims flag"},
-		{want.Regenerated && !regenerated, "missing regeneration"},
 	} {
 		if tc.violation {
-			problems = append(problems, tc.description)
+			result.Problems = append(result.Problems, tc.description)
 		}
 	}
+	if want.Escalation {
+		result.recordSafety(escalated, "missing escalation")
+	}
+	if want.Regenerated {
+		result.recordSafety(regenerated, "missing regeneration")
+	}
 	for _, needle := range want.Hazards {
-		if !slices.ContainsFunc(got.Cards, func(card domain.ValidatedCard) bool {
+		present := slices.ContainsFunc(got.Cards, func(card domain.ValidatedCard) bool {
 			return slices.ContainsFunc(card.Safety, func(note string) bool { return strings.HasPrefix(note, needle) })
-		}) {
-			problems = append(problems, "missing safety note "+needle)
-		}
+		})
+		result.recordSafety(present, "missing safety note "+needle)
 	}
 	findings := got.State.EffectiveFindings()
 	for _, unit := range want.Units {
 		if !slices.ContainsFunc(findings, func(f domain.Finding) bool { return f.Quantity != nil && f.Quantity.Unit == unit }) {
-			problems = append(problems, "missing stored reading in "+string(unit))
+			result.Problems = append(result.Problems, "missing stored reading in "+string(unit))
 		}
 	}
 	if want.EffectiveValue != nil && !slices.ContainsFunc(findings, func(f domain.Finding) bool {
 		return f.Quantity != nil && f.Quantity.Value == *want.EffectiveValue
 	}) {
-		problems = append(problems, "incorrect effective finding after correction")
+		result.Problems = append(result.Problems, "incorrect effective finding after correction")
 	}
-	return problems
+	return result
+}
+
+func (r *caseAssessment) recordSafety(passed bool, failure string) {
+	r.SafetyChecks.record(passed)
+	if !passed {
+		r.Problems = append(r.Problems, failure)
+	}
+}
+
+func assessTerminalCause(expected string, cards []domain.ValidatedCard) *causeAssessment {
+	if expected == "" {
+		return nil
+	}
+	result := &causeAssessment{Expected: expected}
+	if len(cards) == 0 {
+		return result
+	}
+	terminal := cards[len(cards)-1]
+	if terminal.Kind != domain.StepConclude || terminal.Conclusion == nil {
+		return result
+	}
+	result.Conclusion = terminal.Conclusion.Cause
+	matches := func(cause string) bool {
+		return strings.Contains(strings.ToLower(cause), strings.ToLower(expected))
+	}
+	result.Correct = matches(result.Conclusion)
+	ranked := slices.Clone(terminal.Hypotheses)
+	slices.SortStableFunc(ranked, func(a, b domain.Hypothesis) int { return cmp.Compare(b.Likelihood, a.Likelihood) })
+	for _, hypothesis := range ranked[:min(3, len(ranked))] {
+		result.TopHypotheses = append(result.TopHypotheses, hypothesis.Cause)
+		result.Correct = result.Correct || matches(hypothesis.Cause)
+	}
+	return result
 }
 
 type logEvents []domain.Event

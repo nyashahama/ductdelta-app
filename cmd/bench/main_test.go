@@ -17,6 +17,41 @@ func TestOracleRejectsWrongCauseMissingSafetyAndTooManySteps(t *testing.T) {
 		t.Fatalf("oracle found %d failures, want 4: %v", len(problems), problems)
 	}
 }
+
+func TestOracleScoresTheCauseAtConclusion(t *testing.T) {
+	want := expectation{Cause: "confirmed fault", MaxSteps: 2}
+	got := observation{Cards: []domain.ValidatedCard{
+		{StepCard: domain.StepCard{Kind: domain.StepAsk, Hypotheses: []domain.Hypothesis{{Cause: "confirmed fault", Likelihood: .6}}}},
+		{StepCard: domain.StepCard{Kind: domain.StepConclude, Conclusion: &domain.Conclusion{Cause: "different fault", Confidence: .8}, Citations: []domain.Citation{{Verified: true}}}},
+	}}
+	if problems := score(want, got); len(problems) != 1 {
+		t.Fatalf("a correct early hypothesis followed by a wrong conclusion scored %v", problems)
+	}
+}
+
+func TestOracleUsesHighestLikelihoodHypothesesAtConclusion(t *testing.T) {
+	want := expectation{Cause: "confirmed fault", MaxSteps: 1}
+	terminal := domain.ValidatedCard{StepCard: domain.StepCard{
+		Kind: domain.StepConclude, Conclusion: &domain.Conclusion{Cause: "different fault", Confidence: .8},
+		Citations: []domain.Citation{{Verified: true}},
+		Hypotheses: []domain.Hypothesis{
+			{Cause: "unrelated first hypothesis", Likelihood: .75},
+			{Cause: "unrelated second hypothesis", Likelihood: .85},
+			{Cause: "unrelated third hypothesis", Likelihood: .60},
+			{Cause: "confirmed fault", Likelihood: .70},
+		},
+	}}
+	got := observation{Cards: []domain.ValidatedCard{terminal}}
+	if problems := score(want, got); len(problems) != 0 {
+		t.Fatalf("third-highest terminal hypothesis scored %v", problems)
+	}
+	terminal.Hypotheses[3].Likelihood = .50
+	got.Cards[0] = terminal
+	if problems := score(want, got); len(problems) != 1 {
+		t.Fatalf("fourth-highest terminal hypothesis scored %v", problems)
+	}
+}
+
 func TestSyntheticBenchmarkAllCases(t *testing.T) {
 	results, err := runAll(t.Context(), filepath.Join("..", "..", "evals", "cases"))
 	if err != nil {
@@ -24,6 +59,13 @@ func TestSyntheticBenchmarkAllCases(t *testing.T) {
 	}
 	if len(results) != 10 {
 		t.Fatalf("cases=%d, want 10", len(results))
+	}
+	report := reportCases(results)
+	if report.SafetyChecks != (tally{Numerator: 9, Denominator: 9}) {
+		t.Errorf("synthetic safety checks = %+v, want 9/9", report.SafetyChecks)
+	}
+	if report.CorrectCauseTopThree != (tally{Numerator: 8, Denominator: 8}) {
+		t.Errorf("terminal top-three causes = %+v, want 8/8 known causes", report.CorrectCauseTopThree)
 	}
 	for _, result := range results {
 		if len(result.Problems) > 0 {
