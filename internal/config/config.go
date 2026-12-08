@@ -154,6 +154,7 @@ func Load(command Command, getenv func(string) string) (Config, error) {
 		}
 		c.DBMaxConns = int32(e.integer("DB_MAX_CONNS", maxDefault, 2, 100))      // #nosec G115 -- restricted pool budget checked above
 		c.DBMinConns = int32(e.integer("DB_MIN_CONNS", 2, 0, int(c.DBMaxConns))) // #nosec G115 -- restricted pool budget checked above
+		c.MaxConcurrentStepsPerTenant = e.integer("MAX_CONCURRENT_STEPS_PER_TENANT", 20, 1, 1<<31-1)
 		c.MetricsAddr = e.address("METRICS_ADDR", ":9090")
 		c.AuthCodeSecret = secret(getenv("AUTH_CODE_SECRET"))
 		e.check(len(c.AuthCodeSecret) >= 32, "AUTH_CODE_SECRET", "must encode at least 32 bytes in hex or base64")
@@ -172,7 +173,6 @@ func Load(command Command, getenv func(string) string) (Config, error) {
 			c.HTTPAddr = e.address("HTTP_ADDR", ":8080")
 			c.MinMobileAppVersion = e.value("MIN_MOBILE_APP_VERSION", "1.0.0")
 			e.check(ValidVersion(c.MinMobileAppVersion), "MIN_MOBILE_APP_VERSION", "must have the form 1.0.0 with optional semver suffixes")
-			c.MaxConcurrentStepsPerTenant = e.integer("MAX_CONCURRENT_STEPS_PER_TENANT", 20, 1, 1<<31-1)
 			c.DeepgramAPIKey = getenv("DEEPGRAM_API_KEY")
 			if cidrs := getenv("TRUSTED_PROXY_CIDRS"); cidrs != "" {
 				for _, s := range strings.Split(cidrs, ",") {

@@ -89,6 +89,13 @@ type CallbackClaim struct {
 	ExpiresAt   pgtype.Timestamptz
 }
 
+type DiagnosticAdmission struct {
+	TenantID  pgtype.UUID
+	SessionID pgtype.UUID
+	AttemptID pgtype.UUID
+	ExpiresAt pgtype.Timestamptz
+}
+
 type Document struct {
 	ID               pgtype.UUID
 	TenantID         pgtype.UUID
@@ -236,6 +243,15 @@ type Manufacturer struct {
 	ID        pgtype.UUID
 	Name      string
 	CreatedAt pgtype.Timestamptz
+}
+
+type ModelCallReservation struct {
+	ID         pgtype.UUID
+	TenantID   pgtype.UUID
+	SessionID  pgtype.UUID
+	Purpose    string
+	MaximumUsd pgtype.Numeric
+	StartedAt  pgtype.Timestamptz
 }
 
 type Page struct {

@@ -65,7 +65,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *sto
 		}
 		engine = brain.New(model, brain.NewRetrieval(sessions, svc.Search))
 	}
-	svc.Diagnosis = app.NewDiagnosis(sessions, engine, ctx, log, svc.Library)
+	svc.Diagnosis = app.NewDiagnosisWithTenantLimit(sessions, engine, ctx, log, cfg.MaxConcurrentStepsPerTenant, svc.Library)
 	return &svc, nil
 }
 
