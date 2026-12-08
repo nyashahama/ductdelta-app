@@ -14,6 +14,14 @@ Run `ductdelta-admin migrate up` once with the owner DSN, then `ductdelta-admin 
 
 Run `just container-smoke` on a Linux Docker host with PostgreSQL 18, pgvector and setfacl to check the built executables. It starts a fresh private database, migrates it, seeds the catalogue, checks the HTTP server and waits for a queued invitation to finish in the worker. It uses a local mail sink.
 
+Before replacing a release, keep its image ID and build the candidate under a separate tag. Run the following on the same Linux host, substituting the two locally available image references.
+
+```sh
+just rollout-drill "$PREVIOUS_IMAGE" "$CANDIDATE_IMAGE"
+```
+
+The drill signs in and creates a job with the previous release. For an expand migration it holds the last pending migration open, checks the old server can still serve the technician and confirms the candidate stays unready until the migration commits. It writes a job edit on the candidate, then starts the previous server and worker against the upgraded database. The same sign-in must work, the saved edit must replay once, and a second edit must advance the job. Both worker versions must process a new email job. Repeat the rollout and rollback through the actual staging ingress before the pilot.
+
 Wire the staging managed database's volume-used metric to the 70% and 85% alerts.
 Set up an owner-operated path to record the provider's actual usage at 90% and
 post updates through recovery. Verify the pause and recovery with staging's real

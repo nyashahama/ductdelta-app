@@ -69,6 +69,10 @@ container-smoke:
     docker build -t ductdelta-backend:local .
     DUCTDELTA_TEST_IMAGE=ductdelta-backend:local DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags smoke ./cmd/server -run '^TestReleaseImage$' -v -count=1
 
+# Roll the server and worker forward and back using two existing local images.
+rollout-drill $previous $candidate="ductdelta-backend:local":
+    DUCTDELTA_PREVIOUS_IMAGE="${previous:?supply the previous local image}" DUCTDELTA_TEST_IMAGE="${candidate:?supply the candidate local image}" DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags smoke ./cmd/server -run '^TestReleaseImageRollback$' -v -count=1
+
 # Format Go code.
 fmt:
     gofmt -w .

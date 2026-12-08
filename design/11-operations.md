@@ -10,14 +10,18 @@
    reachability and expected migration version (never external AI providers, so
    degraded mode stays serving if Claude/Voyage/Deepgram are down); `/healthz`
    checks process liveness.
-5. Graceful shutdown: stop taking requests, finish in-flight work up to 30 s, River
-   workers stop fetching and finish or release their jobs.
-6. **Rollback:** redeploy the previous image. Safe because migrations are expand-only;
-   contract steps ship only after the new code has been live for a full release.
-   The owner records the applied head in `schema_compatibility`. Readers require
-   every embedded migration and accept newer migrations through that recorded head.
-   A contract migration advances `minimum_reader` and `release_head` together.
-   An older admin binary cannot migrate a newer database.
+5. On SIGTERM, the server closes its listener and diagnostic streams. Ordinary
+   requests already in progress can finish within `SHUTDOWN_TIMEOUT` (default 30 s).
+   At the deadline it closes remaining connections. Clients retry unconfirmed edits
+   with the same idempotency key. River workers stop fetching and finish or release their jobs.
+6. To roll back an expand-only release, redeploy the previous server and worker.
+   Contract steps ship after the new code has been live for a full release.
+   Each application migration commits its Goose history and `schema_compatibility.release_head`
+   together. After an interrupted older deployment, the owner checks the applied history
+   before acknowledging any committed migrations that the old migrator missed.
+   Readers require every embedded migration and accept newer migrations through the
+   recorded head. A contract migration advances `minimum_reader` and `release_head`
+   together. An older admin binary rejects a newer migration history.
 7. Mobile: JavaScript-only fixes via EAS Update; native changes through store builds;
    the server keeps supporting the previous app version (426 only for retired ones).
 8. Prompts ship with code. A prompt or retrieval change needs a bench run in its PR
@@ -167,5 +171,5 @@ recovery point and four-hour recovery time in [the quality targets](03-quality.m
 | Close-out and review | Handler tests incl. version conflicts | — |
 | Outcome labelling | Worker tests with synthetic histories | Lead spot-check of 20 labels |
 | CSV import | Parser tests incl. bad rows and re-import idempotency | — |
-| Deploy and rollback | Readiness gate; rollback rehearsed once in staging before the pilot | — |
+| Deploy and rollback | `just rollout-drill PREVIOUS_IMAGE CANDIDATE_IMAGE` checks two local images, readiness during migration, both workers, an authenticated edit and its replay after rollback. | Rehearse the release through staging ingress before the pilot. |
 | Backup and restore | Monthly restore drill | Quarterly PITR drill |
