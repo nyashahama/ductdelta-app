@@ -39,7 +39,7 @@ func TestLibrarySearchServesJSONAndCitableHTML(t *testing.T) {
 			t.Fatal(w.Code, w.Body)
 		}
 		if prefix == "/app/library" {
-			if !strings.Contains(w.Body.String(), "/app/library/pages/") || !strings.Contains(w.Body.String(), "Synthetic compressor manual") {
+			if !strings.Contains(w.Body.String(), `hx-swap="outerHTML"`) || !strings.Contains(w.Body.String(), `href="/app/library">Library`) || !strings.Contains(w.Body.String(), "/app/library/pages/") || !strings.Contains(w.Body.String(), "Synthetic compressor manual") {
 				t.Fatal(w.Body)
 			}
 		} else {

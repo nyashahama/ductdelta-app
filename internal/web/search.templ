@@ -6,7 +6,7 @@ import (
 )
 
 templ searchForm(q string, result domain.SearchResult) {
-	<form action="/app/library" method="get" hx-get="/app/library" hx-target="#library-results" hx-trigger="input changed delay:250ms, submit">
+	<form action="/app/library" method="get" hx-get="/app/library" hx-target="#library-results" hx-swap="outerHTML" hx-trigger="input changed delay:250ms, submit">
 		<label for="manual-query">Search manuals</label>
 		<input id="manual-query" type="search" name="q" value={ q } maxlength="300" placeholder="Fault code, part number or symptom"/>
 		<button type="submit">Search</button>

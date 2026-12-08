@@ -31,7 +31,7 @@ func searchForm(q string, result domain.SearchResult) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<form action=\"/app/library\" method=\"get\" hx-get=\"/app/library\" hx-target=\"#library-results\" hx-trigger=\"input changed delay:250ms, submit\"><label for=\"manual-query\">Search manuals</label> <input id=\"manual-query\" type=\"search\" name=\"q\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<form action=\"/app/library\" method=\"get\" hx-get=\"/app/library\" hx-target=\"#library-results\" hx-swap=\"outerHTML\" hx-trigger=\"input changed delay:250ms, submit\"><label for=\"manual-query\">Search manuals</label> <input id=\"manual-query\" type=\"search\" name=\"q\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

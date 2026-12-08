@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -41,7 +40,7 @@ func (s *ManualSearch) Prefetch(ctx context.Context, p auth.Principal, ids []dom
 	}
 	for i := range bundle.Pages {
 		page := &bundle.Pages[i]
-		if !strings.HasPrefix(page.ImageKey, "t/"+p.TenantID.String()+"/pages/") {
+		if page.ImageKey != domain.PageImageKey(p.TenantID.String(), page.DocumentID, page.Number) {
 			return store.OfflineBundle{}, domain.ErrNotFound
 		}
 		if s.Signer == nil {
