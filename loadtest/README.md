@@ -26,10 +26,24 @@ The full profile needs 20 GiB free on the run filesystem. It normally uses
 `${XDG_STATE_HOME:-$HOME/.local/state}/ductdelta-load`. Use a shorter or larger
 filesystem path with `DD_LOAD_PARENT`. Avoid a RAM-backed filesystem for the
 full fixture. The script prints the run directory and removes its database and
-synthetic credentials on exit. It retains the raw metrics and server logs.
+synthetic credentials on exit. If the full seed succeeds and a later stage
+fails, it keeps the stopped fixture so the next attempt can reuse the index.
+It retains the raw metrics and server logs.
 `DD_LOAD_KEEP_DB=1` retains the private fixture for a separate local inspection.
 Pass `seed-only` as the second recipe argument to build and probe the dataset
-without waiting for the sustained HTTP workload.
+without waiting for the sustained HTTP workload. Keep a stopped fixture, then
+restart its probes and traffic without rebuilding its index:
+
+```sh
+DD_LOAD_KEEP_DB=1 ./loadtest/run.sh full seed-only
+K6_BIN=/tmp/ductdelta-k6 ./loadtest/run.sh full resume <run-directory>
+```
+
+For a long run, execute a committed copy of the runner from outside the
+checkout and set `DD_LOAD_REPO_ROOT` to that checkout. The script copies the k6
+scenario into the run directory and configures 20 connections per server
+plus one notification connection. `traffic-start.txt` records when k6 begins
+in UTC.
 
 ## Fixture and traffic
 

@@ -49,12 +49,15 @@ if (( ${#run} > 82 )); then
   exit 2
 fi
 chmod 700 "$run"
+exec 9>"$run/.lock"
+flock -n 9 || { echo "The fixture is already in use." >&2; exit 2; }
 mkdir -p -m 700 "$run/socket"
 if [[ "$mode" != resume ]]; then
   printf '%s\n' "$profile" >"$run/profile"
   cp -- "$root/loadtest/design_point.js" "$run/design_point.js"
 fi
 servers=()
+pg_started=0
 cleanup(){
   local result=$?
   if (( ${#servers[@]} )); then
@@ -62,10 +65,11 @@ cleanup(){
     wait "${servers[@]}" 2>/dev/null || true
   fi
   # Keep the fixture intact if PostgreSQL refuses to stop.
-  if "$bindir/pg_ctl" -D "$run/data" status >/dev/null 2>&1 &&
-     ! "$bindir/pg_ctl" -D "$run/data" -m fast -w stop >/dev/null 2>&1; then
-    echo "Could not stop PostgreSQL. Retained the disposable cluster at $run" >&2
-    return
+  if "$bindir/pg_ctl" -D "$run/data" status >/dev/null 2>&1; then
+    if (( ! pg_started )) || ! "$bindir/pg_ctl" -D "$run/data" -m fast -w stop >/dev/null 2>&1; then
+      echo "PostgreSQL is still active. Retained the disposable cluster at $run" >&2
+      return
+    fi
   fi
   # Preserve diagnostics, but dispose of the synthetic records and credentials.
   if [[ "$profile" == full && "$result" != 0 && -f "$run/fixture.json" ]]; then
@@ -99,6 +103,7 @@ if [[ -n "${PGVECTOR_PREFIX:-}" ]]; then
              "-c" "dynamic_library_path=\$libdir:$PGVECTOR_PREFIX/usr/lib/postgresql/18/lib")
 fi
 "$bindir/pg_ctl" -D "$run/data" -l "$run/postgres.log" -w -o "$(printf "'%s' " "${pg_opts[@]}")" start >/dev/null
+pg_started=1
 if [[ "$mode" != resume ]]; then
 "$bindir/psql" -h "$run/socket" -U ductdelta_bootstrap -d postgres -X -q -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE ductdelta_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
