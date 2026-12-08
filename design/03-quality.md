@@ -91,10 +91,10 @@ Tracked from `llm_calls` and a daily cost alert (11).
 | API requests per user | 120/min (bursts of 30) | 429 with `Retry-After` |
 | Sign-in codes | 5/hour per email, 20/hour per IP | 429 |
 | Step generations per session | 40 | Escalation card: "This is taking too long; call your lead" |
-| Concurrent generations per tenant | 20 | Queued; progress shows "waiting" |
+| Concurrent generations per tenant | 20 | Database admission holds a slot across each generation. Queued steps report "waiting" and the sweeper retries them. |
 | Manuals per tenant | 2,000 documents, 500,000 pages | 413 with a message to contact support |
 | Upload sizes | 08 §Files | 413 |
-| LLM spend per tenant per day | `tenants.llm_daily_budget_usd` (default $50) | Alert at 80%; degraded mode at 150% (10) |
+| LLM spend per tenant per day | `tenants.llm_daily_budget_usd` (default $50) | Alert threshold 80%; degraded mode at 150%. The step engine and callback classifier reserve the maximum call cost before calling the provider. |
 
 ## Observability retention
 

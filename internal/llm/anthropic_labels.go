@@ -12,6 +12,9 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
+// CallbackCallMaximumUSD covers 100k cached input tokens and 350 output tokens.
+const CallbackCallMaximumUSD = .012675
+
 type AnthropicLabels struct{ client anthropic.Client }
 
 func NewAnthropicLabels(key string) (*AnthropicLabels, error) {

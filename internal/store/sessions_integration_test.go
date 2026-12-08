@@ -76,6 +76,32 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 	if _, err := sessions.Get(ctx, other, sessionID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("foreign tenant read = %v", err)
 	}
+	secondJob := uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, "insert into jobs (id,tenant_id,asset_id,assigned_to,created_by) values ($1,$2,$3,$4,$4)", secondJob, tenant, asset, user)
+	secondID, _ := domain.ParseSessionID(uuidText(t, ctx, owner))
+	secondJobID, _ := domain.ParseJobID(secondJob)
+	second, err := sessions.Start(ctx, principal, store.StartSession{ID: secondID, JobID: secondJobID, Symptom: "Queued work", Source: "typed"})
+	if err != nil || second.Lease == nil {
+		t.Fatalf("second session = %+v %v", second, err)
+	}
+	if err := sessions.AdmitStep(ctx, principal.TenantID, sessionID, *started.Lease, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.AdmitStep(ctx, principal.TenantID, secondID, *second.Lease, 1); !errors.Is(err, store.ErrTenantStepLimit) {
+		t.Fatalf("competing tenant generation = %v", err)
+	}
+	if err := sessions.AdmitStep(ctx, principal.TenantID, sessionID, *started.Lease, 20); !errors.Is(err, store.ErrTenantStepLimit) {
+		t.Fatalf("duplicate attempt admitted = %v", err)
+	}
+	if err := sessions.LeaveStep(ctx, principal.TenantID, sessionID, *started.Lease); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.AdmitStep(ctx, principal.TenantID, secondID, *second.Lease, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.LeaveStep(ctx, principal.TenantID, secondID, *second.Lease); err != nil {
+		t.Fatal(err)
+	}
 	hub, err := store.OpenNotifyHub(ctx, pg.AppDSN)
 	if err != nil {
 		t.Fatal(err)

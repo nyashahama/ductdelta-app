@@ -7,6 +7,7 @@ import (
 
 	"github.com/nyashahama/ductdelta-app/internal/brain"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/llm"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
@@ -49,12 +50,17 @@ func (l *OutcomeLabeller) label(ctx context.Context, target store.OutcomeTarget,
 		if err != nil || claim == nil {
 			return err
 		}
-		if err := l.repo.CheckBudget(ctx, target.TenantID); err != nil {
+		budget := l.repo.ModelBudget()
+		reservation, err := budget.Reserve(ctx, target.TenantID, nil, "label_outcome", llm.CallbackCallMaximumUSD)
+		if err != nil {
 			return errors.Join(err, l.repo.Release(ctx, target.TenantID, *claim))
 		}
 		decision, usage, err := l.classifier.Classify(ctx, claim.Input)
 		if usage.Model != "" {
-			if logErr := l.repo.RecordCall(ctx, target.TenantID, usage); logErr != nil {
+			record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_, logErr := budget.Settle(record, reservation, usage)
+			cancel()
+			if logErr != nil {
 				return errors.Join(err, logErr)
 			}
 		}

@@ -188,17 +188,3 @@ func (r *OutcomeLabels) Finalize(ctx context.Context, tenant domain.TenantID, id
 	})
 	return outcome, err
 }
-
-func (r *OutcomeLabels) RecordCall(ctx context.Context, tenant domain.TenantID, u llm.TurnUsage) error {
-	return WithTenantTx(ctx, r.pool, tenant.String(), func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO llm_calls(tenant_id,purpose,model,input_tokens,output_tokens,
-		        cache_read_tokens,cache_write_tokens,cost_usd,latency_ms,stop_reason,request_id)
-			VALUES($1,'label_outcome',$2,$3,$4,$5,$6,$7,$8,$9,$10)`, tenant.String(), u.Model,
-			u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.CostUSD, u.LatencyMS, u.StopReason, u.RequestID)
-		return err
-	})
-}
-
-func (r *OutcomeLabels) CheckBudget(ctx context.Context, tenant domain.TenantID) error {
-	return NewSessions(r.pool).BrainBudget(ctx, tenant)
-}

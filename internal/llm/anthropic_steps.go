@@ -23,6 +23,10 @@ type AnthropicSteps struct {
 
 const diagnosticModel = "claude-opus-5-5"
 
+// StepCallMaximumUSD bounds a 1M-token input charged at the 5-minute cache
+// creation rate, plus 4,096 output tokens at the Opus rate.
+const StepCallMaximumUSD = 5.081920
+
 func NewAnthropicSteps(apiKey string, image StepImage) (*AnthropicSteps, error) {
 	if strings.TrimSpace(apiKey) == "" {
 		return nil, errors.New("diagnostic model API key is required")

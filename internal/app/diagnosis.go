@@ -20,20 +20,24 @@ type DiagnosisChange = store.SessionChange
 type DiagnosisNotice = store.Notice
 
 type Diagnosis struct {
-	repo    *store.Sessions
-	engine  *brain.Engine
-	root    context.Context
-	log     *slog.Logger
-	slots   chan struct{}
-	workers sync.WaitGroup
-	media   UploadMediaVerifier
+	repo        *store.Sessions
+	engine      *brain.Engine
+	root        context.Context
+	log         *slog.Logger
+	slots       chan struct{}
+	workers     sync.WaitGroup
+	tenantLimit int
+	media       UploadMediaVerifier
 }
 
 func NewDiagnosis(repo *store.Sessions, engine *brain.Engine, root context.Context, log *slog.Logger, media ...UploadMediaVerifier) *Diagnosis {
+	return NewDiagnosisWithTenantLimit(repo, engine, root, log, 20, media...)
+}
+func NewDiagnosisWithTenantLimit(repo *store.Sessions, engine *brain.Engine, root context.Context, log *slog.Logger, tenantLimit int, media ...UploadMediaVerifier) *Diagnosis {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12), media: firstMediaVerifier(media)}
+	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12), tenantLimit: tenantLimit, media: firstMediaVerifier(media)}
 }
 
 func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.StartSession) (store.SessionChange, error) {
@@ -116,6 +120,25 @@ func (d *Diagnosis) run(tenant domain.TenantID, id domain.SessionID, lease domai
 func (d *Diagnosis) Wait() { d.workers.Wait() }
 
 func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) error {
+	if err := d.repo.AdmitStep(ctx, tenant, id, lease, d.tenantLimit); err != nil {
+		switch {
+		case errors.Is(err, domain.ErrInvalidTransition):
+			return nil
+		case errors.Is(err, store.ErrTenantStepLimit):
+			_ = d.repo.StepProgress(ctx, id, "waiting")
+			return d.repo.DelayStep(ctx, tenant, id, lease)
+		default:
+			return err
+		}
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := d.repo.LeaveStep(cleanup, tenant, id, lease); err != nil {
+			d.log.Error("release diagnostic slot", "session_id", id, "error", err)
+		}
+	}()
+
 	generation, err := d.repo.Generation(ctx, tenant, id, lease)
 	if errors.Is(err, domain.ErrInvalidTransition) {
 		return nil
@@ -128,15 +151,29 @@ func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id dom
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go d.heartbeat(ctx, tenant, id, lease)
+	go d.heartbeat(ctx, cancel, tenant, id, lease)
+	budget := d.repo.ModelBudget()
+	var reservation store.CallReservation
 	input := brain.Input{
 		Tenant: tenant, StartedBy: generation.StartedBy, Events: generation.Events,
 		Context: brain.Context{JobID: generation.JobID, AssetID: generation.AssetID, EquipmentModelID: generation.ModelID,
 			Nameplate: generation.Nameplate, UnitSystem: generation.UnitSystem},
-		Progress:   func(stage string) { _ = d.repo.StepProgress(ctx, id, stage) },
-		BeforeCall: func(ctx context.Context) error { return d.repo.BrainBudget(ctx, tenant) },
+		Progress: func(stage string) { _ = d.repo.StepProgress(ctx, id, stage) },
+		BeforeCall: func(ctx context.Context) error {
+			held, err := d.repo.Heartbeat(ctx, tenant, id, lease)
+			if err != nil {
+				return err
+			}
+			if !held {
+				return domain.ErrInvalidTransition
+			}
+			reservation, err = budget.Reserve(ctx, tenant, &id, "step", llm.StepCallMaximumUSD)
+			return err
+		},
 		RecordCall: func(ctx context.Context, u llm.TurnUsage) (string, error) {
-			return d.repo.RecordBrainCall(ctx, tenant, id, u)
+			record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			return budget.Settle(record, reservation, u)
 		},
 	}
 	step, err := d.engine.NextStep(ctx, input)
@@ -158,7 +195,7 @@ func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id dom
 	return err
 }
 
-func (d *Diagnosis) heartbeat(ctx context.Context, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) {
+func (d *Diagnosis) heartbeat(ctx context.Context, cancel context.CancelFunc, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) {
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -168,6 +205,7 @@ func (d *Diagnosis) heartbeat(ctx context.Context, tenant domain.TenantID, id do
 		case <-ticker.C:
 			ok, err := d.repo.Heartbeat(ctx, tenant, id, lease)
 			if err != nil || !ok {
+				cancel()
 				return
 			}
 		}
