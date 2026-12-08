@@ -406,6 +406,14 @@ type SessionEvent struct {
 	CreatedAt       pgtype.Timestamptz
 }
 
+type SessionPromptContext struct {
+	TenantID         pgtype.UUID
+	SessionID        pgtype.UUID
+	AssetID          pgtype.UUID
+	EquipmentModelID pgtype.UUID
+	Context          []byte
+}
+
 type Site struct {
 	ID                pgtype.UUID
 	TenantID          pgtype.UUID

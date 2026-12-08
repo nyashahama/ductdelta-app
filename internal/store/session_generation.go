@@ -1,14 +1,17 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/store/db"
 )
 
 type SessionGeneration struct {
@@ -18,6 +21,8 @@ type SessionGeneration struct {
 	ModelID    *domain.EquipmentModelID
 	Nameplate  string
 	UnitSystem domain.UnitSystem
+	// PromptContext is the compact JSON shared across generation attempts.
+	PromptContext string
 }
 
 func (s *Sessions) Generation(ctx context.Context, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) (SessionGeneration, error) {
@@ -34,34 +39,36 @@ func (s *Sessions) Generation(ctx context.Context, tenant domain.TenantID, id do
 			return err
 		}
 		result.StoredSession = row.StoredSession
-		var asset, startedBy string
-		var model *string
-		err = tx.QueryRow(ctx, `SELECT a.id::text,a.equipment_model_id::text,
-		    concat_ws(' ',a.manufacturer_text,a.model_text,a.refrigerant,a.voltage),t.unit_system,s.started_by::text
-		    FROM jobs j JOIN assets a ON a.id=j.asset_id JOIN tenants t ON t.id=j.tenant_id
-		    JOIN sessions s ON s.job_id=j.id WHERE j.id=$1 AND s.id=$2`,
-			row.JobID.String(), id.String()).Scan(&asset, &model, &result.Nameplate, &result.UnitSystem, &startedBy)
+		q := db.New(tx)
+		key := db.GetSessionPromptContextParams{TenantID: pgUUID(tenant), SessionID: pgUUID(id)}
+		frozen, err := q.GetSessionPromptContext(ctx, key)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if err := q.CaptureLegacySessionPromptContext(ctx, db.CaptureLegacySessionPromptContextParams(key)); err != nil {
+				return err
+			}
+			// A concurrent first attempt can win the insert. Read its committed
+			// snapshot in a new statement under READ COMMITTED.
+			frozen, err = q.GetSessionPromptContext(ctx, key)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		result.StartedBy, err = domain.ParseUserID(startedBy)
-		if err != nil {
+		if !frozen.AssetID.Valid {
+			return domain.ErrNotFound
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, frozen.Context); err != nil {
 			return err
 		}
-		result.AssetID, err = domain.ParseAssetID(asset)
-		if err != nil {
-			return err
-		}
-		if model != nil {
-			modelID, err := domain.ParseEquipmentModelID(*model)
-			if err != nil {
-				return err
-			}
-			result.ModelID = &modelID
-		}
+		result.StartedBy = domain.UserID(frozen.StartedBy.Bytes)
+		result.AssetID = domain.AssetID(frozen.AssetID.Bytes)
+		result.ModelID = fieldID[domain.EquipmentModelID](frozen.EquipmentModelID)
+		result.Nameplate = frozen.Nameplate
+		result.UnitSystem = domain.UnitSystem(frozen.UnitSystem)
+		result.PromptContext = compact.String()
 		return nil
 	})
 	return result, err
