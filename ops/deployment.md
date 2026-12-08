@@ -16,7 +16,7 @@ Run `ductdelta-admin migrate up` once with the owner DSN, then `ductdelta-admin 
 
 Run one worker at the pilot defaults. For two design-point workers set `WORKER_PROFILE=design-point` and `DB_MAX_CONNS=15` on each. [Queue capacity](../design/15-jobs.md#1-river-queues-and-worker-concurrency)
 
-Run `just container-smoke` on a Linux Docker host with PostgreSQL 18, pgvector and setfacl to check the built executables. It starts a fresh private database, migrates it, seeds the catalogue, checks the HTTP server and waits for a queued invitation to finish in the worker. It uses a local mail sink.
+Run `just container-smoke` on a Linux Docker host with PostgreSQL 18, pgvector and setfacl to check the built executables. It starts a fresh private database, migrates it, seeds the catalogue, checks the HTTP server and waits for a queued invitation to finish in the worker. Docker gives each process one CPU and disables swap. The server gets 512 MiB of RAM and the worker gets 1 GiB. The database runs separately. The test uses a local mail sink.
 
 Before replacing a release, keep its image ID and build the candidate under a separate tag. Run the following on the same Linux host, substituting the two locally available image references.
 

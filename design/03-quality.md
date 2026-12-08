@@ -69,6 +69,22 @@ DUCTDELTA_REQUIRE_POSTGRES=1 DUCTDELTA_RUN_INGEST_SCALE=1 \
   go test -v ./internal/store -run '^TestManualIngest300Pages$' -count=1 -timeout 35m
 ```
 
+To repeat the one-CPU run on Linux, start the local Moto bucket above and export
+its loopback URL in `DUCTDELTA_INGEST_SCALE_S3_URL`. From the repository root,
+build the test executable before applying the memory and CPU limits.
+
+```sh
+proof_dir=$(mktemp -d)
+go test -c -o "$proof_dir/ingest.test" ./internal/store
+systemd-run --user --pipe --wait --collect --working-directory="$PWD/internal/store" \
+  -p CPUQuota=100% -p MemoryMax=1G -p MemorySwapMax=0 -- \
+  /usr/bin/env PG_BINDIR="$PG_BINDIR" PGVECTOR_PREFIX="${PGVECTOR_PREFIX:-}" \
+  DUCTDELTA_REQUIRE_POSTGRES=1 DUCTDELTA_RUN_INGEST_SCALE=1 \
+  DUCTDELTA_INGEST_SCALE_S3_URL="$DUCTDELTA_INGEST_SCALE_S3_URL" \
+  NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+  "$proof_dir/ingest.test" -test.v -test.run '^TestManualIngest300Pages$' -test.timeout=35m
+```
+
 ## Availability
 
 - API and back office: 99.5% monthly (≈ 3.6 h downtime), measured by an external uptime check every minute.

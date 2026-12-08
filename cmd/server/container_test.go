@@ -79,7 +79,12 @@ func (h *imageHarness) run(args ...string) string {
 
 func (h *imageHarness) launch(image, command string) (string, func()) {
 	h.t.Helper()
-	id := h.run("-d", "-e", "DATABASE_URL=postgres:///ductdelta?host=/run/ductdelta&user=ductdelta_app", "-e", "BASE_URL=http://localhost:8080",
+	memory := "512m"
+	if command == "ductdelta-worker" {
+		memory = "1g"
+	}
+	id := h.run("-d", "--cpus", "1", "--memory", memory, "--memory-swap", memory,
+		"-e", "DATABASE_URL=postgres:///ductdelta?host=/run/ductdelta&user=ductdelta_app", "-e", "BASE_URL=http://localhost:8080",
 		"-e", "AUTH_CODE_SECRET="+hex.EncodeToString(h.secret[:]), "-e", "LOG_LEVEL=warn", "-e", "EMAIL_PROVIDER=log", image, command)
 	stopped := false
 	stop := func() {
