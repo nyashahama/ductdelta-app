@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
@@ -77,6 +78,9 @@ var progressStage = map[string]string{
 }
 
 func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+
 	state, err := domain.Reduce(input.Events)
 	if err != nil {
 		return Step{}, err
@@ -117,7 +121,10 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 			input.Progress(stage)
 		}
 	}
-	run := func(request llm.TurnRequest) (llm.TurnResult, error) {
+	attempt := func(request llm.TurnRequest) (llm.TurnResult, error) {
+		if err := ctx.Err(); err != nil {
+			return llm.TurnResult{}, err
+		}
 		if input.BeforeCall != nil {
 			if err := input.BeforeCall(ctx); err != nil {
 				return llm.TurnResult{}, err
@@ -132,6 +139,30 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 			result.LLMCallIDs = append(result.LLMCallIDs, id)
 		}
 		return response, err
+	}
+	retries := 0
+	run := func(request llm.TurnRequest) (llm.TurnResult, error) {
+		for {
+			response, err := attempt(request)
+			delay, transient := llm.StepRetryDelay(err)
+			// The reservation callback must run again before another paid request.
+			if !transient || retries == 2 || input.BeforeCall == nil {
+				return response, err
+			}
+			delay = max(delay, 250*time.Millisecond<<retries)
+			deadline, _ := ctx.Deadline()
+			if delay >= time.Until(deadline) {
+				return response, err
+			}
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return response, ctx.Err()
+			case <-timer.C:
+				retries++
+			}
+		}
 	}
 	notify("waiting")
 	calls, images := 0, 0

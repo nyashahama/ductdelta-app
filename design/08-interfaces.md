@@ -96,17 +96,32 @@ loads the full row from `session_events` by `seq`.
 | `POST /events` | 15 s | Retry same ID; then open the stream to get the card |
 | Stream | Heartbeat gap > 45 s | Reconnect with `Last-Event-ID` |
 | Upload PUT | 120 s | Request a new URL and re-upload with the same key |
-| Server → Claude | 30 s with no tokens while streaming; 120 s total per call | SDK retries twice (safe: no side effects); then `error` event, retryable |
+| Server → Claude diagnosis | 30 s without stream progress per attempt, within the 120 s generation window | Up to two transient retries across a generation, each with a separate model budget reservation |
 | Server or worker → Voyage | 500 ms total for an interactive query. 10 s total for a document | Up to 3 retries within the overall window. Query failures fall back to text search |
 | Server → Deepgram | 30 s total | Up to 2 retries within the overall window. Then ask the tech to type |
 | Worker → email provider | 12 s | River retries explicit throttles. Unknown submissions follow the provider-specific handling in [15 §Transactional email](15-jobs.md#6-transactional-email-contract-internalprovidersemail). |
 | Server → object store | 30 s | Retry (PUT by key is idempotent) |
 
-Both adapters use exponential backoff for transient transport errors and HTTP
+Voyage and Deepgram use exponential backoff for transient transport errors and HTTP
 408, 429, 500, 502, 503 and 504. They honor a valid `Retry-After` within the
 overall deadline and return the provider status when a retry cannot fit.
 Caller cancellation or an earlier deadline takes precedence. Redirects stop
 at the original response. A retry may repeat paid work at the provider.
+
+The Claude watchdog starts before opening the request. Content blocks, model
+content deltas (including thinking and tool arguments) and a terminal message
+delta count as progress. Pings do not extend the deadline. A stream ends at
+`message_stop`. Final usage requires confirmed input and output token counts.
+The SDK performs one attempt and stops at redirects. The engine waits 250 ms
+before the first retry and 500 ms before the second, or longer if a valid
+`Retry-After` fits within the remaining caller window. Eligible failures
+include interrupted or stalled streams, transient network errors, HTTP 408,
+429, 500, 502, 503, 504 and 529, and transient streamed provider errors. A
+provider refusal, a definitive error or caller cancellation stops automatic
+retries. Unconfirmed usage keeps that attempt's full reservation. Confirmed
+usage settles only that attempt, including when Claude refuses. A denied
+retry admission publishes `budget_exceeded`. An exhausted transport attempt
+publishes `brain_unavailable` while the generation context remains active.
 
 The interactive embedding deadline is provisional. It gives Voyage up to
 500 ms of the 800 ms search target and leaves 300 ms for the application and

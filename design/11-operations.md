@@ -67,8 +67,8 @@ parameters are fixed in [15-jobs.md](15-jobs.md); environment config, connection
 
 | Failure | Automatic behaviour | Needs a person when |
 |---|---|---|
-| Claude slow | Progress keeps streaming; at 30 s without tokens the call is retried; step p95 alert | Sustained: consider lower effort or a model change |
-| Claude down or refusing repeatedly | Server-side refusal fallbacks; after retries, `error` event and **degraded mode**: library, fault codes, capture and close-out keep working | Over 30 min: post a status note to the pilot |
+| Claude slow | Stop each attempt after 30 s without model content or terminal progress. The engine may retry twice within the shared 120 s generation window, with tenant admission for each attempt. Keepalive pings do not extend the timeout. | Sustained: consider lower effort or a model change |
+| Claude down or refusing | Eligible transient failures can retry. A refusal stops automatic retries. Keep the full reservation for any attempt without final usage. After failure, publish an error while the generation is active. Library search, fault codes, capture and close-out remain available. | Over 30 min: post a status note to the pilot |
 | Voyage down | Ingestion pauses its embed jobs (River retries with backoff); search falls back to text-only ranking | Over 24 h |
 | Deepgram down | App falls back to typing | — |
 | Email provider down | Sign-in codes retried via River; existing sessions unaffected | Over 1 h: switch provider key |
