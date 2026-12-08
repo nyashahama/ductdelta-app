@@ -136,16 +136,16 @@ func applySafety(modelNotes, pageWarnings []string, text string, unit Unit) ([]s
 }
 
 const (
-	bypassWords = `jump(?:er|ed|ing|s)?|jump\s+out|bypass(?:es|ed|ing)?|short\s+across|bridg(?:e|es|ed|ing)|defeat(?:s|ed|ing)?|tape\s+down|overrid(?:e|es|den|ing)`
-	deviceWords = `pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+(?:switch|control|device|circuit)|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat`
+	interlockActionPattern = `jump(?:er|ed|ing|s)?|jump\s+out|bypass(?:es|ed|ing)?|short\s+across|bridg(?:e|es|ed|ing)|defeat(?:s|ed|ing)?|tape\s+down|overrid(?:e|es|den|ing)`
+	deviceWords            = `pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+(?:switch|control|device|circuit)|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat`
 )
 
 var (
-	bypassVerb   = keywords(bypassWords)
+	bypassVerb   = keywords(interlockActionPattern)
 	safetyDevice = keywords(deviceWords)
 	safetyHyphen = strings.NewReplacer("-", " ", "‐", " ", "‑", " ", "–", " ")
 	// Preserve an unqualified OEM prohibition. Additional instructions require review.
-	citedProhibition = regexp.MustCompile(`(?i)^(?:never|do not)\s+(?:` + bypassWords + `)\s+(?:(?:a|the|any)\s+)?(?:` + deviceWords + `)(?:\s+switch)?[.!]?$`)
+	citedProhibition = regexp.MustCompile(`(?i)^(?:never|do not)\s+(?:` + interlockActionPattern + `)\s+(?:(?:a|the|any)\s+)?(?:` + deviceWords + `)(?:\s+switch)?[.!]?$`)
 )
 
 // A matching precaution word in an instruction waiving protection cannot
