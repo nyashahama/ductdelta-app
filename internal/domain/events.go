@@ -44,6 +44,7 @@ type Event struct {
 	Kind            EventKind       `json:"kind"`
 	Payload         json.RawMessage `json:"payload"`
 	ClientCreatedAt *time.Time      `json:"client_created_at,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
 }
 
 type PayloadVersion struct {
