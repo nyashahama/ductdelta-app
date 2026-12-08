@@ -56,6 +56,10 @@ ingest-live:
 loadtest profile="smoke":
     ./loadtest/run.sh {{profile}}
 
+# Exercise multipart export and verified owner download with local S3 storage.
+export-drill:
+    uv run --offline --no-project --with 'moto[server]==5.2.7' python scripts/export-drill.py
+
 # Restore a disposable synthetic PostgreSQL backup and run service checks.
 restore-drill:
     scripts/restore-drill.sh

@@ -190,6 +190,14 @@ func (r countedManualRead) Read(p []byte) (int, error) {
 }
 
 func scaleManualPDF(count int, lines []string) []byte {
+	return scaleManualPDFWithPixels(count, lines, func(page int, pixels []byte) {
+		for i := range pixels {
+			pixels[i] = byte(i/9 + page*3)
+		}
+	})
+}
+
+func scaleManualPDFWithPixels(count int, lines []string, fillPixels func(int, []byte)) []byte {
 	var pdf bytes.Buffer
 	fmt.Fprintln(&pdf, "%PDF-1.4")
 	offsets := []int{0}
@@ -215,9 +223,7 @@ func scaleManualPDF(count int, lines []string) []byte {
 		}
 		stream.WriteString("ET 0.23 0.49 0.70 RG 42 510 450 40 re S q 250 0 0 188 42 315 cm /I Do Q")
 		object(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", stream.Len(), stream.String()))
-		for i := range pixels {
-			pixels[i] = byte(i/9 + n*3)
-		}
+		fillPixels(n, pixels)
 		object(fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 120 /Height 90 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length %d >>\nstream\n%s\nendstream", len(pixels), pixels))
 	}
 	start := pdf.Len()
