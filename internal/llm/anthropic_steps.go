@@ -19,11 +19,16 @@ import (
 type StepImage func(context.Context, StepIdentity, string) (mediaType string, data []byte, err error)
 
 type AnthropicSteps struct {
-	client anthropic.Client
-	image  StepImage
+	client      anthropic.Client
+	image       StepImage
+	idleTimeout time.Duration
 }
 
 const diagnosticModel = "claude-opus-5-5"
+const diagnosticIdleTimeout = 30 * time.Second
+
+var errStepStreamIdle = errors.New("diagnostic stream made no progress")
+var errStepRefusal = errors.New("diagnostic provider refused the request")
 
 // StepCallMaximumUSD bounds a 1M-token input charged at the 5-minute cache
 // creation rate, plus 4,096 output tokens at the Opus rate.
@@ -33,7 +38,9 @@ func NewAnthropicSteps(apiKey string, image StepImage) (*AnthropicSteps, error) 
 	if strings.TrimSpace(apiKey) == "" {
 		return nil, errors.New("diagnostic model API key is required")
 	}
-	client := anthropic.NewClient(option.WithoutEnvironmentDefaults(), option.WithAPIKey(apiKey), option.WithMaxRetries(0))
+	httpClient := *http.DefaultClient
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client := anthropic.NewClient(option.WithoutEnvironmentDefaults(), option.WithAPIKey(apiKey), option.WithMaxRetries(0), option.WithHTTPClient(&httpClient))
 	return &AnthropicSteps{client: client, image: image}, nil
 }
 
@@ -43,29 +50,65 @@ func (a *AnthropicSteps) Turn(ctx context.Context, req TurnRequest) (TurnResult,
 		return TurnResult{}, err
 	}
 	start := time.Now()
+	idle := a.idleTimeout
+	if idle <= 0 {
+		idle = diagnosticIdleTimeout
+	}
+	streamCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(idle, func() { cancel(errStepStreamIdle) })
+	defer timer.Stop()
+
 	var res *http.Response
 	var message anthropic.Message
-	stream := a.client.Messages.NewStreaming(ctx, params, option.WithResponseInto(&res))
+	stream := a.client.Messages.NewStreaming(streamCtx, params, option.WithMaxRetries(0), option.WithResponseInto(&res))
 	defer func() { _ = stream.Close() }()
-	var finalUsage, stopped bool
-	for stream.Next() {
+	// The SDK accepts redirects as streams when the HTTP client stops at them.
+	if res != nil && res.StatusCode >= 300 {
+		if err := ctx.Err(); err != nil {
+			return TurnResult{}, err
+		}
+		err := stream.Err()
+		if err == nil {
+			err = fmt.Errorf("diagnostic provider returned HTTP %d", res.StatusCode)
+		}
+		return TurnResult{}, classifyStepStatus(err, res.StatusCode, "", res.Header)
+	}
+	var inputUsage, finalUsage, stopped bool
+	for !stopped && stream.Next() {
 		event := stream.Current()
 		if err := message.Accumulate(event); err != nil {
 			return TurnResult{}, err
 		}
+		if stepStreamProgress(event) {
+			timer.Reset(idle)
+		}
 		switch event.Type {
+		case "message_start":
+			inputUsage = event.Message.Usage.JSON.InputTokens.Valid()
 		case "message_delta":
+			inputUsage = inputUsage || event.Usage.JSON.InputTokens.Valid()
 			finalUsage = event.Usage.JSON.OutputTokens.Valid() && event.Delta.StopReason != ""
 		case "message_stop":
 			stopped = true
 		}
 	}
-	if err := stream.Err(); err != nil {
-		return TurnResult{}, err
+	if !stopped {
+		if message.StopReason == "refusal" {
+			return TurnResult{}, errStepRefusal
+		}
+		err := context.Cause(streamCtx)
+		if err == nil {
+			err = stream.Err()
+		}
+		if err == nil {
+			err = fmt.Errorf("incomplete diagnostic stream: %w", io.ErrUnexpectedEOF)
+		}
+		return TurnResult{}, classifyStepTransport(err)
 	}
 	// Only confirmed usage can release the maximum-cost database reservation.
-	if !finalUsage || !stopped || message.Model == "" {
-		return TurnResult{}, fmt.Errorf("incomplete diagnostic stream: %w", io.ErrUnexpectedEOF)
+	if !inputUsage || !finalUsage || message.Model == "" {
+		return TurnResult{}, errors.New("diagnostic stream ended without confirmed usage")
 	}
 	result := TurnResult{Usage: TurnUsage{
 		Model: string(message.Model), InputTokens: int(message.Usage.InputTokens), OutputTokens: int(message.Usage.OutputTokens),
@@ -77,7 +120,7 @@ func (a *AnthropicSteps) Turn(ctx context.Context, req TurnRequest) (TurnResult,
 	}
 	result.Usage.CostUSD = diagnosticPrice(result.Usage)
 	if message.StopReason == "refusal" {
-		return result, errors.New("diagnostic provider refused the request")
+		return result, errStepRefusal
 	}
 	var output strings.Builder
 	for _, block := range message.Content {
@@ -91,6 +134,21 @@ func (a *AnthropicSteps) Turn(ctx context.Context, req TurnRequest) (TurnResult,
 	result.Output = json.RawMessage(output.String())
 	result.AssistantJSON, err = json.Marshal(message.ToParam())
 	return result, err
+}
+
+// The SDK skips pings. Only content or a terminal message delta extends a request.
+func stepStreamProgress(event anthropic.MessageStreamEventUnion) bool {
+	switch event.Type {
+	case "content_block_start":
+		return event.ContentBlock.Type != ""
+	case "content_block_delta":
+		d := event.Delta
+		return d.Text != "" || d.Thinking != "" || d.PartialJSON != "" || d.Signature != "" || d.JSON.Citation.Valid()
+	case "message_delta":
+		return event.Delta.StopReason != ""
+	default:
+		return false
+	}
 }
 
 // Prices per million tokens for Opus 5.5 global standard requests, using the
