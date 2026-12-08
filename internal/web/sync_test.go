@@ -1,0 +1,71 @@
+package web
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+func TestSyncProcessesIndependentMutationsAndPreservesHeaders(t *testing.T) {
+	const a = "01999724-7596-7707-8a20-fd53f31d5cae"
+	const b = "01999724-7596-7707-8a20-fd53f31d5caf"
+	const c = "01999724-7596-7707-8a20-fd53f31d5cb0"
+	mux := http.NewServeMux()
+	calls := 0
+	mux.HandleFunc("PATCH /v1/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("If-Match") != `"1"` || r.Header.Get("Idempotency-Key") == "" || r.Header.Get("Content-Type") != "application/json" {
+			t.Fatal("missing mutation metadata")
+		}
+		if r.PathValue("id") == a {
+			WriteProblem(w, r, &domain.VersionMismatchError{Current: 2})
+			return
+		}
+		identityJSON(w, 200, map[string]string{"status": "open"})
+	})
+	RegisterSync(mux)
+	payload := map[string]any{"mutations": []any{
+		map[string]any{"id": a, "method": "PATCH", "path": "/v1/jobs/" + a, "body": map[string]string{"reported_fault": "first"}, "if_match": `"1"`, "resource_id": a, "idempotency_key": a},
+		map[string]any{"id": b, "method": "PATCH", "path": "/v1/jobs/" + a, "body": map[string]string{}, "if_match": `"1"`, "resource_id": a, "idempotency_key": b},
+		map[string]any{"id": c, "method": "PATCH", "path": "/v1/jobs/" + b, "body": map[string]string{}, "if_match": `"1"`, "resource_id": b, "idempotency_key": c},
+	}}
+	raw, _ := json.Marshal(payload)
+	r := httptest.NewRequest("POST", "/v1/sync", strings.NewReader(string(raw)))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	var result struct {
+		Results []struct {
+			ID      string
+			Status  int
+			Problem problemBody
+			Body    map[string]string
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Results) != 3 {
+		t.Fatal(w.Code, w.Body, err)
+	}
+	if calls != 2 || w.Code != 200 || result.Results[0].Status != 412 || result.Results[0].Problem.Current != float64(2) || result.Results[1].Status != 424 || result.Results[1].Problem.Code != "dependency_failed" || result.Results[2].Body["status"] != "open" {
+		t.Fatalf("%+v (calls=%d)", result, calls)
+	}
+}
+
+func TestSyncAcceptsOnlyOrdinaryOfflineMutations(t *testing.T) {
+	mux := http.NewServeMux()
+	RegisterSync(mux)
+	mux.HandleFunc("POST /v1/auth/email/start", func(http.ResponseWriter, *http.Request) { t.Fatal("called public auth from batch") })
+	for _, path := range []string{"/v1/sync", "/v1/auth/email/start", "/admin/users", "https://example.test/v1/jobs", "/v1/jobs/../sync"} {
+		input := `{"mutations":[{"id":"01999724-7596-7707-8a20-fd53f31d5cae","method":"POST","path":"` + path + `","body":{}}]}`
+		r := httptest.NewRequest("POST", "/v1/sync", strings.NewReader(input))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if !strings.Contains(w.Body.String(), `"status":400`) {
+			t.Fatalf("%s %d %s", path, w.Code, w.Body)
+		}
+	}
+}

@@ -57,6 +57,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	identity := app.NewIdentity(store.NewIdentity(pool, queue), credentials)
+	web.RegisterSync(mux)
 	web.RegisterAuth(mux, identity, credentials, strings.HasPrefix(cfg.BaseURL, "https://"))
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
