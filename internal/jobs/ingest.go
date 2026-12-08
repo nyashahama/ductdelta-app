@@ -20,7 +20,7 @@ import (
 )
 
 type PageAnalyzer interface {
-	Analyze(context.Context, string, []byte, func(context.Context, llm.ManualUsage) error) (llm.ManualAnalysis, error)
+	Analyze(context.Context, string, []byte, llm.ReserveManualCall) (llm.ManualAnalysis, error)
 }
 type PageEmbedder interface {
 	Embed(context.Context, string, string) ([]float32, error)
@@ -38,7 +38,7 @@ type LibraryRepository interface {
 	TextForEmbedding(context.Context, domain.EmbedPage) (string, error)
 	CompleteEmbedding(context.Context, domain.EmbedPage, string, []float32) error
 	MarkUploadPurged(context.Context, string, string) error
-	RecordManualModelCall(context.Context, string, string, string, int, int, int, int, float64, int, string, string) error
+	ReserveManualModelCall(context.Context, domain.TenantID, string, float64) (func(context.Context, llm.TurnUsage) error, error)
 }
 
 type LibraryWorkers struct {
@@ -147,6 +147,9 @@ func (d LibraryWorkers) process(ctx context.Context, job *river.Job[domain.Proce
 	if err == nil || errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
+	if errors.Is(err, domain.ErrModelBudgetExhausted) {
+		return river.JobSnooze(time.Hour)
+	}
 	statusCtx, cancel := libraryStatusContext(ctx)
 	defer cancel()
 	return errors.Join(err, d.Repository.FailPage(statusCtx, a, job.Attempt, "The page could not be processed.", job.Attempt >= job.MaxAttempts))
@@ -162,8 +165,12 @@ func (d LibraryWorkers) renderAndStore(ctx context.Context, a domain.ProcessPage
 	if err != nil {
 		return err
 	}
-	analyzed, err := d.Analyzer.Analyze(ctx, rendered.Text, rendered.PNG, func(ctx context.Context, u llm.ManualUsage) error {
-		return d.Repository.RecordManualModelCall(ctx, a.Tenant, u.Purpose, u.Model, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.CostUSD, u.LatencyMS, u.StopReason, u.RequestID)
+	tenant, err := domain.ParseTenantID(a.Tenant)
+	if err != nil {
+		return err
+	}
+	analyzed, err := d.Analyzer.Analyze(ctx, rendered.Text, rendered.PNG, func(ctx context.Context, purpose string, maximum float64) (func(context.Context, llm.TurnUsage) error, error) {
+		return d.Repository.ReserveManualModelCall(ctx, tenant, purpose, maximum)
 	})
 	if err != nil {
 		return err

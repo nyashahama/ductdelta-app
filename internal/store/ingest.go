@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/llm"
 	"github.com/pgvector/pgvector-go"
 )
 
@@ -145,11 +148,20 @@ func (s *LibraryStore) CompleteEmbedding(ctx context.Context, a domain.EmbedPage
 	})
 }
 
-func (s *LibraryStore) RecordManualModelCall(ctx context.Context, tenant, purpose, model string, input, output, cacheRead, cacheWrite int, cost float64, ms int, stop, request string) error {
-	return WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO llm_calls (tenant_id,purpose,model,input_tokens,output_tokens,cache_read_tokens,
-			cache_write_tokens,cost_usd,latency_ms,stop_reason,request_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-			tenant, purpose, model, input, output, cacheRead, cacheWrite, cost, ms, stop, request)
+func (s *LibraryStore) ReserveManualModelCall(ctx context.Context, tenant domain.TenantID, purpose string, maximum float64) (func(context.Context, llm.TurnUsage) error, error) {
+	budget := NewModelBudget(s.pool)
+	reservation, err := budget.Reserve(ctx, tenant, nil, purpose, maximum)
+	if errors.Is(err, ErrBrainBudget) {
+		return nil, fmt.Errorf("%w: %w", domain.ErrModelBudgetExhausted, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, usage llm.TurnUsage) error {
+		_, err := budget.Settle(ctx, reservation, usage)
+		if errors.Is(err, ErrBrainBudget) {
+			return fmt.Errorf("%w: %w", domain.ErrModelBudgetExhausted, err)
+		}
 		return err
-	})
+	}, nil
 }

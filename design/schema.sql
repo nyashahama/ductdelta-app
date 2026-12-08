@@ -915,3 +915,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON diagnostic_admissions, model_call_reserv
 ALTER TABLE model_call_reservations DROP CONSTRAINT model_call_reservations_purpose_check;
 ALTER TABLE model_call_reservations ADD CONSTRAINT model_call_reservations_purpose_check
   CHECK (purpose IN ('step', 'label_outcome', 'bench', 'nameplate', 'draft_fix'));
+
+-- 00063_manual_model_admission.sql
+
+ALTER TABLE model_call_reservations DROP CONSTRAINT model_call_reservations_purpose_check;
+ALTER TABLE model_call_reservations ADD CONSTRAINT model_call_reservations_purpose_check
+  CHECK (purpose IN ('step', 'label_outcome', 'bench', 'nameplate', 'draft_fix',
+    'transcribe_page', 'classify_page', 'extract_page'));

@@ -312,7 +312,7 @@ type libraryAnalyzer struct {
 	attempts atomic.Int32
 }
 
-func (a *libraryAnalyzer) Analyze(_ context.Context, text string, png []byte, _ func(context.Context, llm.ManualUsage) error) (llm.ManualAnalysis, error) {
+func (a *libraryAnalyzer) Analyze(_ context.Context, text string, png []byte, _ llm.ReserveManualCall) (llm.ManualAnalysis, error) {
 	a.attempts.Add(1)
 	if a.fail.Load() {
 		return llm.ManualAnalysis{}, errors.New("simulated provider outage")

@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -53,7 +54,24 @@ func TestAnalyzeScannedManual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := a.Analyze(t.Context(), "", []byte("synthetic picture"), nil)
+	wantPurposes := []string{"transcribe_page", "classify_page", "extract_page"}
+	var admitted, settled int
+	got, err := a.Analyze(t.Context(), "", []byte("synthetic picture"), func(_ context.Context, purpose string, maximum float64) (func(context.Context, TurnUsage) error, error) {
+		if admitted >= len(wantPurposes) || purpose != wantPurposes[admitted] || maximum < 1.1 {
+			t.Fatalf("unexpected reservation %q, $%g", purpose, maximum)
+		}
+		admitted++
+		return func(_ context.Context, usage TurnUsage) error {
+			if usage.CostUSD <= 0 || usage.InputTokens != 100 {
+				t.Errorf("unexpected settled usage %+v", usage)
+			}
+			settled++
+			return nil
+		}, nil
+	})
+	if admitted != 3 || settled != 3 {
+		t.Fatalf("physical model calls admitted %d, settled %d", admitted, settled)
+	}
 	if err != nil || got.TextSource != "vision" || got.Kind != "fault_table" || len(got.Faults) != 1 || got.Faults[0].Code != "E33" || len(got.Warnings) != 1 {
 		t.Fatalf("manual analysis = %+v, %v", got, err)
 	}
