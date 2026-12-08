@@ -65,11 +65,15 @@ templ fieldDiagnosisStep(data fieldSessionData) {
 			case domain.SessionAbandoned:
 				<p>This diagnosis was abandoned.</p>
 			case domain.SessionConcluded:
-				if data.State.Conclusion != nil {
-					<h2>{ data.State.Conclusion.Cause }</h2>
-					<p>{ data.State.Conclusion.Action }</p>
+				if data.Card != nil && !data.conclusionAccepted() {
+					@fieldCurrentCard(data, *data.Card)
+				} else {
+					if data.State.Conclusion != nil {
+						<h2>{ data.State.Conclusion.Cause }</h2>
+						<p>{ data.State.Conclusion.Action }</p>
+					}
+					<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Confirm fix</a>
 				}
-				<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Confirm fix</a>
 			default:
 				if data.Card != nil {
 					@fieldCurrentCard(data, *data.Card)
@@ -91,6 +95,9 @@ templ fieldDiagnosisStep(data fieldSessionData) {
 templ fieldCurrentCard(data fieldSessionData, card storedStep) {
 	<h2>{ card.Title }</h2>
 	<p>{ card.Instruction }</p>
+	if card.UnverifiedClaims && card.Kind != domain.StepConclude {
+		<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Write my own conclusion</a>
+	}
 	if len(card.Safety) > 0 {
 		<h3>Safety</h3>
 		<ul>

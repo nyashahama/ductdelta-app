@@ -161,7 +161,7 @@ func closeJobAndDiagnosis(ctx context.Context, tx pgx.Tx, q *db.Queries, job db.
 	if err := diagnosis.load(ctx, tx); err != nil {
 		return domain.Job{}, diagnosis, err
 	}
-	if input.Fix.AcceptedBrainConclusion && (diagnosis.State.Status != domain.SessionConcluded || diagnosis.State.Conclusion == nil) {
+	if input.Fix.AcceptedBrainConclusion && !domain.AcceptedFieldConclusion(diagnosis.State, diagnosis.Events) {
 		return domain.Job{}, diagnosis, domain.ErrInvalidTransition
 	}
 	closing := domain.Session{State: diagnosis.State}

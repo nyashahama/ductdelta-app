@@ -269,7 +269,7 @@ func domainValidationMessage(err error) (string, bool) {
 
 func diagnosisFixDraft(data fieldSessionData) domain.FixDraft {
 	draft := domain.FixDraft{FaultCodes: []string{}, PartsUsed: []domain.FixPart{}}
-	if data.State.Status != domain.SessionConcluded || data.State.Conclusion == nil {
+	if !data.conclusionAccepted() {
 		return draft
 	}
 	conclusion := data.State.Conclusion
@@ -287,7 +287,7 @@ func (h fieldHandlers) fixDraft(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, err)
 		return
 	}
-	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.State)
+	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.draftState())
 	if err != nil {
 		w.Header().Set("X-DuctDelta-Draft", "fallback")
 		draft = diagnosisFixDraft(data)
@@ -305,14 +305,14 @@ func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request
 	if data.State.Symptom != nil {
 		form.Fix.Symptom = data.State.Symptom.Text
 	}
-	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.State)
+	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.draftState())
 	if err != nil {
 		draft = diagnosisFixDraft(data)
 		form.Message = "The assistant draft is unavailable. Review the details and enter the repair you performed."
 	}
 	form.Fix.FaultCodes = draft.FaultCodes
 	form.Fix.RootCause, form.Fix.Action = draft.RootCause, draft.Action
-	form.Fix.AcceptedBrainConclusion = data.State.Status == domain.SessionConcluded && data.State.Conclusion != nil
+	form.Fix.AcceptedBrainConclusion = data.conclusionAccepted()
 	// Suggested parts may be useful context, but the confirmed ledger must
 	// represent parts actually installed by the technician.
 	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Confirm fix", form.CSRF, requireBackOffice(r) == nil, fixForm(form)))
@@ -413,4 +413,16 @@ func fieldCitationURL(citation domain.Citation) string {
 		}
 	}
 	return ""
+}
+
+func (data fieldSessionData) conclusionAccepted() bool {
+	return domain.AcceptedFieldConclusion(data.State, data.Events)
+}
+
+func (data fieldSessionData) draftState() domain.State {
+	state := data.State
+	if !data.conclusionAccepted() {
+		state.Conclusion = nil
+	}
+	return state
 }
