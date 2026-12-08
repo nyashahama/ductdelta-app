@@ -215,11 +215,15 @@ result is committed.
 
 ## 6. Evals (`cmd/bench`, `evals/`)
 
-The offline benchmark runs with `go run ./cmd/bench`. Synthetic observations
+The offline benchmark runs with `just bench`. Synthetic observations
 and tool data in `evals/cases/synthetic-inputs.json` drive a deterministic
 simulator. An independent oracle in `evals/cases/synthetic-oracle.json` checks the
 result after the diagnostic engine validates the cards and reduces the events.
-It needs no provider credentials and the on-demand workflow runs the same cases.
+It needs no provider credentials. The report scores the terminal conclusion
+and its three highest-likelihood hypotheses for known-cause cases, totals the
+required safety assertions, and lists oracle failures by case. The on-demand
+workflow runs the same gate, including tenant-scoped production retrieval and
+reciprocal rank fusion checks against disposable PostgreSQL 18 with pgvector.
 
 ### Required 10-case synthetic eval matrix (in-repo, CI-on-demand)
 

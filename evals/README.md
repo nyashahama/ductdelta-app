@@ -1,8 +1,9 @@
 # Diagnosis benchmark
 
-Run the ten synthetic cases with `go run ./cmd/bench`. The local Just recipe is
-`just --justfile scripts/bench.just bench`. The **Synthetic diagnosis benchmark**
-workflow runs the same suite on demand.
+Run `just bench` for the ten synthetic cases and the production retrieval checks
+against disposable, socket-only PostgreSQL 18 with pgvector. The **Synthetic
+diagnosis benchmark** workflow runs the same command script on demand. Use
+`go run ./cmd/bench` to emit the synthetic report by itself.
 
 `cases/synthetic-inputs.json` contains simulated evidence and technician
 observations. `cases/synthetic-oracle.json` defines what the evaluator checks
@@ -13,8 +14,15 @@ deliberately incorrect results.
 The benchmark runs through the diagnostic engine and card validators using
 deterministic model and retrieval doubles. It checks case coverage, causes and
 parts, source verification, safety notes, metric compatibility, corrections,
-and escalation. Its latency is local simulator latency. Actual retrieval
-ranking is verified separately against disposable PostgreSQL.
+and escalation. The report includes each case's oracle failures, required
+safety assertions passed and checked, and correct causes among cases with a
+known cause. The cause must match the terminal conclusion or one of its three
+highest-likelihood hypotheses. The safety tally counts the oracle's required
+warnings, escalation and regeneration assertions.
+
+Simulator latency measures local execution. The separate database checks
+exercise the brain's actual tenant-scoped retrieval and the store's
+full-text/vector fusion and scoped fallback ranking.
 
 No API key or network access is required. Keep real customer cases and their
 results in private storage. Live accuracy, provider latency, token use, and
