@@ -116,15 +116,18 @@ and the PDFium WebAssembly module embedded by the pinned `go-pdfium` dependency 
 
 ## 5. Load-test specification (`loadtest/`, k6)
 
-Run against staging before pilot (M13) and before scaling past 10 tenants.
+Run the [local disposable harness](../loadtest/README.md) before staging. Repeat
+the design-point check on staging before the pilot and before scaling past
+10 tenants.
 
-- **Seed script (`loadtest/seed.go`):** creates 50 synthetic tenants, 2,000 users,
+- **Seed command (`loadtest/run.sh full`):** creates 50 synthetic tenants, 2,000 users,
   750,000 synthetic manual pages with 1024-dim unit vectors, 25,000 fault codes, and
   10,000 historical jobs/fix records.
 - **k6 scenarios (`loadtest/design_point.js`, 15 min sustained after 3 min ramp):**
   - `api_crud` (60% traffic): `GET /v1/jobs`, `GET /v1/assets/{id}`, `POST /v1/jobs`,
-    `POST /v1/sessions/{id}/events` (with fake LLM provider returning deterministic 200 ms
-    cards to isolate server + PG + SSE overhead).
+    job update and cancellation, and `POST /v1/sessions/{id}/events` (the separate
+    load binary uses a deterministic 200 ms response to isolate server, PG, and
+    SSE overhead).
   - `library_search` (25% traffic): `GET /v1/library/search` mixing fault codes (`E33`),
     part numbers, and natural-language queries across small and large tenants (verifying
     pgvector `hnsw.iterative_scan` recall and latency).
