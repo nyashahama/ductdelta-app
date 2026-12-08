@@ -57,6 +57,10 @@ loadtest profile="smoke":
 restore-drill:
     scripts/restore-drill.sh
 
+# Run axe and keyboard checks with Chromium, Playwright and AXE_CORE_JS.
+accessibility:
+    DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags browser ./cmd/server -run '^TestWorkspaceAccessibility$' -count=1 -v
+
 # Exercise the release image, worker and owner CLI against a private PostgreSQL socket.
 container-smoke:
     docker build -t ductdelta-backend:local .

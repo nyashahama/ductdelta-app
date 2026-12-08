@@ -1,0 +1,72 @@
+"""Exercise the packaged field and admin pages in Chromium with axe-core."""
+import json
+import os
+import shutil
+import sys
+
+from playwright.sync_api import expect, sync_playwright
+
+base = sys.argv[1]
+accounts = json.load(sys.stdin)
+axe = os.environ["AXE_CORE_JS"]
+routes = (
+    "/app/jobs", "/app/library", "/app/me", "/admin/jobs", "/admin/assets",
+    "/admin/fixes", "/admin/sites", "/admin/models", "/admin/users",
+    "/admin/documents", "/admin/imports", "/admin/exports",
+)
+issues = []
+
+
+def audit(page, url):
+    response = page.goto(base + url, wait_until="domcontentloaded")
+    assert response.status == 200 and page.url == base + url, url
+    page.add_script_tag(path=axe)
+    result = page.evaluate("""async () => {
+      const {violations} = await axe.run(document, {
+        runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},
+      });
+      return violations.map(v => [v.id, v.nodes.map(n => n.target)]);
+    }""")
+    if result:
+        issues.append((url, result))
+
+
+with sync_playwright() as driver:
+    browser = driver.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or shutil.which("google-chrome"))
+    for (width, height), account in zip([(390, 844), (1440, 900)], accounts, strict=True):
+        # Let the test driver inject axe into the browser's page context.
+        # Production responses still send their original Content-Security-Policy.
+        context = browser.new_context(viewport={"width": width, "height": height}, bypass_csp=True)
+        page = context.new_page()
+        audit(page, "/app/sign-in")
+        reply = context.request.post(base + "/v1/auth/email/verify", data={**account, "client": "web"})
+        assert reply.status == 200
+        for route in routes:
+            audit(page, route)
+            assert page.evaluate("document.documentElement.scrollWidth === innerWidth"), route
+        for label, path in [("Library", "/app/library"), ("CSV imports", "/admin/imports"), ("Data exports", "/admin/exports")]:
+            page.goto(base + "/app/jobs")
+            link = page.get_by_role("navigation", name="Workspace").get_by_role("link", name=label, exact=True)
+            expect(link).to_have_count(1)
+            for _ in range(32):
+                page.keyboard.press("Tab")
+                if link.evaluate("element => element === document.activeElement"):
+                    break
+            expect(link).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page).to_have_url(base + path)
+        page.goto(base + "/admin/assets")
+        page.get_by_label("Model, serial, or site").fill("Bench")
+        page.get_by_role("button", name="Search assets").click()
+        page.get_by_role("link", name="Fixture Bench at Synthetic shop", exact=False).click()
+        serial = "BENCH-" + str(width)
+        page.get_by_label("Serial number").fill(serial)
+        page.get_by_role("button", name="Save asset").click()
+        expect(page.get_by_label("Serial number")).to_have_value(serial)
+        page.reload()
+        expect(page.get_by_label("Serial number")).to_have_value(serial)
+        context.close()
+    browser.close()
+if issues:
+    raise AssertionError(f"WCAG violations by page: {issues}")
+print(f"Passed WCAG axe checks on sign-in and {len(routes)} signed-in pages at 390px and 1440px, plus keyboard navigation.")

@@ -46,59 +46,7 @@ func TestServerSurvivesOfflineReplayAfterKill(t *testing.T) {
 	}
 	defer func() { _ = c.Close(context.Background()) }()
 	secret := bytes.Repeat([]byte("r"), 32)
-	start := func() (string, func()) {
-		t.Helper()
-		address := func() string {
-			l, err := net.Listen("tcp4", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			a := l.Addr().String()
-			if err := l.Close(); err != nil {
-				t.Fatal(err)
-			}
-			return a
-		}
-		addr := address()
-		bin, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G204 -- launch this test executable as a fresh server process.
-		cmd := exec.CommandContext(ctx, bin, "-test.run=^TestServerSurvivesOfflineReplayAfterKill$")
-		cmd.Env = []string{"DUCTDELTA_TEST_SERVER_CHILD=1", "DATABASE_URL=" + pg.AppDSN, "DB_MIN_CONNS=0", "HTTP_ADDR=" + addr, "METRICS_ADDR=" + address(), "BASE_URL=http://" + addr, "AUTH_CODE_SECRET=" + hex.EncodeToString(secret)}
-		var logs bytes.Buffer
-		cmd.Stderr = &logs
-		cmd.Stdout = &logs
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		finished := false
-		kill := func() {
-			if !finished {
-				_ = cmd.Process.Kill()
-				_ = cmd.Wait()
-				finished = true
-			}
-		}
-		t.Cleanup(kill)
-		base := "http://" + addr
-		client := http.Client{Timeout: time.Second}
-		for start := time.Now(); time.Since(start) < 10*time.Second; {
-			res, err := client.Get(base + "/readyz")
-			if err == nil {
-				_ = res.Body.Close()
-				if res.StatusCode == 200 {
-					return base, kill
-				}
-			}
-			time.Sleep(25 * time.Millisecond)
-		}
-		kill()
-		t.Fatalf("server readiness failed: %s", logs.String())
-		return "", nil
-	}
-	base, kill := start()
+	base, kill := startPrivateServer(t, pg.AppDSN, secret)
 	token := ""
 	call := func(path, body string, want int) []byte {
 		t.Helper()
@@ -156,7 +104,7 @@ func TestServerSurvivesOfflineReplayAfterKill(t *testing.T) {
 		t.Fatal(err)
 	}
 	pg.RestartAfterCrash(t)
-	base, _ = start()
+	base, _ = startPrivateServer(t, pg.AppDSN, secret)
 	replay(200)
 	recovered, err := pgx.Connect(ctx, pg.OwnerDSN)
 	if err != nil {
@@ -167,4 +115,59 @@ func TestServerSurvivesOfflineReplayAfterKill(t *testing.T) {
 	if err := recovered.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE id=$1", id).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("persisted jobs=%d error=%v", n, err)
 	}
+}
+
+// startPrivateServer runs the real server binary entry point on loopback.
+func startPrivateServer(t *testing.T, runtimeDSN string, secret []byte, extraEnv ...string) (string, func()) {
+	t.Helper()
+	address := func() string {
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := l.Addr().String()
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	addr := address()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G204 -- launch this test executable as a fresh server process.
+	cmd := exec.CommandContext(t.Context(), bin, "-test.run=^TestServerSurvivesOfflineReplayAfterKill$")
+	cmd.Env = []string{"DUCTDELTA_TEST_SERVER_CHILD=1", "DATABASE_URL=" + runtimeDSN, "DB_MIN_CONNS=0", "HTTP_ADDR=" + addr, "METRICS_ADDR=" + address(), "BASE_URL=http://" + addr, "AUTH_CODE_SECRET=" + hex.EncodeToString(secret)}
+	cmd.Env = append(cmd.Env, extraEnv...)
+	var logs bytes.Buffer
+	cmd.Stderr = &logs
+	cmd.Stdout = &logs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	finished := false
+	kill := func() {
+		if !finished {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			finished = true
+		}
+	}
+	t.Cleanup(kill)
+	base := "http://" + addr
+	client := http.Client{Timeout: time.Second}
+	for start := time.Now(); time.Since(start) < 10*time.Second; {
+		res, err := client.Get(base + "/readyz")
+		if err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode == 200 {
+				return base, kill
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	kill()
+	t.Fatalf("server readiness failed: %s", logs.String())
+	return "", nil
 }

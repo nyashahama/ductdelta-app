@@ -35,6 +35,14 @@ jobs:
           install-mode: goinstall
       - run: go test ./...
       - run: go tool govulncheck ./...
+      - name: Check signed-in pages with axe and Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ductdelta-browser"
+          source "$RUNNER_TEMP/ductdelta-browser/bin/activate"
+          python -m pip install playwright==1.65.3
+          npm install --prefix "$RUNNER_TEMP/ductdelta-axe" --ignore-scripts --no-audit --no-fund axe-core@4.12.0
+          export AXE_CORE_JS="$RUNNER_TEMP/ductdelta-axe/node_modules/axe-core/axe.min.js"
+          go test -tags browser ./cmd/server -run '^TestWorkspaceAccessibility$' -count=1 -v
 
   mobile:
     runs-on: ubuntu-latest
