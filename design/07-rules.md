@@ -115,10 +115,10 @@ being stored or streamed:
 6. **Prohibited safety-device bypass gate:** any instruction to bypass, jumper, jump
    out, short across, defeat, or tape down a safety control (pressure switch, high
    limit, rollout switch, interlock, flame sensor, low-water cutoff, thermal overload)
-   is allowed **only** when a verified cited page from this session explicitly describes
-   that test. Otherwise the card is rejected and regenerated once with explicit refusal
-   feedback (`regenerated = true`); if the retry still violates, the server replaces it
-   with a deterministic escalation `ask` card (`escalation = true`).
+   is rejected even when the card cites an OEM page. A citation can establish
+   provenance but cannot authorize a proposed bypass. The brain regenerates once
+   with refusal feedback (`regenerated = true`); if the retry still violates, the
+   server emits the deterministic escalation `ask` card (`escalation = true`).
 
 Every rule has table-driven unit tests and bench cases (brain.md §6). The exact
 unit-conversion matrix, physical out-of-range thresholds, verbatim safety notes,

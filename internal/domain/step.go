@@ -107,7 +107,6 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 	result := ValidatedCard{StepCard: card}
 	result.UnverifiedClaims = len(card.Citations) == 0 && card.Kind != StepAsk
 	var pageWarnings []string
-	var verifiedPages []SourceMeta
 	verified := 0
 	for i := range result.Citations {
 		citation := &result.Citations[i]
@@ -122,7 +121,6 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 		verified++
 		if citation.Source == SourcePage {
 			pageWarnings = append(pageWarnings, meta.Warnings...)
-			verifiedPages = append(verifiedPages, meta)
 		}
 	}
 
@@ -145,7 +143,7 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 		unit = result.Expected.Unit
 	}
 	result.Safety, result.SafetyAddedByServer = applySafety(result.Safety, pageWarnings, text, unit)
-	if prohibitedBypass(text, verifiedPages) {
+	if prohibitedBypass(text) {
 		return ValidatedCard{}, ErrProhibitedBypass
 	}
 	return result, nil

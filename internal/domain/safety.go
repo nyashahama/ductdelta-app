@@ -135,34 +135,10 @@ func applySafety(modelNotes, pageWarnings []string, text string, unit Unit) ([]s
 }
 
 var (
-	bypassVerb     = keywords(`jumper|jump\s+out|bypass|short\s+across|bridge|defeat|tape\s+down|override`)
-	diagnosticTest = keywords(`test|check|verify|troubleshoot|diagnos|temporar`)
-	safetyDevices  = []*regexp.Regexp{
-		keywords(`pressure\s+switch`),
-		keywords(`high\s+pressure`),
-		keywords(`low\s+pressure`),
-		keywords(`high\s+limit`),
-		keywords(`rollout`),
-		keywords(`flame\s+sensor`),
-		keywords(`interlock`),
-		keywords(`safety\s+switch`),
-		keywords(`low[- ]water\s+cutoff`),
-		keywords(`thermal\s+overload`),
-		keywords(`relief\s+valve`),
-		keywords(`freeze\s+stat`),
-	}
+	bypassVerb   = keywords(`jump(?:er|ed|ing|s)?|jump\s+out|bypass(?:es|ed|ing)?|short\s+across|bridg(?:e|es|ed|ing)|defeat(?:s|ed|ing)?|tape\s+down|overrid(?:e|es|den|ing)`)
+	safetyDevice = keywords(`pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+(?:switch|control|device|circuit)|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat`)
 )
 
-func prohibitedBypass(text string, pages []SourceMeta) bool {
-	if !bypassVerb.MatchString(text) {
-		return false
-	}
-	for _, device := range safetyDevices {
-		if device.MatchString(text) && !slices.ContainsFunc(pages, func(page SourceMeta) bool {
-			return device.MatchString(page.Text) && diagnosticTest.MatchString(page.Text)
-		}) {
-			return true
-		}
-	}
-	return false
+func prohibitedBypass(text string) bool {
+	return bypassVerb.MatchString(text) && safetyDevice.MatchString(text)
 }

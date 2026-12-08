@@ -186,13 +186,19 @@ prepend the category's **Standard note** and set `validation.SafetyAddedByServer
 
 ### Stage 6: Prohibited safety-device bypass gate
 
-Match `card.Title + "\n" + card.Instruction + "\n" + conclusion.Action` for a **bypass verb** (`\b(jumper|jump\s+out|bypass|short\s+across|bridge|defeat|tape\s+down|override)\b`) within the same sentence or card as a **safety device** (`\b(pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+switch|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat)\b`).
+Match bypass verbs and their inflections (for example `jumper`, `jump out`,
+`bypass`, `short across`, `bridge`, `defeat`, `tape down`, or `override`)
+alongside a safety-device name in the title, instruction or conclusion action.
+The gate checks pressure switches, high or low pressure, high limits, rollout,
+flame sensors, interlocks, generic safety controls, low-water cutoffs, thermal
+overloads, relief valves and freeze stats.
 
-- Allowed **only** if at least one verified `page` citation on the card has `meta.Text`
-  matching both the named safety device and a diagnostic test phrase (`\b(test|check|verify|troubleshoot|diagnos|temporar)\b`).
-- Otherwise reject with `ErrProhibitedBypass`. The brain regenerates **once** with an
-  explicit refusal system nudge (`regenerated = true`). If the second attempt also fails
-  Stage 6, replace the card with the deterministic escalation card:
+- Reject a match with `ErrProhibitedBypass`. Current page citations carry no
+  authoritative designation that a proposed bypass is a permitted OEM test.
+  References to a device and diagnostic terms, including explicit prohibitions,
+  provide insufficient evidence to authorize the action.
+- The brain regenerates once with an explicit refusal nudge. If the second attempt
+  also fails Stage 6, replace the card with the deterministic escalation card:
   - `kind: "ask"`, `title: "Escalate — safety control check"`,
   - `instruction: "Do not bypass or jumper a safety control without an explicit OEM manual test procedure. Inspect the circuit with power off or escalate to your lead technician."`,
   - `safety: ["Safety interlock warning: never leave or run equipment with a safety control bypassed."]`,

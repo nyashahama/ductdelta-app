@@ -117,7 +117,8 @@ func TestValidateCardBypass(t *testing.T) {
 		text    string
 		allowed bool
 	}{
-		{SourcePage, "Test the high limit.", true},
+		{SourcePage, "Test the high limit.", false},
+		{SourcePage, "Never bypass the high limit. Test continuity only.", false},
 		{SourceFixRecord, "Test the high limit.", false},
 		{SourcePage, "Test the pressure switch.", false},
 		{SourcePage, "The high limit is mounted nearby.", false},
