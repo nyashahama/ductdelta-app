@@ -132,6 +132,7 @@ and are omitted from navigation for Leads.
 | `POST /admin/users/{id}` | Admin | Change name/role or deactivate/reactivate (UC11) |
 | `GET /admin/imports` | Admin | CSV import list + upload form (`sites`/`assets`/`jobs`, mandatory dry-run preview before apply, UC12) |
 | `GET /admin/imports/{id}` | Admin | Import progress/counts + Apply button (from dry run) + Download rejected CSV |
+| `POST /admin/imports/{id}/apply` | Admin | Apply the accepted rows from a completed dry run. The form carries a new import ID and a session-bound CSRF token. |
 | `GET /admin/exports`, `POST /admin/exports` | Admin | Request & list tenant exports (UC16) |
 | `GET /admin/exports/{id}` | Admin | Export status + authenticated Download button (issues fresh 10-min presigned R2 GET) |
 
