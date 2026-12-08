@@ -1,13 +1,9 @@
 package store
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -42,7 +38,7 @@ func (i *Identity) InviteUser(ctx context.Context, principal auth.Principal, inp
 		if _, err := lockActiveAdmins(ctx, tx, principal.UserID); err != nil {
 			return err
 		}
-		hash, err := identityRequestHash("invite_user", principal.UserID, input)
+		hash, err := requestHash("invite_user", principal.UserID, input)
 		if err != nil {
 			return err
 		}
@@ -108,41 +104,22 @@ func (i *Identity) UpdateUser(ctx context.Context, principal auth.Principal, inp
 		if err != nil {
 			return err
 		}
-		q := db.New(tx)
-		var hash [32]byte
-		if !input.IdempotencyKey.IsZero() {
-			hash, err = identityRequestHash("update_user", principal.UserID, input)
+		user, _, err = ReplayMutation(ctx, tx, principal, input.IdempotencyKey, "update_user", input, func() (auth.User, int, error) {
+			row, err := db.New(tx).LockIdentityUser(ctx, pgUUID(input.ID))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return auth.User{}, 0, domain.ErrNotFound
+			}
 			if err != nil {
-				return err
+				return auth.User{}, 0, err
 			}
-			var found bool
-			user, found, err = replayUserUpdate(ctx, q, input.IdempotencyKey, hash)
-			if err != nil || found {
-				return err
+			current := identityUser(row)
+			if current.Version != input.Version {
+				return auth.User{}, 0, &domain.VersionMismatchError{Current: current}
 			}
-		}
-		row, err := q.LockIdentityUser(ctx, pgUUID(input.ID))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		current := identityUser(row)
-		if current.Version != input.Version {
-			return &domain.VersionMismatchError{Current: current}
-		}
-		user, err = applyUserPatch(ctx, tx, principal, current, input.Patch, activeAdmins, requestID)
-		if err != nil || input.IdempotencyKey.IsZero() {
-			return err
-		}
-		raw, err := json.Marshal(user)
-		if err != nil {
-			return err
-		}
-		return q.InsertIdentityUpdateResponse(ctx, db.InsertIdentityUpdateResponseParams{
-			TenantID: pgUUID(principal.TenantID), Key: pgUUID(input.IdempotencyKey), RequestHash: hash[:], Response: raw,
+			updated, err := applyUserPatch(ctx, tx, principal, current, input.Patch, activeAdmins, requestID)
+			return updated, 200, err
 		})
+		return err
 	})
 	return user, err
 }
@@ -215,32 +192,6 @@ func lockActiveAdmins(ctx context.Context, tx pgx.Tx, actingUserID domain.UserID
 		}
 	}
 	return 0, domain.ErrForbidden
-}
-
-func identityRequestHash(operation string, actor domain.UserID, input any) ([32]byte, error) {
-	data, err := json.Marshal(input)
-	if err != nil {
-		return [32]byte{}, fmt.Errorf("marshal identity request: %w", err)
-	}
-	return sha256.Sum256(append([]byte(operation+":"+actor.String()+":"), data...)), nil
-}
-
-func replayUserUpdate(ctx context.Context, q *db.Queries, key domain.IdempotencyKey, hash [32]byte) (auth.User, bool, error) {
-	var user auth.User
-	stored, err := q.GetIdentityUpdateResponse(ctx, pgUUID(key))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return user, false, nil
-	}
-	if err != nil {
-		return user, false, err
-	}
-	if !bytes.Equal(stored.RequestHash, hash[:]) {
-		return user, false, domain.ErrIdempotencyMismatch
-	}
-	if err := json.Unmarshal(stored.Response, &user); err != nil {
-		return user, false, fmt.Errorf("decode stored user response: %w", err)
-	}
-	return user, true, nil
 }
 
 func identityUser(row db.User) auth.User {

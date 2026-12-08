@@ -39,22 +39,6 @@ func (q *Queries) GetActiveTenantName(ctx context.Context, id pgtype.UUID) (stri
 	return name, err
 }
 
-const getIdentityUpdateResponse = `-- name: GetIdentityUpdateResponse :one
-SELECT request_hash, response FROM idempotency_keys WHERE key = $1
-`
-
-type GetIdentityUpdateResponseRow struct {
-	RequestHash []byte
-	Response    []byte
-}
-
-func (q *Queries) GetIdentityUpdateResponse(ctx context.Context, key pgtype.UUID) (GetIdentityUpdateResponseRow, error) {
-	row := q.db.QueryRow(ctx, getIdentityUpdateResponse, key)
-	var i GetIdentityUpdateResponseRow
-	err := row.Scan(&i.RequestHash, &i.Response)
-	return i, err
-}
-
 const getIdentityUser = `-- name: GetIdentityUser :one
 SELECT id, tenant_id, email, name, role, active, deactivated_at, anonymized_at, created_at, updated_at, version FROM users WHERE id = $1
 `
@@ -231,28 +215,6 @@ func (q *Queries) InsertIdentityAudit(ctx context.Context, arg InsertIdentityAud
 		arg.SubjectID,
 		arg.RequestID,
 		arg.Detail,
-	)
-	return err
-}
-
-const insertIdentityUpdateResponse = `-- name: InsertIdentityUpdateResponse :exec
-INSERT INTO idempotency_keys (tenant_id, key, request_hash, status_code, response)
-VALUES ($1, $2, $3, 200, $4)
-`
-
-type InsertIdentityUpdateResponseParams struct {
-	TenantID    pgtype.UUID
-	Key         pgtype.UUID
-	RequestHash []byte
-	Response    []byte
-}
-
-func (q *Queries) InsertIdentityUpdateResponse(ctx context.Context, arg InsertIdentityUpdateResponseParams) error {
-	_, err := q.db.Exec(ctx, insertIdentityUpdateResponse,
-		arg.TenantID,
-		arg.Key,
-		arg.RequestHash,
-		arg.Response,
 	)
 	return err
 }

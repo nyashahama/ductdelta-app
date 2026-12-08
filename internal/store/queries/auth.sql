@@ -108,10 +108,6 @@ AND subject_id = $1 AND action = 'user_invited' AND detail->>'request_hash' = sq
 -- name: LockIdentityUser :one
 SELECT * FROM users WHERE id = $1 FOR UPDATE;
 
--- name: InsertIdentityUpdateResponse :exec
-INSERT INTO idempotency_keys (tenant_id, key, request_hash, status_code, response)
-VALUES ($1, $2, $3, 200, $4);
-
 -- name: UpdateIdentityUser :one
 UPDATE users SET name = $2, role = $3, active = $4,
 deactivated_at = CASE WHEN $4 THEN NULL ELSE coalesce(deactivated_at, now()) END
@@ -128,6 +124,3 @@ WHERE email = $1 AND purpose = 'issue' AND sign_in_user_id = $2 AND used_at IS N
 -- name: LockActiveTenantAdmins :many
 SELECT u.id FROM users u JOIN tenants t ON t.id = u.tenant_id
 WHERE u.active AND u.role = 'admin' AND t.status = 'active' ORDER BY u.id FOR UPDATE OF u;
-
--- name: GetIdentityUpdateResponse :one
-SELECT request_hash, response FROM idempotency_keys WHERE key = $1;
