@@ -1,6 +1,100 @@
 # Local load evidence
 
-## Smoke
+## Full design-point traffic
+
+The two runs used the same synthetic library corpus, frozen k6 workload and
+three loopback HTTP instances. Each instance used up to 20 PostgreSQL
+connections and one notification connection. PostgreSQL 18.6 and pgvector
+0.8.1 ran on one host through a private Unix socket. k6 2.0.0 used
+`github.com/phymbert/xk6-sse` 0.2.0. The workload ramped for three minutes and
+held full traffic for 15 minutes. The local model returns a deterministic
+card after 200 ms.
+
+The fixture contained 50 tenants, 2,000 users, 2,500 manuals, 750,000 vector
+pages, 25,000 fault codes, 10,000 historical jobs and 10,000 fix records, and
+300 open watcher sessions. Small and large tenant libraries held 6,000 and
+24,000 pages. COPY finished in 5m38s. The fixture and HNSW build finished in
+26m31s, with 11,052,996,287 database bytes before traffic, including
+6,144,008,192 bytes for HNSW. Allow 20 GiB of free space for the fixture,
+index build and WAL.
+
+Baseline traffic started at 2026-12-08 01:43:12 UTC. The candidate started at
+02:05:02 UTC after applying the current migrations to the retained fixture.
+Jobs and diagnostic events created by baseline traffic were present during
+the candidate run. The library corpus and scenario stayed fixed. The
+scenario SHA-256 was
+`e68388184e169de0302384a52cf52c42558f8aff4c57e554e66efea59dedd378`.
+
+## HTTP and SSE gates
+
+| Metric | Gate | Baseline | One-time query parsing |
+|---|---:|---:|---:|
+| CRUD p95 | ≤ 300 ms | 30.34 ms | 7.18 ms |
+| Library search p95 | ≤ 800 ms | 19,660.48 ms | 441.00 ms |
+| First SSE progress p95 | ≤ 1,500 ms | 76 ms | 22 ms |
+| HTTP failures | < 0.5% | 0% | 0% |
+| Cross-tenant leakage | 0 | 0 | 0 |
+| Dropped arrival iterations | 0 | 176 | 0 |
+| Passing checks | 100% | 50,692/50,692 | 51,048/51,048 |
+| SSE watcher openings | ≥ 300 | 6,737 | 6,742 |
+| SSE cards observed | > 0 | 39,818 | 96,437 |
+| HTTP requests | | 49,383 | 49,563 |
+
+The baseline failed the search p95 and dropped-arrival gates with exit
+code 99. The candidate passed all nine gates with exit code 0. Both
+runs reached 300 concurrent SSE watchers. Watcher openings count reconnects.
+Card counts include replayed deliveries from the retained sessions. k6
+reported 230 baseline and 231 candidate iterations interrupted after the
+arrival period while SSE watchers finished. Both runs completed their
+scheduled workload windows.
+
+## Search plans and recall
+
+We ran the generated RRF statement with `EXPLAIN (ANALYZE, BUFFERS, SETTINGS)`
+as the application role under tenant RLS and the requested equipment model.
+A representative baseline generic prepared plan used tenant/document indexes
+to find the scoped pages. It converted the bound 1,024-value text to a vector
+for each candidate page. The candidate materializes the converted inputs
+once and ranks eligible vectors by exact distance and page ID before the RRF
+cutoff. The plan timings come from serial queries on the reused
+fixture. Cache state was not fixed across samples.
+
+| Scope | Baseline generic plan, representative query | Candidate generic plans, four terms |
+|---|---:|---:|
+| 6,000 pages | 3,172 ms | 31–42 ms |
+| 24,000 pages | 8,213 ms | 155–170 ms |
+
+A separate experiment forced the global HNSW index to rank 20 vectors in
+each of eight topic queries per scope. It compared `relaxed_order` against
+`strict_order` with `ef_search=160`, `max_scan_tuples=40000` and
+`scan_mem_multiplier=2`. Exact-ID overlap uses exact cosine ranking with
+page ID as the tiebreaker. Topical precision counts pages containing the
+seeded topic phrase.
+
+| Scope | Mean exact-ID overlap, relaxed HNSW | Mean exact-ID overlap, tuned HNSW | Topical precision, both HNSW modes and exact |
+|---|---:|---:|---:|
+| 6,000 pages | 58.75% | 41.25% | 100% |
+| 24,000 pages | 44.38% | 20.63% | 100% |
+
+The approximate runs agreed on the seeded topic and disagreed on which pages
+within that topic ranked first. For the 6,000-page scope, one full RRF
+probe forced to the tuned global HNSW index took 2.43 s and read 45,938
+blocks from outside PostgreSQL shared buffers. The production plan can
+use tenant/document indexes to rank every eligible vector and keep the
+page-ID order stable. These are synthetic relevance labels. The
+experiment leaves relevance on technician queries and production manuals
+unmeasured. The HTTP timings use local synthetic embedding and model
+responses. They measure application and database performance on the
+design-point fixture.
+
+## Reproduce
+
+Build the k6 SSE binary and run `./loadtest/run.sh full` using the setup in
+the [harness guide](README.md). With a retained fixture, run
+`./loadtest/run.sh full resume <run-directory>`. The harness records
+`k6-summary.json`, `cardinality.csv`, `recall.json` and the frozen scenario.
+
+## Initial smoke
 
 The PostgreSQL 18 socket-only fixture ran with three local server instances,
 k6 v2.0.0, and xk6-sse v0.2.0. The 12-second smoke used 4 tenants, 24 users,
@@ -39,7 +133,7 @@ state directory.
 Staging and live-provider verification remain open.
 
 
-## Exact fixture build and recovery
+## Earlier fixture build and recovery
 
 A first full local attempt counted 50 tenants, 2,000 users, 2,500 manuals,
 750,000 vector pages, 25,000 fault codes, 10,000 closed jobs, 10,000 fixes, and

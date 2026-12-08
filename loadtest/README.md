@@ -77,5 +77,5 @@ submission to first visible SSE progress p95 ≤ 1.5 s, HTTP failures below
 0.5%, zero tenant leakage and zero dropped arrival iterations. Compare the
 terminal summary against `k6-summary.json`; `cardinality.csv` records actual row
 counts and storage bytes. This local test isolates application and database
-performance with synthetic providers. It does not establish staging or real
-provider latency.
+performance with synthetic providers. Staging and provider latency require
+separate measurements. See the [local design-point results](results.md).
