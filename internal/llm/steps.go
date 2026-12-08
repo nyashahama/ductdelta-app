@@ -63,5 +63,6 @@ type TurnResult struct {
 	Output        json.RawMessage
 	AssistantJSON json.RawMessage
 	Calls         []ToolCall
-	Usage         TurnUsage
+	// Usage is populated only when the provider confirms final billing, even on refusal.
+	Usage TurnUsage
 }

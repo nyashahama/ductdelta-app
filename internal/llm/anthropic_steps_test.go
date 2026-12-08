@@ -100,6 +100,32 @@ data: {"type":"message_stop"}
 	}
 }
 
+func TestInterruptedDiagnosticStreamKeepsAdmissionReserved(t *testing.T) {
+	const start = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_synthetic\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-5\",\"content\":[],\"usage\":{\"input_tokens\":20,\"output_tokens\":1}}}\n\n"
+	const delta = "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":8}}\n\n"
+	const stop = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	for name, suffix := range map[string]string{
+		"early EOF":           "",
+		"missing stop":        delta,
+		"missing usage":       stop,
+		"missing token count": "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{}}\n\n" + stop,
+		"upstream error":      "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"fixture\"}}\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, start+suffix)
+			}))
+			defer server.Close()
+			model := AnthropicSteps{client: anthropic.NewClient(option.WithoutEnvironmentDefaults(), option.WithAPIKey("synthetic"), option.WithBaseURL(server.URL))}
+			got, err := model.Turn(t.Context(), TurnRequest{System: "policy", Messages: []TurnMessage{{Role: "user", Text: "Synthetic observation"}}})
+			if err == nil || got.Usage.Model != "" || len(got.Output) != 0 {
+				t.Fatalf("incomplete stream returned billable usage or usable content: got %+v, error %v", got, err)
+			}
+		})
+	}
+}
+
 func TestStepImageReceivesAuthenticatedScope(t *testing.T) {
 	who := StepIdentity{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}}
 	var seen StepIdentity

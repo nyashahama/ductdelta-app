@@ -102,7 +102,7 @@ Before calling the provider, the step engine holds a tenant-scoped generation
 slot and reserves the call's maximum cost against the tenant-local daily
 limit. A short database transaction serializes admission and spending checks
 across workers. After a response, reported usage replaces its reservation in
-one transaction. If usage cannot be confirmed, the reservation still counts
+one transaction. Diagnostic streams require a terminal token count and a `message_stop` event before settlement. If usage cannot be confirmed, the reservation still counts
 through the billing day. This can pause diagnostics for a small remaining
 budget even when an individual prompt would usually cost less.
 

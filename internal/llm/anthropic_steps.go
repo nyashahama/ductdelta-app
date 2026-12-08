@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -45,10 +47,25 @@ func (a *AnthropicSteps) Turn(ctx context.Context, req TurnRequest) (TurnResult,
 	var message anthropic.Message
 	stream := a.client.Messages.NewStreaming(ctx, params, option.WithResponseInto(&res))
 	defer func() { _ = stream.Close() }()
+	var finalUsage, stopped bool
 	for stream.Next() {
-		if err := message.Accumulate(stream.Current()); err != nil {
+		event := stream.Current()
+		if err := message.Accumulate(event); err != nil {
 			return TurnResult{}, err
 		}
+		switch event.Type {
+		case "message_delta":
+			finalUsage = event.Usage.JSON.OutputTokens.Valid() && event.Delta.StopReason != ""
+		case "message_stop":
+			stopped = true
+		}
+	}
+	if err := stream.Err(); err != nil {
+		return TurnResult{}, err
+	}
+	// Only confirmed usage can release the maximum-cost database reservation.
+	if !finalUsage || !stopped || message.Model == "" {
+		return TurnResult{}, fmt.Errorf("incomplete diagnostic stream: %w", io.ErrUnexpectedEOF)
 	}
 	result := TurnResult{Usage: TurnUsage{
 		Model: string(message.Model), InputTokens: int(message.Usage.InputTokens), OutputTokens: int(message.Usage.OutputTokens),
@@ -59,9 +76,6 @@ func (a *AnthropicSteps) Turn(ctx context.Context, req TurnRequest) (TurnResult,
 		result.Usage.RequestID = res.Header.Get("request-id")
 	}
 	result.Usage.CostUSD = diagnosticPrice(result.Usage)
-	if err := stream.Err(); err != nil {
-		return result, err
-	}
 	if message.StopReason == "refusal" {
 		return result, errors.New("diagnostic provider refused the request")
 	}
