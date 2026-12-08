@@ -20,8 +20,16 @@ import (
 
 type requestKey struct{}
 type requestInfo struct {
-	id string
-	ip netip.Addr
+	tenantID, userID string
+	id               string
+	ip               netip.Addr
+}
+
+func observeIdentity(ctx context.Context, tenantID, userID string) {
+	if v, ok := ctx.Value(requestKey{}).(*requestInfo); ok {
+		v.tenantID = tenantID
+		v.userID = userID
+	}
 }
 
 func requestID(ctx context.Context) string {
@@ -166,7 +174,7 @@ func Middleware(c config.Config, log *slog.Logger, next http.Handler) http.Handl
 				status = 200
 			}
 			if r.URL.Path != "/healthz" || status != 200 {
-				log.Info("request", "method", r.Method, "route", r.Pattern, "status", status, "duration_ms", time.Since(start).Milliseconds(), "bytes", w.bytes, "request_id", id)
+				log.Info("request", "method", r.Method, "route", r.Pattern, "status", status, "duration_ms", time.Since(start).Milliseconds(), "bytes", w.bytes, "request_id", id, "tenant_id", info.tenantID, "user_id", info.userID)
 			}
 		}()
 		limit := int64(1 << 20)
