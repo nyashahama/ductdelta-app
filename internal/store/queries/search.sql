@@ -1,0 +1,46 @@
+-- name: SiblingSearchModels :many
+SELECT id FROM equipment_models WHERE manufacturer_id=(SELECT manufacturer_id FROM equipment_models WHERE id=sqlc.arg(model)::uuid) AND id<>sqlc.arg(model)::uuid;
+
+-- name: MatchFaultCodes :many
+SELECT f.id,f.code,f.meaning,f.probable_causes,p.id AS page_id,p.number,d.id AS document_id,d.title
+FROM fault_codes f JOIN pages p ON p.id=f.page_id JOIN documents d ON d.id=p.document_id
+WHERE upper(f.code)=ANY(sqlc.arg(tokens)::text[]) AND p.status='done' AND d.status<>'failed' AND (sqlc.narg(models)::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY(sqlc.narg(models)::uuid[])
+  )) AND (sqlc.narg(kinds)::text[] IS NULL OR p.kind=ANY(sqlc.narg(kinds)::text[]))
+ORDER BY f.code,d.title,p.number,f.id LIMIT 10;
+
+-- name: MatchParts :many
+SELECT f.id,f.part_number,f.description,p.id AS page_id,p.number,d.id AS document_id,d.title
+FROM parts f JOIN pages p ON p.id=f.page_id JOIN documents d ON d.id=p.document_id
+WHERE upper(f.part_number)=ANY(sqlc.arg(tokens)::text[]) AND p.status='done' AND d.status<>'failed' AND (sqlc.narg(models)::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY(sqlc.narg(models)::uuid[])
+  )) AND (sqlc.narg(kinds)::text[] IS NULL OR p.kind=ANY(sqlc.narg(kinds)::text[]))
+ORDER BY f.part_number,d.title,p.number,f.id LIMIT 10;
+
+-- name: RankSearchPages :many
+WITH eligible AS NOT MATERIALIZED (
+  SELECT p.id,p.embedding,p.tsv FROM pages p JOIN documents d ON d.id=p.document_id
+  WHERE p.status='done' AND d.status<>'failed' AND (sqlc.narg(models)::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY(sqlc.narg(models)::uuid[])
+  )) AND (sqlc.narg(kinds)::text[] IS NULL OR p.kind=ANY(sqlc.narg(kinds)::text[]))
+), keywords AS (
+  SELECT id, ts_rank_cd(tsv,websearch_to_tsquery('english',sqlc.arg(query)::text)) AS relevance FROM eligible
+  WHERE tsv @@ websearch_to_tsquery('english',sqlc.arg(query)::text)
+  ORDER BY relevance DESC,id LIMIT 30
+), nearest AS MATERIALIZED (
+  SELECT id, embedding <=> sqlc.narg(embedding_text)::text::vector AS distance FROM eligible
+  WHERE embedding IS NOT NULL AND sqlc.narg(embedding_text)::text IS NOT NULL
+  ORDER BY embedding <=> sqlc.narg(embedding_text)::text::vector LIMIT 30
+), ranks AS (
+  SELECT id,row_number() OVER(ORDER BY relevance DESC,id) AS rank FROM keywords
+  UNION ALL
+  SELECT id,row_number() OVER(ORDER BY distance,id) AS rank FROM nearest
+), fused AS (
+  SELECT id, sum(1.0::float8/(60+rank))::float8 AS score FROM ranks GROUP BY id
+  ORDER BY score DESC,id LIMIT 20
+)
+SELECT p.id,p.document_id,d.title,p.number,coalesce(p.kind,'other')::text AS kind,
+  coalesce(nullif(ts_headline('english',p.text,websearch_to_tsquery('english',sqlc.arg(query)::text),'MaxWords=35,MinWords=15,StartSel="",StopSel=""'),''),left(p.text,220),'')::text AS snippet,
+  fused.score::float8 AS score
+FROM fused JOIN pages p ON p.id=fused.id JOIN documents d ON d.id=p.document_id
+ORDER BY fused.score DESC,p.id;

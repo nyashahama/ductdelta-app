@@ -1,0 +1,125 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/library"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/testkit"
+)
+
+type fixedQueryVector struct{}
+
+func (fixedQueryVector) Embed(_ context.Context, _ string, input string) ([]float32, error) {
+	if input != "query" {
+		return nil, errors.New("wrong input type")
+	}
+	v := make([]float32, 1024)
+	v[0] = 1
+	return v, nil
+}
+
+func searchFixture(t testing.TB, pages int) (*library.Searcher, domain.TenantID, domain.EquipmentModelID) {
+	t.Helper()
+	pg := testkit.StartPostgres(t)
+	ctx := t.Context()
+	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	c, err := pgx.Connect(ctx, pg.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(context.Background()) }()
+	q := func(query string, args ...any) {
+		t.Helper()
+		if _, err := c.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newID := func() string { return uuid.NewString() }
+	makeID := newID()
+	model, sibling := newID(), newID()
+	q("INSERT INTO manufacturers(id,name) VALUES($1,'Synthetic')", makeID)
+	q("INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind) VALUES($2,$1,'Primary','^PRIMARY','other'),($3,$1,'Sibling','^SIBLING','other')", makeID, model, sibling)
+	tenant := newID()
+	for i, scope := range []string{tenant, tenant, newID()} {
+		doc, user, key := newID(), newID(), "t/"+scope+"/uploads/"+newID()+".pdf"
+		hash := make([]byte, 32)
+		hash[0] = byte(i)
+		q("INSERT INTO tenants(id,name) VALUES($1,'Synthetic') ON CONFLICT DO NOTHING", scope)
+		q("INSERT INTO users(id,tenant_id,email,name,role) VALUES($1,$2,$3,'Synthetic','lead')", user, scope, fmt.Sprintf("lead%d@example.test", i))
+		q("INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,sha256,uploaded_by) VALUES($1,$2,'manual','application/pdf',100,$3,$4)", key, scope, hash, user)
+		q("INSERT INTO documents(tenant_id,id,title,kind,blob_key,sha256,status,uploaded_by) VALUES($1,$2,$3,'service',$4,$5,'ready',$6)", scope, doc, fmt.Sprint("Manual ", i), key, hash, user)
+		m := model
+		if i == 1 {
+			m = sibling
+		}
+		q("INSERT INTO document_models VALUES($1,$2,$3)", scope, doc, m)
+		q(`INSERT INTO pages(tenant_id,document_id,number,status,image_key,text,text_source,kind,embedding)
+		 SELECT $1,$2,n,'done','page.png',CASE WHEN n=1 THEN 'compressor wiring terminal E33' ELSE 'fan maintenance' END,'pdf',CASE WHEN n=1 THEN 'wiring' ELSE 'procedure' END,
+		 (CASE WHEN n=1 THEN array[1::real] || array_fill(0::real,ARRAY[1023]) ELSE array[0::real,1::real] || array_fill(0::real,ARRAY[1022]) END)::vector
+		 FROM generate_series(1,$3::int)n`, scope, doc, pages)
+		q(`INSERT INTO fault_codes(tenant_id,document_id,page_id,code,meaning) SELECT tenant_id,document_id,id,'E33','Synthetic code' FROM pages WHERE document_id=$1 AND number=1`, doc)
+		q(`INSERT INTO parts(tenant_id,document_id,page_id,part_number,description) SELECT tenant_id,document_id,id,'HN52KC024','Synthetic part' FROM pages WHERE document_id=$1 AND number=1`, doc)
+	}
+	pool, err := store.OpenPool(ctx, pg.AppDSN, 0, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	tid, _ := domain.ParseTenantID(tenant)
+	mid, _ := domain.ParseEquipmentModelID(model)
+	return library.NewSearcher(store.NewSearchStore(pool), fixedQueryVector{}), tid, mid
+}
+
+func TestScopedHybridSearchFusesAndWidens(t *testing.T) {
+	s, tid, model := searchFixture(t, 3)
+	query := library.SearchRequest{Query: "E33", EquipmentModelID: &model, Kinds: []string{"wiring"}}
+	r, err := s.Search(t.Context(), tid, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Hits) != 2 || r.Hits[0].Title != "Manual 0" || r.Hits[1].Title != "Manual 1" || math.Abs(r.Hits[0].Score-2.0/61) > 1e-9 || math.Abs(r.Hits[1].Score-r.Hits[0].Score*0.85) > 1e-9 {
+		t.Fatalf("bad scoped ranking: %+v", r.Hits)
+	}
+	if len(r.FaultCodes) != 1 || r.FaultCodes[0].Code != "E33" {
+		t.Fatal(r.FaultCodes)
+	}
+	query.Query = "HN52KC024"
+	r, err = s.Search(t.Context(), tid, query)
+	if err != nil || len(r.Parts) != 1 || r.Parts[0].PartNumber != query.Query {
+		t.Fatal(r.Parts, err)
+	}
+	query.Query = "fan"
+	query.Kinds = []string{"procedure"}
+	r, err = s.Search(t.Context(), tid, query)
+	if err != nil || len(r.Hits) != 4 {
+		t.Fatal(r.Hits, err)
+	}
+}
+
+func BenchmarkTenantLibrarySearch(b *testing.B) {
+	s, tid, model := searchFixture(b, 500)
+	samples := make([]float64, 0, b.N)
+	queries := []string{"E33", "HN52KC024", "fan maintenance", "compressor wiring"}
+	for i := 0; b.Loop(); i++ {
+		start := time.Now()
+		r, err := s.Search(b.Context(), tid, library.SearchRequest{Query: queries[i%len(queries)], EquipmentModelID: &model})
+		if err != nil || len(r.Hits) == 0 {
+			b.Fatal(err)
+		}
+		samples = append(samples, float64(time.Since(start))/float64(time.Millisecond))
+	}
+	slices.Sort(samples)
+	b.ReportMetric(samples[(len(samples)-1)*95/100], "p95-ms")
+}
