@@ -59,7 +59,13 @@ func recoverFileObject(t *testing.T, object []byte, digest [32]byte) []byte {
 
 // The snapshot precedes deletion. Recovery therefore gets the original key and
 // digest from the snapshot and locates the copy using the backup account alone.
-func recoverS3Original(t *testing.T, appDSN, archiveDSN string, db *pgx.Conn, f serviceFixture, object []byte, binaries string) []byte {
+type snapshotManual struct {
+	key    string
+	digest []byte
+	size   int64
+}
+
+func recoverS3Original(t *testing.T, appDSN, archiveDSN string, db *pgx.Conn, f serviceFixture, object []byte, binaries string, manual snapshotManual) []byte {
 	t.Helper()
 	ctx := t.Context()
 	var key string
@@ -85,7 +91,7 @@ func recoverS3Original(t *testing.T, appDSN, archiveDSN string, db *pgx.Conn, f 
 	}
 	// #nosec G204 -- all command arguments refer to the disposable drill.
 	cmd := exec.CommandContext(ctx, "uv", "run", "--offline", "--no-project", "--with", "moto[server]==5.2.7",
-		"python", "../../scripts/restore-object.py", binaries, key)
+		"python", "../../scripts/restore-object.py", binaries, key, manual.key, fmt.Sprintf("%x", manual.digest), fmt.Sprint(manual.size))
 	cmd.Env = append(os.Environ(), "DRILL_RUNTIME_DSN="+appDSN, "DRILL_ARCHIVE_DSN="+archiveDSN)
 	cmd.Stdin = bytes.NewReader(object)
 	var logs bytes.Buffer
@@ -176,14 +182,6 @@ func TestLogicalRestoreDrill(t *testing.T) {
 		t.Fatal(err)
 	}
 	recoveryStart := time.Now()
-	var recovered []byte
-	objectMode := "local-file"
-	if binaries != "" {
-		recovered = recoverS3Original(t, source.AppDSN, archiveDSN, db, f, object, binaries)
-		objectMode = "local-s3-archive-operator"
-	} else {
-		recovered = recoverFileObject(t, object, digest)
-	}
 	dest := testkit.StartPostgres(t)
 	start := time.Now()
 	restoreArchive(t, dest, dump)
@@ -205,15 +203,26 @@ func TestLogicalRestoreDrill(t *testing.T) {
 		}
 	}
 	smokeRestoredServices(t, dest.AppDSN, restored, f)
-	var expectedHash []byte
-	if err := restored.QueryRow(ctx, "SELECT u.sha256 FROM documents d JOIN uploads u ON u.tenant_id=d.tenant_id AND u.key=d.blob_key AND u.sha256=d.sha256 WHERE d.id=$1", f.doc).Scan(&expectedHash); err != nil {
+	var manual snapshotManual
+	if err := restored.QueryRow(ctx, `SELECT u.key,u.sha256,u.bytes FROM documents d JOIN uploads u
+		ON u.tenant_id=d.tenant_id AND u.key=d.blob_key AND u.sha256=d.sha256 WHERE d.id=$1`, f.doc).
+		Scan(&manual.key, &manual.digest, &manual.size); err != nil {
 		t.Fatal(err)
 	}
+	databaseTime := time.Since(start)
+	var recovered []byte
+	objectMode := "local-file"
+	if binaries != "" {
+		recovered = recoverS3Original(t, source.AppDSN, archiveDSN, db, f, object, binaries, manual)
+		objectMode = "local-s3-archive-operator"
+	} else {
+		recovered = recoverFileObject(t, object, digest)
+	}
 	gotHash := sha256.Sum256(recovered)
-	if !bytes.Equal(gotHash[:], expectedHash) {
+	if int64(len(recovered)) != manual.size || !bytes.Equal(gotHash[:], manual.digest) {
 		t.Fatal("recovered manual differs from its restored database record")
 	}
-	t.Logf("dump_age=%s database_restore_and_smoke=%s object_and_database_exercise=%s tables_matched=%d sign_in=pass manual_read=pass session_open=pass object_store=%s recovered_sha256=%x", start.Sub(snapshot).Round(time.Millisecond), time.Since(start).Round(time.Millisecond), time.Since(recoveryStart).Round(time.Millisecond), len(expected), objectMode, gotHash)
+	t.Logf("dump_age=%s database_restore_and_smoke=%s object_and_database_exercise=%s tables_matched=%d sign_in=pass manual_read=pass session_open=pass object_store=%s recovered_sha256=%x", start.Sub(snapshot).Round(time.Millisecond), databaseTime.Round(time.Millisecond), time.Since(recoveryStart).Round(time.Millisecond), len(expected), objectMode, gotHash)
 }
 
 func smokeRestoredServices(t *testing.T, appDSN string, restored *pgx.Conn, f serviceFixture) {

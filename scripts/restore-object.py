@@ -96,16 +96,27 @@ def delete_with_worker(binary, primary, settings, key):
                 worker.kill()
 
 
-def recover(binaries, key, content):
-    digest = hashlib.sha256(content).hexdigest()
-    prefix = f"originals/{key}/{digest}/"
+def read_archived(archive, bucket, key, digest, size):
+    copies = archive.list_objects_v2(Bucket=bucket, Prefix=f"originals/{key}/{digest}/").get("Contents", [])
+    if not copies:
+        raise FileNotFoundError("no archive generation matches the snapshot key and SHA-256")
+    archived_key = max(item["Key"] for item in copies)
+    found = archive.get_object(Bucket=bucket, Key=archived_key)
+    with found["Body"] as stream:
+        original = stream.read()
+    if len(original) != size or hashlib.sha256(original).hexdigest() != digest or found["Metadata"].get("sha256") != digest:
+        raise RuntimeError("the backup length, SHA-256 or metadata differs from the snapshot")
+    return original
+
+
+def recover(binaries, primary_key, snapshot_key, digest, size, content):
     with account("drill-archive") as (archive, destination):
         bucket = destination["BUCKET"]
         with account("drill-tenant") as (primary, source):
             environment = {**settings_env("ARCHIVE_SOURCE", source),
                            **settings_env("ARCHIVE_DESTINATION", destination),
                            "ARCHIVE_DATABASE_URL": os.environ["DRILL_ARCHIVE_DSN"]}
-            source_obj = {"Bucket": source["BUCKET"], "Key": key, "ContentType": "application/pdf"}
+            source_obj = {"Bucket": source["BUCKET"], "Key": primary_key, "ContentType": "application/pdf"}
             primary.put_object(**source_obj, Body=content[:-1] + bytes([content[-1] ^ 1]))
             run_archive(binaries / "admin", environment, 0, False)
             if archive.list_objects_v2(Bucket=bucket).get("KeyCount") != 0:
@@ -113,30 +124,32 @@ def recover(binaries, key, content):
             primary.put_object(**source_obj, Body=content)
             run_archive(binaries / "admin", environment, 1, True)
             run_archive(binaries / "admin", environment, 0, True)
-            delete_with_worker(binaries / "worker", primary, source, key)
+            copies = archive.list_objects_v2(Bucket=bucket).get("Contents", [])
+            if len(copies) != 1:
+                raise RuntimeError("an archive retry must leave exactly one copy for this request")
+            try:
+                archive.put_object(Bucket=bucket, Key=copies[0]["Key"], Body=b"replacement", IfNoneMatch="*")
+            except ClientError as err:
+                if err.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
+                    raise
+            else:
+                raise RuntimeError("conditional replacement of the archived copy succeeded")
+            delete_with_worker(binaries / "worker", primary, source, primary_key)
 
-        # Only the backup account, original key and snapshot digest are used here.
-        copies = archive.list_objects_v2(Bucket=bucket, Prefix=prefix).get("Contents", [])
-        if len(copies) != 1:
-            raise RuntimeError("the snapshot key and digest did not locate one archive generation")
-        archived_key = copies[0]["Key"]
-        try:
-            archive.put_object(Bucket=bucket, Key=archived_key, Body=b"replacement", IfNoneMatch="*")
-        except ClientError as err:
-            if err.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
-                raise
-        else:
-            raise RuntimeError("conditional replacement of the archived copy succeeded")
-        found = archive.get_object(Bucket=bucket, Key=archived_key)
-        with found["Body"] as stream:
-            original = stream.read()
-        if found["Metadata"].get("sha256") != digest or hashlib.sha256(original).hexdigest() != digest:
-            raise RuntimeError("the backup bytes or their metadata differ from the snapshot")
+        wrong_digest = ("1" if digest[0] == "0" else "0") + digest[1:]
+        for absent_key, absent_digest in ((snapshot_key, wrong_digest), (snapshot_key + "-missing", digest)):
+            try:
+                read_archived(archive, bucket, absent_key, absent_digest, size)
+            except FileNotFoundError:
+                continue
+            raise RuntimeError("the reader recovered an object for an absent snapshot key or digest")
+        original = read_archived(archive, bucket, snapshot_key, digest, size)
         with account("drill-restored") as (restored, target):
-            restored.put_object(Bucket=target["BUCKET"], Key=key, Body=original, IfNoneMatch="*")
-            with restored.get_object(Bucket=target["BUCKET"], Key=key)["Body"] as stored:
+            restored.put_object(Bucket=target["BUCKET"], Key=snapshot_key, Body=original, IfNoneMatch="*")
+            with restored.get_object(Bucket=target["BUCKET"], Key=snapshot_key)["Body"] as stored:
                 return stored.read()
 
 
 if __name__ == "__main__":
-    sys.stdout.buffer.write(recover(Path(sys.argv[1]), sys.argv[2], sys.stdin.buffer.read()))
+    binaries, primary_key, snapshot_key, digest, size = sys.argv[1:]
+    sys.stdout.buffer.write(recover(Path(binaries), primary_key, snapshot_key, digest, int(size), sys.stdin.buffer.read()))
