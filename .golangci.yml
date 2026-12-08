@@ -71,7 +71,10 @@ linters-settings:
       leaf-packages:
         files: ["**/internal/auth/**", "**/internal/llm/**", "**/internal/providers/**", "**/internal/config/**", "**/internal/observe/**", "!$test"]
         list-mode: lax
-        allow: ["github.com/nyashahama/ductdelta-app/internal/domain$"]
+        allow:
+          - "github.com/nyashahama/ductdelta-app/internal/domain$"
+          # The Go internal package rule limits this helper to provider adapters.
+          - "github.com/nyashahama/ductdelta-app/internal/providers/internal/httpcall$"
         deny:
           - pkg: "github.com/nyashahama/ductdelta-app/internal/"
             desc: "leaf packages can depend on the domain"

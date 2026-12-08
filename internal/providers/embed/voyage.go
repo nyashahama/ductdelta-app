@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nyashahama/ductdelta-app/internal/providers/httpcall"
+	"github.com/nyashahama/ductdelta-app/internal/providers/internal/httpcall"
 )
 
 const (

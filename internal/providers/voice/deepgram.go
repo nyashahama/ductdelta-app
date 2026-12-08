@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/nyashahama/ductdelta-app/internal/providers/httpcall"
+	"github.com/nyashahama/ductdelta-app/internal/providers/internal/httpcall"
 )
 
 type Transcript struct {
