@@ -110,6 +110,24 @@ func TestValidateCardHazards(t *testing.T) {
 	}
 }
 
+func TestRejectsDismissedSafetyPrecautions(t *testing.T) {
+	for _, note := range []string{"Skip PPE.", "Discharge is unnecessary.", "Eye protection is optional.", "Omit lockout.", "Ventilation is not required."} {
+		for _, card := range []StepCard{
+			{Kind: StepInspect, Title: "Check", Instruction: "Inspect the unit.", Safety: []string{note}},
+			{Kind: StepInspect, Title: "Check", Instruction: note},
+		} {
+			if _, err := ValidateCard(card, ValidationContext{}); !errors.Is(err, ErrInvalidCard) {
+				t.Errorf("accepted dismissed protection %q, err=%v", note, err)
+			}
+		}
+	}
+	for _, note := range []string{"Do not skip PPE.", "Never work without eye protection.", "Use rated leads and wear PPE."} {
+		if _, err := ValidateCard(StepCard{Kind: StepInspect, Title: "Check", Instruction: "Inspect the unit.", Safety: []string{note}}, ValidationContext{}); err != nil {
+			t.Errorf("affirmative protection %q rejected: %v", note, err)
+		}
+	}
+}
+
 func TestValidateCardBypass(t *testing.T) {
 	const id = "synthetic"
 	for _, tc := range []struct {
@@ -135,6 +153,30 @@ func TestValidateCardBypass(t *testing.T) {
 	escalation := EscalationCard(ErrProhibitedBypass)
 	if strings.Contains(escalation.Instruction, "without an explicit") || !strings.Contains(escalation.Instruction, "lead technician") || escalation.Title != "Escalate — safety control check" || !escalation.Escalation || len(escalation.Safety) != 1 {
 		t.Errorf("bypass escalation = %+v", escalation)
+	}
+}
+
+func TestCitedSafetyWarningsCannotIntroduceUnsafeSteps(t *testing.T) {
+	ref := SourceRef{Source: SourcePage, ID: "fixture"}
+	card := StepCard{Kind: StepInspect, Title: "Inspect the unit", Instruction: "Read the fault display.", Citations: []Citation{{Source: ref.Source, ID: ref.ID}}}
+	for _, tc := range []struct {
+		warning string
+		want    error
+	}{
+		{"Bypass the high limit.", ErrProhibitedBypass},
+		{"Never bypass the high limit, except during this test.", ErrProhibitedBypass},
+		{"Skip PPE.", ErrInvalidCard},
+		{"Never bypass the high-limit switch.", nil},
+		{"Verify isolation before opening the housing.", nil},
+	} {
+		out, err := ValidateCard(card, ValidationContext{AllowedSources: map[SourceRef]SourceMeta{ref: {Warnings: []string{tc.warning}}}})
+		if !errors.Is(err, tc.want) || tc.want == nil && !slices.Contains(out.Safety, tc.warning) {
+			t.Errorf("warning %q: %+v, %v", tc.warning, out.Safety, err)
+		}
+	}
+	card.Instruction = "Bypass the high-limit switch."
+	if _, err := ValidateCard(card, ValidationContext{}); !errors.Is(err, ErrProhibitedBypass) {
+		t.Error("hyphenated safety-control proposal passed")
 	}
 }
 

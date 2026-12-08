@@ -139,10 +139,11 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 	if result.Expected != nil {
 		unit = result.Expected.Unit
 	}
-	result.Safety, result.SafetyAddedByServer = applySafety(result.Safety, pageWarnings, text, unit)
-	if prohibitedBypass(text + "\n" + strings.Join(card.Safety, "\n")) {
-		return ValidatedCard{}, ErrProhibitedBypass
+	modelText := text + "\n" + strings.Join(card.Safety, "\n")
+	if err := validateSafetyDirections(modelText, pageWarnings); err != nil {
+		return ValidatedCard{}, err
 	}
+	result.Safety, result.SafetyAddedByServer = applySafety(result.Safety, pageWarnings, text, unit)
 	return result, nil
 }
 

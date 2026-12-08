@@ -187,6 +187,8 @@ prepend the category's **Standard note** and set `validation.SafetyAddedByServer
 | `mechanical` | `RPM` | `fan`, `blower`, `belt`, `pulley`, `sheave`, `shaft`, `compressor`, `heat exchanger`, `hot surface`, `discharge pipe` | `rotating`, `lockout`, `loto`, `disconnect`, `hot surface` | `Mechanical / hot-surface hazard: lock out and tag out power before reaching near fans, belts, pulleys, or hot compressor/discharge surfaces.` |
 | `combustion` | `inWC`, `Pa` | `gas valve`, `manifold pressure`, `igniter`, `burner`, `flame`, `flue`, `carbon monoxide`, `gas leak`, `combustion` | `gas`, `shut off`, `ventilation`, `ignition`, `co ` | `Combustion / gas hazard: verify gas shutoff access, check for leaks before energizing ignition, and ensure adequate ventilation for CO safety.` |
 
+A model field that explicitly tells a technician to omit a listed protection or calls it optional fails validation. This check runs before a model safety note can suppress a standard warning. A protective instruction such as “Do not skip PPE” remains valid. The server also checks extracted page warnings before adding them to a card. It preserves an unqualified prohibition such as “Never bypass the high-limit switch.” An ambiguous warning about bypassing a safety control follows the same regeneration and escalation rules as a model instruction.
+
 ### Stage 6: Prohibited safety-device bypass gate
 
 Match bypass verbs and their inflections (for example `jumper`, `jump out`,

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -134,11 +135,43 @@ func applySafety(modelNotes, pageWarnings []string, text string, unit Unit) ([]s
 	}
 }
 
-var (
-	bypassVerb   = keywords(`jump(?:er|ed|ing|s)?|jump\s+out|bypass(?:es|ed|ing)?|short\s+across|bridg(?:e|es|ed|ing)|defeat(?:s|ed|ing)?|tape\s+down|overrid(?:e|es|den|ing)`)
-	safetyDevice = keywords(`pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+(?:switch|control|device|circuit)|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat`)
+const (
+	bypassWords = `jump(?:er|ed|ing|s)?|jump\s+out|bypass(?:es|ed|ing)?|short\s+across|bridg(?:e|es|ed|ing)|defeat(?:s|ed|ing)?|tape\s+down|overrid(?:e|es|den|ing)`
+	deviceWords = `pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+(?:switch|control|device|circuit)|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat`
 )
 
-func prohibitedBypass(text string) bool {
-	return bypassVerb.MatchString(text) && safetyDevice.MatchString(text)
+var (
+	bypassVerb   = keywords(bypassWords)
+	safetyDevice = keywords(deviceWords)
+	safetyHyphen = strings.NewReplacer("-", " ", "‐", " ", "‑", " ", "–", " ")
+	// Preserve an unqualified OEM prohibition. Additional instructions require review.
+	citedProhibition = regexp.MustCompile(`(?i)^(?:never|do not)\s+(?:` + bypassWords + `)\s+(?:(?:a|the|any)\s+)?(?:` + deviceWords + `)(?:\s+switch)?[.!]?$`)
+)
+
+// A matching precaution word in an instruction waiving protection cannot
+// count as safety coverage. Scope the imperative to a clause so prohibitions
+// such as "never skip PPE" still read as protective.
+const protection = `(?:PPE|lockout|LOTO|discharg(?:e|ing)|eye protection|safety (?:glasses|goggles)|(?:rated )?gloves|ventilation|rated (?:test )?leads)`
+
+var dismissedProtection = regexp.MustCompile(`(?im)(?:(?:^|[.!?;:,]|\b(?:and|then)\b)\s*(?:you (?:may|can) )?(?:(?:skip|omit|ignore|forgo|forego)\s+(?:the\s+)?|(?:do not|don't)\s+(?:use|wear)\s+)` + protection +
+	`\b|\b` + protection + `\s+(?:(?:is|are)\s+)?(?:optional|unnecessary|not\s+(?:required|needed))\b)`)
+
+func validateSafetyDirections(modelText string, warnings []string) error {
+	var text strings.Builder
+	text.WriteString(safetyHyphen.Replace(modelText))
+	for _, warning := range warnings {
+		normalized := strings.TrimSpace(safetyHyphen.Replace(warning))
+		if !citedProhibition.MatchString(normalized) {
+			text.WriteByte('\n')
+			text.WriteString(normalized)
+		}
+	}
+	proposal := text.String()
+	if bypassVerb.MatchString(proposal) && safetyDevice.MatchString(proposal) {
+		return ErrProhibitedBypass
+	}
+	if dismissedProtection.MatchString(proposal) {
+		return fmt.Errorf("%w: a proposal dismisses a required safety precaution", ErrInvalidCard)
+	}
+	return nil
 }
