@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,24 +31,28 @@ func TestManualBatchRestartRecoversOneAmbiguousDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := connectOwner(t, ctx, cluster.OwnerDSN)
-	key := "t/" + libraryTenant + "/manuals/synthetic.pdf"
+	key := "t/" + libraryTenant + "/uploads/" + uuidText(t, ctx, owner)
+	pdf := testkit.SyntheticManual()
+	digest := sha256.Sum256(pdf)
 	statements := []string{
 		`INSERT INTO tenants (id,name) VALUES ('` + libraryTenant + `','Tenant A'), ('` + libraryOtherTenant + `','Tenant B')`,
 		`INSERT INTO users (id,tenant_id,email,name,role) VALUES ('` + libraryLead + `','` + libraryTenant + `','lead@example.test','Lead','lead')`,
-		`INSERT INTO uploads (key,tenant_id,kind,content_type,bytes,sha256,uploaded_by) VALUES ('` + key + `','` + libraryTenant + `','manual','application/pdf',1,sha256('synthetic'),'` + libraryLead + `')`,
-		`INSERT INTO documents (id,tenant_id,title,kind,blob_key,sha256,uploaded_by) VALUES ('` + libraryDoc1 + `','` + libraryTenant + `','Manual','service','` + key + `',sha256('synthetic'),'` + libraryLead + `')`,
 	}
 	for _, q := range statements {
 		if _, err := owner.Exec(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
+	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,sha256,uploaded_by)
+		VALUES ($1,$2,'manual','application/pdf',$3,$4,$5)`, key, libraryTenant, len(pdf), digest[:], libraryLead)
+	runSQL(t, ctx, owner, `INSERT INTO documents(id,tenant_id,title,kind,blob_key,sha256,uploaded_by)
+		VALUES ($1,$2,'Manual','service',$3,$4,$5)`, libraryDoc1, libraryTenant, key, digest[:], libraryLead)
 	pool, err := store.OpenPool(ctx, cluster.AppDSN, 0, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	objects := &libraryObjects{data: make(map[string][]byte)}
+	objects := &libraryObjects{data: map[string][]byte{key: pdf}}
 	provider := &ambiguousManualBatchProvider{}
 	server := httptest.NewServer(provider)
 	defer server.Close()
@@ -174,6 +179,14 @@ func TestManualBatchRestartRecoversOneAmbiguousDispatch(t *testing.T) {
 	runSQL(t, ctx, owner, `UPDATE river.river_job SET state='running' WHERE kind='manual_batch_tenant_cycle'`)
 	purger := &offboardPurger{}
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, tenant, "Tenant A", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("offboarding did not wait for the original archive: %v", err)
+	}
+	backupDSN := enableArchiveOperator(t, cluster, owner)
+	operator := newArchiveFixture(t, objects, false)
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err != nil || count != 1 {
+		t.Fatalf("archive original manual = %d, %v", count, err)
+	}
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, tenant, "Tenant A", purger); err == nil || !strings.Contains(err.Error(), "background jobs must finish") || purger.tenant != "" {
 		t.Fatalf("final offboarding did not wait for a running manual batch: %v", err)
 	}
 	runSQL(t, ctx, owner, `UPDATE river.river_job SET state='available' WHERE kind='manual_batch_tenant_cycle'`)
