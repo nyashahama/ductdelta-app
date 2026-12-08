@@ -163,13 +163,16 @@ over the EXIF-stripped nameplate photo (resized ≤ 1568 px long edge).
 
 ## 5. Callback relatedness (`brain.LabelOutcome`, daily River job)
 
-Runs daily per tenant in the tenant's `time_zone` (whole calendar days).
+Runs on tenant-local calendar days. An hourly dispatcher finds pending fixes due
+for a check in their tenant's `time_zone`. Pair claims expire after five minutes
+and fence stale classifier results. A lead decision takes priority when the
+result is committed.
 
 1. **Candidate fix records:** `outcome = 'pending'` (never touching `outcome_source = 'lead'`)
-   where `confirmed_at <= now() - interval '30 days'`.
+   whose local confirmation date is at least 30 calendar days old.
 2. **Later jobs:** jobs on the same `(tenant_id, asset_id)` with `id <> fix_record.job_id`,
    `status <> 'cancelled'`, `opened_at > fix_record.confirmed_at`,
-   `opened_at <= fix_record.confirmed_at + interval '90 days'`, and **not already** in
+   local opening date within 90 calendar days of confirmation and `opened_at <= now()`, and **not already** in
    `callbacks (fix_record_id, later_job_id)` (so each pair is classified at most once).
 3. **Relatedness call (`label_outcome.md`):** `claude-haiku-5-5`, structured output:
    ```json
@@ -178,12 +181,14 @@ Runs daily per tenant in the tenant's `time_zone` (whole calendar days).
    Persisted in `callbacks` with `days_after = floor(extract(epoch from j.opened_at - f.confirmed_at) / 86400)`, `decided_by = 'labeller'`.
 4. **Outcome resolution (T6):**
    - If **any** callback row for `f.id` has `related = true` → `outcome = 'callback'`, `outcome_source = 'labeller'`.
-   - Else if `confirmed_at <= now() - interval '90 days'`:
+   - Else at day 90 or later, after all eligible pairs have been classified:
      - Check whether the tenant has a live job/import data stream:
-       `EXISTS (SELECT 1 FROM jobs WHERE tenant_id = f.tenant_id AND status <> 'cancelled' AND opened_at >= f.confirmed_at + interval '60 days')`
+       Any job or import from day 60 through the current local day qualifies, excluding cancelled jobs.
      - If true → `outcome = 'held'`, `outcome_source = 'labeller'`.
      - If false (tenant never created or imported later jobs) → `outcome = 'unknown'`, `outcome_source = 'labeller'`.
-   - Always update `outcome_checked_at = now()`.
+   - Record `outcome_checked_at` once the fix has no unclassified eligible pairs
+     or has a confirmed related callback. A provider failure leaves its pair
+     pending for a retry.
 
 ## 6. Evals (`cmd/bench`, `evals/`)
 
