@@ -89,6 +89,14 @@ either way because citations require page images.
   - Tool result truncation: page text capped at 8,000 chars per page; prior fix list capped
     at 10 records; asset history capped at 15 jobs.
 
+Before calling the provider, the step engine holds a tenant-scoped generation
+slot and reserves the call's maximum cost against the tenant-local daily
+limit. A short database transaction serializes admission and spending checks
+across workers. After a response, reported usage replaces its reservation in
+one transaction. If usage cannot be confirmed, the reservation still counts
+through the billing day. This can pause diagnostics for a small remaining
+budget even when an individual prompt would usually cost less.
+
 ### Prompt layout and cache breakpoints
 
 Prompt caching requires an append-only prefix (`12-events.md` §Model input):

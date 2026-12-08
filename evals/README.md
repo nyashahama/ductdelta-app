@@ -19,3 +19,25 @@ ranking is verified separately against disposable PostgreSQL.
 No API key or network access is required. Keep real customer cases and their
 results in private storage. Live accuracy, provider latency, token use, and
 cost require an approved provider-backed run.
+
+## Provider-backed benchmark
+
+The live runner requires a separate, approved spending ceiling and a configured
+Anthropic credential. It seeds synthetic manuals and prior fixes into a
+disposable socket-only PostgreSQL 18 cluster, runs the production text
+retrieval and structured-output paths, and applies the independent oracle to
+the resulting cards. The provider is never invoked by the default test suite.
+
+Set `DUCTDELTA_BENCH_MAX_USD` to the approved ceiling and invoke
+`DUCTDELTA_RUN_LIVE_BENCH=1 go test -count=1 -v ./cmd/bench -run '^TestLiveBenchmark$'`.
+The runner reads `ANTHROPIC_API_KEY` from the environment and does not print it.
+Use `DUCTDELTA_BENCH_CASES_DIR` only for separately approved cases. If PostgreSQL
+18 or pgvector are outside their system paths, set `PG_BINDIR` and
+`PGVECTOR_PREFIX` as in the integration test setup.
+
+The ledger reserves at most $5.081920 per Opus call before sending it and logs
+reported usage after the response. An unresolved call keeps that amount
+reserved. The runner also enforces the stated ceiling across the entire run,
+including across midnight. It reports elapsed time, tokens, spending estimates
+and oracle failures. Actual model accuracy and reliability depend on running
+this command with an approved provider budget.
