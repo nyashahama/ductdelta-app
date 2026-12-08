@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Only the private socket created below may supply a database for this fixture.
+unset DATABASE_URL DATABASE_OWNER_URL PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGOPTIONS PGTARGETSESSIONATTRS
+
 profile="${1:-smoke}"
 mode="${2:-run}"
 resume="${3:-}"
@@ -62,7 +65,7 @@ umask 077
 chmod 700 "$run"
 exec 9>"$run/.lock"
 flock -n 9 || { echo "The fixture is already in use." >&2; exit 2; }
-mkdir -p -m 700 "$run/socket"
+install -d -m 700 "$run/socket"
 if [[ "$mode" != resume ]]; then
   printf '%s\n' "$profile" >"$run/profile"
 fi
@@ -113,7 +116,12 @@ if [[ -n "${PGVECTOR_PREFIX:-}" ]]; then
   pg_opts+=("-c" "extension_control_path=\$system:$PGVECTOR_PREFIX/usr/share/postgresql/18"
              "-c" "dynamic_library_path=\$libdir:$PGVECTOR_PREFIX/usr/lib/postgresql/18/lib")
 fi
-"$bindir/pg_ctl" -D "$run/data" -l "$run/postgres.log" -w -o "$(printf "'%s' " "${pg_opts[@]}")" start >/dev/null
+# pg_ctl passes -o through /bin/sh. Quote each argument for that shell.
+quoted=()
+for option in "${pg_opts[@]}"; do
+  quoted+=("'${option//\'/\'\\\'\'}'")
+done
+"$bindir/pg_ctl" -D "$run/data" -l "$run/postgres.log" -w -o "${quoted[*]}" start >/dev/null
 pg_started=1
 if [[ "$mode" != resume ]]; then
 "$bindir/psql" -h "$run/socket" -U ductdelta_bootstrap -d postgres -X -q -v ON_ERROR_STOP=1 <<'SQL'
@@ -124,8 +132,12 @@ CREATE DATABASE ductdelta_load OWNER ductdelta_owner;
 CREATE EXTENSION vector;
 SQL
 fi
-export DD_LOAD_OWNER_DSN="user=ductdelta_owner dbname=ductdelta_load host='$run/socket' sslmode=disable"
-export DD_LOAD_APP_DSN="user=ductdelta_app dbname=ductdelta_load host='$run/socket' sslmode=disable"
+# A quoted libpq keyword value uses backslash to escape both \ and '.
+socket="$run/socket"
+socket="${socket//\\/\\\\}"
+socket="${socket//\'/\\\'}"
+export DD_LOAD_OWNER_DSN="user=ductdelta_owner dbname=ductdelta_load host='$socket' sslmode=disable"
+export DD_LOAD_APP_DSN="user=ductdelta_app dbname=ductdelta_load host='$socket' sslmode=disable"
 go build -o "$run/loadtest" ./loadtest
 if [[ "$mode" != resume ]]; then
   "$run/loadtest" seed -run-dir "$run" -profile "$profile" 2>&1 | tee "$run/seed.log"

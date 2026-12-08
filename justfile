@@ -48,7 +48,7 @@ check:
 bench-live:
     DUCTDELTA_RUN_LIVE_BENCH=1 go test -count=1 -v ./cmd/bench -run '^TestLiveBenchmark$'
 
-# Run synthetic traffic against three local server processes.
+# Run synthetic traffic against three release servers and two workers.
 loadtest profile="smoke":
     ./loadtest/run.sh {{profile}}
 

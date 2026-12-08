@@ -2,6 +2,7 @@
 
 The local harness starts three `ductdelta-server` and two `ductdelta-worker`
 processes against a disposable PostgreSQL 18 cluster on a private Unix socket.
+It discards inherited PostgreSQL connection settings before creating the fixture.
 It uses the normal bearer authentication, tenant policies, River queues,
 provider adapters, and cross-instance SSE. A loopback HTTP substitute returns
 deterministic embeddings and a diagnostic response after 200 ms.
