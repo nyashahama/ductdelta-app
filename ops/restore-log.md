@@ -18,6 +18,7 @@
 | 2026-12-08 | Release `1ef2cf4`, two local S3 buckets | 25.620 s | 1.833 s | 42 tables matched | Deleted PDF restored and hash verified | Passed |
 | 2026-12-08 | Release `1ef2cf4`, operator file arguments | Fresh synthetic dump | 2.877 s | 42 tables matched | Retained upload and attachment matched | Passed |
 | 2026-12-08 | Release `7b984f1`, two local S3 buckets | 6.289 s | 811 ms | 43 tables matched | Deleted primary PDF recovered with its original SHA-256 | Passed |
+| 2026-12-08 | Release `63055c3`, migration 86, pgvector 0.8.7 and two local S3 buckets | 7.875 s | 335 ms | 43 tables matched | Deleted primary PDF recovered with its original SHA-256 | Passed |
 
 The migration-85 local-file drill on `89b1b95` reconciled all 43 tables and recovered the deleted manual with its original SHA-256. The exported snapshot was 1.055 s old. Database restore and service checks took 352 ms. The separate point-in-time drill retained the first job edit, excluded the later edit and deduplicated the retry. Recovery and service checks took 289 ms.
 
@@ -56,5 +57,7 @@ On `a37fa09` the point-in-time restore and service checks took 155 ms. The separ
 On `1ef2cf4`, recovery to 12:28:01.521893 UTC and the three service checks took 966 ms. The earlier edit and its receipt survived, replay deduplicated the request, and the later edit was absent. This drill and both logical restores ran while PostgreSQL built a separate 750,000-page search index on the same workstation.
 
 On `7b984f1`, recovery to 14:50:32.347843 UTC and the service checks took 362 ms. The recovered database retained the first edit, excluded the later edit and deduplicated the retry. The separate logical restore and two-bucket object exercise took 6.711 s end to end.
+
+On `63055c3`, recovery to 16:29:20.965058 UTC and the three service checks took 502 ms. The first edit and its receipt survived, replay deduplicated the request, and the later edit was absent. The logical restore and two-bucket object exercise took 8.028 s end to end.
 
 The local drill forces a WAL switch. The pilot needs its actual archive lag, timed managed restore and recovery from a recent offsite dump and object under the separate backup account. Record those measurements here. [Recovery procedure](../design/11-operations.md)
