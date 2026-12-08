@@ -212,3 +212,28 @@ func TestEquipmentCatalogueRolesAndAssetMatching(t *testing.T) {
 		t.Fatalf("confirmed asset match = %+v, %v", job.Asset, err)
 	}
 }
+
+func TestAssetConfirmationUsesJobVersionAndRollsBack(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d01")
+	assetID, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5d21")
+	input := domain.AssetInput{ID: assetID, SiteID: siteID, ManufacturerText: "Trane", ModelText: "Synthetic"}
+	action := domain.JobAction{ID: id, Version: job.Version + 1}
+	if _, err := f.app.ConfirmAssetForJob(ctx, f.tech, action, input); !errors.Is(err, domain.ErrVersionMismatch) {
+		t.Fatalf("stale job confirmation = %v", err)
+	}
+	if _, err := f.app.Asset(ctx, f.tech, assetID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("asset was saved despite stale job: %v", err)
+	}
+	action.Version = job.Version
+	confirmed, err := f.app.ConfirmAssetForJob(ctx, f.tech, action, input)
+	if err != nil || confirmed.AssetID == nil || *confirmed.AssetID != assetID || confirmed.Version != job.Version+1 {
+		t.Fatalf("confirmation = %+v, %v", confirmed, err)
+	}
+}

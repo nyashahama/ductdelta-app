@@ -16,65 +16,70 @@ import (
 )
 
 func (f *Field) CreateAsset(ctx context.Context, actor auth.Principal, input domain.AssetInput) (domain.AssetRecord, bool, error) {
-	hash, err := fieldFingerprint(input)
-	if err != nil {
-		return domain.AssetRecord{}, false, err
-	}
-	date, err := fieldDate(input.InstalledOn)
-	if err != nil {
-		return domain.AssetRecord{}, false, err
-	}
 	var asset domain.AssetRecord
 	var created bool
-	err = WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
-		q := db.New(tx)
-		row, err := q.GetFieldAsset(ctx, pgUUID(input.ID))
-		if err == nil {
-			asset, err = replayAsset(row, hash)
-			return err
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if input.EquipmentModelID == nil {
-			match, err := matchEquipmentModel(ctx, q, input.ManufacturerText, input.ModelText)
-			if err != nil {
-				return err
-			}
-			if match != nil {
-				input.EquipmentModelID = &match.ID
-			}
-		}
-		if err := checkAssetLinks(ctx, q, pgUUID(input.SiteID), nullableFieldID(input.EquipmentModelID)); err != nil {
-			return err
-		}
-		var photo pgtype.Text
-		if input.NameplatePhotoKey != nil {
-			photo = pgtype.Text{String: string(*input.NameplatePhotoKey), Valid: true}
-		}
-		id, err := q.InsertFieldAsset(ctx, db.InsertFieldAssetParams{
-			ID: pgUUID(input.ID), TenantID: pgUUID(actor.TenantID), SiteID: pgUUID(input.SiteID),
-			EquipmentModelID: nullableFieldID(input.EquipmentModelID), ManufacturerText: input.ManufacturerText,
-			ModelText: input.ModelText, Serial: fieldText(input.Serial), Refrigerant: fieldText(input.Refrigerant),
-			Voltage: fieldText(input.Voltage), InstalledOn: date, NameplatePhotoKey: photo, CreateFingerprint: hash,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			asset, err = assetInsertConflict(ctx, q, input, hash)
-			return err
-		}
-		if err != nil {
-			return err
-		}
-		if photo.Valid {
-			if err := referenceUploads(ctx, tx, actor.UserID, "photo", []domain.UploadKey{*input.NameplatePhotoKey}); err != nil {
-				return err
-			}
-		}
-		row, err = q.GetFieldAsset(ctx, id)
-		asset, created = fieldAsset(row), true
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		var err error
+		asset, created, err = createFieldAsset(ctx, tx, db.New(tx), actor, input)
 		return err
 	})
 	return asset, created, err
+}
+
+func createFieldAsset(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Principal, input domain.AssetInput) (domain.AssetRecord, bool, error) {
+	var none domain.AssetRecord
+	hash, err := fieldFingerprint(input)
+	if err != nil {
+		return none, false, err
+	}
+	date, err := fieldDate(input.InstalledOn)
+	if err != nil {
+		return none, false, err
+	}
+	row, err := q.GetFieldAsset(ctx, pgUUID(input.ID))
+	if err == nil {
+		asset, err := replayAsset(row, hash)
+		return asset, false, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return none, false, err
+	}
+	if input.EquipmentModelID == nil {
+		match, err := matchEquipmentModel(ctx, q, input.ManufacturerText, input.ModelText)
+		if err != nil {
+			return none, false, err
+		}
+		if match != nil {
+			input.EquipmentModelID = &match.ID
+		}
+	}
+	if err := checkAssetLinks(ctx, q, pgUUID(input.SiteID), nullableFieldID(input.EquipmentModelID)); err != nil {
+		return none, false, err
+	}
+	var photo pgtype.Text
+	if input.NameplatePhotoKey != nil {
+		photo = pgtype.Text{String: string(*input.NameplatePhotoKey), Valid: true}
+	}
+	id, err := q.InsertFieldAsset(ctx, db.InsertFieldAssetParams{
+		ID: pgUUID(input.ID), TenantID: pgUUID(actor.TenantID), SiteID: pgUUID(input.SiteID),
+		EquipmentModelID: nullableFieldID(input.EquipmentModelID), ManufacturerText: input.ManufacturerText,
+		ModelText: input.ModelText, Serial: fieldText(input.Serial), Refrigerant: fieldText(input.Refrigerant),
+		Voltage: fieldText(input.Voltage), InstalledOn: date, NameplatePhotoKey: photo, CreateFingerprint: hash,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		asset, err := assetInsertConflict(ctx, q, input, hash)
+		return asset, false, err
+	}
+	if err != nil {
+		return none, false, err
+	}
+	if photo.Valid {
+		if err := referenceUploads(ctx, tx, actor.UserID, "photo", []domain.UploadKey{*input.NameplatePhotoKey}); err != nil {
+			return none, false, err
+		}
+	}
+	row, err = q.GetFieldAsset(ctx, id)
+	return fieldAsset(row), err == nil, err
 }
 
 func replayAsset(row db.GetFieldAssetRow, hash []byte) (domain.AssetRecord, error) {

@@ -65,19 +65,7 @@ func (f *Field) UpdateSite(ctx context.Context, actor auth.Principal, patch doma
 }
 
 func (f *Field) CreateAsset(ctx context.Context, actor auth.Principal, input domain.AssetInput) (domain.AssetRecord, bool, error) {
-	if err := fieldAccess(actor); err != nil {
-		return domain.AssetRecord{}, false, err
-	}
-	input.ManufacturerText = strings.TrimSpace(input.ManufacturerText)
-	input.ModelText = strings.TrimSpace(input.ModelText)
-	input.Serial = optionalTrimmed(input.Serial)
-	fields := validateField(nil, "id", "Must be a UUIDv7.", uuid.UUID(input.ID).Version() == 7)
-	fields = validateField(fields, "site_id", "Select a site.", !input.SiteID.IsZero())
-	fields = validateAssetFields(fields, &input.ManufacturerText, &input.ModelText, input.Serial, input.Refrigerant, input.Voltage, input.InstalledOn)
-	if input.NameplatePhotoKey != nil {
-		fields = validateField(fields, "nameplate_photo_key", "Use a photo uploaded to this tenant.", validFieldPhoto(actor.TenantID, *input.NameplatePhotoKey))
-	}
-	if err := validate(fields); err != nil {
+	if err := normalizeAssetInput(actor, &input); err != nil {
 		return domain.AssetRecord{}, false, err
 	}
 	record, created, err := f.repo.CreateAsset(ctx, actor, input)
@@ -88,6 +76,36 @@ func (f *Field) CreateAsset(ctx context.Context, actor auth.Principal, input dom
 		return f.repo.CreateAsset(ctx, actor, input)
 	}
 	return record, created, err
+}
+
+func (f *Field) ConfirmAssetForJob(ctx context.Context, actor auth.Principal, action domain.JobAction, input domain.AssetInput) (domain.JobRecord, error) {
+	if err := normalizeAssetInput(actor, &input); err != nil {
+		return domain.JobRecord{}, err
+	}
+	job, err := f.repo.ConfirmAssetForJob(ctx, actor, action, input)
+	if errors.Is(err, store.ErrUploadUnverified) && input.NameplatePhotoKey != nil {
+		if err := verifyUploadMedia(ctx, f.media, actor, []domain.UploadKey{*input.NameplatePhotoKey}, ""); err != nil {
+			return domain.JobRecord{}, err
+		}
+		return f.repo.ConfirmAssetForJob(ctx, actor, action, input)
+	}
+	return job, err
+}
+
+func normalizeAssetInput(actor auth.Principal, input *domain.AssetInput) error {
+	if err := fieldAccess(actor); err != nil {
+		return err
+	}
+	input.ManufacturerText = strings.TrimSpace(input.ManufacturerText)
+	input.ModelText = strings.TrimSpace(input.ModelText)
+	input.Serial = optionalTrimmed(input.Serial)
+	fields := validateField(nil, "id", "Must be a UUIDv7.", uuid.UUID(input.ID).Version() == 7)
+	fields = validateField(fields, "site_id", "Select a site.", !input.SiteID.IsZero())
+	fields = validateAssetFields(fields, &input.ManufacturerText, &input.ModelText, input.Serial, input.Refrigerant, input.Voltage, input.InstalledOn)
+	if input.NameplatePhotoKey != nil {
+		fields = validateField(fields, "nameplate_photo_key", "Use a photo uploaded to this tenant.", validFieldPhoto(actor.TenantID, *input.NameplatePhotoKey))
+	}
+	return validate(fields)
 }
 
 func (f *Field) Asset(ctx context.Context, actor auth.Principal, id domain.AssetID) (domain.AssetDetail, error) {

@@ -129,3 +129,30 @@ func storeJobTransition(ctx context.Context, tx pgx.Tx, actor auth.Principal, q 
 	}
 	return updated, recordIdentityAudit(ctx, tx, actor.TenantID, actor.UserID, action, "job", current.ID, requestID, detail)
 }
+
+func (f *Field) ConfirmAssetForJob(ctx context.Context, actor auth.Principal, action domain.JobAction, input domain.AssetInput) (domain.JobRecord, error) {
+	request := struct {
+		Job   domain.JobAction
+		Asset domain.AssetInput
+	}{action, input}
+	return f.mutateJob(ctx, actor, action, "confirm_job_asset", request, auth.UseOwnJobs,
+		func(tx pgx.Tx, q *db.Queries, current db.Job) (db.Job, error) {
+			if current.Status != string(domain.JobOpen) && current.Status != string(domain.JobInProgress) {
+				return current, domain.ErrInvalidTransition
+			}
+			if current.AssetID != pgUUID(input.ID) {
+				count, err := q.CountJobSessions(ctx, current.ID)
+				if err != nil {
+					return current, err
+				}
+				if count > 0 {
+					return current, domain.ErrInvalidTransition
+				}
+			}
+			asset, _, err := createFieldAsset(ctx, tx, q, actor, input)
+			if err != nil {
+				return current, err
+			}
+			return q.PatchFieldJob(ctx, db.PatchFieldJobParams{ID: current.ID, AssetID: pgUUID(asset.ID)})
+		})
+}

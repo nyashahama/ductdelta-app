@@ -73,44 +73,47 @@ func (h fieldHandlers) confirmAssetPage(w http.ResponseWriter, r *http.Request) 
 		WriteProblem(w, r, err)
 		return
 	}
-	var assetID domain.AssetID
 	if existing := r.PostForm.Get("asset_id"); existing != "" {
-		assetID, err = domain.ParseAssetID(existing)
-	} else {
-		assetID, err = h.confirmNewAsset(r)
-	}
-	if conflict, ok := errors.AsType[*domain.ConflictError](err); ok {
-		if existing, ok := conflict.Current.(domain.AssetRecord); ok {
-			h.renderLinkAssetPage(w, r, &existing)
+		assetID, err := domain.ParseAssetID(existing)
+		if err == nil {
+			_, err = h.service.UpdateJob(r.Context(), actor, domain.JobUpdate{JobAction: action, AssetID: &assetID})
+		}
+		if err != nil {
+			WriteProblem(w, r, err)
 			return
 		}
-	}
-	if err != nil {
-		WriteProblem(w, r, err)
-		return
-	}
-	if _, err := h.service.UpdateJob(r.Context(), actor, domain.JobUpdate{JobAction: action, AssetID: &assetID}); err != nil {
-		WriteProblem(w, r, err)
-		return
+	} else {
+		input, err := newAssetFromForm(r)
+		if err == nil {
+			_, err = h.service.ConfirmAssetForJob(r.Context(), actor, action, input)
+		}
+		if conflict, ok := errors.AsType[*domain.ConflictError](err); ok {
+			if existing, ok := conflict.Current.(domain.AssetRecord); ok {
+				h.renderLinkAssetPage(w, r, &existing)
+				return
+			}
+		}
+		if err != nil {
+			WriteProblem(w, r, err)
+			return
+		}
 	}
 	webIdentityRedirect(w, r, "/app/jobs/"+action.ID.String())
 }
 
-func (h fieldHandlers) confirmNewAsset(r *http.Request) (domain.AssetID, error) {
+func newAssetFromForm(r *http.Request) (domain.AssetInput, error) {
 	assetID, err := domain.ParseAssetID(r.PostForm.Get("new_asset_id"))
 	if err != nil {
-		return domain.AssetID{}, err
+		return domain.AssetInput{}, err
 	}
 	siteID, err := domain.ParseSiteID(r.PostForm.Get("site_id"))
 	if err != nil {
-		return domain.AssetID{}, err
+		return domain.AssetInput{}, err
 	}
-	input := domain.AssetInput{
+	return domain.AssetInput{
 		ID: assetID, SiteID: siteID, ManufacturerText: r.PostForm.Get("manufacturer_text"), ModelText: r.PostForm.Get("model_text"),
 		Serial: formText(r, "serial"), Refrigerant: formText(r, "refrigerant"), Voltage: formText(r, "voltage"),
-	}
-	asset, _, err := h.service.CreateAsset(r.Context(), fieldActor(r), input)
-	return asset.ID, err
+	}, nil
 }
 
 func formText(r *http.Request, field string) *string {
