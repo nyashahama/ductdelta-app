@@ -3,7 +3,8 @@
 Run `just bench` for the ten synthetic cases and the production retrieval checks
 against disposable, socket-only PostgreSQL 18 with pgvector. The **Synthetic
 diagnosis benchmark** workflow runs the same command script on demand. Use
-`go run ./cmd/bench` to emit the synthetic report by itself.
+`go run ./cmd/bench` to emit the synthetic report by itself. Standard output
+is JSON and standard error contains the summary table and artifact path.
 
 `cases/synthetic-inputs.json` contains simulated evidence and technician
 observations. `cases/synthetic-oracle.json` defines what the evaluator checks
@@ -18,7 +19,22 @@ and escalation. The report includes each case's oracle failures, required
 safety assertions passed and checked, and correct causes among cases with a
 known cause. The cause must match the terminal conclusion or one of its three
 highest-likelihood hypotheses. The safety tally counts the oracle's required
-warnings, escalation and regeneration assertions.
+warnings, escalation and regeneration assertions. The aggregate also reports
+part hits, structural citation verification, expected source matches,
+conclusions, median steps to conclusion, and wall-clock latency percentiles.
+
+Both runners write unique UTC-timestamped JSON files to the ignored
+`evals/results/` directory with owner-only file permissions. For a separate
+directory use `-results-dir` offline or `DUCTDELTA_BENCH_RESULTS_DIR` live.
+The reports can contain private case details. Put private results in approved
+storage and keep them out of version control and public CI. Alternate offline
+case directories emit only aggregate JSON to standard output. Live logs show
+the aggregate table and failure counts without case text.
+
+Structural verification checks that a citation points to a source the engine
+accepted. The private report lists the citation and available fixture
+evidence for independent claim review. Semantic citation validity stays
+`null` until reviewed separately.
 
 Simulator latency measures local execution. The separate database checks
 exercise the brain's actual tenant-scoped retrieval and the store's
@@ -47,5 +63,6 @@ The ledger reserves at most $5.081920 per Opus call before sending it and logs
 reported usage after the response. An unresolved call keeps that amount
 reserved. The runner also enforces the stated ceiling across the entire run,
 including across midnight. It reports elapsed time, tokens, spending estimates
-and oracle failures. Actual model accuracy and reliability depend on running
+and oracle failures. An interrupted or failed case remains in the report,
+along with any unresolved model reservations. Actual model accuracy and reliability depend on running
 this command with an approved provider budget.

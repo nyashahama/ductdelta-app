@@ -242,8 +242,12 @@ reciprocal rank fusion checks against disposable PostgreSQL 18 with pgvector.
 
 The runner plays the tech (pattern matching, with `claude-haiku-5-5` answering unmatched
 questions from the case's hidden facts), runs to `conclude` or `max_steps`, and scores:
-cause in top 3, part hit, citation validity, safety compliance, steps, latency, tokens,
-and cost. Results go to `evals/results/<date>.json` (gitignored) and a summary table.
+cause in top 3, part hits, structural citation verification, safety compliance,
+steps, latency, tokens, and cost. Both runners save private JSON files with
+unique UTC timestamps in the ignored `evals/results/` directory and emit a
+summary table. The offline command also emits machine-readable JSON on
+standard output. Semantic citation validity requires independent review of
+the claim and supporting source.
 
 - Synthetic/public cases live in the repo. Real customer cases live in private storage.
 - Bench runs calling real models require approval per PR (10-case run default).

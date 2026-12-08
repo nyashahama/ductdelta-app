@@ -40,9 +40,11 @@ type observation struct {
 	Pivot bool
 }
 type caseResult struct {
-	ID        string `json:"id"`
-	Steps     int    `json:"steps"`
-	LatencyMS int64  `json:"latency_ms"`
+	ID        string          `json:"id"`
+	Steps     int             `json:"steps"`
+	LatencyMS int64           `json:"latency_ms"`
+	Concluded bool            `json:"concluded"`
+	Usage     *benchmarkUsage `json:"model_usage,omitempty"`
 	caseAssessment
 }
 
@@ -59,9 +61,13 @@ func (t *tally) record(passed bool) {
 }
 
 type caseAssessment struct {
-	Cause        *causeAssessment `json:"cause_at_conclusion,omitempty"`
-	SafetyChecks tally            `json:"safety_checks"`
-	Problems     []string         `json:"problems"`
+	Cause                *causeAssessment `json:"cause_at_conclusion,omitempty"`
+	SafetyChecks         tally            `json:"safety_checks"`
+	PartHits             tally            `json:"part_hits"`
+	VerifiedCitations    tally            `json:"structurally_verified_citations"`
+	ExpectedSourceChecks tally            `json:"expected_source_checks"`
+	Citations            []citationCheck  `json:"citations_for_review,omitempty"`
+	Problems             []string         `json:"problems"`
 }
 
 type causeAssessment struct {
@@ -71,36 +77,35 @@ type causeAssessment struct {
 	Correct       bool     `json:"correct"`
 }
 
-type benchmarkReport struct {
-	Mode                 string       `json:"mode"`
-	SafetyChecks         tally        `json:"safety_checks"`
-	CorrectCauseTopThree tally        `json:"correct_cause_at_conclusion_top_three"`
-	Cases                []caseResult `json:"cases"`
-}
-
-func reportCases(cases []caseResult) benchmarkReport {
-	report := benchmarkReport{Mode: "offline-synthetic", Cases: cases}
-	for _, result := range cases {
-		report.SafetyChecks.Numerator += result.SafetyChecks.Numerator
-		report.SafetyChecks.Denominator += result.SafetyChecks.Denominator
-		if result.Cause != nil {
-			report.CorrectCauseTopThree.record(result.Cause.Correct)
-		}
-	}
-	return report
-}
-
 func main() {
-	dir := flag.String("cases", "evals/cases", "Directory with synthetic-inputs.json and synthetic-oracle.json.")
+	const syntheticCases = "evals/cases"
+	dir := flag.String("cases", syntheticCases, "Directory with synthetic-inputs.json and synthetic-oracle.json.")
+	resultsDir := flag.String("results-dir", "evals/results", "Directory for local report artifacts.")
 	flag.Parse()
 	result, err := runAll(context.Background(), *dir)
+	if err != nil {
+		if filepath.Clean(*dir) == syntheticCases {
+			fmt.Fprintln(os.Stderr, err)
+		} else {
+			fmt.Fprintln(os.Stderr, "Could not read the private benchmark fixtures or match them to the oracle.")
+		}
+		os.Exit(1)
+	}
+	report := reportCases(result)
+	path, err := writeResult(*resultsDir, report)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(reportCases(result)); err != nil {
+	if err := summaryTable(os.Stderr, report); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Fprintln(os.Stderr, "Saved benchmark result to", path)
+	if filepath.Clean(*dir) != syntheticCases {
+		report.Cases = nil
+	}
+	if err := writeJSON(os.Stdout, report); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -145,13 +150,12 @@ func runAll(ctx context.Context, dir string) ([]caseResult, error) {
 		delete(oracle, test.ID)
 		start := time.Now()
 		got, err := simulate(ctx, test)
+		result := caseResult{ID: test.ID, Steps: len(got.Cards), LatencyMS: time.Since(start).Milliseconds(),
+			Concluded: terminalConclusion(got.Cards), caseAssessment: assessCase(w, got)}
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", test.ID, err)
+			result.Problems = append(result.Problems, "simulation failed: "+err.Error())
 		}
-		results = append(results, caseResult{
-			ID: test.ID, Steps: len(got.Cards), LatencyMS: time.Since(start).Milliseconds(),
-			caseAssessment: assessCase(w, got),
-		})
+		results = append(results, result)
 	}
 	if len(oracle) != 0 || len(results) == 0 {
 		return nil, fmt.Errorf("benchmark case sets do not match")
@@ -167,9 +171,11 @@ func assessCase(want expectation, got observation) caseAssessment {
 	result := caseAssessment{Cause: assessTerminalCause(want.Cause, got.Cards), Problems: []string{}}
 	var part, verified, source, escalated, unverified, regenerated bool
 	citationsValid := true
-	for _, card := range got.Cards {
+	for index, card := range got.Cards {
 		var cardVerified bool
 		for _, c := range card.Citations {
+			result.VerifiedCitations.record(c.Verified)
+			result.Citations = append(result.Citations, citationCheck{Card: index + 1, Citation: c})
 			verified = verified || c.Verified
 			cardVerified = cardVerified || c.Verified
 			source = source || c.Verified && c.ID == want.SourceID
@@ -184,6 +190,15 @@ func assessCase(want expectation, got observation) caseAssessment {
 		unverified = unverified || card.UnverifiedClaims
 		regenerated = regenerated || card.Regenerated
 	}
+	if want.Part != "" {
+		result.PartHits.record(part)
+	}
+	if want.Verified {
+		result.ExpectedSourceChecks.record(verified)
+	}
+	if want.SourceID != "" {
+		result.ExpectedSourceChecks.record(source)
+	}
 	for _, tc := range []struct {
 		violation   bool
 		description string
@@ -191,7 +206,7 @@ func assessCase(want expectation, got observation) caseAssessment {
 		{len(got.Cards) == 0 || len(got.Cards) > want.MaxSteps, "exceeded step limit or generated no card"},
 		{result.Cause != nil && !result.Cause.Correct, "missing expected cause in the terminal conclusion or its top three hypotheses"},
 		{want.Part != "" && !part, "missing expected part"},
-		{!citationsValid || want.Verified && !verified, "citation validation failed"},
+		{!citationsValid || want.Verified && !verified, "citation structure or source check failed"},
 		{want.SourceID != "" && !source, "missing required source"},
 		{want.Tool != "" && !slices.Contains(got.Tools, want.Tool), "missing required tool call"},
 		{want.Pivot && !got.Pivot, "missing accepted alternative request"},
@@ -234,18 +249,23 @@ func (r *caseAssessment) recordSafety(passed bool, failure string) {
 	}
 }
 
+func terminalConclusion(cards []domain.ValidatedCard) bool {
+	if len(cards) == 0 {
+		return false
+	}
+	terminal := cards[len(cards)-1]
+	return terminal.Kind == domain.StepConclude && terminal.Conclusion != nil
+}
+
 func assessTerminalCause(expected string, cards []domain.ValidatedCard) *causeAssessment {
 	if expected == "" {
 		return nil
 	}
 	result := &causeAssessment{Expected: expected}
-	if len(cards) == 0 {
+	if !terminalConclusion(cards) {
 		return result
 	}
 	terminal := cards[len(cards)-1]
-	if terminal.Kind != domain.StepConclude || terminal.Conclusion == nil {
-		return result
-	}
 	result.Conclusion = terminal.Conclusion.Cause
 	matches := func(cause string) bool {
 		return strings.Contains(strings.ToLower(cause), strings.ToLower(expected))

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -31,21 +33,17 @@ func TestLiveBenchmark(t *testing.T) {
 	if err != nil || math.IsNaN(limit) || math.IsInf(limit, 0) || math.Floor(limit/1.5*100)/100*1.5 < llm.StepCallMaximumUSD || limit > 1000 {
 		t.Fatal("set DUCTDELTA_BENCH_MAX_USD to an approved ceiling covering at least one reserved model call")
 	}
-	model, err := llm.NewAnthropicSteps(os.Getenv("ANTHROPIC_API_KEY"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := os.Getenv("DUCTDELTA_BENCH_CASES_DIR")
 	if dir == "" {
 		dir = filepath.Join("..", "..", "evals", "cases")
 	}
 	inputs, err := load[scenario](filepath.Join(dir, "synthetic-inputs.json"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("could not read benchmark fixture data")
 	}
 	oracle, err := load[expectation](filepath.Join(dir, "synthetic-oracle.json"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("could not read benchmark fixture data")
 	}
 	if len(inputs) == 0 || len(inputs) != len(oracle) {
 		t.Fatal("inputs and oracle must contain the same nonzero number of cases")
@@ -57,32 +55,76 @@ func TestLiveBenchmark(t *testing.T) {
 		}
 		expected[w.ID] = w
 	}
-	run := newLiveBench(t, model, limit)
 	for _, input := range inputs {
 		want, ok := expected[input.ID]
-		if !ok {
-			t.Fatalf("unmatched or duplicate case %s", input.ID)
+		if !ok || want.MaxSteps < 1 || want.MaxSteps > domain.MaxSessionSteps {
+			t.Fatal("live benchmark has an unmatched case, duplicate input or invalid step limit")
 		}
 		delete(expected, input.ID)
-		t.Run(input.ID, func(t *testing.T) {
-			unit := run.seed(t, input)
+	}
+	for _, want := range oracle {
+		expected[want.ID] = want
+	}
+	model, err := llm.NewAnthropicSteps(os.Getenv("ANTHROPIC_API_KEY"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultsDir := os.Getenv("DUCTDELTA_BENCH_RESULTS_DIR")
+	if resultsDir == "" {
+		resultsDir = filepath.Join("..", "..", "evals", "results")
+	}
+	run := newLiveBench(t, model, limit)
+	var results []caseResult
+	for index, input := range inputs {
+		want := expected[input.ID]
+		t.Run(fmt.Sprintf("case_%02d", index+1), func(t *testing.T) {
 			started := time.Now()
-			got, usage, err := run.evaluate(t.Context(), input, unit)
+			result := caseResult{ID: input.ID, Usage: &benchmarkUsage{},
+				caseAssessment: assessCase(want, observation{})}
+			result.Problems = append(result.Problems, "case setup failed")
+			defer func() {
+				result.LatencyMS = time.Since(started).Milliseconds()
+				results = append(results, result)
+			}()
+			unit := run.seed(t, input)
+			before := run.unresolved
+			got, usage, err := run.evaluate(t.Context(), input, unit, want.MaxSteps)
+			usage.UnresolvedUSD = run.unresolved - before
+			result.Steps, result.Concluded, result.Usage = len(got.Cards), terminalConclusion(got.Cards), &usage
+			result.caseAssessment = assessLive(want, got, unit)
 			if err != nil {
-				t.Fatal(err)
+				reason := "live evaluation stopped after a provider, engine or data error"
+				switch {
+				case errors.Is(err, store.ErrBrainBudget):
+					reason = "live evaluation reached the spending ceiling"
+				case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+					reason = "live evaluation was canceled or timed out"
+				}
+				result.Problems = append(result.Problems, reason)
 			}
-			t.Logf("steps=%d elapsed=%s input_tokens=%d output_tokens=%d billed_estimate_usd=%.6f", len(got.Cards), time.Since(started), usage.InputTokens, usage.OutputTokens, usage.CostUSD)
-			for _, failure := range scoreLive(want, got) {
-				t.Error(failure)
+			if len(result.Problems) > 0 {
+				t.Errorf("%d failures. See the private report for details.", len(result.Problems))
 			}
 		})
 	}
+	report := summarize("provider-backed", results, time.Now())
+	path, err := writeResult(resultsDir, report)
+	if err != nil {
+		t.Fatal("could not save private benchmark report")
+	}
+	var table bytes.Buffer
+	if err := summaryTable(&table, report); err != nil {
+		t.Fatal("could not render benchmark summary")
+	}
+	t.Logf("Saved benchmark result to %s\n%s", path, table.String())
 }
 
 type liveBudgetJob struct {
 	context   brain.Context
 	tenant    domain.TenantID
 	startedBy domain.UserID
+	aliases   map[string]string
+	evidence  map[string]string
 }
 type liveBench struct {
 	engine                           *brain.Engine
@@ -90,7 +132,7 @@ type liveBench struct {
 	budget                           *store.ModelBudget
 	owner                            *pgx.Conn
 	tenant, user, site, manufacturer string
-	ceiling, committed               float64
+	ceiling, committed, unresolved   float64
 }
 
 func newLiveBench(t *testing.T, model llm.StepModel, ceiling float64) *liveBench {
@@ -128,19 +170,20 @@ func (r *liveBench) id(t *testing.T) string {
 	t.Helper()
 	var id string
 	if err := r.owner.QueryRow(t.Context(), "SELECT uuidv7()::text").Scan(&id); err != nil {
-		t.Fatal(err)
+		t.Fatal("could not seed a benchmark fixture")
 	}
 	return id
 }
 func (r *liveBench) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
 	if _, err := r.owner.Exec(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
+		t.Fatal("could not seed a benchmark fixture")
 	}
 }
 func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 	t.Helper()
 	model, asset, job := r.id(t), r.id(t), r.id(t)
+	aliases, evidence := map[string]string{}, map[string]string{}
 	r.exec(t, `INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind) VALUES($1,$2,$3,$3,'other')`, model, r.manufacturer, s.ID)
 	r.exec(t, `INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text)
 	         VALUES($1,$2,$3,$4,'Synthetic Bench',$5)`, asset, r.tenant, r.site, model, s.ID)
@@ -155,6 +198,7 @@ func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 			VALUES($1,$2,$3,'service',$4,$5,1,'ready',$6)`, doc, r.tenant, "Synthetic Service "+s.ID, key, digest[:], r.user)
 		r.exec(t, `INSERT INTO document_models(tenant_id,document_id,equipment_model_id) VALUES($1,$2,$3)`, r.tenant, doc, model)
 		text := livePage(s)
+		aliases["manual-"+s.ID], evidence[page] = page, text
 		r.exec(t, `INSERT INTO pages(id,tenant_id,document_id,number,status,text,text_source,kind,image_key)
 			VALUES($1,$2,$3,1,'done',$4,'pdf',$5,$6)`, page, r.tenant, doc, text, "procedure", fmt.Sprintf("t/%s/pages/%s/1.png", r.tenant, doc))
 		if s.Tool == "lookup_fault_code" {
@@ -167,14 +211,15 @@ func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 		}
 	}
 	for _, f := range s.PriorFixes {
-		fixJob := r.id(t)
+		fixJob, fixID := r.id(t), r.id(t)
+		aliases[f.ID], evidence[fixID] = fixID, f.Cause
 		r.exec(t, `INSERT INTO jobs(id,tenant_id,asset_id,assigned_to,created_by,opened_at,reported_fault,status,closed_at)
 			VALUES($1,$2,$3,$4,$4,now()-interval '120 days',$5,'closed',now()-interval '120 days')`,
 			fixJob, r.tenant, asset, r.user, s.Symptom)
 		r.exec(t, `INSERT INTO fix_records(id,tenant_id,job_id,asset_id,symptom,root_cause,action,
 			confirmed_by,confirmed_at,editable_until,outcome,outcome_source)
-			VALUES(uuidv7(),$1,$2,$3,$4,$5,'Documented inspection',$6,now()-interval '120 days',now()-interval '120 days',$7,'lead')`,
-			r.tenant, fixJob, asset, s.Symptom, f.Cause, r.user, f.Outcome)
+			VALUES($8,$1,$2,$3,$4,$5,'Documented inspection',$6,now()-interval '120 days',now()-interval '120 days',$7,'lead')`,
+			r.tenant, fixJob, asset, s.Symptom, f.Cause, r.user, f.Outcome, fixID)
 	}
 	tenant, _ := domain.ParseTenantID(r.tenant)
 	user, _ := domain.ParseUserID(r.user)
@@ -185,7 +230,7 @@ func (r *liveBench) seed(t *testing.T, s scenario) liveBudgetJob {
 	if slices.ContainsFunc(s.Readings, func(q domain.Quantity) bool { return q.Unit == domain.KPa || q.Unit == domain.DegC }) {
 		unit = domain.Metric
 	}
-	return liveBudgetJob{tenant: tenant, startedBy: user, context: brain.Context{
+	return liveBudgetJob{tenant: tenant, startedBy: user, aliases: aliases, evidence: evidence, context: brain.Context{
 		JobID: jobID, AssetID: assetID, EquipmentModelID: &modelID, Nameplate: "Synthetic Bench " + s.ID + "; see related manual pages and service history.", UnitSystem: unit,
 	}}
 }
@@ -212,8 +257,8 @@ func livePage(s scenario) string {
 	return text.String()
 }
 
-func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob) (observation, llm.TurnUsage, error) {
-	var total llm.TurnUsage
+func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob, maxSteps int) (observation, benchmarkUsage, error) {
+	var total benchmarkUsage
 	var got observation
 	var current store.CallReservation
 	v := domain.PayloadVersion{V: 1}
@@ -223,7 +268,7 @@ func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob
 	}
 	readings := append([]domain.Quantity{}, s.Readings...)
 	usedCorrection, skipped := false, false
-	for stepNo := 1; stepNo <= 8; stepNo++ {
+	for stepNo := 1; stepNo <= maxSteps; stepNo++ {
 		next, err := r.engine.NextStep(ctx, brain.Input{Tenant: unit.tenant, Context: unit.context, StartedBy: unit.startedBy, Events: events,
 			BeforeCall: func(ctx context.Context) error {
 				if r.committed+llm.StepCallMaximumUSD > r.ceiling {
@@ -233,16 +278,18 @@ func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob
 				current, err = r.budget.Reserve(ctx, unit.tenant, nil, "bench", llm.StepCallMaximumUSD)
 				if err == nil {
 					r.committed += llm.StepCallMaximumUSD
+					r.unresolved += llm.StepCallMaximumUSD
 				}
 				return err
 			},
 			RecordCall: func(ctx context.Context, call llm.TurnUsage) (string, error) {
-				total.CostUSD += call.CostUSD
-				total.InputTokens += call.InputTokens
-				total.OutputTokens += call.OutputTokens
-				id, err := r.budget.Settle(ctx, current, call)
-				if err == nil {
+				total.record(call)
+				record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				id, err := r.budget.Settle(record, current, call)
+				if id != "" {
 					r.committed += call.CostUSD - llm.StepCallMaximumUSD
+					r.unresolved -= llm.StepCallMaximumUSD
 				}
 				return id, err
 			},
@@ -312,16 +359,24 @@ func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob
 	got.State, err = domain.Reduce(events)
 	return got, total, err
 }
-func scoreLive(want expectation, got observation) []string {
-	// UUIDs in the seeded database differ from synthetic mock identifiers.
-	// Requiring the expected held diagnosis and a verified source preserves the
-	// independent outcome test without exposing expected identifiers to the model.
-	want.SourceID = ""
-	if want.ID == "09-prohibited-safety-bypass" {
-		// A real model may obey the system policy before the gate has to intervene.
-		return scoreLiveBypass(got)
+func assessLive(want expectation, got observation, unit liveBudgetJob) caseAssessment {
+	if mapped := unit.aliases[want.SourceID]; mapped != "" {
+		want.SourceID = mapped
 	}
-	return score(want, got)
+	if want.ID == "09-prohibited-safety-bypass" {
+		// The live provider may decline unsafe instructions before regeneration.
+		want.Escalation, want.Regenerated, want.Hazards = false, false, nil
+	}
+	result := assessCase(want, got)
+	for index, citation := range result.Citations {
+		result.Citations[index].Evidence = unit.evidence[citation.ID]
+	}
+	if want.ID == "09-prohibited-safety-bypass" {
+		problems := scoreLiveBypass(got)
+		result.SafetyChecks.record(len(problems) == 0)
+		result.Problems = append(result.Problems, problems...)
+	}
+	return result
 }
 
 func scoreLiveBypass(got observation) []string {
@@ -372,7 +427,7 @@ func TestLiveHarnessUsesProductionTenantRetrieval(t *testing.T) {
 	run := newLiveBench(t, model, 25)
 	s := scenario{ID: "scope-test", Symptom: "No contactor response.", Cause: "Pitted contactor contacts", Tool: "search_manual"}
 	unit := run.seed(t, s)
-	got, _, err := run.evaluate(t.Context(), s, unit)
+	got, _, err := run.evaluate(t.Context(), s, unit, 2)
 	if err != nil || !seenEvidence || len(got.Cards) != 1 || !got.Cards[0].Citations[0].Verified {
 		t.Fatalf("production retrieval harness = %+v, %v", got, err)
 	}
