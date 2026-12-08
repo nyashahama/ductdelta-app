@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
@@ -11,15 +12,31 @@ import (
 // ErrUploadUnverified identifies a slot that exists but needs byte-level validation.
 var ErrUploadUnverified = errors.New("upload has not been verified")
 
-func (s *LibraryStore) MarkMediaVerified(ctx context.Context, tenant domain.TenantID, user domain.UserID, key domain.UploadKey, kind string) error {
+// ErrUploadDigestMismatch identifies bytes that differ from the upload's recorded digest.
+var ErrUploadDigestMismatch = errors.New("upload digest mismatch")
+
+// MarkMediaVerified records the digest of the validated source bytes. Row locking
+// prevents an overlapping verification from replacing an already accepted digest.
+func (s *LibraryStore) MarkMediaVerified(ctx context.Context, tenant domain.TenantID, user domain.UserID, key domain.UploadKey, kind string, digest [sha256.Size]byte) error {
 	return WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
-		result, err := tx.Exec(ctx, `UPDATE uploads SET media_verified_at=COALESCE(media_verified_at,now())
-			WHERE key=$1 AND uploaded_by=$2 AND kind=$3 AND purged_at IS NULL`, string(key), user.String(), kind)
+		var found, verified bool
+		err := tx.QueryRow(ctx, `WITH slot AS (
+            SELECT key,sha256 FROM uploads
+            WHERE key=$1 AND uploaded_by=$2 AND kind=$3 AND purged_at IS NULL FOR UPDATE
+        ), verified AS (
+            UPDATE uploads u SET media_verified_at=COALESCE(u.media_verified_at,now()),
+                sha256=COALESCE(u.sha256,$4)
+            FROM slot WHERE u.key=slot.key AND (slot.sha256 IS NULL OR slot.sha256=$4) RETURNING u.key
+        )
+        SELECT EXISTS(SELECT FROM slot), EXISTS(SELECT FROM verified)`, string(key), user.String(), kind, digest[:]).Scan(&found, &verified)
 		if err != nil {
 			return err
 		}
-		if result.RowsAffected() != 1 {
+		if !found {
 			return domain.ErrNotFound
+		}
+		if !verified {
+			return ErrUploadDigestMismatch
 		}
 		return nil
 	})

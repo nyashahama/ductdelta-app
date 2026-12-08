@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
 )
@@ -30,7 +33,7 @@ func TestRestoreFileArguments(t *testing.T) {
 	snapshot := seedServiceFixture(t, ctx, owner, "restore-row-content-sentinel")
 	unreferenced := []byte("Synthetic unreferenced photo")
 	purged := []byte("Synthetic purged photo")
-	photo := []byte("Synthetic acknowledged asset photo")
+	photo := originalPNGFixture(t)
 	symptomPhoto := []byte("Synthetic acknowledged symptom photo")
 	eventPhoto := []byte("Synthetic acknowledged event photo")
 	orphan := []byte("Synthetic marked photo without a record")
@@ -45,8 +48,34 @@ func TestRestoreFileArguments(t *testing.T) {
 	}
 	seedPhoto("unreferenced-object-key", unreferenced, false, false)
 	purgedKey := seedPhoto("purged-object-key", purged, true, true)
-	photoKey := seedPhoto("restore-photo-key", photo, true, false)
-	runSQL(t, ctx, owner, "UPDATE assets SET nameplate_photo_key=$1 WHERE id=$2", photoKey, snapshot.asset)
+	// Exercise the normal photo upload and attachment without a client digest.
+	pool, err := store.OpenPool(ctx, source.AppDSN, 0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	objects := sessionPhotos{&libraryObjects{data: map[string][]byte{}}}
+	library := app.NewLibrary(store.NewLibraryStore(pool, nil), objects)
+	tenantID, _ := domain.ParseTenantID(snapshot.tenant)
+	userID, _ := domain.ParseUserID(snapshot.user)
+	siteID, _ := domain.ParseSiteID(snapshot.site)
+	assetID, _ := domain.ParseAssetID(uuidText(t, ctx, owner))
+	actor := auth.Principal{TenantID: tenantID, UserID: userID, Role: auth.Tech}
+	upload, err := library.Upload(ctx, actor, app.UploadRequest{Kind: "photo", ContentType: "image/png", Bytes: int64(len(photo))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	photoKey := upload.Key
+	if err := objects.Put(ctx, photoKey, "image/png", photo); err != nil {
+		t.Fatal(err)
+	}
+	key := domain.UploadKey(photoKey)
+	_, created, err := app.NewField(store.NewField(pool), library).CreateAsset(ctx, actor, domain.AssetInput{
+		ID: assetID, SiteID: siteID, ManufacturerText: "Synthetic", ModelText: "Restore fixture", NameplatePhotoKey: &key,
+	})
+	if err != nil || !created {
+		t.Fatalf("acknowledge uploaded nameplate photo: created=%t %v", created, err)
+	}
 	symptomKey := seedPhoto("symptom-photo", symptomPhoto, true, false)
 	runSQL(t, ctx, owner, `UPDATE session_events SET payload=payload || jsonb_build_object('photo_keys',ARRAY[$1::text,$2::text])
         WHERE session_id=$3 AND kind='symptom'`, symptomKey, purgedKey, snapshot.session)

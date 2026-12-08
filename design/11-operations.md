@@ -119,8 +119,10 @@ Monthly, and before the pilot (M13), `scripts/restore-drill.sh`:
 
 1. Retrieve the nightly dump and its table-count manifest from the same snapshot.
    Choose an acknowledged manual PDF or a photo whose upload has a recorded SHA-256
-   and an asset or diagnosis attachment at that snapshot. Use a manual when the photo
-   upload has no recorded digest. Retrieve the object by its immutable backup key and
+   and an asset or diagnosis attachment at that snapshot. Media verification records
+   the digest of the original uploaded bytes. An older upload may lack a digest until
+   it is verified again. Use a manual for a snapshot that lacks a photo digest.
+   Retrieve the object by its immutable backup key and
    obtain its SHA-256 from the backup manifest. R2 provides retention locks. Its S3 API does not provide bucket versioning. [R2 compatibility](https://developers.cloudflare.com/r2/api/s3/api/) · [Bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/).
 2. Run `scripts/restore-drill.sh dump expected-counts.tsv recovered-object expected-sha256`.
    The command verifies the object digest and restores the dump to a disposable local

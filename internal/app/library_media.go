@@ -18,7 +18,7 @@ import (
 // ReadPhoto verifies a tenant's uploaded object and returns an oriented image
 // stripped of metadata. Consumers should use these bytes instead of a raw URL.
 func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.UploadKey) ([]byte, string, error) {
-	data, slot, err := s.readMedia(ctx, who, key, "photo", media.MaxPhotoBytes)
+	data, slot, digest, err := s.readMedia(ctx, who, key, "photo", media.MaxPhotoBytes)
 	if err != nil {
 		return nil, "", err
 	}
@@ -26,8 +26,8 @@ func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.
 	if err != nil {
 		return nil, "", mapMediaError(err)
 	}
-	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "photo"); err != nil {
-		return nil, "", err
+	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "photo", digest); err != nil {
+		return nil, "", mapMediaError(err)
 	}
 	return image, contentType, nil
 }
@@ -35,7 +35,7 @@ func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.
 // ReadAudio verifies a tenant's uploaded object and the container duration
 // before use by a transcription provider.
 func (s *Library) ReadAudio(ctx context.Context, who auth.Principal, key domain.UploadKey) ([]byte, string, time.Duration, error) {
-	data, slot, err := s.readMedia(ctx, who, key, "audio", media.MaxAudioBytes)
+	data, slot, digest, err := s.readMedia(ctx, who, key, "audio", media.MaxAudioBytes)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -43,65 +43,66 @@ func (s *Library) ReadAudio(ctx context.Context, who auth.Principal, key domain.
 	if err != nil {
 		return nil, "", 0, mapMediaError(err)
 	}
-	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "audio"); err != nil {
-		return nil, "", 0, err
+	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "audio", digest); err != nil {
+		return nil, "", 0, mapMediaError(err)
 	}
 	return data, slot.ContentType, d, nil
 }
 
-func (s *Library) readMedia(ctx context.Context, who auth.Principal, key domain.UploadKey, kind string, maxBytes int64) ([]byte, store.UploadSlot, error) {
+func (s *Library) readMedia(ctx context.Context, who auth.Principal, key domain.UploadKey, kind string, maxBytes int64) ([]byte, store.UploadSlot, [sha256.Size]byte, error) {
+	var digest [sha256.Size]byte
 	if err := auth.Require(who, auth.SearchLibrary, auth.Resource{TenantID: who.TenantID}); err != nil {
-		return nil, store.UploadSlot{}, err
+		return nil, store.UploadSlot{}, digest, err
 	}
 	if err := s.libraryAvailable(true); err != nil {
-		return nil, store.UploadSlot{}, err
+		return nil, store.UploadSlot{}, digest, err
 	}
 	slot, err := s.repo.Upload(ctx, who.TenantID.String(), string(key))
 	if err != nil {
-		return nil, slot, err
+		return nil, slot, digest, err
 	}
 	if slot.UploadedBy != who.UserID.String() {
-		return nil, slot, domain.ErrNotFound
+		return nil, slot, digest, domain.ErrNotFound
 	}
 	if slot.Kind != kind || slot.Bytes < 1 || slot.Bytes > maxBytes {
-		return nil, slot, libraryField("key", "Upload a supported file within the size limit.")
+		return nil, slot, digest, libraryField("key", "Upload a supported file within the size limit.")
 	}
 	info, err := s.objects.Head(ctx, slot.Key)
 	if errors.Is(err, blob.ErrNotFound) {
-		return nil, slot, libraryField("key", "Upload the media before using it.")
+		return nil, slot, digest, libraryField("key", "Upload the media before using it.")
 	}
 	if err != nil {
-		return nil, slot, libraryObjectUnavailable()
+		return nil, slot, digest, libraryObjectUnavailable()
 	}
 	if info.Bytes != slot.Bytes || info.ContentType != slot.ContentType {
-		return nil, slot, libraryField("key", "Uploaded content type or byte count differs from the slot.")
+		return nil, slot, digest, libraryField("key", "Uploaded content type or byte count differs from the slot.")
 	}
 	reader, err := s.objects.Get(ctx, slot.Key)
 	if errors.Is(err, blob.ErrNotFound) {
-		return nil, slot, libraryField("key", "Upload the media before using it.")
+		return nil, slot, digest, libraryField("key", "Upload the media before using it.")
 	}
 	if err != nil {
-		return nil, slot, libraryObjectUnavailable()
+		return nil, slot, digest, libraryObjectUnavailable()
 	}
 	defer func() { _ = reader.Close() }()
 	data, err := io.ReadAll(io.LimitReader(reader, slot.Bytes+1))
 	if err != nil {
-		return nil, slot, libraryObjectUnavailable()
+		return nil, slot, digest, libraryObjectUnavailable()
 	}
 	if slot.Bytes != int64(len(data)) {
-		return nil, slot, libraryField("key", "Uploaded byte count differs from the slot.")
+		return nil, slot, digest, libraryField("key", "Uploaded byte count differs from the slot.")
 	}
-	if len(slot.SHA256) != 0 {
-		digest := sha256.Sum256(data)
-		if !bytes.Equal(slot.SHA256, digest[:]) {
-			return nil, slot, libraryField("sha256", "The uploaded file differs from the declared digest.")
-		}
+	digest = sha256.Sum256(data)
+	if len(slot.SHA256) != 0 && !bytes.Equal(slot.SHA256, digest[:]) {
+		return nil, slot, digest, mapMediaError(store.ErrUploadDigestMismatch)
 	}
-	return data, slot, nil
+	return data, slot, digest, nil
 }
 
 func mapMediaError(err error) error {
 	switch {
+	case errors.Is(err, store.ErrUploadDigestMismatch):
+		return libraryField("sha256", "The uploaded file differs from the recorded digest.")
 	case errors.Is(err, media.ErrInvalidMedia):
 		return libraryField("key", "The uploaded media does not match a supported format.")
 	case errors.Is(err, media.ErrMediaTooLarge):

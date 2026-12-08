@@ -138,6 +138,11 @@ before using the budget as a production performance claim.
 | Audio | AAC/M4A/WAV ≤ 2 minutes | Magic bytes; duration |
 | CSV import | UTF-8, header row, ≤ 50,000 rows | Per-row validation with an error report |
 
+For photos and audio, the client may supply `sha256` on `POST /v1/uploads`.
+After successful validation, the server records the SHA-256 of the original
+uploaded bytes, including when the client omits it. Each later verification must
+match the recorded digest.
+
 CSV formats (R1):
 
 ```
