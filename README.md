@@ -5,7 +5,7 @@ unit, describes the fault, and the app walks them through the diagnosis one step
 time. Every step cites the OEM manual or a prior fix, and each job ends as a
 structured fix record that is later labelled by whether the unit came back.
 
-v2 is in progress on the `rewrite` branch. Start with [the design](design/README.md).
+v2 integrates on the `rewrite` branch. Read the [design](design/README.md) and the [backend acceptance record](ops/backend-acceptance.md).
 
 ## Layout
 
