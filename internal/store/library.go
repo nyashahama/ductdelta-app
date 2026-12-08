@@ -1,0 +1,267 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+)
+
+type LibraryQueue interface {
+	InsertTx(context.Context, pgx.Tx, river.JobArgs, *river.InsertOpts) (*rivertype.JobInsertResult, error)
+}
+
+type LibraryStore struct {
+	pool  *pgxpool.Pool
+	queue LibraryQueue
+}
+
+func NewLibraryStore(pool *pgxpool.Pool, queue LibraryQueue) *LibraryStore {
+	return &LibraryStore{pool: pool, queue: queue}
+}
+
+type UploadSlot struct {
+	Key, Kind, ContentType string
+	Bytes                  int64
+	SHA256                 []byte
+	CreatedAt              time.Time
+	ReferencedAt           *time.Time
+}
+
+func (s *LibraryStore) CreateUpload(ctx context.Context, tenantID, userID string, slot UploadSlot) error {
+	return WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO uploads (key,tenant_id,kind,content_type,bytes,sha256,uploaded_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7)`, slot.Key, tenantID, slot.Kind, slot.ContentType, slot.Bytes, slot.SHA256, userID)
+		return err
+	})
+}
+
+func (s *LibraryStore) Upload(ctx context.Context, tenantID, key string) (UploadSlot, error) {
+	var slot UploadSlot
+	err := WithTenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT key,kind,content_type,bytes,sha256,created_at,referenced_at
+			FROM uploads WHERE key=$1 AND purged_at IS NULL`, key).
+			Scan(&slot.Key, &slot.Kind, &slot.ContentType, &slot.Bytes, &slot.SHA256, &slot.CreatedAt, &slot.ReferencedAt)
+	})
+	return slot, libraryError(err)
+}
+
+type ManualInput struct {
+	ID       string   `json:"id"`
+	Key      string   `json:"key"`
+	Title    string   `json:"title"`
+	Kind     string   `json:"kind"`
+	ModelIDs []string `json:"equipment_model_ids"`
+}
+type Manual struct {
+	ID              string          `json:"id"`
+	Title           string          `json:"title"`
+	Kind            string          `json:"kind"`
+	Status          string          `json:"status"`
+	FailureReason   *string         `json:"failure_reason"`
+	PageCount       *int            `json:"page_count"`
+	PagesDone       int             `json:"pages_done"`
+	PagesFailed     int             `json:"pages_failed"`
+	FailedPages     []int           `json:"failed_pages"`
+	EquipmentModels json.RawMessage `json:"equipment_models"`
+	Version         int             `json:"version"`
+	CreatedAt       time.Time       `json:"created_at"`
+}
+type ManualList struct {
+	Items      []Manual `json:"items"`
+	NextCursor *string  `json:"next_cursor"`
+}
+
+type ManualFilter struct {
+	Model, Status, BeforeID string
+	Limit                   int
+}
+
+const manualColumns = `d.id::text,d.title,d.kind,d.status,d.failure_reason,d.page_count,d.version,d.created_at,
+	(SELECT count(*) FROM pages p WHERE p.document_id=d.id AND p.status='done'),
+	ARRAY(SELECT number FROM pages p WHERE p.document_id=d.id AND p.status='failed' ORDER BY number),
+	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',e.id,'manufacturer',m.name,'family',e.family,'kind',e.kind) ORDER BY e.id)
+		FROM document_models dm JOIN equipment_models e ON dm.equipment_model_id=e.id
+		JOIN manufacturers m ON e.manufacturer_id=m.id WHERE dm.document_id=d.id),'[]'::jsonb)`
+
+func scanManual(row pgx.Row) (Manual, error) {
+	var d Manual
+	err := row.Scan(&d.ID, &d.Title, &d.Kind, &d.Status, &d.FailureReason, &d.PageCount, &d.Version, &d.CreatedAt,
+		&d.PagesDone, &d.FailedPages, &d.EquipmentModels)
+	d.PagesFailed = len(d.FailedPages)
+	return d, libraryError(err)
+}
+
+func getManual(ctx context.Context, tx pgx.Tx, id string) (Manual, error) {
+	return scanManual(tx.QueryRow(ctx, "SELECT "+manualColumns+" FROM documents d WHERE d.id=$1", id))
+}
+
+func (s *LibraryStore) Manual(ctx context.Context, tenant, id string) (Manual, error) {
+	var d Manual
+	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
+		var err error
+		d, err = getManual(ctx, tx, id)
+		return err
+	})
+	return d, err
+}
+
+func (s *LibraryStore) Manuals(ctx context.Context, tenant string, f ManualFilter) (ManualList, error) {
+	out := ManualList{Items: []Manual{}}
+	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT "+manualColumns+` FROM documents d
+			WHERE (NULLIF($1,'') IS NULL OR d.status=$1)
+			  AND (NULLIF($2,'') IS NULL OR EXISTS (SELECT 1 FROM document_models dm WHERE dm.document_id=d.id AND dm.equipment_model_id=NULLIF($2,'')::uuid))
+			  AND (NULLIF($3,'') IS NULL OR d.id<NULLIF($3,'')::uuid)
+			ORDER BY d.id DESC LIMIT $4`, f.Status, f.Model, f.BeforeID, f.Limit+1)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			doc, err := scanManual(rows)
+			if err != nil {
+				return err
+			}
+			out.Items = append(out.Items, doc)
+		}
+		return rows.Err()
+	})
+	if len(out.Items) > f.Limit {
+		out.Items = out.Items[:f.Limit]
+		out.NextCursor = &out.Items[len(out.Items)-1].ID
+	}
+	return out, err
+}
+
+func (s *LibraryStore) RegisterManual(ctx context.Context, tenant, user string, input ManualInput) (Manual, bool, error) {
+	var doc Manual
+	var created bool
+	err := WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
+		var hash []byte
+		var used *time.Time
+		err := tx.QueryRow(ctx, `SELECT sha256,referenced_at FROM uploads
+			WHERE key=$1 AND kind='manual' AND purged_at IS NULL
+			  AND (referenced_at IS NOT NULL OR created_at > now()-interval '24 hours') FOR UPDATE`, input.Key).Scan(&hash, &used)
+		if err != nil {
+			return libraryError(err)
+		}
+		if err := lockLibraryKey(ctx, tx, tenant, "manual", fmt.Sprintf("%x", hash)); err != nil {
+			return err
+		}
+		id := input.ID
+		var removed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit_log WHERE action='document.delete' AND subject_id=$1)`, id).Scan(&removed); err != nil {
+			return err
+		}
+		if removed {
+			return domain.ErrConflict
+		}
+		var priorKey, priorTitle, priorKind string
+		err = tx.QueryRow(ctx, `SELECT blob_key,title,kind FROM documents WHERE id=$1 FOR UPDATE`, id).Scan(&priorKey, &priorTitle, &priorKind)
+		switch {
+		case err == nil:
+			if priorKey != input.Key || priorTitle != input.Title || priorKind != input.Kind {
+				return domain.ErrConflict
+			}
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		default:
+			err = tx.QueryRow(ctx, `SELECT id::text FROM documents WHERE sha256=$1 AND status <> 'failed' FOR UPDATE`, hash).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				if used != nil {
+					return domain.ErrConflict
+				}
+				id = input.ID
+				if _, err := tx.Exec(ctx, `INSERT INTO documents (id,tenant_id,title,kind,blob_key,sha256,uploaded_by)
+					VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, tenant, input.Title, input.Kind, input.Key, hash, user); err != nil {
+					return libraryError(err)
+				}
+				if _, err := tx.Exec(ctx, `UPDATE uploads SET referenced_at=now() WHERE key=$1`, input.Key); err != nil {
+					return err
+				}
+				if err := s.enqueue(ctx, tx, IngestDocument{Tenant: tenant, Document: id, Generation: 1}); err != nil {
+					return err
+				}
+				created = true
+			} else if err != nil {
+				return err
+			}
+		}
+		added, err := linkModels(ctx, tx, tenant, id, input.ModelIDs)
+		if err != nil {
+			return err
+		}
+		if added && !created {
+			if _, err := tx.Exec(ctx, `UPDATE documents SET updated_at=now() WHERE id=$1`, id); err != nil {
+				return err
+			}
+		}
+		doc, err = getManual(ctx, tx, id)
+		return err
+	})
+	return doc, created, err
+}
+
+func linkModels(ctx context.Context, tx pgx.Tx, tenant, id string, ids []string) (bool, error) {
+	result, err := tx.Exec(ctx, `INSERT INTO document_models (tenant_id, document_id, equipment_model_id)
+		SELECT $1,$2,v::uuid FROM unnest($3::text[]) AS v ON CONFLICT DO NOTHING`, tenant, id, ids)
+	return result.RowsAffected() != 0, libraryError(err)
+}
+
+func lockLibraryKey(ctx context.Context, tx pgx.Tx, tenant, kind, key string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1,0))`, tenant+"|"+kind+"|"+key)
+	return err
+}
+
+func libraryError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
+		switch pgErr.Code {
+		case "23503", "23514":
+			return domain.ErrValidation
+		case "23505":
+			return domain.ErrConflict
+		}
+	}
+	return err
+}
+
+func libraryAction(ctx context.Context, tx pgx.Tx, tenant, key, signature string, statusCode int, prepare func() (Manual, error)) (Manual, error) {
+	var result Manual
+	if err := lockLibraryKey(ctx, tx, tenant, "idempotency", key); err != nil {
+		return result, err
+	}
+	hash := sha256.Sum256([]byte(signature))
+	var storedHash []byte
+	var response json.RawMessage
+	err := tx.QueryRow(ctx, `SELECT request_hash,response FROM idempotency_keys WHERE key=$1`, key).Scan(&storedHash, &response)
+	if err == nil {
+		if string(storedHash) != string(hash[:]) {
+			return result, domain.ErrIdempotencyMismatch
+		}
+		err := json.Unmarshal(response, &result)
+		return result, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return result, err
+	}
+	result, err = prepare()
+	if err != nil {
+		return Manual{}, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO idempotency_keys (tenant_id,key,request_hash,status_code,response) VALUES ($1,$2,$3,$4,$5)`, tenant, key, hash[:], statusCode, result)
+	return result, err
+}

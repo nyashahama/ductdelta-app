@@ -102,8 +102,7 @@ Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on succ
 
 One multi-stage `Dockerfile` builds all three Go binaries and ships them on minimal
 Debian slim (`debian:bookworm-slim` / `trixie-slim`) with `ca-certificates`, `tzdata`,
-and pinned `libpdfium.so` (matching `go-pdfium`'s pinned PDFium release, verified by
-SHA-256 at image build time):
+and the PDFium WebAssembly module embedded by the pinned `go-pdfium` dependency in the worker:
 
 - Runs as non-root user `ductdelta` (UID `10001`, read-only root filesystem except `/tmp`).
 - Binaries: `/usr/local/bin/ductdelta-server`, `/usr/local/bin/ductdelta-worker`,

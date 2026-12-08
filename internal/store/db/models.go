@@ -81,19 +81,20 @@ type Callback struct {
 }
 
 type Document struct {
-	ID            pgtype.UUID
-	TenantID      pgtype.UUID
-	Title         string
-	Kind          string
-	BlobKey       string
-	Sha256        []byte
-	PageCount     pgtype.Int4
-	Status        string
-	FailureReason pgtype.Text
-	UploadedBy    pgtype.UUID
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
-	Version       int32
+	ID               pgtype.UUID
+	TenantID         pgtype.UUID
+	Title            string
+	Kind             string
+	BlobKey          string
+	Sha256           []byte
+	PageCount        pgtype.Int4
+	Status           string
+	FailureReason    pgtype.Text
+	UploadedBy       pgtype.UUID
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	Version          int32
+	IngestGeneration int32
 }
 
 type DocumentModel struct {
@@ -228,21 +229,22 @@ type Manufacturer struct {
 }
 
 type Page struct {
-	ID         pgtype.UUID
-	TenantID   pgtype.UUID
-	DocumentID pgtype.UUID
-	Number     int32
-	Status     string
-	ImageKey   pgtype.Text
-	Text       pgtype.Text
-	TextSource pgtype.Text
-	Kind       pgtype.Text
-	Warnings   []string
-	Tsv        interface{}
-	Embedding  pgvector.Vector
-	Attempts   int32
-	LastError  pgtype.Text
-	UpdatedAt  pgtype.Timestamptz
+	ID               pgtype.UUID
+	TenantID         pgtype.UUID
+	DocumentID       pgtype.UUID
+	Number           int32
+	Status           string
+	ImageKey         pgtype.Text
+	Text             pgtype.Text
+	TextSource       pgtype.Text
+	Kind             pgtype.Text
+	Warnings         []string
+	Tsv              interface{}
+	Embedding        pgvector.Vector
+	Attempts         int32
+	LastError        pgtype.Text
+	UpdatedAt        pgtype.Timestamptz
+	IngestGeneration int32
 }
 
 type Part struct {

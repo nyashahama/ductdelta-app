@@ -1,0 +1,298 @@
+package store_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/jobs"
+	"github.com/nyashahama/ductdelta-app/internal/library"
+	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/testkit"
+	"github.com/nyashahama/ductdelta-app/internal/web"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
+)
+
+const (
+	libraryTenant = "0190a000-0000-7000-8000-00000000000a"
+	libraryLead   = "0190a000-0000-7000-8000-00000000000b"
+	libraryModel  = "0190a000-0000-7000-8000-00000000000c"
+	libraryDoc1   = "0190a000-0000-7000-8000-00000000000d"
+	libraryDoc2   = "0190a000-0000-7000-8000-00000000000e"
+)
+
+func TestLibraryRegistration(t *testing.T) {
+	ctx := t.Context()
+	cluster := testkit.StartPostgres(t)
+	if err := store.MigrateUp(ctx, cluster.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := pgx.Connect(ctx, cluster.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = owner.Close(context.Background()) })
+	for _, s := range []string{
+		"INSERT INTO tenants (id,name) VALUES ('" + libraryTenant + "','Tenant A')",
+		"INSERT INTO users (id,tenant_id,email,name,role) VALUES ('" + libraryLead + "','" + libraryTenant + "','lead@a.test','Lead','lead')",
+		"WITH m AS (INSERT INTO manufacturers (name) VALUES ('Synthetic') RETURNING id) INSERT INTO equipment_models (id,manufacturer_id,family,model_pattern,kind) SELECT '" + libraryModel + "', id, 'Synthetic', '.*', 'rooftop' FROM m",
+	} {
+		if _, err := owner.Exec(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool, err := store.OpenPool(ctx, cluster.AppDSN, 0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	objects := &libraryObjects{data: make(map[string][]byte)}
+	renderer := library.NewPDFium()
+	t.Cleanup(func() { _ = renderer.Close() })
+	analyzer := &libraryAnalyzer{}
+	analyzer.fail.Store(true)
+	workers := river.NewWorkers()
+	var repo *store.LibraryStore
+	queue, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: store.RiverSchema,
+		Workers: workers, Queues: map[string]river.QueueConfig{"ingest": {MaxWorkers: 2}, "embed": {MaxWorkers: 2}, "data": {MaxWorkers: 2}},
+		FetchPollInterval: 10 * time.Millisecond, FetchCooldown: 5 * time.Millisecond, RetryPolicy: immediateLibraryRetry{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo = store.NewLibraryStore(pool, queue)
+	if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: repo, Objects: objects, Renderer: renderer, Analyzer: analyzer, Embedder: analyzer}); err != nil {
+		t.Fatal(err)
+	}
+	tenant, _ := domain.ParseTenantID(libraryTenant)
+	lead, _ := domain.ParseUserID(libraryLead)
+	mux := http.NewServeMux()
+	web.RegisterLibrary(mux, app.NewLibrary(repo, objects), func(r *http.Request) (auth.Principal, error) {
+		return auth.Principal{TenantID: tenant, UserID: lead, Role: auth.Role(r.Header.Get("Role"))}, nil
+	})
+	request := func(method, path, body, role string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		req.Header.Set("Idempotency-Key", "0190a000-0000-7000-8000-00000000000f")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Role", role)
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, req)
+		return out
+	}
+	post := func(path, body, role string) *httptest.ResponseRecorder {
+		return request(http.MethodPost, path, body, role)
+	}
+	good := testkit.SyntheticManual()
+	bad := bytes.Clone(good)
+	bad[len(bad)-2] ^= 1
+	digest := sha256.Sum256(good)
+	slotBody := fmt.Sprintf(`{"kind":"manual","bytes":%d,"content_type":"application/pdf","sha256":"%s"}`, len(good), hex.EncodeToString(digest[:]))
+	if got := post("/v1/uploads", slotBody, "tech").Code; got != 403 {
+		t.Fatalf("tech manual slot status = %d", got)
+	}
+	newSlot := func(data []byte) string {
+		t.Helper()
+		slot := post("/v1/uploads", slotBody, "lead")
+		if slot.Code != 201 {
+			t.Fatalf("create slot = %d %s", slot.Code, slot.Body)
+		}
+		var result struct{ Key string }
+		if err := json.Unmarshal(slot.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if err := objects.Put(ctx, result.Key, "application/pdf", data); err != nil {
+			t.Fatal(err)
+		}
+		return result.Key
+	}
+	register := func(id, key string) *httptest.ResponseRecorder {
+		return post("/v1/documents", fmt.Sprintf(`{"id":"%s","key":"%s","title":"Manual","kind":"service","equipment_model_ids":["%s"]}`, id, key, libraryModel), "lead")
+	}
+	if failed := register(libraryDoc1, newSlot(bad)); failed.Code != 422 {
+		t.Fatalf("wrong checksum registration = %d %s", failed.Code, failed.Body)
+	}
+	a, b := newSlot(good), newSlot(good)
+	var wg sync.WaitGroup
+	status := make(chan int, 2)
+	for id, key := range map[string]string{libraryDoc1: a, libraryDoc2: b} {
+		wg.Go(func() { status <- register(id, key).Code })
+	}
+	wg.Wait()
+	got := <-status + <-status
+	if got != 401 {
+		t.Fatalf("concurrent duplicate statuses sum = %d, want 201 + 200", got)
+	}
+	var docs, tasks int
+	if err := owner.QueryRow(ctx, "SELECT (SELECT count(*) FROM documents), (SELECT count(*) FROM river.river_job WHERE kind='ingest_document')").Scan(&docs, &tasks); err != nil || docs != 1 || tasks != 1 {
+		t.Fatalf("registered documents %d, ingest jobs %d, error %v", docs, tasks, err)
+	}
+	var registeredID string
+	if err := owner.QueryRow(ctx, "SELECT id::text FROM documents").Scan(&registeredID); err != nil {
+		t.Fatal(err)
+	}
+	originalKey := a
+	if registeredID == libraryDoc2 {
+		originalKey = b
+	}
+	if replay := register(registeredID, originalKey); replay.Code != 200 {
+		t.Fatalf("registration replay = %d %s", replay.Code, replay.Body)
+	}
+	if err := queue.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := queue.Stop(stop); err != nil {
+			t.Error(err)
+		}
+	})
+	await := func(description string, condition func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for !condition() {
+			if time.Now().After(deadline) {
+				var state, detail string
+				_ = owner.QueryRow(ctx, "SELECT status FROM documents WHERE id=$1", registeredID).Scan(&state)
+				_ = owner.QueryRow(ctx, "SELECT coalesce(string_agg(kind || ':' || state || ':' || coalesce(errors::text,''), E'\\n' ORDER BY id), '') FROM river.river_job").Scan(&detail)
+				t.Fatalf("timed out waiting for %s (document %s)\n%s", description, state, detail)
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	manualStatus := func(status string) bool {
+		out := request(http.MethodGet, "/v1/documents/"+registeredID, "", "tech")
+		var actual store.Manual
+		return out.Code == 200 && json.Unmarshal(out.Body.Bytes(), &actual) == nil && actual.Status == status
+	}
+	await("ready with gaps following five failed attempts", func() bool { return manualStatus("ready_with_gaps") })
+	if analyzer.attempts.Load() != 5 {
+		t.Fatalf("page attempts = %d, want 5", analyzer.attempts.Load())
+	}
+	analyzer.fail.Store(false)
+	for range 2 {
+		response := post("/v1/documents/"+registeredID+"/retry", "", "lead")
+		if response.Code != 202 || !bytes.Contains(response.Body.Bytes(), []byte(registeredID)) {
+			t.Fatalf("retry response = %d %s", response.Code, response.Body)
+		}
+	}
+	await("ready after retry", func() bool { return manualStatus("ready") })
+	var pageID string
+	await("page embedding", func() bool {
+		return owner.QueryRow(ctx, "SELECT id::text FROM pages WHERE embedding IS NOT NULL").Scan(&pageID) == nil
+	})
+	var fault string
+	if err := owner.QueryRow(ctx, "SELECT code FROM fault_codes WHERE page_id=$1", pageID).Scan(&fault); err != nil || fault != "E33" {
+		t.Fatalf("extracted fault = %q, %v", fault, err)
+	}
+	page := request(http.MethodGet, "/v1/library/pages/"+pageID, "", "tech")
+	if page.Code != 200 || !bytes.Contains(page.Body.Bytes(), []byte("http://example.test/page")) {
+		t.Fatalf("page response = %d %s", page.Code, page.Body)
+	}
+	view := request(http.MethodGet, "/app/library/pages/"+pageID, "", "tech")
+	if view.Code != 200 || !bytes.Contains(view.Body.Bytes(), []byte("Synthetic duct manual")) {
+		t.Fatalf("signed-in browser viewer = %d %s", view.Code, view.Body)
+	}
+	if browser := request(http.MethodGet, "/admin/documents/"+registeredID, "", "lead"); browser.Code != 200 || !bytes.Contains(browser.Body.Bytes(), []byte("1 pages processed")) {
+		t.Fatalf("manual status view = %d %s", browser.Code, browser.Body)
+	}
+	if deleted := request(http.MethodDelete, "/v1/documents/"+registeredID, "", "lead"); deleted.Code != 204 {
+		t.Fatalf("delete = %d %s", deleted.Code, deleted.Body)
+	}
+	await("source and rendered page purge", func() bool {
+		_, sourceErr := objects.Head(ctx, originalKey)
+		_, pageErr := objects.Head(ctx, store.PageImageKey(libraryTenant, registeredID, 1))
+		return errors.Is(sourceErr, blob.ErrNotFound) && errors.Is(pageErr, blob.ErrNotFound)
+	})
+	if deleted := request(http.MethodGet, "/v1/library/pages/"+pageID, "", "tech"); deleted.Code != 404 {
+		t.Fatalf("deleted citation = %d %s", deleted.Code, deleted.Body)
+	}
+
+}
+
+type libraryObjects struct {
+	mu   sync.Mutex
+	data map[string][]byte
+}
+
+func (*libraryObjects) PresignPut(context.Context, string, blob.PutSpec, time.Duration) (blob.SignedPut, error) {
+	return blob.SignedPut{URL: "http://example.test/upload", Headers: map[string]string{}}, nil
+}
+func (*libraryObjects) PresignGet(context.Context, string, time.Duration) (string, error) {
+	return "http://example.test/page", nil
+}
+func (o *libraryObjects) Head(_ context.Context, key string) (blob.Object, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	data, ok := o.data[key]
+	if !ok {
+		return blob.Object{}, blob.ErrNotFound
+	}
+	return blob.Object{ContentType: "application/pdf", Bytes: int64(len(data))}, nil
+}
+func (o *libraryObjects) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	data, ok := o.data[key]
+	if !ok {
+		return nil, blob.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+func (o *libraryObjects) Put(_ context.Context, key, contentType string, data []byte) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.data[key] = bytes.Clone(data)
+	return nil
+}
+func (o *libraryObjects) Delete(_ context.Context, key string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.data, key)
+	return nil
+}
+
+type libraryAnalyzer struct {
+	fail     atomic.Bool
+	attempts atomic.Int32
+}
+
+func (a *libraryAnalyzer) Analyze(_ context.Context, text string, png []byte, _ func(context.Context, llm.ManualUsage) error) (llm.ManualAnalysis, error) {
+	a.attempts.Add(1)
+	if a.fail.Load() {
+		return llm.ManualAnalysis{}, errors.New("simulated provider outage")
+	}
+	if len(png) == 0 {
+		return llm.ManualAnalysis{}, errors.New("missing rendered image")
+	}
+	return llm.ManualAnalysis{Text: text, TextSource: "pdf", Kind: "fault_table",
+		Warnings: []string{}, Faults: []llm.ManualFault{{Code: "E33", Meaning: "test fault", ProbableCauses: []string{"test cause"}}}}, nil
+}
+func (*libraryAnalyzer) Embed(_ context.Context, _, _ string) ([]float32, error) {
+	vector := make([]float32, 1024)
+	vector[0] = 1
+	return vector, nil
+}
+
+type immediateLibraryRetry struct{}
+
+func (immediateLibraryRetry) NextRetry(*rivertype.JobRow) time.Time { return time.Now() }

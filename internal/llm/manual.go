@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -145,9 +146,13 @@ func (a *ManualAnalyzer) manualJSON(ctx context.Context, purpose, prompt, text s
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	start := time.Now()
+	content := []anthropic.ContentBlockParamUnion{anthropic.NewImageBlockBase64("image/png", base64.StdEncoding.EncodeToString(image))}
+	if strings.TrimSpace(text) != "" {
+		content = append(content, anthropic.NewTextBlock(text))
+	}
 	msg, err := a.client.Messages.New(ctx, anthropic.MessageNewParams{
 		Model: manualModel, MaxTokens: 4096, System: []anthropic.TextBlockParam{{Text: prompt}},
-		Messages:     []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(text), anthropic.NewImageBlockBase64("image/png", base64.StdEncoding.EncodeToString(image)))},
+		Messages:     []anthropic.MessageParam{anthropic.NewUserMessage(content...)},
 		OutputConfig: anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: schema}},
 	})
 	if err != nil {
@@ -167,8 +172,13 @@ func (a *ManualAnalyzer) manualJSON(ctx context.Context, purpose, prompt, text s
 	if msg.StopReason != "end_turn" || len(msg.Content) != 1 || msg.Content[0].Type != "text" {
 		return fmt.Errorf("unexpected manual model response")
 	}
-	if err := json.Unmarshal([]byte(msg.Content[0].Text), out); err != nil {
+	decoder := json.NewDecoder(strings.NewReader(msg.Content[0].Text))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(out); err != nil {
 		return fmt.Errorf("decode manual model response: %w", err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return fmt.Errorf("unexpected trailing manual model response")
 	}
 	return nil
 }

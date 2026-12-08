@@ -1120,7 +1120,7 @@ paths:
                 sha256:
                   type: string
                   pattern: '^[0-9a-f]{64}$'
-                  description: Hex-encoded SHA-256 digest. Required when kind is manual; signed into the presigned PUT as x-amz-checksum-sha256.
+                  description: Hex-encoded SHA-256 digest. Required for manuals. The signed PUT sends the digest as x-amz-checksum-sha256 on compatible S3 endpoints or x-amz-meta-sha256 on R2. The API verifies the uploaded bytes before registering a manual.
       responses:
         '201':
           description: Upload slot.
@@ -1135,7 +1135,7 @@ paths:
                   required_headers:
                     type: object
                     additionalProperties: { type: string }
-                    description: Headers the client must send verbatim on the PUT (e.g. Content-Type, x-amz-checksum-sha256).
+                    description: Headers the client must send verbatim on the PUT, including the content type, the conditional write header and the storage-specific digest header when supplied.
                   expires_at: { type: string, format: date-time }
         '413': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }

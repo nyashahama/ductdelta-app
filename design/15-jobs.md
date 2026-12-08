@@ -25,7 +25,7 @@ functions).
 | `Kind` | Queue | Args JSON | Unique key | Max attempts | Timeout | Idempotency contract |
 |---|---|---|---|---|---|---|
 | `send_email` | `urgent` | `{idempotency_key, template, to, vars}` | `idempotency_key` (24 h) | 5 | 15 s | Passes `idempotency_key` to email provider header so retries never send duplicates |
-| `ingest_document` | `ingest` | `{tenant_id, document_id}` | `(tenant_id, document_id)` while queued/running | 3 | 5 m | Validates PDF, sets `documents.status = 'processing'`, inserts `pages` with `ON CONFLICT (document_id, number) DO NOTHING`, enqueues `process_page` per pending page |
+| `ingest_document` | `ingest` | `{tenant_id, document_id}` | `(tenant_id, document_id, generation)` while queued/running | 3 | 5 m | Validates PDF, sets `documents.status = 'processing'`, inserts `pages` with `ON CONFLICT (document_id, number) DO NOTHING`, enqueues `process_page` per pending page |
 | `process_page` | `ingest` | `{tenant_id, document_id, page_id, page_number}` | `page_id` while queued/running | 5 | 2 m | Renders PNG to deterministic key `t/{tid}/pages/{doc}/{n}.png` (overwrite idempotent), transcribes if text < 200 chars, classifies, extracts, writes T5; enqueues `embed_page` + `finish_document`. On 5th attempt failure, marks `pages.status = 'failed'`, `last_error`, and enqueues `finish_document` |
 | `embed_page` | `embed` | `{tenant_id, page_id}` | `page_id` while queued/running | 8 | 30 s | Reads `pages.text`; calls Voyage (`voyage-3-large`); updates `pages.embedding`; no-op if `page` deleted or already embedded with same text hash |
 | `finish_document` | `ingest` | `{tenant_id, document_id}` | `document_id` (unique across `available`/`scheduled`, 5 s snooze) | 5 | 30 s | Locks `documents` row; if `EXISTS (pages WHERE document_id = $1 AND status = 'pending')`, returns `nil` (later page will enqueue again); else sets `ready` (`pages_failed == 0`) or `ready_with_gaps` (`pages_failed > 0`) |
@@ -58,12 +58,13 @@ domain row's `status = 'failed'` and `failure_reason` so the UI never hangs in `
 |---|---|---|---|
 | `photo` | 15 MB | `image/jpeg` (`FF D8 FF`), `image/png` (`89 50 4E 47`), `image/heic` (`ftypheic`/`ftypmif1`) | Decoded and re-encoded to JPEG/PNG on first read (or async on reference) stripping **all** EXIF/GPS/XMP metadata while respecting EXIF orientation; resized to ≤ 1568 px long edge when sent to Claude |
 | `audio` | 20 MB (≤ 120 s) | `audio/aac`, `audio/mp4` (`ftyp`), `audio/wav` (`RIFF....WAVE`) | Magic bytes + container duration verified ≤ 120 s before sending to Deepgram |
-| `manual` | 200 MB (≤ 2,000 pages) | `application/pdf` (`%PDF-`) | R2 verifies `x-amz-checksum-sha256` on PUT; worker checks magic bytes and opens in PDFium; rejects encrypted PDFs (`FPDF_ERR_PASSWORD`) with clear `failure_reason` |
+| `manual` | 200 MB (≤ 2,000 pages) | `application/pdf` (`%PDF-`) | The API checks the SHA-256 of the uploaded bytes. The worker checks magic bytes and opens the file in PDFium. Encrypted PDFs have a clear `failure_reason` |
 | `import` | 50 MB (≤ 50,000 rows) | `text/csv` (valid UTF-8, optional BOM stripped) | Streamed line-by-line with `encoding/csv` |
 
 **PDFium isolation:** PDF rendering runs **only** in `cmd/worker` (never in `cmd/server`),
 under a non-root container UID, with a per-page 30-second context timeout and bounded
-worker concurrency (`ingest` queue) plus container memory limit so a hostile/malformed PDF
+worker concurrency (`ingest` queue). The pinned PDFium WebAssembly runtime has no guest
+filesystem mounts and a 256 MiB memory limit per operation so a hostile/malformed PDF
 cannot take down the API server.
 
 ## 4. CSV import specification (UC12, `run_import`)

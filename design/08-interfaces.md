@@ -105,7 +105,7 @@ loads the full row from `session_events` by `seq`.
 
 | File | Limits | Validation |
 |---|---|---|
-| Manual PDF | ≤ 200 MB, ≤ 2,000 pages | Client supplies `sha256` on `POST /v1/uploads`, enforced by R2 via `x-amz-checksum-sha256` on `PUT`; worker verifies magic bytes, PDFium open, and not encrypted |
+| Manual PDF | ≤ 200 MB, ≤ 2,000 pages | Client supplies `sha256` on `POST /v1/uploads`. The presigned PUT signs the digest as `x-amz-checksum-sha256` on compatible S3 endpoints or `x-amz-meta-sha256` on R2. The API verifies the actual digest before registration. The worker checks PDF magic bytes, page count and encryption |
 | Photo | JPEG/HEIC/PNG ≤ 15 MB | Magic bytes; EXIF location stripped on ingest |
 | Audio | AAC/M4A/WAV ≤ 2 minutes | Magic bytes; duration |
 | CSV import | UTF-8, header row, ≤ 50,000 rows | Per-row validation with an error report |

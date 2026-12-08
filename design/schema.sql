@@ -703,6 +703,13 @@ ALTER TABLE auth_codes
   ADD COLUMN purpose text NOT NULL DEFAULT 'issue' CHECK (purpose IN ('issue', 'verify')),
   ADD COLUMN sign_in_user_id uuid;
 
+-- 00010_library_ingest_generations.sql
+
+-- A manual retry must get its own River uniqueness key even while the
+-- previous attempt's terminal state is being acknowledged.
+ALTER TABLE documents ADD COLUMN ingest_generation integer NOT NULL DEFAULT 1 CHECK (ingest_generation > 0);
+ALTER TABLE pages ADD COLUMN ingest_generation integer NOT NULL DEFAULT 1 CHECK (ingest_generation > 0);
+
 -- 00030_job_create_fingerprint.sql
 -- Keep retry comparison stable when a job's assignment or fault changes.
 ALTER TABLE jobs ADD COLUMN create_fingerprint bytea
