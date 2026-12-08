@@ -224,5 +224,11 @@ fi
 
 base_urls="$(IFS=,; echo "${urls[*]}")"
 echo "traffic_start_utc=$(date -u +%FT%TZ)" | tee "$run/traffic-start.txt"
+k6_status=0
 FIXTURE_FILE="$run/fixture.json" LOAD_PROFILE="$profile" BASE_URLS="$base_urls" ARTIFACT_DIR="$run" \
-  "${K6_BIN:-k6}" run "$run/design_point.js" 2>&1 | tee "$run/k6.log"
+  "${K6_BIN:-k6}" run "$run/design_point.js" 2>&1 | tee "$run/k6.log" || k6_status=$?
+for ((i=0; i<3; i++)); do
+  curl -fsS --max-time 3 "http://127.0.0.1:$((metrics_start+i))/metrics" | \
+    awk -v server="$((i+1))" '/^ductdelta_library_searches_total\{/ {print server, $0}'
+done >"$run/search-modes.txt"
+exit "$k6_status"

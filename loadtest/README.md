@@ -29,7 +29,7 @@ filesystem path with `DD_LOAD_PARENT`. Avoid a RAM-backed filesystem for the
 full fixture. The script prints the run directory and removes its database and
 synthetic credentials on exit. If the full seed succeeds and a later stage
 fails, it keeps the stopped fixture so the next attempt can reuse the index.
-It retains the raw metrics and server logs.
+It retains the raw metrics and server logs. After k6 finishes, `search-modes.txt` records how many completed rankings on each server used a query embedding or full text alone.
 `DD_LOAD_KEEP_DB=1` retains the private fixture for a separate local inspection.
 Pass `seed-only` as the second recipe argument to build and probe the dataset
 without waiting for the sustained HTTP workload. Keep a stopped fixture, then

@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 	"github.com/nyashahama/ductdelta-app/internal/store/db"
 	"github.com/pgvector/pgvector-go"
 )
@@ -81,5 +82,8 @@ func (s *SearchStore) RankPages(ctx context.Context, tenant domain.TenantID, req
 		}
 		return nil
 	})
+	if err == nil {
+		observe.LibrarySearch(len(vec) > 0)
+	}
 	return result, err
 }
