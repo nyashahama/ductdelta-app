@@ -12,32 +12,25 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store/db"
 )
 
-const identityUserColumns = `id::text, email::text, name, role, active, version`
-
 func (i *Identity) ListUsers(ctx context.Context, principal auth.Principal, before domain.UserID, limit int) ([]auth.User, error) {
+	if limit < 1 || limit > 101 {
+		return nil, domain.ErrBadRequest
+	}
 	items := []auth.User{}
 	err := WithTenantTx(ctx, i.pool, principal.TenantID.String(), func(tx pgx.Tx) error {
-		var cursor *string
-		if !before.IsZero() {
-			id := before.String()
-			cursor = &id
-		}
-		rows, err := tx.Query(ctx, `SELECT `+identityUserColumns+`
-			FROM users WHERE ($1::uuid IS NULL OR id < $1) ORDER BY id DESC LIMIT $2`, cursor, limit)
+		rows, err := db.New(tx).ListTenantUsers(ctx, db.ListTenantUsersParams{
+			BeforeID: pgUUID(before), PageSize: int64(limit),
+		})
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			user, err := scanIdentityUser(rows)
-			if err != nil {
-				return err
-			}
-			items = append(items, user)
+		for _, row := range rows {
+			items = append(items, identityUser(row))
 		}
-		return rows.Err()
+		return nil
 	})
 	return items, err
 }
@@ -54,18 +47,21 @@ func (i *Identity) InviteUser(ctx context.Context, principal auth.Principal, inp
 			return err
 		}
 		fingerprint := hex.EncodeToString(hash[:])
-		user, err = scanIdentityUser(tx.QueryRow(ctx, `INSERT INTO users (id, tenant_id, email, name, role)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING
-			RETURNING `+identityUserColumns, input.ID.String(), principal.TenantID.String(), input.Email, input.Name, input.Role))
+		q := db.New(tx)
+		inserted, err := q.InsertInvitedUser(ctx, db.InsertInvitedUserParams{
+			ID: pgUUID(input.ID), TenantID: pgUUID(principal.TenantID),
+			Email: input.Email, Name: input.Name, Role: string(input.Role),
+		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			user, err = findInvitation(ctx, tx, input.ID, fingerprint)
+			user, err = findInvitation(ctx, q, input.ID, fingerprint)
 			return err
 		}
 		if err != nil {
 			return err
 		}
-		var tenantName string
-		if err := tx.QueryRow(ctx, `SELECT name FROM tenants WHERE id = $1 AND status = 'active'`, principal.TenantID.String()).Scan(&tenantName); err != nil {
+		user = identityUser(inserted)
+		tenantName, err := q.GetActiveTenantName(ctx, pgUUID(principal.TenantID))
+		if err != nil {
 			return err
 		}
 		if err := i.queue.Insert(ctx, tx, domain.EmailMessage{
@@ -78,30 +74,31 @@ func (i *Identity) InviteUser(ctx context.Context, principal auth.Principal, inp
 		}
 		created = true
 		return recordIdentityAudit(ctx, tx, principal.TenantID, principal.UserID,
-			"user_invited", "user", user.ID.String(), requestID, map[string]any{
+			"user_invited", "user", pgUUID(user.ID), requestID, map[string]any{
 				"role": user.Role, "request_hash": fingerprint,
 			})
 	})
 	return user, created, err
 }
 
-func findInvitation(ctx context.Context, tx pgx.Tx, id domain.UserID, fingerprint string) (auth.User, error) {
-	user, err := scanIdentityUser(tx.QueryRow(ctx, `SELECT `+identityUserColumns+` FROM users WHERE id = $1`, id.String()))
+func findInvitation(ctx context.Context, q *db.Queries, id domain.UserID, fingerprint string) (auth.User, error) {
+	row, err := q.GetIdentityUser(ctx, pgUUID(id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.User{}, domain.ErrConflict
 	}
 	if err != nil {
 		return auth.User{}, err
 	}
-	var same bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit_log WHERE subject_type = 'user'
-		AND subject_id = $1 AND action = 'user_invited' AND detail->>'request_hash' = $2)`, id.String(), fingerprint).Scan(&same); err != nil {
+	same, err := q.HasInvitationFingerprint(ctx, db.HasInvitationFingerprintParams{
+		SubjectID: pgUUID(id), RequestHash: fingerprint,
+	})
+	if err != nil {
 		return auth.User{}, err
 	}
 	if !same {
 		return auth.User{}, domain.ErrIdempotencyMismatch
 	}
-	return user, nil
+	return identityUser(row), nil
 }
 
 func (i *Identity) UpdateUser(ctx context.Context, principal auth.Principal, input auth.UserUpdate, requestID string) (auth.User, error) {
@@ -111,6 +108,7 @@ func (i *Identity) UpdateUser(ctx context.Context, principal auth.Principal, inp
 		if err != nil {
 			return err
 		}
+		q := db.New(tx)
 		var hash [32]byte
 		if !input.IdempotencyKey.IsZero() {
 			hash, err = identityRequestHash("update_user", principal.UserID, input)
@@ -118,18 +116,19 @@ func (i *Identity) UpdateUser(ctx context.Context, principal auth.Principal, inp
 				return err
 			}
 			var found bool
-			user, found, err = replayUserUpdate(ctx, tx, input.IdempotencyKey, hash)
+			user, found, err = replayUserUpdate(ctx, q, input.IdempotencyKey, hash)
 			if err != nil || found {
 				return err
 			}
 		}
-		current, err := scanIdentityUser(tx.QueryRow(ctx, `SELECT `+identityUserColumns+` FROM users WHERE id = $1 FOR UPDATE`, input.ID.String()))
+		row, err := q.LockIdentityUser(ctx, pgUUID(input.ID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
+		current := identityUser(row)
 		if current.Version != input.Version {
 			return &domain.VersionMismatchError{Current: current}
 		}
@@ -137,9 +136,13 @@ func (i *Identity) UpdateUser(ctx context.Context, principal auth.Principal, inp
 		if err != nil || input.IdempotencyKey.IsZero() {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO idempotency_keys (tenant_id, key, request_hash, status_code, response)
-			VALUES ($1, $2, $3, 200, $4)`, principal.TenantID.String(), input.IdempotencyKey.String(), hash[:], user)
-		return err
+		raw, err := json.Marshal(user)
+		if err != nil {
+			return err
+		}
+		return q.InsertIdentityUpdateResponse(ctx, db.InsertIdentityUpdateResponseParams{
+			TenantID: pgUUID(principal.TenantID), Key: pgUUID(input.IdempotencyKey), RequestHash: hash[:], Response: raw,
+		})
 	})
 	return user, err
 }
@@ -171,47 +174,43 @@ func applyUserPatch(ctx context.Context, tx pgx.Tx, principal auth.Principal, cu
 		return auth.User{}, domain.ErrInvalidTransition
 	}
 
-	next, err := scanIdentityUser(tx.QueryRow(ctx, `UPDATE users SET name = $2, role = $3, active = $4,
-		deactivated_at = CASE WHEN $4 THEN NULL ELSE coalesce(deactivated_at, now()) END
-		WHERE id = $1 AND (NOT $4 OR anonymized_at IS NULL)
-		RETURNING `+identityUserColumns, current.ID.String(), next.Name, next.Role, next.Active))
+	q := db.New(tx)
+	updated, err := q.UpdateIdentityUser(ctx, db.UpdateIdentityUserParams{
+		ID: pgUUID(current.ID), Name: next.Name, Role: string(next.Role), Active: next.Active,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.User{}, domain.ErrInvalidTransition
 	}
 	if err != nil {
 		return auth.User{}, err
 	}
+	next = identityUser(updated)
 	if current.Active && !next.Active {
-		if err := revokeUserSessions(ctx, tx, current); err != nil {
+		if err := revokeUserSessions(ctx, q, current); err != nil {
 			return auth.User{}, err
 		}
 	}
 	err = recordIdentityAudit(ctx, tx, principal.TenantID, principal.UserID,
-		"user_updated", "user", current.ID.String(), requestID, detail)
+		"user_updated", "user", pgUUID(current.ID), requestID, detail)
 	return next, err
 }
 
-func revokeUserSessions(ctx context.Context, tx pgx.Tx, user auth.User) error {
-	if _, err := tx.Exec(ctx, `UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, user.ID.String()); err != nil {
+func revokeUserSessions(ctx context.Context, q *db.Queries, user auth.User) error {
+	if err := q.RevokeUserSessions(ctx, pgUUID(user.ID)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE auth_codes SET used_at = now()
-		WHERE email = $1 AND purpose = 'issue' AND sign_in_user_id = $2 AND used_at IS NULL`, user.Email, user.ID.String())
-	return err
+	return q.InvalidateUserCodes(ctx, db.InvalidateUserCodesParams{
+		Email: user.Email, SignInUserID: pgUUID(user.ID),
+	})
 }
 
 func lockActiveAdmins(ctx context.Context, tx pgx.Tx, actingUserID domain.UserID) (int, error) {
-	rows, err := tx.Query(ctx, `SELECT u.id::text FROM users u JOIN tenants t ON t.id = u.tenant_id
-		WHERE u.active AND u.role = 'admin' AND t.status = 'active' ORDER BY u.id FOR UPDATE OF u`)
-	if err != nil {
-		return 0, err
-	}
-	admins, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	admins, err := db.New(tx).LockActiveTenantAdmins(ctx)
 	if err != nil {
 		return 0, err
 	}
 	for _, id := range admins {
-		if id == actingUserID.String() {
+		if id.Bytes == actingUserID {
 			return len(admins), nil
 		}
 	}
@@ -226,32 +225,27 @@ func identityRequestHash(operation string, actor domain.UserID, input any) ([32]
 	return sha256.Sum256(append([]byte(operation+":"+actor.String()+":"), data...)), nil
 }
 
-func replayUserUpdate(ctx context.Context, tx pgx.Tx, key domain.IdempotencyKey, hash [32]byte) (auth.User, bool, error) {
+func replayUserUpdate(ctx context.Context, q *db.Queries, key domain.IdempotencyKey, hash [32]byte) (auth.User, bool, error) {
 	var user auth.User
-	var original, raw []byte
-	err := tx.QueryRow(ctx, `SELECT request_hash, response FROM idempotency_keys WHERE key = $1`, key.String()).Scan(&original, &raw)
+	stored, err := q.GetIdentityUpdateResponse(ctx, pgUUID(key))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return user, false, nil
 	}
 	if err != nil {
 		return user, false, err
 	}
-	if !bytes.Equal(original, hash[:]) {
+	if !bytes.Equal(stored.RequestHash, hash[:]) {
 		return user, false, domain.ErrIdempotencyMismatch
 	}
-	if err := json.Unmarshal(raw, &user); err != nil {
+	if err := json.Unmarshal(stored.Response, &user); err != nil {
 		return user, false, fmt.Errorf("decode stored user response: %w", err)
 	}
 	return user, true, nil
 }
 
-func scanIdentityUser(row pgx.Row) (auth.User, error) {
-	var user auth.User
-	var id string
-	if err := row.Scan(&id, &user.Email, &user.Name, &user.Role, &user.Active, &user.Version); err != nil {
-		return user, err
+func identityUser(row db.User) auth.User {
+	return auth.User{
+		ID: domain.UserID(row.ID.Bytes), Email: row.Email, Name: row.Name,
+		Role: auth.Role(row.Role), Active: row.Active, Version: int(row.Version),
 	}
-	var err error
-	user.ID, err = domain.ParseUserID(id)
-	return user, err
 }
