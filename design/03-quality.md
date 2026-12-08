@@ -55,6 +55,8 @@ in **2 min 59.82 s**, with the same two source reads. The group peaked at
 483,094,528 bytes (460.7 MiB) and recorded zero out-of-memory events. Three
 separate cold PDFium runs in the release container, each limited to one CPU
 and 1 GiB, rendered and read back the test page in 5.59, 8.18 and 6.10 s.
+Repeating the documented command produced all 300 embeddings in **2 min 13.10 s**
+at a peak of 429.6 MiB. Both source downloads matched the registered size.
 These timings cover the local software path. Live inference latency, live
 object storage latency and p95 require further runs.
 
