@@ -92,6 +92,8 @@ func parse(args []string, stderr io.Writer) (operation, error) {
 				return nil
 			}, nil
 		}
+	case "backfill-embeddings", "rebuild-session-states":
+		return backfillCommand(args[0], fs, parseFlags)
 	case "provision-tenant":
 		var in store.TenantSetup
 		fs.StringVar(&in.Name, "name", "", "company name")
