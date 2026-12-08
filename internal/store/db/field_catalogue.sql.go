@@ -85,7 +85,7 @@ const catalogueModelsForManufacturer = `-- name: CatalogueModelsForManufacturer 
 SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
 FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE m.name = $1
-ORDER BY e.id
+ORDER BY e.family, e.id
 `
 
 type CatalogueModelsForManufacturerRow struct {

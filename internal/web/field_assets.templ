@@ -80,9 +80,26 @@ templ fieldAssetForm(data assetFormData) {
 	}
 	<h2>Enter asset details</h2>
 	if len(data.Sites) > 0 {
-		<form method="post" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/asset") }>
+		if data.PhotoEnabled {
+			<form data-nameplate-reader>
+				<label for="nameplate-photo">Read a nameplate photo</label>
+				<input id="nameplate-photo" type="file" accept="image/jpeg,image/png,image/heic" capture="environment" required/>
+				<button type="submit">Read nameplate</button>
+				<p role="status" data-nameplate-status></p>
+			</form>
+			<form data-nameplate-match hidden method="post" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/asset") }>
+				@assetActionFields(data)
+				<input type="hidden" name="asset_id"/>
+				<button type="submit">Link matching asset</button>
+			</form>
+		} else {
+			<p>Photo recognition is unavailable. Enter the nameplate details below.</p>
+		}
+		<form data-asset-manual method="post" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/asset") }>
 			@assetActionFields(data)
 			<input type="hidden" name="new_asset_id" value={ data.AssetID }/>
+			<input type="hidden" name="nameplate_photo_key"/>
+			<input type="hidden" name="equipment_model_id"/>
 			<label for="asset-site">Site</label>
 			<select id="asset-site" name="site_id" required>
 				<option value="">Select a site</option>

@@ -13,6 +13,7 @@ func (h fieldHandlers) registerAssetRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /v1/sites/{id}", h.patchSite)
 	mux.HandleFunc("GET /v1/assets", h.listAssets)
 	mux.HandleFunc("POST /v1/assets", h.createAsset)
+	mux.HandleFunc("POST /v1/assets/identify", h.identifyNameplate)
 	mux.HandleFunc("GET /v1/assets/{id}", h.getAsset)
 	mux.HandleFunc("PATCH /v1/assets/{id}", h.patchAsset)
 	mux.HandleFunc("GET /app/assets/{id}", h.assetPage)

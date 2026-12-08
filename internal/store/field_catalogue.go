@@ -110,12 +110,47 @@ func matchEquipmentModel(ctx context.Context, q *db.Queries, manufacturer, model
 		if match == nil || match[1] <= 0 {
 			continue
 		}
-		if match[1] > bestLength {
+		if len(row.ModelPattern) > bestLength {
 			found := equipmentModel(db.CatalogueModelByIDRow(row))
-			best, bestLength = &found, match[1]
-		} else if match[1] == bestLength {
-			best = nil
+			best, bestLength = &found, len(row.ModelPattern)
 		}
 	}
 	return best, nil
+}
+
+func (f *Field) MatchNameplate(ctx context.Context, actor auth.Principal, fields domain.NameplateFields) (domain.Identification, error) {
+	result := domain.Identification{Fields: fields}
+	if fields.Manufacturer.Value == nil {
+		return result, nil
+	}
+	manufacturer := *fields.Manufacturer.Value
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		q := db.New(tx)
+		if fields.Model.Value != nil {
+			match, err := matchEquipmentModel(ctx, q, manufacturer, *fields.Model.Value)
+			if err != nil {
+				return err
+			}
+			result.EquipmentModel = match
+		}
+		if fields.Serial.Value == nil {
+			return nil
+		}
+		assetID, err := q.FindAssetBySerial(ctx, db.FindAssetBySerialParams{
+			Manufacturer: manufacturer, Serial: fieldText(fields.Serial.Value),
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		asset, err := q.GetFieldAsset(ctx, assetID)
+		if err == nil {
+			record := fieldAsset(asset)
+			result.ExistingAsset = &record
+		}
+		return err
+	})
+	return result, err
 }

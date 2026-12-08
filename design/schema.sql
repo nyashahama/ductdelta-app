@@ -910,3 +910,8 @@ CREATE POLICY model_call_reservations_tenant ON model_call_reservations
   USING (tenant_id = current_tenant()) WITH CHECK (tenant_id = current_tenant());
 GRANT SELECT, INSERT, UPDATE, DELETE ON diagnostic_admissions, model_call_reservations TO ductdelta_app;
 
+
+-- 00062_field_model_admission.sql
+ALTER TABLE model_call_reservations DROP CONSTRAINT model_call_reservations_purpose_check;
+ALTER TABLE model_call_reservations ADD CONSTRAINT model_call_reservations_purpose_check
+  CHECK (purpose IN ('step', 'label_outcome', 'bench', 'nameplate', 'draft_fix'));

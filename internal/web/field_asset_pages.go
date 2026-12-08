@@ -11,13 +11,14 @@ import (
 )
 
 type assetFormData struct {
-	Job         domain.JobRecord
-	Sites       []domain.SiteRecord
-	Assets      []domain.AssetRecord
-	CSRF        string
-	AssetID     string
-	MutationKey string
-	Duplicate   *domain.AssetRecord
+	PhotoEnabled bool
+	Job          domain.JobRecord
+	Sites        []domain.SiteRecord
+	Assets       []domain.AssetRecord
+	CSRF         string
+	AssetID      string
+	MutationKey  string
+	Duplicate    *domain.AssetRecord
 }
 
 func (h fieldHandlers) assetPage(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +56,7 @@ func (h fieldHandlers) renderLinkAssetPage(w http.ResponseWriter, r *http.Reques
 func (h fieldHandlers) assetLinkData(r *http.Request, job domain.JobRecord) (assetFormData, error) {
 	actor := fieldActor(r)
 	data := assetFormData{
-		Job: job, CSRF: h.creds.CSRF(actor.SessionID.String()), AssetID: newFieldKey(), MutationKey: newFieldKey(),
+		Job: job, CSRF: h.creds.CSRF(actor.SessionID.String()), AssetID: newFieldKey(), MutationKey: newFieldKey(), PhotoEnabled: h.features.Assistant.CanReadNameplate(),
 	}
 	var err error
 	data.Sites, err = h.service.Sites(r.Context(), actor, domain.SiteFilter{Query: r.URL.Query().Get("site"), Limit: 100})
@@ -110,10 +111,22 @@ func newAssetFromForm(r *http.Request) (domain.AssetInput, error) {
 	if err != nil {
 		return domain.AssetInput{}, err
 	}
-	return domain.AssetInput{
+	input := domain.AssetInput{
 		ID: assetID, SiteID: siteID, ManufacturerText: r.PostForm.Get("manufacturer_text"), ModelText: r.PostForm.Get("model_text"),
 		Serial: formText(r, "serial"), Refrigerant: formText(r, "refrigerant"), Voltage: formText(r, "voltage"),
-	}, nil
+	}
+	if raw := r.PostForm.Get("equipment_model_id"); raw != "" {
+		id, err := domain.ParseEquipmentModelID(raw)
+		if err != nil {
+			return domain.AssetInput{}, err
+		}
+		input.EquipmentModelID = &id
+	}
+	if raw := r.PostForm.Get("nameplate_photo_key"); raw != "" {
+		key := domain.UploadKey(raw)
+		input.NameplatePhotoKey = &key
+	}
+	return input, nil
 }
 
 func formText(r *http.Request, field string) *string {

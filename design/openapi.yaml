@@ -806,7 +806,7 @@ paths:
       responses:
         '401': { $ref: '#/components/responses/Problem' }
         '200':
-          description: Draft from the accepted, validated conclusion for the tech to edit. An unavailable conclusion returns empty draft fields. Nothing is saved.
+          description: Checked draft from the session findings and accepted conclusion. If the assistant is unavailable, X-DuctDelta-Draft is fallback and the response uses the accepted conclusion or empty draft fields. No fix record is saved.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FixRecordDraft' }

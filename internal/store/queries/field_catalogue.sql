@@ -32,4 +32,4 @@ WHERE e.manufacturer_id = sqlc.arg(manufacturer_id) AND e.family = sqlc.arg(fami
 SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
 FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE m.name = sqlc.arg(manufacturer)
-ORDER BY e.id;
+ORDER BY e.family, e.id;

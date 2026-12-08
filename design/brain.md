@@ -144,7 +144,7 @@ escalation card.
 One call (`claude-haiku-5-5`, `draft_fix.md`, structured output) over the session's
 effective findings and accepted conclusion returning `FixRecordDraft`
 (`{root_cause, action, fault_codes[], parts_used[]}`). Logged in `llm_calls` with
-`purpose = 'draft_fix'`. Never writes to the database.
+`purpose = 'draft_fix'`. A rejected, over-budget, or unavailable draft falls back to the accepted conclusion or a blank form. Only technician confirmation writes a fix record.
 
 ## 4. Nameplate identification (`brain.IdentifyAsset`)
 

@@ -267,15 +267,8 @@ func domainValidationMessage(err error) (string, bool) {
 	return "", false
 }
 
-type fieldFixDraft struct {
-	RootCause  string           `json:"root_cause"`
-	Action     string           `json:"action"`
-	FaultCodes []string         `json:"fault_codes"`
-	PartsUsed  []domain.FixPart `json:"parts_used"`
-}
-
-func diagnosisFixDraft(data fieldSessionData) fieldFixDraft {
-	draft := fieldFixDraft{FaultCodes: []string{}, PartsUsed: []domain.FixPart{}}
+func diagnosisFixDraft(data fieldSessionData) domain.FixDraft {
+	draft := domain.FixDraft{FaultCodes: []string{}, PartsUsed: []domain.FixPart{}}
 	if data.State.Status != domain.SessionConcluded || data.State.Conclusion == nil {
 		return draft
 	}
@@ -294,7 +287,12 @@ func (h fieldHandlers) fixDraft(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, err)
 		return
 	}
-	identityJSON(w, http.StatusOK, diagnosisFixDraft(data))
+	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.State)
+	if err != nil {
+		w.Header().Set("X-DuctDelta-Draft", "fallback")
+		draft = diagnosisFixDraft(data)
+	}
+	identityJSON(w, http.StatusOK, draft)
 }
 
 func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request) {
@@ -307,7 +305,12 @@ func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request
 	if data.State.Symptom != nil {
 		form.Fix.Symptom = data.State.Symptom.Text
 	}
-	draft := diagnosisFixDraft(data)
+	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.State)
+	if err != nil {
+		draft = diagnosisFixDraft(data)
+		form.Message = "The assistant draft is unavailable. Review the details and enter the repair you performed."
+	}
+	form.Fix.FaultCodes = draft.FaultCodes
 	form.Fix.RootCause, form.Fix.Action = draft.RootCause, draft.Action
 	form.Fix.AcceptedBrainConclusion = data.State.Status == domain.SessionConcluded && data.State.Conclusion != nil
 	// Suggested parts may be useful context, but the confirmed ledger must

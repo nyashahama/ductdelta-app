@@ -20,6 +20,7 @@ var fieldScript string
 
 // FieldFeatures connects optional field surfaces to their application services.
 type FieldFeatures struct {
+	Assistant *app.FieldAssistant
 	Diagnosis *app.Diagnosis
 	Sessions  SessionNotifier
 	Identity  *app.Identity
