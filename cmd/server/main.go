@@ -40,16 +40,27 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// After a forced stop, process exit closes the database descriptors. Waiting
+	// for borrowed connections or handlers here could exceed the rollout grace.
+	forced := false
 	pool, err := store.OpenPool(ctx, cfg.DatabaseURL, cfg.DBMinConns, cfg.DBMaxConns)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer func() {
+		if !forced {
+			pool.Close()
+		}
+	}()
 	hub, err := store.OpenNotifyHub(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
-	defer hub.Close()
+	defer func() {
+		if !forced {
+			hub.Close()
+		}
+	}()
 	logger = cfg.Logger(os.Stdout)
 	stopMetrics, err := observe.Listen(cfg.MetricsAddr, logger)
 	if err != nil {
@@ -72,12 +83,11 @@ func run(logger *slog.Logger) error {
 	}
 	pages := store.NewSearchStore(pool)
 	generationCtx, stopGeneration := context.WithCancel(ctx)
+	defer stopGeneration()
 	svc, err := services.New(generationCtx, cfg, logger, store.NewSessions(pool), pages, store.NewLibraryStore(pool, queueClient))
 	if err != nil {
-		stopGeneration()
 		return err
 	}
-	defer func() { stopGeneration(); svc.Diagnosis.Wait() }()
 	fieldRepo := store.NewField(pool)
 	web.RegisterField(mux, app.NewField(fieldRepo, svc.Library), credentials, web.FieldFeatures{
 		Diagnosis: svc.Diagnosis, Sessions: hub, Identity: identity,
@@ -89,10 +99,12 @@ func run(logger *slog.Logger) error {
 	web.RegisterTenantData(mux, app.NewTenantData(store.NewTenantData(pool, queueClient), svc.Objects), web.Principal, credentials)
 	web.RegisterSync(mux)
 	web.RegisterAuth(mux, identity, credentials, strings.HasPrefix(cfg.BaseURL, "https://"))
+	requestCtx, stopRequests := context.WithCancel(context.Background())
+	defer stopRequests()
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
-		Handler:           web.Middleware(cfg, logger, web.Authenticate(identity, credentials, mux)),
+		BaseContext:       func(net.Listener) context.Context { return requestCtx },
+		Handler:           web.CancelStreamsOnShutdown(ctx, web.Middleware(cfg, logger, web.Authenticate(identity, credentials, mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -102,9 +114,15 @@ func run(logger *slog.Logger) error {
 		serveErr <- srv.ListenAndServe()
 	}()
 
+	forceClose := func(err error) error {
+		forced = true
+		closeErr := srv.Close()
+		stopRequests()
+		return errors.Join(err, closeErr)
+	}
 	select {
 	case err := <-serveErr:
-		return err
+		return forceClose(err)
 	case <-ctx.Done():
 	}
 
@@ -112,10 +130,23 @@ func run(logger *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
+		return forceClose(err)
 	}
 	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
-		return err
+		return forceClose(err)
 	}
-	return nil
+
+	// Handlers can launch a generation. Join only after they have drained so
+	// none can add work while Wait observes an empty group.
+	generationsDone := make(chan struct{})
+	go func() {
+		svc.Diagnosis.Wait()
+		close(generationsDone)
+	}()
+	select {
+	case <-generationsDone:
+		return nil
+	case <-shutdownCtx.Done():
+		return forceClose(shutdownCtx.Err())
+	}
 }

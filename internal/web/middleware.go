@@ -140,6 +140,22 @@ func validRequestID(s string) bool {
 	return true
 }
 
+// CancelStreamsOnShutdown gives diagnosis streams a shorter lifetime than
+// ordinary requests. Reconnecting clients can replay durable session events.
+func CancelStreamsOnShutdown(shutdown context.Context, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isIdentityStream(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		stop := context.AfterFunc(shutdown, cancel)
+		defer stop()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
 func Middleware(c config.Config, log *slog.Logger, next http.Handler) http.Handler {
 	https := strings.HasPrefix(c.BaseURL, "https://")
 	return http.HandlerFunc(func(base http.ResponseWriter, r *http.Request) {
