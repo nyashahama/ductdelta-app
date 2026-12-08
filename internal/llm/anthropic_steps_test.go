@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"math"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
 func TestDiagnosticRequestIsStructuredAndBoundsTools(t *testing.T) {
@@ -95,5 +97,31 @@ data: {"type":"message_stop"}
 	if err != nil || string(got.Output) != `{"kind":"ask"}` || got.Usage.RequestID != "synthetic-request" || got.Usage.InputTokens != 20 ||
 		got.Usage.OutputTokens != 8 || got.Usage.CacheReadTokens != 10 || !json.Valid(got.AssistantJSON) {
 		t.Fatalf("SDK response = %+v, %v", got, err)
+	}
+}
+
+func TestStepImageReceivesAuthenticatedScope(t *testing.T) {
+	who := StepIdentity{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}}
+	var seen StepIdentity
+	model, err := NewAnthropicSteps("synthetic", func(_ context.Context, id StepIdentity, key string) (string, []byte, error) {
+		seen = id
+		if key != "synthetic-photo" {
+			t.Errorf("unexpected key %s", key)
+		}
+		return "image/png", []byte("fixture"), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := TurnRequest{Identity: who, Messages: []TurnMessage{{Role: "user", Text: "Symptom", ImageKeys: []string{"synthetic-photo"}}}}
+	params, err := model.params(t.Context(), request)
+	if err != nil || seen != who || len(params.Messages[0].Content) != 2 {
+		t.Fatalf("scoped image = %v %v", seen, err)
+	}
+	request.Identity = StepIdentity{}
+	seen = StepIdentity{}
+	params, err = model.params(t.Context(), request)
+	if err != nil || seen != (StepIdentity{}) || len(params.Messages[0].Content) != 1 {
+		t.Fatalf("unscoped image loaded = %v %v", seen, err)
 	}
 }

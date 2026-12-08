@@ -117,7 +117,7 @@ func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id dom
 	defer cancel()
 	go d.heartbeat(ctx, tenant, id, lease)
 	input := brain.Input{
-		Tenant: tenant, Events: generation.Events,
+		Tenant: tenant, StartedBy: generation.StartedBy, Events: generation.Events,
 		Context: brain.Context{JobID: generation.JobID, AssetID: generation.AssetID, EquipmentModelID: generation.ModelID,
 			Nameplate: generation.Nameplate, UnitSystem: generation.UnitSystem},
 		Progress:   func(stage string) { _ = d.repo.StepProgress(ctx, id, stage) },

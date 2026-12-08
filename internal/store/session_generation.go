@@ -13,6 +13,7 @@ import (
 
 type SessionGeneration struct {
 	StoredSession
+	StartedBy  domain.UserID
 	AssetID    domain.AssetID
 	ModelID    *domain.EquipmentModelID
 	Nameplate  string
@@ -33,15 +34,20 @@ func (s *Sessions) Generation(ctx context.Context, tenant domain.TenantID, id do
 			return err
 		}
 		result.StoredSession = row.StoredSession
-		var asset string
+		var asset, startedBy string
 		var model *string
 		err = tx.QueryRow(ctx, `SELECT a.id::text,a.equipment_model_id::text,
-		    concat_ws(' ',a.manufacturer_text,a.model_text,a.refrigerant,a.voltage),t.unit_system
-		    FROM jobs j JOIN assets a ON a.id=j.asset_id JOIN tenants t ON t.id=j.tenant_id WHERE j.id=$1`,
-			row.JobID.String()).Scan(&asset, &model, &result.Nameplate, &result.UnitSystem)
+		    concat_ws(' ',a.manufacturer_text,a.model_text,a.refrigerant,a.voltage),t.unit_system,s.started_by::text
+		    FROM jobs j JOIN assets a ON a.id=j.asset_id JOIN tenants t ON t.id=j.tenant_id
+		    JOIN sessions s ON s.job_id=j.id WHERE j.id=$1 AND s.id=$2`,
+			row.JobID.String(), id.String()).Scan(&asset, &model, &result.Nameplate, &result.UnitSystem, &startedBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
 		}
+		if err != nil {
+			return err
+		}
+		result.StartedBy, err = domain.ParseUserID(startedBy)
 		if err != nil {
 			return err
 		}

@@ -14,7 +14,7 @@ import (
 )
 
 // StepImage reads an already authorized object reference from the blob provider.
-type StepImage func(context.Context, string) (mediaType string, data []byte, err error)
+type StepImage func(context.Context, StepIdentity, string) (mediaType string, data []byte, err error)
 
 type AnthropicSteps struct {
 	client anthropic.Client
@@ -111,7 +111,7 @@ func (a *AnthropicSteps) params(ctx context.Context, req TurnRequest) (anthropic
 		for _, tool := range msg.Tools {
 			response := anthropic.NewToolResultBlock(tool.ID, tool.Text, tool.Error)
 			for _, key := range tool.ImageKeys {
-				if img := a.imageBlock(ctx, key); img.OfImage != nil {
+				if img := a.imageBlock(ctx, req.Identity, key); img.OfImage != nil {
 					response.OfToolResult.Content = append(response.OfToolResult.Content, anthropic.ToolResultBlockParamContentUnion{OfImage: img.OfImage})
 				}
 			}
@@ -125,7 +125,7 @@ func (a *AnthropicSteps) params(ctx context.Context, req TurnRequest) (anthropic
 			blocks = append(blocks, text)
 		}
 		for _, key := range msg.ImageKeys {
-			if block := a.imageBlock(ctx, key); block.OfImage != nil {
+			if block := a.imageBlock(ctx, req.Identity, key); block.OfImage != nil {
 				blocks = append(blocks, block)
 			}
 		}
@@ -140,9 +140,9 @@ func (a *AnthropicSteps) params(ctx context.Context, req TurnRequest) (anthropic
 	return params, nil
 }
 
-func (a *AnthropicSteps) imageBlock(ctx context.Context, key string) anthropic.ContentBlockParamUnion {
-	if a.image != nil {
-		media, data, err := a.image(ctx, key)
+func (a *AnthropicSteps) imageBlock(ctx context.Context, identity StepIdentity, key string) anthropic.ContentBlockParamUnion {
+	if a.image != nil && !identity.TenantID.IsZero() && !identity.UserID.IsZero() {
+		media, data, err := a.image(ctx, identity, key)
 		if err == nil && len(data) > 0 && len(data) <= 3_750_000 {
 			switch media {
 			case "image/png", "image/jpeg", "image/webp", "image/gif":

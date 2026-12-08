@@ -35,7 +35,7 @@ func (s *Sessions) BrainPages(ctx context.Context, tenant domain.TenantID, ids [
 		strings = append(strings, id.String())
 	}
 	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT p.id::text,d.title,p.number,p.kind,left(p.text,8000),p.warnings,p.image_key
+		rows, err := tx.Query(ctx, `SELECT p.id::text,d.id::text,d.title,p.number,p.kind,left(p.text,8000),p.warnings,p.image_key
 			FROM unnest($1::text[]) WITH ORDINALITY AS selected(id,rank)
 			JOIN pages p ON p.id=selected.id::uuid JOIN documents d ON d.id=p.document_id
 			WHERE p.status='done' AND d.status IN ('ready','ready_with_gaps') ORDER BY selected.rank`, strings)
@@ -44,14 +44,17 @@ func (s *Sessions) BrainPages(ctx context.Context, tenant domain.TenantID, ids [
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var raw string
+			var raw, document string
 			var page BrainPage
-			if err := rows.Scan(&raw, &page.DocumentTitle, &page.Number, &page.Kind, &page.Text, &page.Warnings, &page.ImageKey); err != nil {
+			if err := rows.Scan(&raw, &document, &page.DocumentTitle, &page.Number, &page.Kind, &page.Text, &page.Warnings, &page.ImageKey); err != nil {
 				return err
 			}
 			page.PageID, err = domain.ParsePageID(raw)
 			if err != nil {
 				return err
+			}
+			if string(page.ImageKey) != fmt.Sprintf("t/%s/pages/%s/%d.png", tenant, document, page.Number) {
+				page.ImageKey = ""
 			}
 			pages = append(pages, page)
 		}

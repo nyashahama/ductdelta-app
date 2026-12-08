@@ -37,6 +37,7 @@ type Retrieval interface {
 
 type Input struct {
 	Tenant       domain.TenantID
+	StartedBy    domain.UserID
 	Context      Context
 	Events       []domain.Event
 	KnownSources map[domain.SourceRef]domain.SourceMeta
@@ -84,7 +85,8 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 		return Step{Card: domain.EscalationCard(nil)}, nil
 	}
 	req := llm.TurnRequest{
-		System: systemPrompt, Messages: conversation(input.Context, input.Events),
+		Identity: llm.StepIdentity{TenantID: input.Tenant, UserID: input.StartedBy},
+		System:   systemPrompt, Messages: conversation(input.Context, input.Events),
 		HighEffort: state.StepNumber >= 4 || len(state.Hypotheses) > 0 && state.Hypotheses[0].Likelihood >= 0.7,
 	}
 	allowed := maps.Clone(input.KnownSources)

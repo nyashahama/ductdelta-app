@@ -3,6 +3,8 @@ package llm
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
 type StepModel interface {
@@ -32,7 +34,13 @@ type TurnMessage struct {
 	Tools         []ToolResponse
 }
 
+type StepIdentity struct {
+	TenantID domain.TenantID
+	UserID   domain.UserID
+}
+
 type TurnRequest struct {
+	Identity     StepIdentity
 	System       string
 	Messages     []TurnMessage
 	ToolsEnabled bool

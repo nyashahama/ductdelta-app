@@ -41,7 +41,7 @@ func (r *LibraryRetrieval) Call(ctx context.Context, tenant domain.TenantID, uni
 		result, err := toolResult("pages", pages, pageSources(pages))
 		if input.IncludeImages == nil || *input.IncludeImages {
 			for _, page := range pages {
-				if input.IncludeImages != nil || page.Kind == "wiring" {
+				if page.ImageKey != "" && (input.IncludeImages != nil || page.Kind == "wiring") {
 					result.ImageKeys = append(result.ImageKeys, string(page.ImageKey))
 				}
 			}
