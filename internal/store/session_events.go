@@ -54,6 +54,9 @@ func (s *Sessions) Append(ctx context.Context, p auth.Principal, id domain.Sessi
 		if err != nil {
 			return err
 		}
+		if takeLease && row.State.StepNumber > domain.MaxSessionSteps {
+			return domain.ErrInvalidTransition
+		}
 		result, err = appendEvent(ctx, tx, p.TenantID, row, event, takeLease)
 		return err
 	})

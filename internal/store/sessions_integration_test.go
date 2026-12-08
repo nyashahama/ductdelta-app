@@ -1,15 +1,27 @@
 package store_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/brain"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/llm"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
+	"github.com/nyashahama/ductdelta-app/internal/web"
 )
 
 func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
@@ -106,7 +118,7 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 		}
 	}
 	response := domain.Event{ID: domain.EventID{0: 1, 6: 0x70, 8: 0x80}, Kind: domain.EventAnswer, Payload: json.RawMessage(`{"v":1,"for_card_seq":3,"text":"Synthetic answer"}`)}
-	appended, err := sessions.Append(context.Background(), principal, sessionID, response)
+	appended, err := sessions.Append(ctx, principal, sessionID, response)
 	if err != nil || appended.Lease == nil || appended.Events[3].Seq != 4 || !appended.Created {
 		t.Fatalf("append = %+v, %v", appended, err)
 	}
@@ -119,4 +131,105 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 	if _, err := sessions.Append(ctx, principal, sessionID, response); !errors.Is(err, domain.ErrIdempotencyMismatch) {
 		t.Fatalf("changed duplicate = %v", err)
 	}
+
+	// Exercise the normal HTTP entry point and stand-alone stream recovery using
+	// the same runtime identity, real notification hub, and generated card engine.
+	webJob := uuidText(t, ctx, owner)
+	webID := uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, "insert into jobs (id,tenant_id,asset_id,assigned_to,created_by) values ($1,$2,$3,$4,$4)", webJob, tenant, asset, user)
+	diagnosis := app.NewDiagnosis(sessions, brain.New(syntheticStepModel{}, nil), ctx, nil)
+	mux := http.NewServeMux()
+	web.RegisterSessions(mux, diagnosis, hub, func(*http.Request) (auth.Principal, error) { return principal, nil })
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	post, err := server.Client().Post(server.URL+"/v1/sessions", "application/json",
+		strings.NewReader(fmt.Sprintf(`{"id":%q,"job_id":%q,"symptom":"Synthetic HTTP fault"}`, webID, webJob)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := readResponse(t, post)
+	if post.StatusCode != 201 || !strings.Contains(body, `"position":"pending"`) {
+		t.Fatalf("start status=%d body=%s", post.StatusCode, body)
+	}
+	diagnosis.Wait()
+	watchCard(t, server.URL+"/v1/sessions/"+webID+"/stream", "1", 2)
+
+	// No request is running for the expired lease. Connecting after sequence 3
+	// alone must restart the model and stream the recovered card.
+	webSessionID, _ := domain.ParseSessionID(webID)
+	queued, err := sessions.Append(ctx, principal, webSessionID, domain.Event{
+		ID: domain.EventID{0: 2, 6: 0x70, 8: 0x80}, Kind: domain.EventAnswer,
+		Payload: json.RawMessage(`{"v":1,"for_card_seq":2,"text":"confirmed"}`),
+	})
+	if err != nil || queued.Lease == nil {
+		t.Fatalf("queued = %+v %v", queued, err)
+	}
+	runSQL(t, ctx, owner, "update sessions set pending_step_lease_until=now() - interval '1 second' where id=$1", webID)
+	watchCard(t, server.URL+"/v1/sessions/"+webID+"/stream", "3", 4)
+	diagnosis.Wait()
+}
+
+type syntheticStepModel struct{}
+
+func (syntheticStepModel) Turn(context.Context, llm.TurnRequest) (llm.TurnResult, error) {
+	return llm.TurnResult{Output: json.RawMessage(`{"kind":"ask","title":"Synthetic card","instruction":"Record the symptom.","safety":[],"citations":[],"hypotheses":[]}`),
+		Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 20, OutputTokens: 15, CostUSD: 0.02}}, nil
+}
+
+func uuidText(t *testing.T, ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}) string {
+	t.Helper()
+	var id string
+	if err := db.QueryRow(ctx, "SELECT uuidv7()::text").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func readResponse(t *testing.T, res *http.Response) string {
+	t.Helper()
+	defer func() { _ = res.Body.Close() }()
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func watchCard(t *testing.T, url, cursor string, seq int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Last-Event-ID", cursor)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != 200 {
+		t.Fatalf("stream response = %d, %s", res.StatusCode, readResponse(t, res))
+	}
+	body := bufio.NewScanner(res.Body)
+	var id, event string
+	for body.Scan() {
+		line := body.Text()
+		if strings.HasPrefix(line, "id: ") {
+			id = line
+		}
+		if strings.HasPrefix(line, "event: ") {
+			event = line
+		}
+		if strings.HasPrefix(line, "data: ") && event == "event: card" {
+			if id != fmt.Sprintf("id: %d", seq) || !strings.Contains(line, `"title":"Synthetic card"`) {
+				t.Fatalf("stream message = %s %s", id, line)
+			}
+			return
+		}
+	}
+	t.Fatalf("card %d missing from stream: %v", seq, body.Err())
 }

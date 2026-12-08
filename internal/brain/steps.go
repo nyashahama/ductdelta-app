@@ -40,6 +40,7 @@ type Input struct {
 	Events       []domain.Event
 	KnownSources map[domain.SourceRef]domain.SourceMeta
 	Progress     func(stage string)
+	BeforeCall   func(context.Context) error
 	// RecordCall records cost and returns its persisted ID before the next call.
 	RecordCall func(context.Context, llm.TurnUsage) (string, error)
 }
@@ -95,6 +96,11 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 		}
 	}
 	run := func(request llm.TurnRequest) (llm.TurnResult, error) {
+		if input.BeforeCall != nil {
+			if err := input.BeforeCall(ctx); err != nil {
+				return llm.TurnResult{}, err
+			}
+		}
 		response, err := e.model.Turn(ctx, request)
 		if input.RecordCall != nil && response.Usage.Model != "" {
 			id, recordErr := input.RecordCall(ctx, response.Usage)

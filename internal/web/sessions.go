@@ -1,0 +1,231 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+)
+
+type SessionNotifier interface {
+	Subscribe(context.Context, domain.SessionID) (<-chan store.Notice, error)
+}
+
+type sessionRoutes struct {
+	diagnosis *app.Diagnosis
+	hub       SessionNotifier
+}
+
+type sessionEndpoint func(http.ResponseWriter, *http.Request, auth.Principal) error
+
+// RegisterSessions attaches diagnosis routes. Authenticate must enforce CSRF
+// for cookie-authenticated writes as well as resolve the live principal.
+func RegisterSessions(mux *http.ServeMux, diagnosis *app.Diagnosis, hub SessionNotifier, authenticate func(*http.Request) (auth.Principal, error)) {
+	s := sessionRoutes{diagnosis: diagnosis, hub: hub}
+	protect := func(handler sessionEndpoint) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			p, err := authenticate(r)
+			if err == nil {
+				err = handler(w, r, p)
+			}
+			if err != nil {
+				WriteProblem(w, r, err)
+			}
+		}
+	}
+	mux.HandleFunc("POST /v1/sessions", protect(s.start))
+	mux.HandleFunc("GET /v1/sessions/{id}", protect(s.get))
+	mux.HandleFunc("POST /v1/sessions/{id}/events", protect(s.append))
+	mux.HandleFunc("POST /v1/sessions/{id}/conclusion", protect(s.conclusion))
+	mux.HandleFunc("POST /v1/sessions/{id}/abandon", protect(s.abandon))
+	mux.HandleFunc("GET /v1/sessions/{id}/stream", protect(s.stream))
+}
+
+func readSessionBody[T any](w http.ResponseWriter, r *http.Request) (T, error) {
+	var input T
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&input); err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			return input, domain.ErrTooLarge
+		}
+		return input, domain.ErrBadRequest
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return input, domain.ErrBadRequest
+	}
+	return input, nil
+}
+
+type storedStep struct {
+	domain.StepCard
+	Seq        int64 `json:"seq"`
+	StepNumber int   `json:"step_number"`
+	ForSeq     int64 `json:"for_seq"`
+	domain.CardValidation
+}
+
+func storedStepFrom(event domain.Event) (storedStep, error) {
+	var p domain.StepCardPayload
+	err := json.Unmarshal(event.Payload, &p)
+	return storedStep{StepCard: p.Card, Seq: event.Seq, StepNumber: p.StepNumber, ForSeq: p.ForSeq, CardValidation: p.Validation}, err
+}
+
+func writeSessionJSON(w http.ResponseWriter, status int, body any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+	return nil
+}
+
+func writePosition(w http.ResponseWriter, result store.SessionChange) error {
+	pos := struct {
+		Session  store.StoredSession `json:"session"`
+		Event    *domain.Event       `json:"event,omitempty"`
+		Position string              `json:"position"`
+		Card     *storedStep         `json:"card,omitempty"`
+	}{Session: result.StoredSession, Event: result.Event, Position: "unavailable"}
+	pos.Session.Events = nil
+	switch {
+	case result.Status == domain.SessionClosed || result.Status == domain.SessionAbandoned:
+		pos.Position = "closed"
+	case result.Status == domain.SessionConcluded:
+		pos.Position = "concluded"
+	case result.Pending:
+		pos.Position = "pending"
+	case result.State.Awaiting != nil:
+		pos.Position = "card"
+	}
+	if result.State.Awaiting != nil && (pos.Position == "card" || pos.Position == "concluded") {
+		for _, event := range result.Events {
+			if event.Seq == result.State.Awaiting.CardSeq {
+				card, err := storedStepFrom(event)
+				if err != nil {
+					return err
+				}
+				pos.Card = &card
+				break
+			}
+		}
+	}
+	status := http.StatusOK
+	if result.Created {
+		status = http.StatusCreated
+	}
+	return writeSessionJSON(w, status, pos)
+}
+
+func (s sessionRoutes) start(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	input, err := readSessionBody[store.StartSession](w, r)
+	if err != nil {
+		return err
+	}
+	result, err := s.diagnosis.Start(r.Context(), p, input)
+	if err != nil {
+		return err
+	}
+	return writePosition(w, result)
+}
+func (s sessionRoutes) get(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	id, err := domain.ParseSessionID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	result, err := s.diagnosis.Get(r.Context(), p, id)
+	if err != nil {
+		return err
+	}
+	return writeSessionJSON(w, http.StatusOK, result)
+}
+func (s sessionRoutes) append(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	event, err := readSessionBody[struct {
+		ID              domain.EventID   `json:"id"`
+		Kind            domain.EventKind `json:"kind"`
+		Payload         json.RawMessage  `json:"payload"`
+		ClientCreatedAt json.RawMessage  `json:"client_created_at,omitempty"`
+	}](w, r)
+	if err != nil {
+		return err
+	}
+	switch event.Kind {
+	case domain.EventPhoto, domain.EventAudio, domain.EventReading, domain.EventAnswer, domain.EventSkip, domain.EventCorrection,
+		domain.EventFeedback, domain.EventNote, domain.EventResumed:
+	default:
+		return domain.ErrInvalidTransition
+	}
+	result := domain.Event{ID: event.ID, Kind: event.Kind, Payload: event.Payload}
+	if len(event.ClientCreatedAt) > 0 {
+		if err := json.Unmarshal(event.ClientCreatedAt, &result.ClientCreatedAt); err != nil {
+			return domain.ErrBadRequest
+		}
+	}
+	return s.appendThen(w, r, p, result, false)
+}
+
+func (s sessionRoutes) appendThen(w http.ResponseWriter, r *http.Request, p auth.Principal, event domain.Event, abandon bool) error {
+	id, err := domain.ParseSessionID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	result, err := s.diagnosis.Append(r.Context(), p, id, event)
+	if err != nil {
+		return err
+	}
+	if abandon {
+		result.StoredSession.Events = nil
+		return writeSessionJSON(w, http.StatusOK, result.StoredSession)
+	}
+	return writePosition(w, result)
+}
+func (s sessionRoutes) conclusion(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	input, err := readSessionBody[struct {
+		EventID  domain.EventID `json:"event_id"`
+		Decision string         `json:"decision"`
+		Reason   string         `json:"reason"`
+	}](w, r)
+	if err != nil {
+		return err
+	}
+	var kind domain.EventKind
+	switch input.Decision {
+	case "accept":
+		kind = domain.EventConclusionAccepted
+	case "reject":
+		kind = domain.EventConclusionRejected
+	default:
+		return domain.ErrValidation
+	}
+	data, err := json.Marshal(domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, Reason: input.Reason})
+	if err != nil {
+		return err
+	}
+	return s.appendThen(w, r, p, domain.Event{ID: input.EventID, Kind: kind, Payload: data}, false)
+}
+func (s sessionRoutes) abandon(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	input, err := readSessionBody[struct {
+		EventID domain.EventID `json:"event_id"`
+		Reason  string         `json:"reason"`
+		Note    string         `json:"note"`
+	}](w, r)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(domain.AbandonedPayload{PayloadVersion: domain.PayloadVersion{V: 1}, Reason: input.Reason, Note: input.Note})
+	if err != nil {
+		return err
+	}
+	return s.appendThen(w, r, p, domain.Event{ID: input.EventID, Kind: domain.EventAbandoned, Payload: data}, true)
+}

@@ -1,0 +1,157 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/brain"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+)
+
+type Diagnosis struct {
+	repo    *store.Sessions
+	engine  *brain.Engine
+	root    context.Context
+	log     *slog.Logger
+	slots   chan struct{}
+	workers sync.WaitGroup
+}
+
+func NewDiagnosis(repo *store.Sessions, engine *brain.Engine, root context.Context, log *slog.Logger) *Diagnosis {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12)}
+}
+
+func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.StartSession) (store.SessionChange, error) {
+	if err := validateStart(&req); err != nil {
+		return store.SessionChange{}, err
+	}
+	result, err := d.repo.Start(ctx, p, req)
+	if err == nil {
+		d.launch(p.TenantID, result.ID, result.Lease)
+	}
+	return result, err
+}
+func (d *Diagnosis) Append(ctx context.Context, p auth.Principal, id domain.SessionID, event domain.Event) (store.SessionChange, error) {
+	if err := validateTechEvent(event); err != nil {
+		return store.SessionChange{}, err
+	}
+	result, err := d.repo.Append(ctx, p, id, event)
+	if err == nil {
+		d.launch(p.TenantID, result.ID, result.Lease)
+	}
+	return result, err
+}
+func (d *Diagnosis) Get(ctx context.Context, p auth.Principal, id domain.SessionID) (store.StoredSession, error) {
+	return d.repo.Get(ctx, p, id)
+}
+func (d *Diagnosis) Replay(ctx context.Context, p auth.Principal, id domain.SessionID, after int64) ([]domain.Event, error) {
+	return d.repo.Replay(ctx, p, id, after)
+}
+func (d *Diagnosis) Recover(ctx context.Context, tenant domain.TenantID, id domain.SessionID) error {
+	select {
+	case d.slots <- struct{}{}:
+	default:
+		return nil // A future sweep retries expired work.
+	}
+	lease, err := d.repo.Claim(ctx, tenant, id)
+	if err != nil || lease == nil {
+		<-d.slots
+		return err
+	}
+	d.run(tenant, id, *lease)
+	return nil
+}
+
+func (d *Diagnosis) launch(tenant domain.TenantID, id domain.SessionID, lease *domain.StepLease) {
+	if lease == nil {
+		return
+	}
+	select {
+	case d.slots <- struct{}{}:
+		d.run(tenant, id, *lease)
+	default:
+		// Never start unbounded work. The lease expires and the sweeper claims it.
+	}
+}
+
+func (d *Diagnosis) run(tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) {
+	d.workers.Go(func() {
+		defer func() { <-d.slots }()
+		ctx, cancel := context.WithTimeout(d.root, 2*time.Minute)
+		defer cancel()
+		if err := d.generate(ctx, tenant, id, lease); err != nil && ctx.Err() == nil {
+			d.log.Error("diagnosis generation failed", "session_id", id, "error", err)
+		}
+	})
+}
+
+// Wait waits for generations already accepted by the service to finish.
+func (d *Diagnosis) Wait() { d.workers.Wait() }
+
+func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) error {
+	generation, err := d.repo.Generation(ctx, tenant, id, lease)
+	if errors.Is(err, domain.ErrInvalidTransition) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if d.engine == nil {
+		return d.repo.Fail(ctx, tenant, id, lease, "brain_unavailable", "Diagnostic assistance is unavailable. Try again or close the job without assistance.")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go d.heartbeat(ctx, tenant, id, lease)
+	input := brain.Input{
+		Tenant: tenant, Events: generation.Events,
+		Context: brain.Context{JobID: generation.JobID, AssetID: generation.AssetID, EquipmentModelID: generation.ModelID,
+			Nameplate: generation.Nameplate, UnitSystem: generation.UnitSystem},
+		Progress:   func(stage string) { _ = d.repo.StepProgress(ctx, id, stage) },
+		BeforeCall: func(ctx context.Context) error { return d.repo.BrainBudget(ctx, tenant) },
+		RecordCall: func(ctx context.Context, u llm.TurnUsage) (string, error) {
+			return d.repo.RecordBrainCall(ctx, tenant, id, u)
+		},
+	}
+	step, err := d.engine.NextStep(ctx, input)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	switch {
+	case errors.Is(err, store.ErrBrainBudget):
+		return d.repo.Fail(ctx, tenant, id, lease, "budget_exceeded", "This tenant reached its diagnostic budget. Continue without assistance.")
+	case errors.Is(err, brain.ErrToolLimit):
+		return d.repo.Fail(ctx, tenant, id, lease, "invalid_card", "The assistant could not finish this step. Try again or escalate to your lead.")
+	case err != nil:
+		return d.repo.Fail(ctx, tenant, id, lease, "brain_unavailable", "Diagnostic assistance is unavailable. Try again or close the job without assistance.")
+	}
+	_, err = d.repo.Publish(ctx, tenant, id, lease, domain.StepCardPayload{
+		Card: step.Card.StepCard, StepNumber: generation.StepCount + 1, SourcesSeen: step.SourcesSeen,
+		LLMCallIDs: step.LLMCallIDs, Validation: step.Card.CardValidation,
+	})
+	return err
+}
+
+func (d *Diagnosis) heartbeat(ctx context.Context, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) {
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			ok, err := d.repo.Heartbeat(ctx, tenant, id, lease)
+			if err != nil || !ok {
+				return
+			}
+		}
+	}
+}
