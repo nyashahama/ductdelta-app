@@ -58,6 +58,12 @@ in `audit_log` and holds the request. The audit subject ID is the `batch_group` 
 `custom_id` values. The worker reattaches only when one completed provider batch has
 exactly that set. Groups with no exact match stay on hold. Keep those requests held
 until provider reconciliation, since a second POST can duplicate processing and cost.
+Within a worker process, concurrent page jobs share a read-only copy of the
+immutable PDF after verifying its byte count and SHA-256. The cache key binds the
+tenant, object key, byte count and digest. A worker caches up to 512 MiB across
+32 PDFs and evicts idle files when it reaches either limit. Files are unlinked
+before the worker downloads the bytes, so a restart obtains the source again.
+
 Spike S1 may replace retrieval with whole-manual context (ADR-8); page rendering stays
 either way because citations require page images.
 

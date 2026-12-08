@@ -1,13 +1,10 @@
 package jobs
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -51,6 +48,7 @@ type LibraryWorkers struct {
 	Embedder       PageEmbedder
 	Batches        *app.ManualBatches
 	IngestUseBatch bool
+	ManualSources  *ManualSources
 }
 
 func RegisterLibraryWorkers(workers *river.Workers, deps LibraryWorkers) error {
@@ -98,9 +96,9 @@ func (d LibraryWorkers) ingest(ctx context.Context, job *river.Job[domain.Ingest
 	if err != nil {
 		return err
 	}
-	file, err := d.downloadManual(ctx, source)
+	file, err := d.openManual(ctx, a.Tenant, source)
 	if err == nil {
-		defer clearManual(file)
+		defer func() { _ = file.Close() }()
 		var count int
 		count, err = d.Renderer.Count(ctx, file, source.Bytes)
 		if err == nil {
@@ -221,11 +219,11 @@ func (d LibraryWorkers) renderAndStore(ctx context.Context, a domain.ProcessPage
 }
 
 func (d LibraryWorkers) renderPage(ctx context.Context, a domain.ProcessPage, source domain.IngestSource) (library.RenderedPage, error) {
-	file, err := d.downloadManual(ctx, source)
+	file, err := d.openManual(ctx, a.Tenant, source)
 	if err != nil {
 		return library.RenderedPage{}, err
 	}
-	defer clearManual(file)
+	defer func() { _ = file.Close() }()
 	return d.Renderer.Render(ctx, file, source.Bytes, a.Number)
 }
 
@@ -279,40 +277,15 @@ func (d LibraryWorkers) deleteObjects(ctx context.Context, job *river.Job[domain
 
 var errManualChanged = errors.New("uploaded manual no longer matches its SHA-256 digest")
 
-func (d LibraryWorkers) downloadManual(ctx context.Context, source domain.IngestSource) (*os.File, error) {
-	if source.Bytes < 5 || source.Bytes > 200<<20 {
-		return nil, library.ErrInvalidPDF
+func (d LibraryWorkers) openManual(ctx context.Context, rawTenant string, source domain.IngestSource) (io.ReadSeekCloser, error) {
+	if d.ManualSources == nil {
+		return openVerifiedManual(ctx, "", source, d.Objects.Get)
 	}
-	body, err := d.Objects.Get(ctx, source.Key)
+	tenant, err := domain.ParseTenantID(rawTenant)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = body.Close() }()
-	file, err := os.CreateTemp("", "ductdelta-manual-*.pdf")
-	if err != nil {
-		return nil, err
-	}
-	hasher := sha256.New()
-	size, err := io.Copy(io.MultiWriter(file, hasher), io.LimitReader(body, source.Bytes+1))
-	if err != nil {
-		clearManual(file)
-		return nil, err
-	}
-	if size != source.Bytes || !bytes.Equal(hasher.Sum(nil), source.SHA256) {
-		clearManual(file)
-		return nil, errManualChanged
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		clearManual(file)
-		return nil, err
-	}
-	return file, nil
-}
-
-func clearManual(file *os.File) {
-	name := file.Name()
-	_ = file.Close()
-	_ = os.Remove(name)
+	return d.ManualSources.open(ctx, tenant, source, d.Objects.Get)
 }
 
 func libraryStatusContext(ctx context.Context) (context.Context, context.CancelFunc) {
