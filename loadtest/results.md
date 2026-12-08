@@ -19,8 +19,47 @@ checked progress and the next provider card on another.
 | HTTP failures, tenant leaks, dropped arrivals | 0 | 0 |
 
 The restored fixture preserved the original row counts and the HNSW index.
-Both runs passed every k6 threshold. The workloads used loopback provider
-substitutes. The full release run and staging replay remain open.
+Both runs passed every k6 threshold. On `a37fa09`, the same smoke workload
+passed 197/197 checks. CRUD, search and first progress measured 4.73,
+14.01 and 8 ms p95, respectively. All 12 watchers connected, with zero HTTP
+failures, tenant leaks or dropped arrivals. The workloads used loopback
+provider substitutes. The 750,000-page release run and staging replay
+remain open.
+
+## Sustained release concurrency
+
+On 2026-12-08 the `504edc9` release sources ran three servers and two workers
+on one workstation with PostgreSQL 18.6 and loopback provider substitutes.
+After indexing, the database occupied 773,691,071 bytes. Its 50 tenants had
+2,000 users, 2,500 manuals, 50,000 vector pages, 25,000 fault codes, 10,000
+historical fixes and 300 watcher sessions. The full search design point is
+750,000 pages.
+
+k6 started at 11:28:41 UTC, ramped for three minutes and held the target rate
+for fifteen. All nine thresholds passed. Of 51,049 checks, zero failed.
+
+| Measurement | Result |
+|---|---:|
+| CRUD p95 | 3.16 ms |
+| Search p95 | 23.28 ms |
+| First cross-instance SSE progress p95 | 7 ms across 2,519 samples |
+| Distinct watchers connected | 300 |
+| Unexpected HTTP failures, tenant leaks, dropped arrivals | 0 |
+
+Separate reads of the three servers' `ductdelta_sse_streams_active` gauges
+every five seconds recorded 180 observations during the sustained phase. The
+first showed 297 streams, and every subsequent sample showed 300 or 301.
+The extra connection comes from the concurrent step scenario. PostgreSQL
+reported between 24 and 31 runtime connections across the five processes.
+Sampled figures include the interval when other local regression tests ran.
+At shutdown k6 reported 237 in-flight iterations interrupted at the end of its
+grace period. The local fixture was removed after the run.
+
+Reproduce with `K6_BIN=/tmp/ductdelta-release-k6 ./loadtest/run.sh concurrency`.
+The measured run is preserved in the harness state directory under
+`ductdelta-load-ZUBb9x`. It contains
+`k6-summary.json`, `cardinality.csv`, `queue-proof.txt` and the
+`stream-occupancy.csv` recorded by the independent sampler.
 
 ## Earlier full design-point traffic
 
