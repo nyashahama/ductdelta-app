@@ -86,6 +86,10 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	runSQL(t, ctx, owner, "update sessions set pending_step_lease_until=now() - interval '1 second' where id=$1", sessionID.String())
+	targets, err := sessions.SweepCandidates(ctx, false)
+	if err != nil || len(targets) != 1 || targets[0].TenantID != principal.TenantID || targets[0].SessionID != sessionID {
+		t.Fatalf("expired targets = %+v, %v", targets, err)
+	}
 	recovered, err := sessions.Claim(ctx, principal.TenantID, sessionID)
 	if err != nil || recovered == nil || recovered.AttemptID == started.Lease.AttemptID {
 		t.Fatalf("claim = %+v, %v", recovered, err)
