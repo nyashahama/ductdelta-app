@@ -56,9 +56,12 @@ type ManualPage struct {
 }
 
 type IngestSource struct {
-	Key    string
-	Bytes  int64
-	SHA256 []byte
+	Key           string
+	Bytes         int64
+	SHA256        []byte
+	UsesBatch     bool
+	PreparedImage *string
+	PreparedText  string
 }
 
 type PageFault struct {

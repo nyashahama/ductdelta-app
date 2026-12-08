@@ -21,10 +21,11 @@ func (s *LibraryStore) IngestSource(ctx context.Context, a domain.IngestDocument
 	return source, libraryError(err)
 }
 
-func (s *LibraryStore) StartIngestPages(ctx context.Context, a domain.IngestDocument, count int) error {
+func (s *LibraryStore) StartIngestPages(ctx context.Context, a domain.IngestDocument, count int, usesBatch bool) error {
 	return WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
-		result, err := tx.Exec(ctx, `UPDATE documents SET status='processing',page_count=$2
-			WHERE id=$1 AND ingest_generation=$3 AND status IN ('uploaded','processing')`, a.Document, count, a.Generation)
+		result, err := tx.Exec(ctx, `UPDATE documents SET status='processing',page_count=$2,
+			ingest_uses_batch=CASE WHEN page_count IS NULL THEN $4 ELSE ingest_uses_batch END
+			WHERE id=$1 AND ingest_generation=$3 AND status IN ('uploaded','processing')`, a.Document, count, a.Generation, usesBatch)
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}
@@ -48,10 +49,11 @@ func (s *LibraryStore) FailIngest(ctx context.Context, a domain.IngestDocument, 
 func (s *LibraryStore) PendingPageSource(ctx context.Context, a domain.ProcessPage) (domain.IngestSource, error) {
 	var source domain.IngestSource
 	err := WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT u.key,u.bytes,d.sha256 FROM pages p JOIN documents d ON p.document_id=d.id
+		return tx.QueryRow(ctx, `SELECT u.key,u.bytes,d.sha256,d.ingest_uses_batch AND p.ingest_generation=1,
+			p.image_key,coalesce(p.text,'') FROM pages p JOIN documents d ON p.document_id=d.id
 			JOIN uploads u ON u.key=d.blob_key WHERE p.id=$1 AND d.id=$2 AND p.number=$3 AND p.status='pending'
 			AND p.ingest_generation=$4 AND d.status='processing' AND u.purged_at IS NULL`, a.Page, a.Document, a.Number, a.Generation).
-			Scan(&source.Key, &source.Bytes, &source.SHA256)
+			Scan(&source.Key, &source.Bytes, &source.SHA256, &source.UsesBatch, &source.PreparedImage, &source.PreparedText)
 	})
 	return source, libraryError(err)
 }

@@ -111,6 +111,7 @@ type Document struct {
 	UpdatedAt        pgtype.Timestamptz
 	Version          int32
 	IngestGeneration int32
+	IngestUsesBatch  bool
 }
 
 type DocumentModel struct {
@@ -260,6 +261,25 @@ type LlmCall struct {
 	StopReason       pgtype.Text
 	RequestID        pgtype.Text
 	CreatedAt        pgtype.Timestamptz
+}
+
+type ManualBatchCall struct {
+	ID            pgtype.UUID
+	TenantID      pgtype.UUID
+	DocumentID    pgtype.UUID
+	PageID        pgtype.UUID
+	Generation    int32
+	Purpose       string
+	Prompt        []byte
+	Status        string
+	BatchGroup    pgtype.UUID
+	ProviderID    pgtype.Text
+	ReservationID pgtype.UUID
+	Output        pgtype.Text
+	Failure       pgtype.Text
+	QueuedAfter   pgtype.Timestamptz
+	DispatchedAt  pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
 }
 
 type Manufacturer struct {

@@ -19,7 +19,7 @@ var exportTableQueries = []struct{ name, query string }{
 	{"users", `SELECT to_jsonb(t) FROM users t ORDER BY id`},
 	{"sites", `SELECT to_jsonb(t)-'create_fingerprint' FROM sites t ORDER BY id`},
 	{"assets", `SELECT to_jsonb(t)-'create_fingerprint' FROM assets t ORDER BY id`},
-	{"documents", `SELECT to_jsonb(t)-'ingest_generation' FROM documents t ORDER BY id`},
+	{"documents", `SELECT to_jsonb(t)-ARRAY['ingest_generation','ingest_uses_batch'] FROM documents t ORDER BY id`},
 	{"document_models", `SELECT to_jsonb(t) FROM document_models t ORDER BY document_id,equipment_model_id`},
 	{"jobs", `SELECT to_jsonb(t)-'create_fingerprint' FROM jobs t ORDER BY id`},
 	{"sessions", `SELECT to_jsonb(t)-ARRAY['pending_step_for_seq','pending_step_attempt','pending_step_lease_until'] FROM sessions t ORDER BY id`},

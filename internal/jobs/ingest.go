@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/library"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
@@ -29,7 +30,8 @@ type PageEmbedder interface {
 // LibraryRepository defines the database operations the ingest workers use.
 type LibraryRepository interface {
 	IngestSource(context.Context, domain.IngestDocument) (domain.IngestSource, error)
-	StartIngestPages(context.Context, domain.IngestDocument, int) error
+	StartIngestPages(context.Context, domain.IngestDocument, int, bool) error
+	SavePreparedBatchPage(context.Context, domain.ProcessPage, string, func(context.Context, string) error) error
 	FailIngest(context.Context, domain.IngestDocument, string) error
 	PendingPageSource(context.Context, domain.ProcessPage) (domain.IngestSource, error)
 	CompletePage(context.Context, domain.ProcessPage, domain.ProcessedPage, int, func(context.Context, string) error) error
@@ -42,11 +44,13 @@ type LibraryRepository interface {
 }
 
 type LibraryWorkers struct {
-	Repository LibraryRepository
-	Objects    blob.Store
-	Renderer   library.Renderer
-	Analyzer   PageAnalyzer
-	Embedder   PageEmbedder
+	Repository     LibraryRepository
+	Objects        blob.Store
+	Renderer       library.Renderer
+	Analyzer       PageAnalyzer
+	Embedder       PageEmbedder
+	Batches        *app.ManualBatches
+	IngestUseBatch bool
 }
 
 func RegisterLibraryWorkers(workers *river.Workers, deps LibraryWorkers) error {
@@ -100,7 +104,7 @@ func (d LibraryWorkers) ingest(ctx context.Context, job *river.Job[domain.Ingest
 		var count int
 		count, err = d.Renderer.Count(ctx, file, source.Bytes)
 		if err == nil {
-			err = d.Repository.StartIngestPages(ctx, a, count)
+			err = d.Repository.StartIngestPages(ctx, a, count, d.IngestUseBatch && d.Batches != nil && count > 20 && a.Generation == 1)
 		}
 	}
 	if err == nil {
@@ -150,28 +154,55 @@ func (d LibraryWorkers) process(ctx context.Context, job *river.Job[domain.Proce
 	if errors.Is(err, domain.ErrModelBudgetExhausted) {
 		return river.JobSnooze(time.Hour)
 	}
+	if errors.Is(err, app.ErrManualBatchPending) {
+		return river.JobSnooze(30 * time.Second)
+	}
+	if errors.Is(err, app.ErrManualBatchFailed) {
+		statusCtx, cancel := libraryStatusContext(ctx)
+		defer cancel()
+		if stateErr := d.Repository.FailPage(statusCtx, a, job.Attempt, "The batch provider did not complete this page. Retry the page to use synchronous ingestion.", true); stateErr != nil {
+			return errors.Join(err, stateErr)
+		}
+		return river.JobCancel(err)
+	}
 	statusCtx, cancel := libraryStatusContext(ctx)
 	defer cancel()
 	return errors.Join(err, d.Repository.FailPage(statusCtx, a, job.Attempt, "The page could not be processed.", job.Attempt >= job.MaxAttempts))
 }
 
 func (d LibraryWorkers) renderAndStore(ctx context.Context, a domain.ProcessPage, source domain.IngestSource, attempt int) error {
-	file, err := d.downloadManual(ctx, source)
-	if err != nil {
-		return err
+	var analyzed llm.ManualAnalysis
+	var rendered library.RenderedPage
+	var err error
+	if source.UsesBatch {
+		if d.Batches == nil {
+			return fmt.Errorf("batch ingestion service is unavailable")
+		}
+		text := source.PreparedText
+		if source.PreparedImage == nil {
+			rendered, err = d.renderPage(ctx, a, source)
+			if err != nil {
+				return err
+			}
+			text = rendered.Text
+			if err := d.Repository.SavePreparedBatchPage(ctx, a, text, d.pageImageWriter(rendered.PNG)); err != nil {
+				return err
+			}
+		}
+		analyzed, err = d.Batches.Analyze(ctx, a, text)
+	} else {
+		rendered, err = d.renderPage(ctx, a, source)
+		if err != nil {
+			return err
+		}
+		tenant, parseErr := domain.ParseTenantID(a.Tenant)
+		if parseErr != nil {
+			return parseErr
+		}
+		analyzed, err = d.Analyzer.Analyze(ctx, rendered.Text, rendered.PNG, func(ctx context.Context, purpose string, maximum float64) (func(context.Context, llm.TurnUsage) error, error) {
+			return d.Repository.ReserveManualModelCall(ctx, tenant, purpose, maximum)
+		})
 	}
-	defer clearManual(file)
-	rendered, err := d.Renderer.Render(ctx, file, source.Bytes, a.Number)
-	if err != nil {
-		return err
-	}
-	tenant, err := domain.ParseTenantID(a.Tenant)
-	if err != nil {
-		return err
-	}
-	analyzed, err := d.Analyzer.Analyze(ctx, rendered.Text, rendered.PNG, func(ctx context.Context, purpose string, maximum float64) (func(context.Context, llm.TurnUsage) error, error) {
-		return d.Repository.ReserveManualModelCall(ctx, tenant, purpose, maximum)
-	})
 	if err != nil {
 		return err
 	}
@@ -182,11 +213,28 @@ func (d LibraryWorkers) renderAndStore(ctx context.Context, a domain.ProcessPage
 	for _, part := range analyzed.Parts {
 		page.Parts = append(page.Parts, domain.PagePart{Number: part.Number, Description: part.Description})
 	}
-	return d.Repository.CompletePage(ctx, a, page, attempt, func(ctx context.Context, key string) error {
+	write := d.pageImageWriter(rendered.PNG)
+	if source.UsesBatch {
+		write = func(context.Context, string) error { return nil }
+	}
+	return d.Repository.CompletePage(ctx, a, page, attempt, write)
+}
+
+func (d LibraryWorkers) renderPage(ctx context.Context, a domain.ProcessPage, source domain.IngestSource) (library.RenderedPage, error) {
+	file, err := d.downloadManual(ctx, source)
+	if err != nil {
+		return library.RenderedPage{}, err
+	}
+	defer clearManual(file)
+	return d.Renderer.Render(ctx, file, source.Bytes, a.Number)
+}
+
+func (d LibraryWorkers) pageImageWriter(png []byte) func(context.Context, string) error {
+	return func(ctx context.Context, key string) error {
 		putCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		return d.Objects.Put(putCtx, key, "image/png", rendered.PNG)
-	})
+		return d.Objects.Put(putCtx, key, "image/png", png)
+	}
 }
 
 func (d LibraryWorkers) embed(ctx context.Context, job *river.Job[domain.EmbedPage]) error {

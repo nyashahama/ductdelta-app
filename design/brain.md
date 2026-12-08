@@ -48,7 +48,16 @@ code, and gated by `just bench`.
   ```
 
 Whole-manual runs (> 20 pages, non-retry) may use the Anthropic Message Batches API
-(50% cost) when `INGEST_USE_BATCH=true`. Every step is idempotent per page (07 T5).
+(50% cost) when `INGEST_USE_BATCH=true`. The worker keeps the selected mode with the
+manual and stores one request per page, generation and extraction phase. It reserves
+budget before submission. A retry of a failed page uses synchronous ingestion.
+
+When a submission response is lost, the worker records `manual_batch_needs_reconciliation`
+in `audit_log` and holds the request. The audit subject ID is the `batch_group` in
+`manual_batch_calls`. Compare the group's request IDs with the provider's result
+`custom_id` values. The worker reattaches only when one completed provider batch has
+exactly that set. Groups with no exact match stay on hold. Keep those requests held
+until provider reconciliation, since a second POST can duplicate processing and cost.
 Spike S1 may replace retrieval with whole-manual context (ADR-8); page rendering stays
 either way because citations require page images.
 
