@@ -83,9 +83,9 @@ run, empty lines skipped, max 50,000 data rows, max 10 KB per row.
 | `assets` | `external_ref*`, `site_external_ref*`, `manufacturer*` (1..100), `model*` (1..100), `serial` (≤ 100), `refrigerant` (`^R-?[0-9A-Z]+$`), `installed_on` (`YYYY-MM-DD`) | `site_external_ref` must exist in `sites`; auto-matches `equipment_models.model_pattern`; upsert on `(tenant_id, external_ref)`; rejects serial clash against a different asset |
 | `jobs` | `external_ref*`, `asset_external_ref*`, `opened_at*` (RFC 3339 or `YYYY-MM-DD` in tenant TZ), `closed_at` (optional, ≥ `opened_at`), `reported_fault` (≤ 2000), `resolution_notes` (≤ 4000) | `asset_external_ref` must exist in `assets`; `source = 'import'`; if `closed_at` set then `status = 'closed'`, else `status = 'open'`; upsert on `(tenant_id, external_ref)` |
 
-- **Batching:** `apply` mode commits in batches of 500 valid rows; re-importing an
+- **Batching:** `apply` mode commits in batches of 500 valid rows; the uploaded file must have a completed dry run of the same kind before apply. Re-importing an
   unchanged file reports `rows_created = 0, rows_updated = 0` (comparing values before
-  updating so `version` does not churn on no-op re-imports).
+  updating so `version` does not churn on no-op re-imports). Each committed batch records its progress and rejected rows so a worker retry resumes from the last commit.
 - **Error report:** if `rows_rejected > 0`, worker writes
   `t/{tenant_id}/imports/{import_id}_errors.csv` containing `row_number`, all original
   columns verbatim, and an appended `error` column with plain-English reasons; exposed as
@@ -121,6 +121,8 @@ ductdelta-export-<export_id>/
     ├── photos/<upload_basename>
     └── audio/<upload_basename>   (non-purged clips < 90 days old)
 ```
+
+Only one export can be queued or running for a tenant. A retry with the original export ID returns its current record. An archive is available for seven days and each download URL expires after at most ten minutes.
 
 Derived rebuildable artifacts (`pages` PNGs/embeddings, `fault_codes`, `parts`,
 `auth_codes`, `auth_sessions`, `idempotency_keys`) are excluded from the export archive.

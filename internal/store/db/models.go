@@ -201,6 +201,16 @@ type Import struct {
 	RequestedBy    pgtype.UUID
 	CreatedAt      pgtype.Timestamptz
 	FinishedAt     pgtype.Timestamptz
+	FailureReason  pgtype.Text
+	RowsProcessed  int32
+}
+
+type ImportRejection struct {
+	TenantID  pgtype.UUID
+	ImportID  pgtype.UUID
+	RowNumber int32
+	Fields    []string
+	Reason    string
 }
 
 type Job struct {

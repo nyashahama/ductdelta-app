@@ -1,0 +1,274 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+func (s *TenantData) StartImport(ctx context.Context, job domain.ImportJob) (domain.ImportRecord, domain.ImportProgress, UploadSlot, string, error) {
+	var record domain.ImportRecord
+	var progress domain.ImportProgress
+	var slot UploadSlot
+	var zone string
+	err := WithTenantTx(ctx, s.pool, job.TenantID.String(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE imports SET status='running',rows_total=0,rows_created=0,rows_updated=0,rows_rejected=0
+			WHERE id=$1 AND status='queued'`, job.ImportID.String())
+		if err != nil {
+			return err
+		}
+		record, err = importRecord(tx.QueryRow(ctx, "SELECT "+importCols+" FROM imports WHERE id=$1", job.ImportID.String()))
+		if err != nil || record.Status != "running" {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT i.rows_processed,COALESCE(i.rows_created,0),COALESCE(i.rows_updated,0),COALESCE(i.rows_rejected,0),
+			u.key,u.content_type,u.bytes,u.sha256,t.time_zone FROM imports i JOIN uploads u ON u.key=i.file_key
+			JOIN tenants t ON t.id=i.tenant_id WHERE i.id=$1 AND u.purged_at IS NULL`, job.ImportID.String()).
+			Scan(&progress.Processed, &progress.Created, &progress.Updated, &progress.Rejected, &slot.Key, &slot.ContentType, &slot.Bytes, &slot.SHA256, &zone)
+	})
+	return record, progress, slot, zone, err
+}
+
+func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, record domain.ImportRecord, batch []domain.ImportRow, expected int) error {
+	return WithTenantTx(ctx, s.pool, job.TenantID.String(), func(tx pgx.Tx) error {
+		var status string
+		var processed int
+		if err := tx.QueryRow(ctx, `SELECT status,rows_processed FROM imports WHERE id=$1 FOR UPDATE`, job.ImportID.String()).Scan(&status, &processed); err != nil {
+			return libraryError(err)
+		}
+		if status != "running" || processed != expected {
+			return domain.ErrConflict
+		}
+		if err := lockLibraryKey(ctx, tx, job.TenantID.String(), "import", "batch"); err != nil {
+			return err
+		}
+		var created, updated, rejected int
+		for _, row := range batch {
+			if row.Error == "" {
+				var change string
+				err := pgx.BeginFunc(ctx, tx, func(rowTx pgx.Tx) error {
+					var err error
+					change, err = s.importRow(ctx, rowTx, job.TenantID, record, row)
+					return err
+				})
+				if err != nil {
+					var problem importRowProblem
+					if errors.As(err, &problem) {
+						row.Error = string(problem)
+					} else if dbError, ok := errors.AsType[*pgconn.PgError](err); ok && dbError.Code == "23505" {
+						row.Error = "This row conflicts with an existing record."
+					} else {
+						return err
+					}
+				}
+				if change == "created" {
+					created++
+				}
+				if change == "updated" {
+					updated++
+				}
+			}
+			if row.Error != "" {
+				rejected++
+				if _, err := tx.Exec(ctx, `INSERT INTO import_rejections(tenant_id,import_id,row_number,fields,reason)
+					VALUES($1,$2,$3,$4,$5)`, job.TenantID.String(), job.ImportID.String(), row.Number, row.Fields, row.Error); err != nil {
+					return err
+				}
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE imports SET rows_processed=rows_processed+$2,rows_total=rows_total+$2,
+			rows_created=rows_created+$3,rows_updated=rows_updated+$4,rows_rejected=rows_rejected+$5
+			WHERE id=$1`, job.ImportID.String(), len(batch), created, updated, rejected)
+		return err
+	})
+}
+
+type importRowProblem string
+
+func (e importRowProblem) Error() string { return string(e) }
+
+func (s *TenantData) importRow(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, record domain.ImportRecord, row domain.ImportRow) (string, error) {
+	switch record.Kind {
+	case "sites":
+		return importSite(ctx, tx, tenant, row, record.Mode == "apply")
+	case "assets":
+		return importAsset(ctx, tx, tenant, row, record.Mode == "apply")
+	case "jobs":
+		return importJobRow(ctx, tx, tenant, row, record.Mode == "apply")
+	default:
+		return "", fmt.Errorf("unknown import kind")
+	}
+}
+
+func importSite(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row domain.ImportRow, apply bool) (string, error) {
+	var id string
+	var changed bool
+	err := tx.QueryRow(ctx, `SELECT id::text,(name,address) IS DISTINCT FROM ($2::text,$3::text) FROM sites WHERE external_ref=$1 FOR UPDATE`, row.ExternalRef, row.Name, optionalString(row.Address)).Scan(&id, &changed)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if apply {
+			_, err = tx.Exec(ctx, `INSERT INTO sites(id,tenant_id,name,address,external_ref) VALUES(uuidv7(),$1,$2,$3,$4)`, tenant.String(), row.Name, optionalString(row.Address), row.ExternalRef)
+			if err != nil {
+				return "", err
+			}
+		}
+		return "created", nil
+	case err != nil:
+		return "", err
+	case !changed:
+		return "", nil
+	}
+	if apply {
+		if _, err := tx.Exec(ctx, `UPDATE sites SET name=$2,address=$3 WHERE id=$1`, id, row.Name, optionalString(row.Address)); err != nil {
+			return "", err
+		}
+	}
+	return "updated", nil
+}
+
+func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row domain.ImportRow, apply bool) (string, error) {
+	var site string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM sites WHERE external_ref=$1`, row.SiteRef).Scan(&site)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", importRowProblem("Site external reference was not found.")
+	}
+	if err != nil {
+		return "", err
+	}
+	var equipment *string
+	err = tx.QueryRow(ctx, `SELECT (SELECT e.id::text FROM equipment_models e JOIN manufacturers m ON m.id=e.manufacturer_id
+		WHERE m.name=$1 AND $2~*e.model_pattern ORDER BY e.id LIMIT 1)`, row.Manufacturer, row.Model).Scan(&equipment)
+	if err != nil {
+		return "", err
+	}
+	var id string
+	var changed bool
+	err = tx.QueryRow(ctx, `SELECT id::text,(site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
+		IS DISTINCT FROM ($2::uuid,$3::uuid,$4::text,$5::text,$6::text,$7::text,$8::text::date)
+		FROM assets WHERE external_ref=$1 FOR UPDATE`, row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &changed)
+	isNew := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !isNew {
+		return "", err
+	}
+	if row.Serial != "" {
+		var inUse bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM assets WHERE lower(manufacturer_text)=lower($1) AND serial=$2
+			AND ($3='' OR id<>NULLIF($3,'')::uuid))`, row.Manufacturer, row.Serial, id).Scan(&inUse); err != nil {
+			return "", err
+		}
+		if inUse {
+			return "", importRowProblem("Serial is already assigned to another asset.")
+		}
+	}
+	if isNew {
+		if apply {
+			_, err = tx.Exec(ctx, `INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on,external_ref)
+				VALUES(uuidv7(),$1,$2,$3,$4,$5,$6,$7,$8::text::date,$9)`, tenant.String(), site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn), row.ExternalRef)
+			if err != nil {
+				return "", err
+			}
+		}
+		return "created", nil
+	}
+	if !changed {
+		return "", nil
+	}
+	if apply {
+		if _, err := tx.Exec(ctx, `UPDATE assets SET site_id=$2,equipment_model_id=$3,manufacturer_text=$4,model_text=$5,serial=$6,refrigerant=$7,installed_on=$8::text::date WHERE id=$1`,
+			id, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn)); err != nil {
+			return "", err
+		}
+	}
+	return "updated", nil
+}
+
+func importJobRow(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row domain.ImportRow, apply bool) (string, error) {
+	var asset string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM assets WHERE external_ref=$1`, row.AssetRef).Scan(&asset)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", importRowProblem("Asset external reference was not found.")
+	}
+	if err != nil {
+		return "", err
+	}
+	status := "open"
+	if row.ClosedAt != nil {
+		status = "closed"
+	}
+	var id, source string
+	var changed, used bool
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.source,(j.asset_id,j.status,j.opened_at,j.closed_at,j.reported_fault,j.resolution_notes)
+		IS DISTINCT FROM ($2::uuid,$3::text,$4::timestamptz,$5::timestamptz,$6::text,$7::text),
+		EXISTS(SELECT FROM sessions WHERE job_id=j.id) OR EXISTS(SELECT FROM fix_records WHERE job_id=j.id)
+		FROM jobs j WHERE j.external_ref=$1 FOR UPDATE`, row.ExternalRef, asset, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes)).Scan(&id, &source, &changed, &used)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if apply {
+			_, err = tx.Exec(ctx, `INSERT INTO jobs(id,tenant_id,asset_id,external_ref,source,status,opened_at,closed_at,reported_fault,resolution_notes)
+				VALUES(uuidv7(),$1,$2,$3,'import',$4,$5,$6,$7,$8)`, tenant.String(), asset, row.ExternalRef, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes))
+			if err != nil {
+				return "", err
+			}
+		}
+		return "created", nil
+	case err != nil:
+		return "", err
+	case !changed:
+		return "", nil
+	case used || source != "import":
+		return "", importRowProblem("This job already has work recorded in DuctDelta.")
+	}
+	if apply {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET asset_id=$2,status=$3,opened_at=$4,closed_at=$5,reported_fault=$6,resolution_notes=$7 WHERE id=$1`,
+			id, asset, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes)); err != nil {
+			return "", err
+		}
+	}
+	return "updated", nil
+}
+
+func optionalString(raw string) *string {
+	if raw == "" {
+		return nil
+	}
+	return &raw
+}
+
+func (s *TenantData) ImportErrors(ctx context.Context, job domain.ImportJob, visit func(int, []string, string) error) error {
+	return WithTenantTx(ctx, s.pool, job.TenantID.String(), func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT row_number,fields,reason FROM import_rejections WHERE import_id=$1 ORDER BY row_number`, job.ImportID.String())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var number int
+			var fields []string
+			var reason string
+			if err := rows.Scan(&number, &fields, &reason); err != nil {
+				return err
+			}
+			if err := visit(number, fields, reason); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	})
+}
+
+func (s *TenantData) CompleteImport(ctx context.Context, job domain.ImportJob, key *string) error {
+	return WithTenantTx(ctx, s.pool, job.TenantID.String(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE imports SET status='done',error_report_key=$2,finished_at=now() WHERE id=$1 AND status='running'`, job.ImportID.String(), key)
+		return err
+	})
+}
+func (s *TenantData) FailImport(ctx context.Context, job domain.ImportJob, reason string) error {
+	return WithTenantTx(ctx, s.pool, job.TenantID.String(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE imports SET status='failed',failure_reason=$2,finished_at=now() WHERE id=$1 AND status IN ('queued','running')`, job.ImportID.String(), reason)
+		return err
+	})
+}
