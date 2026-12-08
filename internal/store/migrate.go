@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -10,12 +11,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/database"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 )
 
 // RiverSchema is the separate schema used by all River clients.
 const RiverSchema = "river"
+
+// This migration creates schema_compatibility for the first time.
+const schemaCompatibilityVersion = 43
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
@@ -48,11 +53,18 @@ func MigrateUp(ctx context.Context, ownerDSN string) error {
 		if _, err := lock.Exec(ctx, "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('ductdelta:migrations', 0))"); err != nil {
 			return fmt.Errorf("lock database migrations: %w", err)
 		}
-		if _, err := applicationStatus(ctx, lock, provider, false); err != nil {
+		status, err := applicationStatus(ctx, lock, provider, false)
+		if err != nil {
 			return err
 		}
 		if _, err := river.ExistingVersionsTx(ctx, lock); err != nil {
 			return fmt.Errorf("read River migration history: %w", err)
+		}
+		// Repair a stale head left by a pre-existing release that committed Goose
+		// versions before recording compatibility. Keep this commit separate from
+		// the advisory-lock transaction so it cannot block later Goose writes.
+		if err := acknowledgeCommittedSchema(ctx, pool, status); err != nil {
+			return err
 		}
 		if _, err := provider.Up(ctx); err != nil {
 			return fmt.Errorf("apply application migrations: %w", err)
@@ -60,11 +72,26 @@ func MigrateUp(ctx context.Context, ownerDSN string) error {
 		if _, err := river.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
 			return fmt.Errorf("apply River migrations: %w", err)
 		}
-		if _, err := lock.Exec(ctx, "UPDATE schema_compatibility SET release_head=$1", schemaHead(provider)); err != nil {
-			return err
-		}
 		return grantRuntimeMigrationAccess(ctx, lock)
 	})
+}
+
+func acknowledgeCommittedSchema(ctx context.Context, pool *pgxpool.Pool, status []Migration) error {
+	var installed bool
+	var head int64
+	for _, migration := range status {
+		if migration.Applied {
+			installed = installed || migration.Version == schemaCompatibilityVersion
+			head = max(head, migration.Version)
+		}
+	}
+	if installed {
+		if _, err := pool.Exec(ctx, `UPDATE public.schema_compatibility SET release_head=$1
+            WHERE singleton AND release_head<$1`, head); err != nil {
+			return fmt.Errorf("acknowledge committed application migrations: %w", err)
+		}
+	}
+	return nil
 }
 
 // MigrationStatus lists application and River migrations without modifying the database.
@@ -237,12 +264,43 @@ func migrationProvider(pool *pgxpool.Pool) (*goose.Provider, func(), error) {
 	}
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	cleanup := func() { _ = sqlDB.Close() }
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithDisableGlobalRegistry(true), goose.WithAllowOutofOrder(true))
+	versions, err := database.NewStore(database.DialectPostgres, goose.DefaultTablename)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	provider, err := goose.NewProvider(goose.DialectCustom, sqlDB, files,
+		goose.WithStore(compatibilityVersions{versions}), goose.WithDisableGlobalRegistry(true), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		cleanup()
 		return nil, nil, fmt.Errorf("load application migrations: %w", err)
 	}
 	return provider, cleanup, nil
+}
+
+// Goose inserts the history row in the same transaction as a SQL migration.
+type compatibilityVersions struct{ database.Store }
+
+func (s compatibilityVersions) Insert(ctx context.Context, db database.DBTxConn, req database.InsertRequest) error {
+	if req.Version < schemaCompatibilityVersion {
+		return s.Store.Insert(ctx, db, req)
+	}
+	tx, ok := db.(*sql.Tx)
+	if !ok {
+		return fmt.Errorf("application migration %d must run in a transaction", req.Version)
+	}
+	if err := s.Store.Insert(ctx, tx, req); err != nil {
+		return err
+	}
+	// Keep the greatest head for backfilled migrations and preserve the reader
+	// floor set by any contract SQL in this same transaction.
+	var recorded int64
+	if err := tx.QueryRowContext(ctx, `UPDATE public.schema_compatibility
+        SET release_head=GREATEST(release_head,$1) WHERE singleton RETURNING release_head`,
+		req.Version).Scan(&recorded); err != nil {
+		return fmt.Errorf("record application migration %d compatibility: %w", req.Version, err)
+	}
+	return nil
 }
 
 func riverMigrator(pool *pgxpool.Pool) (*rivermigrate.Migrator[pgx.Tx], error) {
