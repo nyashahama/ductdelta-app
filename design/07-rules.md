@@ -43,7 +43,7 @@ Any other transition is rejected by the domain function with `ErrInvalidTransiti
 | T3 | Close-out | Lock job row; verify `open`/`in_progress`; insert fix record, parts, refrigerant; session → `closed` (lease cleared); job → `closed` with `closed_at`; audit entry |
 | T4 | Upload manual | Verify the upload row and stream the object to match its declared `sha256`; if an active (non-`failed`) document has that `(tenant_id, sha256)`, link `document_models` and return `200` (duplicate upload sweeps in 24 h); else mark `uploads.referenced_at`, insert document + `document_models`, enqueue `ingest_document` (River, same tx) |
 | T5 | Process a page | Update page; delete and re-insert that page's `fault_codes` and `parts` keyed by `(document_id, page_id)`; mark page done; if it was the last pending page, enqueue `finish_document` |
-| T6 | Label an outcome | Insert callback rows; update outcome unless `outcome_source = 'lead'` |
+| T6 | Label an outcome | Store the callback decision under its live claim. Recheck machine outcomes when late evidence arrives. Keep lead overrides authoritative |
 | T7 | Update/deactivate user | Lock tenant's active admin rows (`FOR UPDATE`) when changing role/active so concurrent requests can never leave zero admins; reject reactivating an anonymized user; on deactivate, revoke all auth sessions; audit entry |
 | T8 | Delete document | Delete document row (cascades pages, fault codes, parts, `document_models`); enqueue `delete_document_objects` (removes PDF and `pages/{document_id}/*` in R2); audit entry |
 

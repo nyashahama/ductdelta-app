@@ -191,12 +191,16 @@ for a check in their tenant's `time_zone`. Pair claims expire after five minutes
 and fence stale classifier results. A lead decision takes priority when the
 result is committed.
 
-1. **Candidate fix records:** `outcome = 'pending'` (never touching `outcome_source = 'lead'`)
-   whose local confirmation date is at least 30 calendar days old.
+1. **Candidate fix records:** pending fixes at least 30 local calendar days old,
+   plus fixes with a due evidence recheck. An eligible new job can mark a fix for
+   a recheck even after its machine outcome has been published. Activity from a
+   qualifying jobs import can recheck an `unknown` outcome. Lead outcomes are excluded.
 2. **Later jobs:** jobs on the same `(tenant_id, asset_id)` with `id <> fix_record.job_id`,
    `status <> 'cancelled'`, `opened_at > fix_record.confirmed_at`,
    local opening date within 90 calendar days of confirmation and `opened_at <= now()`, and **not already** in
-   `callbacks (fix_record_id, later_job_id)` (so each pair is classified at most once).
+   `callbacks (fix_record_id, later_job_id)`. An unchanged classified pair is reused.
+   A change to an imported job's classification evidence invalidates the affected
+   machine pair and any in-flight claim for it.
 3. **Relatedness call (`label_outcome.md`):** `claude-haiku-5-5`, structured output:
    ```json
    { "related": true, "rationale": "Later job on day 21 reports contactor buzzing and no cooling on the same compressor circuit." }
@@ -204,14 +208,16 @@ result is committed.
    Persisted in `callbacks` with `days_after = floor(extract(epoch from j.opened_at - f.confirmed_at) / 86400)`, `decided_by = 'labeller'`.
 4. **Outcome resolution (T6):**
    - If **any** callback row for `f.id` has `related = true` → `outcome = 'callback'`, `outcome_source = 'labeller'`.
-   - Else at day 90 or later, after all eligible pairs have been classified:
-     - Check whether the tenant has a live job/import data stream:
-       Any job or import from day 60 through the current local day qualifies, excluding cancelled jobs.
-     - If true → `outcome = 'held'`, `outcome_source = 'labeller'`.
-     - If false (tenant never created or imported later jobs) → `outcome = 'unknown'`, `outcome_source = 'labeller'`.
-   - Record `outcome_checked_at` once the fix has no unclassified eligible pairs
-     or has a confirmed related callback. A provider failure leaves its pair
-     pending for a retry.
+   - Else at day 90 or later, after all eligible pairs have been classified, resolve
+     to `held` if there is an unrelated same-asset visit or evidence of tenant job
+     coverage. From local day 60 through the time of the check, either a non-cancelled
+     job opening or a completed `jobs` import in `apply` mode establishes coverage.
+     A failed import, dry run or import of other records does not establish coverage.
+     With no such evidence the result is `unknown`. Both outcomes use `outcome_source = 'labeller'`.
+   - A visit opening later on local day 90 or imported after that day can trigger
+     another check. Keep the prior outcome visible while evidence awaits classification.
+     Record `outcome_checked_at` once all eligible pairs have been resolved or a related
+     callback is confirmed. A provider failure leaves the pair pending for a retry.
 
 ## 6. Evals (`cmd/bench`, `evals/`)
 

@@ -127,7 +127,7 @@ Examples
 |---|---|
 | Actor | System (daily) |
 | Inputs | Fix records 30 and 90 days old; later jobs on the same asset |
-| Rules | A later job on the same asset within the window is checked for relatedness (brain.md §5); related → *callback*, none → *held* at 90 days, missing job data → *unknown*. Lead overrides win |
+| Rules | Check same-asset jobs for relatedness through local day 90, inclusive (brain.md §5). A related visit means *callback*. At day 90, an unrelated same-asset visit or proven tenant job coverage means *held*. Missing coverage means *unknown*. New evidence can correct a machine result. Lead overrides win |
 | Result | Outcome and callback rows stored with the rationale |
 
 Examples

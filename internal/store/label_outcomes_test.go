@@ -54,7 +54,8 @@ func TestOutcomeLabellingWindowsAndLeadPriority(t *testing.T) {
 	raced, otherAsset := seed(45)
 	at90, unrelatedAsset := seed(90)
 	targets, err := repo.Due(ctx, now)
-	if err != nil || len(targets) != 3 {
+	// A recent same-tenant job also wakes the older unobserved outcome.
+	if err != nil || len(targets) != 4 {
 		t.Fatalf("due = %+v, %v", targets, err)
 	}
 	for _, target := range targets {
@@ -82,7 +83,7 @@ func TestOutcomeLabellingWindowsAndLeadPriority(t *testing.T) {
 	if err != nil || second != nil {
 		t.Fatalf("concurrent claim=%+v %v", second, err)
 	}
-	if err := repo.Save(ctx, tenant, *claim, true, "Same panel vibration."); err != nil {
+	if err := repo.Save(ctx, tenant, *claim, true, "Same panel vibration.", now); err != nil {
 		t.Fatal(err)
 	}
 	outcome, err = repo.Finalize(ctx, tenant, callback, now)
@@ -95,7 +96,7 @@ func TestOutcomeLabellingWindowsAndLeadPriority(t *testing.T) {
 		t.Fatalf("race claim=%+v %v", claim, err)
 	}
 	runSQL(t, ctx, owner, "UPDATE fix_records SET outcome='held',outcome_source='lead' WHERE id=$1", raced.String())
-	if err := repo.Save(ctx, tenant, *claim, true, "A late classifier result."); err != nil {
+	if err := repo.Save(ctx, tenant, *claim, true, "A late classifier result.", now); err != nil {
 		t.Fatal(err)
 	}
 	outcome, err = repo.Finalize(ctx, tenant, raced, now)
@@ -115,7 +116,7 @@ func TestOutcomeLabellingWindowsAndLeadPriority(t *testing.T) {
 	if err != nil || claim == nil {
 		t.Fatalf("unrelated claim = %+v, %v", claim, err)
 	}
-	if err := repo.Save(ctx, tenant, *claim, false, "A different fault."); err != nil {
+	if err := repo.Save(ctx, tenant, *claim, false, "A different fault.", now); err != nil {
 		t.Fatal(err)
 	}
 	outcome, err = repo.Finalize(ctx, tenant, at90, now)

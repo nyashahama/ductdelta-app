@@ -69,7 +69,7 @@ func (q *Queries) FixUnitSystem(ctx context.Context, id pgtype.UUID) (string, er
 }
 
 const getConfirmedFix = `-- name: GetConfirmedFix :one
-SELECT id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint FROM fix_records WHERE id = $1
+SELECT id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint, outcome_recheck_at FROM fix_records WHERE id = $1
 `
 
 func (q *Queries) GetConfirmedFix(ctx context.Context, id pgtype.UUID) (FixRecord, error) {
@@ -100,6 +100,7 @@ func (q *Queries) GetConfirmedFix(ctx context.Context, id pgtype.UUID) (FixRecor
 		&i.UpdatedAt,
 		&i.Version,
 		&i.CreateFingerprint,
+		&i.OutcomeRecheckAt,
 	)
 	return i, err
 }
@@ -112,7 +113,7 @@ VALUES ($1, $2, $3, $4, $5,
  $11, $12, $13, $14,
  $14::timestamptz + interval '24 hours', $15)
 ON CONFLICT (id) DO NOTHING
-RETURNING id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint
+RETURNING id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint, outcome_recheck_at
 `
 
 type InsertConfirmedFixParams struct {
@@ -177,6 +178,7 @@ func (q *Queries) InsertConfirmedFix(ctx context.Context, arg InsertConfirmedFix
 		&i.UpdatedAt,
 		&i.Version,
 		&i.CreateFingerprint,
+		&i.OutcomeRecheckAt,
 	)
 	return i, err
 }
@@ -194,7 +196,7 @@ func (q *Queries) LatestFieldSessionStatus(ctx context.Context, jobID pgtype.UUI
 }
 
 const listConfirmedFixes = `-- name: ListConfirmedFixes :many
-SELECT id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint FROM fix_records
+SELECT id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint, outcome_recheck_at FROM fix_records
 WHERE ($1::uuid IS NULL OR id < $1)
   AND ($2::boolean IS NULL OR (reviewed_at IS NOT NULL) = $2)
   AND ($3::text = '' OR outcome = $3)
@@ -248,6 +250,7 @@ func (q *Queries) ListConfirmedFixes(ctx context.Context, arg ListConfirmedFixes
 			&i.UpdatedAt,
 			&i.Version,
 			&i.CreateFingerprint,
+			&i.OutcomeRecheckAt,
 		); err != nil {
 			return nil, err
 		}
@@ -361,7 +364,7 @@ func (q *Queries) ListFixRefrigerant(ctx context.Context, fixRecordID pgtype.UUI
 }
 
 const lockConfirmedFix = `-- name: LockConfirmedFix :one
-SELECT id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint FROM fix_records WHERE id = $1 FOR UPDATE
+SELECT id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint, outcome_recheck_at FROM fix_records WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockConfirmedFix(ctx context.Context, id pgtype.UUID) (FixRecord, error) {
@@ -392,6 +395,7 @@ func (q *Queries) LockConfirmedFix(ctx context.Context, id pgtype.UUID) (FixReco
 		&i.UpdatedAt,
 		&i.Version,
 		&i.CreateFingerprint,
+		&i.OutcomeRecheckAt,
 	)
 	return i, err
 }
@@ -403,7 +407,7 @@ SET root_cause = coalesce($1, fix_records.root_cause),
     notes = CASE WHEN $3::boolean THEN $4 ELSE fix_records.notes END,
     fault_codes = coalesce($5::text[], fix_records.fault_codes)
 WHERE id = $6
-RETURNING id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint
+RETURNING id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint, outcome_recheck_at
 `
 
 type PatchConfirmedFixParams struct {
@@ -450,6 +454,7 @@ func (q *Queries) PatchConfirmedFix(ctx context.Context, arg PatchConfirmedFixPa
 		&i.UpdatedAt,
 		&i.Version,
 		&i.CreateFingerprint,
+		&i.OutcomeRecheckAt,
 	)
 	return i, err
 }
@@ -511,7 +516,7 @@ SET reviewed_by = $1, reviewed_at = now(),
     outcome_source = coalesce($3, fix_records.outcome_source),
     outcome_checked_at = CASE WHEN $2::text IS NOT NULL THEN now() ELSE outcome_checked_at END
 WHERE id = $4
-RETURNING id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint
+RETURNING id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint, outcome_recheck_at
 `
 
 type ReviewConfirmedFixParams struct {
@@ -554,6 +559,7 @@ func (q *Queries) ReviewConfirmedFix(ctx context.Context, arg ReviewConfirmedFix
 		&i.UpdatedAt,
 		&i.Version,
 		&i.CreateFingerprint,
+		&i.OutcomeRecheckAt,
 	)
 	return i, err
 }

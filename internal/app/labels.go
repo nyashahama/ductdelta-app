@@ -46,6 +46,7 @@ func (l *OutcomeLabeller) label(ctx context.Context, target store.OutcomeTarget,
 		if err != nil || outcome != domain.OutcomePending {
 			return err
 		}
+		started := time.Now()
 		claim, err := l.repo.Claim(ctx, target.TenantID, target.ID, now)
 		if err != nil || claim == nil {
 			return err
@@ -67,7 +68,7 @@ func (l *OutcomeLabeller) label(ctx context.Context, target store.OutcomeTarget,
 		if err != nil {
 			return errors.Join(err, l.repo.Release(ctx, target.TenantID, *claim))
 		}
-		if err := l.repo.Save(ctx, target.TenantID, *claim, decision.Related, decision.Rationale); err != nil {
+		if err := l.repo.Save(ctx, target.TenantID, *claim, decision.Related, decision.Rationale, now.Add(time.Since(started))); err != nil {
 			return err
 		}
 	}

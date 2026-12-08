@@ -190,6 +190,7 @@ type FixRecord struct {
 	UpdatedAt               pgtype.Timestamptz
 	Version                 int32
 	CreateFingerprint       []byte
+	OutcomeRecheckAt        pgtype.Timestamptz
 }
 
 type IdempotencyKey struct {

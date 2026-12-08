@@ -49,7 +49,7 @@ a page when the limit prevents a new reservation.
 | `cleanup_auth` | `maintenance` | Daily 03:00 UTC | 5 m | Deletes `auth_codes` older than 24 h; deletes `auth_sessions` expired or revoked > 30 days ago; deletes `idempotency_keys` older than 30 days |
 | `cleanup_audio_blobs` | `maintenance` | Daily 03:15 UTC | 10 m | Finds `uploads` with `kind = 'audio' AND purged_at IS NULL AND created_at < now() - interval '90 days'`; deletes object from R2, sets `purged_at = now()`, writes audit entry (transcripts in `session_events` remain forever) |
 | `anonymize_deactivated_users` | `maintenance` | Daily 03:30 UTC | 5 m | Finds `users` with `active = false AND anonymized_at IS NULL AND deactivated_at < now() - interval '30 days'`; replaces `name = 'Former User'`, `email = 'deleted-' || id || '@anonymized.invalid'`, sets `anonymized_at = now()`, writes audit entry |
-| `label_outcomes` | `maintenance` | Daily 04:00 UTC | 15 m | Runs `brain.LabelOutcome` (`brain.md` §5) across all active tenants for pending fix records ≥ 30 days old |
+| `label_outcomes` | `maintenance` | Hourly dispatch | 2 m | Checks pending fixes once per tenant-local day from day 30. Rechecks marked fixes when new evidence is due (`brain.md` §5) |
 | `purge_old_logs` | `maintenance` | Weekly Sun 04:30 UTC | 10 m | Calls `purge_llm_calls(now() - interval '13 months')` and `purge_audit_log(now() - interval '2 years')`; logs row counts |
 
 **Dead-letter policy:** when any job exhausts max attempts, River marks it `discarded`.
