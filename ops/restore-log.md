@@ -23,6 +23,12 @@
 | 2026-12-08 | Migration 88, operator file arguments | Fresh synthetic dump | 366 ms | 44 tables matched | Supplied file matched its retained upload and attachment | Passed |
 | 2026-12-08 | Migration 89, archive operator and River deletion worker, three independent local S3 processes | 707 ms | 278 ms | 45 tables matched | Recovered the deleted PDF after the primary stopped | Passed |
 | 2026-12-08 | Migration 89, operator file arguments | Fresh synthetic dump | 469 ms | 45 tables matched | Supplied file matched its retained upload and attachment | Passed |
+| 2026-12-08 | Migration 91, archive operator and River deletion worker, three independent local S3 processes | 2.140 s | 825 ms | 46 tables matched | Recovered the deleted PDF after the primary stopped | Passed |
+| 2026-12-08 | Migration 91, operator file arguments | Fresh synthetic dump | 641 ms | 46 tables matched | Supplied file matched its recorded upload and attachment | Passed |
+
+The migration-91 archive exercise took 11.336 s end to end. The supplied-file
+exercise took 1.850 s. Both included the import preview table and exercised
+sign-in, manual viewing and session creation.
 
 The migration-89 archive exercise took 5.166 s end to end. The separate supplied-file drill took 1.169 s. Both reconciled the session prompt snapshot table and exercised sign-in, manual viewing and session creation.
 
@@ -73,3 +79,7 @@ The local drill forces a WAL switch. The pilot needs its actual archive lag, tim
 At migration 88, recovery to 21:53:16.393472 UTC took 212 ms through the service checks. The first edit and receipt survived, replay deduplicated the request and the later edit was absent.
 
 At migration 89, recovery to 22:24:07.723938 UTC took 212 ms through the service checks. The first edit and its receipt survived, replay deduplicated the request, and the later edit was absent.
+
+At migration 91, recovery to 22:59:35.123463 UTC took 333 ms through sign-in,
+manual viewing and session creation. The recovered database kept the first edit
+and its receipt, excluded the later edit and deduplicated the replay.
