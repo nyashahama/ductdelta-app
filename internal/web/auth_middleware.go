@@ -59,7 +59,9 @@ func Authenticate(service *app.Identity, credentials *auth.Credentials, next htt
 			defer limits.closeStream(session.Principal.UserID)
 		}
 		ctx := context.WithValue(r.Context(), authenticatedKey{}, session)
-		next.ServeHTTP(w, r.WithContext(ctx))
+		inner := r.WithContext(ctx)
+		next.ServeHTTP(w, inner)
+		r.Pattern = inner.Pattern
 	})
 }
 

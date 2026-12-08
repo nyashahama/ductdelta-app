@@ -10,6 +10,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 )
 
 func (h fieldHandlers) diagnosisPageStream(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +44,7 @@ func (h fieldHandlers) diagnosisPageStream(w http.ResponseWriter, r *http.Reques
 	if control.Flush() != nil {
 		return
 	}
+	defer observe.Stream()()
 	timer := time.NewTicker(8 * time.Second)
 	defer timer.Stop()
 	for {

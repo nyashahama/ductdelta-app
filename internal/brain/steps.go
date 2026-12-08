@@ -12,6 +12,7 @@ import (
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 )
 
 //go:embed prompts/system.md
@@ -82,6 +83,7 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 		return Step{}, err
 	}
 	if state.StepNumber >= domain.MaxSessionSteps {
+		observe.Safety("escalated")
 		return Step{Card: domain.EscalationCard(nil)}, nil
 	}
 	req := llm.TurnRequest{
@@ -155,6 +157,9 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 		validation := domain.ValidationContext{StepNumber: state.StepNumber + 1, AllowedSources: allowed}
 		card, invalid := validateOutput(response.Output, validation)
 		if invalid != nil {
+			if errors.Is(invalid, domain.ErrProhibitedBypass) {
+				observe.Safety("bypass_regenerated")
+			}
 			req.ToolsEnabled = false
 			req.Messages = append(req.Messages, assistantTurn(response), llm.TurnMessage{
 				Role: "user", Text: "Regenerate the card. The previous draft failed validation: " + invalid.Error() +
@@ -173,6 +178,9 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 				card = domain.EscalationCard(invalid)
 			}
 			card.Regenerated = true
+		}
+		if card.Escalation {
+			observe.Safety("escalated")
 		}
 		result.Card = card
 		sourceIDs := map[string]bool{}
@@ -204,7 +212,19 @@ func validateOutput(output json.RawMessage, ctx domain.ValidationContext) (domai
 	if err := json.Unmarshal(output, &card); err != nil {
 		return domain.ValidatedCard{}, fmt.Errorf("%w: response was not a step card object", domain.ErrInvalidCard)
 	}
-	return domain.ValidateCard(card, ctx)
+	validated, err := domain.ValidateCard(card, ctx)
+	if err == nil {
+		if validated.UnverifiedClaims {
+			observe.Safety("unverified_citation")
+		}
+		if validated.SafetyAddedByServer {
+			observe.Safety("safety_injected")
+		}
+		if card.Kind == domain.StepConclude && validated.Kind != domain.StepConclude {
+			observe.Safety("conclude_downgraded")
+		}
+	}
+	return validated, err
 }
 
 func (e *Engine) useTools(ctx context.Context, input Input, calls []llm.ToolCall, allowed map[domain.SourceRef]domain.SourceMeta, images *int) llm.TurnMessage {

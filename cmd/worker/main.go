@@ -15,6 +15,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/jobs"
 	"github.com/nyashahama/ductdelta-app/internal/library"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 	"github.com/nyashahama/ductdelta-app/internal/providers/email"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/riverqueue/river"
@@ -53,6 +54,11 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &jobs.EmailWorker{Delivery: &app.MailDelivery{BaseURL: cfg.BaseURL, Secret: cfg.AuthCodeSecret, Sender: sender}})
 	logger := cfg.Logger(os.Stdout)
+	stopMetrics, err := observe.Listen(cfg.MetricsAddr, logger)
+	if err != nil {
+		return err
+	}
+	defer stopMetrics()
 	inserts, err := store.NewJobClient(pool, &river.Config{})
 	if err != nil {
 		return err
@@ -115,6 +121,15 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 	if err != nil {
 		return err
 	}
+	events, unsubscribe := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobCancelled, river.EventKindJobFailed, river.EventKindJobSnoozed, river.EventKindJobInterrupted)
+	defer unsubscribe()
+	observerCtx, stopObserver := context.WithCancel(ctx)
+	observerDone := make(chan struct{})
+	go func() {
+		defer close(observerDone)
+		observeJobs(observerCtx, logger, events, func(ctx context.Context) (map[string]float64, error) { return store.QueueAges(ctx, pool) })
+	}()
+	defer func() { stopObserver(); <-observerDone }()
 	if err := client.Start(context.WithoutCancel(ctx)); err != nil {
 		return err
 	}

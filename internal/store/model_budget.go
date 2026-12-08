@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 )
 
 type ModelBudget struct{ pool *pgxpool.Pool }
@@ -82,7 +83,7 @@ func (b *ModelBudget) Settle(ctx context.Context, reservation CallReservation, u
 		return "", domain.ErrValidation
 	}
 	cost := math.Ceil(usage.CostUSD*1e6) / 1e6
-	var id string
+	var id, purpose string
 	var overrun bool
 	err := WithTenantTx(ctx, b.pool, reservation.TenantID.String(), func(tx pgx.Tx) error {
 		if err := modelTenantLock(ctx, tx, reservation.TenantID); err != nil {
@@ -95,14 +96,17 @@ func (b *ModelBudget) Settle(ctx context.Context, reservation CallReservation, u
 				cache_write_tokens,cost_usd,latency_ms,stop_reason,request_id,created_at)
 			SELECT tenant_id,session_id,purpose,$2,$3,$4,$5,$6,$7,$8,$9,$10,started_at FROM reservation RETURNING id
 			)
-			SELECT inserted.id::text,reservation.maximum_usd < $7::numeric FROM inserted,reservation`,
+			SELECT inserted.id::text,reservation.purpose,reservation.maximum_usd < $7::numeric FROM inserted,reservation`,
 			reservation.ID.String(), usage.Model, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens,
-			cost, usage.LatencyMS, usage.StopReason, usage.RequestID).Scan(&id, &overrun)
+			cost, usage.LatencyMS, usage.StopReason, usage.RequestID).Scan(&id, &purpose, &overrun)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrConflict
 		}
 		return err
 	})
+	if err == nil {
+		observe.Model(purpose, usage.Model, usage.StopReason, cost)
+	}
 	if overrun && err == nil {
 		return id, fmt.Errorf("%w: provider usage exceeded reserved amount", ErrBrainBudget)
 	}

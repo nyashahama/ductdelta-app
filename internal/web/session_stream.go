@@ -9,6 +9,7 @@ import (
 
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 )
 
 func (s sessionRoutes) stream(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -63,6 +64,7 @@ func (s sessionRoutes) stream(w http.ResponseWriter, r *http.Request, p auth.Pri
 	if replay(events) != nil {
 		return nil
 	}
+	defer observe.Stream()()
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	for {

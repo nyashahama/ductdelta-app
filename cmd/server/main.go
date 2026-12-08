@@ -17,6 +17,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/config"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/web"
 	"github.com/riverqueue/river"
@@ -50,6 +51,11 @@ func run(logger *slog.Logger) error {
 	}
 	defer hub.Close()
 	logger = cfg.Logger(os.Stdout)
+	stopMetrics, err := observe.Listen(cfg.MetricsAddr, logger)
+	if err != nil {
+		return err
+	}
+	defer stopMetrics()
 	mux := web.NewMux(func(probe context.Context) error { return store.Ready(probe, pool) })
 	credentials, err := auth.NewCredentials(cfg.AuthCodeSecret)
 	if err != nil {

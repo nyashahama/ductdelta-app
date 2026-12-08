@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nyashahama/ductdelta-app/internal/config"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 	"golang.org/x/mod/semver"
 )
 
@@ -173,6 +174,7 @@ func Middleware(c config.Config, log *slog.Logger, next http.Handler) http.Handl
 			if status == 0 {
 				status = 200
 			}
+			observe.HTTP(r.Pattern, r.Method, status, time.Since(start))
 			if r.URL.Path != "/healthz" || status != 200 {
 				log.Info("request", "method", r.Method, "route", r.Pattern, "status", status, "duration_ms", time.Since(start).Milliseconds(), "bytes", w.bytes, "request_id", id, "tenant_id", info.tenantID, "user_id", info.userID)
 			}

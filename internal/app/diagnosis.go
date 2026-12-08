@@ -11,6 +11,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/brain"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 	"github.com/nyashahama/ductdelta-app/internal/providers/voice"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 )
@@ -136,6 +137,9 @@ func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id dom
 			return err
 		}
 	}
+	started := time.Now()
+	outcome := "error"
+	defer func() { observe.Step(outcome, time.Since(started)) }()
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -193,10 +197,20 @@ func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id dom
 	case err != nil:
 		return d.repo.Fail(ctx, tenant, id, lease, "brain_unavailable", "Diagnostic assistance is unavailable. Try again or close the job without assistance.")
 	}
-	_, err = d.repo.Publish(ctx, tenant, id, lease, domain.StepCardPayload{
+	won, err := d.repo.Publish(ctx, tenant, id, lease, domain.StepCardPayload{
 		Card: step.Card.StepCard, StepNumber: generation.StepCount + 1, SourcesSeen: step.SourcesSeen, SourceRefs: step.SourceRefs,
 		LLMCallIDs: step.LLMCallIDs, Validation: step.Card.CardValidation,
 	})
+	if err == nil {
+		switch {
+		case !won:
+			outcome = "superseded"
+		case step.Card.Escalation:
+			outcome = "escalated"
+		default:
+			outcome = "card"
+		}
+	}
 	return err
 }
 

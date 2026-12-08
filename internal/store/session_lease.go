@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/observe"
 )
 
 // Claim takes over an expired lease with a new attempt token.
@@ -26,6 +27,9 @@ func (s *Sessions) Claim(ctx context.Context, tenant domain.TenantID, id domain.
 		lease, err = newStepLease(ctx, tx, id, seq)
 		return err
 	})
+	if err == nil && lease != nil {
+		observe.Lease()
+	}
 	return lease, err
 }
 
