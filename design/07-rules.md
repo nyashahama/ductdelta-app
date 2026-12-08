@@ -27,7 +27,7 @@ Session:  active ──conclude card accepted──▶ concluded ──fix recor
 Document: uploaded ──▶ processing ──▶ ready | ready_with_gaps | failed
           ready_with_gaps/failed ──retry──▶ processing
 Fix outcome: pending ──labeller──▶ held | callback | unknown
-             any ──lead override (audited, outcome_source=lead)──▶ any
+             any ──lead override (audited, outcome_source=lead)──▶ held | callback | unknown
 ```
 
 Any other transition is rejected by the domain function with `ErrInvalidTransition`

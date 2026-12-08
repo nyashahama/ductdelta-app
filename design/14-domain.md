@@ -236,3 +236,8 @@ Parts used: <part_number> (<description>) x<qty>; ... (omitted if empty)
 Refrigerant: <type> recovered <r> lb / charged <c> lb (omitted if empty)
 Notes: <notes> (omitted if empty)
 ```
+
+The summary keeps the refrigerant ledger in pounds for both unit systems. Optional
+part descriptions are omitted when empty. Multiple refrigerant entries use a
+semicolon separator. Internal whitespace is collapsed within each field. A
+summary over 1,500 Unicode code points ends in an ellipsis within that limit.
