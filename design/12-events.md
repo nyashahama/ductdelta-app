@@ -4,7 +4,7 @@ A session is its event log (`session_events`, append-only, ADR-10). This documen
 fixes every event kind, its payload, who may write it, when it is valid, and how
 events fold into the session state. Wire schemas for tech-written payloads are in
 [openapi.yaml](openapi.yaml) (`*Payload`); this document is the authority for the
-rest. Go types live in `internal/domain/session.go`.
+rest. Go types live in `internal/domain/events.go` and `internal/domain/reducer.go`.
 
 ## Envelope
 
@@ -59,7 +59,10 @@ subsequent cards until online, because the brain does not run on-device.
 
 ## Session state (the reducer)
 
-`domain.Reduce(events) → State` is a pure function; `sessions.state` caches its
+`domain.Reduce(events) → (State, error)` is a pure function. It expects the log
+in contiguous ascending `seq` order and returns an error for unsupported payload
+versions or an invalid history. The close-out transaction separately applies
+`Session.Close` because no close event is written. The column `sessions.state` caches its
 output, and `sessions.state_version` records its shape so a shape change rebuilds
 every cache from events. Shape v1:
 
@@ -88,8 +91,10 @@ Folding rules, in `seq` order:
    `step_number`, replaces `hypotheses`, unions `sources_seen`; a `conclude` card sets
    `conclusion` and `status = concluded`.
 3. `reading`, `answer`, `skip` append to `findings` and clear `awaiting`.
-4. `correction` marks the corrected finding `corrected_by_seq` and appends the
-   replacement as a new finding; status returns to `active` if it was `concluded`.
+4. `correction` marks the effective finding `corrected_by_seq` and appends the
+   replacement as a new finding. For repeated corrections to the same original
+   answer, only the latest replacement is effective. A correction clears
+   `awaiting` and any `conclusion`, and sets status to `active`.
 5. `feedback` with `request_alternative = true` clears `awaiting` and `conclusion` and
    returns `status = active` if it was `concluded`; with `request_alternative = false`
    it leaves state unchanged (logged for review and metrics).
@@ -99,7 +104,9 @@ Folding rules, in `seq` order:
 8. `error` sets `last_error`; `resumed` clears it.
 9. `abandoned` sets `status = abandoned` (terminal).
 10. `photo`, `audio`, `transcript`, `note` are kept for the model input and the
-   transcript view; they do not change state except as rule 3 for `inspect` answers.
+    transcript view. They change state as in rule 3 when a photo answers the awaited
+    `inspect` card or a transcript answers its audio event's awaited `ask` or
+    `inspect` card.
 
 The effective findings (those without `corrected_by_seq`) are what the brain and
 the fix-record draft treat as true.
@@ -128,7 +135,7 @@ alternates correctly.
 
 ## Card validation inputs
 
-`domain.ValidateCard(card, state)` (07 §Safety rules) uses `state.sources_seen` plus the
+`domain.ValidateCard(card, context)` (07 §Safety rules) uses `state.sources_seen` plus the
 sources returned by tools during the current generation to decide `verified` on each
 citation. The final `sources_seen` for the generation is stored on the `step_card`
 event, so validation can be re-run later from the log alone (bench and audits).

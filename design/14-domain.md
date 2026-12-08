@@ -205,7 +205,7 @@ Allowed transitions (all others return `ErrInvalidTransition`):
 
 | Entity | From | Event / Action | To | Guard |
 |---|---|---|---|---|
-| `Job` | `open` | Start session | `in_progress` | `job.AssetID != nil` |
+| `Job` | `open`, `in_progress` | Start session | `in_progress` | `job.AssetID != nil`; no open (`active`/`concluded`) session (UC13, UC15) |
 | `Job` | `open`, `in_progress` | Close without session (UC18) | `closed` | No open (`active`/`concluded`) session; `job.AssetID != nil` |
 | `Job` | `in_progress` | Close session (UC7) | `closed` | Session is `active` or `concluded` |
 | `Job` | `open` | Cancel (UC13) | `cancelled` | Zero sessions ever created on this job |

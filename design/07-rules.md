@@ -17,7 +17,8 @@ Handlers parse and authorize; they contain no business rules.
 
 ```
 Job:      open ──start session──▶ in_progress ──close──▶ closed
-          open/in_progress (no session) ──close without session (UC18)──▶ closed
+          in_progress (no open session) ──start another session (UC13, UC15)──▶ in_progress
+          open/in_progress (no open session) ──close without session (UC18)──▶ closed
           open (no session) ──cancel──▶ cancelled
           closed ──lead reopens (audited)──▶ in_progress
 Session:  active ──conclude card accepted──▶ concluded ──fix record confirmed──▶ closed
