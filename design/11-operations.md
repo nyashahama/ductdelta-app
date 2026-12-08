@@ -118,12 +118,17 @@ until a newer healthy one arrives, so monitor the age of the provider signal.
 Monthly, and before the pilot (M13), `scripts/restore-drill.sh`:
 
 1. Retrieve the nightly dump and its table-count manifest from the same snapshot.
-   Retrieve one object using its immutable backup key and obtain its SHA-256 from the
-   backup manifest. R2 provides retention locks. Its S3 API does not provide bucket versioning. [R2 compatibility](https://developers.cloudflare.com/r2/api/s3/api/) · [Bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/).
+   Choose an acknowledged manual PDF or a photo whose upload has a recorded SHA-256
+   and an asset or diagnosis attachment at that snapshot. Use a manual when the photo
+   upload has no recorded digest. Retrieve the object by its immutable backup key and
+   obtain its SHA-256 from the backup manifest. R2 provides retention locks. Its S3 API does not provide bucket versioning. [R2 compatibility](https://developers.cloudflare.com/r2/api/s3/api/) · [Bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/).
 2. Run `scripts/restore-drill.sh dump expected-counts.tsv recovered-object expected-sha256`.
    The command verifies the object digest and restores the dump to a disposable local
    PostgreSQL 18 cluster that listens only on a Unix socket. It reconciles the restored
-   counts before applying migrations to head. Set `TMPDIR` to a directory on an encrypted
+   counts, then checks the recovered object's SHA-256 and byte count against a retained
+   upload and its same-tenant document or attachment in that snapshot. Both checks run
+   before migrations. The object check matches content, so identical bytes at several
+   keys can match more than one upload. Set `TMPDIR` to a directory on an encrypted
    filesystem when handling decrypted backups.
 3. The smoke checks create a fresh synthetic tenant after reconciliation. The runtime role
    signs in with a local email code, reads the synthetic manual page and opens a session.
