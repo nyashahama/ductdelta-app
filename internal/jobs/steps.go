@@ -2,12 +2,9 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
-	"github.com/nyashahama/ductdelta-app/internal/domain"
-	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/riverqueue/river"
 )
 
@@ -21,42 +18,22 @@ func (SweepIdleSessions) Kind() string { return "abandon_idle_sessions" }
 
 type stepSweepWorker struct {
 	river.WorkerDefaults[SweepSteps]
-	repo      *store.Sessions
 	diagnosis *app.Diagnosis
 }
 
 func (*stepSweepWorker) Timeout(*river.Job[SweepSteps]) time.Duration { return 2 * time.Minute }
 func (w *stepSweepWorker) Work(ctx context.Context, _ *river.Job[SweepSteps]) error {
-	work, err := w.repo.SweepCandidates(ctx, false)
-	if err != nil {
-		return err
-	}
-	for _, item := range work {
-		if next := w.diagnosis.Recover(ctx, item.TenantID, item.SessionID); next != nil {
-			err = errors.Join(err, next)
-		}
-	}
-	return err
+	return w.diagnosis.Sweep(ctx, false)
 }
 
 type idleSweepWorker struct {
 	river.WorkerDefaults[SweepIdleSessions]
-	repo *store.Sessions
+	diagnosis *app.Diagnosis
 }
 
 func (*idleSweepWorker) Timeout(*river.Job[SweepIdleSessions]) time.Duration { return 2 * time.Minute }
 func (w *idleSweepWorker) Work(ctx context.Context, _ *river.Job[SweepIdleSessions]) error {
-	work, err := w.repo.SweepCandidates(ctx, true)
-	if err != nil {
-		return err
-	}
-	for _, item := range work {
-		next := w.repo.AbandonIdle(ctx, item.TenantID, item.SessionID)
-		if next != nil && !errors.Is(next, domain.ErrNotFound) {
-			err = errors.Join(err, next)
-		}
-	}
-	return err
+	return w.diagnosis.Sweep(ctx, true)
 }
 
 type idleSessionSchedule struct{}
@@ -69,11 +46,11 @@ func (idleSessionSchedule) Next(after time.Time) time.Time {
 	return next
 }
 
-func RegisterDiagnosisWorkers(workers *river.Workers, repo *store.Sessions, diagnosis *app.Diagnosis) ([]*river.PeriodicJob, error) {
-	if err := river.AddWorkerSafely(workers, &stepSweepWorker{repo: repo, diagnosis: diagnosis}); err != nil {
+func RegisterDiagnosisWorkers(workers *river.Workers, diagnosis *app.Diagnosis) ([]*river.PeriodicJob, error) {
+	if err := river.AddWorkerSafely(workers, &stepSweepWorker{diagnosis: diagnosis}); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, &idleSweepWorker{repo: repo}); err != nil {
+	if err := river.AddWorkerSafely(workers, &idleSweepWorker{diagnosis: diagnosis}); err != nil {
 		return nil, err
 	}
 	return []*river.PeriodicJob{

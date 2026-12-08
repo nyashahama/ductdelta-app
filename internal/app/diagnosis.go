@@ -14,6 +14,11 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
+type DiagnosisStart = store.StartSession
+type DiagnosisSession = store.StoredSession
+type DiagnosisChange = store.SessionChange
+type DiagnosisNotice = store.Notice
+
 type Diagnosis struct {
 	repo    *store.Sessions
 	engine  *brain.Engine
@@ -154,4 +159,24 @@ func (d *Diagnosis) heartbeat(ctx context.Context, tenant domain.TenantID, id do
 			}
 		}
 	}
+}
+
+// Sweep processes bounded background session work under tenant-scoped guards.
+func (d *Diagnosis) Sweep(ctx context.Context, idle bool) error {
+	work, err := d.repo.SweepCandidates(ctx, idle)
+	if err != nil {
+		return err
+	}
+	for _, item := range work {
+		var next error
+		if idle {
+			next = d.repo.AbandonIdle(ctx, item.TenantID, item.SessionID)
+		} else {
+			next = d.Recover(ctx, item.TenantID, item.SessionID)
+		}
+		if next != nil && !errors.Is(next, domain.ErrNotFound) {
+			err = errors.Join(err, next)
+		}
+	}
+	return err
 }

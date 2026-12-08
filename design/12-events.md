@@ -36,7 +36,7 @@ since events are never rewritten).
 | `correction` | tech | `corrects_seq`, `replacement` (a reading or answer payload) | `corrects_seq` is a `reading` or `answer` in this session; replacement type matches; session `active` or `concluded` (a correction after conclusion reopens it to `active`) | `POST …/events` |
 | `feedback` | tech | `for_card_seq`, `reason`, `note?`, `request_alternative` | `for_card_seq` is a `step_card` in this session; session `active` or `concluded` (if `request_alternative` is true while `concluded`, reopens to `active`) | `POST …/events` |
 | `note` | tech | `text` | Any status except `closed`, `abandoned` | `POST …/events` |
-| `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
+| `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `source_refs[]?`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
 | `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event or newer attempt | Brain |
 | `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded` | `POST …/conclusion` |
 | `conclusion_rejected` | tech | `card_seq`, `reason` | Same | `POST …/conclusion` |
@@ -137,5 +137,8 @@ alternates correctly.
 
 `domain.ValidateCard(card, context)` (07 §Safety rules) uses `state.sources_seen` plus the
 sources returned by tools during the current generation to decide `verified` on each
-citation. The final `sources_seen` for the generation is stored on the `step_card`
-event, so validation can be re-run later from the log alone (bench and audits).
+citation. A stored `step_card` includes the generation's source IDs in `sources_seen`
+and source-kind pairs in `source_refs`. The next turn resolves each pair against
+the current tenant's library and fix records. Older cards without `source_refs`
+retain their verified citation pairs. Deleted sources are unavailable to future
+turns.

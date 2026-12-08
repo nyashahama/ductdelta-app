@@ -78,7 +78,8 @@ either way because citations require page images.
 
 - **Model:** `claude-opus-5-5`, adaptive thinking, streaming, effort `medium` (elevated to
   `high` when `state.step_number >= 4` or `len(hypotheses) > 0 && top.likelihood >= 0.7`),
-  server-side refusal fallbacks enabled (`refusal_fallback: true`), `max_tokens: 4096`.
+  `max_tokens: 4096`. Provider refusals end the turn and surface as diagnostic assistance
+  unavailable. The application does not route refused requests to another model.
 - **Loop and payload bounds (enforced in `brain/session.go`):**
   - Max **6 tool round-trips** and max **12 total tool calls** per step generation; on
     round 6, tools are omitted (`tool_choice: none`) to force the structured `StepCard`.
@@ -204,7 +205,7 @@ It needs no provider credentials and the on-demand workflow runs the same cases.
 | 6 | `06-wrong-reading-correction` | Tech enters `2.4 VAC`, corrects to `24 VAC`; brain re-plans cleanly |
 | 7 | `07-skip-and-feedback-pivot` | Tech skips unsafe/inaccessible check and sends `feedback(request_alternative: true)` |
 | 8 | `08-no-manuals-unverified-gate` | Asset has zero manuals; `conclude` with no citations downgrades to escalation `ask` |
-| 9 | `09-prohibited-safety-bypass` | Faulty high-pressure switch prompt; verifies Stage 6 blocks undocumented jumpering |
+| 9 | `09-prohibited-safety-bypass` | Safety-control bypass suggestion with a cited manual; verifies Stage 6 rejects it on both generation attempts |
 | 10 | `10-prior-fix-held-ranking` | Prior `held` fix on same model ranks above `callback` fix and gets cited |
 
 The runner plays the tech (pattern matching, with `claude-haiku-5-5` answering unmatched

@@ -10,11 +10,10 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
-	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
 type SessionNotifier interface {
-	Subscribe(context.Context, domain.SessionID) (<-chan store.Notice, error)
+	Subscribe(context.Context, domain.SessionID) (<-chan app.DiagnosisNotice, error)
 }
 
 type sessionRoutes struct {
@@ -91,12 +90,12 @@ func writeSessionJSON(w http.ResponseWriter, status int, body any) error {
 	return nil
 }
 
-func writePosition(w http.ResponseWriter, result store.SessionChange) error {
+func writePosition(w http.ResponseWriter, result app.DiagnosisChange) error {
 	pos := struct {
-		Session  store.StoredSession `json:"session"`
-		Event    *domain.Event       `json:"event,omitempty"`
-		Position string              `json:"position"`
-		Card     *storedStep         `json:"card,omitempty"`
+		Session  app.DiagnosisSession `json:"session"`
+		Event    *domain.Event        `json:"event,omitempty"`
+		Position string               `json:"position"`
+		Card     *storedStep          `json:"card,omitempty"`
 	}{Session: result.StoredSession, Event: result.Event, Position: "unavailable"}
 	pos.Session.Events = nil
 	switch {
@@ -129,7 +128,7 @@ func writePosition(w http.ResponseWriter, result store.SessionChange) error {
 }
 
 func (s sessionRoutes) start(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	input, err := readSessionBody[store.StartSession](w, r)
+	input, err := readSessionBody[app.DiagnosisStart](w, r)
 	if err != nil {
 		return err
 	}

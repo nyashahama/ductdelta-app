@@ -46,5 +46,9 @@ func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
 		}
 		messages = addMessage(messages, message)
 	}
+	// Cache through the prior user turn while keeping the latest response to its card mutable.
+	if i := len(messages) - 3; i > 0 && messages[i].Role == "user" {
+		messages[i].Cached = true
+	}
 	return messages
 }

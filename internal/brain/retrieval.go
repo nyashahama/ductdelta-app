@@ -174,15 +174,13 @@ func (r *LibraryRetrieval) Known(ctx context.Context, tenant domain.TenantID, re
 		return nil, err
 	}
 	sources := pageSources(resolved)
-	for _, id := range fixes {
-		found, err := r.repo.BrainFixByID(ctx, tenant, id)
-		if err != nil {
-			return nil, err
-		}
-		for _, fix := range found {
-			ref, meta := fix.Source()
-			sources[ref] = meta
-		}
+	found, err := r.repo.BrainFixByIDs(ctx, tenant, fixes)
+	if err != nil {
+		return nil, err
+	}
+	for _, fix := range found {
+		ref, meta := fix.Source()
+		sources[ref] = meta
 	}
 	return sources, nil
 }

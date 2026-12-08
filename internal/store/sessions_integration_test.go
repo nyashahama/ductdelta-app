@@ -151,6 +151,7 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = post.Body.Close() }()
 	body := readResponse(t, post)
 	if post.StatusCode != 201 || !strings.Contains(body, `"position":"pending"`) {
 		t.Fatalf("start status=%d body=%s", post.StatusCode, body)
@@ -171,6 +172,40 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 	runSQL(t, ctx, owner, "update sessions set pending_step_lease_until=now() - interval '1 second' where id=$1", webID)
 	watchCard(t, server.URL+"/v1/sessions/"+webID+"/stream", "3", 4)
 	diagnosis.Wait()
+	runSQL(t, ctx, owner, "UPDATE tenants SET llm_daily_budget_usd=0.01 WHERE id=$1", tenant)
+	if err := sessions.BrainBudget(ctx, principal.TenantID); !errors.Is(err, store.ErrBrainBudget) {
+		t.Fatalf("stored usage budget = %v, want budget limit", err)
+	}
+
+	runSQL(t, ctx, owner, `INSERT INTO fix_records (id,tenant_id,job_id,asset_id,symptom,root_cause,action,confirmed_by,editable_until,outcome,outcome_source)
+	VALUES (uuidv7(),$1,$2,$3,'Indoor rattle','Fan bearing failure','Recorded inspection',$4,now(),'callback','labeller'),
+	       (uuidv7(),$1,$2,$3,'Indoor rattle','Loose motor bracket','Recorded inspection',$4,now(),'held','lead')`, tenant, webJob, asset, user)
+	assetID, _ := domain.ParseAssetID(asset)
+	fixes, err := sessions.BrainFixes(ctx, principal.TenantID, nil, assetID, "rattle")
+	if err != nil || len(fixes) != 2 || fixes[0].Outcome != domain.OutcomeHeld || fixes[1].Outcome != domain.OutcomeCallback {
+		t.Fatalf("database-ranked fixes = %+v, %v", fixes, err)
+	}
+	held, err := sessions.BrainFixByIDs(ctx, principal.TenantID, []domain.FixRecordID{fixes[0].ID})
+	if err != nil || len(held) != 1 || held[0].Outcome != domain.OutcomeHeld {
+		t.Fatalf("reload prior citation = %+v, %v", held, err)
+	}
+	fixes, err = sessions.BrainFixes(ctx, other.TenantID, nil, assetID, "rattle")
+	if err != nil || len(fixes) != 0 {
+		t.Fatalf("foreign tenant prior fixes = %+v, %v", fixes, err)
+	}
+	runSQL(t, ctx, owner, "UPDATE sessions SET last_activity_at=now()-interval '8 days' WHERE id=$1", webID)
+	targets, err = sessions.SweepCandidates(ctx, true)
+	if err != nil || len(targets) != 1 || targets[0].SessionID != webSessionID {
+		t.Fatalf("idle candidates = %+v, %v", targets, err)
+	}
+	if err := sessions.AbandonIdle(ctx, principal.TenantID, webSessionID); err != nil {
+		t.Fatal(err)
+	}
+	idle, err := sessions.Get(ctx, principal, webSessionID)
+	if err != nil || idle.Status != domain.SessionAbandoned || idle.Pending || idle.Events[len(idle.Events)-1].Actor != domain.ActorSystem {
+		t.Fatalf("idle abandonment = %+v, %v", idle, err)
+	}
+
 }
 
 type syntheticStepModel struct{}

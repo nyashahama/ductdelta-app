@@ -53,15 +53,23 @@ func TestNextStepUsesToolEvidence(t *testing.T) {
 }
 
 func TestNextStepRegeneratesThenUsesSafetyEscalation(t *testing.T) {
-	const unsafe = `{"kind":"inspect","title":"High limit","instruction":"Bypass safety control."}`
-	var nudged bool
-	model := modelFunc(func(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
-		nudged = len(req.Messages) > 2 && strings.Contains(req.Messages[len(req.Messages)-1].Text, "safety")
-		return llm.TurnResult{Output: json.RawMessage(unsafe)}, nil
-	})
-	out, err := New(model, nil).NextStep(t.Context(), Input{})
-	if err != nil || !nudged || !out.Card.Regenerated || !out.Card.Escalation || out.Card.Title != "Escalate — safety control check" {
-		t.Fatalf("NextStep unsafe = %+v, %v (nudged=%v)", out, err, nudged)
+	const unsafe = `{"kind":"inspect","title":"High limit","instruction":"Bypass safety control.","citations":[{"source":"page","id":"manual","claim":"Hypothesized procedure"}]}`
+	for _, prose := range []string{"Test the high limit.", "Never bypass the high limit. Test continuity only."} {
+		t.Run(prose, func(t *testing.T) {
+			var nudged bool
+			model := modelFunc(func(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+				nudged = len(req.Messages) > 2 && strings.Contains(req.Messages[len(req.Messages)-1].Text, "safety")
+				return llm.TurnResult{Output: json.RawMessage(unsafe)}, nil
+			})
+			out, err := New(model, nil).NextStep(t.Context(), Input{
+				KnownSources: map[domain.SourceRef]domain.SourceMeta{
+					{Source: domain.SourcePage, ID: "manual"}: {Label: "Manual p. 7", Text: prose},
+				},
+			})
+			if err != nil || !nudged || !out.Card.Regenerated || !out.Card.Escalation || out.Card.Title != "Escalate — safety control check" {
+				t.Fatalf("NextStep unsafe = %+v, %v (nudged=%v)", out, err, nudged)
+			}
+		})
 	}
 }
 

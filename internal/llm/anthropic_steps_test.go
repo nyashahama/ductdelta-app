@@ -2,8 +2,14 @@ package llm
 
 import (
 	"encoding/json"
+	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+
+	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 func TestDiagnosticRequestIsStructuredAndBoundsTools(t *testing.T) {
@@ -46,5 +52,48 @@ func TestDiagnosticRequestIsStructuredAndBoundsTools(t *testing.T) {
 	}
 	if cost := diagnosticPrice(TurnUsage{InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 2000, CacheWriteTokens: 2000}); math.Abs(cost-0.0244) > 1e-9 {
 		t.Errorf("diagnostic cost = %g", cost)
+	}
+}
+
+func TestAnthropicStepReadsAStreamingResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/messages" {
+			t.Errorf("unexpected SDK request %s %s", r.Method, r.URL.Path)
+		}
+		var request struct {
+			Stream bool
+			Model  string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !request.Stream || request.Model != diagnosticModel {
+			t.Errorf("SDK request = %+v, %v", request, err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("request-id", "synthetic-request")
+		_, _ = io.WriteString(w, `event: message_start
+data: {"type":"message_start","message":{"id":"msg_synthetic","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":20,"output_tokens":0,"cache_read_input_tokens":10}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"{\"kind\":\"ask\"}"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":8}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`)
+	}))
+	defer server.Close()
+	model := AnthropicSteps{client: anthropic.NewClient(option.WithoutEnvironmentDefaults(), option.WithAPIKey("synthetic"), option.WithBaseURL(server.URL))}
+	got, err := model.Turn(t.Context(), TurnRequest{System: "policy", Messages: []TurnMessage{{Role: "user", Text: "Describe the unit."}}})
+	if err != nil || string(got.Output) != `{"kind":"ask"}` || got.Usage.RequestID != "synthetic-request" || got.Usage.InputTokens != 20 ||
+		got.Usage.OutputTokens != 8 || got.Usage.CacheReadTokens != 10 || !json.Valid(got.AssistantJSON) {
+		t.Fatalf("SDK response = %+v, %v", got, err)
 	}
 }

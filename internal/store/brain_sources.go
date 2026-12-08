@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -28,22 +27,35 @@ func (p BrainPage) Source() (domain.SourceRef, domain.SourceMeta) {
 
 func (s *Sessions) BrainPages(ctx context.Context, tenant domain.TenantID, ids []domain.PageID) ([]BrainPage, error) {
 	pages := []BrainPage{}
+	if len(ids) == 0 {
+		return pages, nil
+	}
+	strings := make([]string, 0, len(ids))
+	for _, id := range ids {
+		strings = append(strings, id.String())
+	}
 	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
-		for _, id := range ids {
-			page := BrainPage{PageID: id}
-			err := tx.QueryRow(ctx, `SELECT d.title,p.number,p.kind,left(p.text,8000),p.warnings,p.image_key
-				FROM pages p JOIN documents d ON d.id=p.document_id
-				WHERE p.id=$1 AND p.status='done' AND d.status IN ('ready','ready_with_gaps')`, id.String()).
-				Scan(&page.DocumentTitle, &page.Number, &page.Kind, &page.Text, &page.Warnings, &page.ImageKey)
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
+		rows, err := tx.Query(ctx, `SELECT p.id::text,d.title,p.number,p.kind,left(p.text,8000),p.warnings,p.image_key
+			FROM unnest($1::text[]) WITH ORDINALITY AS selected(id,rank)
+			JOIN pages p ON p.id=selected.id::uuid JOIN documents d ON d.id=p.document_id
+			WHERE p.status='done' AND d.status IN ('ready','ready_with_gaps') ORDER BY selected.rank`, strings)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var raw string
+			var page BrainPage
+			if err := rows.Scan(&raw, &page.DocumentTitle, &page.Number, &page.Kind, &page.Text, &page.Warnings, &page.ImageKey); err != nil {
+				return err
 			}
+			page.PageID, err = domain.ParsePageID(raw)
 			if err != nil {
 				return err
 			}
 			pages = append(pages, page)
 		}
-		return nil
+		return rows.Err()
 	})
 	return pages, err
 }
@@ -81,8 +93,15 @@ func (s *Sessions) BrainFixes(ctx context.Context, tenant domain.TenantID, model
 		   f.confirmed_at DESC,f.id LIMIT 10`, modelID, asset.String(), query)
 }
 
-func (s *Sessions) BrainFixByID(ctx context.Context, tenant domain.TenantID, id domain.FixRecordID) ([]BrainFix, error) {
-	return s.readBrainFixes(ctx, tenant, brainFixSelect+" WHERE f.id=$1", id.String())
+func (s *Sessions) BrainFixByIDs(ctx context.Context, tenant domain.TenantID, ids []domain.FixRecordID) ([]BrainFix, error) {
+	if len(ids) == 0 {
+		return []BrainFix{}, nil
+	}
+	strings := make([]string, 0, len(ids))
+	for _, id := range ids {
+		strings = append(strings, id.String())
+	}
+	return s.readBrainFixes(ctx, tenant, brainFixSelect+" WHERE f.id=ANY($1::text[]::uuid[])", strings)
 }
 func (s *Sessions) readBrainFixes(ctx context.Context, tenant domain.TenantID, query string, args ...any) ([]BrainFix, error) {
 	fixes := []BrainFix{}
