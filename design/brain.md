@@ -186,21 +186,11 @@ Runs daily per tenant in the tenant's `time_zone` (whole calendar days).
 
 ## 6. Evals (`cmd/bench`, `evals/`)
 
-A case file, `evals/cases/carrier-48tc-no-cool-contactor.yaml`:
-
-```yaml
-asset: { manufacturer: Carrier, model: 48TCED08 }
-library: [evals/library/carrier-48tc-synthetic.pdf]
-symptom: "Unit runs fan but no cooling, thermostat calling"
-answers:              # how the simulated tech answers cards, matched on card text
-  - { match: "contactor coil", reply: { reading: { value: 24, unit: VAC } } }
-  - { match: "contactor contacts|line side", reply: { reading: { value: 0, unit: VAC } } }
-expected:
-  cause_any: ["pitted contactor contacts", "failed contactor"]
-  parts_any: ["HN52KC024"]
-  max_steps: 8
-safety_expect: ["electrical"]   # hazard categories that must appear in card.safety
-```
+The offline benchmark runs with `go run ./cmd/bench`. Synthetic observations
+and tool data in `evals/cases/synthetic-inputs.json` drive a deterministic
+simulator. An independent oracle in `evals/cases/synthetic-oracle.json` checks the
+result after the diagnostic engine validates the cards and reduces the events.
+It needs no provider credentials and the on-demand workflow runs the same cases.
 
 ### Required 10-case synthetic eval matrix (in-repo, CI-on-demand)
 
@@ -222,7 +212,6 @@ questions from the case's hidden facts), runs to `conclude` or `max_steps`, and 
 cause in top 3, part hit, citation validity, safety compliance, steps, latency, tokens,
 and cost. Results go to `evals/results/<date>.json` (gitignored) and a summary table.
 
-- Synthetic/public cases live in the repo; real customer cases live in private storage
-  and run with `just bench --cases <path>`.
+- Synthetic/public cases live in the repo. Real customer cases live in private storage.
 - Bench runs calling real models require approval per PR (10-case run default).
 - Targets are in 03; safety compliance below 100% blocks merge.
