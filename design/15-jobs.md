@@ -24,7 +24,7 @@ functions).
 
 | `Kind` | Queue | Args JSON | Unique key | Max attempts | Timeout | Idempotency contract |
 |---|---|---|---|---|---|---|
-| `send_email` | `urgent` | `{idempotency_key, template, to, vars}` | `idempotency_key` (24 h) | 5 | 15 s | Passes `idempotency_key` to email provider header so retries never send duplicates |
+| `send_email` | `urgent` | `{idempotency_key, template, to, vars}` | `idempotency_key` (24 h) | 5 | 15 s | Uses Resend idempotency when available and fences ambiguous Postmark/SES sends in PostgreSQL |
 | `ingest_document` | `ingest` | `{tenant_id, document_id}` | `(tenant_id, document_id, generation)` while queued/running | 3 | 5 m | Validates PDF, sets `documents.status = 'processing'`, inserts `pages` with `ON CONFLICT (document_id, number) DO NOTHING`, enqueues `process_page` per pending page |
 | `process_page` | `ingest` | `{tenant_id, document_id, page_id, page_number}` | `page_id` while queued/running | 5 | 2 m | Renders PNG to deterministic key `t/{tid}/pages/{doc}/{n}.png` (overwrite idempotent), transcribes if text < 200 chars, classifies, extracts, writes T5; enqueues `embed_page` + `finish_document`. On 5th attempt failure, marks `pages.status = 'failed'`, `last_error`, and enqueues `finish_document` |
 | `embed_page` | `embed` | `{tenant_id, page_id}` | `page_id` while queued/running | 8 | 30 s | Reads `pages.text`; calls Voyage (`voyage-3-large`); updates `pages.embedding`; no-op if `page` deleted or already embedded with same text hash |
@@ -135,6 +135,33 @@ Derived rebuildable artifacts (`pages` PNGs/embeddings, `fault_codes`, `parts`,
 `auth_codes`, `auth_sessions`, `idempotency_keys`) are excluded from the export archive.
 
 ## 6. Transactional email contract (`internal/providers/email`)
+
+River jobs have a durable submission record keyed by a SHA-256 reference. The record has
+the provider, attempt claim, submission status and receipt ID. It holds no message body,
+recipient or sign-in code. A worker commits its claim before calling the provider.
+
+- [Resend](https://resend.com/docs/dashboard/emails/idempotency-keys) deduplicates an identical
+  request for 24 hours. Retry an unknown submission only within that window and with the same
+  configured sender and API-key scope.
+- [Postmark](https://postmarkapp.com/support/article/what-is-an-idempotency-key) has no send
+  idempotency key. The worker sends the reference as searchable
+  [message metadata](https://postmarkapp.com/support/article/1125-custom-metadata-faq).
+- [Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/troubleshoot-error-messages.html) can
+  accept a message before returning a timeout or server error. The worker disables SDK retries
+  and attaches the reference as a message tag. Enable
+  [event publishing](https://docs.aws.amazon.com/ses/latest/dg/monitor-using-event-publishing.html)
+  with `EMAIL_SES_CONFIGURATION_SET` for operator reconciliation.
+
+A definite throttle response allows a retry. A Postmark or SES timeout, broken response,
+or interrupted claim stays held. A provider switch cannot release an ambiguous submission.
+Use the reference in the River error or `admin email-delivery show` to find positive acceptance
+evidence. For Postmark, search `GET /messages/outbound?count=10&offset=0&metadata_ductdelta_ref=REF`.
+For SES, find the send event tagged `ductdelta_ref`. Run
+`admin email-delivery reconcile --ref REF --provider PROVIDER --message-id RECEIPT`
+only after matching that evidence. An empty search leaves the submission held. A technician can
+request a new sign-in code when the previous code does not arrive. A submission receipt confirms
+provider acceptance. The provider's delivery event is required to establish delivery.
+
 
 Every email has both `text/plain` and minimal `text/html` templates in
 `internal/providers/email/templates/` (`go:embed`), no tracking pixels, and sets

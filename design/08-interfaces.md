@@ -98,7 +98,7 @@ loads the full row from `session_events` by `seq`.
 | Server → Claude | 30 s with no tokens while streaming; 120 s total per call | SDK retries twice (safe: no side effects); then `error` event, retryable |
 | Server → Voyage | 10 s | Retry 3× with backoff (safe) |
 | Server → Deepgram | 30 s | Retry 2× (safe); then ask the tech to type |
-| Server → email provider | 10 s | Retry 3× via River with the provider's idempotency key |
+| Worker → email provider | 12 s | River retries explicit throttles. Unknown submissions follow the provider-specific handling in [15 §Transactional email](15-jobs.md#6-transactional-email-contract-internalprovidersemail). |
 | Server → object store | 30 s | Retry (PUT by key is idempotent) |
 
 ## Files

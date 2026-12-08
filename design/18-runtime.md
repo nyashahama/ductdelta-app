@@ -27,7 +27,9 @@ clear error on invalid values.
 | `VOYAGE_API_KEY` | server, worker, bench | Yes (non-fake) | — | Yes | Voyage AI API key |
 | `DEEPGRAM_API_KEY` | server | Yes (R1+) | — | Yes | Deepgram pre-recorded API key |
 | `EMAIL_PROVIDER` | worker | No | `resend` | No | `resend`, `postmark`, `ses`, or `log` (dev only) |
-| `EMAIL_API_KEY` | worker | Yes (prod) | — | Yes | Email provider API key |
+| `EMAIL_API_KEY` | worker | Resend/Postmark | — | Yes | Resend API key or Postmark server token |
+| `EMAIL_SES_REGION` | worker | SES, if AWS configuration has no region | AWS configuration | No | SES sending region. The AWS SDK resolves credentials using the standard chain, including workload roles |
+| `EMAIL_SES_CONFIGURATION_SET` | worker | No | — | No | SES configuration set for correlated send and delivery events |
 | `EMAIL_FROM` | worker | Yes (prod) | `DuctDelta <no-reply@notify.ductdelta.com>` | No | Verified sender |
 | `BLOB_ENDPOINT` | server, worker | Yes (M3+) | — | No | S3/R2 endpoint URL |
 | `BLOB_REGION` | server, worker | No | `auto` | No | `auto` for R2 |
@@ -91,6 +93,8 @@ Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on succ
 |---|---|---|
 | `admin migrate up` | — | Runs embedded goose migrations forward to head (release step before deploy) |
 | `admin migrate status` | — | Prints current and pending migration versions |
+| `admin email-delivery show` | `--ref` | Prints durable submission state and a provider receipt when known |
+| `admin email-delivery reconcile` | `--ref`, `--provider`, `--message-id` | Records independently confirmed provider acceptance for a held or interrupted send. Never resubmits it |
 | `admin provision-tenant` | `--name`, `--tz`, `--units` (`imperial`\|`metric`), `--budget` (default `50`), `--admin-email`, `--admin-name` | Creates tenant + first active `admin` user in one transaction; prints tenant ID; enqueues invite email |
 | `admin mark-offboarding` | `--tenant-id`, `--confirm=<tenant-name>` | Sets `tenants.status = 'offboarding'` (immediately blocks sign-in & live tokens), revokes all `auth_sessions`, writes `audit_log` |
 | `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Verifies the exact name and offboarding status, waits out live upload URLs and running jobs, removes queued work, aborts multipart uploads and verifies the tenant's object prefix is empty, then calls `delete_tenant(tenant_id)` |

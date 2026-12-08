@@ -73,6 +73,8 @@ func parse(args []string, stderr io.Writer) (operation, error) {
 		return nil
 	}
 	switch args[0] {
+	case "email-delivery":
+		return parseEmailDelivery(args[1:], stderr)
 	case "migrate":
 		if len(args) != 2 {
 			return nil, badUsage
