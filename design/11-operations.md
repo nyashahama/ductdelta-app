@@ -50,6 +50,7 @@ Prometheus metrics (low-cardinality labels only — **never** `tenant_id`, `user
 - `ductdelta_llm_calls_total{purpose, model, outcome}` and `ductdelta_llm_cost_usd_total{purpose, model}`
 - `ductdelta_river_jobs_total{kind, state}` and `ductdelta_river_queue_oldest_seconds{queue}`
 - `ductdelta_pending_leases_expired_total` and `ductdelta_sse_streams_active`
+- Alert on an increase in `ductdelta_model_budget_warnings_total`. The corresponding `model_budget_alert` audit entry identifies the tenant, its local calendar day, spend and budget. The database records one warning per tenant per day.
 
 **Scheduled retention jobs (River periodic):** `sweep_pending_steps` (every 30 s),
 `abandon_idle_sessions` (hourly, 7-day threshold on `active`/`concluded`),

@@ -23,11 +23,12 @@ var calls = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "ductdelta_llm
 var costs = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "ductdelta_llm_cost_usd_total", Help: "Recorded provider spend in US dollars."}, []string{"purpose", "model"})
 var jobs = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "ductdelta_river_jobs_total", Help: "River job state transitions observed by this worker."}, []string{"kind", "state"})
 var oldest = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "ductdelta_river_queue_oldest_seconds", Help: "Age of the oldest runnable job per queue."}, []string{"queue"})
+var budgetWarnings = prometheus.NewCounter(prometheus.CounterOpts{Name: "ductdelta_model_budget_warnings_total", Help: "Tenant-local days reaching eighty percent of the model budget."})
 var leases = prometheus.NewCounter(prometheus.CounterOpts{Name: "ductdelta_pending_leases_expired_total", Help: "Expired step leases taken over by this process."})
 var streams = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ductdelta_sse_streams_active", Help: "Open diagnosis streams."})
 
 func init() {
-	registry.MustRegister(requests, duration, steps, safety, calls, costs, jobs, oldest, leases, streams)
+	registry.MustRegister(requests, duration, steps, safety, calls, costs, jobs, oldest, leases, streams, budgetWarnings)
 }
 func HTTP(pattern, method string, status int, elapsed time.Duration) {
 	if _, path, ok := strings.Cut(pattern, " "); ok {
@@ -49,6 +50,7 @@ func Step(outcome string, elapsed time.Duration) {
 }
 func Safety(action string) { safety.WithLabelValues(action).Inc() }
 func Stream() func()       { streams.Inc(); return streams.Dec }
+func BudgetWarning()       { budgetWarnings.Inc() }
 func Lease()               { leases.Inc() }
 func Model(purpose, model, stop string, cost float64) {
 	// Group unknown provider model names. Customer-supplied text never becomes a label.

@@ -84,7 +84,7 @@ func (b *ModelBudget) Settle(ctx context.Context, reservation CallReservation, u
 	}
 	cost := math.Ceil(usage.CostUSD*1e6) / 1e6
 	var id, purpose string
-	var overrun bool
+	var overrun, warned bool
 	err := WithTenantTx(ctx, b.pool, reservation.TenantID.String(), func(tx pgx.Tx) error {
 		if err := modelTenantLock(ctx, tx, reservation.TenantID); err != nil {
 			return err
@@ -102,15 +102,44 @@ func (b *ModelBudget) Settle(ctx context.Context, reservation CallReservation, u
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrConflict
 		}
+		if err != nil || cost == 0 {
+			return err
+		}
+		warned, err = recordSpendWarning(ctx, tx, id)
 		return err
 	})
 	if err == nil {
+		if warned {
+			observe.BudgetWarning()
+		}
 		observe.Model(purpose, usage.Model, usage.StopReason, cost)
 	}
 	if overrun && err == nil {
 		return id, fmt.Errorf("%w: provider usage exceeded reserved amount", ErrBrainBudget)
 	}
 	return id, err
+}
+
+// The tenant admission lock serializes settlement and its daily warning. Attribute
+// delayed provider responses to the local day in which the reservation began.
+func recordSpendWarning(ctx context.Context, tx pgx.Tx, callID string) (bool, error) {
+	tag, err := tx.Exec(ctx, `WITH period AS (
+		SELECT t.id,t.time_zone,t.llm_daily_budget_usd AS budget,
+		       (c.created_at AT TIME ZONE t.time_zone)::date AS day
+		FROM tenants t JOIN llm_calls c ON c.tenant_id=t.id WHERE c.id=$1
+	), usage AS (
+		SELECT p.*, (SELECT sum(c.cost_usd) FROM llm_calls c WHERE c.tenant_id=p.id
+		  AND c.created_at >= (p.day::timestamp AT TIME ZONE p.time_zone)
+		  AND c.created_at < ((p.day+1)::timestamp AT TIME ZONE p.time_zone)) AS spent
+		FROM period p
+	)
+	INSERT INTO audit_log(tenant_id,action,subject_type,subject_id,detail)
+	SELECT u.id,'model_budget_alert','tenant',u.id,
+	       jsonb_build_object('budget_day',u.day,'spent_usd',u.spent,'budget_usd',u.budget)
+	FROM usage u WHERE u.spent >= u.budget*0.8 AND NOT EXISTS (
+		SELECT FROM audit_log a WHERE a.tenant_id=u.id AND a.subject_type='tenant'
+		 AND a.subject_id=u.id AND a.action='model_budget_alert' AND a.detail->>'budget_day'=u.day::text)`, callID)
+	return tag.RowsAffected() == 1, err
 }
 
 func (s *Sessions) AdmitStep(ctx context.Context, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease, limit int) error {
