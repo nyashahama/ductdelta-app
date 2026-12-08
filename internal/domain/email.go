@@ -8,3 +8,5 @@ type EmailMessage struct {
 	To             string            `json:"to"`
 	Vars           map[string]string `json:"vars"`
 }
+
+func (EmailMessage) Kind() string { return "send_email" }
