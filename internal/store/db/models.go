@@ -337,6 +337,7 @@ type Upload struct {
 	CreatedAt    pgtype.Timestamptz
 	ReferencedAt pgtype.Timestamptz
 	PurgedAt     pgtype.Timestamptz
+	PurgeReason  pgtype.Text
 }
 
 type User struct {

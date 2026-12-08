@@ -63,6 +63,11 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 	if err != nil {
 		return err
 	}
+	retention, err := jobs.RegisterRetention(workers, &app.Retention{Repository: store.NewRetention(pool), Objects: svc.Objects})
+	if err != nil {
+		return err
+	}
+	periodic = append(periodic, retention...)
 	queues := map[string]river.QueueConfig{"urgent": {MaxWorkers: 10}, "maintenance": {MaxWorkers: 2}}
 	if svc.Objects != nil && svc.Embedder != nil && svc.Analyzer != nil {
 		inserts, err := store.NewJobClient(pool, &river.Config{})
