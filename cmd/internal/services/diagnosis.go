@@ -1,0 +1,91 @@
+// Package services assembles the shared server and worker provider adapters.
+package services
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/brain"
+	"github.com/nyashahama/ductdelta-app/internal/config"
+	"github.com/nyashahama/ductdelta-app/internal/library"
+	"github.com/nyashahama/ductdelta-app/internal/llm"
+	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
+	"github.com/nyashahama/ductdelta-app/internal/providers/embed"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+)
+
+type Services struct {
+	Objects  blob.Store
+	Embedder interface {
+		Embed(context.Context, string, string) ([]float32, error)
+	}
+	Analyzer  *llm.ManualAnalyzer
+	Search    *library.Searcher
+	Diagnosis *app.Diagnosis
+}
+
+func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *store.Sessions, pages *store.SearchStore) (*Services, error) {
+	var svc Services
+	var err error
+	if cfg.BlobEndpoint != "" || cfg.BlobBucket != "" || cfg.BlobAccessKey != "" || cfg.BlobSecretKey != "" {
+		svc.Objects, err = blob.NewS3(blob.S3Config{Endpoint: cfg.BlobEndpoint, Region: cfg.BlobRegion, Bucket: cfg.BlobBucket, AccessKey: cfg.BlobAccessKey, SecretKey: cfg.BlobSecretKey})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if cfg.VoyageAPIKey != "" {
+		svc.Embedder, err = embed.NewVoyage("", cfg.VoyageAPIKey, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	svc.Search = library.NewSearcher(pages, svc.Embedder)
+	var engine *brain.Engine
+	if cfg.AnthropicAPIKey != "" {
+		var image llm.StepImage
+		if svc.Objects != nil {
+			image = manualImage(svc.Objects)
+		}
+		model, err := llm.NewAnthropicSteps(cfg.AnthropicAPIKey, image)
+		if err != nil {
+			return nil, err
+		}
+		svc.Analyzer, err = llm.NewManualAnalyzer("", cfg.AnthropicAPIKey, nil)
+		if err != nil {
+			return nil, err
+		}
+		engine = brain.New(model, brain.NewRetrieval(sessions, svc.Search))
+	}
+	svc.Diagnosis = app.NewDiagnosis(sessions, engine, ctx, log)
+	return &svc, nil
+}
+
+// Manual image keys originate in tenant-scoped page retrieval. Only derived
+// PNGs meet the renderer's privacy and byte contract.
+func manualImage(objects blob.Store) llm.StepImage {
+	return func(ctx context.Context, key string) (string, []byte, error) {
+		parts := strings.Split(key, "/")
+		if len(parts) != 5 || parts[0] != "t" || parts[2] != "pages" || !strings.HasSuffix(parts[4], ".png") {
+			return "", nil, errors.New("unsupported evidence image")
+		}
+		obj, err := objects.Get(ctx, key)
+		if err != nil {
+			return "", nil, err
+		}
+		defer func() { _ = obj.Close() }()
+		const maxImage = 3_750_000
+		data, err := io.ReadAll(io.LimitReader(obj, maxImage+1))
+		if err != nil {
+			return "", nil, err
+		}
+		if len(data) > maxImage || http.DetectContentType(data) != "image/png" {
+			return "", nil, errors.New("invalid rendered manual image")
+		}
+		return "image/png", data, nil
+	}
+}

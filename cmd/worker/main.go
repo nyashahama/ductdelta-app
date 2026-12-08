@@ -8,9 +8,11 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/nyashahama/ductdelta-app/cmd/internal/services"
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/config"
 	"github.com/nyashahama/ductdelta-app/internal/jobs"
+	"github.com/nyashahama/ductdelta-app/internal/library"
 	"github.com/nyashahama/ductdelta-app/internal/providers/email"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/riverqueue/river"
@@ -48,9 +50,38 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &jobs.EmailWorker{Delivery: &app.MailDelivery{BaseURL: cfg.BaseURL, Secret: cfg.AuthCodeSecret, Sender: sender}})
+	logger := cfg.Logger(os.Stdout)
+	sessions := store.NewSessions(pool)
+	generationCtx, stopGeneration := context.WithCancel(ctx)
+	svc, err := services.New(generationCtx, cfg, logger, sessions, store.NewSearchStore(pool))
+	if err != nil {
+		stopGeneration()
+		return err
+	}
+	defer func() { stopGeneration(); svc.Diagnosis.Wait() }()
+	periodic, err := jobs.RegisterDiagnosisWorkers(workers, svc.Diagnosis)
+	if err != nil {
+		return err
+	}
+	queues := map[string]river.QueueConfig{"urgent": {MaxWorkers: 10}, "maintenance": {MaxWorkers: 2}}
+	if svc.Objects != nil && svc.Embedder != nil && svc.Analyzer != nil {
+		inserts, err := store.NewJobClient(pool, &river.Config{})
+		if err != nil {
+			return err
+		}
+		pdf := library.NewPDFium()
+		defer func() { _ = pdf.Close() }()
+		if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: store.NewLibraryStore(pool, inserts), Objects: svc.Objects, Renderer: pdf, Analyzer: svc.Analyzer, Embedder: svc.Embedder}); err != nil {
+			return err
+		}
+		queues["ingest"] = river.QueueConfig{MaxWorkers: 4}
+		queues["embed"] = river.QueueConfig{MaxWorkers: 4}
+		queues["data"] = river.QueueConfig{MaxWorkers: 2}
+	} else {
+		logger.Warn("library queues paused until blob, extraction and embedding providers are configured")
+	}
 	client, err := store.NewJobClient(pool, &river.Config{
-		Workers: workers, Logger: cfg.Logger(os.Stdout),
-		Queues: map[string]river.QueueConfig{"urgent": {MaxWorkers: 10}, "ingest": {MaxWorkers: 4}, "embed": {MaxWorkers: 4}, "data": {MaxWorkers: 2}, "maintenance": {MaxWorkers: 2}},
+		Workers: workers, Logger: logger, Queues: queues, PeriodicJobs: periodic,
 	})
 	if err != nil {
 		return err

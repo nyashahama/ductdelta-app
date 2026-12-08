@@ -4,9 +4,8 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/nyashahama/ductdelta-app/internal/app"
-	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,9 +13,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nyashahama/ductdelta-app/cmd/internal/services"
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/config"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/web"
+	"github.com/riverqueue/river"
 )
 
 func main() {
@@ -57,10 +60,27 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	identity := app.NewIdentity(store.NewIdentity(pool, queue), credentials)
+	queueClient, err := store.NewJobClient(pool, &river.Config{})
+	if err != nil {
+		return err
+	}
+	pages := store.NewSearchStore(pool)
+	generationCtx, stopGeneration := context.WithCancel(ctx)
+	svc, err := services.New(generationCtx, cfg, logger, store.NewSessions(pool), pages)
+	if err != nil {
+		stopGeneration()
+		return err
+	}
+	defer func() { stopGeneration(); svc.Diagnosis.Wait() }()
+	web.RegisterField(mux, app.NewField(store.NewField(pool)), credentials)
+	web.RegisterLibrary(mux, app.NewLibrary(store.NewLibraryStore(pool, queueClient), svc.Objects), web.Principal)
+	web.RegisterSearch(mux, &app.ManualSearch{Reader: svc.Search, Bundles: pages, Signer: svc.Objects}, web.Principal)
+	web.RegisterSessions(mux, svc.Diagnosis, hub, web.Principal)
 	web.RegisterSync(mux)
 	web.RegisterAuth(mux, identity, credentials, strings.HasPrefix(cfg.BaseURL, "https://"))
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		Handler:           web.Middleware(cfg, logger, web.Authenticate(identity, credentials, mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
