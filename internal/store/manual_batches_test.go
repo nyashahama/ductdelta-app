@@ -163,7 +163,11 @@ func TestManualBatchRestartRecoversOneAmbiguousDispatch(t *testing.T) {
 	if err := batch.RunTenantCycle(ctx, tenant); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.MarkOffboarding(ctx, cluster.OwnerDSN, tenant, "Tenant A"); err != nil {
+	const signedRequest = "synthetic-batch-offboarding"
+	if err := store.MarkOffboarding(ctx, cluster.OwnerDSN, tenant, "Tenant A", signedRequest); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordOffboardingDisposition(ctx, cluster.OwnerDSN, tenant, "Tenant A", signedRequest, store.OffboardingDisposition{Kind: "declined", EvidenceRef: "synthetic-owner-decline"}); err != nil {
 		t.Fatal(err)
 	}
 	runSQL(t, ctx, owner, `UPDATE uploads SET created_at=now()-interval '11 minutes' WHERE tenant_id=$1`, tenant.String())
