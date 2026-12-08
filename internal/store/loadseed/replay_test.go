@@ -73,10 +73,20 @@ func TestReplayStartsWithFreshWatcherCardsAndPreservesHistory(t *testing.T) {
 	old := tenant.Accounts[0].SessionID
 	advance(old)
 	save(original)
+	// A retained corpus can outlive both bearer deadlines before the next run.
+	if _, err := conn.Exec(ctx, "UPDATE auth_sessions SET expires_at=now()-interval '2 hours', absolute_expires_at=now()-interval '1 hour'"); err != nil {
+		t.Fatal(err)
+	}
 	var replacement string
 	for attempt := range 2 {
 		if err := prepareReplay(ctx, conn, path); err != nil {
 			t.Fatal(err)
+		}
+		var usable int
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM auth_sessions s
+			CROSS JOIN LATERAL resolve_auth_session(s.token_hash) identity
+			WHERE identity.session_id=s.id AND s.expires_at>now()+interval '1 hour'`).Scan(&usable); err != nil || usable != len(tenant.Accounts) {
+			t.Fatalf("after replay, %d of %d seeded accounts can authenticate for the full run: %v", usable, len(tenant.Accounts), err)
 		}
 		accounts := read().Tenants[0].Accounts
 		if accounts[0].SessionID == old || accounts[0].SessionID == "" || accounts[1] != tenant.Accounts[1] || accounts[2] != tenant.Accounts[2] {
@@ -102,5 +112,14 @@ func TestReplayStartsWithFreshWatcherCardsAndPreservesHistory(t *testing.T) {
 	}
 	if err := conn.QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&sessions); err != nil || sessions != 3 || read().Tenants[0].Accounts[0].SessionID != old {
 		t.Fatalf("failed replay published a partial fixture: sessions=%d err=%v", sessions, err)
+	}
+
+	save(original)
+	if _, err := conn.Exec(ctx, `UPDATE auth_sessions SET revoked_at=now()
+		WHERE user_id=(SELECT id FROM users WHERE email='load-000-002@example.test')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareReplay(ctx, conn, path); err == nil {
+		t.Fatal("accepted a revoked non-watcher credential")
 	}
 }

@@ -41,14 +41,11 @@ func prepareReplay(ctx context.Context, conn *pgx.Conn, path string) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('ductdelta_load_watchers',0))"); err != nil {
 			return err
 		}
-		for _, tenant := range fixture.Tenants {
+		for tenantIndex, tenant := range fixture.Tenants {
 			for i, account := range tenant.Accounts {
-				if account.SessionID == "" {
-					continue
-				}
-				id, err := freshWatcher(ctx, tx, tenant.ID, account)
+				id, err := prepareAccount(ctx, tx, tenant.ID, technicianEmail(tenantIndex, i), account)
 				if err != nil {
-					return fmt.Errorf("prepare watcher %d in tenant %s: %w", i, tenant.ID, err)
+					return fmt.Errorf("prepare account %d in tenant %s: %w", i, tenant.ID, err)
 				}
 				tenant.Accounts[i].SessionID = id
 			}
@@ -75,19 +72,26 @@ func prepareReplay(ctx context.Context, conn *pgx.Conn, path string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-func freshWatcher(ctx context.Context, tx pgx.Tx, tenant string, account Account) (string, error) {
+func prepareAccount(ctx context.Context, tx pgx.Tx, tenant, email string, account Account) (string, error) {
 	digest := sha256.Sum256([]byte(account.Token))
 	var user string
+	err := tx.QueryRow(ctx, `UPDATE auth_sessions a SET last_seen_at=now(),
+		expires_at=now()+interval '4 hours', absolute_expires_at=now()+interval '8 hours'
+		FROM users u WHERE (u.tenant_id,u.id)=(a.tenant_id,a.user_id) AND u.active AND u.email=$2
+		AND a.tenant_id=$1 AND a.token_hash=$3 AND a.kind='bearer' AND a.revoked_at IS NULL
+		RETURNING a.user_id::text`, tenant, email, digest[:]).Scan(&user)
+	if err != nil || account.SessionID == "" {
+		return "", err
+	}
 	var ready *string
-	err := tx.QueryRow(ctx, `SELECT source.started_by::text, (
+	err = tx.QueryRow(ctx, `SELECT (
 		SELECT s.id::text FROM sessions s JOIN jobs j ON (j.tenant_id,j.id)=(s.tenant_id,s.job_id)
 		WHERE s.tenant_id=source.tenant_id AND s.started_by=source.started_by AND j.asset_id=original.asset_id
 		  AND s.status='active' AND s.next_seq=3 AND s.pending_step_for_seq IS NULL
 		ORDER BY s.id LIMIT 1
 	) FROM sessions source JOIN jobs original ON (original.tenant_id,original.id)=(source.tenant_id,source.job_id)
-	JOIN auth_sessions a ON (a.tenant_id,a.user_id)=(source.tenant_id,source.started_by)
-	WHERE source.tenant_id=$1 AND source.id=$2 AND original.asset_id=$3 AND a.kind='bearer' AND a.token_hash=$4`,
-		tenant, account.SessionID, account.AssetID, digest[:]).Scan(&user, &ready)
+	WHERE source.tenant_id=$1 AND source.id=$2 AND original.asset_id=$3 AND source.started_by=$4`,
+		tenant, account.SessionID, account.AssetID, user).Scan(&ready)
 	if err != nil {
 		return "", err
 	}

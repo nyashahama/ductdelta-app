@@ -34,7 +34,7 @@ It retains the raw metrics and server logs. After k6 finishes, `search-modes.txt
 Pass `seed-only` as the second recipe argument to build and probe the dataset
 without waiting for the sustained HTTP workload. Keep a stopped fixture, then
 restart its probes and traffic without rebuilding its index. The resume
-command applies pending migrations to the private cluster and backfills eligible search projections on pgvector 0.8.1 or 0.8.7 before it starts the release binaries. Each watcher starts from an unanswered first card. If a previous run advanced a watcher, the harness selects an unused session for that technician and asset or creates one. Previous events remain in the database. `cardinality.csv` records fresh sessions, total open sessions, page projections and the buffer allocation in bytes.
+command applies pending migrations to the private cluster and backfills eligible search projections on pgvector 0.8.1 or 0.8.7 before it starts the release binaries. Resume resets the seeded bearer deadlines for each active synthetic technician after matching the recorded token and tenant. A revoked or missing credential stops the replay. Each watcher starts from an unanswered first card. If a previous run advanced a watcher, the harness selects an unused session for that technician and asset or creates one. Previous events remain in the database. `cardinality.csv` records fresh sessions, total open sessions, page projections and the buffer allocation in bytes.
 
 ```sh
 DD_LOAD_KEEP_DB=1 ./loadtest/run.sh full seed-only

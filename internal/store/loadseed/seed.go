@@ -35,6 +35,10 @@ type Fixture struct {
 
 func newID() string { return uuid.Must(uuid.NewV7()).String() }
 
+func technicianEmail(tenantIndex, userIndex int) string {
+	return fmt.Sprintf("load-%03d-%03d@example.test", tenantIndex, userIndex)
+}
+
 // VerifySocket rejects writable seeding against a listener, another database,
 // or any cluster outside the disposable run directory.
 func VerifySocket(ctx context.Context, conn *pgx.Conn, dir string) error {
@@ -139,7 +143,7 @@ func seedTenant(ctx context.Context, conn *pgx.Conn, credentials *auth.Credentia
 			}
 			hash := sha256.Sum256([]byte(token))
 			if _, err := tx.Exec(ctx, "INSERT INTO users(id,tenant_id,email,name,role) VALUES($1,$2,$3,'Load Technician','tech')",
-				user, t.ID, fmt.Sprintf("load-%03d-%03d@example.test", index, j)); err != nil {
+				user, t.ID, technicianEmail(index, j)); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO auth_sessions(tenant_id,user_id,token_hash,kind,expires_at,absolute_expires_at)
