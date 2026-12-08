@@ -21,6 +21,10 @@
 | 2026-12-08 | Release `63055c3`, migration 86, pgvector 0.8.7 and two local S3 buckets | 7.875 s | 335 ms | 43 tables matched | Deleted primary PDF recovered with its original SHA-256 | Passed |
 | 2026-12-08 | Migration 88, release archive command and River deletion worker, three independent local S3 processes | 611 ms | 229 ms | 44 tables matched | Recovered the deleted PDF after the primary stopped | Passed |
 | 2026-12-08 | Migration 88, operator file arguments | Fresh synthetic dump | 366 ms | 44 tables matched | Supplied file matched its retained upload and attachment | Passed |
+| 2026-12-08 | Migration 89, archive operator and River deletion worker, three independent local S3 processes | 707 ms | 278 ms | 45 tables matched | Recovered the deleted PDF after the primary stopped | Passed |
+| 2026-12-08 | Migration 89, operator file arguments | Fresh synthetic dump | 469 ms | 45 tables matched | Supplied file matched its retained upload and attachment | Passed |
+
+The migration-89 archive exercise took 5.166 s end to end. The separate supplied-file drill took 1.169 s. Both reconciled the session prompt snapshot table and exercised sign-in, manual viewing and session creation.
 
 At migration 88 the database snapshot preceded the request to delete the manual. The archive command rejected a same-size change to the PDF, then copied and read back the correct bytes. A repeat found zero outstanding requests. The release worker completed the River job and recorded the primary deletion. The recovery reader took its key, byte count and SHA-256 from the freshly restored database. With the primary process stopped, an incorrect key or digest returned no object. The correct values recovered the PDF into a third local store. The restored database preserved the backup role's restricted grants. Sign-in, manual viewing and a new diagnostic session passed. The object and database exercise took 4.810 s. The separately supplied file exercise took 1.005 s. These runs used local S3 processes. Provider account separation and retention enforcement remain staging checks. [Restore drill](../internal/store/restore_test.go) · [Object recovery](../scripts/restore-object.py)
 
@@ -67,3 +71,5 @@ On `63055c3`, recovery to 16:29:20.965058 UTC and the three service checks took 
 The local drill forces a WAL switch. The pilot needs its actual archive lag, timed managed restore and recovery from a recent offsite dump and object under the separate backup account. Record those measurements here. [Recovery procedure](../design/11-operations.md)
 
 At migration 88, recovery to 21:53:16.393472 UTC took 212 ms through the service checks. The first edit and receipt survived, replay deduplicated the request and the later edit was absent.
+
+At migration 89, recovery to 22:24:07.723938 UTC took 212 ms through the service checks. The first edit and its receipt survived, replay deduplicated the request, and the later edit was absent.
