@@ -18,19 +18,24 @@ WHERE upper(f.part_number)=ANY(sqlc.arg(tokens)::text[]) AND p.status='done' AND
 ORDER BY f.part_number,d.title,p.number,f.id LIMIT 10;
 
 -- name: RankSearchPages :many
-WITH eligible AS NOT MATERIALIZED (
+-- A generic prepared plan must parse text and the vector once, outside the page scans.
+WITH input AS MATERIALIZED (
+  SELECT websearch_to_tsquery('english',sqlc.arg(query)::text) AS terms,
+    sqlc.narg(embedding_text)::text::vector AS vector
+), eligible AS NOT MATERIALIZED (
   SELECT p.id,p.embedding,p.tsv FROM pages p JOIN documents d ON d.id=p.document_id
   WHERE p.status='done' AND d.status<>'failed' AND (sqlc.narg(models)::uuid[] IS NULL OR EXISTS (
     SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY(sqlc.narg(models)::uuid[])
   )) AND (sqlc.narg(kinds)::text[] IS NULL OR p.kind=ANY(sqlc.narg(kinds)::text[]))
 ), keywords AS (
-  SELECT id, ts_rank_cd(tsv,websearch_to_tsquery('english',sqlc.arg(query)::text)) AS relevance FROM eligible
-  WHERE tsv @@ websearch_to_tsquery('english',sqlc.arg(query)::text)
+  SELECT id, ts_rank_cd(tsv,(SELECT terms FROM input)) AS relevance FROM eligible
+  WHERE tsv @@ (SELECT terms FROM input)
   ORDER BY relevance DESC,id LIMIT 30
 ), nearest AS MATERIALIZED (
-  SELECT id, embedding <=> sqlc.narg(embedding_text)::text::vector AS distance FROM eligible
-  WHERE embedding IS NOT NULL AND sqlc.narg(embedding_text)::text IS NOT NULL
-  ORDER BY embedding <=> sqlc.narg(embedding_text)::text::vector LIMIT 30
+  -- Rank eligible pages exactly. The expression prevents a global HNSW scan.
+  SELECT id, (embedding <=> (SELECT vector FROM input)) + 0.0 AS distance FROM eligible
+  WHERE embedding IS NOT NULL AND (SELECT vector FROM input) IS NOT NULL
+  ORDER BY distance,id LIMIT 30
 ), ranks AS (
   SELECT id,row_number() OVER(ORDER BY relevance DESC,id) AS rank FROM keywords
   UNION ALL
@@ -40,7 +45,7 @@ WITH eligible AS NOT MATERIALIZED (
   ORDER BY score DESC,id LIMIT 20
 )
 SELECT p.id,p.document_id,d.title,p.number,coalesce(p.kind,'other')::text AS kind,
-  coalesce(nullif(ts_headline('english',p.text,websearch_to_tsquery('english',sqlc.arg(query)::text),'MaxWords=35,MinWords=15,StartSel="",StopSel=""'),''),left(p.text,220),'')::text AS snippet,
+  coalesce(nullif(ts_headline('english',p.text,(SELECT terms FROM input),'MaxWords=35,MinWords=15,StartSel="",StopSel=""'),''),left(p.text,220),'')::text AS snippet,
   fused.score::float8 AS score
 FROM fused JOIN pages p ON p.id=fused.id JOIN documents d ON d.id=p.document_id
 ORDER BY fused.score DESC,p.id;

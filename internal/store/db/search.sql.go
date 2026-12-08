@@ -120,19 +120,23 @@ func (q *Queries) MatchParts(ctx context.Context, arg MatchPartsParams) ([]Match
 }
 
 const rankSearchPages = `-- name: RankSearchPages :many
-WITH eligible AS NOT MATERIALIZED (
+WITH input AS MATERIALIZED (
+  SELECT websearch_to_tsquery('english',$1::text) AS terms,
+    $2::text::vector AS vector
+), eligible AS NOT MATERIALIZED (
   SELECT p.id,p.embedding,p.tsv FROM pages p JOIN documents d ON d.id=p.document_id
-  WHERE p.status='done' AND d.status<>'failed' AND ($2::uuid[] IS NULL OR EXISTS (
-    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY($2::uuid[])
-  )) AND ($3::text[] IS NULL OR p.kind=ANY($3::text[]))
+  WHERE p.status='done' AND d.status<>'failed' AND ($3::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY($3::uuid[])
+  )) AND ($4::text[] IS NULL OR p.kind=ANY($4::text[]))
 ), keywords AS (
-  SELECT id, ts_rank_cd(tsv,websearch_to_tsquery('english',$1::text)) AS relevance FROM eligible
-  WHERE tsv @@ websearch_to_tsquery('english',$1::text)
+  SELECT id, ts_rank_cd(tsv,(SELECT terms FROM input)) AS relevance FROM eligible
+  WHERE tsv @@ (SELECT terms FROM input)
   ORDER BY relevance DESC,id LIMIT 30
 ), nearest AS MATERIALIZED (
-  SELECT id, embedding <=> $4::text::vector AS distance FROM eligible
-  WHERE embedding IS NOT NULL AND $4::text IS NOT NULL
-  ORDER BY embedding <=> $4::text::vector LIMIT 30
+  -- Rank eligible pages exactly. The expression prevents a global HNSW scan.
+  SELECT id, (embedding <=> (SELECT vector FROM input)) + 0.0 AS distance FROM eligible
+  WHERE embedding IS NOT NULL AND (SELECT vector FROM input) IS NOT NULL
+  ORDER BY distance,id LIMIT 30
 ), ranks AS (
   SELECT id,row_number() OVER(ORDER BY relevance DESC,id) AS rank FROM keywords
   UNION ALL
@@ -142,7 +146,7 @@ WITH eligible AS NOT MATERIALIZED (
   ORDER BY score DESC,id LIMIT 20
 )
 SELECT p.id,p.document_id,d.title,p.number,coalesce(p.kind,'other')::text AS kind,
-  coalesce(nullif(ts_headline('english',p.text,websearch_to_tsquery('english',$1::text),'MaxWords=35,MinWords=15,StartSel="",StopSel=""'),''),left(p.text,220),'')::text AS snippet,
+  coalesce(nullif(ts_headline('english',p.text,(SELECT terms FROM input),'MaxWords=35,MinWords=15,StartSel="",StopSel=""'),''),left(p.text,220),'')::text AS snippet,
   fused.score::float8 AS score
 FROM fused JOIN pages p ON p.id=fused.id JOIN documents d ON d.id=p.document_id
 ORDER BY fused.score DESC,p.id
@@ -150,9 +154,9 @@ ORDER BY fused.score DESC,p.id
 
 type RankSearchPagesParams struct {
 	Query         string
+	EmbeddingText pgtype.Text
 	Models        []pgtype.UUID
 	Kinds         []string
-	EmbeddingText pgtype.Text
 }
 
 type RankSearchPagesRow struct {
@@ -165,12 +169,13 @@ type RankSearchPagesRow struct {
 	Score      float64
 }
 
+// A generic prepared plan must parse text and the vector once, outside the page scans.
 func (q *Queries) RankSearchPages(ctx context.Context, arg RankSearchPagesParams) ([]RankSearchPagesRow, error) {
 	rows, err := q.db.Query(ctx, rankSearchPages,
 		arg.Query,
+		arg.EmbeddingText,
 		arg.Models,
 		arg.Kinds,
-		arg.EmbeddingText,
 	)
 	if err != nil {
 		return nil, err

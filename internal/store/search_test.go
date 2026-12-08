@@ -65,8 +65,8 @@ func searchFixture(t testing.TB, pages int) (*library.Searcher, domain.TenantID,
 			m = sibling
 		}
 		q("INSERT INTO document_models VALUES($1,$2,$3)", scope, doc, m)
-		q(`INSERT INTO pages(tenant_id,document_id,number,status,image_key,text,text_source,kind,embedding)
-		 SELECT $1,$2,n,'done','page.png',CASE WHEN n=1 THEN 'compressor wiring terminal E33' ELSE 'fan maintenance' END,'pdf',CASE WHEN n=1 THEN 'wiring' ELSE 'procedure' END,
+		q(`INSERT INTO pages(id,tenant_id,document_id,number,status,image_key,text,text_source,kind,embedding)
+		 SELECT (substr(replace($2::uuid::text,'-',''),1,24)||lpad(to_hex($3::int-n),8,'0'))::uuid,$1,$2,n,'done','page.png',CASE WHEN n=1 THEN 'compressor wiring terminal E33' ELSE 'fan maintenance' END,'pdf',CASE WHEN n=1 THEN 'wiring' ELSE 'procedure' END,
 		 (CASE WHEN n=1 THEN array[1::real] || array_fill(0::real,ARRAY[1023]) ELSE array[0::real,1::real] || array_fill(0::real,ARRAY[1022]) END)::vector
 		 FROM generate_series(1,$3::int)n`, scope, doc, pages)
 		q(`INSERT INTO fault_codes(tenant_id,document_id,page_id,code,meaning) SELECT tenant_id,document_id,id,'E33','Synthetic code' FROM pages WHERE document_id=$1 AND number=1`, doc)
@@ -105,6 +105,27 @@ func TestScopedHybridSearchFusesAndWidens(t *testing.T) {
 	r, err = s.Search(t.Context(), tid, query)
 	if err != nil || len(r.Hits) != 4 {
 		t.Fatal(r.Hits, err)
+	}
+}
+
+func TestScopedVectorCutoffUsesPageIDForTies(t *testing.T) {
+	s, tenant, model := searchFixture(t, 40)
+	r, err := s.Search(t.Context(), tenant, library.SearchRequest{
+		Query: "unmatched", EquipmentModelID: &model, Limit: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for _, hit := range r.Hits {
+		if hit.Title != "Manual 0" {
+			t.Fatalf("outside the selected model and tenant: %+v", hit)
+		}
+		got = append(got, hit.PageNumber)
+	}
+	want := []int{1, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22}
+	if !slices.Equal(got, want) {
+		t.Fatalf("page numbers = %v, want %v", got, want)
 	}
 }
 

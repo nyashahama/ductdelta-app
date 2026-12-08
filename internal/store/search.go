@@ -24,9 +24,6 @@ func (s *SearchStore) RankPages(ctx context.Context, tenant domain.TenantID, req
 			params.Models = []pgtype.UUID{{Bytes: *req.EquipmentModelID, Valid: true}}
 		}
 		if len(vec) > 0 {
-			if _, err := tx.Exec(ctx, "SET LOCAL hnsw.iterative_scan = relaxed_order"); err != nil {
-				return err
-			}
 			params.EmbeddingText = pgtype.Text{String: pgvector.NewVector(vec).String(), Valid: true}
 		}
 		if len(faults) > 0 {
