@@ -41,6 +41,10 @@ check:
     DUCTDELTA_REQUIRE_POSTGRES=1 go test ./...
     go tool govulncheck ./...
 
+# Run the ten synthetic diagnosis cases against their acceptance criteria.
+bench *args:
+    go run ./cmd/bench {{args}}
+
 # Format Go code.
 fmt:
     gofmt -w .
