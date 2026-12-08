@@ -6,17 +6,17 @@
 | 2026-12-08 | PostgreSQL 18.6 exported snapshot during concurrent writes | 10.931 s | 818 ms | 38 tables matched | Deleted primary PDF recovered from a second local S3 bucket | Passed |
 | 2026-12-08 | Four-argument command with a separately generated PostgreSQL 18.6 fixture | Fresh synthetic dump | 821 ms | 41 tables matched | Supplied local PDF digest matched | Passed |
 | 2026-12-08 | Integrated backend, PostgreSQL 18.6 exported snapshot and two local S3 buckets | 3.063 s | 381 ms | 41 tables matched | Deleted primary PDF restored and hash verified | Passed |
-| 2026-12-08 | Integrated backend, four operator-supplied fixture files | Fresh synthetic dump | 287 ms | 41 tables matched | Supplied PDF hash verified | Passed |
+| 2026-12-08 | Integrated backend, three fixture files and their supplied object digest | Fresh synthetic dump | 287 ms | 41 tables matched | Supplied PDF hash verified | Passed |
 | 2026-12-08 | Release source `dc521af`, exported snapshot and two local S3 buckets | 1.589 s | 140 ms | 41 tables matched | Deleted primary PDF restored and hash verified | Passed |
-| 2026-12-08 | Release source `dc521af`, four operator-supplied fixture files | Fresh synthetic dump | 153 ms | 41 tables matched | Supplied PDF hash verified | Passed |
+| 2026-12-08 | Release source `dc521af`, three fixture files and their supplied object digest | Fresh synthetic dump | 153 ms | 41 tables matched | Supplied PDF hash verified | Passed |
 | 2026-12-08 | After migration 82, exported snapshot and two local S3 buckets | 1.812 s | 205 ms | 42 tables matched | Deleted primary PDF restored and hash verified | Passed |
-| 2026-12-08 | After migration 82, four operator-supplied files | Fresh synthetic dump | 180 ms | 42 tables matched | Supplied PDF hash verified | Passed |
+| 2026-12-08 | After migration 82, three fixture files and their supplied object digest | Fresh synthetic dump | 180 ms | 42 tables matched | Supplied PDF hash verified | Passed |
 
 The restored runtime role signed in with an email code, read a tenant manual page and opened a new diagnostic session. The database dump and the expected counts shared an exported snapshot. A separate transaction committed a new tenant after that snapshot. The restored database contained exactly the expected rows.
 
 The second drill used two local Moto buckets. The backup key rejected an attempted conditional replacement with HTTP 412. After deletion, the primary key returned HTTP 404. The recovered PDF matched the SHA-256 in the restored document and upload rows, `3155e404fdd78db8b3f14ee685fed5f1178de5927799c4d5f58050d0f738c2a4`.
 
-The integrated exercises took 3.325 s with local S3 and 1.159 s with the four supplied fixture files, including object work. Both restored sign-in, manual viewing and a new diagnosis. The same exercises on `dc521af` took 1.664 s and 559 ms respectively. After adding the database storage signal in migration 82, the two exercises took 1.941 s and 612 ms. These measurements are for the small synthetic database.
+The integrated exercises took 3.325 s with local S3 and 1.159 s with the file-argument workflow, including object work. Both restored sign-in, manual viewing and a new diagnosis. The same exercises on `dc521af` took 1.664 s and 559 ms respectively. After adding the database storage signal in migration 82, the two exercises took 1.941 s and 612 ms. These measurements are for the small synthetic database.
 
 Run `just restore-drill` for the local-file exercise. With uv and Moto 5.2.7 cached, run `DUCTDELTA_RESTORE_MOTO=1 just restore-drill` for the local S3 exercise.
 

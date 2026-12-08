@@ -87,7 +87,7 @@ unmeasured. The HTTP timings use local synthetic embedding and model
 responses. They measure application and database performance on the
 design-point fixture.
 
-After the storage-pressure migration, an additional 400-page smoke run passed all local gates. It measured 9.07 ms CRUD p95, 9.69 ms search p95 and 16 ms first progress p95, with zero HTTP failures or tenant leaks. The full-corpus measurements above remain the design-point result.
+After the storage-pressure migration, an additional 400-page smoke run passed all local gates. It measured 9.07 ms CRUD p95, 9.69 ms search p95 and 16 ms first progress p95, with zero HTTP failures or tenant leaks. A final smoke on `dd24517` exercised the diagnostic transport changes and passed with CRUD at 10.97 ms p95, search at 13.64 ms p95 and first progress at 24.60 ms p95. The full-corpus measurements above remain the design-point result.
 
 ## Reproduce
 
