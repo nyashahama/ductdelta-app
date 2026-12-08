@@ -28,6 +28,20 @@ func (s *TenantData) StartImport(ctx context.Context, job domain.ImportJob) (dom
 		if err != nil || record.Status != "running" {
 			return err
 		}
+		if record.Kind == "assets" && record.Mode == "dry_run" {
+			// A partial legacy preview has no serial projection. Rebuild it from row one.
+			reset, err := tx.Exec(ctx, `UPDATE imports SET asset_preview_rows=0,rows_processed=0,
+				rows_total=0,rows_created=0,rows_updated=0,rows_rejected=0
+				WHERE id=$1 AND status='running' AND asset_preview_rows IS NULL`, job.ImportID.String())
+			if err != nil {
+				return err
+			}
+			if reset.RowsAffected() != 0 {
+				if _, err := tx.Exec(ctx, `DELETE FROM import_rejections WHERE import_id=$1`, job.ImportID.String()); err != nil {
+					return err
+				}
+			}
+		}
 		return tx.QueryRow(ctx, `SELECT i.rows_processed,COALESCE(i.rows_created,0),COALESCE(i.rows_updated,0),COALESCE(i.rows_rejected,0),
 			u.key,u.content_type,u.bytes,t.time_zone FROM imports i JOIN uploads u ON u.key=i.file_key
 			JOIN tenants t ON t.id=i.tenant_id WHERE i.id=$1 AND u.purged_at IS NULL`, job.ImportID.String()).
@@ -108,7 +122,8 @@ func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, reco
 			}
 		}
 		_, err := tx.Exec(ctx, `UPDATE imports SET rows_processed=rows_processed+$2,rows_total=rows_total+$2,
-			rows_created=rows_created+$3,rows_updated=rows_updated+$4,rows_rejected=rows_rejected+$5
+			rows_created=rows_created+$3,rows_updated=rows_updated+$4,rows_rejected=rows_rejected+$5,
+			asset_preview_rows=asset_preview_rows+$2
 			WHERE id=$1`, job.ImportID.String(), len(batch), created, updated, rejected)
 		return err
 	})
@@ -123,7 +138,11 @@ func (s *TenantData) importRow(ctx context.Context, tx pgx.Tx, tenant domain.Ten
 	case "sites":
 		return importSite(ctx, tx, tenant, row, record.Mode == "apply")
 	case "assets":
-		return importAsset(ctx, tx, tenant, row, record.Mode == "apply")
+		if record.Mode == "apply" {
+			return importAsset(ctx, tx, tenant, row, nil)
+		}
+		id := record.ID.String()
+		return importAsset(ctx, tx, tenant, row, &id)
 	case "jobs":
 		return importJobRow(ctx, tx, tenant, row, record.Mode == "apply")
 	default:
@@ -157,7 +176,7 @@ func importSite(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row doma
 	return "updated", nil
 }
 
-func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row domain.ImportRow, apply bool) (string, error) {
+func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row domain.ImportRow, previewID *string) (string, error) {
 	var site string
 	err := tx.QueryRow(ctx, `SELECT id::text FROM sites WHERE external_ref=$1`, row.SiteRef).Scan(&site)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -174,41 +193,52 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
 	}
 	var id string
 	var changed bool
-	err = tx.QueryRow(ctx, `SELECT id::text,(site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
+	var oldSerial *string
+	err = tx.QueryRow(ctx, `SELECT id::text,serial,(site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
 		IS DISTINCT FROM ($2::uuid,$3::uuid,$4::text,$5::text,$6::text,$7::text,$8::text::date)
-		FROM assets WHERE external_ref=$1 FOR UPDATE`, row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &changed)
+		FROM assets WHERE external_ref=$1 FOR UPDATE`, row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &oldSerial, &changed)
 	isNew := errors.Is(err, pgx.ErrNoRows)
 	if err != nil && !isNew {
 		return "", err
 	}
 	if row.Serial != "" {
 		var inUse bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM assets WHERE lower(manufacturer_text)=lower($1) AND serial=$2
-			AND ($3='' OR id<>NULLIF($3,'')::uuid))`, row.Manufacturer, row.Serial, id).Scan(&inUse); err != nil {
+		// Earlier successful preview rows replace live ownership for the same asset.
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+				SELECT FROM assets a WHERE lower(a.manufacturer_text)=lower($1) AND a.serial=$2
+				AND ($3='' OR a.id<>NULLIF($3,'')::uuid)
+				AND NOT EXISTS (SELECT FROM import_asset_preview_changes p WHERE p.import_id=$4 AND p.external_ref=a.external_ref)
+			) OR EXISTS (
+				SELECT FROM import_asset_preview_changes p
+				WHERE p.import_id=$4 AND lower(p.manufacturer)=lower($1) AND p.serial=$2
+			)`, row.Manufacturer, row.Serial, id, previewID).Scan(&inUse); err != nil {
 			return "", err
 		}
 		if inUse {
 			return "", importRowProblem("Serial is already assigned to another asset.")
 		}
 	}
-	if isNew {
-		if apply {
-			_, err = tx.Exec(ctx, `INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on,external_ref)
-				VALUES(uuidv7(),$1,$2,$3,$4,$5,$6,$7,$8::text::date,$9)`, tenant.String(), site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn), row.ExternalRef)
-			if err != nil {
-				return "", err
-			}
-		}
-		return "created", nil
-	}
-	if !changed {
+	if !isNew && !changed {
 		return "", nil
 	}
-	if apply {
-		if _, err := tx.Exec(ctx, `UPDATE assets SET site_id=$2,equipment_model_id=$3,manufacturer_text=$4,model_text=$5,serial=$6,refrigerant=$7,installed_on=$8::text::date WHERE id=$1`,
-			id, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn)); err != nil {
-			return "", err
+	err = nil
+	if previewID != nil {
+		if oldSerial != nil || row.Serial != "" {
+			_, err = tx.Exec(ctx, `INSERT INTO import_asset_preview_changes(tenant_id,import_id,external_ref,manufacturer,serial)
+				VALUES($1,$2,$3,$4,$5)`, tenant.String(), previewID, row.ExternalRef, row.Manufacturer, optionalString(row.Serial))
 		}
+	} else if isNew {
+		_, err = tx.Exec(ctx, `INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on,external_ref)
+			VALUES(uuidv7(),$1,$2,$3,$4,$5,$6,$7,$8::text::date,$9)`, tenant.String(), site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn), row.ExternalRef)
+	} else {
+		_, err = tx.Exec(ctx, `UPDATE assets SET site_id=$2,equipment_model_id=$3,manufacturer_text=$4,model_text=$5,serial=$6,refrigerant=$7,installed_on=$8::text::date WHERE id=$1`,
+			id, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn))
+	}
+	if err != nil {
+		return "", err
+	}
+	if isNew {
+		return "created", nil
 	}
 	return "updated", nil
 }
@@ -289,7 +319,8 @@ func (s *TenantData) ImportErrors(ctx context.Context, job domain.ImportJob, vis
 
 func (s *TenantData) CompleteImport(ctx context.Context, job domain.ImportJob, key *string) error {
 	return WithTenantTx(ctx, s.pool, job.TenantID.String(), func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE imports SET status='done',error_report_key=$2,finished_at=now() WHERE id=$1 AND status='running'`, job.ImportID.String(), key)
+		_, err := tx.Exec(ctx, `UPDATE imports SET status='done',error_report_key=$2,finished_at=now(),
+			asset_preview_completed=(asset_preview_rows IS NOT NULL) WHERE id=$1 AND status='running'`, job.ImportID.String(), key)
 		return err
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
@@ -22,6 +23,8 @@ func NewTenantData(pool *pgxpool.Pool, queue LibraryQueue) *TenantData {
 	return &TenantData{pool: pool, queue: queue}
 }
 
+var errImportPreviewRequired = fmt.Errorf("%w: run a new dry run before applying this CSV", domain.ErrConflict)
+
 const importCols = `id::text,kind,file_key,mode,status,rows_total,rows_created,rows_updated,rows_rejected,error_report_key,failure_reason`
 const exportCols = `id::text,status,archive_key,failure_reason,created_at,finished_at,expires_at,encode(archive_sha256,'hex')`
 
@@ -29,6 +32,9 @@ func importRecord(row pgx.Row) (domain.ImportRecord, error) {
 	var out domain.ImportRecord
 	var id, file string
 	err := row.Scan(&id, &out.Kind, &file, &out.Mode, &out.Status, &out.RowsTotal, &out.RowsCreated, &out.RowsUpdated, &out.RowsRejected, &out.ErrorReportKey, &out.FailureReason)
+	if problem, ok := errors.AsType[*pgconn.PgError](err); ok && problem.ConstraintName == "imports_asset_preview_required" {
+		return out, errImportPreviewRequired
+	}
 	if err == nil {
 		out.ID, err = domain.ParseImportID(id)
 	}
@@ -73,14 +79,12 @@ func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in doma
 		}
 		var sourceDigest []byte
 		if in.Mode == "apply" {
-			err = tx.QueryRow(ctx, `SELECT i.source_sha256 FROM imports i
-				WHERE i.file_key=$1 AND i.kind=$2 AND i.mode='dry_run' AND i.status='done'
-				ORDER BY i.finished_at DESC NULLS LAST,i.id DESC LIMIT 1`, upload, in.Kind).Scan(&sourceDigest)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			err = tx.QueryRow(ctx, `SELECT approved_import_digest($1,$2,$3)`, p.TenantID.String(), upload, in.Kind).Scan(&sourceDigest)
+			if err != nil {
 				return err
 			}
 			if len(sourceDigest) == 0 {
-				return fmt.Errorf("%w: run a new dry run before applying this CSV", domain.ErrConflict)
+				return errImportPreviewRequired
 			}
 		}
 		out, err = importRecord(tx.QueryRow(ctx, `INSERT INTO imports (id,tenant_id,kind,file_key,mode,requested_by,source_sha256)

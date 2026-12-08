@@ -204,23 +204,33 @@ type IdempotencyKey struct {
 }
 
 type Import struct {
-	ID             pgtype.UUID
-	TenantID       pgtype.UUID
-	Kind           string
-	FileKey        string
-	Mode           string
-	Status         string
-	RowsTotal      pgtype.Int4
-	RowsCreated    pgtype.Int4
-	RowsUpdated    pgtype.Int4
-	RowsRejected   pgtype.Int4
-	ErrorReportKey pgtype.Text
-	RequestedBy    pgtype.UUID
-	CreatedAt      pgtype.Timestamptz
-	FinishedAt     pgtype.Timestamptz
-	FailureReason  pgtype.Text
-	RowsProcessed  int32
-	SourceSha256   []byte
+	ID                    pgtype.UUID
+	TenantID              pgtype.UUID
+	Kind                  string
+	FileKey               string
+	Mode                  string
+	Status                string
+	RowsTotal             pgtype.Int4
+	RowsCreated           pgtype.Int4
+	RowsUpdated           pgtype.Int4
+	RowsRejected          pgtype.Int4
+	ErrorReportKey        pgtype.Text
+	RequestedBy           pgtype.UUID
+	CreatedAt             pgtype.Timestamptz
+	FinishedAt            pgtype.Timestamptz
+	FailureReason         pgtype.Text
+	RowsProcessed         int32
+	SourceSha256          []byte
+	AssetPreviewRows      pgtype.Int4
+	AssetPreviewCompleted bool
+}
+
+type ImportAssetPreviewChange struct {
+	TenantID     pgtype.UUID
+	ImportID     pgtype.UUID
+	ExternalRef  string
+	Manufacturer string
+	Serial       pgtype.Text
 }
 
 type ImportRejection struct {
