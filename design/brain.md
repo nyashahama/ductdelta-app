@@ -194,7 +194,10 @@ result is committed.
 1. **Candidate fix records:** pending fixes at least 30 local calendar days old,
    plus fixes with a due evidence recheck. An eligible new job can mark a fix for
    a recheck even after its machine outcome has been published. Activity from a
-   qualifying jobs import can recheck an `unknown` outcome. Lead outcomes are excluded.
+   qualifying jobs import can recheck an `unknown` outcome. A cancellation or
+   change to a job's opening time can remove coverage from a `held` outcome.
+   Lead outcomes are excluded. The release queues existing machine outcomes
+   with evidence that can change the result once, during the migration.
 2. **Later jobs:** jobs on the same `(tenant_id, asset_id)` with `id <> fix_record.job_id`,
    `status <> 'cancelled'`, `opened_at > fix_record.confirmed_at`,
    local opening date within 90 calendar days of confirmation and `opened_at <= now()`, and **not already** in

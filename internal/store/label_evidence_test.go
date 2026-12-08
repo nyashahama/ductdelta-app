@@ -3,10 +3,13 @@ package store_test
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/brain"
@@ -19,7 +22,17 @@ import (
 func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	ctx := t.Context()
 	pg := testkit.StartPostgres(t)
-	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
+	ownerConfig, err := pgx.ParseConfig(pg.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrationDB := stdlib.OpenDB(*ownerConfig)
+	t.Cleanup(func() { _ = migrationDB.Close() })
+	migrations, err := goose.NewProvider(goose.DialectPostgres, migrationDB, os.DirFS("migrations"), goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrations.UpTo(ctx, 82); err != nil {
 		t.Fatal(err)
 	}
 	owner := connectOwner(t, ctx, pg.OwnerDSN)
@@ -78,7 +91,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 		t.Helper()
 		var got domain.Outcome
 		if err := owner.QueryRow(ctx, `SELECT outcome FROM fix_records WHERE id=$1`, f.fixID.String()).Scan(&got); err != nil || got != want {
-			t.Fatalf("outcome for %s = %s, %v, want %s", f.fixID, got, err, want)
+			t.Errorf("outcome for %s = %s, %v, want %s", f.fixID, got, err, want)
 		}
 	}
 	run := func(now time.Time) {
@@ -87,6 +100,58 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	insertImport := func(f fixture, kind, mode, status string, finished time.Time) {
+		t.Helper()
+		var key string
+		if err := owner.QueryRow(ctx, `SELECT blob_key FROM documents WHERE id=$1`, f.doc).Scan(&key); err != nil {
+			t.Fatal(err)
+		}
+		runAsTenant(f, `INSERT INTO imports(id,tenant_id,kind,file_key,mode,status,requested_by,finished_at)
+		 VALUES(uuidv7(),$1,$2,$3,$4,$5,$6,$7)`, f.tenant, kind, key, mode, status, f.user, finished)
+	}
+
+	// Seed outcomes and evidence with migration 82 before starting the current labeller.
+	previouslyConfirmed := time.Now().UTC().AddDate(0, 0, -100)
+	legacy := func(label string, value domain.Outcome, source string) fixture {
+		t.Helper()
+		f := seedAt(label, "UTC", previouslyConfirmed)
+		runSQL(t, ctx, owner, `UPDATE fix_records SET outcome=$2,outcome_source=$3 WHERE id=$1`, f.fixID.String(), value, source)
+		return f
+	}
+	importedVisit := legacy("Held before upgrade", domain.OutcomeHeld, "labeller")
+	legacyVisit := previouslyConfirmed.AddDate(0, 0, 40)
+	job(importedVisit, legacyVisit, "Repeated fault")
+	classified := legacy("Unrelated visit already classified", domain.OutcomeUnknown, "labeller")
+	classifiedJob := job(classified, legacyVisit, "An unrelated visit")
+	runAsTenant(classified, `INSERT INTO callbacks(tenant_id,fix_record_id,later_job_id,days_after,related,rationale,decided_by)
+	 VALUES($1,$2,$3,40,false,'Prior classification','labeller')`, classified.tenant, classified.fixID.String(), classifiedJob)
+	legacyImport := legacy("Jobs import before upgrade", domain.OutcomeUnknown, "labeller")
+	legacyImportAt := previouslyConfirmed.AddDate(0, 0, 95)
+	insertImport(legacyImport, "jobs", "apply", "done", legacyImportAt)
+	legacyNoCoverage := legacy("Site import before upgrade", domain.OutcomeUnknown, "labeller")
+	insertImport(legacyNoCoverage, "sites", "apply", "done", legacyImportAt)
+	legacyLead := legacy("Lead decision before upgrade", domain.OutcomeHeld, "lead")
+	job(legacyLead, legacyVisit, "Repeated fault")
+
+	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	upgradeCheck := time.Now().UTC()
+	due, err := repo.Due(ctx, upgradeCheck)
+	if err != nil || len(due) != 3 {
+		t.Errorf("rechecks after upgrade = %+v, %v, want three", due, err)
+	}
+	run(upgradeCheck)
+	outcome(importedVisit, domain.OutcomeCallback)
+	outcome(classified, domain.OutcomeHeld)
+	outcome(legacyImport, domain.OutcomeHeld)
+	outcome(legacyNoCoverage, domain.OutcomeUnknown)
+	outcome(legacyLead, domain.OutcomeHeld)
+	if model.calls != 1 {
+		t.Errorf("upgrade classified %d pairs, want only the unresolved pair", model.calls)
+	}
+	model.calls = 0
+
 	known := seed("Unrelated day 40")
 	job(known, confirmed.AddDate(0, 0, 40), "An unrelated visit")
 	run(day90)
@@ -109,23 +174,26 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	coverage := seed("Import only coverage")
 	run(day90)
 	outcome(coverage, domain.OutcomeUnknown)
-	var key string
-	if err := owner.QueryRow(ctx, `SELECT blob_key FROM documents WHERE id=$1`, coverage.doc).Scan(&key); err != nil {
-		t.Fatal(err)
-	}
-	insertImport := func(kind, mode, status string) {
-		t.Helper()
-		runAsTenant(coverage, `INSERT INTO imports(id,tenant_id,kind,file_key,mode,status,requested_by,finished_at)
-		 VALUES(uuidv7(),$1,$2,$3,$4,$5,$6,$7)`, coverage.tenant, kind, key, mode, status, coverage.user, day90)
-	}
-	insertImport("jobs", "dry_run", "done")
-	insertImport("jobs", "apply", "failed")
-	insertImport("sites", "apply", "done")
+	insertImport(coverage, "jobs", "dry_run", "done", day90)
+	insertImport(coverage, "jobs", "apply", "failed", day90)
+	insertImport(coverage, "sites", "apply", "done", day90)
 	run(day90.Add(time.Hour))
 	outcome(coverage, domain.OutcomeUnknown)
-	insertImport("jobs", "apply", "done")
+	insertImport(coverage, "jobs", "apply", "done", day90)
 	run(day90.Add(2 * time.Hour))
 	outcome(coverage, domain.OutcomeHeld)
+
+	cancelledCoverage := seed("Only tenant coverage visit cancelled")
+	otherAsset := cancelledCoverage
+	otherAsset.asset = uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO assets(id,tenant_id,site_id,manufacturer_text,model_text)
+	 VALUES($1,$2,$3,'Synthetic','Other asset')`, otherAsset.asset, otherAsset.tenant, otherAsset.site)
+	visit := job(otherAsset, confirmed.AddDate(0, 0, 70), "Visit on another asset")
+	run(day90)
+	outcome(cancelledCoverage, domain.OutcomeHeld)
+	runAsTenant(cancelledCoverage, `UPDATE jobs SET status='cancelled',closed_at=$2 WHERE id=$1`, visit, day90)
+	run(day90.Add(time.Minute))
+	outcome(cancelledCoverage, domain.OutcomeUnknown)
 
 	// A historical same-asset job imported well after the outcome window still qualifies.
 	history := seed("Late historical visit")
