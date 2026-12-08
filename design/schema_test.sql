@@ -228,13 +228,21 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM LIKE '17:%' THEN RAISE; END IF;
 END $$;
 
--- 18. An active tenant cannot be deleted.
+-- 18. Only the operator can finalize offboarding. Active tenants are protected.
+DO $$ BEGIN
+ IF has_function_privilege(current_user,'public.delete_tenant(uuid)','EXECUTE') THEN
+   RAISE EXCEPTION '18: runtime can finalize offboarding';
+ END IF;
+END $$;
+SET LOCAL ROLE ductdelta_owner;
 DO $$ BEGIN
   PERFORM delete_tenant('0190a000-0000-7000-8000-00000000000b');
   RAISE EXCEPTION '18: active tenant deleted';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM LIKE '18:%' THEN RAISE; END IF;
 END $$;
+
+SET LOCAL ROLE ductdelta_app;
 
 -- 21. Auth session sliding expiry cannot exceed absolute_expires_at.
 DO $$ BEGIN
@@ -405,7 +413,6 @@ COMMIT;
 -- 19. A tenant marked for offboarding is deleted completely (incl. exports, llm_calls, auth_codes).
 SET ROLE ductdelta_owner;
 UPDATE tenants SET status = 'offboarding' WHERE id = '0190a000-0000-7000-8000-00000000000b';
-SET ROLE ductdelta_app;
 SELECT delete_tenant('0190a000-0000-7000-8000-00000000000b') \gset
 SET ROLE ductdelta_owner;
 DO $$ BEGIN

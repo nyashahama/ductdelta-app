@@ -739,3 +739,8 @@ ALTER TABLE sites ADD COLUMN create_fingerprint bytea
   CHECK (create_fingerprint IS NULL OR length(create_fingerprint) = 32);
 ALTER TABLE assets ADD COLUMN create_fingerprint bytea
   CHECK (create_fingerprint IS NULL OR length(create_fingerprint) = 32);
+
+-- 00040_owner_offboarding.sql
+-- Only the owner CLI may finalize offboarding after object removal.
+REVOKE EXECUTE ON FUNCTION public.delete_tenant(uuid) FROM ductdelta_app;
+
