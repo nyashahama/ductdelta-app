@@ -13,6 +13,7 @@ import (
 // NewMux registers the process and database probes.
 func NewMux(ready func(context.Context) error) *http.ServeMux {
 	mux := http.NewServeMux()
+	registerStatic(mux)
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
