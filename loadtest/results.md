@@ -2,13 +2,14 @@
 
 ## Current release at 750,000 pages
 
-On 8 December 2026, three release servers and two release workers served the 18-minute design-point workload on PostgreSQL 18.6 with pgvector 0.8.1. The retained corpus contained 50 tenants, 750,000 original 1,024-dimensional vectors and 750,000 search projections. The loopback provider supplied the query embeddings. The search ranked eligible pages by full-precision cosine distance and fused the results with full text.
+On 8 December 2026, three release servers and two release workers served the 18-minute design-point workload on PostgreSQL 18.6. The first three trials used pgvector 0.8.1. The migration-86 trial used PGDG pgvector 0.8.7 with the two-worker design-point queue limits. The retained corpus contained 50 tenants, 750,000 original 1,024-dimensional vectors and 750,000 search projections. The loopback provider supplied the query embeddings. The search ranked eligible pages by full-precision cosine distance and fused the results with full text.
 
 | PostgreSQL shared buffers | Search p95 (target ≤ 800 ms) | Search p99 | CRUD p95 | First SSE progress p95 | Dropped arrivals | Completed checks | k6 thresholds |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 3 GiB | **445.30 ms** | 646.30 ms | 23.17 ms | 76.10 ms | 0 | 51,050/51,050 | 9/9 |
 | 2 GiB, reused sessions | **831.48 ms** | 1,463.03 ms | 24.32 ms | 98.00 ms | 0 | 50,150/51,045 | 6/9 |
 | 3 GiB default, fresh sessions | **222.58 ms** | 422.91 ms | 10.71 ms | 22.00 ms | 0 | 51,053/51,053 | 9/9 |
+| 3 GiB, fresh sessions, pgvector 0.8.7 | **100.22 ms** | 113.41 ms | 3.15 ms | 10.00 ms | 0 | 51,059/51,059 | 9/9 |
 
 On the first 3 GiB run from `7b984f1`, k6 paced 4,005 searches and all 300 watcher sessions connected. The servers counted 4,008 hybrid rankings, including three preflight searches, and zero text-only fallbacks. There were zero HTTP failures and zero tenant leaks. Across 180 five-second observations in the sustained phase, eight showed 299 open streams, 79 showed 300 and 93 showed 301. The additional connection can belong to the concurrent step scenario. The five processes used 30–34 runtime database connections. The sign-in endpoint returned 202 and a worker completed the new email job.
 
@@ -16,9 +17,13 @@ The 2 GiB run used the same server, worker and k6 scenario checksums. All 4,004 
 
 On `5a994c4`, a second 3 GiB run used the full profile’s default settings and started from 300 fresh first cards. The original 300 histories remained in the database. The server, worker and k6 scenario checksums matched the previous two runs. All 4,005 timed searches and the three preflights used hybrid retrieval. All 300 watchers connected and all 2,519 cross-instance step samples passed. There were zero HTTP failures, tenant leaks and dropped arrivals. Of 180 sustained-phase observations, 175 recorded 300 or 301 open streams, three recorded 299 and two recorded 298. PostgreSQL reported 28–33 runtime connections. The release sign-in request returned 202 and a worker completed the new email job.
 
+On `103418a`, traffic started at 20:31:50 UTC with 50 tenants, 2,000 users, 750,000 pages and 750,000 projections. The 300 watchers used fresh first cards. The three servers recorded 4,005 timed hybrid searches and three hybrid preflights. All 2,520 cross-server first-progress samples passed. k6 reported zero HTTP failures, tenant leaks and dropped arrivals. The independent sampler counted 294–301 open streams, with at least 300 in 179 of 180 five-second sustained-phase observations. PostgreSQL reported 23–30 runtime connections. The sign-in request returned 202 and a worker completed the new email job. The private harness directory `ductdelta-load-qt4MPc` contains the raw k6 summary (SHA-256 `851bf001666fd1f164a6bde82f8034ad5eaa31db1f358a325e8fc0b5308afff4`), per-server search counts, samples and binary hashes.
+
+A workstation shutdown interrupted the first 0.8.7 attempt at 8 min 35 s. The next preflight correctly rejected the expired fixture login before timing began. The replay now renews the exact synthetic technician credentials inside its disposable database. It rejects revoked credentials. The completed run retained the old session histories and used the same server, worker and scenario checksums as the interrupted run.
+
 The query scored 30 candidate pages in full precision to establish a tighter cutoff. Under full-size traffic the previous uniform cutoff and 2 GiB of shared buffers measured 2,110.67 ms p95. On the same 24,000-page tenant, the tighter cutoff reduced PostgreSQL buffer accesses from 24,593 to 13,793 in a query plan. Both releases rank surviving pages by their original embeddings. [Ranking and error bounds](../design/brain.md#exact-cosine-ranking-at-the-design-point)
 
-Reproduce the current default with `K6_BIN=/tmp/ductdelta-release-k6 ./loadtest/run.sh full`. The recorded run used `full resume` on the retained corpus. The private harness state directory `ductdelta-load-eUbfTF` contains the numeric results, release binary checksums and independent samples in `geometric-7b984f1-3gb`, `geometric-7b984f1-2gb` and `fresh-5a994c4-3gb`. The trials ran sequentially on a shared workstation. The dedicated staging workload and live-provider checks remain open. [Staging procedure](staging.md)
+Reproduce the current default with `K6_BIN=/tmp/ductdelta-release-k6 ./loadtest/run.sh full`. The sustained replay measurements used `full resume` on their retained corpora. For 0.8.7, select that native extension through `PGVECTOR_PREFIX` when it is installed outside PostgreSQL’s default extension directory. The private harness state directory `ductdelta-load-eUbfTF` contains the numeric results, release binary checksums and independent samples in `geometric-7b984f1-3gb`, `geometric-7b984f1-2gb` and `fresh-5a994c4-3gb`. The trials ran sequentially on a shared workstation. The dedicated staging workload and live-provider checks remain open. [Staging procedure](staging.md)
 
 ## Release-binary smoke
 
