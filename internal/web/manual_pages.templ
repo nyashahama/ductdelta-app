@@ -1,0 +1,203 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ manualLayout(title, csrf string, editor, refresh bool) {
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<link rel="stylesheet" href="/assets/library.css"/>
+			<script src="/static/htmx.min.js" defer></script>
+			if refresh {
+				<meta http-equiv="refresh" content="5"/>
+			}
+			if editor {
+				<meta name="csrf-token" content={ csrf }/>
+				<script src="/static/manual-editor.js" defer></script>
+			}
+			<title>{ title }</title>
+		</head>
+		<body><main>{ children... }</main></body>
+	</html>
+}
+
+templ manualPageView(page domain.ManualPage) {
+	@manualLayout(page.DocumentTitle+", page "+strconv.Itoa(page.Number),"",false,false) {
+		<p><a href="/app/library">Library</a></p>
+		<h1>{ page.DocumentTitle }</h1>
+		<p>Page { strconv.Itoa(page.Number) }</p>
+		if len(page.Warnings)>0 {
+			<section aria-labelledby="warnings">
+				<h2 id="warnings">Warnings</h2>
+				<ul>
+					for _, warning := range page.Warnings {
+						<li>{ warning }</li>
+					}
+				</ul>
+			</section>
+		}
+		<p><a href={ templ.URL(page.ImageURL) }><img src={ string(templ.URL(page.ImageURL)) } alt={ "View page "+strconv.Itoa(page.Number)+" of "+page.DocumentTitle+" at full size" } width="640"/></a></p>
+		<details open><summary>Page text</summary><pre>{ page.Text }</pre></details>
+	}
+}
+
+templ manualListView(docs domain.ManualList, pollURL string, canEdit bool) {
+	@manualLayout("Manuals","",false,false) {
+		<h1>Manuals</h1>
+		if canEdit {
+			<p><a href="/admin/documents/new">Upload manual</a></p>
+		}
+		@manualListFragment(docs,pollURL)
+	}
+}
+
+templ manualListFragment(docs domain.ManualList, pollURL string) {
+	<section id="manual-list"
+		if pollURL!="" {
+			hx-get={ pollURL } hx-trigger="every 5s" hx-target="this" hx-swap="outerHTML"
+		}
+	>
+		if len(docs.Items)>0 {
+			<table>
+				<thead><tr><th scope="col">Manual</th><th scope="col">Status</th><th scope="col">Pages processed</th></tr></thead>
+				<tbody>
+					for _, doc := range docs.Items {
+						<tr>
+							<th scope="row"><a id={ "manual-"+doc.ID } href={ "/admin/documents/"+doc.ID }>{ doc.Title }</a></th>
+							<td>{ manualStatusText(doc.Status) }</td>
+							<td>
+								{ strconv.Itoa(doc.PagesDone) }
+								if doc.PageCount!=nil {
+									/ { strconv.Itoa(*doc.PageCount) }
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			if docs.NextCursor!=nil {
+				<p><a id="manual-list-next" href={ manualListURL(*docs.NextCursor) }>Next page</a></p>
+			}
+		} else {
+			<p>No manuals have been uploaded.</p>
+		}
+	</section>
+}
+
+templ manualStatusFragment(doc domain.Manual, canPoll, showActions bool) {
+	<section id="manual-progress"
+		if canPoll && manualPending(doc.Status) {
+			hx-get={ "/admin/documents/"+doc.ID+"/status" } hx-trigger="every 5s" hx-swap="outerHTML"
+		}
+	>
+		<p role="status">{ manualStatusText(doc.Status) }</p>
+		<p>
+			{ strconv.Itoa(doc.PagesDone) }
+			if doc.PagesDone==1 {
+				page processed
+			} else {
+				pages processed
+			}
+			if doc.PageCount!=nil {
+				of { strconv.Itoa(*doc.PageCount) }
+			}
+		</p>
+		if doc.FailureReason!=nil && *doc.FailureReason!="" {
+			<p>{ *doc.FailureReason }</p>
+		}
+		if len(doc.FailedPages)>0 {
+			<h2>Pages that need retry</h2>
+			<ul>
+				for _, failed := range doc.FailedPages {
+					<li>Page { strconv.Itoa(failed) }</li>
+				}
+			</ul>
+		}
+		if showActions && manualFailed(doc.Status) {
+			<p><a href={ "/admin/documents/"+doc.ID }>Open manual actions</a></p>
+		}
+	</section>
+}
+
+templ manualProgressView(data manualProgressData) {
+	@manualLayout(data.Title,data.CSRF,data.CanEdit,!data.CanEdit&&manualPending(data.Status)) {
+		<p><a href="/admin/documents">Manuals</a></p>
+		<h1>{ data.Title }</h1>
+		@manualStatusFragment(data.Manual,data.CanEdit,false)
+		if data.CanEdit {
+			<h2>Manual details</h2>
+			<form method="post" action={ "/admin/documents/"+data.ID }>
+				<input type="hidden" name="_csrf" value={ data.CSRF }/>
+				<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+				<input type="hidden" name="version" value={ strconv.Itoa(data.Version) }/>
+				<label>Title <input name="title" value={ data.Title } maxlength="300" required/></label>
+				<label>
+					Kind <select name="kind">
+						for _, kind := range data.Kinds {
+							<option value={ kind } selected?={ data.Kind==kind }>{ kind }</option>
+						}
+					</select>
+				</label>
+				<fieldset data-catalogue-picker>
+					<legend>Equipment models</legend>
+					<label>Find model <input type="search" data-model-search maxlength="100"/></label>
+					<button type="button" data-find-models>Find models</button>
+					<div data-model-results>
+						for _, model := range data.Models {
+							<label><input name="equipment_model_ids" type="checkbox" value={ model.ID.String() } checked data-model-label={ model.Manufacturer+" "+model.Family }/> { model.Manufacturer+" "+model.Family }</label>
+						}
+					</div>
+					<p role="status" data-model-status></p>
+				</fieldset>
+				<button type="submit">Save manual details</button>
+			</form>
+			if manualFailed(data.Status) {
+				<form method="post" action={ "/admin/documents/"+data.ID+"/retry" }>
+					<input type="hidden" name="_csrf" value={ data.CSRF }/>
+					<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+					<button type="submit">Retry failed pages</button>
+				</form>
+			}
+			<form method="post" action={ "/admin/documents/"+data.ID+"/delete" } data-manual-delete>
+				<input type="hidden" name="_csrf" value={ data.CSRF }/>
+				<button type="submit">Delete manual</button>
+			</form>
+		}
+	}
+}
+
+templ manualUploadView(csrf, id string, kinds []string) {
+	@manualLayout("Upload manual | DuctDelta",csrf,true,false) {
+		<p><a href="/admin/documents">Manuals</a></p>
+		<h1>Upload manual</h1>
+		<noscript>JavaScript is required to verify and upload the PDF from this browser.</noscript>
+		<form data-new-manual>
+			<input type="hidden" name="id" value={ id }/>
+			<label>PDF <input name="pdf" type="file" accept="application/pdf,.pdf" required/></label>
+			<label>Title <input name="title" maxlength="300" required/></label>
+			<label>
+				Kind <select name="kind">
+					for _, kind := range kinds {
+						<option value={ kind }>{ kind }</option>
+					}
+				</select>
+			</label>
+			<fieldset data-catalogue-picker>
+				<legend>Equipment models</legend>
+				<a href="/admin/models">Manage the equipment catalogue</a>
+				<label>Find model <input type="search" data-model-search maxlength="100"/></label>
+				<button type="button" data-find-models>Find models</button>
+				<div data-model-results></div>
+				<p role="status" data-model-status></p>
+			</fieldset>
+			<button type="submit">Upload and process</button>
+			<p role="status" data-upload-status></p>
+		</form>
+	}
+}
