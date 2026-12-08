@@ -56,6 +56,10 @@ loadtest profile="smoke":
 restore-drill:
     scripts/restore-drill.sh
 
+# Replay a synthetic physical backup to a chosen commit boundary without its primary.
+pitr-drill:
+    DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags smoke ./internal/store -run '^TestPointInTimeRestoreDrill$' -v -count=1
+
 # Run axe and keyboard checks with Chromium, Playwright and AXE_CORE_JS.
 accessibility:
     DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags browser ./cmd/server -run '^TestWorkspaceAccessibility$' -count=1 -v

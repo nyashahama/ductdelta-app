@@ -32,4 +32,16 @@ DUCTDELTA_REQUIRE_POSTGRES=1 GOMAXPROCS=2 GOFLAGS=-p=1 \
   go test -tags smoke ./internal/store -run '^TestRestoreFileArguments$' -v -count=1
 ```
 
-The pilot drill needs a recent offsite dump, its snapshot counts and an object from the separate backup account. The quarterly PITR drill needs a managed database with continuous archiving. Record each result here when observed. [Recovery procedure](../design/11-operations.md)
+The operator-file drill now also verifies the recovered bytes against a retained upload and its same-tenant document or photo attachment, using the original snapshot before migrations. A matching file digest alone previously let an unrelated object pass. A manual and all three photo attachment paths passed. Unrelated, post-snapshot, purged, unreferenced and unattached objects each failed before sign-in. A separate drill restored a migration 40 backup, reconciled all 27 of its tables and its manual, and exercised the service after upgrading.
+
+## Point-in-time recovery
+
+On 2026-12-08, PostgreSQL 18.6 took a physical base backup at job version 1. The runtime user committed version 2, the database supplied the recovery timestamp, and the same user committed version 3. Both writes and their receipts were present on the primary. After its removal, a fresh server verified the backup and replayed archived WAL to the requested time. It returned version 2 and only its receipt. Retrying version 2 reproduced the original success. The recovered service accepted sign-in, displayed a manual and opened a new session.
+
+Three consecutive runs with unrelated PostgreSQL service, host address and port settings took 141, 138 and 137 ms from backup verification through those service checks. Restoring only the original logical snapshot returned version 1. Replaying to the end of the archive returned version 3. The same acceptance assertion rejected both controls. A separate run placed the database under a temporary path containing a space and a literal plus. [PostgreSQL recovery test](../internal/store/restore_pitr_test.go)
+
+```sh
+just pitr-drill
+```
+
+The local drill forces a WAL switch. The pilot needs its actual archive lag, timed managed restore and recovery from a recent offsite dump and object under the separate backup account. Record those measurements here. [Recovery procedure](../design/11-operations.md)

@@ -42,18 +42,11 @@ func StartRestorePostgres(t testing.TB) *Postgres {
 
 func startPostgres(t testing.TB, serverOptions []string) *Postgres {
 	t.Helper()
+	isolatePostgres(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	bin := postgresBin(t, ctx)
-	root, err := os.MkdirTemp("", "ddpg-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(root); err != nil {
-			t.Errorf("remove disposable PostgreSQL cluster: %v", err)
-		}
-	})
+	root := socketDirectory(t)
 
 	dataDir := filepath.Join(root, "data")
 	// initdb persists the settings in postgresql.conf. pg_ctl can then restart
@@ -70,47 +63,15 @@ func startPostgres(t testing.TB, serverOptions []string) *Postgres {
 		t.Fatalf("init disposable PostgreSQL: %v\n%s", err, output)
 	}
 
-	logFile, err := os.Create(filepath.Join(root, "postgres.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = logFile.Close() }()
-	// The cluster lives until test cleanup, independent of the setup context.
-	cmd := postgresCommand(context.Background(), bin, "postgres", "-D", dataDir)
-	cmd.Stdout, cmd.Stderr = logFile, logFile
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start disposable PostgreSQL: %v", err)
-	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	t.Cleanup(func() {
-		stopCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stop()
-		if output, err := postgresCommand(stopCtx, bin, "pg_ctl", "-D", dataDir, "-m", "fast", "-w", "stop").CombinedOutput(); err != nil {
-			_ = cmd.Process.Kill()
-			t.Errorf("stop disposable PostgreSQL: %v\n%s", err, output)
-		}
-		<-exited
-	})
+	cluster := postgresAt(bin, root, dataDir)
+	cluster.start(t)
 
-	dsn := func(database, role string) string {
-		query := url.Values{"host": {root}, "port": {"5432"}, "sslmode": {"disable"}}
-		// PostgreSQL connection URIs use %20 for a space and read a plus literally.
-		rawQuery := strings.ReplaceAll(query.Encode(), "+", "%20")
-		return (&url.URL{Scheme: "postgresql", Path: "/" + database, User: url.User(role), RawQuery: rawQuery}).String()
-	}
-	admin := connectWhenReady(t, ctx, dsn("postgres", "ductdelta_bootstrap"), logFile.Name())
+	admin := connectWhenReady(t, ctx, postgresDSN(root, "postgres", "ductdelta_bootstrap"), cluster.logPath)
 	defer func() { _ = admin.Close(context.Background()) }()
 	execSQL(t, ctx, admin, "CREATE ROLE ductdelta_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
 	execSQL(t, ctx, admin, "CREATE ROLE ductdelta_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
 	execSQL(t, ctx, admin, "CREATE DATABASE ductdelta OWNER ductdelta_owner")
 
-	cluster := &Postgres{
-		binDir: bin, dataDir: dataDir, logPath: logFile.Name(),
-		OwnerDSN:     dsn("ductdelta", "ductdelta_owner"),
-		AppDSN:       dsn("ductdelta", "ductdelta_app"),
-		BootstrapDSN: dsn("ductdelta", "ductdelta_bootstrap"),
-	}
 	bootstrap, err := pgx.Connect(ctx, cluster.BootstrapDSN)
 	if err != nil {
 		t.Fatal(err)
@@ -124,6 +85,77 @@ func startPostgres(t testing.TB, serverOptions []string) *Postgres {
 		t.Fatalf("install pgvector in disposable PostgreSQL: %v", err)
 	}
 	return cluster
+}
+
+// Keep the caller's database routing and credentials out of the disposable
+// postmaster and clients, including native PostgreSQL backup tools.
+func isolatePostgres(t testing.TB) {
+	t.Helper()
+	for _, name := range []string{"PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "PGPASSFILE", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS", "PGTARGETSESSIONATTRS"} {
+		if _, present := os.LookupEnv(name); present {
+			// Setenv registers cleanup. PostgreSQL treats an empty PGPORT as invalid.
+			t.Setenv(name, "")
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func socketDirectory(t testing.TB) string {
+	t.Helper()
+	root, err := os.MkdirTemp("", "ddpg-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Errorf("remove disposable PostgreSQL cluster: %v", err)
+		}
+	})
+	return root
+}
+
+func postgresDSN(root, database, role string) string {
+	query := url.Values{"host": {root}, "port": {"5432"}, "sslmode": {"disable"}}
+	// PostgreSQL connection URIs use %20 for a space and read a plus literally.
+	rawQuery := strings.ReplaceAll(query.Encode(), "+", "%20")
+	return (&url.URL{Scheme: "postgresql", Path: "/" + database, User: url.User(role), RawQuery: rawQuery}).String()
+}
+
+func postgresAt(bin, root, dataDir string) *Postgres {
+	return &Postgres{
+		binDir: bin, dataDir: dataDir, logPath: filepath.Join(root, "postgres.log"),
+		OwnerDSN:     postgresDSN(root, "ductdelta", "ductdelta_owner"),
+		AppDSN:       postgresDSN(root, "ductdelta", "ductdelta_app"),
+		BootstrapDSN: postgresDSN(root, "ductdelta", "ductdelta_bootstrap"),
+	}
+}
+
+func (cluster *Postgres) start(t testing.TB, options ...string) {
+	t.Helper()
+	logFile, err := os.Create(cluster.logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = logFile.Close() }()
+	// The cluster lives until test cleanup, independent of the setup context.
+	cmd := postgresCommand(context.Background(), cluster.binDir, "postgres", append([]string{"-D", cluster.dataDir}, options...)...)
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start disposable PostgreSQL: %v", err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	t.Cleanup(func() {
+		stopCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		if output, err := postgresCommand(stopCtx, cluster.binDir, "pg_ctl", "-D", cluster.dataDir, "-m", "fast", "-w", "stop").CombinedOutput(); err != nil {
+			_ = cmd.Process.Kill()
+			t.Errorf("stop disposable PostgreSQL: %v\n%s", err, output)
+		}
+		<-exited
+	})
 }
 
 // RestartAfterCrash stops the disposable cluster without a checkpoint and

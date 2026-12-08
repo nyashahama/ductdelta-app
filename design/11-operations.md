@@ -140,7 +140,17 @@ Run `scripts/restore-drill.sh` without arguments to generate and restore a dispo
 synthetic backup. With `-tags smoke`, `TestRestoreFileArguments` verifies the
 four-argument command against separately generated local fixture files.
 
-PITR is drilled quarterly by restoring to a timestamp into a temporary instance.
+Run `just pitr-drill` to rehearse a point-in-time restore on disposable PostgreSQL 18
+with pgvector and the PostgreSQL `basic_archive` module. The test takes a physical
+base backup, commits two edits around a database timestamp and archives their WAL.
+After the primary is removed, it verifies the base backup, replays the WAL to the
+chosen time on a private socket and checks both edits and their retry receipts.
+
+Quarterly, repeat that boundary check on managed PostgreSQL with continuous archiving.
+Use a dedicated synthetic tenant and a separate restore instance. Record the age of
+the latest recoverable transaction and the elapsed time from the restore request
+through sign-in, manual viewing and session creation. Compare them with the five-minute
+recovery point and four-hour recovery time in [the quality targets](03-quality.md).
 
 ## Verification matrix (how each supported path is verified)
 
