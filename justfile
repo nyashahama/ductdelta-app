@@ -57,6 +57,11 @@ loadtest profile="smoke":
 restore-drill:
     scripts/restore-drill.sh
 
+# Exercise the release image, worker and owner CLI against a private PostgreSQL socket.
+container-smoke:
+    docker build -t ductdelta-backend:local .
+    DUCTDELTA_TEST_IMAGE=ductdelta-backend:local DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags smoke ./cmd/server -run '^TestReleaseImage$' -v -count=1
+
 # Format Go code.
 fmt:
     gofmt -w .

@@ -29,7 +29,8 @@ set -a
 set +a
 just migrate
 just dev            # server on :8080, with /healthz and /readyz
-# In a second terminal, export the same .env and run just worker.
+# In a second terminal, export the same .env, then:
+METRICS_ADDR=127.0.0.1:9091 just worker
 just check          # gofmt, vet, lint, tests, govulncheck
 just mobile         # Expo dev server
 just mobile-check   # mobile typecheck
