@@ -16,9 +16,10 @@ type ToolCall struct {
 }
 
 type ToolResponse struct {
-	ID    string
-	Text  string
-	Error bool
+	ID        string
+	Text      string
+	Error     bool
+	ImageKeys []string
 }
 
 type TurnMessage struct {

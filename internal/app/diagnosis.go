@@ -134,7 +134,7 @@ func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id dom
 		return d.repo.Fail(ctx, tenant, id, lease, "brain_unavailable", "Diagnostic assistance is unavailable. Try again or close the job without assistance.")
 	}
 	_, err = d.repo.Publish(ctx, tenant, id, lease, domain.StepCardPayload{
-		Card: step.Card.StepCard, StepNumber: generation.StepCount + 1, SourcesSeen: step.SourcesSeen,
+		Card: step.Card.StepCard, StepNumber: generation.StepCount + 1, SourcesSeen: step.SourcesSeen, SourceRefs: step.SourceRefs,
 		LLMCallIDs: step.LLMCallIDs, Validation: step.Card.CardValidation,
 	})
 	return err

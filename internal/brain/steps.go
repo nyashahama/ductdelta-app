@@ -26,8 +26,9 @@ type Context struct {
 }
 
 type ToolResult struct {
-	Text    string
-	Sources map[domain.SourceRef]domain.SourceMeta
+	Text      string
+	ImageKeys []string
+	Sources   map[domain.SourceRef]domain.SourceMeta
 }
 
 type Retrieval interface {
@@ -48,6 +49,7 @@ type Input struct {
 type Step struct {
 	Card        domain.ValidatedCard
 	SourcesSeen []string
+	SourceRefs  []domain.SourceRef
 	LLMCallIDs  []string
 }
 
@@ -86,6 +88,23 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 		HighEffort: state.StepNumber >= 4 || len(state.Hypotheses) > 0 && state.Hypotheses[0].Likelihood >= 0.7,
 	}
 	allowed := maps.Clone(input.KnownSources)
+	var refs []domain.SourceRef
+	if resolver, ok := e.retrieval.(interface {
+		Known(context.Context, domain.TenantID, []domain.SourceRef) (map[domain.SourceRef]domain.SourceMeta, error)
+	}); ok {
+		refs = priorSourceRefs(input.Events)
+		if len(refs) > 0 {
+			known, err := resolver.Known(ctx, input.Tenant, refs)
+			if err != nil {
+				return Step{}, err
+			}
+			if allowed == nil {
+				allowed = known
+			} else {
+				maps.Copy(allowed, known)
+			}
+		}
+	}
 	if allowed == nil {
 		allowed = make(map[domain.SourceRef]domain.SourceMeta)
 	}
@@ -112,7 +131,7 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 		return response, err
 	}
 	notify("waiting")
-	calls := 0
+	calls, images := 0, 0
 	for round := 0; round < maxRounds; round++ {
 		req.ToolsEnabled = round < maxRounds-1 && calls < maxToolCalls
 		if !req.ToolsEnabled {
@@ -127,7 +146,7 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 				return result, ErrToolLimit
 			}
 			calls += len(response.Calls)
-			req.Messages = append(req.Messages, assistantTurn(response), e.useTools(ctx, input, response.Calls, allowed))
+			req.Messages = append(req.Messages, assistantTurn(response), e.useTools(ctx, input, response.Calls, allowed, &images))
 			continue
 		}
 
@@ -159,6 +178,12 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 			sourceIDs[ref.ID] = true
 		}
 		result.SourcesSeen = slices.Sorted(maps.Keys(sourceIDs))
+		result.SourceRefs = slices.SortedFunc(maps.Keys(allowed), func(a, b domain.SourceRef) int {
+			if cmp := strings.Compare(string(a.Source), string(b.Source)); cmp != 0 {
+				return cmp
+			}
+			return strings.Compare(a.ID, b.ID)
+		})
 		return result, nil
 	}
 	return result, ErrToolLimit
@@ -180,7 +205,7 @@ func validateOutput(output json.RawMessage, ctx domain.ValidationContext) (domai
 	return domain.ValidateCard(card, ctx)
 }
 
-func (e *Engine) useTools(ctx context.Context, input Input, calls []llm.ToolCall, allowed map[domain.SourceRef]domain.SourceMeta) llm.TurnMessage {
+func (e *Engine) useTools(ctx context.Context, input Input, calls []llm.ToolCall, allowed map[domain.SourceRef]domain.SourceMeta, images *int) llm.TurnMessage {
 	message := llm.TurnMessage{Role: "user"}
 	for _, call := range calls {
 		response := llm.ToolResponse{ID: call.ID, Text: "Search unavailable.", Error: true}
@@ -191,6 +216,9 @@ func (e *Engine) useTools(ctx context.Context, input Input, calls []llm.ToolCall
 			result, err := e.retrieval.Call(ctx, input.Tenant, input.Context, call)
 			if err == nil {
 				response.Text, response.Error = result.Text, false
+				loaded := min(len(result.ImageKeys), 6-*images)
+				response.ImageKeys = result.ImageKeys[:loaded]
+				*images += loaded
 				maps.Copy(allowed, result.Sources)
 			}
 		}
@@ -207,4 +235,27 @@ func addMessage(messages []llm.TurnMessage, next llm.TurnMessage) []llm.TurnMess
 		return messages
 	}
 	return append(messages, next)
+}
+
+func priorSourceRefs(events []domain.Event) []domain.SourceRef {
+	var refs []domain.SourceRef
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind != domain.EventStepCard {
+			continue
+		}
+		var payload domain.StepCardPayload
+		if json.Unmarshal(events[i].Payload, &payload) != nil {
+			break
+		}
+		refs = payload.SourceRefs
+		if len(refs) == 0 {
+			for _, citation := range payload.Card.Citations {
+				if citation.Verified {
+					refs = append(refs, domain.SourceRef{Source: citation.Source, ID: citation.ID})
+				}
+			}
+		}
+		break
+	}
+	return refs
 }

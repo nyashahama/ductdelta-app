@@ -22,7 +22,7 @@ require (
 	golang.org/x/mod v0.43.0
 )
 
-require github.com/riverqueue/river/rivertype v0.51.2 // indirect
+require github.com/riverqueue/river/rivertype v0.51.2
 
 require (
 	github.com/a-h/templ v0.3.1118

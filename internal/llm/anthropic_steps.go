@@ -1,0 +1,195 @@
+package llm
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/option"
+)
+
+// StepImage reads an already authorized object reference from the blob provider.
+type StepImage func(context.Context, string) (mediaType string, data []byte, err error)
+
+type AnthropicSteps struct {
+	client anthropic.Client
+	image  StepImage
+}
+
+const diagnosticModel = "claude-opus-5-5"
+
+func NewAnthropicSteps(apiKey string, image StepImage) (*AnthropicSteps, error) {
+	if strings.TrimSpace(apiKey) == "" {
+		return nil, errors.New("diagnostic model API key is required")
+	}
+	client := anthropic.NewClient(option.WithoutEnvironmentDefaults(), option.WithAPIKey(apiKey), option.WithMaxRetries(0))
+	return &AnthropicSteps{client: client, image: image}, nil
+}
+
+func (a *AnthropicSteps) Turn(ctx context.Context, req TurnRequest) (TurnResult, error) {
+	params, err := a.params(ctx, req)
+	if err != nil {
+		return TurnResult{}, err
+	}
+	start := time.Now()
+	var res *http.Response
+	var message anthropic.Message
+	stream := a.client.Messages.NewStreaming(ctx, params, option.WithResponseInto(&res))
+	defer func() { _ = stream.Close() }()
+	for stream.Next() {
+		if err := message.Accumulate(stream.Current()); err != nil {
+			return TurnResult{}, err
+		}
+	}
+	result := TurnResult{Usage: TurnUsage{
+		Model: string(message.Model), InputTokens: int(message.Usage.InputTokens), OutputTokens: int(message.Usage.OutputTokens),
+		CacheReadTokens: int(message.Usage.CacheReadInputTokens), CacheWriteTokens: int(message.Usage.CacheCreationInputTokens),
+		LatencyMS: int(time.Since(start).Milliseconds()), StopReason: string(message.StopReason),
+	}}
+	if res != nil {
+		result.Usage.RequestID = res.Header.Get("request-id")
+	}
+	result.Usage.CostUSD = diagnosticPrice(result.Usage)
+	if err := stream.Err(); err != nil {
+		return result, err
+	}
+	if message.StopReason == "refusal" {
+		return result, errors.New("diagnostic provider refused the request")
+	}
+	var output strings.Builder
+	for _, block := range message.Content {
+		switch block.Type {
+		case "text":
+			output.WriteString(block.Text)
+		case "tool_use":
+			result.Calls = append(result.Calls, ToolCall{ID: block.ID, Name: block.Name, Input: block.Input})
+		}
+	}
+	result.Output = json.RawMessage(output.String())
+	result.AssistantJSON, err = json.Marshal(message.ToParam())
+	return result, err
+}
+
+// Prices per million tokens for Opus 5.5 global standard requests, using the
+// provider's five-minute cache. See the Claude Platform pricing documentation.
+func diagnosticPrice(usage TurnUsage) float64 {
+	return (float64(usage.InputTokens)*4 + float64(usage.OutputTokens)*20 +
+		float64(usage.CacheWriteTokens)*5 + float64(usage.CacheReadTokens)*0.20) / 1_000_000
+}
+
+func (a *AnthropicSteps) params(ctx context.Context, req TurnRequest) (anthropic.MessageNewParams, error) {
+	params := anthropic.MessageNewParams{
+		Model: diagnosticModel, MaxTokens: 4096,
+		System:   []anthropic.TextBlockParam{{Text: req.System, CacheControl: anthropic.NewCacheControlEphemeralParam()}},
+		Thinking: anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}},
+		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortMedium,
+			Format: anthropic.JSONOutputFormatParam{Schema: stepSchema()}},
+	}
+	if req.HighEffort {
+		params.OutputConfig.Effort = anthropic.OutputConfigEffortHigh
+	}
+	if req.ToolsEnabled {
+		params.Tools = diagnosticTools()
+	} else {
+		params.ToolChoice = anthropic.ToolChoiceUnionParam{OfNone: &anthropic.ToolChoiceNoneParam{}}
+	}
+	for _, msg := range req.Messages {
+		if len(msg.AssistantJSON) > 0 {
+			var signed anthropic.MessageParam
+			if err := json.Unmarshal(msg.AssistantJSON, &signed); err != nil {
+				return params, err
+			}
+			params.Messages = append(params.Messages, signed)
+			continue
+		}
+		blocks := []anthropic.ContentBlockParamUnion{}
+		for _, tool := range msg.Tools {
+			response := anthropic.NewToolResultBlock(tool.ID, tool.Text, tool.Error)
+			for _, key := range tool.ImageKeys {
+				if img := a.imageBlock(ctx, key); img.OfImage != nil {
+					response.OfToolResult.Content = append(response.OfToolResult.Content, anthropic.ToolResultBlockParamContentUnion{OfImage: img.OfImage})
+				}
+			}
+			blocks = append(blocks, response)
+		}
+		if msg.Text != "" {
+			text := anthropic.NewTextBlock(msg.Text)
+			if msg.Cached {
+				text.OfText.CacheControl = anthropic.NewCacheControlEphemeralParam()
+			}
+			blocks = append(blocks, text)
+		}
+		for _, key := range msg.ImageKeys {
+			if block := a.imageBlock(ctx, key); block.OfImage != nil {
+				blocks = append(blocks, block)
+			}
+		}
+		for _, call := range msg.Calls {
+			blocks = append(blocks, anthropic.NewToolUseBlock(call.ID, call.Input, call.Name))
+		}
+		if len(blocks) == 0 {
+			continue
+		}
+		params.Messages = append(params.Messages, anthropic.MessageParam{Role: anthropic.MessageParamRole(msg.Role), Content: blocks})
+	}
+	return params, nil
+}
+
+func (a *AnthropicSteps) imageBlock(ctx context.Context, key string) anthropic.ContentBlockParamUnion {
+	if a.image != nil {
+		media, data, err := a.image(ctx, key)
+		if err == nil && len(data) > 0 && len(data) <= 3_750_000 {
+			switch media {
+			case "image/png", "image/jpeg", "image/webp", "image/gif":
+				return anthropic.NewImageBlockBase64(media, base64.StdEncoding.EncodeToString(data))
+			}
+		}
+	}
+	return anthropic.ContentBlockParamUnion{}
+}
+
+func object(properties map[string]any, required ...string) map[string]any {
+	schema := map[string]any{"type": "object", "additionalProperties": false, "properties": properties}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+	return schema
+}
+func array(items any) map[string]any { return map[string]any{"type": "array", "items": items} }
+func stringEnum(values ...string) map[string]any {
+	return map[string]any{"type": "string", "enum": values}
+}
+
+func stepSchema() map[string]any {
+	text := map[string]any{"type": "string"}
+	number := map[string]any{"type": "number"}
+	expected := object(map[string]any{"value": number, "unit": stringEnum("VAC", "VDC", "A", "ohm", "uF", "psig", "kPa", "inWC", "Pa", "degF", "degC", "RPM", "percent", "Hz"), "tolerance": number}, "value", "unit")
+	conclusion := object(map[string]any{"cause": text, "action": text, "confidence": number, "parts": array(object(map[string]any{"part_number": text, "description": text}, "part_number", "description"))}, "cause", "action", "confidence")
+	citation := object(map[string]any{"source": stringEnum("page", "fix_record"), "id": text, "claim": text}, "source", "id", "claim")
+	hypothesis := object(map[string]any{"cause": text, "likelihood": number}, "cause", "likelihood")
+	return object(map[string]any{
+		"kind": stringEnum("test", "inspect", "ask", "conclude"), "title": text, "instruction": text,
+		"expected": expected, "choices": array(text), "safety": array(text),
+		"citations": array(citation), "hypotheses": array(hypothesis), "conclusion": conclusion,
+	}, "kind", "title", "instruction", "safety", "citations", "hypotheses")
+}
+
+func diagnosticTools() []anthropic.ToolUnionParam {
+	text := map[string]any{"type": "string"}
+	makeTool := func(name, description string, props map[string]any, required ...string) anthropic.ToolUnionParam {
+		return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{Name: name, Description: anthropic.String(description),
+			InputSchema: anthropic.ToolInputSchemaParam{Properties: props, Required: required, ExtraFields: map[string]any{"additionalProperties": false}}}}
+	}
+	return []anthropic.ToolUnionParam{
+		makeTool("lookup_fault_code", "Find an exact equipment fault code.", map[string]any{"code": text}, "code"),
+		makeTool("search_manual", "Find relevant manual pages for this unit.", map[string]any{"query": text, "kinds": array(stringEnum("fault_table", "wiring", "parts", "procedure", "spec", "other"))}, "query"),
+		makeTool("read_pages", "Retrieve up to four manual pages by ID.", map[string]any{"page_ids": array(text), "include_images": map[string]any{"type": "boolean"}}, "page_ids"),
+		makeTool("search_prior_fixes", "Find relevant fixes for the same equipment model.", map[string]any{"query": text}, "query"),
+		makeTool("asset_history", "Read recent service history for this unit.", map[string]any{}),
+	}
+}

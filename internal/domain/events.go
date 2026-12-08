@@ -126,6 +126,7 @@ type StepCardPayload struct {
 	Card        StepCard       `json:"card"`
 	ForSeq      int64          `json:"for_seq"`
 	StepNumber  int            `json:"step_number"`
+	SourceRefs  []SourceRef    `json:"source_refs,omitempty"`
 	SourcesSeen []string       `json:"sources_seen"`
 	LLMCallIDs  []string       `json:"llm_call_ids"`
 	Validation  CardValidation `json:"validation"`

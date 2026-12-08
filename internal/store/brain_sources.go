@@ -1,0 +1,160 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+type BrainPage struct {
+	PageID        domain.PageID    `json:"page_id"`
+	DocumentTitle string           `json:"document_title"`
+	Number        int              `json:"number"`
+	Kind          string           `json:"kind"`
+	Text          string           `json:"text"`
+	Warnings      []string         `json:"warnings"`
+	ImageKey      domain.UploadKey `json:"-"`
+}
+
+func (p BrainPage) Source() (domain.SourceRef, domain.SourceMeta) {
+	return domain.SourceRef{Source: domain.SourcePage, ID: p.PageID.String()}, domain.SourceMeta{
+		Label: fmt.Sprintf("%s p.%d", p.DocumentTitle, p.Number), Text: p.Text, Warnings: p.Warnings,
+	}
+}
+
+func (s *Sessions) BrainPages(ctx context.Context, tenant domain.TenantID, ids []domain.PageID) ([]BrainPage, error) {
+	pages := []BrainPage{}
+	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
+		for _, id := range ids {
+			page := BrainPage{PageID: id}
+			err := tx.QueryRow(ctx, `SELECT d.title,p.number,p.kind,left(p.text,8000),p.warnings,p.image_key
+				FROM pages p JOIN documents d ON d.id=p.document_id
+				WHERE p.id=$1 AND p.status='done' AND d.status IN ('ready','ready_with_gaps')`, id.String()).
+				Scan(&page.DocumentTitle, &page.Number, &page.Kind, &page.Text, &page.Warnings, &page.ImageKey)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			pages = append(pages, page)
+		}
+		return nil
+	})
+	return pages, err
+}
+
+type BrainFix struct {
+	ID          domain.FixRecordID `json:"id"`
+	ConfirmedAt string             `json:"confirmed_at"`
+	Symptom     string             `json:"symptom"`
+	RootCause   string             `json:"root_cause"`
+	Action      string             `json:"action"`
+	Parts       json.RawMessage    `json:"parts"`
+	Outcome     domain.Outcome     `json:"outcome"`
+}
+
+func (f BrainFix) Source() (domain.SourceRef, domain.SourceMeta) {
+	return domain.SourceRef{Source: domain.SourceFixRecord, ID: f.ID.String()}, domain.SourceMeta{Label: "Fix " + f.ConfirmedAt}
+}
+
+const brainFixSelect = `SELECT f.id::text,to_char(f.confirmed_at AT TIME ZONE 'UTC','YYYY-MM-DD'),
+	left(f.symptom,1000),left(f.root_cause,500),left(f.action,1000),
+	coalesce((SELECT jsonb_agg(jsonb_build_object('part_number',p.part_number,'description',p.description,'quantity',p.quantity)
+	ORDER BY p.part_number,p.id) FROM parts_used p WHERE p.fix_record_id=f.id),'[]'::jsonb),f.outcome
+	FROM fix_records f JOIN assets a ON a.id=f.asset_id`
+
+func (s *Sessions) BrainFixes(ctx context.Context, tenant domain.TenantID, model *domain.EquipmentModelID, asset domain.AssetID, query string) ([]BrainFix, error) {
+	var modelID any
+	if model != nil {
+		modelID = model.String()
+	}
+	return s.readBrainFixes(ctx, tenant, brainFixSelect+`
+		WHERE (($1::uuid IS NOT NULL AND a.equipment_model_id=$1) OR ($1 IS NULL AND a.id=$2))
+		AND (length($3::text)=0 OR to_tsvector('english', f.symptom||' '||f.root_cause||' '||f.action)
+			@@ websearch_to_tsquery('english',$3))
+		ORDER BY CASE f.outcome WHEN 'held' THEN 0 WHEN 'pending' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END,
+		   f.confirmed_at DESC,f.id LIMIT 10`, modelID, asset.String(), query)
+}
+
+func (s *Sessions) BrainFixByID(ctx context.Context, tenant domain.TenantID, id domain.FixRecordID) ([]BrainFix, error) {
+	return s.readBrainFixes(ctx, tenant, brainFixSelect+" WHERE f.id=$1", id.String())
+}
+func (s *Sessions) readBrainFixes(ctx context.Context, tenant domain.TenantID, query string, args ...any) ([]BrainFix, error) {
+	fixes := []BrainFix{}
+	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var f BrainFix
+			var id string
+			if err := rows.Scan(&id, &f.ConfirmedAt, &f.Symptom, &f.RootCause, &f.Action, &f.Parts, &f.Outcome); err != nil {
+				return err
+			}
+			f.ID, err = domain.ParseFixRecordID(id)
+			if err != nil {
+				return err
+			}
+			fixes = append(fixes, f)
+		}
+		return rows.Err()
+	})
+	return fixes, err
+}
+
+type BrainJob struct {
+	JobID         domain.JobID        `json:"job_id"`
+	OpenedAt      string              `json:"opened_at"`
+	Status        domain.JobStatus    `json:"status"`
+	ReportedFault string              `json:"reported_fault"`
+	FixID         *domain.FixRecordID `json:"fix_id,omitempty"`
+	RootCause     string              `json:"root_cause,omitempty"`
+	Action        string              `json:"action,omitempty"`
+	Outcome       domain.Outcome      `json:"outcome,omitempty"`
+	ConfirmedAt   string              `json:"-"`
+}
+
+func (s *Sessions) BrainHistory(ctx context.Context, tenant domain.TenantID, asset domain.AssetID) ([]BrainJob, error) {
+	jobs := []BrainJob{}
+	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT j.id::text,to_char(j.opened_at AT TIME ZONE 'UTC','YYYY-MM-DD'),
+		j.status,left(coalesce(j.reported_fault,''),1000),f.id::text,left(coalesce(f.root_cause,''),500),
+		left(coalesce(f.action,''),1000),coalesce(f.outcome,''),coalesce(to_char(f.confirmed_at AT TIME ZONE 'UTC','YYYY-MM-DD'),'')
+		FROM jobs j LEFT JOIN LATERAL (
+		    SELECT id,root_cause,action,outcome,confirmed_at FROM fix_records WHERE job_id=j.id ORDER BY confirmed_at DESC,id LIMIT 1
+		) f ON true WHERE j.asset_id=$1 ORDER BY j.opened_at DESC,j.id LIMIT 15`, asset.String())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var job BrainJob
+			var id string
+			var fixID *string
+			if err := rows.Scan(&id, &job.OpenedAt, &job.Status, &job.ReportedFault, &fixID, &job.RootCause, &job.Action, &job.Outcome, &job.ConfirmedAt); err != nil {
+				return err
+			}
+			job.JobID, err = domain.ParseJobID(id)
+			if err != nil {
+				return err
+			}
+			if fixID != nil {
+				fix, err := domain.ParseFixRecordID(*fixID)
+				if err != nil {
+					return err
+				}
+				job.FixID = &fix
+			}
+			jobs = append(jobs, job)
+		}
+		return rows.Err()
+	})
+	return jobs, err
+}
