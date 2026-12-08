@@ -1,0 +1,331 @@
+package store_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/jobs"
+	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/testkit"
+	"github.com/nyashahama/ductdelta-app/internal/web"
+	"github.com/riverqueue/river"
+)
+
+func TestTenantDataHTTP(t *testing.T) {
+	ctx := t.Context()
+	cluster := testkit.StartPostgres(t)
+	if err := store.MigrateUp(ctx, cluster.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	owner := connectOwner(t, ctx, cluster.OwnerDSN)
+	tenant, user, other := uuidText(t, ctx, owner), uuidText(t, ctx, owner), uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO tenants(id,name,time_zone) VALUES ($1,'Synthetic tenant','Africa/Johannesburg'),($2,'Foreign tenant','UTC')`, tenant, other)
+	runSQL(t, ctx, owner, `INSERT INTO users(id,tenant_id,email,name,role) VALUES ($1,$2,'admin@example.test','Synthetic admin','admin')`, user, tenant)
+	runSQL(t, ctx, owner, `INSERT INTO sites(id,tenant_id,name) VALUES(uuidv7(),$1,'Foreign site excluded from export')`, other)
+	tenantID, _ := domain.ParseTenantID(tenant)
+	userID, _ := domain.ParseUserID(user)
+	pool, err := store.OpenPool(ctx, cluster.AppDSN, 0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	workers := river.NewWorkers()
+	if err := river.AddWorkerSafely(workers, &tenantDataEmailProbe{}); err != nil {
+		t.Fatal(err)
+	}
+	queue, err := store.NewJobClient(pool, &river.Config{Workers: workers, Queues: map[string]river.QueueConfig{"data": {MaxWorkers: 2}}, FetchPollInterval: 10 * time.Millisecond, FetchCooldown: 5 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := &tenantDataObjects{data: make(map[string]dataObject)}
+	repo := store.NewTenantData(pool, queue)
+	worker := app.NewTenantDataWorker(repo, objects)
+	if _, err := jobs.RegisterTenantDataWorkers(workers, worker); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := queue.Stop(c); err != nil {
+			t.Error(err)
+		}
+	})
+
+	mux := http.NewServeMux()
+	service := app.NewTenantData(repo, objects)
+	web.RegisterTenantData(mux, service, func(r *http.Request) (auth.Principal, error) {
+		return auth.Principal{TenantID: tenantID, UserID: userID, Role: auth.Role(r.Header.Get("Role"))}, nil
+	})
+	request := func(method, path, role string, body any) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.Header.Set("Role", role)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+	assertStatus := func(w *httptest.ResponseRecorder, want int) {
+		t.Helper()
+		if w.Code != want {
+			t.Fatalf("status = %d, want %d: %s", w.Code, want, w.Body)
+		}
+	}
+	await := func(label string, check func() bool) {
+		t.Helper()
+		expire := time.Now().Add(12 * time.Second)
+		for !check() {
+			if time.Now().After(expire) {
+				var failures string
+				_ = owner.QueryRow(ctx, "SELECT coalesce(string_agg(kind||':'||state||':'||coalesce(errors::text,''),E'\\n' ORDER BY id),'') FROM river.river_job").Scan(&failures)
+				t.Fatalf("timed out waiting for %s\n%s", label, failures)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	importFile := func(kind, contents string) (string, func(string) domain.ImportRecord) {
+		t.Helper()
+		key := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
+		runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by)
+			VALUES($1,$2,'import','text/csv',$3,$4)`, key, tenant, len(contents), user)
+		if err := objects.Put(ctx, key, "text/csv", []byte(contents)); err != nil {
+			t.Fatal(err)
+		}
+		return key, func(mode string) domain.ImportRecord {
+			t.Helper()
+			id := uuidText(t, ctx, owner)
+			body := map[string]string{"id": id, "kind": kind, "file_key": key, "mode": mode}
+			assertStatus(request(http.MethodPost, "/v1/imports", "admin", body), 202)
+			assertStatus(request(http.MethodPost, "/v1/imports", "admin", body), 202)
+			var result domain.ImportRecord
+			await(kind+" "+mode, func() bool {
+				w := request(http.MethodGet, "/v1/imports/"+id, "admin", nil)
+				_ = json.Unmarshal(w.Body.Bytes(), &result)
+				if result.Status == "failed" {
+					t.Fatalf("import failed: %s", w.Body)
+				}
+				return result.Status == "done"
+			})
+			return result
+		}
+	}
+	key, sites := importFile("sites", "external_ref,name,address\nsite-1,First Site,Harbour\nsite-2,,Missing Name\n")
+	reject := map[string]string{"id": uuidText(t, ctx, owner), "kind": "sites", "file_key": key, "mode": "apply"}
+	assertStatus(request(http.MethodPost, "/v1/imports", "tech", reject), 403)
+	assertStatus(request(http.MethodPost, "/v1/imports", "admin", reject), 409)
+	preview := sites("dry_run")
+	if preview.RowsCreated == nil || *preview.RowsCreated != 1 || preview.RowsRejected == nil || *preview.RowsRejected != 1 || preview.ErrorReportURL == nil {
+		t.Fatalf("preview = %+v", preview)
+	}
+	var count int
+	if err := owner.QueryRow(ctx, "SELECT count(*) FROM sites WHERE tenant_id=$1", tenant).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("dry run changed site records: %d, %v", count, err)
+	}
+	report := "t/" + tenant + "/imports/" + preview.ID.String() + "_errors.csv"
+	if raw := objects.contents(report); !bytes.Contains(raw, []byte("row_number,external_ref,name,address,error")) || !bytes.Contains(raw, []byte("Missing Name")) {
+		t.Fatalf("wrong rejected CSV: %q", raw)
+	}
+	first := sites("apply")
+	if first.RowsCreated == nil || *first.RowsCreated != 1 {
+		t.Fatalf("site apply = %+v", first)
+	}
+	again := sites("apply")
+	if again.RowsCreated == nil || *again.RowsCreated != 0 || again.RowsUpdated == nil || *again.RowsUpdated != 0 {
+		t.Fatalf("site replay churn = %+v", again)
+	}
+	wrongReplay := map[string]string{"id": preview.ID.String(), "kind": "assets", "file_key": key, "mode": "dry_run"}
+	assertStatus(request(http.MethodPost, "/v1/imports", "admin", wrongReplay), 409)
+	_, changedSites := importFile("sites", "\ufeff\"external_ref\",name,address\nsite-1,First Site Updated,Harbour\n")
+	updatedPreview := changedSites("dry_run")
+	if updatedPreview.RowsUpdated == nil || *updatedPreview.RowsUpdated != 1 {
+		t.Fatalf("site update preview = %+v", updatedPreview)
+	}
+	appliedUpdate := changedSites("apply")
+	if appliedUpdate.RowsUpdated == nil || *appliedUpdate.RowsUpdated != 1 {
+		t.Fatalf("site update apply = %+v", appliedUpdate)
+	}
+	_, assets := importFile("assets", "external_ref,site_external_ref,manufacturer,model,serial,refrigerant,installed_on\nasset-1,site-1,Synthetic,RTU,Serial-1,R-410A,2023-05-06\n")
+	for _, mode := range []string{"dry_run", "apply"} {
+		if got := assets(mode); got.RowsCreated == nil || *got.RowsCreated != 1 {
+			t.Fatalf("assets %s = %+v", mode, got)
+		}
+	}
+	_, jobsCSV := importFile("jobs", "external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes\njob-1,asset-1,2023-06-01,2023-06-02,No cooling,Repaired wiring\n")
+	for _, mode := range []string{"dry_run", "apply"} {
+		if got := jobsCSV(mode); got.RowsCreated == nil || *got.RowsCreated != 1 {
+			t.Fatalf("jobs %s = %+v", mode, got)
+		}
+	}
+	var opened time.Time
+	if err := owner.QueryRow(ctx, "SELECT opened_at FROM jobs WHERE external_ref='job-1' AND tenant_id=$1 AND source='import' AND status='closed'", tenant).Scan(&opened); err != nil ||
+		!opened.Equal(time.Date(2023, 5, 31, 22, 0, 0, 0, time.UTC)) {
+		t.Fatalf("tenant-zone historical job imported at %v, %v", opened, err)
+	}
+
+	photo := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,referenced_at)
+		VALUES($1,$2,'photo','image/png',4,$3,now())`, photo, tenant, user)
+	if err := objects.Put(ctx, photo, "image/png", []byte("test")); err != nil {
+		t.Fatal(err)
+	}
+	exportID := uuidText(t, ctx, owner)
+	exportBody := map[string]string{"id": exportID}
+	assertStatus(request(http.MethodPost, "/v1/exports", "lead", exportBody), 403)
+	assertStatus(request(http.MethodPost, "/v1/exports", "admin", exportBody), 202)
+	assertStatus(request(http.MethodPost, "/v1/exports", "admin", exportBody), 200)
+	var result domain.ExportRecord
+	await("ready export", func() bool {
+		w := request(http.MethodGet, "/v1/exports/"+exportID, "admin", nil)
+		_ = json.Unmarshal(w.Body.Bytes(), &result)
+		if result.Status == "failed" {
+			t.Fatalf("export failed: %s", w.Body)
+		}
+		return result.Status == "ready"
+	})
+	if result.DownloadURL == nil || result.ExpiresAt == nil {
+		t.Fatalf("missing ready export link: %+v", result)
+	}
+	archiveKey := "t/" + tenant + "/exports/" + exportID + ".tar.gz"
+	members := tenantArchive(t, objects.contents(archiveKey), exportID)
+	if !bytes.Contains(members["tables/sites.ndjson"], []byte("First Site")) ||
+		bytes.Contains(members["tables/sites.ndjson"], []byte("Foreign site")) ||
+		!bytes.Contains(members["tables/jobs.ndjson"], []byte("Repaired wiring")) ||
+		!bytes.Contains(members["manifest.json"], []byte(`"file_count": 1`)) {
+		t.Fatalf("unexpected archive rows or manifest: sites=%s jobs=%s manifest=%s", members["tables/sites.ndjson"], members["tables/jobs.ndjson"], members["manifest.json"])
+	}
+	if _, ok := members["tables/auth_sessions.ndjson"]; ok {
+		t.Fatal("archive includes auth sessions")
+	}
+	if got := members["files/photos/"+strings.TrimPrefix(photo, "t/"+tenant+"/uploads/")]; string(got) != "test" {
+		t.Fatalf("archive photo = %q", got)
+	}
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM river.river_job WHERE kind='send_email' AND args->>'template'='export_ready'`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("export notification jobs = %d, %v", count, err)
+	}
+	runSQL(t, ctx, owner, `UPDATE exports SET expires_at=now()-interval '1 second' WHERE id=$1`, exportID)
+	before := request(http.MethodGet, "/v1/exports/"+exportID, "admin", nil)
+	if json.Unmarshal(before.Body.Bytes(), &result) != nil || result.DownloadURL != nil {
+		t.Fatalf("issued an expired download: %s", before.Body)
+	}
+	if err := worker.ExpireExports(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := request(http.MethodGet, "/v1/exports/"+exportID, "admin", nil)
+	if json.Unmarshal(after.Body.Bytes(), &result) != nil || result.Status != "expired" || objects.contents(archiveKey) != nil {
+		t.Fatalf("archive expiry did not complete: %s", after.Body)
+	}
+}
+
+func tenantArchive(t *testing.T, data []byte, id string) map[string][]byte {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gz.Close() }()
+	tarReader := tar.NewReader(gz)
+	out := make(map[string][]byte)
+	for {
+		h, err := tarReader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		base := "ductdelta-export-" + id + "/"
+		if !strings.HasPrefix(h.Name, base) {
+			t.Fatalf("archive member %q was outside the export root", h.Name)
+		}
+		data, err := io.ReadAll(tarReader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[strings.TrimPrefix(h.Name, base)] = data
+	}
+	return out
+}
+
+type dataObject struct {
+	mime string
+	data []byte
+}
+type tenantDataObjects struct {
+	mu   sync.Mutex
+	data map[string]dataObject
+}
+
+func (s *tenantDataObjects) contents(key string) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Clone(s.data[key].data)
+}
+func (*tenantDataObjects) PresignPut(context.Context, string, blob.PutSpec, time.Duration) (blob.SignedPut, error) {
+	return blob.SignedPut{}, nil
+}
+func (*tenantDataObjects) PresignGet(_ context.Context, key string, _ time.Duration) (string, error) {
+	return "https://example.test/" + key, nil
+}
+func (s *tenantDataObjects) Head(_ context.Context, key string) (blob.Object, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	object, ok := s.data[key]
+	if !ok {
+		return blob.Object{}, blob.ErrNotFound
+	}
+	return blob.Object{ContentType: object.mime, Bytes: int64(len(object.data))}, nil
+}
+func (s *tenantDataObjects) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	data := s.contents(key)
+	if data == nil {
+		return nil, blob.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+func (s *tenantDataObjects) Put(_ context.Context, key, mime string, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data[key] = dataObject{mime: mime, data: bytes.Clone(data)}
+	return nil
+}
+func (s *tenantDataObjects) Delete(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.data, key)
+	return nil
+}
+func (s *tenantDataObjects) UploadStream(ctx context.Context, key, mime string, reader io.Reader) error {
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return fmt.Errorf("read upload: %w", err)
+	}
+	return s.Put(ctx, key, mime, data)
+}
+
+// The urgent queue stays stopped so the test checks enqueue behavior without sending email.
+type tenantDataEmailProbe struct {
+	river.WorkerDefaults[domain.EmailMessage]
+}
+
+func (*tenantDataEmailProbe) Work(context.Context, *river.Job[domain.EmailMessage]) error {
+	return errors.New("email workers must remain stopped in this test")
+}

@@ -1,0 +1,105 @@
+package web
+
+import "github.com/nyashahama/ductdelta-app/internal/domain"
+
+templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
+	<h1>CSV imports</h1>
+	if csrf != "" {
+		<form id="import-upload">
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="import_id" value={ newID }/>
+			<label for="import-kind">Records to import</label>
+			<select id="import-kind" name="kind"><option value="sites">Sites</option><option value="assets">Assets</option><option value="jobs">Job history</option></select>
+			<label for="import-file">CSV file</label>
+			<input id="import-file" type="file" name="file" accept=".csv,text/csv" required/>
+			<button type="submit">Run dry run</button>
+			<p id="import-upload-status" role="status"></p>
+		</form>
+		<script defer src="/assets/tenant-data.js"></script>
+	}
+	if len(items) == 0 {
+		<p>No imports have been requested.</p>
+	} else {
+		<table>
+			<thead><tr><th>Records</th><th>Mode</th><th>Status</th></tr></thead>
+			<tbody>
+				for _, item := range items {
+					<tr><td><a href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>{ item.Kind }</a></td><td>{ item.Mode }</td><td>{ item.Status }</td></tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+templ importDetails(item domain.ImportRecord, csrf, newID string) {
+	<a href="/admin/imports">CSV imports</a>
+	<h1>Import { item.Kind }</h1>
+	<p role="status">{ item.Status }</p>
+	<dl>
+		<dt>Mode</dt><dd>{ item.Mode }</dd>
+		<dt>Rows</dt><dd>{ dataCount(item.RowsTotal) }</dd>
+		<dt>Created</dt><dd>{ dataCount(item.RowsCreated) }</dd>
+		<dt>Updated</dt><dd>{ dataCount(item.RowsUpdated) }</dd>
+		<dt>Rejected</dt><dd>{ dataCount(item.RowsRejected) }</dd>
+	</dl>
+	if item.FailureReason != nil {
+		<p>{ *item.FailureReason }</p>
+	}
+	if item.ErrorReportURL != nil {
+		<a href={ templ.URL(*item.ErrorReportURL) }>Download rejected rows</a>
+	}
+	if item.Status == "done" && item.Mode == "dry_run" && csrf != "" {
+		<form method="post" action={ templ.SafeURL("/admin/imports/" + item.ID.String() + "/apply") }>
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="import_id" value={ newID }/>
+			<button type="submit">Apply valid rows</button>
+		</form>
+	}
+	if item.Status == "queued" || item.Status == "running" {
+		<a href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>Refresh progress</a>
+	}
+}
+
+templ exportsOverview(list domain.ExportList, csrf, newID string) {
+	<h1>Data exports</h1>
+	if csrf != "" {
+		<form method="post" action="/admin/exports">
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="export_id" value={ newID }/>
+			<button type="submit">Request data export</button>
+		</form>
+	}
+	if len(list.Items) == 0 {
+		<p>No exports have been requested.</p>
+	} else {
+		<table>
+			<thead><tr><th>Requested</th><th>Status</th></tr></thead>
+			<tbody>
+				for _, item := range list.Items {
+					<tr><td><a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>{ item.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC") }</a></td><td>{ item.Status }</td></tr>
+				}
+			</tbody>
+		</table>
+	}
+	if list.NextCursor != nil {
+		<a href={ templ.SafeURL("?cursor=" + *list.NextCursor) }>Older exports</a>
+	}
+}
+
+templ exportDetails(item domain.ExportRecord) {
+	<a href="/admin/exports">Data exports</a>
+	<h1>Data export</h1>
+	<p role="status">{ item.Status }</p>
+	if item.FailureReason != nil {
+		<p>{ *item.FailureReason }</p>
+	}
+	if item.ExpiresAt != nil && item.Status == "ready" {
+		<p>Available until { item.ExpiresAt.UTC().Format("2 Jan 2006, 15:04 UTC") }</p>
+	}
+	if item.DownloadURL != nil {
+		<a href={ templ.URL(*item.DownloadURL) }>Download archive</a>
+	}
+	if item.Status == "queued" || item.Status == "running" {
+		<a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>Refresh progress</a>
+	}
+}
