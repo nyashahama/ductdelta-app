@@ -7,6 +7,7 @@ toolchain go1.26.11
 tool golang.org/x/vuln/cmd/govulncheck
 
 require (
+	github.com/a-h/templ v0.3.1118
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pgvector/pgvector-go v0.3.0
