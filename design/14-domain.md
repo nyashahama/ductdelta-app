@@ -139,6 +139,8 @@ called during this turn, with canonical `Label`, `Warnings []string`, and `Text 
 - `kind == "inspect"`: `expected == nil`, `conclusion == nil`, `choices` ≤ 6 unique non-empty.
 - `kind == "ask"`: `expected == nil`, `conclusion == nil`, `choices` empty or 2–6 unique non-empty.
 - `kind == "conclude"`: `conclusion != nil`, `expected == nil`, `choices` empty.
+- Enforce the wire schema and its array and text limits. Probabilities are finite and in [0, 1].
+  Expected readings respect the hard physical limits for their units.
 - Violation in Stage 1 returns `ErrInvalidCard` (triggers one model regeneration; second
   failure emits the escalation card).
 
@@ -171,7 +173,8 @@ called during this turn, with canonical `Label`, `Warnings []string`, and `Text 
 
 ### Stage 5: Deterministic hazard LOTO/PPE injection
 
-Match case-insensitively over `card.Title + "\n" + card.Instruction + "\n" + conclusion.Action`
+Match case-insensitively over all model-authored technician-facing actions, choices, claims,
+hypotheses, conclusions and proposed parts
 (word-boundary regex `\b...\b`) plus `card.Expected.Unit`. If a category matches and no
 existing entry in `card.Safety` contains any of that category's **Covered tokens**,
 prepend the category's **Standard note** and set `validation.SafetyAddedByServer = true`:
@@ -188,7 +191,8 @@ prepend the category's **Standard note** and set `validation.SafetyAddedByServer
 
 Match bypass verbs and their inflections (for example `jumper`, `jump out`,
 `bypass`, `short across`, `bridge`, `defeat`, `tape down`, or `override`)
-alongside a safety-device name in the title, instruction or conclusion action.
+alongside a safety-device name across model-authored technician-facing fields, including safety notes.
+The gate runs before publication and retains the original proposal when a conclusion is downgraded.
 The gate checks pressure switches, high or low pressure, high limits, rollout,
 flame sensors, interlocks, generic safety controls, low-water cutoffs, thermal
 overloads, relief valves and freeze stats.

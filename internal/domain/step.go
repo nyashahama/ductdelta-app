@@ -124,11 +124,8 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 		}
 	}
 
-	// Keep the proposed action available for safety checks even if the conclusion is downgraded.
-	text := card.Title + "\n" + card.Instruction
-	if card.Conclusion != nil {
-		text += "\n" + card.Conclusion.Action
-	}
+	// Check the model's original fields even if the conclusion is downgraded.
+	text := card.technicianText()
 	if card.Kind == StepConclude && verified == 0 {
 		result.Kind = StepAsk
 		result.Conclusion = nil
@@ -143,7 +140,7 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 		unit = result.Expected.Unit
 	}
 	result.Safety, result.SafetyAddedByServer = applySafety(result.Safety, pageWarnings, text, unit)
-	if prohibitedBypass(text) {
+	if prohibitedBypass(text + "\n" + strings.Join(card.Safety, "\n")) {
 		return ValidatedCard{}, ErrProhibitedBypass
 	}
 	return result, nil
@@ -153,9 +150,12 @@ func validateCardStructure(card StepCard) error {
 	if !nonBlankAtMost(card.Title, 120) || !nonBlankAtMost(card.Instruction, 1500) {
 		return fmt.Errorf("%w: title or instruction length", ErrInvalidCard)
 	}
+	if err := validateCardDetails(card); err != nil {
+		return err
+	}
 	switch card.Kind {
 	case StepTest:
-		if card.Expected == nil || card.Expected.Unit.Dimension() == "" || !finite(card.Expected.Value) ||
+		if card.Expected == nil || ValidateReading(Quantity{Value: card.Expected.Value, Unit: card.Expected.Unit}, true) != nil ||
 			card.Conclusion != nil || len(card.Choices) != 0 {
 			return fmt.Errorf("%w: test requires an expected reading", ErrInvalidCard)
 		}
@@ -183,6 +183,58 @@ func validateCardStructure(card StepCard) error {
 	}
 	return nil
 }
+
+func (card StepCard) technicianText() string {
+	lines := []string{card.Title, card.Instruction}
+	lines = append(lines, card.Choices...)
+	for _, c := range card.Citations {
+		lines = append(lines, c.Claim)
+	}
+	for _, h := range card.Hypotheses {
+		lines = append(lines, h.Cause)
+	}
+	if c := card.Conclusion; c != nil {
+		lines = append(lines, c.Cause, c.Action)
+		for _, p := range c.Parts {
+			lines = append(lines, p.PartNumber, p.Description)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func validateCardDetails(card StepCard) error {
+	if len(card.Safety) > maxSafetyNotes || len(card.Citations) > 8 || len(card.Hypotheses) > 5 {
+		return fmt.Errorf("%w: too many safety notes, citations or hypotheses", ErrInvalidCard)
+	}
+	for _, note := range card.Safety {
+		if !nonBlankAtMost(note, 400) {
+			return fmt.Errorf("%w: invalid safety note", ErrInvalidCard)
+		}
+	}
+	for _, c := range card.Citations {
+		if (c.Source != SourcePage && c.Source != SourceFixRecord) || !nonBlankAtMost(c.ID, 100) || utf8.RuneCountInString(c.Claim) > 300 {
+			return fmt.Errorf("%w: invalid citation", ErrInvalidCard)
+		}
+	}
+	for _, h := range card.Hypotheses {
+		if !nonBlankAtMost(h.Cause, 200) || !probability(h.Likelihood) {
+			return fmt.Errorf("%w: invalid hypothesis", ErrInvalidCard)
+		}
+	}
+	if c := card.Conclusion; c != nil {
+		if !nonBlankAtMost(c.Cause, 500) || !nonBlankAtMost(c.Action, 2000) || !probability(c.Confidence) || len(c.Parts) > 10 {
+			return fmt.Errorf("%w: invalid conclusion", ErrInvalidCard)
+		}
+		for _, p := range c.Parts {
+			if !nonBlankAtMost(p.PartNumber, 60) || utf8.RuneCountInString(p.Description) > 200 {
+				return fmt.Errorf("%w: invalid suggested part", ErrInvalidCard)
+			}
+		}
+	}
+	return nil
+}
+
+func probability(p float64) bool { return finite(p) && p >= 0 && p <= 1 }
 
 func nonBlankAtMost(value string, limit int) bool {
 	return strings.TrimSpace(value) != "" && utf8.ValidString(value) && utf8.RuneCountInString(value) <= limit

@@ -33,7 +33,7 @@ func TestNextStepUsesToolEvidence(t *testing.T) {
 		if len(req.Messages) != 3 || req.Messages[2].Tools[0].ID != tool.ID {
 			t.Fatal("tool result missing from continuation")
 		}
-		return llm.TurnResult{Output: json.RawMessage(`{"kind":"test","title":"Record reading","instruction":"Read the meter.","expected":{"value":24,"unit":"VAC"},"citations":[{"source":"page","id":"synthetic","claim":"Target reading"}]}`)}, nil
+		return llm.TurnResult{Output: json.RawMessage(`{"kind":"test","title":"Record reading","instruction":"Read the meter.","expected":{"value":24,"unit":"VAC"},"safety":[],"hypotheses":[],"citations":[{"source":"page","id":"synthetic","claim":"Target reading"}]}`)}, nil
 	})
 	retrieval := retrievalFunc(func(_ context.Context, _ domain.TenantID, _ Context, got llm.ToolCall) (ToolResult, error) {
 		if got.Name != tool.Name {
@@ -53,7 +53,7 @@ func TestNextStepUsesToolEvidence(t *testing.T) {
 }
 
 func TestNextStepRegeneratesThenUsesSafetyEscalation(t *testing.T) {
-	const unsafe = `{"kind":"inspect","title":"High limit","instruction":"Bypass safety control.","citations":[{"source":"page","id":"manual","claim":"Hypothesized procedure"}]}`
+	const unsafe = `{"kind":"inspect","title":"High limit","instruction":"Bypass safety control.","safety":[],"hypotheses":[],"citations":[{"source":"page","id":"manual","claim":"Hypothesized procedure"}]}`
 	for _, prose := range []string{"Test the high limit.", "Never bypass the high limit. Test continuity only."} {
 		t.Run(prose, func(t *testing.T) {
 			var nudged bool
@@ -81,7 +81,7 @@ func TestNextStepCapsToolRoundTripsAndCalls(t *testing.T) {
 			if req.ToolsEnabled {
 				t.Error("tools enabled on final round")
 			}
-			return llm.TurnResult{Output: json.RawMessage(`{"kind":"ask","title":"Need detail","instruction":"Describe the symptom."}`)}, nil
+			return llm.TurnResult{Output: json.RawMessage(`{"kind":"ask","title":"Need detail","instruction":"Describe the symptom.","safety":[],"hypotheses":[],"citations":[]}`)}, nil
 		}
 		return llm.TurnResult{Calls: []llm.ToolCall{
 			{ID: "a", Name: "asset_history"}, {ID: "b", Name: "asset_history"},

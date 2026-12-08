@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -208,9 +207,9 @@ func assistantTurn(turn llm.TurnResult) llm.TurnMessage {
 }
 
 func validateOutput(output json.RawMessage, ctx domain.ValidationContext) (domain.ValidatedCard, error) {
-	var card domain.StepCard
-	if err := json.Unmarshal(output, &card); err != nil {
-		return domain.ValidatedCard{}, fmt.Errorf("%w: response was not a step card object", domain.ErrInvalidCard)
+	card, err := llm.DecodeStepOutput(output)
+	if err != nil {
+		return domain.ValidatedCard{}, err
 	}
 	validated, err := domain.ValidateCard(card, ctx)
 	if err == nil {

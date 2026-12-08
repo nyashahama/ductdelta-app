@@ -26,7 +26,7 @@ func TestValidateCardStructure(t *testing.T) {
 		{StepAsk, nil, nil, nil, true},
 		{StepConclude, nil, []string{"Yes"}, &Conclusion{}, false},
 		{StepConclude, nil, nil, nil, false},
-		{StepConclude, nil, nil, &Conclusion{}, true},
+		{StepConclude, nil, nil, &Conclusion{Cause: "Wear", Action: "Review the finding."}, true},
 		{"wrong", nil, nil, nil, false},
 	} {
 		card := StepCard{Kind: tc.kind, Title: "Assess the unit", Instruction: "Document what you see.", Expected: tc.expected, Choices: tc.choices, Conclusion: tc.conclusion}

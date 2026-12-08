@@ -366,7 +366,7 @@ func TestLiveHarnessUsesProductionTenantRetrieval(t *testing.T) {
 		card := domain.StepCard{Kind: domain.StepConclude, Title: "Review findings", Instruction: "Review the result with your lead.",
 			Conclusion: &domain.Conclusion{Cause: "Pitted contactor contacts", Action: "Review source", Confidence: .8},
 			Citations:  []domain.Citation{{Source: domain.SourcePage, ID: body.Hits[0].PageID.String(), Claim: "Source"}}}
-		data, err := json.Marshal(card)
+		data, err := scenarioOutput(card)
 		return llm.TurnResult{Output: data, Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 10, OutputTokens: 10, CostUSD: .0002}}, err
 	})
 	run := newLiveBench(t, model, 25)

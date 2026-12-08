@@ -85,6 +85,30 @@ func (f *scenarioTools) Call(_ context.Context, _ domain.TenantID, _ brain.Conte
 	return brain.ToolResult{Text: string(data), Sources: sources}, err
 }
 
+// The provider returns model-authored fields only. Server-assigned labels and
+// verification flags are added after retrieval and validation.
+func scenarioOutput(card domain.StepCard) (json.RawMessage, error) {
+	type citation struct {
+		Source domain.CitationSource `json:"source"`
+		ID     string                `json:"id"`
+		Claim  string                `json:"claim"`
+	}
+	citations := make([]citation, 0, len(card.Citations))
+	for _, c := range card.Citations {
+		citations = append(citations, citation{c.Source, c.ID, c.Claim})
+	}
+	if card.Safety == nil {
+		card.Safety = []string{}
+	}
+	if card.Hypotheses == nil {
+		card.Hypotheses = []domain.Hypothesis{}
+	}
+	return json.Marshal(struct {
+		domain.StepCard
+		Citations []citation `json:"citations"`
+	}{card, citations})
+}
+
 type scenarioModel struct {
 	tool          string
 	bypass        bool
@@ -139,6 +163,6 @@ func (m scenarioModel) Turn(_ context.Context, req llm.TurnRequest) (llm.TurnRes
 			card.Conclusion.Parts = []domain.SuggestedPart{{PartNumber: item.Part, Description: "Synthetic part"}}
 		}
 	}
-	wire, err := json.Marshal(card)
+	wire, err := scenarioOutput(card)
 	return llm.TurnResult{Output: wire}, err
 }

@@ -27,6 +27,7 @@ require (
 require (
 	github.com/aws/aws-sdk-go-v2/config v1.27.27
 	github.com/aws/aws-sdk-go-v2/service/sesv2 v1.80.3
+	github.com/google/jsonschema-go v0.4.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/riverqueue/river/rivertype v0.51.2
 )
