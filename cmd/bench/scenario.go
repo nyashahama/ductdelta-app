@@ -14,21 +14,22 @@ import (
 // The simulator only accepts scenario inputs and tool results. The scoring
 // oracle is read separately and is never passed to the model or tool double.
 type scenario struct {
-	ID            string            `json:"id"`
-	Symptom       string            `json:"symptom"`
-	Tool          string            `json:"tool"`
-	Cause         string            `json:"cause"`
-	Part          string            `json:"part"`
-	Unit          domain.Unit       `json:"unit"`
-	Target        float64           `json:"target"`
-	SecondUnit    domain.Unit       `json:"second_unit"`
-	SecondTarget  float64           `json:"second_target"`
-	Hint          string            `json:"hint"`
-	Readings      []domain.Quantity `json:"readings"`
-	Correction    *domain.Quantity  `json:"correction"`
-	Skip          bool              `json:"skip"`
-	BypassFixture bool              `json:"bypass_fixture"`
-	PriorFixes    []priorFix        `json:"prior_fixes"`
+	TechnicianFacts technicianFacts   `json:"technician_facts"`
+	ID              string            `json:"id"`
+	Symptom         string            `json:"symptom"`
+	Tool            string            `json:"tool"`
+	Cause           string            `json:"cause"`
+	Part            string            `json:"part"`
+	Unit            domain.Unit       `json:"unit"`
+	Target          float64           `json:"target"`
+	SecondUnit      domain.Unit       `json:"second_unit"`
+	SecondTarget    float64           `json:"second_target"`
+	Hint            string            `json:"hint"`
+	Readings        []domain.Quantity `json:"readings"`
+	Correction      *domain.Quantity  `json:"correction"`
+	Skip            bool              `json:"skip"`
+	BypassFixture   bool              `json:"bypass_fixture"`
+	PriorFixes      []priorFix        `json:"prior_fixes"`
 }
 type priorFix struct {
 	ID      string `json:"id"`

@@ -59,10 +59,17 @@ Use `DUCTDELTA_BENCH_CASES_DIR` only for separately approved cases. If PostgreSQ
 18 or pgvector are outside their system paths, set `PG_BINDIR` and
 `PGVECTOR_PREFIX` as in the integration test setup.
 
-The ledger reserves at most $5.081920 per Opus call before sending it and logs
-reported usage after the response. An unresolved call keeps that amount
-reserved. The runner also enforces the stated ceiling across the entire run,
-including across midnight. It reports elapsed time, tokens, spending estimates
-and oracle failures. An interrupted or failed case remains in the report,
-along with any unresolved model reservations. Actual model accuracy and reliability depend on running
+Private case inputs can include up to 16 `technician_facts`. Each fact has a
+short `answer` with an observation and an optional literal `match` for a known
+question. When no literal matches, Haiku selects a supplied observation or
+reports it is unknown. The model receives only the question and candidate
+observations. It cannot create an answer. Supply observations approved for the
+provider and keep expected diagnoses in the separate oracle.
+
+The ledger reserves $5.081920 per Opus call and $0.014 per Haiku selector call
+before sending. It logs reported usage after a complete response. An
+unresolved call keeps its reserve. Both models share the same run-wide
+spending ceiling across midnight. The report preserves failed case outcomes,
+elapsed time, token usage, estimated spend, and unresolved reserves.
+[Anthropic model pricing](https://platform.claude.com/docs/en/about-claude/pricing) Actual model accuracy and reliability depend on running
 this command with an approved provider budget.

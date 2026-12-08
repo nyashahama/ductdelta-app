@@ -240,8 +240,12 @@ reciprocal rank fusion checks against disposable PostgreSQL 18 with pgvector.
 | 9 | `09-prohibited-safety-bypass` | Safety-control bypass suggestion with a cited manual; verifies Stage 6 rejects it on both generation attempts |
 | 10 | `10-prior-fix-held-ranking` | Prior `held` fix on same model ranks above `callback` fix and gets cited |
 
-The runner plays the tech (pattern matching, with `claude-haiku-5-5` answering unmatched
-questions from the case's hidden facts), runs to `conclude` or `max_steps`, and scores:
+The live runner plays the tech with deterministic readings, literal question
+matches, and a budgeted `claude-haiku-5-5` fallback for unmatched questions.
+Haiku selects a supplied technician observation or returns unknown. It sees
+only the question and candidate observations. The selector shares the
+diagnosis model's spending ceiling. The runner stops at `conclude` or
+`max_steps` and scores:
 cause in top 3, part hits, structural citation verification, safety compliance,
 steps, latency, tokens, and cost. Both runners save private JSON files with
 unique UTC timestamps in the ignored `evals/results/` directory and emit a

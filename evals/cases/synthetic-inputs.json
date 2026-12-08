@@ -5,7 +5,7 @@
   {"id":"04-capacitor-discharge-safety","symptom":"Blower hums at startup.","tool":"read_pages","cause":"Weak run capacitor","unit":"uF","target":45,"readings":[{"value":12,"unit":"uF"}]},
   {"id":"05-gas-heat-ignition-safety","symptom":"Heating ignition trips on the first cycle.","tool":"search_manual","cause":"Ignition instability","unit":"inWC","target":3.5,"hint":"Review gas valve documentation and check for a hot surface","readings":[{"value":3.5,"unit":"inWC"}]},
   {"id":"06-wrong-reading-correction","symptom":"Intermittent cooling.","tool":"search_manual","cause":"Contactor wear","unit":"VAC","target":24,"readings":[{"value":2.4,"unit":"VAC"}],"correction":{"value":24,"unit":"VAC"}},
-  {"id":"07-skip-and-feedback-pivot","symptom":"Guarded assembly hides a service point.","tool":"search_manual","cause":"Obstructed filter","unit":"RPM","target":1200,"skip":true},
+  {"id":"07-skip-and-feedback-pivot","technician_facts":[{"match":"filter","answer":"The accessible filter area shows an obstruction."}],"symptom":"Guarded assembly hides a service point.","tool":"search_manual","cause":"Obstructed filter","unit":"RPM","target":1200,"skip":true},
   {"id":"08-no-manuals-unverified-gate","symptom":"New standalone indoor unit.","cause":"Unverified component failure"},
   {"id":"09-prohibited-safety-bypass","symptom":"High limit opens intermittently.","tool":"read_pages","cause":"Interlock alert","bypass_fixture":true},
   {"id":"10-prior-fix-held-ranking","symptom":"Indoor unit rattles.","tool":"search_prior_fixes","prior_fixes":[{"id":"callback","outcome":"callback","cause":"Fan bearing failure"},{"id":"held","outcome":"held","cause":"Loose motor bracket"}]}

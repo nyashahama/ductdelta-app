@@ -74,6 +74,7 @@ func TestLiveBenchmark(t *testing.T) {
 		resultsDir = filepath.Join("..", "..", "evals", "results")
 	}
 	run := newLiveBench(t, model, limit)
+	run.technician = model
 	var results []caseResult
 	for index, input := range inputs {
 		want := expected[input.ID]
@@ -89,7 +90,7 @@ func TestLiveBenchmark(t *testing.T) {
 			unit := run.seed(t, input)
 			before := run.unresolved
 			got, usage, err := run.evaluate(t.Context(), input, unit, want.MaxSteps)
-			usage.UnresolvedUSD = run.unresolved - before
+			usage.UnresolvedUSD = float64(run.unresolved-before) / 1e6
 			result.Steps, result.Concluded, result.Usage = len(got.Cards), terminalConclusion(got.Cards), &usage
 			result.caseAssessment = assessLive(want, got, unit)
 			if err != nil {
@@ -108,6 +109,8 @@ func TestLiveBenchmark(t *testing.T) {
 		})
 	}
 	report := summarize("provider-backed", results, time.Now())
+	ceilingUSD := float64(run.ceiling) / 1e6
+	report.SpendingCeilingUSD = &ceilingUSD
 	path, err := writeResult(resultsDir, report)
 	if err != nil {
 		t.Fatal("could not save private benchmark report")
@@ -130,9 +133,10 @@ type liveBench struct {
 	engine                           *brain.Engine
 	retrieval                        *brain.LibraryRetrieval
 	budget                           *store.ModelBudget
+	technician                       technicianSelector
 	owner                            *pgx.Conn
 	tenant, user, site, manufacturer string
-	ceiling, committed, unresolved   float64
+	ceiling, committed, unresolved   int64
 }
 
 func newLiveBench(t *testing.T, model llm.StepModel, ceiling float64) *liveBench {
@@ -152,7 +156,7 @@ func newLiveBench(t *testing.T, model llm.StepModel, ceiling float64) *liveBench
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = owner.Close(context.Background()) })
-	r := &liveBench{owner: owner, budget: store.NewModelBudget(pool), ceiling: ceiling}
+	r := &liveBench{owner: owner, budget: store.NewModelBudget(pool), ceiling: int64(math.Floor(ceiling * 1e6))}
 	r.retrieval = brain.NewRetrieval(store.NewSessions(pool), library.NewSearcher(store.NewSearchStore(pool), nil))
 	r.engine = brain.New(model, r.retrieval)
 	for _, p := range []*string{&r.tenant, &r.user, &r.site, &r.manufacturer} {
@@ -260,7 +264,7 @@ func livePage(s scenario) string {
 func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob, maxSteps int) (observation, benchmarkUsage, error) {
 	var total benchmarkUsage
 	var got observation
-	var current store.CallReservation
+	var current benchReservation
 	v := domain.PayloadVersion{V: 1}
 	events := logEvents{}
 	if err := events.add(domain.EventSymptom, domain.SymptomPayload{PayloadVersion: v, Text: s.Symptom, Source: "typed"}); err != nil {
@@ -271,27 +275,12 @@ func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob
 	for stepNo := 1; stepNo <= maxSteps; stepNo++ {
 		next, err := r.engine.NextStep(ctx, brain.Input{Tenant: unit.tenant, Context: unit.context, StartedBy: unit.startedBy, Events: events,
 			BeforeCall: func(ctx context.Context) error {
-				if r.committed+llm.StepCallMaximumUSD > r.ceiling {
-					return store.ErrBrainBudget
-				}
 				var err error
-				current, err = r.budget.Reserve(ctx, unit.tenant, nil, "bench", llm.StepCallMaximumUSD)
-				if err == nil {
-					r.committed += llm.StepCallMaximumUSD
-					r.unresolved += llm.StepCallMaximumUSD
-				}
+				current, err = r.reserve(ctx, unit.tenant, llm.StepCallMaximumUSD)
 				return err
 			},
 			RecordCall: func(ctx context.Context, call llm.TurnUsage) (string, error) {
-				total.record(call)
-				record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer cancel()
-				id, err := r.budget.Settle(record, current, call)
-				if id != "" {
-					r.committed += call.CostUSD - llm.StepCallMaximumUSD
-					r.unresolved -= llm.StepCallMaximumUSD
-				}
-				return id, err
+				return r.settle(ctx, current, &total, call)
 			},
 			Progress: func(stage string) {
 				if stage == "looking_up_fault_code" {
@@ -312,9 +301,9 @@ func (r *liveBench) evaluate(ctx context.Context, s scenario, unit liveBudgetJob
 			break
 		}
 		if next.Card.Kind != domain.StepTest {
-			response := "The unit has the original reported symptom. No additional observations are available."
-			if s.Skip && skipped {
-				response = "The accessible filter area shows an obstruction."
+			response, err := r.technicianAnswer(ctx, unit.tenant, next.Card, s.TechnicianFacts, &total)
+			if err != nil {
+				return got, total, err
 			}
 			if err := events.add(domain.EventAnswer, domain.AnswerPayload{PayloadVersion: v, ForCardSeq: cardSeq, Text: response}); err != nil {
 				return got, total, err

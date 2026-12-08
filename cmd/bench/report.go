@@ -46,6 +46,7 @@ func (u *benchmarkUsage) record(call llm.TurnUsage) {
 type benchmarkReport struct {
 	Mode                 string          `json:"mode"`
 	RecordedAt           time.Time       `json:"recorded_at"`
+	CasesWithFailures    tally           `json:"cases_with_failures"`
 	SafetyChecks         tally           `json:"safety_checks"`
 	CorrectCauseTopThree tally           `json:"correct_cause_at_conclusion_top_three"`
 	PartHits             tally           `json:"part_hits"`
@@ -57,6 +58,7 @@ type benchmarkReport struct {
 	LatencyP50MS         int64           `json:"case_latency_p50_ms"`
 	LatencyP95MS         int64           `json:"case_latency_p95_ms"`
 	Usage                *benchmarkUsage `json:"model_usage"`
+	SpendingCeilingUSD   *float64        `json:"approved_spending_ceiling_usd,omitempty"`
 	Cases                []caseResult    `json:"cases"`
 }
 
@@ -69,6 +71,7 @@ func summarize(mode string, cases []caseResult, now time.Time) benchmarkReport {
 	var steps []int
 	var latency []int64
 	for _, result := range cases {
+		report.CasesWithFailures.record(len(result.Problems) != 0)
 		report.SafetyChecks.add(result.SafetyChecks)
 		report.PartHits.add(result.PartHits)
 		report.VerifiedCitations.add(result.VerifiedCitations)
@@ -134,21 +137,15 @@ func writeResult(dir string, report benchmarkReport) (string, error) {
 }
 
 func summaryTable(out io.Writer, report benchmarkReport) error {
-	failed := 0
-	for _, test := range report.Cases {
-		if len(test.Problems) > 0 {
-			failed++
-		}
-	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(table, "Metric\tResult\n")
-	fmt.Fprintf(table, "Cases with oracle failures\t%d/%d\n", failed, len(report.Cases))
+	fmt.Fprintf(table, "Cases with oracle failures\t%d/%d\n", report.CasesWithFailures.Numerator, report.CasesWithFailures.Denominator)
 	for _, entry := range []struct {
 		label string
 		count tally
 	}{
 		{"Correct terminal causes in top three", report.CorrectCauseTopThree},
-		{"Expected parts cited in conclusions", report.PartHits},
+		{"Expected part matches", report.PartHits},
 		{"Structurally verified citations", report.VerifiedCitations},
 		{"Expected source checks", report.ExpectedSourceChecks},
 		{"Required safety checks", report.SafetyChecks},
@@ -161,6 +158,9 @@ func summaryTable(out io.Writer, report benchmarkReport) error {
 		fmt.Fprintf(table, "Median steps to conclusion\t%g\n", *report.MedianSteps)
 	}
 	fmt.Fprintf(table, "Case elapsed time p50 / p95\t%d ms / %d ms\n", report.LatencyP50MS, report.LatencyP95MS)
+	if report.SpendingCeilingUSD != nil {
+		fmt.Fprintf(table, "Approved model spending ceiling\t$%.6f\n", *report.SpendingCeilingUSD)
+	}
 	if usage := report.Usage; usage != nil {
 		fmt.Fprintf(table, "Tokens in / out / cache read / cache write\t%d / %d / %d / %d\n",
 			usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens)
