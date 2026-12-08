@@ -126,6 +126,7 @@ and are omitted from navigation for Leads.
 | `GET /admin/models` | Lead+ | Equipment catalogue search + add model form |
 | `POST /admin/models` | Lead+ | Create manufacturer + equipment model |
 | `GET /admin/jobs`, `GET /admin/jobs/{id}` | Lead+ | Tenant-wide job list and detail + Reopen closed job form (`POST /admin/jobs/{id}/reopen`) |
+| `GET /admin/assets`, `GET /admin/assets/{id}`, `POST /admin/assets/{id}` | Lead+ | Search tenant assets, inspect service history and correct versioned nameplate details. |
 | `GET /admin/sites`, `POST /admin/sites/{id}` | Lead+ | Site list and edit form |
 | `GET /admin/users` | Admin | User directory + invite form (`POST /admin/users`) |
 | `POST /admin/users/{id}` | Admin | Change name/role or deactivate/reactivate (UC11) |

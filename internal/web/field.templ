@@ -2,7 +2,7 @@ package web
 
 import (
 	"time"
-"strconv"
+	"strconv"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
@@ -27,15 +27,17 @@ templ fieldPage(title, csrf string, canManage bool, content templ.Component) {
 					<a href="/app/jobs">Jobs</a>
 					<a href="/app/library">Library</a>
 					<a href="/app/me">My devices</a>
-					<a href="/app/library">Library</a>
 					if canManage {
 						<a href="/admin/jobs">Tenant jobs</a>
 						<a href="/admin/fixes">Fix reviews</a>
 						<a href="/admin/sites">Sites</a>
+						<a href="/admin/assets">Assets</a>
 						<a href="/admin/models">Models</a>
 						<a href="/admin/documents">Manuals</a>
 						if isWorkspaceAdmin(ctx) {
 							<a href="/admin/users">Users</a>
+							<a href="/admin/imports">CSV imports</a>
+							<a href="/admin/exports">Data exports</a>
 						}
 					}
 				</nav>

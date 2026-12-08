@@ -21,6 +21,36 @@ func (f jobWebFixture) ListJobs(context.Context, auth.Principal, domain.JobFilte
 	return []domain.JobRecord{f.job}, nil
 }
 
+func (f jobWebFixture) ListAssets(_ context.Context, actor auth.Principal, filter domain.AssetFilter) ([]domain.AssetRecord, error) {
+	if actor.Role != auth.Admin || filter.Query != "fixture" {
+		return nil, domain.ErrForbidden
+	}
+	return []domain.AssetRecord{{AssetInput: domain.AssetInput{ID: domain.AssetID{1}, ManufacturerText: "Synthetic", ModelText: "Unit"}, SiteName: "Bench"}}, nil
+}
+
+func TestBackOfficeAssetDiscoveryAndAuthorization(t *testing.T) {
+	creds, _ := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	mux := http.NewServeMux()
+	RegisterField(mux, app.NewField(jobWebFixture{}), creds)
+	for _, tc := range []struct {
+		role         auth.Role
+		method, path string
+		status       int
+	}{
+		{auth.Admin, "GET", "/admin/assets?q=fixture", 200},
+		{auth.Tech, "GET", "/admin/assets", 403},
+		{auth.Tech, "POST", "/admin/assets/00000000-0000-7000-8000-000000000001", 403},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req = req.WithContext(context.WithValue(req.Context(), authenticatedKey{}, auth.Session{Principal: auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: tc.role}}))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != tc.status || w.Code == 200 && !strings.Contains(w.Body.String(), "Synthetic Unit at Bench") {
+			t.Fatalf("%s %s as %s: %d", tc.method, tc.path, tc.role, w.Code)
+		}
+	}
+}
+
 func TestFieldJobListRendersScopedResults(t *testing.T) {
 	tenant, _ := domain.ParseTenantID("01999724-7596-7707-8a20-fd53f31d5ca1")
 	user, _ := domain.ParseUserID("01999724-7596-7707-8a20-fd53f31d5ca2")

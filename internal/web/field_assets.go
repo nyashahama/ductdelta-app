@@ -20,6 +20,9 @@ func (h fieldHandlers) registerAssetRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/jobs/{id}/identify", h.linkAssetPage)
 	mux.HandleFunc("POST /app/jobs/{id}/identify/site", h.createJobSitePage)
 	mux.HandleFunc("POST /app/jobs/{id}/asset", h.confirmAssetPage)
+	mux.HandleFunc("GET /admin/assets", h.adminAssetsPage)
+	mux.HandleFunc("GET /admin/assets/{id}", h.adminAssetPage)
+	mux.HandleFunc("POST /admin/assets/{id}", h.updateAdminAsset)
 	mux.HandleFunc("GET /admin/sites", h.adminSitesPage)
 	mux.HandleFunc("POST /admin/sites/{id}", h.patchSitePage)
 }

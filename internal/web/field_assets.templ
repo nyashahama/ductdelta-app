@@ -146,6 +146,50 @@ templ assetActionFields(data assetFormData) {
 	<input type="hidden" name="idempotency_key" value={ data.MutationKey }/>
 }
 
+templ adminAssetList(assets []domain.AssetRecord, query, next string) {
+	<form method="get" action="/admin/assets">
+		<label for="find-asset">Model, serial, or site</label>
+		<input id="find-asset" name="q" type="search" value={ query } maxlength="200"/>
+		<button type="submit">Search assets</button>
+	</form>
+	if len(assets) == 0 {
+		<p>No matching assets.</p>
+	} else {
+		<ul class="records">
+			for _, asset := range assets {
+				<li><a href={ templ.SafeURL("/admin/assets/" + asset.ID.String()) }>{ assetOption(asset) }</a></li>
+			}
+		</ul>
+	}
+	if next != "" {
+		<a href={ templ.SafeURL(next) }>More assets</a>
+	}
+}
+
+templ adminAssetEditor(asset domain.AssetDetail, csrf string) {
+	<a href="/admin/assets">All assets</a>
+	@fieldAssetHistory(asset)
+	<h2>Edit nameplate details</h2>
+	<form method="post" action={ templ.SafeURL("/admin/assets/" + asset.ID.String()) }>
+		<input type="hidden" name="_csrf" value={ csrf }/>
+		<input type="hidden" name="version" value={ strconv.Itoa(asset.Version) }/>
+		<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+		<label for="manufacturer">Manufacturer</label>
+		<input id="manufacturer" name="manufacturer_text" value={ asset.ManufacturerText } maxlength="100" required/>
+		<label for="model">Model</label>
+		<input id="model" name="model_text" value={ asset.ModelText } maxlength="100" required/>
+		<label for="serial">Serial number</label>
+		<input id="serial" name="serial" value={ textValue(asset.Serial) } maxlength="100"/>
+		<label for="refrigerant">Refrigerant</label>
+		<input id="refrigerant" name="refrigerant" value={ textValue(asset.Refrigerant) } maxlength="20"/>
+		<label for="voltage">Voltage</label>
+		<input id="voltage" name="voltage" value={ textValue(asset.Voltage) } maxlength="40"/>
+		<label for="installed-on">Installation date</label>
+		<input id="installed-on" type="date" name="installed_on" value={ textValue(asset.InstalledOn) }/>
+		<button type="submit">Save asset</button>
+	</form>
+}
+
 templ fieldAdminSites(sites fieldItems[domain.SiteRecord], query, csrf string) {
 	<form method="get" action="/admin/sites">
 		<label for="site-search">Find a site</label>

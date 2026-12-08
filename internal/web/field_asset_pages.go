@@ -137,6 +137,81 @@ func formText(r *http.Request, field string) *string {
 	return &value
 }
 
+func (h fieldHandlers) adminAssetsPage(w http.ResponseWriter, r *http.Request) {
+	if err := requireBackOffice(r); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	actor := fieldActor(r)
+	filter := domain.AssetFilter{Query: r.URL.Query().Get("q"), Limit: 101}
+	if err := readFieldCursor(r.URL.Query().Get("cursor"), &filter.Before); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	assets, err := h.service.Assets(r.Context(), actor, filter)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	page := fieldPagedItems(assets, 100, func(a domain.AssetRecord) any { return a.ID })
+	next := ""
+	if page.NextCursor != nil {
+		next = "/admin/assets?" + url.Values{"q": {filter.Query}, "cursor": {*page.NextCursor}}.Encode()
+	}
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Assets", h.creds.CSRF(actor.SessionID.String()), true, adminAssetList(page.Items, filter.Query, next)))
+}
+
+func (h fieldHandlers) adminAssetPage(w http.ResponseWriter, r *http.Request) {
+	if err := requireBackOffice(r); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	asset, err := h.assetByPath(r)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Asset details", csrf, true, adminAssetEditor(asset, csrf)))
+}
+
+func (h fieldHandlers) updateAdminAsset(w http.ResponseWriter, r *http.Request) {
+	if err := requireBackOffice(r); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		WriteProblem(w, r, identityBodyError(err))
+		return
+	}
+	id, err := domain.ParseAssetID(r.PathValue("id"))
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	version, err := strconv.Atoi(r.PostForm.Get("version"))
+	if err != nil || version < 1 {
+		WriteProblem(w, r, domain.ErrBadRequest)
+		return
+	}
+	key, err := fieldKey(r.PostForm.Get("idempotency_key"))
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	manufacturer, model := r.PostForm.Get("manufacturer_text"), r.PostForm.Get("model_text")
+	optional := func(name string) domain.FieldChange[string] {
+		return domain.FieldChange[string]{Present: r.PostForm.Has(name), Value: formText(r, name)}
+	}
+	_, err = h.service.UpdateAsset(r.Context(), fieldActor(r), domain.AssetUpdate{ID: id, Version: version, Key: key,
+		ManufacturerText: &manufacturer, ModelText: &model, Serial: optional("serial"), Refrigerant: optional("refrigerant"), Voltage: optional("voltage"), InstalledOn: optional("installed_on")})
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	webIdentityRedirect(w, r, "/admin/assets/"+id.String())
+}
+
 func (h fieldHandlers) adminSitesPage(w http.ResponseWriter, r *http.Request) {
 	if err := requireBackOffice(r); err != nil {
 		WriteProblem(w, r, err)

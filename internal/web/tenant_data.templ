@@ -90,7 +90,6 @@ templ exportsOverview(list domain.ExportList, csrf, newID string) {
 
 templ exportDetails(item domain.ExportRecord) {
 	<a href="/admin/exports">Data exports</a>
-	<a href="/admin/exports">Data exports</a>
 	<p role="status">{ dataStatusLabel(item.Status) }</p>
 	if item.FailureReason != nil {
 		<p>{ *item.FailureReason }</p>
