@@ -164,7 +164,7 @@ recovery point and four-hour recovery time in [the quality targets](03-quality.m
 | Path | Automated check | Manual check |
 |---|---|---|
 | Sign in, roles, tenant isolation | Handler and RLS tests on disposable clusters | Security review (M13) |
-| Manual ingestion | Worker tests with a synthetic PDF and fake providers; one real-provider test on demand | Upload a real manual in staging |
+| Manual ingestion | River and PDFium ingest a synthetic fault table through both provider adapters. Run `just ingest-live` to exercise Haiku and Voyage with staging keys. | Upload a real manual in staging |
 | Search | Ranking tests on synthetic pages; k6 latency test | — |
 | Step generation and safety | Domain unit tests; bench (synthetic in repo, private set locally) | Usability test |
 | Duplicates, retries, interruptions | Tests for T1–T7, double submit, lease expiry, superseded cards | — |

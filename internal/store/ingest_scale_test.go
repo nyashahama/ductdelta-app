@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
@@ -32,9 +33,22 @@ func TestManualIngest300Pages(t *testing.T) {
 	if os.Getenv("DUCTDELTA_RUN_INGEST_SCALE") != "1" {
 		t.Skip("set DUCTDELTA_RUN_INGEST_SCALE=1 to render 300 synthetic pages")
 	}
-	const pageCount = 300
+	const pages = 300
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
 	defer cancel()
+	model := &libraryAnalyzer{}
+	lines := []string{
+		"Inspect the training unit exterior and review the installation checklist.",
+		"Identify the model number and compare it with the label diagram below.",
+		"Record any visible damage in the site log before checking the reference drawing.",
+		"Example diagnostic table: E33 means inspect the simulated return air sensor.",
+		"This synthetic fixture is for software testing and contains no customer data.",
+	}
+	ingestManual(t, ctx, scaleManualPDF(pages, lines), pages, model, model)
+}
+
+func ingestManual(t *testing.T, ctx context.Context, pdf []byte, pageCount int, analyzer jobs.PageAnalyzer, embedder jobs.PageEmbedder) *pgx.Conn {
+	t.Helper()
 	cluster := testkit.StartPostgres(t)
 	if err := store.MigrateUp(ctx, cluster.OwnerDSN); err != nil {
 		t.Fatal(err)
@@ -62,9 +76,8 @@ func TestManualIngest300Pages(t *testing.T) {
 	defer func() { _ = renderer.Close() }()
 	sources := jobs.NewManualSources()
 	defer func() { _ = sources.Close() }()
-	model := &libraryAnalyzer{}
 	if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{
-		Repository: repo, Objects: objects, Renderer: renderer, Analyzer: model, Embedder: model, ManualSources: sources,
+		Repository: repo, Objects: objects, Renderer: renderer, Analyzer: analyzer, Embedder: embedder, ManualSources: sources,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +85,6 @@ func TestManualIngest300Pages(t *testing.T) {
 	tenant, _ := domain.ParseTenantID(libraryTenant)
 	lead, _ := domain.ParseUserID(libraryLead)
 	who := auth.Principal{TenantID: tenant, UserID: lead, Role: auth.Lead}
-	pdf := scaleManualPDF(pageCount)
 	digest := sha256.Sum256(pdf)
 	upload, err := api.Upload(ctx, who, app.UploadRequest{Kind: "manual", ContentType: "application/pdf", Bytes: int64(len(pdf)), SHA256: hex.EncodeToString(digest[:])})
 	if err != nil {
@@ -82,7 +94,7 @@ func TestManualIngest300Pages(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if _, _, err := api.Register(ctx, who, domain.ManualInput{ID: libraryDoc1, Key: upload.Key, Title: "Synthetic manual 300 pages", Kind: "service", ModelIDs: []string{libraryModel}}, "synthetic-ingestion-measurement"); err != nil {
+	if _, _, err := api.Register(ctx, who, domain.ManualInput{ID: libraryDoc1, Key: upload.Key, Title: "Synthetic training manual", Kind: "service", ModelIDs: []string{libraryModel}}, "synthetic-ingestion-measurement"); err != nil {
 		t.Fatal(err)
 	}
 	registrationGETs, registrationBytes := objects.gets.Load(), objects.bytes.Load()
@@ -127,6 +139,7 @@ func TestManualIngest300Pages(t *testing.T) {
 	if gets != 1 || read != int64(len(pdf)) || registrationGETs != 1 || registrationBytes != int64(len(pdf)) {
 		t.Fatalf("unexpected object reads: registration %d/%d bytes, worker %d/%d bytes", registrationGETs, registrationBytes, gets, read)
 	}
+	return owner
 }
 
 type scaleObjects struct {
@@ -176,7 +189,7 @@ func (r countedManualRead) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func scaleManualPDF(count int) []byte {
+func scaleManualPDF(count int, lines []string) []byte {
 	var pdf bytes.Buffer
 	fmt.Fprintln(&pdf, "%PDF-1.4")
 	offsets := []int{0}
@@ -197,13 +210,7 @@ func scaleManualPDF(count int) []byte {
 		object(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> /XObject << /I %d 0 R >> >> /Contents %d 0 R >>", page+2, page+1))
 		var stream strings.Builder
 		fmt.Fprintf(&stream, "BT /F1 17 Tf 40 730 Td (Synthetic service manual - page %d) Tj /F1 11 Tf\n", n+1)
-		for _, line := range []string{
-			"Inspect the training unit exterior and review the installation checklist.",
-			"Identify the model number and compare it with the label diagram below.",
-			"Record any visible damage in the site log before checking the reference drawing.",
-			"Example diagnostic table: E33 means inspect the simulated return air sensor.",
-			"This synthetic fixture is for software testing and contains no customer data.",
-		} {
+		for _, line := range lines {
 			_, _ = fmt.Fprintf(&stream, "0 -23 Td (%s) Tj\n", line)
 		}
 		stream.WriteString("ET 0.23 0.49 0.70 RG 42 510 450 40 re S q 250 0 0 188 42 315 cm /I Do Q")

@@ -49,6 +49,8 @@ The on-demand live benchmark reads `DUCTDELTA_RUN_LIVE_BENCH`,
 The bench validates its fixtures and spending ceilings before it calls a
 provider. [Defaults and private benchmark setup](../evals/README.md#provider-backed-benchmark)
 
+For the one-page manual ingestion check, `just ingest-live` sets `DUCTDELTA_RUN_LIVE_INGEST=1` and requires `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY`. It uses disposable PostgreSQL and synthetic manual data. A run permits up to two Haiku requests and one Voyage document embedding, including retries. The check requires a rendered page, the extracted E33 fault code, a stored 1,024-dimensional embedding and settled model usage for both classification and extraction. The ordinary Go suite exercises the same path against loopback HTTP providers.
+
 Marketing site (`apps/site`) uses its own isolated variables (`DUCTDELTA_RESEND_API_KEY`,
 `DUCTDELTA_RESEND_FROM`, `DUCTDELTA_EMAIL_REPLY_TO`) and never shares `DATABASE_URL`.
 
