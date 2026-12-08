@@ -102,3 +102,33 @@ func TestSESMailUsesAWSConfigurationInsteadOfAPIToken(t *testing.T) {
 		t.Fatalf("Postmark accepted missing server token: %v", err)
 	}
 }
+
+func TestSyntheticProviderOriginRejectsRemoteOriginsAndLiveKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, origin, apiKey string
+		wantError            bool
+	}{
+		{name: "loopback", origin: "http://127.0.0.1:18394"},
+		{name: "remote", origin: "https://provider.example.test", wantError: true},
+		{name: "hostname", origin: "http://localhost:18394", wantError: true},
+		{name: "path", origin: "http://127.0.0.1:18394/v1", wantError: true},
+		{name: "missing port", origin: "http://127.0.0.1", wantError: true},
+		{name: "Anthropic key", origin: "http://127.0.0.1:18394", apiKey: "ANTHROPIC_API_KEY", wantError: true},
+		{name: "Voyage key", origin: "http://127.0.0.1:18394", apiKey: "VOYAGE_API_KEY", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			values := settings()
+			if tc.apiKey != "" {
+				values[tc.apiKey] = "secret-to-redact"
+			}
+			values["SYNTHETIC_PROVIDER_ORIGIN"] = tc.origin
+			_, err := load(values, Server)
+			if tc.wantError && (err == nil || !strings.Contains(err.Error(), "SYNTHETIC_PROVIDER_ORIGIN") || strings.Contains(err.Error(), "secret-to-redact")) {
+				t.Fatalf("unexpected error %v", err)
+			}
+			if !tc.wantError && err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

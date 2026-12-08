@@ -40,6 +40,7 @@ type Config struct {
 	MinMobileAppVersion                                                string
 	MaxConcurrentStepsPerTenant                                        int
 	AnthropicAPIKey, VoyageAPIKey, DeepgramAPIKey                      string
+	SyntheticProviderOrigin                                            string
 	EmailSESRegion, EmailSESConfigurationSet                           string
 	EmailProvider, EmailAPIKey, EmailFrom                              string
 	BlobEndpoint, BlobRegion, BlobBucket, BlobAccessKey, BlobSecretKey string
@@ -104,6 +105,11 @@ func origin(s string) (*url.URL, bool) {
 		(u.Path == "" || u.Path == "/") && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && !strings.Contains(s, "#")
 }
 
+func syntheticProviderOrigin(u *url.URL) bool {
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	return u.Scheme == "http" && u.Hostname() == "127.0.0.1" && port > 0 && err == nil
+}
+
 func secret(s string) []byte {
 	if b, err := hex.DecodeString(s); err == nil && len(b) >= 32 {
 		return b
@@ -161,6 +167,12 @@ func Load(command Command, getenv func(string) string) (Config, error) {
 		e.check(len(c.AuthCodeSecret) >= 32, "AUTH_CODE_SECRET", "must encode at least 32 bytes in hex or base64")
 		c.AnthropicAPIKey = getenv("ANTHROPIC_API_KEY")
 		c.VoyageAPIKey = getenv("VOYAGE_API_KEY")
+		c.SyntheticProviderOrigin = getenv("SYNTHETIC_PROVIDER_ORIGIN")
+		if c.SyntheticProviderOrigin != "" {
+			u, ok := origin(c.SyntheticProviderOrigin)
+			e.check(ok && syntheticProviderOrigin(u), "SYNTHETIC_PROVIDER_ORIGIN", "must be an explicit http://127.0.0.1:port origin")
+			e.check(c.AnthropicAPIKey == "" && c.VoyageAPIKey == "", "SYNTHETIC_PROVIDER_ORIGIN", "cannot be combined with ANTHROPIC_API_KEY or VOYAGE_API_KEY")
+		}
 		c.BlobEndpoint = getenv("BLOB_ENDPOINT")
 		c.BlobRegion = e.value("BLOB_REGION", "auto")
 		c.BlobBucket = getenv("BLOB_BUCKET")

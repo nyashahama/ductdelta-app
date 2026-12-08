@@ -25,6 +25,7 @@ clear error on invalid values.
 | `MIN_MOBILE_APP_VERSION` | server | No | `1.0.0` | No | Semver; lower `X-App-Version` receives `426` |
 | `ANTHROPIC_API_KEY` | server, worker, bench | Yes (non-fake) | — | Yes | Anthropic API key |
 | `VOYAGE_API_KEY` | server, worker, bench | Yes (non-fake) | — | Yes | Voyage AI API key |
+| `SYNTHETIC_PROVIDER_ORIGIN` | server, worker | No | — | No | Load environments only. Explicit `http://127.0.0.1:port`. Requires Anthropic and Voyage keys to be unset. Uses synthetic diagnostic and query-embedding responses |
 | `DEEPGRAM_API_KEY` | server | Yes (R1+) | — | Yes | Deepgram pre-recorded API key |
 | `EMAIL_PROVIDER` | worker | No | `resend` | No | `resend`, `postmark`, `ses`, or `log` (dev only) |
 | `EMAIL_API_KEY` | worker | Resend/Postmark | — | Yes | Resend API key or Postmark server token |
@@ -156,24 +157,26 @@ and the PDFium WebAssembly module embedded by the pinned `go-pdfium` dependency 
 
 ## 5. Load-test specification (`loadtest/`, k6)
 
-Run the [local disposable harness](../loadtest/README.md) before staging. Repeat
-the design-point check on staging before the pilot and before scaling past
-10 tenants.
+Run the [local disposable harness](../loadtest/README.md) before staging.
+Repeat the design-point check on [isolated staging](../loadtest/staging.md)
+before the pilot and before scaling past 10 tenants.
 
 - **Seed command (`loadtest/run.sh full`):** creates 50 synthetic tenants, 2,000 users,
   750,000 synthetic manual pages with 1024-dim unit vectors, 25,000 fault codes, and
   10,000 historical jobs/fix records.
 - **k6 scenarios (`loadtest/design_point.js`, 15 min sustained after 3 min ramp):**
-  - `api_crud` (60% traffic): `GET /v1/jobs`, `GET /v1/assets/{id}`, `POST /v1/jobs`,
-    job update and cancellation, and `POST /v1/sessions/{id}/events` (the separate
-    load binary uses a deterministic 200 ms response to isolate server, PG, and
-    SSE overhead).
-  - `library_search` (25% traffic): `GET /v1/library/search` mixing fault codes (`E33`),
-    part numbers, and natural-language queries across small and large tenants.
+  - `api_crud` (about 60% of paced iterations) loads jobs and assets, creates
+    and updates jobs, and cancels some jobs.
+  - `library_search` (about 25% of paced iterations) queries `GET /v1/library/search`
+    with fault codes (`E33`), part numbers, and natural-language queries across
+    small and large tenants.
     The HTTP route ranks eligible vectors exactly. A separate probe compares
     filtered HNSW results against an exact top-20 scan.
-  - `sse_streams` (15% traffic): 300 concurrent SSE connections receiving progress + card
-    events across 3 server instances via `LISTEN`/`NOTIFY`.
+  - `step_latency` (about 15% of paced iterations) posts
+    `POST /v1/sessions/{id}/events` and observes progress and the next card on a
+    separate release server. The loopback provider responds after 200 ms.
+  - `sse_streams` opens 300 concurrent SSE connections across three release servers
+    using `LISTEN`/`NOTIFY`.
 - **Hard pass thresholds (from `03-quality.md`):**
   - `http_req_failed < 0.005` (0.5%)
   - `http_req_duration{scenario:api_crud}` `p(95) <= 300ms`

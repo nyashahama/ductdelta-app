@@ -6,17 +6,25 @@ import { SharedArray } from 'k6/data';
 import { Counter, Trend } from 'k6/metrics';
 
 const base = (__ENV.BASE_URLS || '').split(',');
-if (base.length !== 3 || !base.every((url) => /^http:\/\/127\.0\.0\.1:\d+$/.test(url))) {
-  throw new Error('The load harness requires exactly three loopback HTTP instances');
+if (base.length !== 3 || new Set(base).size !== 3 || !base.every((url) => /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(url))) {
+  throw new Error('The load harness requires three distinct loopback HTTP origins');
+}
+if (!['smoke', 'full'].includes(__ENV.LOAD_PROFILE)) {
+  throw new Error('Set LOAD_PROFILE to smoke or full');
 }
 const tenants = new SharedArray('Synthetic tenant fixtures', () => JSON.parse(open(__ENV.FIXTURE_FILE)).tenants);
 const watched = tenants.flatMap((t) => t.accounts.filter((a) => a.session_id));
-const smoke = __ENV.LOAD_PROFILE !== 'full';
+const smoke = __ENV.LOAD_PROFILE === 'smoke';
+if (tenants.length !== (smoke ? 4 : 50) || watched.length !== (smoke ? 12 : 300)) {
+  throw new Error('Load fixture does not match the requested profile');
+}
 const progressMS = new Trend('sse_first_progress_ms', true);
 const cardCount = new Counter('sse_cards_received');
 const unscoped = new Counter('tenant_leakage');
-const watchers = new Counter('sse_watch_opened');
+const watchers = new Counter('sse_watchers_ready');
+let watchOpened = false;
 const requestsOK = http.expectedStatuses({ min: 200, max: 299 });
+const unauthenticated = http.expectedStatuses(401);
 const notFound = http.expectedStatuses(404);
 const topics = ['E33', 'LOAD1234', 'contactor voltage', 'evaporator airflow', 'defrost controller'];
 
@@ -43,11 +51,12 @@ export const options = {
     'http_req_duration{scenario:library_search}': ['p(95)<=800'],
     sse_first_progress_ms: ['p(95)<=1500'],
     sse_cards_received: ['count>0'],
-    sse_watch_opened: ['count>=' + (smoke ? watched.length : 300)],
+    sse_watchers_ready: ['count>=' + (smoke ? watched.length : 300)],
     tenant_leakage: ['count==0'],
     dropped_iterations: ['count==0'],
     checks: ['rate==1'],
   },
+  maxRedirects: 0,
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max', 'count'],
 };
 
@@ -71,6 +80,26 @@ function uuidv7() {
 }
 function parse(result) {
   try { return result.json(); } catch (_) { return {}; }
+}
+
+export function setup() {
+  const { who, tenant } = account(0);
+  for (const server of base) {
+    const url = server + '/v1/me';
+    const valid = http.get(url, request(who, 'identity verify'));
+    const invalid = request(who, 'identity reject');
+    invalid.headers.Authorization = 'Bearer ' + 'A'.repeat(43);
+    invalid.responseCallback = unauthenticated;
+    const rejected = http.get(url, invalid);
+    if (valid.status !== 200 || parse(valid).tenant?.id !== tenant.id || rejected.status !== 401) {
+      exec.test.abort('Release identity check failed for ' + server);
+    }
+    // This term has no lexical match in the fixture. A hit requires the vector adapter.
+    const semantic = http.get(server + '/v1/library/search?q=nolexicalfixture&equipment_model_id=' + tenant.model_id, request(who, 'vector probe'));
+    if (semantic.status !== 200 || !parse(semantic).hits?.length) {
+      exec.test.abort('Release vector search check failed for ' + server);
+    }
+  }
 }
 
 export function api() {
@@ -157,7 +186,7 @@ export function sampleStep() {
         progressMS.add(Date.now() - started);
       }
       if (frame.name === 'card' && Number(frame.id) > card.seq) {
-        sawCard = true;
+        sawCard = JSON.parse(frame.data).title === 'Synthetic provider observation';
         cardCount.add(1);
         client.close();
       }
@@ -174,7 +203,10 @@ export function watchStream() {
     headers: request(who, 'watch stream').headers, timeout: smoke ? '8s' : '65s', tags: { name: 'watch stream' },
   }, (client) => {
     const stopAt = Date.now() + (smoke ? 6000 : 45000);
-    client.on('open', () => watchers.add(1));
+    client.on('open', () => {
+      if (!watchOpened) watchers.add(1);
+      watchOpened = true;
+    });
     client.on('event', (frame) => {
       if (frame.name === 'card') cardCount.add(1);
       if (Date.now() >= stopAt) client.close();
@@ -186,13 +218,13 @@ export function watchStream() {
 export function handleSummary(data) {
   const path = __ENV.ARTIFACT_DIR + '/k6-summary.json';
   const lines = [
-    'DuctDelta local load profile ' + __ENV.LOAD_PROFILE,
+    'DuctDelta release load profile ' + __ENV.LOAD_PROFILE,
     'API p95 ms: ' + data.metrics['http_req_duration{scenario:api_crud}']?.values['p(95)'],
     'Search p95 ms: ' + data.metrics['http_req_duration{scenario:library_search}']?.values['p(95)'],
     'First SSE progress p95 ms: ' + data.metrics.sse_first_progress_ms?.values['p(95)'],
     'HTTP failure rate: ' + data.metrics.http_req_failed?.values.rate,
     'Cross-tenant leakage: ' + data.metrics.tenant_leakage?.values.count,
-    'SSE watcher openings: ' + data.metrics.sse_watch_opened?.values.count,
+    'Distinct SSE watchers opened: ' + data.metrics.sse_watchers_ready?.values.count,
     'SSE cards observed: ' + data.metrics.sse_cards_received?.values.count,
     'Detailed metrics: ' + path,
   ];

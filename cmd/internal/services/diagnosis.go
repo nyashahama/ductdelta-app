@@ -44,26 +44,32 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, sessions *sto
 		}
 	}
 	svc.Library = app.NewLibrary(manuals, svc.Objects)
-	if cfg.VoyageAPIKey != "" {
-		svc.Embedder, err = embed.NewVoyage("", cfg.VoyageAPIKey, nil)
+	anthropicKey, voyageKey := cfg.AnthropicAPIKey, cfg.VoyageAPIKey
+	if cfg.SyntheticProviderOrigin != "" {
+		anthropicKey, voyageKey = "synthetic-provider", "synthetic-provider"
+	}
+	if voyageKey != "" {
+		svc.Embedder, err = embed.NewVoyage(cfg.SyntheticProviderOrigin, voyageKey, nil)
 		if err != nil {
 			return nil, err
 		}
 	}
 	svc.Search = library.NewSearcher(pages, svc.Embedder)
 	var engine *brain.Engine
-	if cfg.AnthropicAPIKey != "" {
+	if anthropicKey != "" {
 		var image llm.StepImage
 		if svc.Objects != nil {
 			image = evidenceImage(svc.Objects, svc.Library)
 		}
-		model, err := llm.NewAnthropicSteps(cfg.AnthropicAPIKey, image)
+		model, err := llm.NewAnthropicStepsAt(cfg.SyntheticProviderOrigin, anthropicKey, image)
 		if err != nil {
 			return nil, err
 		}
-		svc.Analyzer, err = llm.NewManualAnalyzer("", cfg.AnthropicAPIKey, nil)
-		if err != nil {
-			return nil, err
+		if cfg.AnthropicAPIKey != "" {
+			svc.Analyzer, err = llm.NewManualAnalyzer("", cfg.AnthropicAPIKey, nil)
+			if err != nil {
+				return nil, err
+			}
 		}
 		svc.FieldModel = model
 		engine = brain.New(model, brain.NewRetrieval(sessions, svc.Search))

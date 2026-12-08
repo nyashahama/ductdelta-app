@@ -2,8 +2,8 @@ package loadseed
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
-
 	"errors"
 	"fmt"
 	"io"
@@ -81,7 +81,10 @@ func Seed(ctx context.Context, dsn, dir string, profile Profile, log io.Writer) 
 	if _, err := conn.Exec(ctx, "INSERT INTO manufacturers(id,name) VALUES($1,'Load Fixture')", manufacturer); err != nil {
 		return fixture, err
 	}
-	secret := sha256.Sum256([]byte("disposable load-only authorization"))
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return fixture, err
+	}
 	credentials, err := auth.NewCredentials(secret[:])
 	if err != nil {
 		return fixture, err
@@ -227,13 +230,6 @@ func seedSession(ctx context.Context, tx pgx.Tx, tenant, asset, user string) (st
 	         (uuidv7(),$1,$2,2,'brain',NULL,'step_card','{"v":1,"step_number":1,"for_seq":1,"card":{"kind":"ask","title":"Record observation","instruction":"Describe the symptom.","citations":[],"safety":[],"hypotheses":[]},"validation":{}}')`,
 		tenant, session, user)
 	return session, err
-}
-
-// AuthSecret is a deterministic load-only config value unused outside the
-// isolated service binary.
-func AuthSecret() []byte {
-	secret := sha256.Sum256([]byte("disposable load-only authorization"))
-	return secret[:]
 }
 
 // CheckDSN enforces the socket path before opening a connection.

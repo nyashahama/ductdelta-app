@@ -35,12 +35,21 @@ var errStepRefusal = errors.New("diagnostic provider refused the request")
 const StepCallMaximumUSD = 5.081920
 
 func NewAnthropicSteps(apiKey string, image StepImage) (*AnthropicSteps, error) {
+	return NewAnthropicStepsAt("", apiKey, image)
+}
+
+// NewAnthropicStepsAt points the streaming adapter at an explicit origin when provided.
+func NewAnthropicStepsAt(endpoint, apiKey string, image StepImage) (*AnthropicSteps, error) {
 	if strings.TrimSpace(apiKey) == "" {
 		return nil, errors.New("diagnostic model API key is required")
 	}
 	httpClient := *http.DefaultClient
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	client := anthropic.NewClient(option.WithoutEnvironmentDefaults(), option.WithAPIKey(apiKey), option.WithMaxRetries(0), option.WithHTTPClient(&httpClient))
+	options := []option.RequestOption{option.WithoutEnvironmentDefaults(), option.WithAPIKey(apiKey), option.WithMaxRetries(0), option.WithHTTPClient(&httpClient)}
+	if endpoint != "" {
+		options = append(options, option.WithBaseURL(endpoint))
+	}
+	client := anthropic.NewClient(options...)
 	return &AnthropicSteps{client: client, image: image}, nil
 }
 

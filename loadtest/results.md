@@ -1,9 +1,31 @@
 # Local load evidence
 
-## Full design-point traffic
+## Release-binary smoke
+
+Three release servers and two release workers ran the 400-page smoke fixture
+on PostgreSQL 18.6 through a private Unix socket. The release identity
+handlers accepted a seeded random bearer token and rejected an unknown
+token on each server. A vector-only query returned results on every server.
+The sign-in endpoint returned HTTP 202 and a release worker completed the
+new River email job. The scenario posted an answer on one server and
+checked progress and the next provider card on another.
+
+| Metric | Fresh fixture | Fixture restored into a separate local cluster |
+|---|---:|---:|
+| CRUD p95 | 3.92 ms | 3.48 ms |
+| Library search p95 | 9.06 ms | 9.54 ms |
+| First SSE progress p95 | 6.80 ms | 7.80 ms |
+| Distinct watchers | 12 | 12 |
+| HTTP failures, tenant leaks, dropped arrivals | 0 | 0 |
+
+The restored fixture preserved the original row counts and the HNSW index.
+Both runs passed every k6 threshold. The workloads used loopback provider
+substitutes. The full release run and staging replay remain open.
+
+## Earlier full design-point traffic
 
 The two runs used the same synthetic library corpus, frozen k6 workload and
-three loopback HTTP instances. Each instance used up to 20 PostgreSQL
+three loopback HTTP instances of the earlier `loadtest serve` binary. Each instance used up to 20 PostgreSQL
 connections and one notification connection. PostgreSQL 18.6 and pgvector
 0.8.1 ran on one host through a private Unix socket. k6 2.0.0 used
 `github.com/phymbert/xk6-sse` 0.2.0. The workload ramped for three minutes and
@@ -87,7 +109,7 @@ unmeasured. The HTTP timings use local synthetic embedding and model
 responses. They measure application and database performance on the
 design-point fixture.
 
-After the storage-pressure migration, an additional 400-page smoke run passed all local gates. It measured 9.07 ms CRUD p95, 9.69 ms search p95 and 16 ms first progress p95, with zero HTTP failures or tenant leaks. A final smoke on `dd24517` exercised the diagnostic transport changes and passed with CRUD at 10.97 ms p95, search at 13.64 ms p95 and first progress at 24.60 ms p95. After migrations 83 and 84, the 400-page smoke on `f3ad49b` passed all nine thresholds and 195/195 checks. CRUD measured 11.24 ms p95, search 16.56 ms p95, and first progress 16.80 ms p95, with zero dropped arrivals, HTTP failures or tenant leaks. The 750,000-page measurements above are from the earlier full run. Building a new full corpus requires 20 GiB of available storage. The final checkout verification used the smoke profile and a separate upgrade test with all 10,000 historical fixes.
+After the storage-pressure migration, an additional 400-page smoke run passed all local gates. It measured 9.07 ms CRUD p95, 9.69 ms search p95 and 16 ms first progress p95, with zero HTTP failures or tenant leaks. An earlier smoke on `dd24517` passed with CRUD at 10.97 ms p95, search at 13.64 ms p95 and first progress at 24.60 ms p95. After migrations 83 and 84, the 400-page smoke on `f3ad49b` passed all nine thresholds and 195/195 checks. CRUD measured 11.24 ms p95, search 16.56 ms p95, and first progress 16.80 ms p95, with zero dropped arrivals, HTTP failures or tenant leaks. The 750,000-page measurements above are from the earlier full run. Building a new full corpus requires 20 GiB of available storage. The final checkout verification used the smoke profile and a separate upgrade test with all 10,000 historical fixes.
 
 ## Reproduce
 

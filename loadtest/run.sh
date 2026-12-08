@@ -4,8 +4,8 @@ set -euo pipefail
 profile="${1:-smoke}"
 mode="${2:-run}"
 resume="${3:-}"
-if [[ "$profile" != smoke && "$profile" != full ]] || [[ "$mode" != run && "$mode" != seed-only && "$mode" != resume ]]; then
-  echo "Usage: loadtest/run.sh smoke|full [run|seed-only|resume <run-directory>]" >&2
+if [[ "$profile" != smoke && "$profile" != full ]] || [[ "$mode" != run && "$mode" != seed-only && "$mode" != export && "$mode" != resume ]]; then
+  echo "Usage: loadtest/run.sh smoke|full [run|seed-only|export|resume <run-directory>]" >&2
   exit 2
 fi
 root="${DD_LOAD_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -19,7 +19,12 @@ fi
 parent="${DD_LOAD_PARENT:-${XDG_STATE_HOME:-$HOME/.local/state}/ductdelta-load}"
 mkdir -p "$parent"
 parent="$(cd "$parent" && pwd -P)"
-if [[ "$mode" != seed-only ]]; then
+if [[ "$mode" == run || "$mode" == resume ]]; then
+  port="${DD_LOAD_PORT:-18391}"
+  if [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65526 )); then
+    echo "DD_LOAD_PORT must be a base port between 1 and 65526." >&2
+    exit 2
+  fi
   if ! command -v "${K6_BIN:-k6}" >/dev/null ||
      ! "${K6_BIN:-k6}" version | rg -Fq 'k6/x/sse'; then
     echo "A k6 binary with the built-in SSE extension is required." >&2
@@ -37,7 +42,7 @@ fi
 if [[ "$mode" == resume ]]; then
   run="$(cd "$resume" && pwd -P)"
   if [[ "$(dirname "$run")" != "$parent" || "$(basename "$run")" != ductdelta-load-* ||
-        ! -f "$run/fixture.json" || ! -f "$run/design_point.js" || ! -f "$run/profile" ||
+        ! -f "$run/fixture.json" || ! -f "$run/profile" ||
         "$(cat "$run/profile")" != "$profile" || ! -d "$run/data" ]]; then
     echo "Resume requires a seeded, stopped local fixture with the requested profile." >&2
     exit 2
@@ -53,14 +58,15 @@ if (( ${#run} > 82 )); then
   echo "Run path too long for Unix sockets. Use a shorter DD_LOAD_PARENT." >&2
   exit 2
 fi
+umask 077
 chmod 700 "$run"
 exec 9>"$run/.lock"
 flock -n 9 || { echo "The fixture is already in use." >&2; exit 2; }
 mkdir -p -m 700 "$run/socket"
 if [[ "$mode" != resume ]]; then
   printf '%s\n' "$profile" >"$run/profile"
-  cp -- "$root/loadtest/design_point.js" "$run/design_point.js"
 fi
+cp -- "$root/loadtest/design_point.js" "$run/design_point.js"
 servers=()
 pg_started=0
 cleanup(){
@@ -81,9 +87,9 @@ cleanup(){
     echo "Retained seeded fixture. Re-run with: ./loadtest/run.sh full resume $run" >&2
   elif [[ -d "$run/data" && "${DD_LOAD_KEEP_DB:-0}" != 1 ]]; then
     rm -rf -- "$run/data"
-    rm -f -- "$run/fixture.json"
+    if [[ ! -f "$run/fixture.dump" ]]; then rm -f -- "$run/fixture.json"; fi
   fi
-  rm -f -- "$run/loadtest"
+  rm -f -- "$run/loadtest" "$run/ductdelta-server" "$run/ductdelta-worker" "$run/fixture.dump.tmp"
   echo "Load run artifacts: $run" >&2
 }
 trap cleanup EXIT
@@ -140,21 +146,66 @@ SELECT 'hnsw_index_bytes', pg_relation_size('pages_embedding');
 SQL
 "$run/loadtest" probe -run-dir "$run" >"$run/recall.json"
 if [[ "$mode" == seed-only ]]; then exit 0; fi
-port="${DD_LOAD_PORT:-18391}"
+if [[ "$mode" == export ]]; then
+  "$bindir/pg_dump" -d "$DD_LOAD_OWNER_DSN" -Fc --exclude-extension=vector --file="$run/fixture.dump.tmp"
+  mv -- "$run/fixture.dump.tmp" "$run/fixture.dump"
+  exit 0
+fi
+
+go build -o "$run/ductdelta-server" ./cmd/server
+go build -o "$run/ductdelta-worker" ./cmd/worker
+provider="http://127.0.0.1:$((port+3))"
+secret="$(od -An -v -N32 -tx1 /dev/urandom | tr -d '[:space:]')"
+metrics_start=$((port+4))
 urls=()
+"$run/loadtest" providers -listen "${provider#http://}" >"$run/providers.log" 2>&1 &
+servers+=("$!")
+launch() {
+  local executable="$1" db_max="$2" metrics="$3"
+  shift 3
+  exec env -i PATH="$PATH" GOMAXPROCS="${GOMAXPROCS:-}" \
+    DATABASE_URL="$DD_LOAD_APP_DSN" AUTH_CODE_SECRET="$secret" BASE_URL="http://127.0.0.1:$port" \
+    METRICS_ADDR="127.0.0.1:$metrics" DB_MAX_CONNS="$db_max" SYNTHETIC_PROVIDER_ORIGIN="$provider" \
+    "$@" "$run/$executable"
+}
 for ((i=0; i<3; i++)); do
   addr="127.0.0.1:$((port+i))"
-  "$run/loadtest" serve -run-dir "$run" -listen "$addr" >"$run/server-$i.log" 2>&1 &
+  launch ductdelta-server 20 "$((metrics_start+i))" HTTP_ADDR="$addr" >"$run/server-$i.log" 2>&1 &
   servers+=("$!")
   urls+=("http://$addr")
 done
-for url in "${urls[@]}"; do
+for ((i=0; i<2; i++)); do
+  launch ductdelta-worker 15 "$((metrics_start+3+i))" EMAIL_PROVIDER=log LOG_LEVEL=warn >"$run/worker-$i.log" 2>&1 &
+  servers+=("$!")
+done
+# Use explicit loopback targets even when a developer configures a global proxy.
+export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+for url in "$provider/readyz" "${urls[@]/%//readyz}" "http://127.0.0.1:$((metrics_start+3))/metrics" "http://127.0.0.1:$((metrics_start+4))/metrics"; do
   for ((i=0;i<100;i++)); do
-    if curl -fsS "$url/readyz" >/dev/null 2>&1; then break; fi
+    if curl -fsS --max-time 1 "$url" >/dev/null 2>&1; then break; fi
     sleep 0.1
   done
-  curl -fsS "$url/readyz" >/dev/null
+  curl -fsS --max-time 1 "$url" >/dev/null
 done
+
+# The release auth handler queues a code. Check that the release worker consumed
+# this run's job, including when the corpus was already used by an earlier run.
+app_psql=("$bindir/psql" -d "$DD_LOAD_APP_DSN" -X -At -v ON_ERROR_STOP=1)
+checkpoint="$("${app_psql[@]}" -c 'SELECT coalesce(max(id),0) FROM river.river_job')"
+code_status="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+  --data '{"email":"load-000-000@example.test"}' "${urls[0]}/v1/auth/email/start")"
+[[ "$code_status" == 202 ]]
+for ((i=0;i<100;i++)); do
+  completed="$("${app_psql[@]}" -c "SELECT count(*) FROM river.river_job WHERE kind='send_email' AND state='completed' AND id > $checkpoint")"
+  if [[ "$completed" == 1 ]]; then break; fi
+  sleep 0.1
+done
+printf 'auth_code_http_status=%s\ncompleted_new_send_email_jobs=%s\n' "$code_status" "$completed" >"$run/queue-proof.txt"
+if [[ "$completed" != 1 ]]; then
+  echo "Release worker did not complete this run's synthetic email job." >&2
+  exit 1
+fi
+
 base_urls="$(IFS=,; echo "${urls[*]}")"
 echo "traffic_start_utc=$(date -u +%FT%TZ)" | tee "$run/traffic-start.txt"
 FIXTURE_FILE="$run/fixture.json" LOAD_PROFILE="$profile" BASE_URLS="$base_urls" ARTIFACT_DIR="$run" \

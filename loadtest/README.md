@@ -1,16 +1,16 @@
-# Local load test
+# Release load test
 
-The harness starts three HTTP instances on loopback and a disposable PostgreSQL
-18 cluster on a private Unix socket. It mounts the normal authenticated job,
-asset, search and diagnostic routes. The load binary uses a deterministic
-200 ms model and deterministic 1,024-dimensional query embeddings. It calls
-no provider and cannot target a deployed server.
+The local harness starts three `ductdelta-server` and two `ductdelta-worker`
+processes against a disposable PostgreSQL 18 cluster on a private Unix socket.
+It uses the normal bearer authentication, tenant policies, River queues,
+provider adapters, and cross-instance SSE. A loopback HTTP substitute returns
+deterministic embeddings and a diagnostic response after 200 ms.
 
-## Run
+## Run locally
 
 Set `PG_BINDIR` when the default PostgreSQL is not version 18. Set
 `PGVECTOR_PREFIX` when pgvector is installed outside the system extension
-directory. Build the tested k6 binary with its SSE extension:
+directory. Build the tested k6 binary with its SSE extension.
 
 ```sh
 go run go.k6.io/xk6/cmd/xk6@v1.5.1 build v2.0.0 \
@@ -34,7 +34,7 @@ Pass `seed-only` as the second recipe argument to build and probe the dataset
 without waiting for the sustained HTTP workload. Keep a stopped fixture, then
 restart its probes and traffic without rebuilding its index. The resume
 command applies any pending migrations to the same private cluster before
-starting the release binary:
+starting the release binaries.
 
 ```sh
 DD_LOAD_KEEP_DB=1 ./loadtest/run.sh full seed-only
@@ -43,9 +43,11 @@ K6_BIN=/tmp/ductdelta-k6 ./loadtest/run.sh full resume <run-directory>
 
 For a long run, execute a committed copy of the runner from outside the
 checkout and set `DD_LOAD_REPO_ROOT` to that checkout. The script copies the k6
-scenario into the run directory and configures 20 connections per server
-plus one notification connection. `traffic-start.txt` records when k6 begins
-in UTC.
+scenario into the run directory and configures 20 connections per server plus
+one notification connection, and 15 connections per worker. `DD_LOAD_PORT`
+sets the first of nine consecutive loopback ports. `traffic-start.txt`
+records when k6 begins in UTC. `queue-proof.txt` records the synthetic email
+job consumed by a worker before k6 starts.
 
 ## Fixture and traffic
 
@@ -67,8 +69,10 @@ describe the same topic.
 The full workload ramps for three minutes and runs for 15 minutes at peak. It
 mixes authenticated job and asset reads, job create/update/cancel, exact
 fault-code and part search, natural-language search, and diagnostic answers at
-2.5 per second. SSE watchers use three servers. Samples POST an answer on one
-instance and wait for progress and the next card on another. Foreign asset and
+2.5 per second. SSE watchers use three servers. Before traffic, k6 checks bearer acceptance,
+unknown-token rejection, and vector-only search on each instance. Samples
+POST an answer on one instance and wait for progress and the substitute's
+card on another. Foreign asset and
 session requests must return 404. Every returned manual title must belong to
 the requesting tenant.
 
@@ -76,6 +80,5 @@ The full thresholds are API p95 ≤ 300 ms, search p95 ≤ 800 ms, time from ans
 submission to first visible SSE progress p95 ≤ 1.5 s, HTTP failures below
 0.5%, zero tenant leakage and zero dropped arrival iterations. Compare the
 terminal summary against `k6-summary.json`; `cardinality.csv` records actual row
-counts and storage bytes. This local test isolates application and database
-performance with synthetic providers. Staging and provider latency require
-separate measurements. See the [local design-point results](results.md).
+counts and storage bytes. See the [local measurements](results.md) and the
+[staging replay procedure](staging.md).
