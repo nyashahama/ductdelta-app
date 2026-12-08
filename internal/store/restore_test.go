@@ -4,8 +4,11 @@ package store_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/netip"
 	"os"
@@ -23,6 +26,48 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
 )
 
+// recoverDrillObject destroys the synthetic primary copy and returns the bytes
+// recovered from its separately named, write-once backup.
+func recoverDrillObject(t *testing.T, object []byte, digest [32]byte) ([]byte, string) {
+	t.Helper()
+	if os.Getenv("DUCTDELTA_RESTORE_MOTO") == "1" {
+		cmd := exec.CommandContext(t.Context(), "uv", "run", "--offline", "--no-project", "--with", "moto[server]==5.2.7", "python", "../../scripts/restore-object.py")
+		cmd.Stdin = bytes.NewReader(object)
+		var logs bytes.Buffer
+		cmd.Stderr = &logs
+		recovered, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("S3 restore: %v: %s", err, logs.String())
+		}
+		return recovered, "local-s3"
+	}
+	primary := filepath.Join(t.TempDir(), "manual.pdf")
+	if err := os.WriteFile(primary, object, 0600); err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.Open(primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(t.TempDir(), fmt.Sprintf("%x", digest))
+	archived, err := os.OpenFile(backup, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, copyErr := io.Copy(archived, source)
+	if err := errors.Join(copyErr, archived.Close(), source.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(primary); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data, "local-file"
+}
+
 func TestLogicalRestoreDrill(t *testing.T) {
 	ctx := t.Context()
 	source := testkit.StartPostgres(t)
@@ -31,7 +76,14 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	}
 	db := connectOwner(t, ctx, source.OwnerDSN)
 	f := seedServiceFixture(t, ctx, db, "Recovery fixture")
-	count := func(conn *pgx.Conn) map[string]int64 {
+	object := testkit.SyntheticManual()
+	digest := sha256.Sum256(object)
+	runSQL(t, ctx, db, "UPDATE uploads SET sha256=$1,bytes=$2 WHERE tenant_id=$3", digest[:], len(object), f.tenant)
+	runSQL(t, ctx, db, "UPDATE documents SET sha256=$1 WHERE id=$2", digest[:], f.doc)
+	count := func(conn interface {
+		Query(context.Context, string, ...any) (pgx.Rows, error)
+		QueryRow(context.Context, string, ...any) pgx.Row
+	}) map[string]int64 {
 		t.Helper()
 		rows, err := conn.Query(ctx, `SELECT schemaname,tablename FROM pg_tables WHERE schemaname IN ('public','river') ORDER BY 1,2`)
 		if err != nil {
@@ -56,7 +108,20 @@ func TestLogicalRestoreDrill(t *testing.T) {
 		}
 		return counts
 	}
-	expected := count(db)
+	snapshot := time.Now()
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var snapshotID string
+	if err := tx.QueryRow(ctx, "SELECT pg_export_snapshot()").Scan(&snapshotID); err != nil {
+		t.Fatal(err)
+	}
+	expected := count(tx)
+	// A concurrent committed write after the count snapshot must be absent from the dump.
+	other := connectOwner(t, ctx, source.OwnerDSN)
+	runSQL(t, ctx, other, "INSERT INTO tenants(name) VALUES('Synthetic post-snapshot tenant')")
 	dir := t.TempDir()
 	runPG := func(name string, args ...string) {
 		t.Helper()
@@ -69,9 +134,12 @@ func TestLogicalRestoreDrill(t *testing.T) {
 			t.Fatalf("%s: %s (%v)", name, out, err)
 		}
 	}
-	snapshot := time.Now()
 	dump := filepath.Join(dir, "fixture.dump")
-	runPG("pg_dump", "--format=custom", "--file", dump, "--dbname", source.OwnerDSN)
+	runPG("pg_dump", "--format=custom", "--snapshot", snapshotID, "--file", dump, "--dbname", source.OwnerDSN)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recovered, objectMode := recoverDrillObject(t, object, digest)
 	dest := testkit.StartPostgres(t)
 	start := time.Now()
 	runPG("pg_restore", "--exit-on-error", "--single-transaction", "--dbname", dest.BootstrapDSN, dump)
@@ -135,16 +203,13 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	if err != nil || !opened.Created {
 		t.Fatal("open diagnosis after restore", err)
 	}
-	localObject := []byte("%PDF-1.7\nSynthetic recovery object\n%%EOF\n")
-	digest := sha256.Sum256(localObject)
-	archive := filepath.Join(dir, fmt.Sprintf("%x", digest))
-	if err := os.WriteFile(archive, localObject, 0600); err != nil {
+	var expectedHash []byte
+	if err := restored.QueryRow(ctx, "SELECT u.sha256 FROM documents d JOIN uploads u ON u.tenant_id=d.tenant_id AND u.key=d.blob_key AND u.sha256=d.sha256 WHERE d.id=$1", f.doc).Scan(&expectedHash); err != nil {
 		t.Fatal(err)
 	}
-	// Restore an immutable object copy from a local stand-in for the offsite bucket.
-	data, err := os.ReadFile(archive)
-	if err != nil || sha256.Sum256(data) != digest {
-		t.Fatal("object integrity mismatch", err)
+	gotHash := sha256.Sum256(recovered)
+	if !bytes.Equal(gotHash[:], expectedHash) {
+		t.Fatal("recovered manual differs from its restored database record")
 	}
-	t.Logf("dump_age=%s restore_and_smoke=%s tables_matched=%d sign_in=pass manual_read=pass session_open=pass local_object_sha256=%x", start.Sub(snapshot).Round(time.Millisecond), time.Since(start).Round(time.Millisecond), len(expected), digest)
+	t.Logf("dump_age=%s restore_and_smoke=%s tables_matched=%d sign_in=pass manual_read=pass session_open=pass object_store=%s recovered_sha256=%x", start.Sub(snapshot).Round(time.Millisecond), time.Since(start).Round(time.Millisecond), len(expected), objectMode, gotHash)
 }
