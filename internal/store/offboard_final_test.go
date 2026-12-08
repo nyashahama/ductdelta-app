@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
@@ -100,11 +101,44 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
 		t.Fatalf("stale archive released the first offboarding attempt: %v, %q", err, purger.tenant)
 	}
+	if err := primary.Delete(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err == nil || count != 0 {
+		t.Fatalf("used a prior archive without a prior release = %d, %v", count, err)
+	}
+	if err := primary.Put(ctx, original, "image/png", photo); err != nil {
+		t.Fatal(err)
+	}
 	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err != nil || count != 1 {
 		t.Fatalf("renew stale archive = %d, %v", count, err)
 	}
-	var generation string
-	if err := owner.QueryRow(ctx, `SELECT id::text FROM source_archives WHERE source_key=$1`, original).Scan(&generation); err != nil {
+	purger.err = errors.New("could not start physical purge")
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); !errors.Is(err, purger.err) {
+		t.Fatalf("first physical purge failed = %v", err)
+	}
+	runSQL(t, ctx, owner, `UPDATE source_archives SET requested_at=now()-interval '6 days' WHERE source_key=$1`, original)
+	purger.tenant, purger.err = "", nil
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("stale released receipt let offboarding delete a still-present original: %v, %q", err, purger.tenant)
+	}
+	if _, err := primary.Head(ctx, original); err != nil {
+		t.Fatalf("original missing before a fresh receipt: %v", err)
+	}
+	if err := primary.Put(ctx, original, "image/png", bytes.Repeat([]byte("x"), len(photo))); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err == nil || count != 0 {
+		t.Fatalf("a corrupt primary was hidden by a prior archive = %d, %v", count, err)
+	}
+	if err := primary.Put(ctx, original, "image/png", photo); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err != nil || count != 1 {
+		t.Fatalf("renew stale release from primary = %d, %v", count, err)
+	}
+	var generation, destination string
+	if err := owner.QueryRow(ctx, `SELECT id::text,destination FROM source_archives WHERE source_key=$1`, original).Scan(&generation, &destination); err != nil {
 		t.Fatal(err)
 	}
 	purger.err = errors.New("interrupted after removing original")
@@ -115,7 +149,32 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 		t.Fatal(err)
 	}
 	runSQL(t, ctx, owner, `UPDATE source_archives SET requested_at=now()-interval '6 days' WHERE source_key=$1`, original)
-	purger.err = nil
+	purger.tenant, purger.err = "", nil
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("partial purge bypassed the fresh receipt: %v, %q", err, purger.tenant)
+	}
+	_, previousKey, _ := strings.Cut(destination, "/archive/")
+	if err := operator.backup.Delete(ctx, previousKey); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err == nil || count != 0 {
+		t.Fatalf("a missing prior object got a fresh receipt = %d, %v", count, err)
+	}
+	if err := operator.backup.Put(ctx, previousKey, "image/png", bytes.Repeat([]byte("x"), len(photo))); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err == nil || count != 0 {
+		t.Fatalf("a corrupt prior object got a fresh receipt = %d, %v", count, err)
+	}
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("unverified fallback released offboarding: %v, %q", err, purger.tenant)
+	}
+	if err := operator.backup.Put(ctx, previousKey, "image/png", photo); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err != nil || count != 1 {
+		t.Fatalf("renew late partial purge from prior verified copy = %d, %v", count, err)
+	}
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err != nil {
 		t.Fatal(err)
 	}
@@ -123,8 +182,8 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 		t.Fatalf("tenant survived completed purge: %t, %v", exists, err)
 	}
 	var finalGeneration string
-	if err := owner.QueryRow(ctx, `SELECT id::text FROM source_archives WHERE source_key=$1`, original).Scan(&finalGeneration); err != nil || finalGeneration != generation {
-		t.Fatalf("partial purge retry replaced the verified copy: %s, %v", finalGeneration, err)
+	if err := owner.QueryRow(ctx, `SELECT id::text FROM source_archives WHERE source_key=$1`, original).Scan(&finalGeneration); err != nil || finalGeneration == generation {
+		t.Fatalf("partial purge retry did not record a new generation: %s, %v", finalGeneration, err)
 	}
 	if verified, err := storedSource(ctx, owner, original); err != nil || !verified {
 		t.Fatalf("verified receipt did not survive tenant deletion: %t %v", verified, err)

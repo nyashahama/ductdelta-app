@@ -91,22 +91,25 @@ stopped until it can.
    expiry before queuing its originals. Run `ductdelta-admin offboard-tenant
    --tenant-id "$TENANT_ID" --confirm "$TENANT_NAME"` in the owner environment.
    If the command reports a pending archive, run the archive command separately
-   and re-run the owner command. Missing or mismatched primary bytes require
-   recovery before retry. A historical attached photo with no stored digest can
+   and re-run the owner command. A historical attached photo with no stored digest can
    be verified by rerunning `ductdelta-admin archive-originals --limit 20
    --verify-legacy-photos`. This validates the length and decodes the supported
    image format, then records the original bytes' first observed SHA-256 in the
    upload and archive receipt.
 
-First removal requires a verified copy with a generation less than five days
-old, so a 35-day age lock leaves at least 30 days of retention when disposal
-begins. The teardown records its release before calling storage. A partial purge
-can use that same receipt until the generation is 34 days old. If that window
-elapses with the primary already gone, recover the bytes before attempting the
-purge again and treat the missing original as an incident. Check the
-`requested_at`, `verified_at` and `released_at` columns on the backup host to
-diagnose blocked work. The receipt retains the full destination location. Locks
-and lifecycle run on the provider and require independent live verification.
+Every purge attempt needs a verified archive generation less than 120 hours
+old. A 35-day bucket lock leaves at least 30 days of retention when the attempt
+starts. The database commits release evidence before a storage operation. If
+a retry starts after the generation ages out, it queues a fresh copy. The
+archive command uses verified primary bytes when available. If the primary
+returns “not found” after an earlier purge authorization, the command can
+create a new generation from the prior verified copy in the configured
+archive bucket. It checks the earlier copy's original key, byte count and
+SHA-256, writes a new key, then reads it back. Missing or mismatched bytes
+hold cleanup until recovery. Check `requested_at`, `verified_at`, `released_at`
+and `prior_destination` on the backup host to diagnose blocked work. The
+receipt retains the full destination location. The provider enforces bucket
+locks and lifecycle. Verify both on the live account.
 
 ### Database snapshots and restore
 

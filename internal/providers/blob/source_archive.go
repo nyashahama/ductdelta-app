@@ -21,6 +21,7 @@ import (
 )
 
 var originalName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+var archiveGeneration = regexp.MustCompile(`^\d{8}T\d{6}Z-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // OriginalArchiver reads primary objects and creates and verifies offsite copies.
 type OriginalArchiver struct {
@@ -93,11 +94,23 @@ func (a *OriginalArchiver) Copy(ctx context.Context, item domain.SourceArchive) 
 	if receipt.Observed && (item.Kind != "photo" || a.verifyLegacy == nil) {
 		return receipt, errors.New("original has no recorded SHA-256; use --verify-legacy-photos for an eligible photo")
 	}
-	primary, err := a.primary.Get(ctx, item.Key)
-	if err != nil {
-		return receipt, fmt.Errorf("read primary original: %w", err)
+	source, err := a.primary.Get(ctx, item.Key)
+	label := "primary original"
+	if errors.Is(err, ErrNotFound) && item.PriorDestination != "" && !receipt.Observed {
+		// A previous purge may already have removed this primary object. A
+		// same-account, same-source copy can supply bytes for a new generation.
+		prefix := "originals/" + item.Key + "/" + hex.EncodeToString(item.SHA256) + "/"
+		generation, ok := strings.CutPrefix(item.PriorDestination, a.destination+"/"+prefix)
+		if !ok || !archiveGeneration.MatchString(generation) {
+			return receipt, errors.New("prior receipt is outside the configured archive account or original prefix")
+		}
+		source, err = a.backup.Get(ctx, prefix+generation)
+		label = "prior archive original"
 	}
-	defer func() { _ = primary.Close() }()
+	if err != nil {
+		return receipt, fmt.Errorf("read %s: %w", label, err)
+	}
+	defer func() { _ = source.Close() }()
 	file, err := os.CreateTemp("", "ductdelta-original-")
 	if err != nil {
 		return receipt, err
@@ -106,9 +119,9 @@ func (a *OriginalArchiver) Copy(ctx context.Context, item domain.SourceArchive) 
 	if err := os.Remove(file.Name()); err != nil {
 		return receipt, err
 	}
-	digest, err := digestOriginal(io.TeeReader(primary, file), item.Bytes)
+	digest, err := digestOriginal(io.TeeReader(source, file), item.Bytes)
 	if err != nil {
-		return receipt, fmt.Errorf("verify primary original: %w", err)
+		return receipt, fmt.Errorf("verify %s: %w", label, err)
 	}
 	if receipt.Observed {
 		// Legacy rows have no historical digest. Validate the recorded image
@@ -117,7 +130,7 @@ func (a *OriginalArchiver) Copy(ctx context.Context, item domain.SourceArchive) 
 			return receipt, fmt.Errorf("verify legacy photo: %w", err)
 		}
 	} else if !bytes.Equal(digest[:], item.SHA256) {
-		return receipt, errors.New("primary original differs from its recorded SHA-256")
+		return receipt, fmt.Errorf("%s differs from its recorded SHA-256", label)
 	}
 	hexDigest := hex.EncodeToString(digest[:])
 	key := "originals/" + item.Key + "/" + hexDigest + "/" + item.RequestedAt.UTC().Format("20060102T150405Z") + "-" + item.ID

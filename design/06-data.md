@@ -148,10 +148,12 @@ Design points the DDL encodes:
   finalization command checks the recorded delivery or owner decline before it
   removes objects and tenant-owned rows. It first commits archive requests for
   retained original manuals and photos. An object batch starts only after each
-  original has a verified offsite receipt. The first removal uses a generation
-  less than five days old. Interrupted removals can use that generation until
-  it reaches 34 days. The offboarding target is 30 days. The owner-only receipt stores opaque request and evidence
-  references, timestamps, the database login and the delivered archive digest
+  original has a verified offsite generation less than 120 hours old. An
+  interrupted purge renews an older copy before retrying. After a prior
+  authorization, the archive operator may use the preceding verified copy
+  if the primary original is gone. The offboarding target is 30 days.
+  The owner-only receipt stores opaque request and evidence references,
+  timestamps, the database login and the delivered archive digest
   when available. It survives deletion for the audit retention period.
 - Routine retention runs as River jobs. The tenant finalization command records
   its completion on the receipt. The separate backup login can write copy

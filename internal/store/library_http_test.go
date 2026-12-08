@@ -310,8 +310,31 @@ func TestLibraryRegistration(t *testing.T) {
 		t.Fatalf("archive original PDF = %d, %v", count, err)
 	}
 	var cleanupJob int64
-	if err := owner.QueryRow(ctx, `SELECT id FROM river.river_job WHERE kind='delete_document_objects'`).Scan(&cleanupJob); err != nil {
+	var scheduledAt time.Time
+	if err := owner.QueryRow(ctx, `SELECT id,scheduled_at FROM river.river_job WHERE kind='delete_document_objects'`).Scan(&cleanupJob, &scheduledAt); err != nil {
 		t.Fatal(err)
+	}
+	runSQL(t, ctx, owner, `UPDATE source_archives SET released_at=verified_at,
+		requested_at=now()-interval '6 days' WHERE source_key=$1`, originalKey)
+	if _, err := queue.JobRetry(ctx, cleanupJob); err != nil {
+		t.Fatal(err)
+	}
+	await("late manual cleanup requires a fresh archive", func() bool {
+		var state string
+		var next time.Time
+		if err := owner.QueryRow(ctx, `SELECT state::text,scheduled_at FROM river.river_job WHERE id=$1`, cleanupJob).Scan(&state, &next); err != nil {
+			t.Fatal(err)
+		}
+		if state == "completed" {
+			t.Fatal("stale released receipt let manual cleanup delete a still-present original")
+		}
+		return state == "scheduled" && next.After(scheduledAt)
+	})
+	if _, err := objects.Head(ctx, originalKey); err != nil {
+		t.Fatalf("manual original missing before a fresh receipt: %v", err)
+	}
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err != nil || count != 1 {
+		t.Fatalf("renew late manual release = %d, %v", count, err)
 	}
 	if _, err := queue.JobRetry(ctx, cleanupJob); err != nil {
 		t.Fatal(err)

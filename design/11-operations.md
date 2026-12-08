@@ -14,7 +14,12 @@
    requests already in progress can finish within `SHUTDOWN_TIMEOUT` (default 30 s).
    At the deadline it closes remaining connections. Clients retry unconfirmed edits
    with the same idempotency key. River workers stop fetching and finish or release their jobs.
-6. To roll back an expand-only release, redeploy the previous server and worker.
+6. For an expand-only rollback, redeploy the previous server. Reuse the
+   previous worker when it still enforces the current cleanup rules. From
+   migration 88, keep the archive-aware worker and owner cleanup CLI in
+   service during a server rollback. If that cleanup image is unavailable,
+   stop workers with primary storage credentials and suspend offboarding.
+   Follow the [archive cutover runbook](../ops/deployment.md#original-upload-disposition).
    Contract steps ship after the new code has been live for a full release.
    Starting with migration 43, each migration commits its Goose history and
    `schema_compatibility.release_head` together. After an interrupted older deployment,
@@ -127,7 +132,10 @@ destination bytes before recording a receipt. An explicit legacy-photo mode
 validates the existing image and records the first observed SHA-256 where older
 rows lack one. The original PDF remains on primary storage while River waits
 for verification. Final offboarding holds the entire tenant purge on missing or
-failed archive receipts.
+failed archive receipts. Each physical purge attempt requires a copy less
+than 120 hours old. When an interrupted purge has already removed a primary
+object, the backup operator can renew the receipt by verifying and copying
+the previous generation from the same archive bucket.
 
 The [deployment runbook](../ops/deployment.md#original-upload-disposition)
 defines the roles, commands, 35-day prefix lock and checks on the actual

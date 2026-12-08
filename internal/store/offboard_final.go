@@ -57,7 +57,7 @@ func FinalizeTenantOffboarding(ctx context.Context, dsn string, tenant domain.Te
 		err := tx.QueryRow(ctx, offboardingOriginals+`
 			SELECT NOT EXISTS (SELECT FROM originals o
 				LEFT JOIN source_archives a ON (a.tenant_id,a.source_key)=(o.tenant_id,o.key)
-				WHERE a.released_at IS NULL OR a.requested_at<=now()-interval '816 hours'
+				WHERE a.released_at IS NULL OR a.requested_at<=clock_timestamp()-interval '120 hours'
 				   OR a.sha256 IS DISTINCT FROM o.sha256 OR a.bytes IS DISTINCT FROM o.bytes)`, tenant.String()).Scan(&ready)
 		if err != nil {
 			return err

@@ -42,7 +42,12 @@ func enableArchiveOperator(t *testing.T, cluster *testkit.Postgres, owner *pgx.C
 	return dsn.String()
 }
 
-func newArchiveFixture(t *testing.T, primary *libraryObjects, legacy bool) *blob.OriginalArchiver {
+type archiveFixture struct {
+	*blob.OriginalArchiver
+	backup *libraryObjects
+}
+
+func newArchiveFixture(t *testing.T, primary *libraryObjects, legacy bool) archiveFixture {
 	t.Helper()
 	open := func(bucket string, objects *libraryObjects, create bool) *httptest.Server {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -85,7 +90,8 @@ func newArchiveFixture(t *testing.T, primary *libraryObjects, legacy bool) *blob
 		return srv
 	}
 	a := open("primary", primary, false)
-	b := open("archive", &libraryObjects{data: map[string][]byte{}}, true)
+	backup := &libraryObjects{data: map[string][]byte{}}
+	b := open("archive", backup, true)
 	var verifyLegacy func(string, io.Reader) error
 	if legacy {
 		verifyLegacy = app.VerifyLegacyArchivePhoto
@@ -96,7 +102,7 @@ func newArchiveFixture(t *testing.T, primary *libraryObjects, legacy bool) *blob
 	if err != nil {
 		t.Fatal(err)
 	}
-	return archiver
+	return archiveFixture{OriginalArchiver: archiver, backup: backup}
 }
 
 func storedSource(ctx context.Context, owner *pgx.Conn, key string) (bool, error) {

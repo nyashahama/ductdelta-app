@@ -419,19 +419,20 @@ type Site struct {
 }
 
 type SourceArchive struct {
-	TenantID       pgtype.UUID
-	SourceKey      string
-	ID             pgtype.UUID
-	RequestedAt    pgtype.Timestamptz
-	AttemptedAt    pgtype.Timestamptz
-	Kind           string
-	ContentType    string
-	Bytes          int64
-	Sha256         []byte
-	DigestObserved bool
-	Destination    pgtype.Text
-	VerifiedAt     pgtype.Timestamptz
-	ReleasedAt     pgtype.Timestamptz
+	TenantID         pgtype.UUID
+	SourceKey        string
+	ID               pgtype.UUID
+	RequestedAt      pgtype.Timestamptz
+	AttemptedAt      pgtype.Timestamptz
+	Kind             string
+	ContentType      string
+	Bytes            int64
+	Sha256           []byte
+	DigestObserved   bool
+	Destination      pgtype.Text
+	PriorDestination pgtype.Text
+	VerifiedAt       pgtype.Timestamptz
+	ReleasedAt       pgtype.Timestamptz
 }
 
 type Tenant struct {

@@ -38,7 +38,8 @@ func ArchiveOriginals(ctx context.Context, dsn string, limit int,
 		return 0, err
 	}
 	defer pool.Close()
-	rows, err := pool.Query(ctx, `SELECT id::text,tenant_id::text,source_key,kind,content_type,bytes,sha256,requested_at
+	rows, err := pool.Query(ctx, `SELECT id::text,tenant_id::text,source_key,kind,content_type,bytes,sha256,requested_at,
+		coalesce(prior_destination,'')
 		FROM public.source_archives WHERE verified_at IS NULL AND requested_at>now()-interval '120 hours'
 		ORDER BY attempted_at NULLS FIRST, requested_at,id LIMIT $1`, limit)
 	if err != nil {
@@ -46,7 +47,7 @@ func ArchiveOriginals(ctx context.Context, dsn string, limit int,
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.SourceArchive, error) {
 		var a domain.SourceArchive
-		err := row.Scan(&a.ID, &a.Tenant, &a.Key, &a.Kind, &a.ContentType, &a.Bytes, &a.SHA256, &a.RequestedAt)
+		err := row.Scan(&a.ID, &a.Tenant, &a.Key, &a.Kind, &a.ContentType, &a.Bytes, &a.SHA256, &a.RequestedAt, &a.PriorDestination)
 		return a, err
 	})
 	if err != nil {

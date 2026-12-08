@@ -1305,11 +1305,13 @@ CREATE TABLE source_archives (
   sha256 bytea CHECK (length(sha256) = 32),
   digest_observed boolean NOT NULL DEFAULT false,
   destination text,
+  prior_destination text,  -- verified copy for an original previously authorized for purge
   verified_at timestamptz,
   released_at timestamptz,
   PRIMARY KEY (tenant_id, source_key),
   CHECK ((destination IS NULL) = (verified_at IS NULL)),
   CHECK (verified_at IS NULL OR sha256 IS NOT NULL),
+  CHECK (prior_destination IS NULL OR sha256 IS NOT NULL),
   CHECK (released_at IS NULL OR verified_at IS NOT NULL),
   CHECK (NOT digest_observed OR kind = 'photo')
 );
@@ -1333,15 +1335,16 @@ BEGIN
     WHERE tenant_id = p_tenant AND key = p_key AND kind IN ('manual', 'photo') AND purged_at IS NULL
   ON CONFLICT (tenant_id, source_key) DO UPDATE
     SET id=uuidv7(), requested_at=now(), attempted_at=NULL, kind=EXCLUDED.kind, content_type=EXCLUDED.content_type,
-        bytes=EXCLUDED.bytes, sha256=EXCLUDED.sha256, destination=NULL, verified_at=NULL, released_at=NULL
-    WHERE a.requested_at <= now()-interval '816 hours'
-       OR (a.released_at IS NULL AND a.requested_at <= now()-interval '120 hours')
+        bytes=EXCLUDED.bytes, sha256=EXCLUDED.sha256, destination=NULL, verified_at=NULL, released_at=NULL,
+        prior_destination=CASE WHEN a.sha256=EXCLUDED.sha256 AND a.bytes=EXCLUDED.bytes
+          AND (a.released_at IS NOT NULL OR a.prior_destination IS NOT NULL)
+          THEN coalesce(a.destination,a.prior_destination) END
+    WHERE a.requested_at <= clock_timestamp()-interval '120 hours'
        OR (a.sha256 IS NULL AND EXCLUDED.sha256 IS NOT NULL);
   SELECT EXISTS (
     SELECT FROM public.source_archives a JOIN public.uploads u ON (u.tenant_id,u.key)=(a.tenant_id,a.source_key)
     WHERE a.tenant_id=p_tenant AND a.source_key=p_key AND a.verified_at IS NOT NULL
-      AND a.requested_at > now()-interval '816 hours'
-      AND (a.released_at IS NOT NULL OR a.requested_at > now()-interval '120 hours')
+      AND a.requested_at > clock_timestamp()-interval '120 hours'
       AND a.sha256=u.sha256 AND a.bytes=u.bytes
   ) INTO ready;
   IF ready AND p_release THEN

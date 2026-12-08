@@ -8,6 +8,7 @@ type SourceArchive struct {
 	Bytes                              int64
 	SHA256                             []byte
 	RequestedAt                        time.Time
+	PriorDestination                   string // Verified copy retained from an earlier purge authorization.
 }
 
 // SourceArchiveReceipt identifies the copy whose contents the operator read back.
