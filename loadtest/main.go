@@ -29,7 +29,7 @@ func main() {
 }
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: loadtest seed|migrate|probe|providers [flags]")
+		return errors.New("usage: loadtest seed|migrate|prepare-replay|probe|providers [flags]")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	root := flags.String("run-dir", "", "disposable run directory")
@@ -40,6 +40,8 @@ func run(ctx context.Context, args []string) error {
 	}
 	path := *root + "/fixture.json"
 	switch args[0] {
+	case "prepare-replay":
+		return loadseed.PrepareReplay(ctx, os.Getenv("DD_LOAD_OWNER_DSN"), *root)
 	case "migrate":
 		dsn := os.Getenv("DD_LOAD_OWNER_DSN")
 		if err := loadseed.CheckOwnerDSN(ctx, dsn, *root); err != nil {
@@ -108,7 +110,7 @@ func run(ctx context.Context, args []string) error {
 		server := &http.Server{Handler: providerMux(), ReadHeaderTimeout: 5 * time.Second}
 		return serve(ctx, server, *listen)
 	default:
-		return errors.New("usage: loadtest seed|migrate|probe|providers [flags]")
+		return errors.New("usage: loadtest seed|migrate|prepare-replay|probe|providers [flags]")
 	}
 }
 

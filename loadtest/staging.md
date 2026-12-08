@@ -32,12 +32,17 @@ commit as the deployed executables.
 ```sh
 pg_restore --exit-on-error --no-owner --dbname="$DATABASE_OWNER_URL" "$fixture_dir/fixture.dump"
 psql -X --set=ON_ERROR_STOP=1 "$DATABASE_OWNER_URL" -c \
-  'ANALYZE public.pages, public.fault_codes, public.documents, public.document_models, public.jobs, public.fix_records'
+  'ANALYZE public.pages, public.page_search_vectors, public.fault_codes, public.documents, public.document_models, public.jobs, public.fix_records'
 ```
 
-Check the restored counts against `cardinality.csv`, including the `pages` row. Keep this file beside `fixture.json` for the k6 preflight. Restart from a fresh
-synthetic archive if the data or token lifetime falls outside the intended
-test window.
+Check the restored page and search-projection counts against `cardinality.csv`.
+Before traffic, `SELECT count(*) FROM sessions WHERE status='active' AND next_seq=3 AND pending_step_for_seq IS NULL` must return 300 for this fixture.
+Record `SHOW shared_buffers` on the staging database. Keep the fixture’s
+cardinality file beside `fixture.json` for the k6 preflight. Restart from a
+fresh synthetic archive if the data or token lifetime falls outside the
+intended test window. Restore a fresh copy of the exported archive for each
+staging run. Reusing advanced watcher sessions can reach the 40-step cap
+partway through the workload.
 
 ## Start the release processes
 
@@ -96,6 +101,10 @@ A pass requires k6 exit code zero, all 300 watcher VUs opening an authenticated
 stream, cross-instance progress and cards, and the latency and isolation
 gates in the [runtime contract](../design/18-runtime.md#5-load-test-specification-loadtest-k6).
 Use the three servers' `ductdelta_sse_streams_active` gauges to confirm
-concurrency during the sustained stage. Record `k6-summary.json` and the
-database, queue and process observations. Remove the disposable staging
-database and private fixture files after review.
+concurrency during the sustained stage. Record each server’s
+`ductdelta_library_searches_total` before and after the run. The increase by
+`mode` shows how many rankings used hybrid search and how many used text alone.
+The scenario setup issues one vector-only preflight request per server. Save
+those counts alongside `k6-summary.json` and the database, queue and process
+observations. Remove the disposable staging database and private fixture files
+after review.

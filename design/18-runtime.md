@@ -166,7 +166,7 @@ before the pilot and before scaling past 10 tenants.
   750,000 synthetic manual pages with 1024-dim unit vectors, 25,000 fault codes, and
   10,000 historical jobs/fix records. `loadtest/run.sh concurrency` exercises the
   same traffic and connection budget with 50,000 pages. Record its corpus size
-  with the results. The 750,000-page run measures design-point search.
+  with the results. The 750,000-page run measures design-point search. The local full profile uses 3 GiB of PostgreSQL shared buffers. Replays select 300 fresh watcher sessions while retaining earlier events. Record the actual allocation and fresh session count when comparing releases.
 - **k6 scenarios (`loadtest/design_point.js`, 15 min sustained after 3 min ramp):**
   - `api_crud` (about 60% of paced iterations) loads jobs and assets, creates
     and updates jobs, and cancels some jobs.

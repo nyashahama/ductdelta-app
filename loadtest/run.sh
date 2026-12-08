@@ -105,7 +105,7 @@ fi
 if [[ "$profile" == full ]]; then
   maintenance="${DD_LOAD_MAINTENANCE_MEM:-5GB}"
   parallel="${DD_LOAD_INDEX_WORKERS:-4}"
-  shared_buffers="${DD_LOAD_SHARED_BUFFERS:-2GB}"
+  shared_buffers="${DD_LOAD_SHARED_BUFFERS:-3GB}"
 else
   maintenance=128MB
   parallel=1
@@ -145,6 +145,7 @@ if [[ "$mode" != resume ]]; then
   "$run/loadtest" seed -run-dir "$run" -profile "$profile" 2>&1 | tee "$run/seed.log"
 else
   "$run/loadtest" migrate -run-dir "$run"
+  "$run/loadtest" prepare-replay -run-dir "$run"
 fi
 "$bindir/psql" -h "$run/socket" -U ductdelta_bootstrap -d ductdelta_load -X -At -F, -v ON_ERROR_STOP=1 <<'SQL' >"$run/cardinality.csv"
 SELECT 'tenants', count(*) FROM tenants UNION ALL
@@ -156,7 +157,8 @@ SELECT 'shared_buffers_bytes', pg_size_bytes(current_setting('shared_buffers')) 
 SELECT 'fault_codes', count(*) FROM fault_codes UNION ALL
 SELECT 'historical_jobs', count(*) FROM jobs WHERE status = 'closed' UNION ALL
 SELECT 'fix_records', count(*) FROM fix_records UNION ALL
-SELECT 'open_test_sessions', count(*) FROM sessions UNION ALL
+SELECT 'open_test_sessions', count(*) FROM sessions WHERE status IN ('active','concluded') UNION ALL
+SELECT 'fresh_watcher_sessions', count(*) FROM sessions WHERE status='active' AND next_seq=3 AND pending_step_for_seq IS NULL UNION ALL
 SELECT 'database_bytes', pg_database_size(current_database()) UNION ALL
 SELECT 'hnsw_index_bytes', pg_relation_size('pages_embedding');
 SQL
