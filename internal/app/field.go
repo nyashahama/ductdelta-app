@@ -34,11 +34,12 @@ type FieldRepository interface {
 }
 
 type Field struct {
-	repo FieldRepository
+	repo  FieldRepository
+	media UploadMediaVerifier
 }
 
-func NewField(repo FieldRepository) *Field {
-	return &Field{repo: repo}
+func NewField(repo FieldRepository, media ...UploadMediaVerifier) *Field {
+	return &Field{repo: repo, media: firstMediaVerifier(media)}
 }
 
 func (f *Field) CreateJob(ctx context.Context, principal auth.Principal, input domain.JobInput, requestID string) (domain.JobRecord, bool, error) {

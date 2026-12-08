@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -295,19 +294,5 @@ func (r *sessionRow) load(ctx context.Context, tx pgx.Tx) error {
 		r.State.Status, r.State.Awaiting = r.Status, nil
 	}
 	r.StepCount = r.State.StepNumber
-	return nil
-}
-
-func referenceUploads(ctx context.Context, tx pgx.Tx, user domain.UserID, kind string, keys []domain.UploadKey) error {
-	for _, key := range keys {
-		tag, err := tx.Exec(ctx, `UPDATE uploads SET referenced_at=coalesce(referenced_at,now())
-		  WHERE key=$1 AND uploaded_by=$2 AND kind=$3 AND purged_at IS NULL`, key, user.String(), kind)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return fmt.Errorf("%w: upload unavailable", domain.ErrNotFound)
-		}
-	}
 	return nil
 }

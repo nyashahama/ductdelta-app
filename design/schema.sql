@@ -749,6 +749,12 @@ ALTER TABLE fix_records ADD COLUMN create_fingerprint bytea
 REVOKE EXECUTE ON FUNCTION public.delete_tenant(uuid) FROM ductdelta_app;
 
 
+-- 00041_verify_uploaded_media.sql
+
+ALTER TABLE uploads ADD COLUMN media_verified_at timestamptz;
+ALTER TABLE uploads ADD CONSTRAINT uploads_verified_media_kind
+  CHECK (media_verified_at IS NULL OR kind IN ('photo', 'audio'));
+
 -- 00042_retention.sql
 -- A worker commits the withdrawal before deleting the object. An interrupted
 -- deletion remains discoverable even when the next attempt runs on another host.

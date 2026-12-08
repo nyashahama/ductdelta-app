@@ -23,7 +23,13 @@ func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.
 		return nil, "", err
 	}
 	image, contentType, err := media.PreparePhoto(slot.ContentType, data)
-	return image, contentType, mapMediaError(err)
+	if err != nil {
+		return nil, "", mapMediaError(err)
+	}
+	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "photo"); err != nil {
+		return nil, "", err
+	}
+	return image, contentType, nil
 }
 
 // ReadAudio verifies a tenant's uploaded object and the container duration
@@ -36,6 +42,9 @@ func (s *Library) ReadAudio(ctx context.Context, who auth.Principal, key domain.
 	d, err := media.AudioDuration(slot.ContentType, data)
 	if err != nil {
 		return nil, "", 0, mapMediaError(err)
+	}
+	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "audio"); err != nil {
+		return nil, "", 0, err
 	}
 	return data, slot.ContentType, d, nil
 }

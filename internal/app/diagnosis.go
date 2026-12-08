@@ -26,13 +26,14 @@ type Diagnosis struct {
 	log     *slog.Logger
 	slots   chan struct{}
 	workers sync.WaitGroup
+	media   UploadMediaVerifier
 }
 
-func NewDiagnosis(repo *store.Sessions, engine *brain.Engine, root context.Context, log *slog.Logger) *Diagnosis {
+func NewDiagnosis(repo *store.Sessions, engine *brain.Engine, root context.Context, log *slog.Logger, media ...UploadMediaVerifier) *Diagnosis {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12)}
+	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12), media: firstMediaVerifier(media)}
 }
 
 func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.StartSession) (store.SessionChange, error) {
@@ -40,6 +41,12 @@ func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.Start
 		return store.SessionChange{}, err
 	}
 	result, err := d.repo.Start(ctx, p, req)
+	if errors.Is(err, store.ErrUploadUnverified) {
+		if err := verifyUploadMedia(ctx, d.media, p, req.PhotoKeys, req.AudioKey); err != nil {
+			return store.SessionChange{}, err
+		}
+		result, err = d.repo.Start(ctx, p, req)
+	}
 	if err == nil {
 		d.launch(p.TenantID, result.ID, result.Lease)
 	}
@@ -50,6 +57,12 @@ func (d *Diagnosis) Append(ctx context.Context, p auth.Principal, id domain.Sess
 		return store.SessionChange{}, err
 	}
 	result, err := d.repo.Append(ctx, p, id, event)
+	if errors.Is(err, store.ErrUploadUnverified) {
+		if err := d.verifyEventMedia(ctx, p, event); err != nil {
+			return store.SessionChange{}, err
+		}
+		result, err = d.repo.Append(ctx, p, id, event)
+	}
 	if err == nil {
 		d.launch(p.TenantID, result.ID, result.Lease)
 	}

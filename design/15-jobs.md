@@ -61,6 +61,11 @@ domain row's `status = 'failed'` and `failure_reason` so the UI never hangs in `
 | `manual` | 200 MB (≤ 2,000 pages) | `application/pdf` (`%PDF-`) | The API checks the SHA-256 of the uploaded bytes. The worker checks magic bytes and opens the file in PDFium. Encrypted PDFs have a clear `failure_reason` |
 | `import` | 50 MB (≤ 50,000 rows) | `text/csv` (valid UTF-8, optional BOM stripped) | Streamed line-by-line with `encoding/csv` |
 
+A photo or audio slot must pass byte-level validation before an asset or diagnosis
+can reference it. The application checks the actor's upload, decodes or inspects
+the object, and marks the slot as verified. The reference transaction checks that
+marker. Replaying an already accepted asset or event uses the stored result.
+
 **PDFium isolation:** PDF rendering runs **only** in `cmd/worker` (never in `cmd/server`),
 under a non-root container UID, with a per-page 30-second context timeout and bounded
 worker concurrency (`ingest` queue). The pinned PDFium WebAssembly runtime has no guest

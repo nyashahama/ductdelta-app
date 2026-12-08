@@ -342,17 +342,18 @@ type Tenant struct {
 }
 
 type Upload struct {
-	Key          string
-	TenantID     pgtype.UUID
-	Kind         string
-	ContentType  string
-	Bytes        int64
-	Sha256       []byte
-	UploadedBy   pgtype.UUID
-	CreatedAt    pgtype.Timestamptz
-	ReferencedAt pgtype.Timestamptz
-	PurgedAt     pgtype.Timestamptz
-	PurgeReason  pgtype.Text
+	Key             string
+	TenantID        pgtype.UUID
+	Kind            string
+	ContentType     string
+	Bytes           int64
+	Sha256          []byte
+	UploadedBy      pgtype.UUID
+	CreatedAt       pgtype.Timestamptz
+	ReferencedAt    pgtype.Timestamptz
+	PurgedAt        pgtype.Timestamptz
+	MediaVerifiedAt pgtype.Timestamptz
+	PurgeReason     pgtype.Text
 }
 
 type User struct {

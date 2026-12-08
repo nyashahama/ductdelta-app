@@ -340,22 +340,3 @@ func (q *Queries) PatchFieldAsset(ctx context.Context, arg PatchFieldAssetParams
 	)
 	return err
 }
-
-const referenceAssetPhoto = `-- name: ReferenceAssetPhoto :execrows
-UPDATE uploads SET referenced_at = coalesce(referenced_at, now())
-WHERE key = $1 AND uploaded_by = $2
-  AND kind = 'photo' AND purged_at IS NULL
-`
-
-type ReferenceAssetPhotoParams struct {
-	PhotoKey string
-	UserID   pgtype.UUID
-}
-
-func (q *Queries) ReferenceAssetPhoto(ctx context.Context, arg ReferenceAssetPhotoParams) (int64, error) {
-	result, err := q.db.Exec(ctx, referenceAssetPhoto, arg.PhotoKey, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}

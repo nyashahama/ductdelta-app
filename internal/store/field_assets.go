@@ -57,14 +57,8 @@ func (f *Field) CreateAsset(ctx context.Context, actor auth.Principal, input dom
 			return err
 		}
 		if photo.Valid {
-			updated, err := q.ReferenceAssetPhoto(ctx, db.ReferenceAssetPhotoParams{
-				PhotoKey: photo.String, UserID: pgUUID(actor.UserID),
-			})
-			if err != nil {
+			if err := referenceUploads(ctx, tx, actor.UserID, "photo", []domain.UploadKey{*input.NameplatePhotoKey}); err != nil {
 				return err
-			}
-			if updated == 0 {
-				return domain.ErrNotFound
 			}
 		}
 		row, err = q.GetFieldAsset(ctx, id)

@@ -34,11 +34,6 @@ LIMIT sqlc.arg(page_size)::bigint;
 -- name: FindAssetBySerial :one
 SELECT id FROM assets WHERE lower(manufacturer_text) = lower(sqlc.arg(manufacturer)::text) AND serial = sqlc.arg(serial);
 
--- name: ReferenceAssetPhoto :execrows
-UPDATE uploads SET referenced_at = coalesce(referenced_at, now())
-WHERE key = sqlc.arg(photo_key) AND uploaded_by = sqlc.arg(user_id)
-  AND kind = 'photo' AND purged_at IS NULL;
-
 -- name: FieldEquipmentExists :one
 SELECT EXISTS (SELECT 1 FROM equipment_models WHERE id = sqlc.arg(id));
 

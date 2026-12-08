@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
 func fieldAccess(actor auth.Principal) error {
@@ -78,7 +80,14 @@ func (f *Field) CreateAsset(ctx context.Context, actor auth.Principal, input dom
 	if err := validate(fields); err != nil {
 		return domain.AssetRecord{}, false, err
 	}
-	return f.repo.CreateAsset(ctx, actor, input)
+	record, created, err := f.repo.CreateAsset(ctx, actor, input)
+	if errors.Is(err, store.ErrUploadUnverified) && input.NameplatePhotoKey != nil {
+		if err := verifyUploadMedia(ctx, f.media, actor, []domain.UploadKey{*input.NameplatePhotoKey}, ""); err != nil {
+			return domain.AssetRecord{}, false, err
+		}
+		return f.repo.CreateAsset(ctx, actor, input)
+	}
+	return record, created, err
 }
 
 func (f *Field) Asset(ctx context.Context, actor auth.Principal, id domain.AssetID) (domain.AssetDetail, error) {
