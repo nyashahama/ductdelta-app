@@ -29,11 +29,35 @@ func (s *TenantData) StartImport(ctx context.Context, job domain.ImportJob) (dom
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT i.rows_processed,COALESCE(i.rows_created,0),COALESCE(i.rows_updated,0),COALESCE(i.rows_rejected,0),
-			u.key,u.content_type,u.bytes,u.sha256,t.time_zone FROM imports i JOIN uploads u ON u.key=i.file_key
+			u.key,u.content_type,u.bytes,t.time_zone FROM imports i JOIN uploads u ON u.key=i.file_key
 			JOIN tenants t ON t.id=i.tenant_id WHERE i.id=$1 AND u.purged_at IS NULL`, job.ImportID.String()).
-			Scan(&progress.Processed, &progress.Created, &progress.Updated, &progress.Rejected, &slot.Key, &slot.ContentType, &slot.Bytes, &slot.SHA256, &zone)
+			Scan(&progress.Processed, &progress.Created, &progress.Updated, &progress.Rejected, &slot.Key, &slot.ContentType, &slot.Bytes, &zone)
 	})
 	return record, progress, slot, zone, err
+}
+
+// ConfirmImportSource pins the first dry-run download before any batch commits.
+// Older workers also verify the checksum on the upload itself before each attempt.
+func (s *TenantData) ConfirmImportSource(ctx context.Context, job domain.ImportJob, digest []byte) error {
+	return WithTenantTx(ctx, s.pool, job.TenantID.String(), func(tx pgx.Tx) error {
+		var key string
+		err := tx.QueryRow(ctx, `UPDATE imports SET source_sha256=$2
+			WHERE id=$1 AND status='running' AND (source_sha256=$2 OR
+				(source_sha256 IS NULL AND mode='dry_run' AND rows_processed=0))
+			RETURNING file_key`, job.ImportID.String(), digest).Scan(&key)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUploadDigestMismatch
+		}
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE uploads SET sha256=$2
+			WHERE key=$1 AND kind='import' AND purged_at IS NULL AND (sha256 IS NULL OR sha256=$2)`, key, digest)
+		if err == nil && tag.RowsAffected() != 1 {
+			return ErrUploadDigestMismatch
+		}
+		return err
+	})
 }
 
 func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, record domain.ImportRecord, batch []domain.ImportRow, expected int) error {

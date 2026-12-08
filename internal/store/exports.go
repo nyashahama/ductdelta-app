@@ -28,7 +28,7 @@ var exportTableQueries = []struct{ name, query string }{
 	{"parts_used", `SELECT to_jsonb(t) FROM parts_used t ORDER BY id`},
 	{"refrigerant_log", `SELECT to_jsonb(t) FROM refrigerant_log t ORDER BY id`},
 	{"callbacks", `SELECT to_jsonb(t) FROM callbacks t ORDER BY id`},
-	{"imports", `SELECT to_jsonb(t)-'rows_processed' FROM imports t ORDER BY id`},
+	{"imports", `SELECT to_jsonb(t)-ARRAY['rows_processed','source_sha256'] FROM imports t ORDER BY id`},
 	{"audit_log", `SELECT to_jsonb(t) FROM audit_log t ORDER BY id`},
 }
 

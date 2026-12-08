@@ -21,7 +21,7 @@ func TestCallbackEvidenceUpgradeAtDesignPoint(t *testing.T) {
 	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
 		t.Fatal(err)
 	}
-	migrations := callbackMigrationProvider(t, pg.OwnerDSN)
+	migrations := testMigrationProvider(t, pg.OwnerDSN)
 	if _, err := migrations.DownTo(ctx, 82); err != nil {
 		t.Fatal(err)
 	}

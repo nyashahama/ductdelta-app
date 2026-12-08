@@ -20,7 +20,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
 )
 
-func callbackMigrationProvider(t *testing.T, ownerDSN string) *goose.Provider {
+func testMigrationProvider(t *testing.T, ownerDSN string) *goose.Provider {
 	t.Helper()
 	ownerConfig, err := pgx.ParseConfig(ownerDSN)
 	if err != nil {
@@ -38,7 +38,7 @@ func callbackMigrationProvider(t *testing.T, ownerDSN string) *goose.Provider {
 func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	ctx := t.Context()
 	pg := testkit.StartPostgres(t)
-	migrations := callbackMigrationProvider(t, pg.OwnerDSN)
+	migrations := testMigrationProvider(t, pg.OwnerDSN)
 	if _, err := migrations.UpTo(ctx, 82); err != nil {
 		t.Fatal(err)
 	}

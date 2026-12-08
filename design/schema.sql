@@ -1271,3 +1271,22 @@ LANGUAGE sql STABLE STRICT SET search_path = pg_catalog AS $$
               AND public.vector_dims(value)=1024 AND public.vector_norm(value) BETWEEN 0.5 AND 2
     THEN value::public.halfvec(1024) END;
 $$;
+
+-- 00087_import_source_digest.sql
+ALTER TABLE public.imports ADD COLUMN source_sha256 bytea
+  CHECK (source_sha256 IS NULL OR length(source_sha256) = 32);
+
+-- Older workers checked a declared upload checksum on every full download.
+UPDATE public.imports i SET source_sha256=u.sha256
+FROM public.uploads u WHERE u.key=i.file_key AND u.sha256 IS NOT NULL;
+
+-- During a rolling deployment older callers do not supply the new column.
+CREATE FUNCTION public.import_declared_digest() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  SELECT u.sha256 INTO NEW.source_sha256 FROM public.uploads u WHERE u.key=NEW.file_key;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER import_declared_digest BEFORE INSERT ON public.imports
+  FOR EACH ROW WHEN (NEW.source_sha256 IS NULL) EXECUTE FUNCTION public.import_declared_digest();

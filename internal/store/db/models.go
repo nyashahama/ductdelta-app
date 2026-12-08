@@ -219,6 +219,7 @@ type Import struct {
 	FinishedAt     pgtype.Timestamptz
 	FailureReason  pgtype.Text
 	RowsProcessed  int32
+	SourceSha256   []byte
 }
 
 type ImportRejection struct {

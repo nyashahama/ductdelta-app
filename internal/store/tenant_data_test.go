@@ -167,6 +167,33 @@ func TestTenantDataHTTP(t *testing.T) {
 	if raw := objects.contents(report); !bytes.Contains(raw, []byte("row_number,external_ref,name,address,error")) || !bytes.Contains(raw, []byte("Missing Name")) {
 		t.Fatalf("wrong rejected CSV: %q", raw)
 	}
+	original := objects.contents(key)
+	replacement := bytes.Replace(original, []byte("First Site"), []byte("Other Site"), 1)
+	if err := objects.Put(ctx, key, "text/csv", replacement); err != nil {
+		t.Fatal(err)
+	}
+	changedID := uuidText(t, ctx, owner)
+	assertStatus(request(http.MethodPost, "/v1/imports", "admin", map[string]string{
+		"id": changedID, "kind": "sites", "file_key": key, "mode": "apply",
+	}), http.StatusAccepted)
+	var changed domain.ImportRecord
+	await("apply after the CSV changed", func() bool {
+		w := request(http.MethodGet, "/v1/imports/"+changedID, "admin", nil)
+		assertStatus(w, http.StatusOK)
+		if err := json.Unmarshal(w.Body.Bytes(), &changed); err != nil {
+			t.Fatal(err)
+		}
+		return changed.Status == "done" || changed.Status == "failed"
+	})
+	if err := owner.QueryRow(ctx, "SELECT count(*) FROM sites WHERE tenant_id=$1", tenant).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if changed.Status != "failed" || changed.FailureReason == nil || count != 0 {
+		t.Fatalf("changed CSV after dry run: status=%s, failure=%v, sites written=%d", changed.Status, changed.FailureReason, count)
+	}
+	if err := objects.Put(ctx, key, "text/csv", original); err != nil {
+		t.Fatal(err)
+	}
 	first := sites("apply")
 	if first.RowsCreated == nil || *first.RowsCreated != 1 {
 		t.Fatalf("site apply = %+v", first)
@@ -257,6 +284,9 @@ func TestTenantDataHTTP(t *testing.T) {
 	}
 	if _, ok := members["tables/auth_sessions.ndjson"]; ok {
 		t.Fatal("archive includes auth sessions")
+	}
+	if bytes.Contains(members["tables/imports.ndjson"], []byte("source_sha256")) {
+		t.Fatal("export includes the internal CSV verification field")
 	}
 	for _, name := range []string{"sites", "fix_records", "jobs", "assets"} {
 		if bytes.Contains(members["tables/"+name+".ndjson"], []byte("create_fingerprint")) {

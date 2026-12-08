@@ -71,17 +71,20 @@ func (s *TenantData) CreateImport(ctx context.Context, p auth.Principal, in doma
 		if err != nil {
 			return libraryError(err)
 		}
+		var sourceDigest []byte
 		if in.Mode == "apply" {
-			var preview bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM imports WHERE file_key=$1 AND kind=$2 AND mode='dry_run' AND status='done')`, upload, in.Kind).Scan(&preview); err != nil {
+			err = tx.QueryRow(ctx, `SELECT i.source_sha256 FROM imports i
+				WHERE i.file_key=$1 AND i.kind=$2 AND i.mode='dry_run' AND i.status='done'
+				ORDER BY i.finished_at DESC NULLS LAST,i.id DESC LIMIT 1`, upload, in.Kind).Scan(&sourceDigest)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
-			if !preview {
-				return fmt.Errorf("%w: run a dry run before applying this CSV", domain.ErrConflict)
+			if len(sourceDigest) == 0 {
+				return fmt.Errorf("%w: run a new dry run before applying this CSV", domain.ErrConflict)
 			}
 		}
-		out, err = importRecord(tx.QueryRow(ctx, `INSERT INTO imports (id,tenant_id,kind,file_key,mode,requested_by)
-			VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+importCols, in.ID.String(), p.TenantID.String(), in.Kind, upload, in.Mode, p.UserID.String()))
+		out, err = importRecord(tx.QueryRow(ctx, `INSERT INTO imports (id,tenant_id,kind,file_key,mode,requested_by,source_sha256)
+			VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+importCols, in.ID.String(), p.TenantID.String(), in.Kind, upload, in.Mode, p.UserID.String(), sourceDigest))
 		if err != nil {
 			return err
 		}

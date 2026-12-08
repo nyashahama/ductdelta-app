@@ -59,11 +59,17 @@ func (s *TenantDataWorker) processImport(ctx context.Context, job domain.ImportJ
 	if err != nil {
 		return err
 	}
-	file, err := s.downloadCSV(ctx, slot)
+	file, digest, err := s.downloadCSV(ctx, slot)
 	if err != nil {
 		return err
 	}
 	defer removeTenantDataTemp(file)
+	if err := s.repo.ConfirmImportSource(ctx, job, digest); err != nil {
+		if errors.Is(err, store.ErrUploadDigestMismatch) {
+			return fmt.Errorf("%w: could not match the source bytes. Upload the intended CSV and run a new dry run", ErrInvalidImportFile)
+		}
+		return err
+	}
 	if err := checkCSVStructure(file); err != nil {
 		return err
 	}
@@ -147,32 +153,32 @@ func (s *TenantDataWorker) processImport(ctx context.Context, job domain.ImportJ
 	return s.repo.CompleteImport(ctx, job, report)
 }
 
-func (s *TenantDataWorker) downloadCSV(ctx context.Context, slot store.UploadSlot) (*os.File, error) {
+func (s *TenantDataWorker) downloadCSV(ctx context.Context, slot store.UploadSlot) (*os.File, []byte, error) {
 	if slot.Bytes < 1 || slot.Bytes > maxCSVBytes || slot.ContentType != "text/csv" {
-		return nil, fmt.Errorf("%w: upload a CSV within 50 MiB", ErrInvalidImportFile)
+		return nil, nil, fmt.Errorf("%w: upload a CSV within 50 MiB", ErrInvalidImportFile)
 	}
 	body, err := s.objects.Get(ctx, slot.Key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = body.Close() }()
 	file, err := os.CreateTemp("", "ductdelta-import-*.csv")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	hash := sha256.New()
 	size, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(body, slot.Bytes+1))
-	if err == nil && (size != slot.Bytes || (len(slot.SHA256) > 0 && !bytes.Equal(hash.Sum(nil), slot.SHA256))) {
-		err = fmt.Errorf("%w: uploaded bytes differ from the upload slot", ErrInvalidImportFile)
+	if err == nil && size != slot.Bytes {
+		err = fmt.Errorf("%w: uploaded size differs from the upload slot", ErrInvalidImportFile)
 	}
 	if err == nil {
 		_, err = file.Seek(0, io.SeekStart)
 	}
 	if err != nil {
 		removeTenantDataTemp(file)
-		return nil, err
+		return nil, nil, err
 	}
-	return file, nil
+	return file, hash.Sum(nil), nil
 }
 
 func csvInput(r io.Reader) *csv.Reader {
