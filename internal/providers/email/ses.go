@@ -51,7 +51,10 @@ func (s *sesSender) SendReceipt(ctx context.Context, message domain.EmailMessage
 	}
 	input := &sesv2.SendEmailInput{
 		FromEmailAddress: aws.String(s.from),
-		Destination:      &types.Destination{ToAddresses: []string{message.To}},
+		ConfigurationOverrides: &types.ConfigurationOverrides{Tracking: &types.TrackingConfigurationOverrides{
+			ClickTrackingEnabled: types.FeatureStatusDisabled, OpenTrackingEnabled: types.FeatureStatusDisabled,
+		}},
+		Destination: &types.Destination{ToAddresses: []string{message.To}},
 		Content: &types.EmailContent{Simple: &types.Message{
 			Subject: text(body.Subject), Body: &types.Body{Html: text(body.HTML), Text: text(body.Text)},
 		}},

@@ -59,14 +59,18 @@ func TestSESDisablesWireRetriesAndTagsMessage(t *testing.T) {
 	message := domain.EmailMessage{IdempotencyKey: "sign-in:synthetic", To: "example@example.test"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			ConfigurationSetName string
-			EmailTags            []struct{ Name, Value string }
+			ConfigurationSetName   string
+			ConfigurationOverrides struct {
+				Tracking struct{ ClickTrackingEnabled, OpenTrackingEnabled string }
+			}
+			EmailTags []struct{ Name, Value string }
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
 		if r.URL.Path != "/v2/email/outbound-emails" || !strings.Contains(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256") ||
-			body.ConfigurationSetName != "send-events" || len(body.EmailTags) != 1 ||
+			body.ConfigurationSetName != "send-events" || body.ConfigurationOverrides.Tracking.ClickTrackingEnabled != "DISABLED" ||
+			body.ConfigurationOverrides.Tracking.OpenTrackingEnabled != "DISABLED" || len(body.EmailTags) != 1 ||
 			body.EmailTags[0].Name != "ductdelta_ref" || body.EmailTags[0].Value != DeliveryReference(message.IdempotencyKey) {
 			t.Errorf("unexpected SES request %s %+v", r.URL.Path, body)
 		}
