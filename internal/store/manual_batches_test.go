@@ -122,7 +122,12 @@ func TestManualBatchRestartRecoversOneAmbiguousDispatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := batch.RunCycle(ctx); err == nil {
+	if err := batch.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	counts(`SELECT count(*) FROM river.river_job WHERE kind='manual_batch_tenant_cycle' AND args->>'tenant_id'='`+libraryTenant+`'`, 1)
+	tenant, _ := domain.ParseTenantID(libraryTenant)
+	if err := batch.RunTenantCycle(ctx, tenant); err == nil {
 		t.Fatal("ambiguous submission returned success")
 	}
 	counts(`SELECT count(*) FROM manual_batch_calls WHERE status='uncertain' AND reservation_id IS NOT NULL`, 3)
@@ -131,7 +136,7 @@ func TestManualBatchRestartRecoversOneAmbiguousDispatch(t *testing.T) {
 	// A new service has only committed database state and the provider API.
 	batch = app.NewManualBatches(store.NewLibraryStore(pool, queue), store.NewModelBudget(pool), analyzer, objects)
 	age()
-	if err := batch.RunCycle(ctx); err != nil {
+	if err := batch.RunTenantCycle(ctx, tenant); err != nil {
 		t.Fatal(err)
 	}
 	counts(`SELECT count(*) FROM manual_batch_calls WHERE status='uncertain'`, 3)
@@ -139,7 +144,7 @@ func TestManualBatchRestartRecoversOneAmbiguousDispatch(t *testing.T) {
 	provider.visible = true
 	provider.mu.Unlock()
 	age()
-	if err := batch.RunCycle(ctx); err != nil {
+	if err := batch.RunTenantCycle(ctx, tenant); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range pages[:2] {
@@ -155,9 +160,26 @@ func TestManualBatchRestartRecoversOneAmbiguousDispatch(t *testing.T) {
 	counts(`SELECT count(*) FROM model_call_reservations`, 0)
 	counts(`SELECT count(*) FROM llm_calls WHERE purpose='classify_page' AND cost_usd > 0`, 2)
 	counts(`SELECT count(*) FROM audit_log WHERE action='manual_batch_needs_reconciliation'`, 1)
-	if err := batch.RunCycle(ctx); err != nil {
+	if err := batch.RunTenantCycle(ctx, tenant); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.MarkOffboarding(ctx, cluster.OwnerDSN, tenant, "Tenant A"); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, ctx, owner, `UPDATE uploads SET created_at=now()-interval '11 minutes' WHERE tenant_id=$1`, tenant.String())
+	runSQL(t, ctx, owner, `UPDATE river.river_job SET state='running' WHERE kind='manual_batch_tenant_cycle'`)
+	purger := &offboardPurger{}
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, tenant, "Tenant A", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("final offboarding did not wait for a running manual batch: %v", err)
+	}
+	runSQL(t, ctx, owner, `UPDATE river.river_job SET state='available' WHERE kind='manual_batch_tenant_cycle'`)
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, tenant, "Tenant A", purger); err != nil {
+		t.Fatalf("final offboarding after worker stopped: %v", err)
+	}
+	if err := repo.EnqueueManualBatchTenant(ctx, tenant); err != nil {
+		t.Fatalf("stale discovery: %v", err)
+	}
+	counts(`SELECT count(*) FROM river.river_job WHERE args->>'tenant_id'='`+libraryTenant+`'`, 0)
 	provider.mu.Lock()
 	defer provider.mu.Unlock()
 	if provider.posts != 1 || provider.unexpectedResults == 0 {

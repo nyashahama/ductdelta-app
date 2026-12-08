@@ -27,6 +27,9 @@ func FinalizeTenantOffboarding(ctx context.Context, dsn string, tenant domain.Te
 	}
 	defer pool.Close()
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := lockManualBatchScheduling(ctx, tx, tenant); err != nil {
+			return err
+		}
 		q := db.New(tx)
 		row, err := q.AdminTenantLock(ctx, pgtype.UUID{Bytes: tenant, Valid: true})
 		if errors.Is(err, pgx.ErrNoRows) {

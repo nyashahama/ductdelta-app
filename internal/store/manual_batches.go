@@ -102,6 +102,39 @@ func (s *LibraryStore) DueManualBatchTenants(ctx context.Context) ([]domain.Tena
 	})
 }
 
+func lockManualBatchScheduling(ctx context.Context, tx pgx.Tx, tenant domain.TenantID) error {
+	return lockLibraryKey(ctx, tx, tenant.String(), "manual_batch", "schedule")
+}
+
+func (s *LibraryStore) EnqueueManualBatchTenant(ctx context.Context, tenant domain.TenantID) error {
+	return WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
+		if err := lockManualBatchScheduling(ctx, tx, tenant); err != nil {
+			return err
+		}
+		active, err := manualBatchTenantActive(ctx, tx, tenant)
+		if err != nil || !active {
+			return err
+		}
+		return s.enqueue(ctx, tx, domain.ManualBatchTenantCycle{Tenant: tenant})
+	})
+}
+
+func (s *LibraryStore) ManualBatchTenantActive(ctx context.Context, tenant domain.TenantID) (bool, error) {
+	var active bool
+	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
+		var err error
+		active, err = manualBatchTenantActive(ctx, tx, tenant)
+		return err
+	})
+	return active, err
+}
+
+func manualBatchTenantActive(ctx context.Context, tx pgx.Tx, tenant domain.TenantID) (bool, error) {
+	var active bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM tenants WHERE id=$1 AND status='active')`, tenant.String()).Scan(&active)
+	return active, err
+}
+
 func (s *LibraryStore) ClaimManualBatch(ctx context.Context, tenant domain.TenantID) ([]ManualBatchCall, error) {
 	var calls []ManualBatchCall
 	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {

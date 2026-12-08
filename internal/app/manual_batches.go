@@ -36,7 +36,7 @@ func (s *ManualBatches) Analyze(ctx context.Context, page domain.ProcessPage, te
 	})
 }
 
-func (s *ManualBatches) RunCycle(ctx context.Context) error {
+func (s *ManualBatches) Schedule(ctx context.Context) error {
 	tenants, err := s.repo.DueManualBatchTenants(ctx)
 	if err != nil {
 		return err
@@ -46,9 +46,17 @@ func (s *ManualBatches) RunCycle(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return errors.Join(result, ctx.Err())
 		}
-		result = errors.Join(result, s.checkActive(ctx, tenant), s.submitQueued(ctx, tenant))
+		result = errors.Join(result, s.repo.EnqueueManualBatchTenant(ctx, tenant))
 	}
 	return result
+}
+
+func (s *ManualBatches) RunTenantCycle(ctx context.Context, tenant domain.TenantID) error {
+	active, err := s.repo.ManualBatchTenantActive(ctx, tenant)
+	if err != nil || !active {
+		return err
+	}
+	return errors.Join(s.checkActive(ctx, tenant), s.submitQueued(ctx, tenant))
 }
 
 func (s *ManualBatches) submitQueued(ctx context.Context, tenant domain.TenantID) error {

@@ -102,6 +102,12 @@ type ProcessPage struct {
 
 func (ProcessPage) Kind() string { return "process_page" }
 
+type ManualBatchTenantCycle struct {
+	Tenant TenantID `json:"tenant_id" river:"unique"`
+}
+
+func (ManualBatchTenantCycle) Kind() string { return "manual_batch_tenant_cycle" }
+
 type FinishDocument IngestDocument
 
 func (FinishDocument) Kind() string { return "finish_document" }
