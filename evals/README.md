@@ -48,6 +48,31 @@ No API key or network access is required. Keep real customer cases and their
 results in private storage. Live accuracy, provider latency, token use, and
 cost require an approved provider-backed run.
 
+## Comparing changes
+
+The default `just bench` run must match the bundled synthetic baseline. That
+baseline is a compact record of the ten cases measured at
+`fdf93c6050069f4bd4943885c2afe652348c9f78`. It records the case IDs, scoring
+eligibility, terminal cause scores and required safety checks. The release
+candidate must pass every safety assertion and preserve aggregate top-three
+accuracy across the same scored cases.
+
+Each new full report includes the source revision and a SHA-256 fingerprint of
+the inputs it actually read. The comparison rejects changed fixtures, modes,
+case sets, safety coverage, failed executions and inconsistent totals. To
+compare two saved reports, use their owner-readable artifact files.
+
+```sh
+go run ./cmd/bench compare accepted.json candidate.json
+```
+
+The command prints only aggregate counts. A nonzero exit status means that
+comparison failed. For an alternate offline case directory, supply
+`-baseline accepted.json` to check the run before the command exits. When
+the cases or corpus change, measure and review a new reference on the
+previously accepted code revision using the new fixtures. Keep private
+references in the team's approved storage.
+
 ## Provider-backed benchmark
 
 The live runner requires a separate, approved spending ceiling and a configured

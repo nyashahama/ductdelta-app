@@ -224,6 +224,8 @@ and its three highest-likelihood hypotheses for known-cause cases, totals the
 required safety assertions, and lists oracle failures by case. The on-demand
 workflow runs the same gate, including tenant-scoped production retrieval and
 reciprocal rank fusion checks against disposable PostgreSQL 18 with pgvector.
+The gate also compares top-three accuracy and required safety coverage with a
+measured reference for the same mode, cases and fixture fingerprint.
 
 ### Required 10-case synthetic eval matrix (in-repo, CI-on-demand)
 

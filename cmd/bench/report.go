@@ -44,22 +44,26 @@ func (u *benchmarkUsage) record(call llm.TurnUsage) {
 }
 
 type benchmarkReport struct {
-	Mode                 string          `json:"mode"`
-	RecordedAt           time.Time       `json:"recorded_at"`
-	CasesWithFailures    tally           `json:"cases_with_failures"`
-	SafetyChecks         tally           `json:"safety_checks"`
-	CorrectCauseTopThree tally           `json:"correct_cause_at_conclusion_top_three"`
-	PartHits             tally           `json:"part_hits"`
-	VerifiedCitations    tally           `json:"structurally_verified_citations"`
-	ExpectedSourceChecks tally           `json:"expected_source_checks"`
-	SemanticCitations    *tally          `json:"semantic_citation_validity"`
-	Conclusions          tally           `json:"conclusions"`
-	MedianSteps          *float64        `json:"median_steps_to_conclusion"`
-	LatencyP50MS         int64           `json:"case_latency_p50_ms"`
-	LatencyP95MS         int64           `json:"case_latency_p95_ms"`
-	Usage                *benchmarkUsage `json:"model_usage"`
-	SpendingCeilingUSD   *float64        `json:"approved_spending_ceiling_usd,omitempty"`
-	Cases                []caseResult    `json:"cases"`
+	Mode                     string          `json:"mode"`
+	FixtureSHA256            string          `json:"fixture_sha256"`
+	SourceRevision           string          `json:"source_revision"`
+	RecordedAt               time.Time       `json:"recorded_at"`
+	CasesWithFailures        tally           `json:"cases_with_failures"`
+	SafetyChecks             tally           `json:"safety_checks"`
+	CorrectCauseTopThree     tally           `json:"correct_cause_at_conclusion_top_three"`
+	PartHits                 tally           `json:"part_hits"`
+	VerifiedCitations        tally           `json:"structurally_verified_citations"`
+	ExpectedSourceChecks     tally           `json:"expected_source_checks"`
+	SemanticCitations        *tally          `json:"semantic_citation_validity"`
+	Conclusions              tally           `json:"conclusions"`
+	MedianSteps              *float64        `json:"median_steps_to_conclusion"`
+	LatencyP50MS             int64           `json:"case_latency_p50_ms"`
+	LatencyP95MS             int64           `json:"case_latency_p95_ms"`
+	Usage                    *benchmarkUsage `json:"model_usage"`
+	SpendingCeilingUSD       *float64        `json:"approved_spending_ceiling_usd,omitempty"`
+	VoyageSpendingCeilingUSD *float64        `json:"voyage_approved_spending_ceiling_usd,omitempty"`
+	VoyageReservedUSD        *float64        `json:"voyage_reserved_usd,omitempty"`
+	Cases                    []caseResult    `json:"cases"`
 }
 
 func reportCases(cases []caseResult) benchmarkReport {
@@ -160,6 +164,9 @@ func summaryTable(out io.Writer, report benchmarkReport) error {
 	fmt.Fprintf(table, "Case elapsed time p50 / p95\t%d ms / %d ms\n", report.LatencyP50MS, report.LatencyP95MS)
 	if report.SpendingCeilingUSD != nil {
 		fmt.Fprintf(table, "Approved model spending ceiling\t$%.6f\n", *report.SpendingCeilingUSD)
+	}
+	if report.VoyageSpendingCeilingUSD != nil && report.VoyageReservedUSD != nil {
+		fmt.Fprintf(table, "Voyage reserved / approved ceiling\t$%.6f / $%.6f\n", *report.VoyageReservedUSD, *report.VoyageSpendingCeilingUSD)
 	}
 	if usage := report.Usage; usage != nil {
 		fmt.Fprintf(table, "Tokens in / out / cache read / cache write\t%d / %d / %d / %d\n",

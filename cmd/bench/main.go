@@ -40,11 +40,12 @@ type observation struct {
 	Pivot bool
 }
 type caseResult struct {
-	ID        string          `json:"id"`
-	Steps     int             `json:"steps"`
-	LatencyMS int64           `json:"latency_ms"`
-	Concluded bool            `json:"concluded"`
-	Usage     *benchmarkUsage `json:"model_usage,omitempty"`
+	ID              string          `json:"id"`
+	Steps           int             `json:"steps"`
+	LatencyMS       int64           `json:"latency_ms"`
+	ExecutionFailed bool            `json:"execution_failed,omitempty"`
+	Concluded       bool            `json:"concluded"`
+	Usage           *benchmarkUsage `json:"model_usage,omitempty"`
 	caseAssessment
 }
 
@@ -78,11 +79,23 @@ type causeAssessment struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "compare" {
+		if err := compareSaved(os.Stdout, os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	const syntheticCases = "evals/cases"
 	dir := flag.String("cases", syntheticCases, "Directory with synthetic-inputs.json and synthetic-oracle.json.")
 	resultsDir := flag.String("results-dir", "evals/results", "Directory for local report artifacts.")
+	baseline := flag.String("baseline", "", "Accepted JSON report to compare against. Defaults to the measured baseline for the bundled synthetic cases.")
 	flag.Parse()
-	result, err := runAll(context.Background(), *dir)
+	fixtures, err := loadBenchmarkFixtures(*dir, false)
+	var result []caseResult
+	if err == nil {
+		result, err = runScenarios(context.Background(), fixtures.Inputs, fixtures.Oracle)
+	}
 	if err != nil {
 		if filepath.Clean(*dir) == syntheticCases {
 			fmt.Fprintln(os.Stderr, err)
@@ -92,6 +105,10 @@ func main() {
 		os.Exit(1)
 	}
 	report := reportCases(result)
+	report.FixtureSHA256, report.SourceRevision = fixtures.SHA256, sourceRevision()
+	if *baseline == "" && filepath.Clean(*dir) == syntheticCases {
+		*baseline = filepath.Join(syntheticCases, "synthetic-baseline.json")
+	}
 	path, err := writeResult(*resultsDir, report)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -102,11 +119,21 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, "Saved benchmark result to", path)
+	var comparisonErr error
+	if *baseline != "" {
+		comparisonErr = checkBaseline(os.Stderr, *baseline, report)
+		if comparisonErr != nil {
+			fmt.Fprintln(os.Stderr, comparisonErr)
+		}
+	}
 	if filepath.Clean(*dir) != syntheticCases {
 		report.Cases = nil
 	}
 	if err := writeJSON(os.Stdout, report); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if comparisonErr != nil {
 		os.Exit(1)
 	}
 	for _, test := range result {
@@ -126,14 +153,14 @@ func load[T any](path string) ([]T, error) {
 	return items, err
 }
 func runAll(ctx context.Context, dir string) ([]caseResult, error) {
-	tests, err := load[scenario](filepath.Join(dir, "synthetic-inputs.json"))
+	fixtures, err := loadBenchmarkFixtures(dir, false)
 	if err != nil {
 		return nil, err
 	}
-	want, err := load[expectation](filepath.Join(dir, "synthetic-oracle.json"))
-	if err != nil {
-		return nil, err
-	}
+	return runScenarios(ctx, fixtures.Inputs, fixtures.Oracle)
+}
+
+func runScenarios(ctx context.Context, tests []scenario, want []expectation) ([]caseResult, error) {
 	oracle := map[string]expectation{}
 	for _, w := range want {
 		if _, ok := oracle[w.ID]; ok {
@@ -153,6 +180,7 @@ func runAll(ctx context.Context, dir string) ([]caseResult, error) {
 		result := caseResult{ID: test.ID, Steps: len(got.Cards), LatencyMS: time.Since(start).Milliseconds(),
 			Concluded: terminalConclusion(got.Cards), caseAssessment: assessCase(w, got)}
 		if err != nil {
+			result.ExecutionFailed = true
 			result.Problems = append(result.Problems, "simulation failed: "+err.Error())
 		}
 		results = append(results, result)
