@@ -15,6 +15,8 @@
 | 2026-12-08 | Release `4d7c373`, migration 84, operator file arguments | Fresh synthetic dump | 1.015 s | 42 tables matched | Supplied PDF hash verified | Passed |
 | 2026-12-08 | Release `a37fa09`, two local S3 buckets | 3.965 s | 216 ms | 42 tables matched | Recovered deleted PDF matched stored digest | Passed |
 | 2026-12-08 | Release `a37fa09`, operator file arguments | Fresh synthetic dump | 1.233 s | 42 tables matched | Retained upload and attachment matched | Passed |
+| 2026-12-08 | Release `1ef2cf4`, two local S3 buckets | 25.620 s | 1.833 s | 42 tables matched | Deleted PDF restored and hash verified | Passed |
+| 2026-12-08 | Release `1ef2cf4`, operator file arguments | Fresh synthetic dump | 2.877 s | 42 tables matched | Retained upload and attachment matched | Passed |
 
 The restored runtime role signed in with an email code, read a tenant manual page and opened a new diagnostic session. The database dump and the expected counts shared an exported snapshot. A separate transaction committed a new tenant after that snapshot. The restored database contained exactly the expected rows.
 
@@ -47,5 +49,7 @@ just pitr-drill
 ```
 
 On `a37fa09` the point-in-time restore and service checks took 155 ms. The separate operator-file drill also matched a PNG that the application had verified and attached without a client checksum.
+
+On `1ef2cf4`, recovery to 12:28:01.521893 UTC and the three service checks took 966 ms. The earlier edit and its receipt survived, replay deduplicated the request, and the later edit was absent. This drill and both logical restores ran while PostgreSQL built a separate 750,000-page search index on the same workstation.
 
 The local drill forces a WAL switch. The pilot needs its actual archive lag, timed managed restore and recovery from a recent offsite dump and object under the separate backup account. Record those measurements here. [Recovery procedure](../design/11-operations.md)

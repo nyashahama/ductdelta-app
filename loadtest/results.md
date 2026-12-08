@@ -22,9 +22,24 @@ The restored fixture preserved the original row counts and the HNSW index.
 Both runs passed every k6 threshold. On `a37fa09`, the same smoke workload
 passed 197/197 checks. CRUD, search and first progress measured 4.73,
 14.01 and 8 ms p95, respectively. All 12 watchers connected, with zero HTTP
-failures, tenant leaks or dropped arrivals. The workloads used loopback
-provider substitutes. The 750,000-page release run and staging replay
-remain open.
+failures, tenant leaks or dropped arrivals. On `c431260`, all 192 smoke checks passed. CRUD measured 15.39 ms p95,
+search 26.27 ms and first progress 27 ms. Both runs used local provider substitutes.
+
+## Full fixture on release servers
+
+On 8 December 2026, three `cmd/server` processes and two `cmd/worker` processes built from `1ef2cf4` ran the 750,000-page design-point workload against disposable PostgreSQL 18.6 and pgvector 0.8.1. The server used the runtime role, the production HTTP handlers and a loopback substitute for inference and embeddings. Seeding took 3 min 14 s. The native HNSW index and fixture were ready after 19 min 5 s. The database occupied 11,053,471,423 bytes, including 6,144,008,192 bytes of HNSW.
+
+| Baseline measurement | Result | Gate |
+|---|---:|---:|
+| CRUD p95 | 25.43 ms | ≤ 300 ms |
+| Library search p95 | **1,673.83 ms** | ≤ 800 ms |
+| Library search p99 | 3,487.26 ms | Recorded |
+| First cross-server progress p95 | 73.10 ms | ≤ 1,500 ms |
+| Scheduled arrivals dropped | **16** | 0 |
+| Passed checks | 51,003 of 51,003 | 100% |
+| Unexpected HTTP errors and tenant leaks | 0 | 0 |
+
+k6 exited 99. All 300 watchers connected. Independent five-second samples from the three servers showed at least 300 open streams in 172 of the 180 sustained-phase observations. The other eight showed 296–299. There were 28–68 runtime database connections during this interval. The release sign-in endpoint returned 202 and a worker completed its queued email. The original measurements are under `ductdelta-load-eUbfTF/baseline-1ef2cf4` in the local harness state directory. [Staging workload](staging.md)
 
 ## Sustained release concurrency
 
@@ -148,7 +163,7 @@ unmeasured. The HTTP timings use local synthetic embedding and model
 responses. They measure application and database performance on the
 design-point fixture.
 
-After the storage-pressure migration, an additional 400-page smoke run passed all local gates. It measured 9.07 ms CRUD p95, 9.69 ms search p95 and 16 ms first progress p95, with zero HTTP failures or tenant leaks. An earlier smoke on `dd24517` passed with CRUD at 10.97 ms p95, search at 13.64 ms p95 and first progress at 24.60 ms p95. After migrations 83 and 84, the 400-page smoke on `f3ad49b` passed all nine thresholds and 195/195 checks. CRUD measured 11.24 ms p95, search 16.56 ms p95, and first progress 16.80 ms p95, with zero dropped arrivals, HTTP failures or tenant leaks. The 750,000-page measurements above are from the earlier full run. Building a new full corpus requires 20 GiB of available storage. The final checkout verification used the smoke profile and a separate upgrade test with all 10,000 historical fixes.
+After the storage-pressure migration, an additional 400-page smoke run passed all local gates. It measured 9.07 ms CRUD p95, 9.69 ms search p95 and 16 ms first progress p95, with zero HTTP failures or tenant leaks. An earlier smoke on `dd24517` passed with CRUD at 10.97 ms p95, search at 13.64 ms p95 and first progress at 24.60 ms p95. After migrations 83 and 84, the 400-page smoke on `f3ad49b` passed all nine thresholds and 195/195 checks. CRUD measured 11.24 ms p95, search 16.56 ms p95, and first progress 16.80 ms p95, with zero dropped arrivals, HTTP failures or tenant leaks. Those measurements used the earlier HTTP harness and checkout. Building a new full corpus requires 20 GiB of available storage. The three-server release workload is recorded above.
 
 ## Reproduce
 
