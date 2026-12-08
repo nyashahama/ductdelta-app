@@ -16,6 +16,7 @@ import (
 type fieldTest struct {
 	app               *app.Field
 	owner             *pgx.Conn
+	sessions          *store.Sessions
 	tech, lead, other auth.Principal
 }
 
@@ -64,7 +65,7 @@ func openFieldTest(t *testing.T) fieldTest {
 	tech := makeActor("field-tech@example.test", auth.Tech, domain.TenantID{})
 	lead := makeActor("field-lead@example.test", auth.Lead, tech.TenantID)
 	other := makeActor("field-other@example.test", auth.Tech, domain.TenantID{})
-	return fieldTest{app: app.NewField(store.NewField(pool)), owner: owner, tech: tech, lead: lead, other: other}
+	return fieldTest{app: app.NewField(store.NewField(pool)), owner: owner, sessions: store.NewSessions(pool), tech: tech, lead: lead, other: other}
 }
 
 func TestFieldJobsScopeAndCreateReplay(t *testing.T) {

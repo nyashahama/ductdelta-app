@@ -159,6 +159,7 @@ type FixRecord struct {
 	CreatedAt               pgtype.Timestamptz
 	UpdatedAt               pgtype.Timestamptz
 	Version                 int32
+	CreateFingerprint       []byte
 }
 
 type IdempotencyKey struct {

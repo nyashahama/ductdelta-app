@@ -1,0 +1,155 @@
+package store_test
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+)
+
+func TestCloseFixKeepsRecordsAndReplays(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	jobID := createFixJob(t, f)
+	fixID, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5d03")
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5d04")
+	input := domain.FixClose{
+		JobID: jobID, Key: key,
+		Fix: domain.FixInput{ID: fixID, RootCause: "Broken belt", Action: "Replaced belt",
+			PartsUsed:   []domain.FixPart{{PartNumber: "B-501", Quantity: 1}},
+			Refrigerant: []domain.FixRefrigerant{{Refrigerant: "R410A", RecoveredLB: 1.25}}},
+	}
+	fix, status, err := f.app.CloseFix(ctx, f.tech, input, "close")
+	if err != nil || status != http.StatusCreated || fix.ID != fixID || fix.SessionID != nil ||
+		fix.Symptom != "Fan stops" || len(fix.PartsUsed) != 1 || !strings.Contains(fix.FSMSummary, "B-501") {
+		t.Fatalf("close = %+v, %d, %v", fix, status, err)
+	}
+	job, err := f.app.Job(ctx, f.tech, jobID)
+	if err != nil || job.Status != domain.JobClosed {
+		t.Fatalf("closed job = %+v, %v", job, err)
+	}
+	replay, status, err := f.app.CloseFix(ctx, f.tech, input, "retry")
+	if err != nil || status != http.StatusCreated || replay.ID != fix.ID {
+		t.Fatalf("idempotency retry = %+v, %d, %v", replay, status, err)
+	}
+	input.Key = domain.IdempotencyKey{}
+	replay, status, err = f.app.CloseFix(ctx, f.tech, input, "retry-entity")
+	if err != nil || status != http.StatusOK || replay.ID != fix.ID {
+		t.Fatalf("entity retry = %+v, %d, %v", replay, status, err)
+	}
+	input.Fix.Action = "Changed request"
+	if _, _, err := f.app.CloseFix(ctx, f.tech, input, "different"); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("mismatched close retry = %v", err)
+	}
+	if _, err := f.app.Fix(ctx, f.other, fixID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another tenant read fix = %v", err)
+	}
+}
+
+func createFixJob(t *testing.T, f fieldTest) domain.JobID {
+	t.Helper()
+	ctx := t.Context()
+	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d01")
+	assetID, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5d02")
+	jobID, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5d05")
+	if _, _, err := f.app.CreateSite(ctx, f.tech, domain.SiteInput{ID: siteID, Name: "Synthetic site"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.app.CreateAsset(ctx, f.tech, domain.AssetInput{
+		ID: assetID, SiteID: siteID, ManufacturerText: "Trane", ModelText: "YSC",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	symptom := "Fan stops"
+	if _, _, err := f.app.CreateJob(ctx, f.tech, domain.JobInput{ID: jobID, AssetID: &assetID, ReportedFault: &symptom}, "create"); err != nil {
+		t.Fatal(err)
+	}
+	return jobID
+}
+
+func TestSessionFixAndLeadReview(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	jobID := createFixJob(t, f)
+	sessionID, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d06")
+	start, err := f.sessions.Start(ctx, f.tech, store.StartSession{
+		ID: sessionID, JobID: jobID, Symptom: "Fan stops twice", Source: "typed",
+	})
+	if err != nil || start.ID != sessionID {
+		t.Fatalf("start = %+v, %v", start, err)
+	}
+	fixID, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5d03")
+	recipe := domain.FixInput{ID: fixID, RootCause: "Loose mounting", Action: "Secured the mount"}
+	if _, _, err := f.app.CloseFix(ctx, f.tech, domain.FixClose{JobID: jobID, Fix: recipe}, "without"); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("closed without the current session: %v", err)
+	}
+	fix, _, err := f.app.CloseFix(ctx, f.tech, domain.FixClose{SessionID: sessionID, Fix: recipe}, "with")
+	if err != nil || fix.SessionID == nil || *fix.SessionID != sessionID || fix.Symptom != "Fan stops twice" {
+		t.Fatalf("session close = %+v, %v", fix, err)
+	}
+	closed, err := f.sessions.Get(ctx, f.tech, sessionID)
+	if err != nil || closed.Status != domain.SessionClosed || closed.Pending {
+		t.Fatalf("session after close = %+v, %v", closed, err)
+	}
+	newCause := "Worn mount"
+	patch := domain.FixEdit{ID: fixID, Version: fix.Version, Patch: domain.FixPatch{RootCause: &newCause}}
+	edited, err := f.app.EditFix(ctx, f.tech, patch, "own-edit")
+	if err != nil || edited.RootCause != newCause || edited.Version != fix.Version+1 {
+		t.Fatalf("own edit = %+v, %v", edited, err)
+	}
+	review := domain.FixReview{ID: fixID, Version: fix.Version, OutcomeOverride: domain.OutcomeHeld, Note: "Maintenance checked"}
+	if _, err := f.app.ReviewFix(ctx, f.lead, review, "stale-lead"); !errors.Is(err, domain.ErrVersionMismatch) {
+		t.Fatalf("stale review = %v", err)
+	}
+	review.Version = edited.Version
+	reviewed, err := f.app.ReviewFix(ctx, f.lead, review, "review")
+	if err != nil || reviewed.ReviewedBy == nil || *reviewed.ReviewedBy != f.lead.UserID ||
+		reviewed.OutcomeSource == nil || *reviewed.OutcomeSource != domain.OutcomeLead || reviewed.Outcome != domain.OutcomeHeld {
+		t.Fatalf("review = %+v, %v", reviewed, err)
+	}
+	patch.Version = reviewed.Version
+	if _, err := f.app.EditFix(ctx, f.tech, patch, "after-review"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("technician edited a reviewed fix: %v", err)
+	}
+}
+
+func TestCloseFixRollsBackWholeTransaction(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	jobID := createFixJob(t, f)
+	_, err := f.owner.Exec(ctx, `CREATE FUNCTION simulate_ledger_error() RETURNS trigger LANGUAGE plpgsql AS
+		$$BEGIN RAISE EXCEPTION 'synthetic ledger error'; END$$;
+		CREATE TRIGGER simulate_ledger_error BEFORE INSERT ON refrigerant_log
+		FOR EACH ROW EXECUTE FUNCTION simulate_ledger_error();`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixID, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5d03")
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5d04")
+	input := domain.FixClose{JobID: jobID, Key: key, Fix: domain.FixInput{
+		ID: fixID, RootCause: "Broken belt", Action: "Replaced belt",
+		PartsUsed:   []domain.FixPart{{PartNumber: "B-501", Quantity: 1}},
+		Refrigerant: []domain.FixRefrigerant{{Refrigerant: "R410A", RecoveredLB: 1}},
+	}}
+	if _, _, err := f.app.CloseFix(ctx, f.tech, input, "fail"); err == nil {
+		t.Fatal("ledger error was not returned")
+	}
+	job, err := f.app.Job(ctx, f.tech, jobID)
+	if err != nil || job.Status != domain.JobOpen {
+		t.Fatalf("job modified after failed close = %+v, %v", job, err)
+	}
+	var count int
+	if err := f.owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM fix_records) +
+		(SELECT count(*) FROM parts_used) + (SELECT count(*) FROM idempotency_keys)`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("partial close records = %d, %v", count, err)
+	}
+	if _, err := f.owner.Exec(ctx, "DROP TRIGGER simulate_ledger_error ON refrigerant_log"); err != nil {
+		t.Fatal(err)
+	}
+	if _, status, err := f.app.CloseFix(ctx, f.tech, input, "retry"); err != nil || status != http.StatusCreated {
+		t.Fatalf("retry after rollback = %d, %v", status, err)
+	}
+}
