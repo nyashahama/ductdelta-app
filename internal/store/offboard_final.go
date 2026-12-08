@@ -41,10 +41,47 @@ func FinalizeTenantOffboarding(ctx context.Context, dsn string, tenant domain.Te
 		if row.Status != "offboarding" {
 			return errors.New("tenant must be marked offboarding first")
 		}
+		var recentSlots bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM uploads WHERE tenant_id=$1 AND created_at>now()-interval '10 minutes')`, tenant.String()).Scan(&recentSlots)
+		if err != nil {
+			return err
+		}
+		if recentSlots {
+			return errors.New("wait for the tenant's signed upload URLs to expire before offboarding")
+		}
+		if err := removeTenantJobs(ctx, tx, tenant); err != nil {
+			return err
+		}
 		if err := objects.DeleteTenantObjects(ctx, tenant); err != nil {
 			return fmt.Errorf("remove tenant objects: %w", err)
 		}
 		_, err = tx.Exec(ctx, "SELECT public.delete_tenant($1)", tenant.String())
 		return err
 	})
+}
+
+func removeTenantJobs(ctx context.Context, tx pgx.Tx, tenant domain.TenantID) error {
+	// Lock every matching job before checking which ones are still running.
+	// This closes the race with a worker claiming a queued job.
+	rows, err := tx.Query(ctx, `SELECT j.id,j.state::text FROM river.river_job j
+		WHERE j.args->>'tenant_id'=$1::text OR (j.kind='send_email' AND EXISTS(
+			SELECT FROM users u WHERE u.tenant_id=$1::text::uuid AND u.email=(j.args->>'to')::citext
+		)) ORDER BY j.id FOR UPDATE`, tenant.String())
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (int64, error) {
+		var id int64
+		var state string
+		err := row.Scan(&id, &state)
+		if err == nil && state == "running" {
+			err = errors.New("tenant background jobs must finish before offboarding")
+		}
+		return id, err
+	})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM river.river_job WHERE id=ANY($1::bigint[])`, ids)
+	return err
 }

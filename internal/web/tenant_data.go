@@ -241,3 +241,40 @@ func dataCount(n *int) string {
 	}
 	return strconv.Itoa(*n)
 }
+
+func dataStatusLabel(status string) string {
+	switch status {
+	case "queued":
+		return "Queued"
+	case "running":
+		return "Processing"
+	case "done":
+		return "Completed"
+	case "ready":
+		return "Ready"
+	case "expired":
+		return "Expired"
+	case "failed":
+		return "Failed"
+	default:
+		return status
+	}
+}
+func importModeLabel(mode string) string {
+	if mode == "dry_run" {
+		return "Dry run"
+	}
+	return "Applied import"
+}
+func importKindLabel(kind string) string {
+	switch kind {
+	case "sites":
+		return "Sites"
+	case "assets":
+		return "Assets"
+	case "jobs":
+		return "Job history"
+	default:
+		return kind
+	}
+}

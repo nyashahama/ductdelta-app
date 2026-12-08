@@ -202,7 +202,7 @@ func mp4AudioTrack(track []byte) (time.Duration, bool) {
 		return 0, false
 	}
 	if handler != "soun" {
-		return 0, true
+		return 0, false
 	}
 	if sampleTicks == 0 || duration == 0 {
 		return 0, false
@@ -227,6 +227,10 @@ func mp4HeaderTimes(data []byte) (uint64, uint64) {
 }
 
 func walkBoxes(data []byte, visit func(string, []byte) bool) bool {
+	return walkBoxFields(data, func(kind, body []byte) bool { return visit(string(kind), body) })
+}
+
+func walkBoxFields(data []byte, visit func([]byte, []byte) bool) bool {
 	for len(data) > 0 {
 		if len(data) < 8 {
 			return false
@@ -241,7 +245,7 @@ func walkBoxes(data []byte, visit func(string, []byte) bool) bool {
 		} else if size == 0 {
 			size = uint64(len(data))
 		}
-		if size < header || size > uint64(len(data)) || !visit(string(data[4:8]), data[header:size]) {
+		if size < header || size > uint64(len(data)) || !visit(data[4:8], data[header:size]) {
 			return false
 		}
 		data = data[size:]

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/library/media"
 	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 )
@@ -86,7 +87,7 @@ func (s *TenantDataWorker) writeExport(ctx context.Context, root string, data st
 		manifest.TableCounts[table] = count
 	}
 	for _, file := range data.Files {
-		if err := s.writeExportFile(ctx, archive, path.Join(root, "files", file.Name), file.Key); err != nil {
+		if err := s.writeExportFile(ctx, archive, path.Join(root, "files", file.Name), file); err != nil {
 			return err
 		}
 	}
@@ -126,16 +127,19 @@ func writeExportTable(ctx context.Context, archive *tar.Writer, root, table stri
 	return count, err
 }
 
-func (s *TenantDataWorker) writeExportFile(ctx context.Context, archive *tar.Writer, name, key string) error {
-	meta, err := s.objects.Head(ctx, key)
+func (s *TenantDataWorker) writeExportFile(ctx context.Context, archive *tar.Writer, name string, file domain.ArchiveFile) error {
+	meta, err := s.objects.Head(ctx, file.Key)
 	if err != nil {
 		return err
 	}
-	body, err := s.objects.Get(ctx, key)
+	body, err := s.objects.Get(ctx, file.Key)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = body.Close() }()
+	if file.Kind == "photo" || file.Kind == "audio" {
+		return writeRedactedMedia(archive, name, file, body, meta.Bytes)
+	}
 	if err := archive.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: meta.Bytes}); err != nil {
 		return err
 	}
@@ -147,6 +151,36 @@ func (s *TenantDataWorker) writeExportFile(ctx context.Context, archive *tar.Wri
 		return fmt.Errorf("object changed during tenant export")
 	}
 	return nil
+}
+
+func writeRedactedMedia(archive *tar.Writer, name string, file domain.ArchiveFile, body io.Reader, expectedSize int64) error {
+	var limit int64 = media.MaxAudioBytes
+	if file.Kind == "photo" {
+		limit = media.MaxPhotoBytes
+	}
+	if expectedSize < 1 || expectedSize > limit {
+		return fmt.Errorf("export media exceeds limits")
+	}
+	payload, err := io.ReadAll(io.LimitReader(body, expectedSize+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(payload)) != expectedSize {
+		return fmt.Errorf("export media size changed")
+	}
+	if file.Kind == "photo" {
+		payload, _, err = media.StripPhotoMetadata(file.ContentType, payload)
+	} else {
+		payload, err = media.StripAudioMetadata(file.ContentType, payload)
+	}
+	if err != nil {
+		return fmt.Errorf("redact export media: %w", err)
+	}
+	if err := archive.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(payload))}); err != nil {
+		return err
+	}
+	_, err = archive.Write(payload)
+	return err
 }
 
 func removeTenantDataTemp(file *os.File) {

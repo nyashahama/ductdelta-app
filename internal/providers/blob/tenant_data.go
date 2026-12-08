@@ -81,6 +81,20 @@ func (s *S3) DeleteTenantObjects(ctx context.Context, tenant domain.TenantID) er
 		return fmt.Errorf("a tenant ID is required")
 	}
 	prefix := "t/" + tenant.String() + "/"
+	// R2 has no object-version history. For other S3 backends, refuse to
+	// finalize against a bucket that could retain earlier versions.
+	if s.checksum {
+		versioning, err := s.client.GetBucketVersioning(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(s.bucket)})
+		if err != nil {
+			return err
+		}
+		if versioning.Status != "" {
+			return fmt.Errorf("final offboarding requires an unversioned bucket")
+		}
+	}
+	if err := s.abortTenantUploads(ctx, prefix); err != nil {
+		return err
+	}
 	// Always list the first page after a deletion. This also verifies the
 	// prefix is empty without relying on continuation tokens across deletes.
 	for {
@@ -111,6 +125,30 @@ func (s *S3) DeleteTenantObjects(ctx context.Context, tenant domain.TenantID) er
 		}
 		if len(deleted.Errors) != 0 {
 			return fmt.Errorf("storage failed to remove %d tenant objects", len(deleted.Errors))
+		}
+	}
+}
+
+func (s *S3) abortTenantUploads(ctx context.Context, prefix string) error {
+	for {
+		page, err := s.client.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix)})
+		if err != nil {
+			return err
+		}
+		if len(page.Uploads) == 0 {
+			if aws.ToBool(page.IsTruncated) {
+				return fmt.Errorf("storage returned an incomplete multipart listing")
+			}
+			return nil
+		}
+		for _, item := range page.Uploads {
+			if !strings.HasPrefix(aws.ToString(item.Key), prefix) || item.UploadId == nil {
+				return fmt.Errorf("storage listed an invalid tenant multipart upload")
+			}
+			_, err := s.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: aws.String(s.bucket), Key: item.Key, UploadId: item.UploadId})
+			if err != nil && !errors.Is(objectError(err), ErrNotFound) {
+				return err
+			}
 		}
 	}
 }

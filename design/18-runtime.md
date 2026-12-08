@@ -93,7 +93,7 @@ Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on succ
 | `admin migrate status` | — | Prints current and pending migration versions |
 | `admin provision-tenant` | `--name`, `--tz`, `--units` (`imperial`\|`metric`), `--budget` (default `50`), `--admin-email`, `--admin-name` | Creates tenant + first active `admin` user in one transaction; prints tenant ID; enqueues invite email |
 | `admin mark-offboarding` | `--tenant-id`, `--confirm=<tenant-name>` | Sets `tenants.status = 'offboarding'` (immediately blocks sign-in & live tokens), revokes all `auth_sessions`, writes `audit_log` |
-| `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Verifies `status = 'offboarding'`, deletes all R2 objects under `t/{tenant_id}/`, then calls `delete_tenant(tenant_id)` |
+| `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Verifies the exact name and offboarding status, waits out live upload URLs and running jobs, removes queued work, aborts multipart uploads and verifies the tenant's object prefix is empty, then calls `delete_tenant(tenant_id)` |
 | `admin seed-catalogue` | `--file=scripts/seed-catalogue.json` | Idempotently inserts global `manufacturers` and `equipment_models` (`ON CONFLICT DO NOTHING`) |
 | `admin backfill-embeddings` | `--tenant-id` (optional), `--batch=200` | Enqueues `embed_page` River jobs for all `pages WHERE status = 'done' AND embedding IS NULL` (uses `pages_unembedded` index) |
 | `admin rebuild-session-states` | `--state-version=<n>`, `--batch=200` | Replays `session_events` through `domain.Reduce` for sessions with `state_version < n` and updates cached `sessions.state` |

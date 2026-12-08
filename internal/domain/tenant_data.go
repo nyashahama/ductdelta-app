@@ -67,4 +67,4 @@ type ImportProgress struct {
 	Processed, Created, Updated, Rejected int
 }
 
-type ArchiveFile struct{ Key, Name string }
+type ArchiveFile struct{ Key, Name, Kind, ContentType string }

@@ -3,7 +3,6 @@ package web
 import "github.com/nyashahama/ductdelta-app/internal/domain"
 
 templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
-	<h1>CSV imports</h1>
 	if csrf != "" {
 		<form id="import-upload">
 			<input type="hidden" name="_csrf" value={ csrf }/>
@@ -20,26 +19,31 @@ templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
 	if len(items) == 0 {
 		<p>No imports have been requested.</p>
 	} else {
-		<table>
-			<thead><tr><th>Records</th><th>Mode</th><th>Status</th></tr></thead>
-			<tbody>
-				for _, item := range items {
-					<tr><td><a href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>{ item.Kind }</a></td><td>{ item.Mode }</td><td>{ item.Status }</td></tr>
-				}
-			</tbody>
-		</table>
+		<ul class="records">
+			for _, item := range items {
+				<li><a href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>{ importKindLabel(item.Kind) }</a>
+					<span class="tag">{ dataStatusLabel(item.Status) }</span>
+					<p>{ importModeLabel(item.Mode) }</p>
+				</li>
+			}
+		</ul>
 	}
 }
 
 templ importDetails(item domain.ImportRecord, csrf, newID string) {
 	<a href="/admin/imports">CSV imports</a>
-	<h1>Import { item.Kind }</h1>
-	<p role="status">{ item.Status }</p>
+	<p>{ importKindLabel(item.Kind) }</p>
+	<p role="status">{ dataStatusLabel(item.Status) }</p>
 	<dl>
-		<dt>Mode</dt><dd>{ item.Mode }</dd>
+		<dt>Mode</dt><dd>{ importModeLabel(item.Mode) }</dd>
 		<dt>Rows</dt><dd>{ dataCount(item.RowsTotal) }</dd>
-		<dt>Created</dt><dd>{ dataCount(item.RowsCreated) }</dd>
-		<dt>Updated</dt><dd>{ dataCount(item.RowsUpdated) }</dd>
+		if item.Mode == "dry_run" {
+			<dt>Would create</dt><dd>{ dataCount(item.RowsCreated) }</dd>
+			<dt>Would update</dt><dd>{ dataCount(item.RowsUpdated) }</dd>
+		} else {
+			<dt>Created</dt><dd>{ dataCount(item.RowsCreated) }</dd>
+			<dt>Updated</dt><dd>{ dataCount(item.RowsUpdated) }</dd>
+		}
 		<dt>Rejected</dt><dd>{ dataCount(item.RowsRejected) }</dd>
 	</dl>
 	if item.FailureReason != nil {
@@ -61,7 +65,6 @@ templ importDetails(item domain.ImportRecord, csrf, newID string) {
 }
 
 templ exportsOverview(list domain.ExportList, csrf, newID string) {
-	<h1>Data exports</h1>
 	if csrf != "" {
 		<form method="post" action="/admin/exports">
 			<input type="hidden" name="_csrf" value={ csrf }/>
@@ -72,14 +75,13 @@ templ exportsOverview(list domain.ExportList, csrf, newID string) {
 	if len(list.Items) == 0 {
 		<p>No exports have been requested.</p>
 	} else {
-		<table>
-			<thead><tr><th>Requested</th><th>Status</th></tr></thead>
-			<tbody>
-				for _, item := range list.Items {
-					<tr><td><a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>{ item.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC") }</a></td><td>{ item.Status }</td></tr>
-				}
-			</tbody>
-		</table>
+		<ul class="records">
+			for _, item := range list.Items {
+				<li><a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>{ item.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC") }</a>
+					<span class="tag">{ dataStatusLabel(item.Status) }</span>
+				</li>
+			}
+		</ul>
 	}
 	if list.NextCursor != nil {
 		<a href={ templ.SafeURL("?cursor=" + *list.NextCursor) }>Older exports</a>
@@ -88,8 +90,8 @@ templ exportsOverview(list domain.ExportList, csrf, newID string) {
 
 templ exportDetails(item domain.ExportRecord) {
 	<a href="/admin/exports">Data exports</a>
-	<h1>Data export</h1>
-	<p role="status">{ item.Status }</p>
+	<a href="/admin/exports">Data exports</a>
+	<p role="status">{ dataStatusLabel(item.Status) }</p>
 	if item.FailureReason != nil {
 		<p>{ *item.FailureReason }</p>
 	}

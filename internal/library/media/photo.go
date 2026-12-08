@@ -21,6 +21,15 @@ var (
 )
 
 func PreparePhoto(contentType string, original []byte) ([]byte, string, error) {
+	return encodePhotoWithoutMetadata(contentType, original, MaxPhotoEdge)
+}
+
+// StripPhotoMetadata keeps the source resolution and orientation for an export.
+func StripPhotoMetadata(contentType string, original []byte) ([]byte, string, error) {
+	return encodePhotoWithoutMetadata(contentType, original, 0)
+}
+
+func encodePhotoWithoutMetadata(contentType string, original []byte, maxEdge int) ([]byte, string, error) {
 	if len(original) > MaxPhotoBytes {
 		return nil, "", ErrMediaTooLarge
 	}
@@ -57,7 +66,9 @@ func PreparePhoto(contentType string, original []byte) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", ErrInvalidMedia
 	}
-	photo = imaging.Fit(photo, MaxPhotoEdge, MaxPhotoEdge, imaging.Lanczos)
+	if maxEdge > 0 {
+		photo = imaging.Fit(photo, maxEdge, maxEdge, imaging.Lanczos)
+	}
 	var sanitized bytes.Buffer
 	if contentType == "image/png" {
 		err = png.Encode(&sanitized, photo)

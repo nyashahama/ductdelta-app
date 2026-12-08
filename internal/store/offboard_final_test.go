@@ -37,12 +37,29 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 	if err := owner.QueryRow(ctx, "SELECT EXISTS(SELECT FROM tenants WHERE id=$1)", key).Scan(&exists); err != nil || !exists {
 		t.Fatalf("storage failure deleted tenant: %t, %v", exists, err)
 	}
+	user := uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO users(id,tenant_id,name,email,role) VALUES ($1,$2,'Synthetic admin','offboard@example.test','admin')`, user, key)
+	upload := "t/" + key + "/uploads/" + uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by) VALUES ($1,$2,'photo','image/png',10,$3)`, upload, key, user)
+	purger.tenant = ""
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("active upload URL did not block object deletion: %v, %q", err, purger.tenant)
+	}
+	runSQL(t, ctx, owner, `UPDATE uploads SET created_at=now()-interval '11 minutes' WHERE key=$1`, upload)
+	runSQL(t, ctx, owner, `INSERT INTO river.river_job(kind,queue,state,args) VALUES ('run_export','data','running',jsonb_build_object('tenant_id',$1::text))`, key)
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("running job did not block object deletion: %v, %q", err, purger.tenant)
+	}
+	runSQL(t, ctx, owner, `UPDATE river.river_job SET state='available' WHERE kind='run_export'`)
 	purger.err = nil
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.QueryRow(ctx, "SELECT EXISTS(SELECT FROM tenants WHERE id=$1)", key).Scan(&exists); err != nil || exists {
 		t.Fatalf("tenant survived completed purge: %t, %v", exists, err)
+	}
+	if err := owner.QueryRow(ctx, `SELECT EXISTS(SELECT FROM river.river_job WHERE args->>'tenant_id'=$1)`, key).Scan(&exists); err != nil || exists {
+		t.Fatalf("tenant jobs survived completed purge: %t, %v", exists, err)
 	}
 }
 

@@ -5,14 +5,18 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,11 +53,12 @@ func TestTenantDataHTTP(t *testing.T) {
 	if err := river.AddWorkerSafely(workers, &tenantDataEmailProbe{}); err != nil {
 		t.Fatal(err)
 	}
-	queue, err := store.NewJobClient(pool, &river.Config{Workers: workers, Queues: map[string]river.QueueConfig{"data": {MaxWorkers: 2}}, FetchPollInterval: 10 * time.Millisecond, FetchCooldown: 5 * time.Millisecond})
+	queue, err := store.NewJobClient(pool, &river.Config{Workers: workers, Queues: map[string]river.QueueConfig{"data": {MaxWorkers: 2}}, FetchPollInterval: 10 * time.Millisecond, FetchCooldown: 5 * time.Millisecond, RetryPolicy: immediateLibraryRetry{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	objects := &tenantDataObjects{data: make(map[string]dataObject)}
+	objects.failFirstReport.Store(true)
 	repo := store.NewTenantData(pool, queue)
 	worker := app.NewTenantDataWorker(repo, objects)
 	if _, err := jobs.RegisterTenantDataWorkers(workers, worker); err != nil {
@@ -71,10 +76,14 @@ func TestTenantDataHTTP(t *testing.T) {
 	})
 
 	mux := http.NewServeMux()
+	credentials, err := auth.NewCredentials(bytes.Repeat([]byte("z"), 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	service := app.NewTenantData(repo, objects)
 	web.RegisterTenantData(mux, service, func(r *http.Request) (auth.Principal, error) {
 		return auth.Principal{TenantID: tenantID, UserID: userID, Role: auth.Role(r.Header.Get("Role"))}, nil
-	})
+	}, credentials)
 	request := func(method, path, role string, body any) *httptest.ResponseRecorder {
 		raw, _ := json.Marshal(body)
 		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
@@ -131,8 +140,17 @@ func TestTenantDataHTTP(t *testing.T) {
 	key, sites := importFile("sites", "external_ref,name,address\nsite-1,First Site,Harbour\nsite-2,,Missing Name\n")
 	reject := map[string]string{"id": uuidText(t, ctx, owner), "kind": "sites", "file_key": key, "mode": "apply"}
 	assertStatus(request(http.MethodPost, "/v1/imports", "tech", reject), 403)
+	assertStatus(request(http.MethodGet, "/admin/imports", "tech", nil), 403)
+	view := request(http.MethodGet, "/admin/imports", "admin", nil)
+	assertStatus(view, 200)
+	if !strings.Contains(view.Body.String(), "Run dry run") || !strings.Contains(view.Body.String(), "/assets/tenant-data.js") {
+		t.Fatalf("imports page form not rendered: %s", view.Body)
+	}
 	assertStatus(request(http.MethodPost, "/v1/imports", "admin", reject), 409)
 	preview := sites("dry_run")
+	if objects.reportAttempts.Load() != 2 {
+		t.Fatalf("error report attempts = %d, want a transient failure and retry", objects.reportAttempts.Load())
+	}
 	if preview.RowsCreated == nil || *preview.RowsCreated != 1 || preview.RowsRejected == nil || *preview.RowsRejected != 1 || preview.ErrorReportURL == nil {
 		t.Fatalf("preview = %+v", preview)
 	}
@@ -181,11 +199,24 @@ func TestTenantDataHTTP(t *testing.T) {
 		t.Fatalf("tenant-zone historical job imported at %v, %v", opened, err)
 	}
 
+	runSQL(t, ctx, owner, `UPDATE sites SET create_fingerprint=decode(repeat('ab',32),'hex') WHERE tenant_id=$1`, tenant)
+	runSQL(t, ctx, owner, `INSERT INTO fix_records(id,tenant_id,job_id,asset_id,symptom,root_cause,action,confirmed_by,editable_until,create_fingerprint)
+		SELECT uuidv7(),tenant_id,id,asset_id,'Synthetic symptom','Synthetic cause','Synthetic repair',$2,now(),decode(repeat('ab',32),'hex')
+		FROM jobs WHERE tenant_id=$1 AND external_ref='job-1'`, tenant, user)
 	photo := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
-	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,referenced_at)
-		VALUES($1,$2,'photo','image/png',4,$3,now())`, photo, tenant, user)
-	if err := objects.Put(ctx, photo, "image/png", []byte("test")); err != nil {
-		t.Fatal(err)
+	audio := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
+	photoData, audioData := archiveMediaFixture(t)
+	for _, item := range []struct {
+		key, kind, mime string
+		data            []byte
+	}{
+		{photo, "photo", "image/jpeg", photoData}, {audio, "audio", "audio/wav", audioData},
+	} {
+		runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,referenced_at)
+			VALUES($1,$2,$3,$4,$5,$6,now())`, item.key, tenant, item.kind, item.mime, len(item.data), user)
+		if err := objects.Put(ctx, item.key, item.mime, item.data); err != nil {
+			t.Fatal(err)
+		}
 	}
 	exportID := uuidText(t, ctx, owner)
 	exportBody := map[string]string{"id": exportID}
@@ -201,6 +232,11 @@ func TestTenantDataHTTP(t *testing.T) {
 		}
 		return result.Status == "ready"
 	})
+	html := request(http.MethodGet, "/admin/exports/"+exportID, "admin", nil)
+	assertStatus(html, 200)
+	if !strings.Contains(html.Body.String(), "Download archive") {
+		t.Fatalf("ready export page omitted download: %s", html.Body)
+	}
 	if result.DownloadURL == nil || result.ExpiresAt == nil {
 		t.Fatalf("missing ready export link: %+v", result)
 	}
@@ -209,14 +245,26 @@ func TestTenantDataHTTP(t *testing.T) {
 	if !bytes.Contains(members["tables/sites.ndjson"], []byte("First Site")) ||
 		bytes.Contains(members["tables/sites.ndjson"], []byte("Foreign site")) ||
 		!bytes.Contains(members["tables/jobs.ndjson"], []byte("Repaired wiring")) ||
-		!bytes.Contains(members["manifest.json"], []byte(`"file_count": 1`)) {
+		!bytes.Contains(members["manifest.json"], []byte(`"file_count": 2`)) {
 		t.Fatalf("unexpected archive rows or manifest: sites=%s jobs=%s manifest=%s", members["tables/sites.ndjson"], members["tables/jobs.ndjson"], members["manifest.json"])
 	}
 	if _, ok := members["tables/auth_sessions.ndjson"]; ok {
 		t.Fatal("archive includes auth sessions")
 	}
-	if got := members["files/photos/"+strings.TrimPrefix(photo, "t/"+tenant+"/uploads/")]; string(got) != "test" {
-		t.Fatalf("archive photo = %q", got)
+	for _, name := range []string{"sites", "fix_records", "jobs", "assets"} {
+		if bytes.Contains(members["tables/"+name+".ndjson"], []byte("create_fingerprint")) {
+			t.Fatalf("internal create fingerprint leaked from %s", name)
+		}
+	}
+	archivedPhoto := members["files/photos/"+strings.TrimPrefix(photo, "t/"+tenant+"/uploads/")]
+	archivedAudio := members["files/audio/"+strings.TrimPrefix(audio, "t/"+tenant+"/uploads/")]
+	for kind, data := range map[string][]byte{"photo": archivedPhoto, "audio": archivedAudio} {
+		if len(data) == 0 || bytes.Contains(data, []byte("SYNTHETIC_PRIVATE_GPS")) {
+			t.Fatalf("%s missing or leaked GPS metadata", kind)
+		}
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(archivedPhoto)); err != nil {
+		t.Fatal(err)
 	}
 	if err := owner.QueryRow(ctx, `SELECT count(*) FROM river.river_job WHERE kind='send_email' AND args->>'template'='export_ready'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("export notification jobs = %d, %v", count, err)
@@ -270,8 +318,10 @@ type dataObject struct {
 	data []byte
 }
 type tenantDataObjects struct {
-	mu   sync.Mutex
-	data map[string]dataObject
+	mu              sync.Mutex
+	data            map[string]dataObject
+	failFirstReport atomic.Bool
+	reportAttempts  atomic.Int32
 }
 
 func (s *tenantDataObjects) contents(key string) []byte {
@@ -314,6 +364,12 @@ func (s *tenantDataObjects) Delete(_ context.Context, key string) error {
 	return nil
 }
 func (s *tenantDataObjects) UploadStream(ctx context.Context, key, mime string, reader io.Reader) error {
+	if mime == "text/csv" {
+		s.reportAttempts.Add(1)
+		if s.failFirstReport.Swap(false) {
+			return errors.New("synthetic error report storage outage")
+		}
+	}
 	data, err := io.ReadAll(reader)
 	if err != nil {
 		return fmt.Errorf("read upload: %w", err)
@@ -328,4 +384,35 @@ type tenantDataEmailProbe struct {
 
 func (*tenantDataEmailProbe) Work(context.Context, *river.Job[domain.EmailMessage]) error {
 	return errors.New("email workers must remain stopped in this test")
+}
+
+func archiveMediaFixture(t *testing.T) ([]byte, []byte) {
+	t.Helper()
+	var original bytes.Buffer
+	if err := jpeg.Encode(&original, image.NewRGBA(image.Rect(0, 0, 3, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	// JPEG comment segment containing a synthetic private-location marker.
+	comment := []byte("SYNTHETIC_PRIVATE_GPS")
+	photo := append([]byte{0xff, 0xd8, 0xff, 0xfe, 0, 23}, comment...)
+	photo = append(photo, original.Bytes()[2:]...)
+	var wav bytes.Buffer
+	wav.WriteString("RIFF")
+	wav.Write(make([]byte, 4))
+	wav.WriteString("WAVE")
+	chunk := func(kind string, data []byte) {
+		wav.WriteString(kind)
+		var size [4]byte
+		binary.LittleEndian.PutUint32(size[:], uint32(len(data))) // #nosec G115 -- fixture chunks are a few bytes long.
+		wav.Write(size[:])
+		wav.Write(data)
+		if len(data)%2 != 0 {
+			wav.WriteByte(0)
+		}
+	}
+	chunk("fmt ", []byte{1, 0, 1, 0, 0x40, 0x1f, 0, 0, 0x40, 0x1f, 0, 0, 1, 0, 8, 0})
+	chunk("LIST", append([]byte("INFO"), comment...))
+	chunk("data", []byte{32, 64, 96, 128})
+	binary.LittleEndian.PutUint32(wav.Bytes()[4:8], uint32(wav.Len()-8)) // #nosec G115 -- fixed-size synthetic WAV.
+	return photo, wav.Bytes()
 }
