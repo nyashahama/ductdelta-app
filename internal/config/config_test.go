@@ -82,6 +82,11 @@ func TestWorkerConfiguration(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 	values["BASE_URL"] = ""
+	values["WORKER_PROFILE"] = "invalid"
+	if _, err := load(values, Worker); err == nil || !strings.Contains(err.Error(), "WORKER_PROFILE") {
+		t.Fatalf("invalid worker profile: %v", err)
+	}
+	delete(values, "WORKER_PROFILE")
 	values["INGEST_USE_BATCH"] = "maybe"
 	if _, err := load(values, Worker); err == nil || !strings.Contains(err.Error(), "INGEST_USE_BATCH") {
 		t.Fatalf("err=%v", err)

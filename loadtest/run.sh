@@ -193,7 +193,7 @@ for ((i=0; i<3; i++)); do
   urls+=("http://$addr")
 done
 for ((i=0; i<2; i++)); do
-  launch ductdelta-worker 15 "$((metrics_start+3+i))" EMAIL_PROVIDER=log LOG_LEVEL=warn >"$run/worker-$i.log" 2>&1 &
+  launch ductdelta-worker 15 "$((metrics_start+3+i))" WORKER_PROFILE=design-point EMAIL_PROVIDER=log LOG_LEVEL=warn >"$run/worker-$i.log" 2>&1 &
   servers+=("$!")
 done
 # Use explicit loopback targets even when a developer configures a global proxy.

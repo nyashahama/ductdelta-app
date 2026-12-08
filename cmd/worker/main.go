@@ -48,6 +48,18 @@ func start() error {
 	return run(ctx, cfg, sender)
 }
 
+type queueLimits struct {
+	urgent, ingest, embed, data, maintenance int
+}
+
+func workerLimits(designPoint bool) queueLimits {
+	if designPoint {
+		// Each of the two design-point instances supplies half the fleet limit.
+		return queueLimits{urgent: 20, ingest: 8, embed: 10, data: 4, maintenance: 2}
+	}
+	return queueLimits{urgent: 10, ingest: 4, embed: 4, data: 2, maintenance: 2}
+}
+
 func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 	pool, err := store.OpenPool(ctx, cfg.DatabaseURL, cfg.DBMinConns, cfg.DBMaxConns)
 	if err != nil {
@@ -106,7 +118,8 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 		return err
 	}
 	periodic = append(periodic, labels)
-	queues := map[string]river.QueueConfig{"urgent": {MaxWorkers: 10}, "maintenance": {MaxWorkers: 2}}
+	limits := workerLimits(cfg.DesignPointWorker)
+	queues := map[string]river.QueueConfig{"urgent": {MaxWorkers: limits.urgent}, "maintenance": {MaxWorkers: limits.maintenance}}
 	if svc.Objects != nil {
 		deps := jobs.LibraryWorkers{Repository: manuals, Objects: svc.Objects, Embedder: svc.Embedder}
 		if svc.Analyzer != nil {
@@ -122,10 +135,10 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 				return err
 			}
 			periodic = append(periodic, recovery)
-			queues["ingest"] = river.QueueConfig{MaxWorkers: 4}
+			queues["ingest"] = river.QueueConfig{MaxWorkers: limits.ingest}
 		}
 		if svc.Embedder != nil {
-			queues["embed"] = river.QueueConfig{MaxWorkers: 4}
+			queues["embed"] = river.QueueConfig{MaxWorkers: limits.embed}
 		}
 		if err := jobs.RegisterLibraryWorkers(workers, deps); err != nil {
 			return err
@@ -135,7 +148,7 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 			return err
 		}
 		periodic = append(periodic, data...)
-		queues["data"] = river.QueueConfig{MaxWorkers: 2}
+		queues["data"] = river.QueueConfig{MaxWorkers: limits.data}
 	}
 	client, err := store.NewJobClient(pool, &river.Config{
 		Workers: workers, Logger: logger, Queues: queues, PeriodicJobs: periodic,

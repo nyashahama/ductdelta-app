@@ -6,6 +6,10 @@ Handlers enqueue River jobs inside the **same database transaction** as the doma
 
 ## 1. River queues and worker concurrency
 
+The table gives the fleet totals. The pilot runs one worker. At the design point,
+set `WORKER_PROFILE=design-point` on both worker instances. Each admits up to
+20 urgent, 8 ingest, 10 embed, 4 data and 2 maintenance jobs at once.
+
 | Queue | Concurrency (pilot) | Concurrency (design point) | Purpose |
 |---|---|---|---|
 | `urgent` | 10 | 40 | Transactional emails (`send_email`), expired step recovery (`sweep_pending_steps`) |

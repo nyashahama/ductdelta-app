@@ -56,7 +56,8 @@ Build the substitute from the same checkout with
 network namespace, start
 `./ductdelta-loadtest providers -listen 127.0.0.1:18394` and set
 `SYNTHETIC_PROVIDER_ORIGIN=http://127.0.0.1:18394` on the release processes
-there. Set `DB_MAX_CONNS=20` on each server and `15` on each worker. Leave
+there. Set `DB_MAX_CONNS=20` on each server. On both workers set
+`DB_MAX_CONNS=15` and `WORKER_PROFILE=design-point`. Leave
 the live provider credentials unset. For this synthetic run use
 `EMAIL_PROVIDER=log`, `BASE_URL=http://127.0.0.1:8080` and `LOG_LEVEL=warn`
 on the workers so that the email step completes without sending mail or

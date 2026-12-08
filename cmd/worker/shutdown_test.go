@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -27,24 +28,7 @@ func TestWorkerSIGTERMFinishesOrReleasesAdmittedJob(t *testing.T) {
 		return
 	}
 
-	pg := testkit.StartPostgres(t)
-	if err := store.MigrateUp(t.Context(), pg.OwnerDSN); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := pgx.Connect(t.Context(), pg.OwnerDSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = owner.Close(context.Background()) }()
-	pool, err := store.OpenPool(t.Context(), pg.AppDSN, 0, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	queue, err := store.NewJobClient(pool, &river.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	runtimeDSN, owner, queue := workerTestQueue(t)
 
 	for _, tc := range []struct {
 		name      string
@@ -78,7 +62,7 @@ func TestWorkerSIGTERMFinishesOrReleasesAdmittedJob(t *testing.T) {
 			if _, err := hold.Exec(ctx, "LOCK TABLE email_deliveries IN ACCESS EXCLUSIVE MODE"); err != nil {
 				t.Fatal(err)
 			}
-			first := startRolloutWorker(t, pg.AppDSN, tc.grace)
+			first := startRolloutWorker(t, runtimeDSN, tc.grace, "")
 			awaitWorkerState(t, ctx, "River admitted the locked job", func() (bool, error) {
 				var reached bool
 				err := hold.QueryRow(ctx, `SELECT EXISTS(SELECT FROM river.river_job WHERE id=$1 AND state='running')
@@ -135,7 +119,7 @@ func TestWorkerSIGTERMFinishesOrReleasesAdmittedJob(t *testing.T) {
 				t.Log("interrupted job available with no consumed attempt or email ledger row")
 
 				restarted := time.Now()
-				replacement := startRolloutWorker(t, pg.AppDSN, 5*time.Second)
+				replacement := startRolloutWorker(t, runtimeDSN, 5*time.Second, "")
 				workers = append(workers, replacement)
 				awaitWorkerState(t, ctx, "replacement completed the same River job", func() (bool, error) {
 					var completed bool
@@ -159,6 +143,95 @@ func TestWorkerSIGTERMFinishesOrReleasesAdmittedJob(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Hold the delivery ledger while River admits a backlog. One extra message must
+// stay available until a slot opens, then the worker must finish every message.
+func TestWorkerQueueProfile(t *testing.T) {
+	runtimeDSN, owner, queue := workerTestQueue(t)
+
+	for _, tc := range []struct {
+		name, profile  string
+		workers, limit int
+	}{
+		{"default pilot", "", 1, 10},
+		{"design point per instance", "design-point", 1, 20},
+		{"design point fleet", "design-point", 2, 40},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
+			defer cancel()
+			var ids []int64
+			for range tc.limit + 1 {
+				id := uuid.Must(uuid.NewV7()).String()
+				msg := domain.EmailMessage{IdempotencyKey: id, Template: "export_ready", To: "queue@example.test",
+					Vars: map[string]string{"ExportID": id}}
+				item, err := queue.Insert(ctx, msg, &river.InsertOpts{Queue: "urgent"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, item.Job.ID)
+			}
+			hold, err := owner.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = hold.Rollback(context.Background()) }()
+			if _, err := hold.Exec(ctx, "LOCK TABLE email_deliveries IN ACCESS EXCLUSIVE MODE"); err != nil {
+				t.Fatal(err)
+			}
+			var workers []*rolloutWorker
+			for range tc.workers {
+				workers = append(workers, startRolloutWorker(t, runtimeDSN, time.Second, tc.profile))
+			}
+			awaitWorkerState(t, ctx, fmt.Sprintf("%d admitted and one queued", tc.limit), func() (bool, error) {
+				var running, available int
+				err := hold.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='running'), count(*) FILTER (WHERE state='available')
+					FROM river.river_job WHERE id=ANY($1)`, ids).Scan(&running, &available)
+				if running > tc.limit {
+					return false, fmt.Errorf("worker admitted %d jobs, limit %d", running, tc.limit)
+				}
+				return running == tc.limit && available == 1, err
+			})
+			if err := hold.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			awaitWorkerState(t, ctx, "whole backlog completed once", func() (bool, error) {
+				var ok bool
+				err := owner.QueryRow(ctx, `SELECT count(*)=$2 AND bool_and(state='completed' AND attempt=1) FROM river.river_job WHERE id=ANY($1)`, ids, len(ids)).Scan(&ok)
+				return ok, err
+			})
+			for _, worker := range workers {
+				if err := worker.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+					t.Fatal(err)
+				}
+				worker.wait(t, ctx)
+			}
+		})
+	}
+}
+
+func workerTestQueue(t *testing.T) (string, *pgx.Conn, *river.Client[pgx.Tx]) {
+	t.Helper()
+	pg := testkit.StartPostgres(t)
+	if err := store.MigrateUp(t.Context(), pg.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := pgx.Connect(t.Context(), pg.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = owner.Close(context.Background()) })
+	pool, err := store.OpenPool(t.Context(), pg.AppDSN, 0, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	queue, err := store.NewJobClient(pool, &river.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pg.AppDSN, owner, queue
 }
 
 func awaitWorkerState(t *testing.T, ctx context.Context, label string, observed func() (bool, error)) {
@@ -186,7 +259,7 @@ type rolloutWorker struct {
 	logs bytes.Buffer
 }
 
-func startRolloutWorker(t *testing.T, runtimeDSN string, grace time.Duration) *rolloutWorker {
+func startRolloutWorker(t *testing.T, runtimeDSN string, grace time.Duration, profile string) *rolloutWorker {
 	t.Helper()
 	metrics, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -204,7 +277,7 @@ func startRolloutWorker(t *testing.T, runtimeDSN string, grace time.Duration) *r
 	cmd := exec.CommandContext(t.Context(), bin, "-test.run=^TestWorkerSIGTERMFinishesOrReleasesAdmittedJob$")
 	cmd.Env = []string{"DUCTDELTA_TEST_WORKER_SHUTDOWN_CHILD=1", "DATABASE_URL=" + runtimeDSN, "DB_MIN_CONNS=0",
 		"BASE_URL=http://127.0.0.1:8080", "METRICS_ADDR=" + metricsAddr, "EMAIL_PROVIDER=log", "SHUTDOWN_TIMEOUT=" + grace.String(),
-		"AUTH_CODE_SECRET=" + strings.Repeat("53", 32)}
+		"AUTH_CODE_SECRET=" + strings.Repeat("53", 32), "WORKER_PROFILE=" + profile}
 	worker := &rolloutWorker{cmd: cmd, done: make(chan struct{})}
 	cmd.Stdout, cmd.Stderr = &worker.logs, &worker.logs
 	if err := cmd.Start(); err != nil {

@@ -44,7 +44,7 @@ K6_BIN=/tmp/ductdelta-k6 ./loadtest/run.sh full resume <run-directory>
 For a long run, execute a committed copy of the runner from outside the
 checkout and set `DD_LOAD_REPO_ROOT` to that checkout. The script copies the k6
 scenario into the run directory and configures 20 connections per server plus
-one notification connection, and 15 connections per worker. `DD_LOAD_PORT`
+one notification connection. Each of the two workers uses the design-point queue settings and 15 database connections. `DD_LOAD_PORT`
 sets the first of nine consecutive loopback ports. `traffic-start.txt`
 records when k6 begins in UTC. `queue-proof.txt` records the synthetic email
 job consumed by a worker before k6 starts.

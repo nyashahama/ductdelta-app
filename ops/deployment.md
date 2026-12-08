@@ -14,6 +14,8 @@ Amazon RDS documents PostgreSQL 18.6 with pgvector 0.8.2 and supports point-in-t
 
 Run `ductdelta-admin migrate up` once with the owner DSN, then `ductdelta-admin seed-catalogue`. After upgrading a populated library to migration 85 on pgvector 0.8.1, run `ductdelta-admin backfill-search-vectors --batch 200` with the owner DSN. It commits each batch, skips locked pages and can be repeated. Search ranks missing projections from the original vectors while the backfill runs. Roll out `ductdelta-worker` and `ductdelta-server` with the runtime DSN, a shared auth-code secret and the configured providers. Run with a read-only root filesystem. Mount a private, writable scratch volume at `/tmp`. The worker can hold up to 512 MiB of verified source PDFs there, plus temporary rendering files. A tmpfs counts against the worker's memory limit. Route external HTTPS traffic to port 8080. Keep the metrics listener on the monitoring network. Set `TRUSTED_PROXY_CIDRS` to the reverse proxy network.
 
+Run one worker at the pilot defaults. For two design-point workers set `WORKER_PROFILE=design-point` and `DB_MAX_CONNS=15` on each. [Queue capacity](../design/15-jobs.md#1-river-queues-and-worker-concurrency)
+
 Run `just container-smoke` on a Linux Docker host with PostgreSQL 18, pgvector and setfacl to check the built executables. It starts a fresh private database, migrates it, seeds the catalogue, checks the HTTP server and waits for a queued invitation to finish in the worker. It uses a local mail sink.
 
 Before replacing a release, keep its image ID and build the candidate under a separate tag. Run the following on the same Linux host, substituting the two locally available image references.

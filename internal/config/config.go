@@ -44,7 +44,7 @@ type Config struct {
 	EmailSESRegion, EmailSESConfigurationSet                           string
 	EmailProvider, EmailAPIKey, EmailFrom                              string
 	BlobEndpoint, BlobRegion, BlobBucket, BlobAccessKey, BlobSecretKey string
-	IngestUseBatch                                                     bool
+	IngestUseBatch, DesignPointWorker                                  bool
 }
 
 func (c Config) Logger(w io.Writer) *slog.Logger {
@@ -195,6 +195,9 @@ func Load(command Command, getenv func(string) string) (Config, error) {
 				}
 			}
 		} else {
+			profile := e.value("WORKER_PROFILE", "pilot")
+			e.check(profile == "pilot" || profile == "design-point", "WORKER_PROFILE", "must be pilot or design-point")
+			c.DesignPointWorker = profile == "design-point"
 			c.IngestUseBatch, err = strconv.ParseBool(e.value("INGEST_USE_BATCH", "false"))
 			e.check(err == nil, "INGEST_USE_BATCH", "must be a boolean")
 			c.EmailProvider = e.value("EMAIL_PROVIDER", "resend")

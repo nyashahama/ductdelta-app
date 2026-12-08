@@ -37,6 +37,7 @@ clear error on invalid values.
 | `BLOB_BUCKET` | server, worker | Yes (M3+) | — | No | Primary tenant object bucket |
 | `BLOB_ACCESS_KEY` | server, worker | Yes (M3+) | — | Yes | S3/R2 access key ID |
 | `BLOB_SECRET_KEY` | server, worker | Yes (M3+) | — | Yes | S3/R2 secret access key |
+| `WORKER_PROFILE` | worker | No | `pilot` | No | `pilot` for one worker or `design-point` on each of two workers. [River queue limits](15-jobs.md#1-river-queues-and-worker-concurrency) |
 | `INGEST_USE_BATCH` | worker | No | `false` | No | Enable Anthropic Message Batches API for > 20-page manuals |
 | `MAX_CONCURRENT_STEPS_PER_TENANT` | server, worker | No | `20` | No | Matches `03-quality.md` §Limits |
 | `METRICS_ADDR` | server, worker | No | `:9090` | No | Internal-only Prometheus `/metrics` listener (not internet-exposed) |
