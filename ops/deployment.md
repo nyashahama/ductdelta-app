@@ -1,9 +1,11 @@
 # Backend deployment
 
-Build one image from the release commit. The server, worker and owner CLI run as UID and GID 10001. The worker embeds PDFium. The image includes CA certificates, time zones and the initial OEM catalogue.
+On a push to `main`, the Go CI job builds `ductdelta-backend:<full-commit-sha>`, runs the release smoke test and archives that image. From the successful CI run for the intended commit, download the `ductdelta-backend-<full-commit-sha>-<run-attempt>` artifact and run `docker image load --input ductdelta-backend.tar`. The archive retains the full commit tag. The server, worker and owner CLI run as UID and GID 10001. The worker embeds PDFium. The image includes CA certificates, time zones and the initial OEM catalogue.
+
+For a local build from the checked-out commit, run
 
 ```sh
-docker build -t "ductdelta-backend:$(git rev-parse --short HEAD)" .
+docker build -t "ductdelta-backend:$(git rev-parse HEAD)" .
 ```
 
 Provision PostgreSQL 18 with pgvector, the database owned by `ductdelta_owner`, and a separate `ductdelta_app` login with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`. A provisioning administrator installs pgvector. Create private tenant and backup buckets. Configure read/write credentials for the primary bucket and independent backup credentials for the backup process. Keep secrets in the deployment's secret manager. [Settings and pool sizes](../design/18-runtime.md)

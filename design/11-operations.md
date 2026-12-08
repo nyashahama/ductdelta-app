@@ -4,7 +4,7 @@
 
 1. CI on every PR: `gofmt` check, `go vet`, `golangci-lint`, `go test ./...` (with
    disposable clusters), `govulncheck`, mobile typecheck and lint, axe on key pages.
-2. Merge to `main` (after v2 ships) builds one image tagged with the commit.
+2. A push to `main` builds one backend image tagged with the full commit SHA. The Go CI job exercises the packaged server, worker and admin CLI, then saves the tested image as a workflow artifact. Operators use the artifact from a successful run for deployment.
 3. Release step: run goose migrations as `ductdelta_owner` (expand-only, 06).
 4. Rolling deploy of server and worker; `/readyz` checks **only** PostgreSQL
    reachability and expected migration version (never external AI providers, so
