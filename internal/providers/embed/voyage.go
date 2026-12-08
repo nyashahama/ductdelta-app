@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/providers/httpcall"
 )
 
 const (
@@ -41,7 +43,7 @@ func NewVoyage(endpoint, apiKey string, client *http.Client) (*Voyage, error) {
 		return nil, fmt.Errorf("invalid Voyage connection settings")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = &http.Client{}
 	}
 	return &Voyage{endpoint: strings.TrimRight(endpoint, "/") + "/v1/embeddings", key: apiKey, client: client}, nil
 }
@@ -50,6 +52,14 @@ func (v *Voyage) Embed(ctx context.Context, text, inputType string) ([]float32, 
 	if strings.TrimSpace(text) == "" || (inputType != Query && inputType != Document) {
 		return nil, fmt.Errorf("invalid Voyage input")
 	}
+	budget, backoff := 10*time.Second, 100*time.Millisecond
+	if inputType == Query {
+		// Leave time for PostgreSQL and the text-only fallback. This child
+		// deadline must not cancel the caller's search.
+		budget, backoff = 500*time.Millisecond, 25*time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	payload, err := json.Marshal(embeddingRequest{Input: text, Model: "voyage-3-large", InputType: inputType, Dimensions: Dimensions})
 	if err != nil {
 		return nil, err
@@ -60,7 +70,7 @@ func (v *Voyage) Embed(ctx context.Context, text, inputType string) ([]float32, 
 	}
 	req.Header.Set("Authorization", "Bearer "+v.key)
 	req.Header.Set("Content-Type", "application/json")
-	response, err := v.client.Do(req)
+	response, err := httpcall.Do(v.client, req, 3, backoff)
 	if err != nil {
 		return nil, err
 	}

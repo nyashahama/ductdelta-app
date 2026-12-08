@@ -96,10 +96,22 @@ loads the full row from `session_events` by `seq`.
 | Stream | Heartbeat gap > 45 s | Reconnect with `Last-Event-ID` |
 | Upload PUT | 120 s | Request a new URL and re-upload with the same key |
 | Server → Claude | 30 s with no tokens while streaming; 120 s total per call | SDK retries twice (safe: no side effects); then `error` event, retryable |
-| Server → Voyage | 10 s | Retry 3× with backoff (safe) |
-| Server → Deepgram | 30 s | Retry 2× (safe); then ask the tech to type |
+| Server or worker → Voyage | 500 ms total for an interactive query. 10 s total for a document | Up to 3 retries within the overall window. Query failures fall back to text search |
+| Server → Deepgram | 30 s total | Up to 2 retries within the overall window. Then ask the tech to type |
 | Worker → email provider | 12 s | River retries explicit throttles. Unknown submissions follow the provider-specific handling in [15 §Transactional email](15-jobs.md#6-transactional-email-contract-internalprovidersemail). |
 | Server → object store | 30 s | Retry (PUT by key is idempotent) |
+
+Both adapters use exponential backoff for transient transport errors and HTTP
+408, 429, 500, 502, 503 and 504. They honor a valid `Retry-After` within the
+overall deadline and return the provider status when a retry cannot fit.
+Caller cancellation or an earlier deadline takes precedence. Redirects stop
+at the original response. A retry may repeat paid work at the provider.
+
+The interactive embedding deadline is provisional. It gives Voyage up to
+500 ms of the 800 ms search target and leaves 300 ms for the application and
+PostgreSQL. Text-only fallback uses the original search context. Measure live
+embedding latency, fallback frequency and retrieval accuracy on staging
+before using the budget as a production performance claim.
 
 ## Files
 
@@ -124,6 +136,12 @@ jobs.csv:   external_ref,asset_external_ref,opened_at,closed_at,reported_fault,r
 |---|---|---|---|
 | Claude (`claude-opus-5-5`, `claude-haiku-5-5`) | System prompt, session messages, page text and images, photos | Streamed content, tool calls, structured step cards | Official Go SDK; server-side refusal fallbacks on; adaptive thinking; costs logged in `llm_calls` |
 | Voyage | Page text, query text | 1024-dim vectors | Model version pinned; changing it means re-embedding (a River backfill) |
-| Deepgram | Audio clip, keyword list (manufacturer and part terms) | Transcript with confidence | Pre-recorded API |
+| Deepgram | Audio clip, keyword list (manufacturer and part terms) | Transcript with confidence | Pre-recorded API. Every request sets `mip_opt_out=true` and `redact_usage=true` |
 | Email provider | Sign-in codes, invites | Delivery status | Templates in repo |
 | FSM (later) | Fix-record summaries | Jobs, assets, history | Adapter per platform behind one interface |
+
+Deepgram's per-request model improvement opt-out controls retention of audio
+and transcripts. The usage redaction flag independently suppresses sensitive
+query parameter values in usage logs. Confirm commercial data-use,
+retention, processing region and billing terms for the selected provider
+accounts before the pilot. [Deepgram data handling](https://developers.deepgram.com/trust-security/your-data) · [Deepgram usage redaction](https://developers.deepgram.com/docs/redact-usage)

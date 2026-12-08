@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/nyashahama/ductdelta-app/internal/providers/httpcall"
 )
 
 type Transcript struct {
@@ -27,21 +29,27 @@ type Deepgram struct {
 }
 
 func NewDeepgram(key string) *Deepgram {
-	return &Deepgram{endpoint: "https://api.deepgram.com", key: key, client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Deepgram{endpoint: "https://api.deepgram.com", key: key, client: &http.Client{}}
 }
 
 func (d *Deepgram) Transcribe(ctx context.Context, media string, audio []byte) (Transcript, error) {
 	if d.key == "" || len(audio) == 0 || len(audio) > 20<<20 {
 		return Transcript{}, errors.New("invalid audio or missing transcription credentials")
 	}
-	params := url.Values{"model": {"nova-3"}, "smart_format": {"true"}, "redact_usage": {"true"}, "keyterm": {"HVAC", "superheat", "subcooling", "thermistor", "contactor", "Carrier", "Trane", "Daikin"}}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	params := url.Values{
+		"model": {"nova-3"}, "smart_format": {"true"},
+		"redact_usage": {"true"}, "mip_opt_out": {"true"},
+		"keyterm": {"HVAC", "superheat", "subcooling", "thermistor", "contactor", "Carrier", "Trane", "Daikin"},
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.endpoint+"/v1/listen?"+params.Encode(), bytes.NewReader(audio))
 	if err != nil {
 		return Transcript{}, err
 	}
 	req.Header.Set("Authorization", "Token "+d.key)
 	req.Header.Set("Content-Type", media)
-	res, err := d.client.Do(req)
+	res, err := httpcall.Do(d.client, req, 2, 100*time.Millisecond)
 	if err != nil {
 		return Transcript{}, err
 	}
