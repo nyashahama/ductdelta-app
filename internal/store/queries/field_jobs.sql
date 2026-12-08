@@ -36,3 +36,23 @@ WHERE sqlc.narg(cursor_id)::uuid IS NULL
    OR (priority = sqlc.arg(cursor_priority) AND (opened_at, id) < (sqlc.narg(cursor_time)::timestamptz, sqlc.narg(cursor_id)))
 ORDER BY priority, opened_at DESC, id DESC
 LIMIT sqlc.arg(page_size)::bigint;
+
+-- name: LockFieldJob :one
+SELECT * FROM jobs WHERE id = $1 FOR UPDATE;
+
+-- name: CountJobSessions :one
+SELECT count(*) FROM sessions WHERE job_id = $1;
+
+-- name: SetJobStatus :one
+UPDATE jobs
+SET status = sqlc.arg(status), closed_at = sqlc.narg(closed_at)
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: PatchFieldJob :one
+UPDATE jobs
+SET asset_id = coalesce(sqlc.narg(asset_id), jobs.asset_id),
+    assigned_to = coalesce(sqlc.narg(assignee), jobs.assigned_to),
+    reported_fault = coalesce(sqlc.narg(reported_fault), jobs.reported_fault)
+WHERE id = sqlc.arg(id)
+RETURNING *;

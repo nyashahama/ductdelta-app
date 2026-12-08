@@ -30,9 +30,16 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 	mux.HandleFunc("GET /v1/jobs", h.listJobs)
 	mux.HandleFunc("POST /v1/jobs", h.createJob)
 	mux.HandleFunc("GET /v1/jobs/{id}", h.getJob)
+	mux.HandleFunc("PATCH /v1/jobs/{id}", h.patchJob)
+	mux.HandleFunc("POST /v1/jobs/{id}/cancel", h.cancelJob)
+	mux.HandleFunc("POST /v1/jobs/{id}/reopen", h.reopenJob)
 	mux.HandleFunc("GET /app/jobs", h.jobsPage)
 	mux.HandleFunc("POST /app/jobs", h.createJobPage)
 	mux.HandleFunc("GET /app/jobs/{id}", h.jobDetailPage)
+	mux.HandleFunc("POST /app/jobs/{id}/cancel", h.cancelJobPage)
+	mux.HandleFunc("GET /admin/jobs", h.adminJobsPage)
+	mux.HandleFunc("GET /admin/jobs/{id}", h.adminJobPage)
+	mux.HandleFunc("POST /admin/jobs/{id}/reopen", h.reopenJobPage)
 }
 
 func fieldActor(r *http.Request) auth.Principal {

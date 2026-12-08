@@ -2,6 +2,7 @@ package web
 
 import (
 	"time"
+"strconv"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
@@ -84,7 +85,7 @@ templ fieldJobList(page jobPageData, status, base string) {
 	</section>
 }
 
-templ fieldJobDetails(job domain.JobRecord) {
+templ fieldJobDetails(job domain.JobRecord, csrf string, admin bool) {
 	<p class="tag">{ jobStatusText(job.Status) }</p>
 	<h2>{ fieldJobTitle(job) }</h2>
 	<p>Opened <time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time></p>
@@ -92,5 +93,23 @@ templ fieldJobDetails(job domain.JobRecord) {
 		<p>No asset linked.</p>
 	} else {
 		<a href={ templ.SafeURL("/app/assets/" + job.AssetID.String()) }>View asset history</a>
+	}
+	if !admin && job.Status == domain.JobOpen {
+		<form method="post" action={ templ.SafeURL("/app/jobs/" + job.ID.String() + "/cancel") }>
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="version" value={ strconv.Itoa(job.Version) }/>
+			<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+			<button type="submit">Cancel job</button>
+		</form>
+	}
+	if admin && job.Status == domain.JobClosed {
+		<form method="post" action={ templ.SafeURL("/admin/jobs/" + job.ID.String() + "/reopen") }>
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="version" value={ strconv.Itoa(job.Version) }/>
+			<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+			<label for="reopen-reason">Reason for reopening</label>
+			<textarea id="reopen-reason" name="reason" minlength="3" maxlength="1000" required></textarea>
+			<button type="submit">Reopen job</button>
+		</form>
 	}
 }

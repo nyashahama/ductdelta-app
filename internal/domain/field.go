@@ -40,3 +40,16 @@ type JobFilter struct {
 	Before JobCursor
 	Limit  int
 }
+
+type JobAction struct {
+	ID      JobID
+	Version int
+	Key     IdempotencyKey
+}
+
+type JobUpdate struct {
+	JobAction
+	AssetID       *AssetID `json:"asset_id"`
+	ReportedFault *string  `json:"reported_fault"`
+	AssignedTo    *UserID  `json:"assigned_to"`
+}

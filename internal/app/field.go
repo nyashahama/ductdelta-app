@@ -15,6 +15,9 @@ type FieldRepository interface {
 	CreateJob(context.Context, auth.Principal, domain.JobInput, string) (domain.JobRecord, bool, error)
 	GetJob(context.Context, auth.Principal, domain.JobID) (domain.JobRecord, error)
 	ListJobs(context.Context, auth.Principal, domain.JobFilter) ([]domain.JobRecord, error)
+	UpdateJob(context.Context, auth.Principal, domain.JobUpdate) (domain.JobRecord, error)
+	CancelJob(context.Context, auth.Principal, domain.JobAction, string) (domain.JobRecord, error)
+	ReopenJob(context.Context, auth.Principal, domain.JobAction, string, string) (domain.JobRecord, error)
 }
 
 type Field struct {
@@ -80,4 +83,33 @@ func validJobStatus(status domain.JobStatus) bool {
 
 func requireFieldLead(principal auth.Principal) error {
 	return auth.Require(principal, auth.ViewTenantJobs, auth.Resource{TenantID: principal.TenantID})
+}
+
+func (f *Field) UpdateJob(ctx context.Context, actor auth.Principal, input domain.JobUpdate) (domain.JobRecord, error) {
+	if input.AssignedTo != nil && *input.AssignedTo != actor.UserID {
+		if err := requireFieldLead(actor); err != nil {
+			return domain.JobRecord{}, err
+		}
+	}
+	fields := validateField(nil, "body", "Provide at least one field to edit.", input.AssetID != nil || input.ReportedFault != nil || input.AssignedTo != nil)
+	fields = validateField(fields, "reported_fault", "Use at most 2,000 characters.", optionalFieldText(input.ReportedFault, 2000))
+	if err := validate(fields); err != nil {
+		return domain.JobRecord{}, err
+	}
+	return f.repo.UpdateJob(ctx, actor, input)
+}
+
+func (f *Field) CancelJob(ctx context.Context, actor auth.Principal, input domain.JobAction, requestID string) (domain.JobRecord, error) {
+	return f.repo.CancelJob(ctx, actor, input, requestID)
+}
+
+func (f *Field) ReopenJob(ctx context.Context, actor auth.Principal, input domain.JobAction, reason, requestID string) (domain.JobRecord, error) {
+	if err := requireFieldLead(actor); err != nil {
+		return domain.JobRecord{}, err
+	}
+	reason = strings.TrimSpace(reason)
+	if !optionalFieldText(&reason, 1000) || utf8.RuneCountInString(reason) < 3 {
+		return domain.JobRecord{}, validate(validateField(nil, "reason", "Enter a reason between 3 and 1,000 characters.", false))
+	}
+	return f.repo.ReopenJob(ctx, actor, input, reason, requestID)
 }

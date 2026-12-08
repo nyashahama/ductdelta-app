@@ -102,3 +102,43 @@ func TestFieldJobsScopeAndCreateReplay(t *testing.T) {
 		t.Fatalf("tech assigned another user: %v", err)
 	}
 }
+
+func TestFieldJobVersionedActionsReplayAndProtectAssignment(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5cb1")
+	job, _, err := f.app.CreateJob(ctx, f.tech, domain.JobInput{ID: id}, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5cb2")
+	action := domain.JobAction{ID: id, Version: job.Version, Key: key}
+	cancelled, err := f.app.CancelJob(ctx, f.tech, action, "cancel")
+	if err != nil || cancelled.Status != domain.JobCancelled || cancelled.ClosedAt == nil || cancelled.Version != job.Version+1 {
+		t.Fatalf("cancel = %+v, %v", cancelled, err)
+	}
+	retry, err := f.app.CancelJob(ctx, f.tech, action, "retry")
+	if err != nil || retry.Version != cancelled.Version {
+		t.Fatalf("replayed cancel = %+v, %v", retry, err)
+	}
+	action.Key = domain.IdempotencyKey{}
+	if _, err := f.app.CancelJob(ctx, f.tech, action, "stale"); !errors.Is(err, domain.ErrVersionMismatch) {
+		t.Fatalf("stale cancel = %v", err)
+	}
+
+	id, _ = domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5cb3")
+	job, _, err = f.app.CreateJob(ctx, f.tech, domain.JobInput{ID: id}, "reassign")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := domain.JobUpdate{JobAction: domain.JobAction{ID: id, Version: job.Version}, AssignedTo: &f.lead.UserID}
+	if _, err := f.app.UpdateJob(ctx, f.tech, input); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("unauthorized reassign = %v", err)
+	}
+	if _, err := f.app.UpdateJob(ctx, f.lead, input); err != nil {
+		t.Fatalf("lead reassign = %v", err)
+	}
+	if _, err := f.app.Job(ctx, f.tech, id); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("former assignee read after reassign = %v", err)
+	}
+}

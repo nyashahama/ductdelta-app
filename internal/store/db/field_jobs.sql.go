@@ -22,6 +22,17 @@ func (q *Queries) ActiveFieldAssignee(ctx context.Context, userID pgtype.UUID) (
 	return exists, err
 }
 
+const countJobSessions = `-- name: CountJobSessions :one
+SELECT count(*) FROM sessions WHERE job_id = $1
+`
+
+func (q *Queries) CountJobSessions(ctx context.Context, jobID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countJobSessions, jobID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const fieldAssetExists = `-- name: FieldAssetExists :one
 SELECT EXISTS (SELECT 1 FROM assets WHERE id = $1)
 `
@@ -211,4 +222,114 @@ func (q *Queries) ListFieldJobs(ctx context.Context, arg ListFieldJobsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockFieldJob = `-- name: LockFieldJob :one
+SELECT id, tenant_id, asset_id, assigned_to, created_by, external_ref, reported_fault, source, status, opened_at, closed_at, resolution_notes, created_at, updated_at, version, create_fingerprint FROM jobs WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockFieldJob(ctx context.Context, id pgtype.UUID) (Job, error) {
+	row := q.db.QueryRow(ctx, lockFieldJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.AssetID,
+		&i.AssignedTo,
+		&i.CreatedBy,
+		&i.ExternalRef,
+		&i.ReportedFault,
+		&i.Source,
+		&i.Status,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.ResolutionNotes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Version,
+		&i.CreateFingerprint,
+	)
+	return i, err
+}
+
+const patchFieldJob = `-- name: PatchFieldJob :one
+UPDATE jobs
+SET asset_id = coalesce($1, jobs.asset_id),
+    assigned_to = coalesce($2, jobs.assigned_to),
+    reported_fault = coalesce($3, jobs.reported_fault)
+WHERE id = $4
+RETURNING id, tenant_id, asset_id, assigned_to, created_by, external_ref, reported_fault, source, status, opened_at, closed_at, resolution_notes, created_at, updated_at, version, create_fingerprint
+`
+
+type PatchFieldJobParams struct {
+	AssetID       pgtype.UUID
+	Assignee      pgtype.UUID
+	ReportedFault pgtype.Text
+	ID            pgtype.UUID
+}
+
+func (q *Queries) PatchFieldJob(ctx context.Context, arg PatchFieldJobParams) (Job, error) {
+	row := q.db.QueryRow(ctx, patchFieldJob,
+		arg.AssetID,
+		arg.Assignee,
+		arg.ReportedFault,
+		arg.ID,
+	)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.AssetID,
+		&i.AssignedTo,
+		&i.CreatedBy,
+		&i.ExternalRef,
+		&i.ReportedFault,
+		&i.Source,
+		&i.Status,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.ResolutionNotes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Version,
+		&i.CreateFingerprint,
+	)
+	return i, err
+}
+
+const setJobStatus = `-- name: SetJobStatus :one
+UPDATE jobs
+SET status = $1, closed_at = $2
+WHERE id = $3
+RETURNING id, tenant_id, asset_id, assigned_to, created_by, external_ref, reported_fault, source, status, opened_at, closed_at, resolution_notes, created_at, updated_at, version, create_fingerprint
+`
+
+type SetJobStatusParams struct {
+	Status   string
+	ClosedAt pgtype.Timestamptz
+	ID       pgtype.UUID
+}
+
+func (q *Queries) SetJobStatus(ctx context.Context, arg SetJobStatusParams) (Job, error) {
+	row := q.db.QueryRow(ctx, setJobStatus, arg.Status, arg.ClosedAt, arg.ID)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.AssetID,
+		&i.AssignedTo,
+		&i.CreatedBy,
+		&i.ExternalRef,
+		&i.ReportedFault,
+		&i.Source,
+		&i.Status,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.ResolutionNotes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Version,
+		&i.CreateFingerprint,
+	)
+	return i, err
 }
