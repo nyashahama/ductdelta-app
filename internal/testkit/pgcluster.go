@@ -30,6 +30,18 @@ type Postgres struct {
 // Set DUCTDELTA_REQUIRE_POSTGRES=1 to require PostgreSQL and pgvector in tests.
 func StartPostgres(t testing.TB) *Postgres {
 	t.Helper()
+	return startPostgres(t, nil)
+}
+
+// StartRestorePostgres suppresses server diagnostics that can contain row values
+// while loading an operator's local backup.
+func StartRestorePostgres(t testing.TB) *Postgres {
+	t.Helper()
+	return startPostgres(t, []string{"-c", "log_min_messages=panic", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"})
+}
+
+func startPostgres(t testing.TB, serverOptions []string) *Postgres {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	bin := postgresBin(t, ctx)
@@ -60,6 +72,7 @@ func StartPostgres(t testing.TB) *Postgres {
 			"-c", "extension_control_path=$system:"+filepath.Join(prefix, "usr/share/postgresql/18"),
 			"-c", "dynamic_library_path=$libdir:"+filepath.Join(prefix, "usr/lib/postgresql/18/lib"))
 	}
+	args = append(args, serverOptions...)
 	// The cluster lives until test cleanup, independent of the setup context.
 	cmd := postgresCommand(context.Background(), bin, "postgres", args...)
 	cmd.Stdout, cmd.Stderr = logFile, logFile

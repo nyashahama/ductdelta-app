@@ -1,39 +1,25 @@
 #!/usr/bin/env bash
-# No arguments runs the complete disposable synthetic drill.
-# File arguments verify an operator-provided, decrypted backup on a new local
-# socket-only PG18 cluster. Inputs may stay on an encrypted filesystem via TMPDIR.
+# Both paths create a private Unix-socket PostgreSQL 18 cluster. TMPDIR can
+# point at an encrypted filesystem when using operator-provided files.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-if [[ $# -eq 0 ]]; then
-  cd "$root"
-  exec env DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags smoke ./internal/store -run '^TestLogicalRestoreDrill$' -v -count=1
-fi
-if [[ $# -ne 4 ]]; then
-  echo 'usage: restore-drill.sh [dump expected-counts.tsv recovered-object expected-sha256]' >&2
-  exit 2
-fi
-dump="$1"; counts="$2"; object="$3"; digest="$4"
-[[ -f "$dump" && -f "$counts" && -f "$object" && "$digest" =~ ^[a-f0-9]{64}$ ]]
-actual="$(sha256sum < "$object")"; [[ "${actual%% *}" = "$digest" ]] || { echo 'object digest mismatch' >&2; exit 1; }
+case "$#" in
+  0) test_name=TestLogicalRestoreDrill; test_timeout=10m ;;
+  4)
+    for file in "$1" "$2" "$3"; do
+      [[ -f "$file" ]] || { echo 'restore inputs must be files' >&2; exit 2; }
+    done
+    [[ "$4" =~ ^[a-f0-9]{64}$ ]] || { echo 'expected SHA-256 must be lowercase hexadecimal' >&2; exit 2; }
+    export DUCTDELTA_RESTORE_DUMP="$1" DUCTDELTA_RESTORE_COUNTS="$2" DUCTDELTA_RESTORE_OBJECT="$3" DUCTDELTA_RESTORE_SHA256="$4"
+    for variable in DUCTDELTA_RESTORE_DUMP DUCTDELTA_RESTORE_COUNTS DUCTDELTA_RESTORE_OBJECT; do
+      [[ "${!variable}" = /* ]] || printf -v "$variable" '%s/%s' "$PWD" "${!variable}"
+    done
+    test_name=TestSuppliedRestoreDrill
+    test_timeout=0
+    ;;
+  *) echo 'usage: restore-drill.sh [dump expected-counts.tsv recovered-object expected-sha256]' >&2; exit 2 ;;
+esac
+unset DATABASE_URL DATABASE_OWNER_URL PGHOST PGHOSTADDR PGPORT PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGPASSWORD PGPASSFILE PGOPTIONS PGTARGETSESSIONATTRS
 umask 077
-work="$(mktemp -d)"
-bin="${PG_BINDIR:-$(pg_config --bindir)}"
-"$bin/postgres" --version | grep -q ' 18\.'
-trap '"$bin/pg_ctl" -D "$work/db" -m fast -w stop >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
-"$bin/initdb" -D "$work/db" -U ductdelta_bootstrap --auth-local=trust --auth-host=reject --locale=C -E UTF8 >/dev/null
-opts=(-c listen_addresses= -c "unix_socket_directories=$work" -c unix_socket_permissions=0700)
-if [[ -n "${PGVECTOR_PREFIX:-}" ]]; then
-  opts+=(-c "extension_control_path=\$system:$PGVECTOR_PREFIX/usr/share/postgresql/18" -c "dynamic_library_path=\$libdir:$PGVECTOR_PREFIX/usr/lib/postgresql/18/lib")
-fi
-"$bin/pg_ctl" -D "$work/db" -l "$work/postgres.log" -o "$(printf "'%s' " "${opts[@]}")" -w start >/dev/null
-export PGHOST="$work" PGPORT=5432 PGUSER=ductdelta_bootstrap PGDATABASE=postgres
-psql=("$bin/psql" -X -q -v ON_ERROR_STOP=1)
-"${psql[@]}" -c 'CREATE ROLE ductdelta_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS' -c 'CREATE ROLE ductdelta_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS' -c 'CREATE DATABASE ductdelta OWNER ductdelta_owner'
-export PGDATABASE=ductdelta
-"${psql[@]}" -c 'CREATE EXTENSION vector'
-start=$SECONDS
-"$bin/pg_restore" --exit-on-error --single-transaction --dbname=ductdelta "$dump"
-"${psql[@]}" -At -F $'\t' -f "$root/scripts/backup-counts.sql" > "$work/actual.tsv"
-diff -u "$counts" "$work/actual.tsv"
-(cd "$root" && DATABASE_OWNER_URL="postgres:///ductdelta?host=$work&user=ductdelta_owner" go run ./cmd/admin migrate up)
-echo "Verified $((SECONDS-start))s restore, $(wc -l < "$work/actual.tsv") table counts and object SHA-256 $digest."
+cd "$root"
+exec env DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags smoke ./internal/store -run "^${test_name}$" -v -count=1 -timeout "$test_timeout"

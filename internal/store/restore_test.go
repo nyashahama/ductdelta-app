@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,19 +124,8 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	other := connectOwner(t, ctx, source.OwnerDSN)
 	runSQL(t, ctx, other, "INSERT INTO tenants(name) VALUES('Synthetic post-snapshot tenant')")
 	dir := t.TempDir()
-	runPG := func(name string, args ...string) {
-		t.Helper()
-		program := name
-		if bin := os.Getenv("PG_BINDIR"); bin != "" {
-			program = filepath.Join(bin, name)
-		}
-		// #nosec G204 -- the smoke fixture invokes the same PG18 client tools as the release drill.
-		if out, err := exec.CommandContext(ctx, program, args...).CombinedOutput(); err != nil {
-			t.Fatalf("%s: %s (%v)", name, out, err)
-		}
-	}
 	dump := filepath.Join(dir, "fixture.dump")
-	runPG("pg_dump", "--format=custom", "--snapshot", snapshotID, "--file", dump, "--dbname", source.OwnerDSN)
+	restoreCommand(t, "pg_dump", "--format=custom", "--snapshot", snapshotID, "--file", dump, "--dbname", source.OwnerDSN)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +133,7 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	recovered, objectMode := recoverDrillObject(t, object, digest)
 	dest := testkit.StartPostgres(t)
 	start := time.Now()
-	runPG("pg_restore", "--exit-on-error", "--single-transaction", "--dbname", dest.BootstrapDSN, dump)
+	restoreArchive(t, dest, dump)
 	if err := store.MigrateUp(ctx, dest.OwnerDSN); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +141,22 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	if actual := count(restored); !maps.Equal(actual, expected) {
 		t.Fatal("restored table counts differ", actual, expected)
 	}
-	pool, err := store.OpenPool(ctx, dest.AppDSN, 0, 4)
+	smokeRestoredServices(t, dest.AppDSN, restored, f)
+	var expectedHash []byte
+	if err := restored.QueryRow(ctx, "SELECT u.sha256 FROM documents d JOIN uploads u ON u.tenant_id=d.tenant_id AND u.key=d.blob_key AND u.sha256=d.sha256 WHERE d.id=$1", f.doc).Scan(&expectedHash); err != nil {
+		t.Fatal(err)
+	}
+	gotHash := sha256.Sum256(recovered)
+	if !bytes.Equal(gotHash[:], expectedHash) {
+		t.Fatal("recovered manual differs from its restored database record")
+	}
+	t.Logf("dump_age=%s database_restore_and_smoke=%s object_and_database_exercise=%s tables_matched=%d sign_in=pass manual_read=pass session_open=pass object_store=%s recovered_sha256=%x", start.Sub(snapshot).Round(time.Millisecond), time.Since(start).Round(time.Millisecond), time.Since(recoveryStart).Round(time.Millisecond), len(expected), objectMode, gotHash)
+}
+
+func smokeRestoredServices(t *testing.T, appDSN string, restored *pgx.Conn, f serviceFixture) {
+	t.Helper()
+	ctx := t.Context()
+	pool, err := store.OpenPool(ctx, appDSN, 0, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +180,7 @@ func TestLogicalRestoreDrill(t *testing.T) {
 		t.Fatal(err)
 	}
 	var encrypted string
-	if err := restored.QueryRow(ctx, "SELECT args->'vars'->>'SealedCode' FROM river.river_job WHERE args->>'template'='sign_in_code'").Scan(&encrypted); err != nil {
+	if err := restored.QueryRow(ctx, "SELECT args->'vars'->>'SealedCode' FROM river.river_job WHERE kind='send_email' AND args->>'template'='sign_in_code' AND args->>'to'=$1", email).Scan(&encrypted); err != nil {
 		t.Fatal(err)
 	}
 	code, err := auth.OpenCode(secret, encrypted)
@@ -187,12 +192,12 @@ func TestLogicalRestoreDrill(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := session.Principal
-	if p.TenantID.String() != f.tenant {
+	if p.TenantID.String() != f.tenant || p.UserID.String() != f.user {
 		t.Fatal("restored sign-in selected another tenant")
 	}
 	page, err := store.NewLibraryStore(pool, nil).ManualPage(ctx, f.tenant, f.page)
 	if err != nil || page.Text != "Synthetic diagram" {
-		t.Fatal(page.Text, err)
+		t.Fatal("read synthetic manual after restore", err)
 	}
 	asset, _ := domain.ParseAssetID(f.asset)
 	jobID := domain.JobID(uuid.Must(uuid.NewV7()))
@@ -204,13 +209,35 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	if err != nil || !opened.Created {
 		t.Fatal("open diagnosis after restore", err)
 	}
-	var expectedHash []byte
-	if err := restored.QueryRow(ctx, "SELECT u.sha256 FROM documents d JOIN uploads u ON u.tenant_id=d.tenant_id AND u.key=d.blob_key AND u.sha256=d.sha256 WHERE d.id=$1", f.doc).Scan(&expectedHash); err != nil {
-		t.Fatal(err)
+}
+
+// restoreCommand invokes the PG18 client tools for a harness-created socket.
+// Keep PostgreSQL error detail out of output because it can include row values.
+func restoreCommand(t *testing.T, name string, args ...string) []byte {
+	t.Helper()
+	bin := os.Getenv("PG_BINDIR")
+	if bin == "" {
+		result, err := exec.CommandContext(t.Context(), "pg_config", "--bindir").Output()
+		if err != nil {
+			t.Fatal("locate PostgreSQL client tools", err)
+		}
+		bin = strings.TrimSpace(string(result))
 	}
-	gotHash := sha256.Sum256(recovered)
-	if !bytes.Equal(gotHash[:], expectedHash) {
-		t.Fatal("recovered manual differs from its restored database record")
+	// #nosec G204 -- the restore uses fixed tools, local paths and harness-generated DSNs.
+	out, err := exec.CommandContext(t.Context(), filepath.Join(bin, name), args...).Output()
+	if err != nil {
+		t.Fatalf("%s on the disposable cluster failed: %v", name, err)
 	}
-	t.Logf("dump_age=%s database_restore_and_smoke=%s object_and_database_exercise=%s tables_matched=%d sign_in=pass manual_read=pass session_open=pass object_store=%s recovered_sha256=%x", start.Sub(snapshot).Round(time.Millisecond), time.Since(start).Round(time.Millisecond), time.Since(recoveryStart).Round(time.Millisecond), len(expected), objectMode, gotHash)
+	return out
+}
+
+func restoreArchive(t *testing.T, dest *testkit.Postgres, dump string) {
+	t.Helper()
+	restoreCommand(t, "pg_restore", "--exit-on-error", "--single-transaction", "--dbname", dest.BootstrapDSN, "--", dump)
+}
+
+func restoreCountManifest(t *testing.T, db *testkit.Postgres) []byte {
+	t.Helper()
+	return restoreCommand(t, "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-F", "\t",
+		"--dbname", db.BootstrapDSN, "-f", "../../scripts/backup-counts.sql")
 }

@@ -94,14 +94,23 @@ parameters are fixed in [15-jobs.md](15-jobs.md); environment config, connection
 
 Monthly, and before the pilot (M13), `scripts/restore-drill.sh`:
 
-1. Restore the latest nightly dump into a fresh staging database (Unix-socket local
-   cluster or a staging instance).
-2. Run migrations to head; run the smoke suite (`go test -tags smoke ./...`) against it:
-   sign in a synthetic user, read a document, open a session, count rows per table
-   against the production counts recorded at dump time.
-3. Retrieve one immutable backup object using its recorded backup key. Verify its SHA-256 against the backup manifest. R2 supports retention locks. Its S3 API does not provide bucket versioning. [R2 compatibility](https://developers.cloudflare.com/r2/api/s3/api/) · [Bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/).
-4. Record in `ops/restore-log.md`: date, dump age, restore duration, row-count match,
-   pass/fail. A failure is an incident; a restore time over 4 hours breaks the RTO in 03.
+1. Retrieve the nightly dump and its table-count manifest from the same snapshot.
+   Retrieve one object using its immutable backup key and obtain its SHA-256 from the
+   backup manifest. R2 provides retention locks. Its S3 API does not provide bucket versioning. [R2 compatibility](https://developers.cloudflare.com/r2/api/s3/api/) · [Bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/).
+2. Run `scripts/restore-drill.sh dump expected-counts.tsv recovered-object expected-sha256`.
+   The command verifies the object digest and restores the dump to a disposable local
+   PostgreSQL 18 cluster that listens only on a Unix socket. It reconciles the restored
+   counts before applying migrations to head. Set `TMPDIR` to a directory on an encrypted
+   filesystem when handling decrypted backups.
+3. The smoke checks create a fresh synthetic tenant after reconciliation. The runtime role
+   signs in with a local email code, reads the synthetic manual page and opens a session.
+   The command reports the outcomes without printing restored records.
+4. Record the date, dump age, restore duration, row-count reconciliation and outcome in
+   `ops/restore-log.md`. A failure is an incident. Restores over four hours break the RTO in 03.
+
+Run `scripts/restore-drill.sh` without arguments to generate and restore a disposable
+synthetic backup. With `-tags smoke`, `TestRestoreFileArguments` verifies the
+four-argument command against separately generated local fixture files.
 
 PITR is drilled quarterly by restoring to a timestamp into a temporary instance.
 
