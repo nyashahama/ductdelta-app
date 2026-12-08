@@ -72,7 +72,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer func() { stopGeneration(); svc.Diagnosis.Wait() }()
-	web.RegisterField(mux, app.NewField(store.NewField(pool), svc.Library), credentials)
+	web.RegisterField(mux, app.NewField(store.NewField(pool), svc.Library), credentials, web.FieldFeatures{Diagnosis: svc.Diagnosis, Sessions: hub, Identity: identity})
 	web.RegisterLibrary(mux, svc.Library, web.Principal)
 	web.RegisterSearch(mux, &app.ManualSearch{Reader: svc.Search, Bundles: pages, Signer: svc.Objects}, web.Principal)
 	web.RegisterSessions(mux, svc.Diagnosis, hub, web.Principal)
