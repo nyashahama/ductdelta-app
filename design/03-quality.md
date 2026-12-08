@@ -41,8 +41,11 @@ from the production S3 adapter against a local Moto emulator.
 The run used disposable PostgreSQL 18, River with four ingest workers and four
 embedding workers, and production PDFium. The test analyzer and embedder returned
 synthetic responses. River recovered from a PDFium startup deadline and page-image
-upload deadlines during the run. This observation is within the 30-minute target.
-Live inference latency, live object storage latency, and p95 require further runs.
+upload deadlines during the first run. On revision `4d7c373` with tenant page
+admission enabled, the same 300-page fixture reached `ready` with all embeddings
+in **1 min 25.18 s**. The source size and the two verified downloads matched the
+first run. Both observations fall within the 30-minute target. Live inference
+latency, live object storage latency, and p95 require further runs.
 
 Run the opt-in fixture against a disposable Unix-socket PostgreSQL environment.
 To use Moto, create `ductdelta-ingest-proof` in a local instance and set

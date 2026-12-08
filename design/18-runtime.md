@@ -40,6 +40,13 @@ clear error on invalid values.
 | `MAX_CONCURRENT_STEPS_PER_TENANT` | server, worker | No | `20` | No | Matches `03-quality.md` §Limits |
 | `METRICS_ADDR` | server, worker | No | `:9090` | No | Internal-only Prometheus `/metrics` listener (not internet-exposed) |
 
+The on-demand live benchmark reads `DUCTDELTA_RUN_LIVE_BENCH`,
+`DUCTDELTA_BENCH_CASES_DIR`, `DUCTDELTA_BENCH_RESULTS_DIR` and
+`DUCTDELTA_BENCH_MAX_USD`. Private hybrid runs also use
+`DUCTDELTA_BENCH_PRIVATE_CORPUS` and `DUCTDELTA_BENCH_VOYAGE_MAX_USD`.
+The bench validates its fixtures and spending ceilings before it calls a
+provider. [Defaults and private benchmark setup](../evals/README.md#provider-backed-benchmark)
+
 Marketing site (`apps/site`) uses its own isolated variables (`DUCTDELTA_RESEND_API_KEY`,
 `DUCTDELTA_RESEND_FROM`, `DUCTDELTA_EMAIL_REPLY_TO`) and never shares `DATABASE_URL`.
 

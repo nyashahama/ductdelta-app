@@ -87,7 +87,7 @@ unmeasured. The HTTP timings use local synthetic embedding and model
 responses. They measure application and database performance on the
 design-point fixture.
 
-After the storage-pressure migration, an additional 400-page smoke run passed all local gates. It measured 9.07 ms CRUD p95, 9.69 ms search p95 and 16 ms first progress p95, with zero HTTP failures or tenant leaks. A final smoke on `dd24517` exercised the diagnostic transport changes and passed with CRUD at 10.97 ms p95, search at 13.64 ms p95 and first progress at 24.60 ms p95. The full-corpus measurements above remain the design-point result.
+After the storage-pressure migration, an additional 400-page smoke run passed all local gates. It measured 9.07 ms CRUD p95, 9.69 ms search p95 and 16 ms first progress p95, with zero HTTP failures or tenant leaks. A final smoke on `dd24517` exercised the diagnostic transport changes and passed with CRUD at 10.97 ms p95, search at 13.64 ms p95 and first progress at 24.60 ms p95. After migrations 83 and 84, the 400-page smoke on `f3ad49b` passed all nine thresholds and 195/195 checks. CRUD measured 11.24 ms p95, search 16.56 ms p95, and first progress 16.80 ms p95, with zero dropped arrivals, HTTP failures or tenant leaks. The 750,000-page measurements above are from the earlier full run. Building a new full corpus requires 20 GiB of available storage. The final checkout verification used the smoke profile and a separate upgrade test with all 10,000 historical fixes.
 
 ## Reproduce
 
