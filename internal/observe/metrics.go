@@ -71,7 +71,7 @@ func Model(purpose, model, stop string, cost float64) {
 }
 func RiverJob(kind, state string) {
 	switch kind {
-	case "ingest_document", "process_page", "finish_document", "embed_page", "delete_document_objects",
+	case "manual_batch_cycle", "ingest_document", "process_page", "finish_document", "embed_page", "delete_document_objects",
 		"send_email", "run_import", "run_export", "expire_exports", "label_outcomes", "sweep_pending_steps",
 		"abandon_idle_sessions", "sweep_unreferenced_uploads", "cleanup_auth", "cleanup_audio_blobs",
 		"anonymize_deactivated_users", "purge_old_logs":

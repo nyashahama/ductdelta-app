@@ -113,6 +113,13 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 			pdf := library.NewPDFium()
 			defer func() { _ = pdf.Close() }()
 			deps.Renderer, deps.Analyzer = pdf, svc.Analyzer
+			batches := app.NewManualBatches(manuals, store.NewModelBudget(pool), svc.Analyzer, svc.Objects)
+			deps.Batches, deps.IngestUseBatch = batches, cfg.IngestUseBatch
+			recovery, err := jobs.RegisterManualBatches(workers, batches)
+			if err != nil {
+				return err
+			}
+			periodic = append(periodic, recovery)
 			queues["ingest"] = river.QueueConfig{MaxWorkers: 4}
 		}
 		if svc.Embedder != nil {
