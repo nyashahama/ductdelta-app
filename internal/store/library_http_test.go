@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -70,8 +72,6 @@ func TestLibraryRegistration(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 	objects := &libraryObjects{data: make(map[string][]byte)}
-	renderer := library.NewPDFium()
-	t.Cleanup(func() { _ = renderer.Close() })
 	analyzer := &libraryAnalyzer{}
 	analyzer.fail.Store(true)
 	workers := river.NewWorkers()
@@ -84,7 +84,7 @@ func TestLibraryRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo = store.NewLibraryStore(pool, queue)
-	if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: repo, Objects: objects, Renderer: renderer, Analyzer: analyzer, Embedder: analyzer}); err != nil {
+	if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: repo, Objects: objects, Renderer: fixtureRenderer{}, Analyzer: analyzer, Embedder: analyzer}); err != nil {
 		t.Fatal(err)
 	}
 	tenant, _ := domain.ParseTenantID(libraryTenant)
@@ -283,6 +283,28 @@ func (o *libraryObjects) Delete(_ context.Context, key string) error {
 	defer o.mu.Unlock()
 	delete(o.data, key)
 	return nil
+}
+
+// The worker test exercises the River state machine with deterministic PDF
+// outputs. PDFium renders the same fixture separately in TestPDFiumRendersSyntheticManual.
+type fixtureRenderer struct{}
+
+func (fixtureRenderer) Count(_ context.Context, r io.ReadSeeker, _ int64) (int, error) {
+	var magic [5]byte
+	if _, err := io.ReadFull(r, magic[:]); err != nil {
+		return 0, err
+	}
+	if string(magic[:]) != "%PDF-" {
+		return 0, library.ErrInvalidPDF
+	}
+	return 1, nil
+}
+func (fixtureRenderer) Render(context.Context, io.ReadSeeker, int64, int) (library.RenderedPage, error) {
+	var imageData bytes.Buffer
+	if err := png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		return library.RenderedPage{}, err
+	}
+	return library.RenderedPage{Text: "Synthetic duct manual", PNG: imageData.Bytes()}, nil
 }
 
 type libraryAnalyzer struct {
