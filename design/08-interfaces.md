@@ -38,6 +38,7 @@
 | 426 | `upgrade_required` | App too old |
 | 429 | `rate_limited` | With `Retry-After` |
 | 503 | `degraded` | A dependency is down; body says which features still work |
+| 503 | `storage_pressure` | New uploads, manuals and CSV imports pause when measured database volume usage reaches 90%. `Retry-After` gives the retry interval in seconds. |
 
 **Versioning:** only additive changes within `/v1` (new fields, new endpoints, new
 enum values that clients must tolerate as "unknown"). Breaking changes mean `/v2`,

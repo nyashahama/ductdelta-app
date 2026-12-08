@@ -1030,6 +1030,7 @@ paths:
               schema: { $ref: '#/components/schemas/Document' }
         '403': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/StoragePressure' }
   /v1/documents/{id}:
     get:
       tags: [documents]
@@ -1139,6 +1140,7 @@ paths:
                   expires_at: { type: string, format: date-time }
         '413': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/StoragePressure' }
 
   /v1/imports:
     post:
@@ -1165,6 +1167,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Import' }
         '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/StoragePressure' }
   /v1/imports/{id}:
     get:
       tags: [imports]
@@ -1335,6 +1338,13 @@ components:
   responses:
     Problem:
       description: Error (RFC 9457).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    StoragePressure:
+      description: New ingestion is paused because database storage is near capacity. The problem code is storage_pressure.
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds to wait before retrying. }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
