@@ -20,9 +20,8 @@
   tenant isolation, retry and recovery boundaries the change affects. Add dependencies
   only for a concrete capability.
 - The model's output is never trusted unchecked: step cards pass domain validation and
-  the safety rules in `design/07-rules.md`. Prompt or retrieval changes need a bench run
-  (`just bench`, once it exists) showing no accuracy regression and 100% safety
-  compliance.
+  the safety rules in `design/07-rules.md`. Run `just bench` for every prompt or
+  retrieval change. Require no accuracy regression and 100% safety compliance.
 - Keep the repository free of customer records, manuals, photos, credentials and private
   research material. Evals in the repo use synthetic or public material only.
 - Checks before declaring work done:

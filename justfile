@@ -1,5 +1,4 @@
 # DuctDelta development commands. Run `just` to list them.
-# Recipes for later milestones (gen, bench, loadtest, restore-drill) are added with them.
 
 golangci_version := "v1.64.8"
 
