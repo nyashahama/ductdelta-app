@@ -31,6 +31,15 @@ def audit(page, url):
         issues.append((url, result))
 
 
+def check_page_width(page, route):
+    viewport, content, controls = page.evaluate("""() => [
+      innerWidth, document.documentElement.scrollWidth,
+      [...document.querySelectorAll("main input, main select, main button")]
+        .filter(el => el.getBoundingClientRect().right > innerWidth).map(el => el.id || el.tagName)
+    ]""")
+    assert content == viewport, f"{route} at {viewport}px has {content}px of content, overflowing controls {controls}"
+
+
 with sync_playwright() as driver:
     browser = driver.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or shutil.which("google-chrome"))
     for (width, height), account in zip([(390, 844), (1440, 900)], accounts, strict=True):
@@ -43,7 +52,17 @@ with sync_playwright() as driver:
         assert reply.status == 200
         for route in routes:
             audit(page, route)
-            assert page.evaluate("document.documentElement.scrollWidth === innerWidth"), route
+            check_page_width(page, route)
+        if width == 390:
+            page.set_viewport_size({"width": 320, "height": height})
+            page.goto(base + "/admin/imports")
+            page.get_by_label("CSV file").set_input_files({
+                "name": "annual-maintenance-records.csv",
+                "mimeType": "text/csv",
+                "buffer": b"external_ref,name\nsite-1,Bench",
+            })
+            check_page_width(page, "/admin/imports")
+            page.set_viewport_size({"width": width, "height": height})
         for label, path in [("Library", "/app/library"), ("CSV imports", "/admin/imports"), ("Data exports", "/admin/exports")]:
             page.goto(base + "/app/jobs")
             link = page.get_by_role("navigation", name="Workspace").get_by_role("link", name=label, exact=True)
@@ -69,4 +88,4 @@ with sync_playwright() as driver:
     browser.close()
 if issues:
     raise AssertionError(f"WCAG violations by page: {issues}")
-print(f"Passed WCAG axe checks on sign-in and {len(routes)} signed-in pages at 390px and 1440px, plus keyboard navigation.")
+print(f"Passed WCAG axe checks on sign-in and {len(routes)} signed-in pages at 390px and 1440px, CSV import at 320px, and keyboard navigation.")
