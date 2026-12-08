@@ -16,9 +16,10 @@
    with the same idempotency key. River workers stop fetching and finish or release their jobs.
 6. To roll back an expand-only release, redeploy the previous server and worker.
    Contract steps ship after the new code has been live for a full release.
-   Each application migration commits its Goose history and `schema_compatibility.release_head`
-   together. After an interrupted older deployment, the owner checks the applied history
-   before acknowledging any committed migrations that the old migrator missed.
+   Starting with migration 43, each migration commits its Goose history and
+   `schema_compatibility.release_head` together. After an interrupted older deployment,
+   the owner checks the applied history before acknowledging any committed migrations
+   that the old migrator missed.
    Readers require every embedded migration and accept newer migrations through the
    recorded head. A contract migration advances `minimum_reader` and `release_head`
    together. An older admin binary rejects a newer migration history.
