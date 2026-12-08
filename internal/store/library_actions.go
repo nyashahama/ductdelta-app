@@ -70,6 +70,11 @@ func (s *LibraryStore) RetryManual(ctx context.Context, tenant, id, key string) 
 			if status != "failed" && status != "ready_with_gaps" {
 				return domain.Manual{}, domain.ErrInvalidTransition
 			}
+			if status == "failed" {
+				if err := checkManualPageCapacity(ctx, tx, tenant, 1); err != nil {
+					return domain.Manual{}, err
+				}
+			}
 			if _, err := tx.Exec(ctx, `UPDATE documents SET status='processing',failure_reason=NULL,ingest_generation=ingest_generation+1 WHERE id=$1`, id); err != nil {
 				return domain.Manual{}, libraryError(err)
 			}

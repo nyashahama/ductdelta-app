@@ -25,7 +25,7 @@ functions).
 | `Kind` | Queue | Args JSON | Unique key | Max attempts | Timeout | Idempotency contract |
 |---|---|---|---|---|---|---|
 | `send_email` | `urgent` | `{idempotency_key, template, to, vars}` | `idempotency_key` (24 h) | 5 | 15 s | Uses Resend idempotency when available and fences ambiguous Postmark/SES sends in PostgreSQL |
-| `ingest_document` | `ingest` | `{tenant_id, document_id}` | `(tenant_id, document_id, generation)` while queued/running | 3 | 5 m | Validates PDF, sets `documents.status = 'processing'`, inserts `pages` with `ON CONFLICT (document_id, number) DO NOTHING`, enqueues `process_page` per pending page |
+| `ingest_document` | `ingest` | `{tenant_id, document_id}` | `(tenant_id, document_id, generation)` while queued/running | 3 | 5 m | Validates PDF, reserves tenant page capacity, sets `documents.status = 'processing'`, inserts `pages` with `ON CONFLICT (document_id, number) DO NOTHING`, enqueues `process_page` per pending page |
 | `process_page` | `ingest` | `{tenant_id, document_id, page_id, page_number}` | `page_id` while queued/running | 5 | 2 m | Renders PNG to deterministic key `t/{tid}/pages/{doc}/{n}.png` (overwrite idempotent), transcribes if text < 200 chars, classifies, extracts, writes T5; enqueues `embed_page` + `finish_document`. On 5th attempt failure, marks `pages.status = 'failed'`, `last_error`, and enqueues `finish_document` |
 | `embed_page` | `embed` | `{tenant_id, page_id}` | `page_id` while queued/running | 8 | 30 s | Reads `pages.text`; calls Voyage (`voyage-3-large`); updates `pages.embedding`; no-op if `page` deleted or already embedded with same text hash |
 | `finish_document` | `ingest` | `{tenant_id, document_id}` | `document_id` (unique across `available`/`scheduled`, 5 s snooze) | 5 | 30 s | Locks `documents` row; if `EXISTS (pages WHERE document_id = $1 AND status = 'pending')`, returns `nil` (later page will enqueue again); else sets `ready` (`pages_failed == 0`) or `ready_with_gaps` (`pages_failed > 0`) |
@@ -70,6 +70,14 @@ A photo or audio slot must pass byte-level validation before an asset or diagnos
 can reference it. The application checks the actor's upload, decodes or inspects
 the object, and marks the slot as verified. The reference transaction checks that
 marker. Replaying an already accepted asset or event uses the stored result.
+
+After PDFium returns the page count, the ingest transaction checks the tenant's
+remaining page capacity, records the count, inserts pages, and queues page work.
+Competing workers for a tenant reserve capacity in sequence. A PDF that would
+cross the limit leaves zero pages and page jobs. The worker marks the manual
+failed with a reason visible in manual progress. The lead can delete manuals to
+free space and retry. A retry returns HTTP 413 immediately when no pages are
+available. If there is some space, the worker checks whether the full PDF fits.
 
 **PDFium isolation:** PDF rendering runs **only** in `cmd/worker` (never in `cmd/server`),
 under a non-root container UID, with a per-page 30-second context timeout and bounded

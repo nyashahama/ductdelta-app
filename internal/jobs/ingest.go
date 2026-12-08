@@ -131,6 +131,8 @@ func (d LibraryWorkers) ingest(ctx context.Context, job *river.Job[domain.Ingest
 		reason = library.ErrInvalidPDF.Error()
 	case errors.Is(err, library.ErrEncryptedPDF):
 		reason = library.ErrEncryptedPDF.Error()
+	case errors.Is(err, domain.ErrLibraryPageLimit):
+		reason = domain.ErrLibraryPageLimit.Error()
 	case errors.Is(err, library.ErrPDFPageCount):
 		reason = library.ErrPDFPageCount.Error()
 	case errors.Is(err, errManualChanged):

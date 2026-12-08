@@ -117,9 +117,15 @@ Tracked from `llm_calls` and a daily cost alert (11).
 | Sign-in codes | 5/hour per email, 20/hour per IP | 429 |
 | Step generations per session | 40 | Escalation card: "This is taking too long; call your lead" |
 | Concurrent generations per tenant | 20 | Database admission holds a slot across each generation. Queued steps report "waiting" and the sweeper retries them. |
-| Manuals per tenant | 2,000 documents, 500,000 pages | 413 with a message to contact support |
+| Manuals per tenant | 2,000 documents, 500,000 pages | HTTP 413 with a message to contact support when the API can determine that the library is full. If the worker finds the PDF does not fit, the manual status shows the same recovery guidance. |
 | Upload sizes | 08 §Files | 413 |
 | LLM spend per tenant per day | `tenants.llm_daily_budget_usd` (default $50) | Alert threshold 80%; degraded mode at 150%. The step engine and callback classifier reserve the maximum call cost before calling the provider. |
+
+All registered manuals count toward the document limit, including pending and
+failed submissions. Admitted PDF pages count as soon as ingestion creates them,
+including pending and failed pages. A matching active manual can gain model links
+at either limit, and an acknowledged registration can be replayed. Deletion frees
+the registered document and its pages when the database change commits.
 
 ## Observability retention
 

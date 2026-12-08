@@ -23,11 +23,28 @@ func (s *LibraryStore) IngestSource(ctx context.Context, a domain.IngestDocument
 
 func (s *LibraryStore) StartIngestPages(ctx context.Context, a domain.IngestDocument, count int, usesBatch bool) error {
 	return WithTenantTx(ctx, s.pool, a.Tenant, func(tx pgx.Tx) error {
-		result, err := tx.Exec(ctx, `UPDATE documents SET status='processing',page_count=$2,
-			ingest_uses_batch=CASE WHEN page_count IS NULL THEN $4 ELSE ingest_uses_batch END
-			WHERE id=$1 AND ingest_generation=$3 AND status IN ('uploaded','processing')`, a.Document, count, a.Generation, usesBatch)
-		if err != nil || result.RowsAffected() == 0 {
+		if err := lockLibraryKey(ctx, tx, a.Tenant, "quota", "pages"); err != nil {
 			return err
+		}
+		var admitted *int
+		err := tx.QueryRow(ctx, `SELECT page_count FROM documents WHERE id=$1 AND ingest_generation=$2
+			AND status IN ('uploaded','processing') FOR UPDATE`, a.Document, a.Generation).Scan(&admitted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if admitted == nil {
+			if err := checkManualPageCapacity(ctx, tx, a.Tenant, count); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE documents SET status='processing',page_count=$2,ingest_uses_batch=$3
+				WHERE id=$1`, a.Document, count, usesBatch); err != nil {
+				return err
+			}
+		} else {
+			count = *admitted
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO pages (tenant_id,document_id,number)
 			SELECT $1,$2,series FROM generate_series(1,$3::integer) AS series

@@ -44,6 +44,18 @@ func (s *LibraryStore) CreateUpload(ctx context.Context, tenantID, userID string
 		if err := checkIngestAdmission(ctx, tx); err != nil {
 			return err
 		}
+		if slot.Kind == "manual" {
+			var duplicate bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM documents
+				WHERE tenant_id=$1 AND sha256=$2 AND status <> 'failed')`, tenantID, slot.SHA256).Scan(&duplicate); err != nil {
+				return err
+			}
+			if !duplicate {
+				if err := checkNewManualCapacity(ctx, tx, tenantID); err != nil {
+					return err
+				}
+			}
+		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO uploads (key,tenant_id,kind,content_type,bytes,sha256,uploaded_by)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)`, slot.Key, tenantID, slot.Kind, slot.ContentType, slot.Bytes, slot.SHA256, userID)
@@ -182,6 +194,12 @@ func (s *LibraryStore) RegisterManual(ctx context.Context, actor auth.Principal,
 			if errors.Is(err, pgx.ErrNoRows) {
 				if used != nil {
 					return domain.ErrConflict
+				}
+				if err := lockLibraryKey(ctx, tx, tenant, "quota", "documents"); err != nil {
+					return err
+				}
+				if err := checkNewManualCapacity(ctx, tx, tenant); err != nil {
+					return err
 				}
 				id = input.ID
 				if _, err := tx.Exec(ctx, `INSERT INTO documents (id,tenant_id,title,kind,blob_key,sha256,uploaded_by)

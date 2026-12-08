@@ -20,6 +20,8 @@ var (
 	ErrIdempotencyMismatch  = errors.New("idempotency mismatch")
 	ErrVersionMismatch      = errors.New("version mismatch")
 	ErrTooLarge             = errors.New("too large")
+	ErrLibraryDocumentLimit = errors.New("The library has reached its 2,000-document limit. Delete a manual to free space or contact support.")
+	ErrLibraryPageLimit     = errors.New("This manual exceeds the space available under the library’s 500,000-page limit. Delete manuals to free space or contact support.")
 	ErrModelBudgetExhausted = errors.New("tenant language model budget exhausted")
 	ErrUpgradeRequired      = errors.New("upgrade required")
 	ErrRateLimited          = errors.New("rate limited")

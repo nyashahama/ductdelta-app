@@ -1007,6 +1007,7 @@ paths:
       tags: [documents]
       operationId: createDocument
       summary: Register an uploaded manual and start ingestion (UC2, lead)
+      description: The worker counts PDF pages. If the pages exceed the tenant library capacity, the document status becomes failed and failure_reason gives recovery guidance.
       requestBody:
         required: true
         content:
@@ -1029,6 +1030,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Document' }
         '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/LibraryFull' }
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/StoragePressure' }
   /v1/documents/{id}:
@@ -1087,17 +1089,18 @@ paths:
     post:
       tags: [documents]
       operationId: retryDocument
-      summary: Retry failed pages (UC14, lead)
+      summary: Retry a failed manual or failed pages (UC14, lead)
       parameters:
         - { $ref: '#/components/parameters/Id' }
         - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '202':
-          description: Failed pages queued again.
+          description: Ingestion or page processing queued again.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Document' }
         '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/LibraryFull' }
 
   /v1/uploads:
     post:
@@ -1138,7 +1141,11 @@ paths:
                     additionalProperties: { type: string }
                     description: Headers the client must send verbatim on the PUT, including the content type, the conditional write header and the storage-specific digest header when supplied.
                   expires_at: { type: string, format: date-time }
-        '413': { $ref: '#/components/responses/Problem' }
+        '413':
+          description: The upload exceeds the file size limit or the tenant's manual library is full. For library capacity, the detail includes instructions to contact support.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/StoragePressure' }
 
@@ -1338,6 +1345,11 @@ components:
   responses:
     Problem:
       description: Error (RFC 9457).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    LibraryFull:
+      description: The tenant's manual library is full. The problem code is too_large and the detail includes instructions to contact support.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/config"
@@ -46,7 +47,17 @@ const (
 	libraryOtherLead   = "0190a000-0000-7000-8000-000000000011"
 )
 
-func TestLibraryRegistration(t *testing.T) {
+type libraryHarness struct {
+	pool     *pgxpool.Pool
+	owner    *pgx.Conn
+	objects  *libraryObjects
+	analyzer *libraryAnalyzer
+	queue    *river.Client[pgx.Tx]
+	request  func(method, path, body, role string) *httptest.ResponseRecorder
+}
+
+func newLibraryHarness(t *testing.T, renderer library.Renderer) libraryHarness {
+	t.Helper()
 	ctx := t.Context()
 	cluster := testkit.StartPostgres(t)
 	if err := store.MigrateUp(ctx, cluster.OwnerDSN); err != nil {
@@ -75,9 +86,7 @@ func TestLibraryRegistration(t *testing.T) {
 	t.Cleanup(pool.Close)
 	objects := &libraryObjects{data: make(map[string][]byte)}
 	analyzer := &libraryAnalyzer{}
-	analyzer.fail.Store(true)
 	workers := river.NewWorkers()
-	var repo *store.LibraryStore
 	queue, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: store.RiverSchema,
 		Workers: workers, Queues: map[string]river.QueueConfig{"ingest": {MaxWorkers: 2}, "embed": {MaxWorkers: 2}, "data": {MaxWorkers: 2}},
 		FetchPollInterval: 10 * time.Millisecond, FetchCooldown: 5 * time.Millisecond, RetryPolicy: immediateLibraryRetry{},
@@ -85,8 +94,8 @@ func TestLibraryRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo = store.NewLibraryStore(pool, queue)
-	if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: repo, Objects: objects, Renderer: fixtureRenderer{}, Analyzer: analyzer, Embedder: analyzer}); err != nil {
+	repo := store.NewLibraryStore(pool, queue)
+	if err := jobs.RegisterLibraryWorkers(workers, jobs.LibraryWorkers{Repository: repo, Objects: objects, Renderer: renderer, Analyzer: analyzer, Embedder: analyzer}); err != nil {
 		t.Fatal(err)
 	}
 	tenant, _ := domain.ParseTenantID(libraryTenant)
@@ -110,6 +119,14 @@ func TestLibraryRegistration(t *testing.T) {
 		handler.ServeHTTP(out, req)
 		return out
 	}
+	return libraryHarness{pool: pool, owner: owner, objects: objects, analyzer: analyzer, queue: queue, request: request}
+}
+
+func TestLibraryRegistration(t *testing.T) {
+	ctx := t.Context()
+	h := newLibraryHarness(t, fixtureRenderer{})
+	owner, objects, analyzer, queue, request := h.owner, h.objects, h.analyzer, h.queue, h.request
+	analyzer.fail.Store(true)
 	post := func(path, body, role string) *httptest.ResponseRecorder {
 		return request(http.MethodPost, path, body, role)
 	}
@@ -271,7 +288,7 @@ func TestLibraryRegistration(t *testing.T) {
 	assertRequestAudit(t, owner, libraryTenant, libraryLead, "document.delete", "document", registeredID, deleted)
 	for scope, want := range map[string]int{libraryTenant: 3, libraryOtherTenant: 0} {
 		var visible int
-		err := store.WithTenantTx(ctx, pool, scope, func(tx pgx.Tx) error {
+		err := store.WithTenantTx(ctx, h.pool, scope, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE subject_type='document' AND subject_id=$1`, registeredID).Scan(&visible)
 		})
 		if err != nil || visible != want {
