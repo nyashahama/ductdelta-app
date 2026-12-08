@@ -14,6 +14,72 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
+func TestDiagnosticCacheMarksTheLastDeliveredBlock(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		image      []byte
+		wantBlocks int
+	}{{"photo delivered", []byte("synthetic"), 4}, {"photo unavailable", nil, 3}} {
+		t.Run(tc.name, func(t *testing.T) {
+			model, err := NewAnthropicSteps("synthetic", func(context.Context, StepIdentity, string) (string, []byte, error) {
+				return "image/png", tc.image, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := TurnRequest{
+				Identity: StepIdentity{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}}, System: "policy", ToolsEnabled: true,
+				Messages: []TurnMessage{
+					{Role: "user", Text: "Frozen asset", Cached: true},
+					{Role: "user", Text: "Symptom"},
+					{Role: "user", Text: "Photo caption", ImageKeys: []string{"photo"}, Cached: true},
+					{Role: "assistant", Text: "Previous card"},
+					{Role: "user", Text: "Current answer"},
+				},
+			}
+			params, err := model.params(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, err := json.Marshal(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			type block struct {
+				Type  string
+				Text  string
+				Cache *struct{ Type string } `json:"cache_control"`
+			}
+			var body struct {
+				System   []block
+				Messages []struct {
+					Role    string
+					Content []block
+				}
+			}
+			if err := json.Unmarshal(wire, &body); err != nil {
+				t.Fatal(err)
+			}
+			if len(body.System) != 1 || body.System[0].Cache == nil || len(body.Messages) != 3 || len(body.Messages[0].Content) != tc.wantBlocks {
+				t.Fatalf("separate asset and ordered event blocks required: %+v", body)
+			}
+			prefix := body.Messages[0].Content
+			if prefix[0].Text != "Frozen asset" || prefix[1].Text != "Symptom" || prefix[2].Text != "Photo caption" || (tc.image != nil && prefix[3].Type != "image") {
+				t.Fatalf("user block order: %+v", prefix)
+			}
+			for i, b := range prefix {
+				marked := b.Cache != nil && b.Cache.Type == "ephemeral"
+				if marked != (i == 0 || i == len(prefix)-1) {
+					t.Fatalf("wrong cache position: %+v", prefix)
+				}
+			}
+			if body.Messages[1].Role != "assistant" || body.Messages[2].Role != "user" || body.Messages[1].Content[0].Cache != nil || body.Messages[2].Content[0].Cache != nil {
+				t.Fatalf("unexpected cache marker in current response: %+v", body.Messages[1:])
+			}
+		})
+	}
+}
+
 func TestDiagnosticRequestIsStructuredAndBoundsTools(t *testing.T) {
 	model, err := NewAnthropicSteps("synthetic", nil)
 	if err != nil {

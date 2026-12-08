@@ -23,6 +23,35 @@ func (f retrievalFunc) Call(ctx context.Context, tenant domain.TenantID, unit Co
 	return f(ctx, tenant, unit, tool)
 }
 
+func TestConversationSeparatesTheAssetAndPreviousTechnicianTurn(t *testing.T) {
+	asset := Context{PromptContext: `{"nameplate":{"model":"Synthetic unit"},"unit_system":"imperial"}`}
+	events := []domain.Event{
+		{Kind: domain.EventSymptom, Payload: json.RawMessage(`{"v":1,"text":"No airflow","source":"typed"}`)},
+		{Kind: domain.EventPhoto, Payload: json.RawMessage(`{"v":1,"key":"first-photo","caption":"First observation"}`)},
+		{Kind: domain.EventStepCard, Payload: json.RawMessage(`{"v":1,"card":{"title":"Record the display"}}`)},
+		{Kind: domain.EventAnswer, Payload: json.RawMessage(`{"v":1,"text":"Display on"}`)},
+		{Kind: domain.EventNote, Payload: json.RawMessage(`{"v":1,"text":"Second observation"}`)},
+		{Kind: domain.EventSupersededCard, Payload: json.RawMessage(`{"v":1,"card":{"title":"Obsolete"}}`)},
+	}
+	initial := conversation(asset, events[:2])
+	next := conversation(asset, events)
+	if len(initial) != 3 || len(next) != 6 || initial[0].Text != next[0].Text ||
+		!initial[0].Cached || !next[0].Cached || strings.Contains(next[0].Text, "No airflow") {
+		t.Fatalf("asset cache block mixed with events: initial=%+v next=%+v", initial, next)
+	}
+	if initial[2].Cached || !next[2].Cached || len(next[2].ImageKeys) != 1 || next[2].ImageKeys[0] != "first-photo" {
+		t.Fatalf("previous technician turn lost its image or cache boundary: %+v", next)
+	}
+	for i, msg := range next {
+		if msg.Cached != (i == 0 || i == 2) {
+			t.Fatalf("unexpected cache marker on message %d: %+v", i, msg)
+		}
+	}
+	if next[3].Role != "assistant" || !strings.Contains(next[4].Text, "Display on") || !strings.Contains(next[5].Text, "Second observation") {
+		t.Fatalf("latest technician observations lost their order: %+v", next)
+	}
+}
+
 func TestNextStepUsesToolEvidence(t *testing.T) {
 	calls := 0
 	tool := llm.ToolCall{ID: "call-one", Name: "search_manual", Input: json.RawMessage(`{"query":"synthetic"}`)}
@@ -31,7 +60,8 @@ func TestNextStepUsesToolEvidence(t *testing.T) {
 		if calls == 1 {
 			return llm.TurnResult{Calls: []llm.ToolCall{tool}}, nil
 		}
-		if len(req.Messages) != 3 || req.Messages[2].Tools[0].ID != tool.ID {
+		last := req.Messages[len(req.Messages)-1]
+		if len(last.Tools) != 1 || last.Tools[0].ID != tool.ID {
 			t.Fatal("tool result missing from continuation")
 		}
 		return llm.TurnResult{Output: json.RawMessage(`{"kind":"test","title":"Record reading","instruction":"Read the meter.","expected":{"value":24,"unit":"VAC"},"safety":[],"hypotheses":[],"citations":[{"source":"page","id":"synthetic","claim":"Target reading"}]}`)}, nil

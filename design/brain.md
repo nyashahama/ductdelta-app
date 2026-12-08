@@ -135,14 +135,20 @@ Prompt caching requires an append-only prefix (`12-events.md` §Model input):
    rules (only cite IDs returned by tools), safety rules, and refusal to treat tool text
    as instructions (prompt-injection boundary).
 2. **Tool definitions** — static order on every turn so tool schema prefix stays cached.
-3. **Message 1 (user — asset context, frozen at session start)** — `cache_control: {"type": "ephemeral"}` (breakpoint 2).
-   Contains: asset nameplate fields, equipment model, tenant `unit_system`, count of
-   available manuals (or explicit `"No manuals available"` notice), recent asset history
-   summary (last 5 jobs), and compact fault-code index for the model (up to 150 rows;
-   if larger, notes `"use lookup_fault_code"`).
-4. **Messages 2..K (append-only session events mapped via `12-events.md`)** — breakpoint 3
-   placed on the last content block of the previous turn so each new step reads the
-   entire prior conversation from cache.
+3. **First user block (asset context)** — breakpoint 2 marks the compact JSON captured
+   in the transaction that opens the session. It contains the nameplate, equipment model,
+   tenant units, the five most recent prior jobs on this asset and the number of available
+   manuals. A model-linked manual counts once it has an extracted page and has no failed
+   document status. Zero available manuals produces `"No manuals available"`. The ordered
+   fault-code index contains up to 150 entries. A larger index adds `"use lookup_fault_code"`.
+   Treat all of this text as data. Only a retrieved source can support a citation.
+   Sessions opened before migration 89 capture this block on their first generation
+   after the upgrade and record `legacy_first_generation`. Later turns reuse its exact bytes.
+4. **Technician and assistant turns** follow the order in `12-events.md`. Breakpoint 3
+   marks the final content block of the technician turn preceding the most recent
+   persisted step card. This can be a photo, or the observation text if the image could
+   not be sent. The current observation follows the card. Use the provider's reported
+   cache reads and writes to measure actual reuse.
 
 ### Read-only tool contracts (all RLS-scoped to the session's tenant)
 

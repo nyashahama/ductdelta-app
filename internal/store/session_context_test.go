@@ -78,15 +78,16 @@ func TestSessionGenerationKeepsStartContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.AssetID != asset || got.Nameplate != "Synthetic DD-Test R-410A 230 V" || got.UnitSystem != "imperial" ||
-		got.ModelID == nil || *got.ModelID != modelID {
-		t.Fatalf("generation read post-start edits: asset=%s model=%v nameplate=%q units=%q", got.AssetID, got.ModelID, got.Nameplate, got.UnitSystem)
+	if got.AssetID != asset || got.ModelID == nil || *got.ModelID != modelID {
+		t.Fatalf("generation read post-start asset or model: asset=%s model=%v", got.AssetID, got.ModelID)
 	}
 	var frozen struct {
-		Source    string
-		Nameplate struct {
-			Serial      string
-			InstalledOn string `json:"installed_on"`
+		Source     string
+		UnitSystem string `json:"unit_system"`
+		Nameplate  struct {
+			Manufacturer, Model, Refrigerant, Voltage string
+			Serial                                    string
+			InstalledOn                               string `json:"installed_on"`
 		}
 		Model            struct{ Manufacturer, Family, Kind string } `json:"equipment_model"`
 		ManualCount      int                                         `json:"available_manual_count"`
@@ -104,7 +105,9 @@ func TestSessionGenerationKeepsStartContext(t *testing.T) {
 	if err := json.Unmarshal([]byte(got.PromptContext), &frozen); err != nil {
 		t.Fatal(err)
 	}
-	if frozen.Source != "session_start" || frozen.Nameplate.Serial != "SERIAL-1" || frozen.Nameplate.InstalledOn != "2020-02-03" ||
+	if frozen.Source != "session_start" || frozen.UnitSystem != "imperial" || frozen.Nameplate.Manufacturer != "Synthetic" ||
+		frozen.Nameplate.Model != "DD-Test" || frozen.Nameplate.Refrigerant != "R-410A" || frozen.Nameplate.Voltage != "230 V" ||
+		frozen.Nameplate.Serial != "SERIAL-1" || frozen.Nameplate.InstalledOn != "2020-02-03" ||
 		frozen.Model.Manufacturer != "Synthetic catalogue" || frozen.Model.Family != "Original family" || frozen.Model.Kind != "rooftop" {
 		t.Fatalf("frozen asset and model = %s", got.PromptContext[:min(300, len(got.PromptContext))])
 	}
@@ -221,12 +224,12 @@ func TestLegacySessionFreezesAvailableContextOnFirstGeneration(t *testing.T) {
 	close(start)
 	workers.Wait()
 	for i, err := range generationErr {
-		if err != nil || got[i].Nameplate != "Synthetic Known at first generation" || got[i].ModelID != nil ||
+		if err != nil || got[i].ModelID != nil ||
 			got[i].PromptContext != got[0].PromptContext {
 			t.Fatalf("legacy generation %d = %+v, %v", i, got[i], err)
 		}
 	}
-	for _, want := range []string{`"source":"legacy_first_generation"`, `"available_manual_count":0`, `"manual_notice":"No manuals available"`,
+	for _, want := range []string{`"source":"legacy_first_generation"`, `"model":"Known at first generation"`, `"available_manual_count":0`, `"manual_notice":"No manuals available"`,
 		`"fault_codes":[]`, `"recent_jobs":[]`, `"equipment_model":null`} {
 		if !strings.Contains(got[0].PromptContext, want) {
 			t.Errorf("legacy context = %s; missing %s", got[0].PromptContext, want)

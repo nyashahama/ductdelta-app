@@ -203,11 +203,7 @@ func (a *AnthropicSteps) params(ctx context.Context, req TurnRequest) (anthropic
 			blocks = append(blocks, response)
 		}
 		if msg.Text != "" {
-			text := anthropic.NewTextBlock(msg.Text)
-			if msg.Cached {
-				text.OfText.CacheControl = anthropic.NewCacheControlEphemeralParam()
-			}
-			blocks = append(blocks, text)
+			blocks = append(blocks, anthropic.NewTextBlock(msg.Text))
 		}
 		for _, key := range msg.ImageKeys {
 			if block := a.imageBlock(ctx, req.Identity, key); block.OfImage != nil {
@@ -218,6 +214,20 @@ func (a *AnthropicSteps) params(ctx context.Context, req TurnRequest) (anthropic
 			blocks = append(blocks, anthropic.NewToolUseBlock(call.ID, call.Input, call.Name))
 		}
 		if len(blocks) == 0 {
+			continue
+		}
+		if msg.Cached {
+			last := &blocks[len(blocks)-1]
+			switch {
+			case last.OfText != nil:
+				last.OfText.CacheControl = anthropic.NewCacheControlEphemeralParam()
+			case last.OfImage != nil:
+				last.OfImage.CacheControl = anthropic.NewCacheControlEphemeralParam()
+			}
+		}
+		// Combine adjacent technician events without moving a photo past a later note.
+		if i := len(params.Messages) - 1; msg.Role == "user" && i >= 0 && params.Messages[i].Role == anthropic.MessageParamRoleUser {
+			params.Messages[i].Content = append(params.Messages[i].Content, blocks...)
 			continue
 		}
 		params.Messages = append(params.Messages, anthropic.MessageParam{Role: anthropic.MessageParamRole(msg.Role), Content: blocks})

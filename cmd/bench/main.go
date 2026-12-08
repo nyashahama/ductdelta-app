@@ -336,7 +336,7 @@ func simulate(ctx context.Context, s scenario) (observation, error) {
 	var readingSeq, readingCard int64
 	var corrected, skipped bool
 	for i := 0; i < domain.MaxSessionSteps; i++ {
-		step, err := engine.NextStep(ctx, brain.Input{Context: brain.Context{Nameplate: "Synthetic trainer"}, Events: events})
+		step, err := engine.NextStep(ctx, brain.Input{Context: brain.Context{PromptContext: `{"nameplate":{"model":"Synthetic trainer"}}`}, Events: events})
 		if err != nil {
 			return observed, err
 		}

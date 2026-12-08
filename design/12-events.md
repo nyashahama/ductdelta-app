@@ -130,8 +130,8 @@ map to messages in `seq` order and are never rewritten:
 | `resumed` | Nothing; the pending turn is simply retried |
 | `superseded_card`, `error`, `abandoned`, `conclusion_accepted` | Not sent |
 
-Consecutive user-side events are merged into one user message so the conversation
-alternates correctly.
+Consecutive technician events share one user message. Their text and photos stay in
+event order. The frozen asset context has its own block before the first observation.
 
 ## Card validation inputs
 

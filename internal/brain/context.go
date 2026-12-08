@@ -2,7 +2,6 @@ package brain
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
@@ -10,7 +9,12 @@ import (
 )
 
 func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
-	messages := []llm.TurnMessage{{Role: "user", Text: fmt.Sprintf("Unit: %s\nTenant units: %s", unit.Nameplate, unit.UnitSystem), Cached: true}}
+	asset := unit.PromptContext
+	if asset == "" {
+		asset = "{}"
+	}
+	messages := []llm.TurnMessage{{Role: "user", Text: asset, Cached: true}}
+	previousTurnEnd := 0
 	for _, event := range events {
 		message := llm.TurnMessage{Role: "user"}
 		var payload map[string]json.RawMessage
@@ -19,6 +23,9 @@ func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
 		}
 		switch event.Kind {
 		case domain.EventStepCard:
+			if i := len(messages) - 1; messages[i].Role == "user" {
+				previousTurnEnd = i
+			}
 			message.Role, message.Text = "assistant", string(payload["card"])
 		case domain.EventSymptom, domain.EventPhoto, domain.EventTranscript, domain.EventNote,
 			domain.EventReading, domain.EventAnswer, domain.EventSkip, domain.EventCorrection,
@@ -44,11 +51,10 @@ func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
 		default:
 			continue
 		}
-		messages = addMessage(messages, message)
+		messages = append(messages, message)
 	}
-	// Cache through the prior user turn while keeping the latest response to its card mutable.
-	if i := len(messages) - 3; i > 0 && messages[i].Role == "user" {
-		messages[i].Cached = true
+	if previousTurnEnd > 0 {
+		messages[previousTurnEnd].Cached = true
 	}
 	return messages
 }

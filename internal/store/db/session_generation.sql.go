@@ -26,10 +26,7 @@ func (q *Queries) CaptureLegacySessionPromptContext(ctx context.Context, arg Cap
 }
 
 const getSessionPromptContext = `-- name: GetSessionPromptContext :one
-SELECT c.asset_id, c.equipment_model_id, s.started_by, c.context,
-  concat_ws(' ', c.context #>> '{nameplate,manufacturer}', c.context #>> '{nameplate,model}',
-    c.context #>> '{nameplate,refrigerant}', c.context #>> '{nameplate,voltage}')::text AS nameplate,
-  (c.context ->> 'unit_system')::text AS unit_system
+SELECT c.asset_id, c.equipment_model_id, s.started_by, c.context
 FROM session_prompt_contexts c JOIN sessions s ON s.tenant_id = c.tenant_id AND s.id = c.session_id
 WHERE c.tenant_id = $1 AND c.session_id = $2
 `
@@ -44,8 +41,6 @@ type GetSessionPromptContextRow struct {
 	EquipmentModelID pgtype.UUID
 	StartedBy        pgtype.UUID
 	Context          []byte
-	Nameplate        string
-	UnitSystem       string
 }
 
 func (q *Queries) GetSessionPromptContext(ctx context.Context, arg GetSessionPromptContextParams) (GetSessionPromptContextRow, error) {
@@ -56,8 +51,6 @@ func (q *Queries) GetSessionPromptContext(ctx context.Context, arg GetSessionPro
 		&i.EquipmentModelID,
 		&i.StartedBy,
 		&i.Context,
-		&i.Nameplate,
-		&i.UnitSystem,
 	)
 	return i, err
 }

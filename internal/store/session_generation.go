@@ -16,11 +16,9 @@ import (
 
 type SessionGeneration struct {
 	StoredSession
-	StartedBy  domain.UserID
-	AssetID    domain.AssetID
-	ModelID    *domain.EquipmentModelID
-	Nameplate  string
-	UnitSystem domain.UnitSystem
+	StartedBy domain.UserID
+	AssetID   domain.AssetID
+	ModelID   *domain.EquipmentModelID
 	// PromptContext is the compact JSON shared across generation attempts.
 	PromptContext string
 }
@@ -66,8 +64,6 @@ func (s *Sessions) Generation(ctx context.Context, tenant domain.TenantID, id do
 		result.StartedBy = domain.UserID(frozen.StartedBy.Bytes)
 		result.AssetID = domain.AssetID(frozen.AssetID.Bytes)
 		result.ModelID = fieldID[domain.EquipmentModelID](frozen.EquipmentModelID)
-		result.Nameplate = frozen.Nameplate
-		result.UnitSystem = domain.UnitSystem(frozen.UnitSystem)
 		result.PromptContext = compact.String()
 		return nil
 	})

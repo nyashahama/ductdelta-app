@@ -22,8 +22,7 @@ type Context struct {
 	JobID            domain.JobID
 	AssetID          domain.AssetID
 	EquipmentModelID *domain.EquipmentModelID
-	Nameplate        string
-	UnitSystem       domain.UnitSystem
+	PromptContext    string
 }
 
 type ToolResult struct {
@@ -277,16 +276,6 @@ func (e *Engine) useTools(ctx context.Context, input Input, calls []llm.ToolCall
 		message.Tools = append(message.Tools, response)
 	}
 	return message
-}
-
-func addMessage(messages []llm.TurnMessage, next llm.TurnMessage) []llm.TurnMessage {
-	if len(messages) > 0 && next.Role == "user" && messages[len(messages)-1].Role == "user" {
-		last := &messages[len(messages)-1]
-		last.Text = strings.TrimSpace(last.Text + "\n\n" + next.Text)
-		last.ImageKeys = append(last.ImageKeys, next.ImageKeys...)
-		return messages
-	}
-	return append(messages, next)
 }
 
 func priorSourceRefs(events []domain.Event) []domain.SourceRef {
