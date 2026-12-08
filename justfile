@@ -45,6 +45,10 @@ check:
 bench *args:
     go run ./cmd/bench {{args}}
 
+# Restore a disposable synthetic PostgreSQL backup and run service checks.
+restore-drill:
+    scripts/restore-drill.sh
+
 # Format Go code.
 fmt:
     gofmt -w .

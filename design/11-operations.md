@@ -86,7 +86,7 @@ parameters are fixed in [15-jobs.md](15-jobs.md); environment config, connection
 |---|---|---|---|
 | PostgreSQL | Managed continuous archiving with PITR | 14 days PITR | Provider |
 | PostgreSQL | Nightly logical dump (`pg_dump -Fc`), encrypted | 35 days | Separate R2 bucket in another account, write-only credentials |
-| Object storage | Bucket versioning; deletes kept 30 days | 30 days | R2 |
+| Object storage | Copy objects to immutable, timestamped keys in a separate account before deletion or replacement. Record their SHA-256 digests and lock the backup prefix against changes. | 30 days | Separate R2 backup bucket |
 | Configuration | Infrastructure and env var names in the repo; secrets exported to the password manager on change | — | Owner |
 
 ## Proving restores work
@@ -98,7 +98,7 @@ Monthly, and before the pilot (M13), `scripts/restore-drill.sh`:
 2. Run migrations to head; run the smoke suite (`go test -tags smoke ./...`) against it:
    sign in a synthetic user, read a document, open a session, count rows per table
    against the production counts recorded at dump time.
-3. Restore one object by version from R2.
+3. Retrieve one immutable backup object using its recorded backup key. Verify its SHA-256 against the backup manifest. R2 supports retention locks. Its S3 API does not provide bucket versioning. [R2 compatibility](https://developers.cloudflare.com/r2/api/s3/api/) · [Bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/).
 4. Record in `ops/restore-log.md`: date, dump age, restore duration, row-count match,
    pass/fail. A failure is an incident; a restore time over 4 hours breaks the RTO in 03.
 
