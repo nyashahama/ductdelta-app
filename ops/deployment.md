@@ -1,0 +1,17 @@
+# Backend deployment
+
+Build one image from the release commit. The server, worker and owner CLI run as UID and GID 10001. The worker embeds PDFium. The image includes CA certificates, time zones and the initial OEM catalogue.
+
+```sh
+docker build -t "ductdelta-backend:$(git rev-parse --short HEAD)" .
+```
+
+Provision PostgreSQL 18 with pgvector, the database owned by `ductdelta_owner`, and a separate `ductdelta_app` login with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`. A provisioning administrator installs pgvector. Create private tenant and backup buckets. Configure read/write credentials for the primary bucket and independent backup credentials for the backup process. Keep secrets in the deployment's secret manager. [Settings and pool sizes](../design/18-runtime.md)
+
+Run `ductdelta-admin migrate up` once with the owner DSN, then `ductdelta-admin seed-catalogue`. Roll out `ductdelta-worker` and `ductdelta-server` with the runtime DSN, a shared auth-code secret and the configured providers. Run with a read-only root filesystem and a writable tmpfs at `/tmp`. Route external HTTPS traffic to port 8080. Keep the metrics listener on the monitoring network. Set `TRUSTED_PROXY_CIDRS` to the reverse proxy network.
+
+Use `/readyz` for server readiness and `/healthz` for liveness. Send SIGTERM on replacement and allow at least `SHUTDOWN_TIMEOUT` before forced termination. During an expand-only release, rolling back the application image preserves the database. A contract migration must declare its minimum supported reader before deployment. [Deployment and recovery](../design/11-operations.md)
+
+A backup operator exports a consistent PostgreSQL snapshot, captures `scripts/backup-counts.sql` in that snapshot using `psql -X -qAt -F $'\t'`, and passes its snapshot ID to `pg_dump -Fc --snapshot` while the exporting transaction remains open. Store the encrypted dump, manifest, UTC timestamp and object digests under immutable backup keys. Retain the database dump for 35 days and tenant objects for 30 days. Configure the separate R2 backup account's bucket lock. [R2 bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)
+
+For a staging drill, fetch and decrypt the selected dump and download the recorded object from the backup account. `scripts/restore-drill.sh dump expected-counts.tsv recovered-object expected-sha256` creates a fresh Unix-socket database, compares all table counts and verifies the object digest. Put temporary files on encrypted storage. Record the backup age, provider identity, restore time and service smoke results in the [restore log](restore-log.md). The synthetic drill runs locally with `just restore-drill`.
