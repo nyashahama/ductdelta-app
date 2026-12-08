@@ -2,7 +2,11 @@
 
 Run `just bench` for the ten synthetic cases and the production retrieval checks
 against disposable, socket-only PostgreSQL 18 with pgvector. The **Synthetic
-diagnosis benchmark** workflow runs the same command script on demand. Download its synthetic JSON report from the workflow run’s artifacts. Use
+diagnosis benchmark** workflow runs the same script on demand. Apply the
+`run-backend-bench` label to a pull request to test the proposed merge.
+Remove and reapply the label to request a new run after a change. Once the
+workflow is on the default branch, it also supports manual dispatch.
+Download the synthetic JSON report from the workflow run’s artifacts. Use
 `go run ./cmd/bench` to emit the synthetic report by itself. Standard output
 is JSON and standard error contains the test diagnostics, summary table and
 artifact path. Use `just bench > results.json` to capture machine-readable
