@@ -784,3 +784,46 @@ $$;
 REVOKE ALL ON FUNCTION due_upload_tenants(text),cleanup_expired_auth(),anonymize_inactive_users() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION due_upload_tenants(text),cleanup_expired_auth(),anonymize_inactive_users() TO ductdelta_app;
 
+
+-- 00043_schema_compatibility.sql
+CREATE TABLE schema_compatibility (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ release_head bigint NOT NULL DEFAULT 0,
+ minimum_reader bigint NOT NULL DEFAULT 0 CHECK (minimum_reader <= release_head)
+);
+INSERT INTO schema_compatibility(singleton) VALUES(true);
+GRANT SELECT ON schema_compatibility TO ductdelta_app;
+
+
+-- 00060_outcome_claims.sql
+CREATE TABLE callback_claims (
+  tenant_id uuid NOT NULL,
+  fix_record_id uuid NOT NULL,
+  later_job_id uuid NOT NULL,
+  attempt_id uuid NOT NULL,
+  expires_at timestamptz NOT NULL,
+  PRIMARY KEY (fix_record_id, later_job_id),
+  FOREIGN KEY (tenant_id, fix_record_id) REFERENCES fix_records (tenant_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, later_job_id) REFERENCES jobs (tenant_id, id) ON DELETE CASCADE
+);
+ALTER TABLE callback_claims ENABLE ROW LEVEL SECURITY;
+CREATE POLICY callback_claims_tenant ON callback_claims
+  USING (tenant_id = current_tenant()) WITH CHECK (tenant_id = current_tenant());
+GRANT SELECT, INSERT, UPDATE, DELETE ON callback_claims TO ductdelta_app;
+
+CREATE FUNCTION due_outcome_labels(check_at timestamptz)
+RETURNS TABLE (tenant_id uuid, fix_record_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+  SELECT f.tenant_id, f.id
+    FROM public.fix_records f JOIN public.tenants t ON t.id = f.tenant_id
+   WHERE t.status = 'active' AND f.outcome = 'pending' AND f.outcome_source IS NULL
+     AND (f.confirmed_at AT TIME ZONE t.time_zone)::date <= (check_at AT TIME ZONE t.time_zone)::date - 30
+     AND (f.outcome_checked_at IS NULL OR
+          (f.outcome_checked_at AT TIME ZONE t.time_zone)::date < (check_at AT TIME ZONE t.time_zone)::date)
+   ORDER BY f.outcome_checked_at ASC NULLS FIRST, f.confirmed_at, f.id
+   LIMIT 200
+$$;
+REVOKE ALL ON FUNCTION due_outcome_labels(timestamptz) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION due_outcome_labels(timestamptz) TO ductdelta_app;
+

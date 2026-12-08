@@ -14,6 +14,10 @@
    workers stop fetching and finish or release their jobs.
 6. **Rollback:** redeploy the previous image. Safe because migrations are expand-only;
    contract steps ship only after the new code has been live for a full release.
+   The owner records the applied head in `schema_compatibility`. Readers require
+   every embedded migration and accept newer migrations through that recorded head.
+   A contract migration advances `minimum_reader` and `release_head` together.
+   An older admin binary cannot migrate a newer database.
 7. Mobile: JavaScript-only fixes via EAS Update; native changes through store builds;
    the server keeps supporting the previous app version (426 only for retired ones).
 8. Prompts ship with code. A prompt or retrieval change needs a bench run in its PR

@@ -48,7 +48,7 @@ func MigrateUp(ctx context.Context, ownerDSN string) error {
 		if _, err := lock.Exec(ctx, "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('ductdelta:migrations', 0))"); err != nil {
 			return fmt.Errorf("lock database migrations: %w", err)
 		}
-		if _, err := applicationStatus(ctx, lock, provider); err != nil {
+		if _, err := applicationStatus(ctx, lock, provider, false); err != nil {
 			return err
 		}
 		if _, err := river.ExistingVersionsTx(ctx, lock); err != nil {
@@ -59,6 +59,9 @@ func MigrateUp(ctx context.Context, ownerDSN string) error {
 		}
 		if _, err := river.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
 			return fmt.Errorf("apply River migrations: %w", err)
+		}
+		if _, err := lock.Exec(ctx, "UPDATE schema_compatibility SET release_head=$1", schemaHead(provider)); err != nil {
+			return err
 		}
 		return grantRuntimeMigrationAccess(ctx, lock)
 	})
@@ -105,7 +108,7 @@ func databaseStatus(ctx context.Context, pool *pgxpool.Pool, runtime bool) ([]Mi
 				return err
 			}
 		}
-		status, err := applicationStatus(ctx, tx, provider)
+		status, err := applicationStatus(ctx, tx, provider, runtime)
 		if err != nil {
 			return err
 		}
@@ -126,7 +129,14 @@ func databaseStatus(ctx context.Context, pool *pgxpool.Pool, runtime bool) ([]Mi
 	return result, err
 }
 
-func applicationStatus(ctx context.Context, tx pgx.Tx, provider *goose.Provider) ([]Migration, error) {
+func schemaHead(provider *goose.Provider) int64 {
+	var head int64
+	for _, m := range provider.ListSources() {
+		head = max(head, m.Version)
+	}
+	return head
+}
+func applicationStatus(ctx context.Context, tx pgx.Tx, provider *goose.Provider, reader bool) ([]Migration, error) {
 	var exists bool
 	if err := tx.QueryRow(ctx, "SELECT pg_catalog.to_regclass('public.goose_db_version') IS NOT NULL").Scan(&exists); err != nil {
 		return nil, fmt.Errorf("locate application migration history: %w", err)
@@ -159,7 +169,21 @@ func applicationStatus(ctx context.Context, tx pgx.Tx, provider *goose.Provider)
 		status = append(status, Migration{Source: "app", Version: migration.Version, Applied: applied[migration.Version]})
 		delete(applied, migration.Version)
 	}
+	var newest int64
+	head := schemaHead(provider)
+	if reader && len(applied) > 0 {
+		var floor int64
+		if err := tx.QueryRow(ctx, "SELECT release_head, minimum_reader FROM schema_compatibility WHERE singleton").Scan(&newest, &floor); err != nil {
+			return nil, err
+		}
+		if head < floor {
+			return nil, fmt.Errorf("binary migration head %d predates minimum supported reader %d", head, floor)
+		}
+	}
 	for version, isApplied := range applied {
+		if reader && version > head && version <= newest {
+			continue
+		}
 		if isApplied {
 			return nil, fmt.Errorf("unexpected application migration version %d", version)
 		}
@@ -213,7 +237,7 @@ func migrationProvider(pool *pgxpool.Pool) (*goose.Provider, func(), error) {
 	}
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	cleanup := func() { _ = sqlDB.Close() }
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithDisableGlobalRegistry(true))
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithDisableGlobalRegistry(true), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		cleanup()
 		return nil, nil, fmt.Errorf("load application migrations: %w", err)

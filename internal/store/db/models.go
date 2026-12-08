@@ -81,6 +81,14 @@ type Callback struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type CallbackClaim struct {
+	TenantID    pgtype.UUID
+	FixRecordID pgtype.UUID
+	LaterJobID  pgtype.UUID
+	AttemptID   pgtype.UUID
+	ExpiresAt   pgtype.Timestamptz
+}
+
 type Document struct {
 	ID               pgtype.UUID
 	TenantID         pgtype.UUID
@@ -274,6 +282,12 @@ type RefrigerantLog struct {
 	Refrigerant string
 	RecoveredLb pgtype.Numeric
 	ChargedLb   pgtype.Numeric
+}
+
+type SchemaCompatibility struct {
+	Singleton     bool
+	ReleaseHead   int64
+	MinimumReader int64
 }
 
 type Session struct {
