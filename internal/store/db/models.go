@@ -337,6 +337,12 @@ type Page struct {
 	IngestGeneration int32
 }
 
+type PageSearchVector struct {
+	TenantID pgtype.UUID
+	PageID   pgtype.UUID
+	Coarse   interface{}
+}
+
 type Part struct {
 	ID          pgtype.UUID
 	TenantID    pgtype.UUID

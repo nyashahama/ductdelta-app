@@ -24,6 +24,11 @@ func (s *SearchStore) RankPages(ctx context.Context, tenant domain.TenantID, req
 			params.Models = []pgtype.UUID{{Bytes: *req.EquipmentModelID, Valid: true}}
 		}
 		if len(vec) > 0 {
+			// Compiling this interactive ranking statement on every execution costs
+			// more than evaluating it with PostgreSQL's expression interpreter.
+			if _, err := tx.Exec(ctx, "SET LOCAL jit = off"); err != nil {
+				return err
+			}
 			params.EmbeddingText = pgtype.Text{String: pgvector.NewVector(vec).String(), Valid: true}
 		}
 		if len(faults) > 0 {

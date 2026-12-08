@@ -89,6 +89,14 @@ either way because citations require page images.
   5. Snippet: `ts_headline('english', text, websearch_to_tsquery('english', $q), 'MaxWords=35, MinWords=15, StartSel=, StopSel=')`, falling back to first 220 chars of `text`.
 - **Output:** `{FaultCodes []FaultCode, Parts []Part, Hits []PageHit}` (top 20 hits).
 
+### Exact cosine ranking at the design point
+
+On pgvector 0.8.1, `page_search_vectors` stores a binary16 copy of a page's 1,024 coordinates when its original norm is between 0.5 and 2 inclusive. Canonical page writes maintain the copy in the same transaction. The runtime role can read only its tenant's rows. After upgrading an existing library, the owner can run `ductdelta-admin backfill-search-vectors --batch 200` to fill old pages from their stored embeddings. This command makes no provider calls. A missing copy, an unsupported extension version or a vector outside the norm range takes the full-precision path.
+
+For each eligible page, let `h` be its half-precision cosine distance to the query. Let `s` be the 30th smallest finite `h`, or the largest available when fewer than 30 qualify. The query retains every uncertified row and every row with `h <= s + 0.004`. It evaluates the original pgvector cosine distance on every survivor, then orders by that distance and page ID.
+
+The bound assumes ordinary IEEE round-to-nearest arithmetic. Across 1,024 coordinates, rounding an input to binary16 changes its length-normalized direction by less than 0.000491 in Euclidean norm. The per-vector relative conversion bound is `2^-11 + sqrt(1024) × 2^-25 / 0.5`, including subnormals. Changing both directions shifts their mathematical cosine by less than 0.000982. For each pgvector kernel, the 1,024-term float32 dot product and squared norm sums give an absolute cosine error below 0.000251. The resulting difference between the two computed distances is below 0.0015. The query allows 0.002 on each side of the cutoff. When at least 30 rows qualify, 30 have exact distance at most `s + 0.002`, so an omitted row cannot tie or outrank the 30th row. When fewer qualify, the query retains all of them. A new extension version requires a fresh certificate before it can prune. [pgvector full cosine](https://github.com/pgvector/pgvector/blob/v0.8.1/src/vector.c#L605-L649) · [Half conversion](https://github.com/pgvector/pgvector/blob/v0.8.1/src/halfutils.h#L137-L229) · [Half cosine kernels](https://github.com/pgvector/pgvector/blob/v0.8.1/src/halfutils.c#L114-L181)
+
 ## 3. Diagnostic engine (`brain.NextStep`)
 
 - **Model:** `claude-opus-5-5`, adaptive thinking, streaming, effort `medium` (elevated to

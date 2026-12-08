@@ -28,7 +28,7 @@ func (fixedQueryVector) Embed(_ context.Context, _ string, input string) ([]floa
 	return v, nil
 }
 
-func searchFixture(t testing.TB, pages int) (*library.Searcher, domain.TenantID, domain.EquipmentModelID) {
+func searchFixture(t testing.TB, pages int) (*library.Searcher, domain.TenantID, domain.EquipmentModelID, *testkit.Postgres) {
 	t.Helper()
 	pg := testkit.StartPostgres(t)
 	ctx := t.Context()
@@ -79,11 +79,11 @@ func searchFixture(t testing.TB, pages int) (*library.Searcher, domain.TenantID,
 	t.Cleanup(pool.Close)
 	tid, _ := domain.ParseTenantID(tenant)
 	mid, _ := domain.ParseEquipmentModelID(model)
-	return library.NewSearcher(store.NewSearchStore(pool), fixedQueryVector{}), tid, mid
+	return library.NewSearcher(store.NewSearchStore(pool), fixedQueryVector{}), tid, mid, pg
 }
 
 func TestScopedHybridSearchFusesAndWidens(t *testing.T) {
-	s, tid, model := searchFixture(t, 3)
+	s, tid, model, _ := searchFixture(t, 3)
 	query := library.SearchRequest{Query: "E33", EquipmentModelID: &model, Kinds: []string{"wiring"}}
 	r, err := s.Search(t.Context(), tid, query)
 	if err != nil {
@@ -109,7 +109,7 @@ func TestScopedHybridSearchFusesAndWidens(t *testing.T) {
 }
 
 func TestScopedVectorCutoffUsesPageIDForTies(t *testing.T) {
-	s, tenant, model := searchFixture(t, 40)
+	s, tenant, model, _ := searchFixture(t, 40)
 	r, err := s.Search(t.Context(), tenant, library.SearchRequest{
 		Query: "unmatched", EquipmentModelID: &model, Limit: 20,
 	})
@@ -130,7 +130,7 @@ func TestScopedVectorCutoffUsesPageIDForTies(t *testing.T) {
 }
 
 func BenchmarkTenantLibrarySearch(b *testing.B) {
-	s, tid, model := searchFixture(b, 500)
+	s, tid, model, _ := searchFixture(b, 500)
 	samples := make([]float64, 0, b.N)
 	queries := []string{"E33", "HN52KC024", "fan maintenance", "compressor wiring"}
 	for i := 0; b.Loop(); i++ {
