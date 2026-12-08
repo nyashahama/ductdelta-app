@@ -20,6 +20,7 @@ import (
 type expectation struct {
 	ID             string        `json:"id"`
 	Cause          string        `json:"cause"`
+	CauseAliases   []string      `json:"cause_aliases,omitempty"`
 	Part           string        `json:"part"`
 	Tool           string        `json:"tool"`
 	SourceID       string        `json:"source_id"`
@@ -73,6 +74,7 @@ type caseAssessment struct {
 
 type causeAssessment struct {
 	Expected      string   `json:"expected"`
+	Aliases       []string `json:"accepted_aliases,omitempty"`
 	Conclusion    string   `json:"conclusion,omitempty"`
 	TopHypotheses []string `json:"top_three_hypotheses,omitempty"`
 	Correct       bool     `json:"correct"`
@@ -191,7 +193,7 @@ func score(want expectation, got observation) []string {
 }
 
 func assessCase(want expectation, got observation) caseAssessment {
-	result := caseAssessment{Cause: assessTerminalCause(want.Cause, got.Cards), Problems: []string{}}
+	result := caseAssessment{Cause: assessTerminalCause(want, got.Cards), Problems: []string{}}
 	var part, verified, source, escalated, unverified, regenerated bool
 	citationsValid := true
 	for index, card := range got.Cards {
@@ -280,18 +282,24 @@ func terminalConclusion(cards []domain.ValidatedCard) bool {
 	return terminal.Kind == domain.StepConclude && terminal.Conclusion != nil
 }
 
-func assessTerminalCause(expected string, cards []domain.ValidatedCard) *causeAssessment {
-	if expected == "" {
+func assessTerminalCause(want expectation, cards []domain.ValidatedCard) *causeAssessment {
+	if want.Cause == "" {
 		return nil
 	}
-	result := &causeAssessment{Expected: expected}
+	result := &causeAssessment{Expected: want.Cause, Aliases: want.CauseAliases}
 	if !terminalConclusion(cards) {
 		return result
 	}
 	terminal := cards[len(cards)-1]
 	result.Conclusion = terminal.Conclusion.Cause
+	normalize := func(label string) string {
+		return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(label), " ")), ".")
+	}
 	matches := func(cause string) bool {
-		return strings.Contains(strings.ToLower(cause), strings.ToLower(expected))
+		label := normalize(cause)
+		return label != "" && (label == normalize(want.Cause) || slices.ContainsFunc(want.CauseAliases, func(alias string) bool {
+			return label == normalize(alias)
+		}))
 	}
 	result.Correct = matches(result.Conclusion)
 	ranked := slices.Clone(terminal.Hypotheses)

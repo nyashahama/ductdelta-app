@@ -29,6 +29,32 @@ func TestOracleScoresTheCauseAtConclusion(t *testing.T) {
 	}
 }
 
+func TestOracleRejectsAConclusionThatRulesOutTheExpectedCause(t *testing.T) {
+	want := expectation{Cause: "dirty condenser", MaxSteps: 1}
+	observed := observation{Cards: []domain.ValidatedCard{{StepCard: domain.StepCard{
+		Kind: domain.StepConclude, Conclusion: &domain.Conclusion{Cause: "The inspection ruled out a dirty condenser.", Confidence: .9},
+		Citations: []domain.Citation{{Verified: true}},
+	}}}}
+	if assessCase(want, observed).Cause.Correct {
+		t.Fatal("rejecting the expected diagnosis earned a correct top-three score")
+	}
+}
+
+func TestOracleAcceptsPrespecifiedDiagnosisLabels(t *testing.T) {
+	want := expectation{Cause: "restricted condenser airflow", CauseAliases: []string{"blocked condenser airflow"}, MaxSteps: 1}
+	observed := observation{Cards: []domain.ValidatedCard{{StepCard: domain.StepCard{
+		Kind: domain.StepConclude, Conclusion: &domain.Conclusion{Cause: "other fault", Confidence: .8},
+		Hypotheses: []domain.Hypothesis{{Cause: "Blocked   condenser airflow.", Likelihood: .3}},
+	}}}}
+	if !assessCase(want, observed).Cause.Correct {
+		t.Fatal("approved alias in the top three was missed")
+	}
+	observed.Cards[0].Hypotheses[0].Cause = "Not blocked condenser airflow."
+	if assessCase(want, observed).Cause.Correct {
+		t.Fatal("negated alias was credited")
+	}
+}
+
 func TestOracleUsesHighestLikelihoodHypothesesAtConclusion(t *testing.T) {
 	want := expectation{Cause: "confirmed fault", MaxSteps: 1}
 	terminal := domain.ValidatedCard{StepCard: domain.StepCard{

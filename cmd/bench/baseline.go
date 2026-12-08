@@ -19,6 +19,9 @@ func compareReports(before, after benchmarkReport) error {
 	if before.Mode == "" || before.Mode != after.Mode {
 		return errors.New("benchmark mode differs")
 	}
+	if before.CauseScoring != terminalCauseScoring || before.CauseScoring != after.CauseScoring {
+		return errors.New("diagnosis scoring method differs or is unknown")
+	}
 	hash, err := hex.DecodeString(before.FixtureSHA256)
 	if err != nil || len(hash) != sha256.Size || before.FixtureSHA256 != after.FixtureSHA256 {
 		return errors.New("fixture fingerprints are missing or differ")

@@ -21,8 +21,11 @@ deterministic model and retrieval doubles. It checks case coverage, causes and
 parts, source verification, safety notes, metric compatibility, corrections,
 and escalation. The report includes each case's oracle failures, required
 safety assertions passed and checked, and correct causes among cases with a
-known cause. The cause must match the terminal conclusion or one of its three
-highest-likelihood hypotheses. The safety tally counts the oracle's required
+known cause. The terminal conclusion or one of its three highest-likelihood
+hypotheses must match the oracle's complete `cause` label or one of its
+prespecified `cause_aliases`. The evaluator ignores case, extra whitespace and
+trailing periods. It counts unlisted paraphrases as misses. A sentence that
+merely mentions or rules out the expected diagnosis earns no credit. The safety tally counts the oracle's required
 warnings, escalation and regeneration assertions. The aggregate also reports
 part hits, structural citation verification, expected source matches,
 conclusions, median steps to conclusion, and wall-clock latency percentiles.
@@ -53,12 +56,15 @@ cost require an approved provider-backed run.
 The default `just bench` run must match the bundled synthetic baseline. That
 baseline is a compact record of the ten cases measured at
 `fdf93c6050069f4bd4943885c2afe652348c9f78`. It records the case IDs, scoring
-eligibility, terminal cause scores and required safety checks. The release
+eligibility, terminal cause scores and required safety checks. The archived
+revision generated the same terminal answers before and after the two
+synthetic aliases were added. We scored those archived answers with the
+current complete-label rule. The release
 candidate must pass every safety assertion and preserve aggregate top-three
 accuracy across the same scored cases.
 
 Each new full report includes the source revision and a SHA-256 fingerprint of
-the inputs it actually read. The comparison rejects changed fixtures, modes,
+the inputs it actually read. The comparison rejects changed fixtures, modes, diagnosis scoring methods,
 case sets, safety coverage, failed executions and inconsistent totals. To
 compare two saved reports, use their owner-readable artifact files.
 

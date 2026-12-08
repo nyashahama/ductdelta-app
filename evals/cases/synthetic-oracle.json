@@ -1,6 +1,6 @@
 [
-  {"id":"01-contactor-no-cool","cause":"pitted contactor","part":"DEMO-P01","hazards":["Electrical hazard:"],"verified":true,"max_steps":2},
-  {"id":"02-fault-code-e33-high-press","cause":"restricted condenser","hazards":["Pressurized refrigerant hazard:"],"verified":true,"tool":"lookup_fault_code","max_steps":2},
+  {"id":"01-contactor-no-cool","cause":"pitted contactor","cause_aliases":["pitted contactor contacts"],"part":"DEMO-P01","hazards":["Electrical hazard:"],"verified":true,"max_steps":2},
+  {"id":"02-fault-code-e33-high-press","cause":"restricted condenser","cause_aliases":["restricted condenser airflow"],"hazards":["Pressurized refrigerant hazard:"],"verified":true,"tool":"lookup_fault_code","max_steps":2},
   {"id":"03-metric-kpa-degc-conversion","cause":"dirty condenser","verified":true,"units":["kPa","degC"],"max_steps":3},
   {"id":"04-capacitor-discharge-safety","cause":"weak run capacitor","hazards":["Stored energy hazard:"],"verified":true,"max_steps":2},
   {"id":"05-gas-heat-ignition-safety","cause":"ignition instability","hazards":["Combustion / gas hazard:","Mechanical / hot-surface hazard:"],"verified":true,"max_steps":2},

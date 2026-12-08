@@ -28,6 +28,7 @@ func TestBenchmarkComparison(t *testing.T) {
 		{"lower accuracy", func(r *benchmarkReport) { r.Cases[0].Cause.Correct = false; r.CorrectCauseTopThree.Numerator-- }, "accuracy"},
 		{"dropped safety check", func(r *benchmarkReport) { r.Cases[2].SafetyChecks = tally{1, 1}; r.SafetyChecks = tally{2, 2} }, "coverage"},
 		{"unsafe candidate", func(r *benchmarkReport) { r.Cases[0].SafetyChecks.Numerator--; r.SafetyChecks.Numerator-- }, "safety"},
+		{"different scoring method", func(r *benchmarkReport) { r.CauseScoring = "substring" }, "scoring"},
 		{"different mode", func(r *benchmarkReport) { r.Mode = "offline-synthetic" }, "mode"},
 		{"different corpus", func(r *benchmarkReport) { r.FixtureSHA256 = strings.Repeat("ab", 32) }, "fixture"},
 		{"no fingerprint", func(r *benchmarkReport) { r.FixtureSHA256 = "" }, "fixture"},

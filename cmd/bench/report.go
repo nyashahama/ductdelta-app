@@ -43,7 +43,10 @@ func (u *benchmarkUsage) record(call llm.TurnUsage) {
 		CacheReadTokens: call.CacheReadTokens, CacheWriteTokens: call.CacheWriteTokens, CostUSD: call.CostUSD})
 }
 
+const terminalCauseScoring = "terminal-label-or-alias-v1"
+
 type benchmarkReport struct {
+	CauseScoring             string          `json:"cause_scoring"`
 	Mode                     string          `json:"mode"`
 	FixtureSHA256            string          `json:"fixture_sha256"`
 	SourceRevision           string          `json:"source_revision"`
@@ -71,7 +74,7 @@ func reportCases(cases []caseResult) benchmarkReport {
 }
 
 func summarize(mode string, cases []caseResult, now time.Time) benchmarkReport {
-	report := benchmarkReport{Mode: mode, Cases: cases, RecordedAt: now.UTC()}
+	report := benchmarkReport{Mode: mode, CauseScoring: terminalCauseScoring, Cases: cases, RecordedAt: now.UTC()}
 	var steps []int
 	var latency []int64
 	for _, result := range cases {
