@@ -25,23 +25,11 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
+	"github.com/riverqueue/river"
 )
 
-// recoverDrillObject destroys the synthetic primary copy and returns the bytes
-// recovered from its separately named, write-once backup.
-func recoverDrillObject(t *testing.T, object []byte, digest [32]byte) ([]byte, string) {
+func recoverFileObject(t *testing.T, object []byte, digest [32]byte) []byte {
 	t.Helper()
-	if os.Getenv("DUCTDELTA_RESTORE_MOTO") == "1" {
-		cmd := exec.CommandContext(t.Context(), "uv", "run", "--offline", "--no-project", "--with", "moto[server]==5.2.7", "python", "../../scripts/restore-object.py")
-		cmd.Stdin = bytes.NewReader(object)
-		var logs bytes.Buffer
-		cmd.Stderr = &logs
-		recovered, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("S3 restore: %v: %s", err, logs.String())
-		}
-		return recovered, "local-s3"
-	}
 	primary := filepath.Join(t.TempDir(), "manual.pdf")
 	if err := os.WriteFile(primary, object, 0600); err != nil {
 		t.Fatal(err)
@@ -66,7 +54,54 @@ func recoverDrillObject(t *testing.T, object []byte, digest [32]byte) ([]byte, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	return data, "local-file"
+	return data
+}
+
+// The snapshot precedes deletion. Recovery therefore gets the original key and
+// digest from the snapshot and locates the copy using the backup account alone.
+func recoverS3Original(t *testing.T, appDSN, archiveDSN string, db *pgx.Conn, f serviceFixture, object []byte, binaries string) []byte {
+	t.Helper()
+	ctx := t.Context()
+	var key string
+	if err := db.QueryRow(ctx, "SELECT blob_key FROM documents WHERE id=$1", f.doc).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := store.OpenPool(ctx, appDSN, 0, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	queue, err := store.NewJobClient(pool, &river.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, ctx, db, "UPDATE users SET role='lead' WHERE id=$1", f.user)
+	tenant, _ := domain.ParseTenantID(f.tenant)
+	user, _ := domain.ParseUserID(f.user)
+	doc, _ := domain.ParseDocumentID(f.doc)
+	library := app.NewLibrary(store.NewLibraryStore(pool, queue), nil)
+	if err := library.Delete(ctx, auth.Principal{TenantID: tenant, UserID: user, Role: auth.Lead}, doc, "restore-original"); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G204 -- all command arguments refer to the disposable drill.
+	cmd := exec.CommandContext(ctx, "uv", "run", "--offline", "--no-project", "--with", "moto[server]==5.2.7",
+		"python", "../../scripts/restore-object.py", binaries, key)
+	cmd.Env = append(os.Environ(), "DRILL_RUNTIME_DSN="+appDSN, "DRILL_ARCHIVE_DSN="+archiveDSN)
+	cmd.Stdin = bytes.NewReader(object)
+	var logs bytes.Buffer
+	cmd.Stderr = &logs
+	recovered, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("local archive and restore: %v: %s", err, logs.String())
+	}
+	var purged, completed bool
+	err = db.QueryRow(ctx, `SELECT purged_at IS NOT NULL,
+		EXISTS(SELECT FROM river.river_job WHERE kind='delete_document_objects' AND state='completed' AND args->>'source_key'=$1)
+		FROM uploads WHERE key=$1`, key).Scan(&purged, &completed)
+	if err != nil || !purged || !completed {
+		t.Fatalf("release worker did not finish the primary deletion: purged=%t completed=%t err=%v", purged, completed, err)
+	}
+	return recovered
 }
 
 func TestLogicalRestoreDrill(t *testing.T) {
@@ -79,8 +114,19 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	f := seedServiceFixture(t, ctx, db, "Recovery fixture")
 	object := testkit.SyntheticManual()
 	digest := sha256.Sum256(object)
-	runSQL(t, ctx, db, "UPDATE uploads SET sha256=$1,bytes=$2 WHERE tenant_id=$3", digest[:], len(object), f.tenant)
+	runSQL(t, ctx, db, "UPDATE uploads SET sha256=$1,bytes=$2,referenced_at=now() WHERE tenant_id=$3", digest[:], len(object), f.tenant)
 	runSQL(t, ctx, db, "UPDATE documents SET sha256=$1 WHERE id=$2", digest[:], f.doc)
+	var binaries, archiveDSN string
+	if os.Getenv("DUCTDELTA_RESTORE_MOTO") == "1" {
+		archiveDSN = enableArchiveOperator(t, source, db)
+		binaries = t.TempDir()
+		// #nosec G204 -- build only these two repository entry points into the test directory.
+		build := exec.CommandContext(ctx, "go", "build", "-o", binaries, "./cmd/admin", "./cmd/worker")
+		build.Dir = "../.."
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build local recovery commands: %v: %s", err, out)
+		}
+	}
 	count := func(conn interface {
 		Query(context.Context, string, ...any) (pgx.Rows, error)
 		QueryRow(context.Context, string, ...any) pgx.Row
@@ -130,7 +176,14 @@ func TestLogicalRestoreDrill(t *testing.T) {
 		t.Fatal(err)
 	}
 	recoveryStart := time.Now()
-	recovered, objectMode := recoverDrillObject(t, object, digest)
+	var recovered []byte
+	objectMode := "local-file"
+	if binaries != "" {
+		recovered = recoverS3Original(t, source.AppDSN, archiveDSN, db, f, object, binaries)
+		objectMode = "local-s3-archive-operator"
+	} else {
+		recovered = recoverFileObject(t, object, digest)
+	}
 	dest := testkit.StartPostgres(t)
 	start := time.Now()
 	restoreArchive(t, dest, dump)
@@ -140,6 +193,16 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	restored := connectOwner(t, ctx, dest.OwnerDSN)
 	if actual := count(restored); !maps.Equal(actual, expected) {
 		t.Fatal("restored table counts differ", actual, expected)
+	}
+	if binaries != "" {
+		var permissionsOK bool
+		err := restored.QueryRow(ctx, `SELECT NOT rolcanlogin AND has_table_privilege(oid,'source_archives','SELECT')
+			AND NOT has_table_privilege(oid,'source_archives','DELETE')
+			AND has_function_privilege(oid,'verify_source_archive(uuid,text,bytea,boolean)','EXECUTE')
+			FROM pg_roles WHERE rolname='ductdelta_backup'`).Scan(&permissionsOK)
+		if err != nil || !permissionsOK {
+			t.Fatalf("restored backup role privileges: valid=%t err=%v", permissionsOK, err)
+		}
 	}
 	smokeRestoredServices(t, dest.AppDSN, restored, f)
 	var expectedHash []byte
@@ -233,6 +296,10 @@ func restoreCommand(t *testing.T, name string, args ...string) []byte {
 
 func restoreArchive(t *testing.T, dest *testkit.Postgres, dump string) {
 	t.Helper()
+	// pg_dump retains grants to cluster roles. No backup account needs to log
+	// into the disposable restore target for its grants to be reconciled.
+	restoreCommand(t, "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "--dbname", dest.BootstrapDSN,
+		"-c", "CREATE ROLE ductdelta_backup NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
 	restoreCommand(t, "pg_restore", "--exit-on-error", "--single-transaction", "--dbname", dest.BootstrapDSN, "--", dump)
 }
 
