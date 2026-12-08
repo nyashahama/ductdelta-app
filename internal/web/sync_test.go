@@ -58,7 +58,10 @@ func TestSyncAcceptsOnlyOrdinaryOfflineMutations(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterSync(mux)
 	mux.HandleFunc("POST /v1/auth/email/start", func(http.ResponseWriter, *http.Request) { t.Fatal("called public auth from batch") })
-	for _, path := range []string{"/v1/sync", "/v1/auth/email/start", "/admin/users", "https://example.test/v1/jobs", "/v1/jobs/../sync"} {
+	for _, route := range []string{"POST /v1/users", "POST /v1/exports", "POST /v1/assets/identify"} {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) { identityJSON(w, 201, map[string]bool{"called": true}) })
+	}
+	for _, path := range []string{"/v1/sync", "/v1/auth/email/start", "/v1/users", "/v1/exports", "/v1/assets/identify", "/admin/users", "https://example.test/v1/jobs", "/v1/jobs/../sync"} {
 		input := `{"mutations":[{"id":"01999724-7596-7707-8a20-fd53f31d5cae","method":"POST","path":"` + path + `","body":{}}]}`
 		r := httptest.NewRequest("POST", "/v1/sync", strings.NewReader(input))
 		r.Header.Set("Content-Type", "application/json")

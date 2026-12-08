@@ -79,6 +79,17 @@ func RegisterSync(mux *http.ServeMux) {
 	})
 }
 
+func offlineOperation(pattern string) bool {
+	switch pattern {
+	case "POST /v1/jobs", "PATCH /v1/jobs/{id}", "POST /v1/jobs/{id}/cancel", "POST /v1/jobs/{id}/reopen", "POST /v1/jobs/{id}/close",
+		"POST /v1/sites", "PATCH /v1/sites/{id}", "POST /v1/assets", "PATCH /v1/assets/{id}",
+		"POST /v1/sessions", "POST /v1/sessions/{id}/events", "POST /v1/sessions/{id}/conclusion", "POST /v1/sessions/{id}/abandon", "POST /v1/sessions/{id}/close",
+		"PATCH /v1/fix-records/{id}", "POST /v1/fix-records/{id}/review":
+		return true
+	}
+	return false
+}
+
 type mutationResponse struct {
 	headers http.Header
 	data    bytes.Buffer
@@ -96,7 +107,7 @@ func (w *mutationResponse) Write(p []byte) (int, error) { w.WriteHeader(200); re
 func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux) syncResult {
 	bad := syncFailure(r, m.ID, 400, "bad_request")
 	id, err := uuid.Parse(m.ID)
-	if err != nil || id == uuid.Nil || (m.Method != "POST" && m.Method != "PATCH") {
+	if err != nil || id.Version() != 7 || (m.Method != "POST" && m.Method != "PATCH") {
 		return bad
 	}
 	payload := bytes.TrimSpace(m.Body)
@@ -107,12 +118,7 @@ func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux) syncR
 	if err != nil || u.IsAbs() || u.Host != "" || u.EscapedPath() != u.Path || u.RawQuery != "" || u.ForceQuery || path.Clean(u.Path) != u.Path || !strings.HasPrefix(u.Path, "/v1/") {
 		return bad
 	}
-	// Sign-in, temporary upload URLs, and sync itself cannot be queued as
-	// offline field mutations. The device uploads attachments before replay.
-	if strings.HasPrefix(u.Path, "/v1/auth/") || u.Path == "/v1/sync" || u.Path == "/v1/uploads" {
-		return bad
-	}
-	if m.Key == "" && id.Version() == 7 {
+	if m.Key == "" {
 		m.Key = id.String()
 	}
 	if m.Key != "" {
@@ -132,6 +138,12 @@ func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux) syncR
 	req.Form = nil
 	req.PostForm = nil
 	req.MultipartForm = nil
+	// Match the registered endpoint before dispatching. A batch can contain only
+	// field operations whose underlying write supports replay.
+	_, pattern := mux.Handler(req)
+	if !offlineOperation(pattern) {
+		return bad
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Del("Content-Length")
 	req.Header.Del("Idempotency-Key")

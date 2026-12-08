@@ -1240,7 +1240,9 @@ paths:
       operationId: sync
       summary: Replay queued offline mutations in order (UC8)
       description: |
-        Each mutation is an ordinary API call carried in a batch. Pending photo or
+        Each mutation replays an authorized field write for a job, site, asset,
+        diagnostic session or fix record. The mutation ID supplies the default
+        idempotency key. Pending photo or
         audio attachments are uploaded via `POST /v1/uploads` and direct `PUT` to
         object storage before calling `/v1/sync`. Items are applied in order; a 4xx
         item does not stop unrelated items, while later items with the same

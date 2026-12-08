@@ -51,7 +51,7 @@ Anthropic before onboarding past 10 tenants.
 | Data | Recovery point (max loss) | Recovery time |
 |---|---|---|
 | Database | ≤ 5 minutes (point-in-time recovery) | ≤ 4 hours |
-| Object storage (manuals, photos) | 0 for acknowledged uploads (provider durability + versioning) | ≤ 4 hours |
+| Object storage (manuals, photos) | 0 for acknowledged uploads (provider durability, immutable upload keys and retention-locked backup copies) | ≤ 4 hours |
 | Phone outbox | 0 across app kill, crash and reboot; lost only if the phone is destroyed before sync (accepted) | Automatic on reconnect |
 
 Proved by the monthly restore drill (11).
