@@ -37,6 +37,7 @@ type LibraryRepository interface {
 	FinishIngest(context.Context, domain.FinishDocument) error
 	TextForEmbedding(context.Context, domain.EmbedPage) (string, error)
 	CompleteEmbedding(context.Context, domain.EmbedPage, string, []float32) error
+	PrepareManualPurge(context.Context, string, string) (ready, removeSource bool, err error)
 	MarkUploadPurged(context.Context, string, string) error
 	ReserveManualModelCall(context.Context, domain.TenantID, string, float64) (func(context.Context, llm.TurnUsage) error, error)
 }
@@ -283,10 +284,20 @@ func (d LibraryWorkers) deleteObjects(ctx context.Context, job *river.Job[domain
 		!strings.HasPrefix(a.SourceKey, "t/"+a.Tenant+"/uploads/") || a.PageCount < 0 || a.PageCount > library.MaxManualPages {
 		return river.JobCancel(fmt.Errorf("invalid document deletion arguments"))
 	}
+	ready, removeSource, err := d.Repository.PrepareManualPurge(ctx, a.Tenant, a.SourceKey)
+	if err != nil {
+		return err
+	}
+	if !ready {
+		return river.JobSnooze(5 * time.Minute)
+	}
 	for index := 1; index <= a.PageCount; index++ {
 		if err := d.Objects.Delete(ctx, domain.PageImageKey(a.Tenant, a.Document, index)); err != nil {
 			return err
 		}
+	}
+	if !removeSource {
+		return nil
 	}
 	if err := d.Objects.Delete(ctx, a.SourceKey); err != nil {
 		return err

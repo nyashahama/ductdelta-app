@@ -111,3 +111,14 @@ func mapMediaError(err error) error {
 		return err
 	}
 }
+
+// VerifyLegacyArchivePhoto validates a historical photo before the backup
+// operator records the first observed digest of its original bytes.
+func VerifyLegacyArchivePhoto(contentType string, original io.Reader) error {
+	raw, err := io.ReadAll(io.LimitReader(original, media.MaxPhotoBytes+1))
+	if err != nil {
+		return err
+	}
+	_, _, err = media.PreparePhoto(contentType, raw)
+	return err
+}

@@ -131,8 +131,8 @@ Design points the DDL encodes:
 |---|---|---|
 | Session events, fix records, callbacks | For the life of the tenant | Deleted with the tenant |
 | Audio clips | 90 days | Deleted; transcript kept |
-| Photos | Life of the record they belong to | Deleted with it |
-| Documents and derived pages | Until a lead/admin deletes the document | Cascade delete DB rows + enqueue R2 deletion of PDF and `pages/{document_id}/*`; past step cards show "source deleted" for citations to it |
+| Photos | Life of the record they belong to | Deleted with it after the offboarding archive gate |
+| Documents and derived pages | Until a lead/admin deletes the document | Cascade delete DB rows and queue cleanup. The cleanup waits for a verified original PDF receipt. Past step cards show "source deleted" for citations to it |
 | Tenant export archives | 7 days after `ready` | Archive deleted from R2; `exports.status` set to `expired` |
 | `idempotency_keys` | 30 days | Deleted |
 | `llm_calls` | 13 months | Deleted via `purge_llm_calls()` |
@@ -140,18 +140,23 @@ Design points the DDL encodes:
 | Auth sessions | 30 days after expiry or revocation | Deleted |
 | Audit log | 2 years | Deleted via `purge_audit_log()` |
 | Final offboarding receipt | 2 years after finalization | Owner-only receipt with opaque references, retained separately from tenant data |
-| Backups | 35 days | Expire |
+| Backups | 35 days from backup creation | Expire |
 
 - **User removed:** deactivated at once (sessions revoked); after 30 days name and
   email are replaced with placeholders; their records keep the user id.
 - **Tenant offboarding:** the operator offers a full export (JSON + files). The
   finalization command checks the recorded delivery or owner decline before it
-  removes objects and tenant-owned rows. The target is 30 days. Backups age out
-  within 35 days. The owner-only receipt stores opaque request and evidence
+  removes objects and tenant-owned rows. It first commits archive requests for
+  retained original manuals and photos. An object batch starts only after each
+  original has a verified offsite receipt. The first removal uses a generation
+  less than five days old. Interrupted removals can use that generation until
+  it reaches 34 days. The offboarding target is 30 days. The owner-only receipt stores opaque request and evidence
   references, timestamps, the database login and the delivered archive digest
   when available. It survives deletion for the audit retention period.
 - Routine retention runs as River jobs. The tenant finalization command records
-  its completion on the receipt.
+  its completion on the receipt. The separate backup login can write copy
+  receipts. Tenant app credentials can queue backup work and read the release
+  decision through a scoped function.
 
 ## Database roles
 

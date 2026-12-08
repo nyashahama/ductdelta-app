@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -101,16 +102,56 @@ func (s *LibraryStore) RetryManual(ctx context.Context, tenant, id, key string) 
 func (s *LibraryStore) DeleteManual(ctx context.Context, actor auth.Principal, id domain.DocumentID, requestID string) error {
 	return WithTenantTx(ctx, s.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
 		args := domain.DeleteDocumentObjects{Tenant: actor.TenantID.String(), Document: id.String()}
-		err := tx.QueryRow(ctx, `DELETE FROM documents WHERE id=$1 RETURNING blob_key,COALESCE(page_count,0)`, pgUUID(id)).
-			Scan(&args.SourceKey, &args.PageCount)
+		err := tx.QueryRow(ctx, `SELECT blob_key FROM documents WHERE id=$1`, pgUUID(id)).Scan(&args.SourceKey)
 		if err != nil {
 			return libraryError(err)
+		}
+		// Keep legacy registered sources out of the unreferenced upload sweep.
+		if _, err := tx.Exec(ctx, `UPDATE uploads SET referenced_at=COALESCE(referenced_at,now()) WHERE key=$1`, args.SourceKey); err != nil {
+			return err
+		}
+		// Registration locks the upload before the document as well.
+		if err := tx.QueryRow(ctx, `DELETE FROM documents WHERE id=$1 RETURNING COALESCE(page_count,0)`, pgUUID(id)).Scan(&args.PageCount); err != nil {
+			return libraryError(err)
+		}
+		if _, _, err := prepareManualPurge(ctx, tx, args.Tenant, args.SourceKey, false); err != nil {
+			return err
 		}
 		if err := recordIdentityAudit(ctx, tx, actor.TenantID, actor.UserID, "document.delete", "document", pgUUID(id), requestID, nil); err != nil {
 			return err
 		}
 		return s.enqueue(ctx, tx, args)
 	})
+}
+
+// PrepareManualPurge checks the archive receipt and any other references to the source.
+func (s *LibraryStore) PrepareManualPurge(ctx context.Context, tenant, key string) (ready, removeSource bool, err error) {
+	err = WithTenantTx(ctx, s.pool, tenant, func(tx pgx.Tx) error {
+		var err error
+		ready, removeSource, err = prepareManualPurge(ctx, tx, tenant, key, true)
+		return err
+	})
+	return ready, removeSource, err
+}
+
+func prepareManualPurge(ctx context.Context, tx pgx.Tx, tenant, key string, release bool) (ready, removeSource bool, err error) {
+	var purged bool
+	err = tx.QueryRow(ctx, `SELECT purged_at IS NOT NULL FROM uploads WHERE key=$1 AND kind='manual' FOR UPDATE`, key).Scan(&purged)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	var shared bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM documents WHERE blob_key=$1)`, key).Scan(&shared); err != nil {
+		return false, false, err
+	}
+	if purged || shared {
+		return true, false, nil
+	}
+	err = tx.QueryRow(ctx, `SELECT request_source_archive($1,$2,$3)`, tenant, key, release).Scan(&ready)
+	return ready, true, err
 }
 
 func (s *LibraryStore) MarkUploadPurged(ctx context.Context, tenant, key string) error {

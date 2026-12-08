@@ -26,29 +26,44 @@ func FinalizeTenantOffboarding(ctx context.Context, dsn string, tenant domain.Te
 		return err
 	}
 	defer pool.Close()
+	var ready bool
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := checkOffboardingPurge(ctx, tx, tenant, confirm); err != nil {
+			return err
+		}
+		// Commit pending requests and verified release evidence before any destructive
+		// provider call. The evidence also covers retries after a partial purge.
+		err := tx.QueryRow(ctx, offboardingOriginals+`
+			SELECT coalesce(bool_and(request_source_archive(tenant_id,key)),true) FROM originals`,
+			tenant.String()).Scan(&ready)
+		if err != nil || !ready {
+			return err
+		}
+		_, err = tx.Exec(ctx, offboardingOriginals+`
+			UPDATE source_archives a SET released_at=now() FROM originals o
+			WHERE (a.tenant_id,a.source_key)=(o.tenant_id,o.key) AND a.released_at IS NULL`, tenant.String())
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if !ready {
+		return errors.New("originals are awaiting verified backup; run archive-originals, then retry offboard-tenant")
+	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if err := lockManualBatchScheduling(ctx, tx, tenant); err != nil {
+		if err := checkOffboardingPurge(ctx, tx, tenant, confirm); err != nil {
 			return err
 		}
-		if err := lockOffboardingTenant(ctx, tx, tenant, confirm); err != nil {
-			return err
-		}
-		var cleared bool
-		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM offboarding_receipts
-			WHERE tenant_id=$1 AND disposition IS NOT NULL)`, tenant.String()).Scan(&cleared)
+		err := tx.QueryRow(ctx, offboardingOriginals+`
+			SELECT NOT EXISTS (SELECT FROM originals o
+				LEFT JOIN source_archives a ON (a.tenant_id,a.source_key)=(o.tenant_id,o.key)
+				WHERE a.released_at IS NULL OR a.requested_at<=now()-interval '816 hours'
+				   OR a.sha256 IS DISTINCT FROM o.sha256 OR a.bytes IS DISTINCT FROM o.bytes)`, tenant.String()).Scan(&ready)
 		if err != nil {
 			return err
 		}
-		if !cleared {
-			return errors.New("record final export delivery or the owner's documented decline before offboarding")
-		}
-		var recentSlots bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM uploads WHERE tenant_id=$1 AND created_at>now()-interval '10 minutes')`, tenant.String()).Scan(&recentSlots)
-		if err != nil {
-			return err
-		}
-		if recentSlots {
-			return errors.New("wait for the tenant's signed upload URLs to expire before offboarding")
+		if !ready {
+			return errors.New("original archive release changed; retry offboard-tenant")
 		}
 		if err := removeTenantJobs(ctx, tx, tenant); err != nil {
 			return err
@@ -59,6 +74,46 @@ func FinalizeTenantOffboarding(ctx context.Context, dsn string, tenant domain.Te
 		_, err = tx.Exec(ctx, "SELECT public.delete_tenant($1)", tenant.String())
 		return err
 	})
+}
+
+const offboardingOriginals = `WITH acknowledged AS (
+	SELECT key FROM uploads WHERE tenant_id=$1 AND kind IN ('manual','photo') AND referenced_at IS NOT NULL
+	UNION SELECT blob_key FROM documents WHERE tenant_id=$1
+	UNION SELECT nameplate_photo_key FROM assets WHERE tenant_id=$1 AND nameplate_photo_key IS NOT NULL
+	UNION SELECT payload->>'key' FROM session_events WHERE tenant_id=$1 AND kind='photo'
+	UNION SELECT jsonb_array_elements_text(CASE jsonb_typeof(payload->'photo_keys')
+		WHEN 'array' THEN payload->'photo_keys' ELSE '[]'::jsonb END)
+		FROM session_events WHERE tenant_id=$1 AND kind='symptom'
+), originals AS (
+	SELECT u.tenant_id,u.key,u.sha256,u.bytes FROM uploads u JOIN acknowledged USING (key)
+	WHERE u.tenant_id=$1 AND u.purged_at IS NULL AND u.kind IN ('manual','photo')
+)`
+
+func checkOffboardingPurge(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, confirm string) error {
+	if err := lockManualBatchScheduling(ctx, tx, tenant); err != nil {
+		return err
+	}
+	if err := lockOffboardingTenant(ctx, tx, tenant, confirm); err != nil {
+		return err
+	}
+	var cleared bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM offboarding_receipts
+		WHERE tenant_id=$1 AND disposition IS NOT NULL)`, tenant.String()).Scan(&cleared)
+	if err != nil {
+		return err
+	}
+	if !cleared {
+		return errors.New("record final export delivery or the owner's documented decline before offboarding")
+	}
+	var recentSlots bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM uploads WHERE tenant_id=$1 AND created_at>now()-interval '10 minutes')`, tenant.String()).Scan(&recentSlots)
+	if err != nil {
+		return err
+	}
+	if recentSlots {
+		return errors.New("wait for the tenant's signed upload URLs to expire before offboarding")
+	}
+	return nil
 }
 
 func lockOffboardingTenant(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, confirm string) error {

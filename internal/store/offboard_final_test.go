@@ -1,7 +1,9 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -62,11 +64,70 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 	}
 	runSQL(t, ctx, owner, `UPDATE river.river_job SET state='available' WHERE kind='run_export'`)
 	purger.err = nil
+
+	original := "t/" + key + "/uploads/" + uuidText(t, ctx, owner)
+	photo := originalPNGFixture(t)
+	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,created_at,referenced_at)
+		VALUES ($1,$2,'photo','image/png',$4,$3,now()-interval '11 minutes',now())`, original, key, user, len(photo))
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("offboarding called the tenant purge before archiving a referenced photo: %v, %q", err, purger.tenant)
+	}
+	backupDSN := enableArchiveOperator(t, cluster, owner)
+	primary := &libraryObjects{data: map[string][]byte{original: photo}}
+	typical := newArchiveFixture(t, primary, false)
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, typical.Copy); err == nil || count != 0 {
+		t.Fatalf("legacy no-digest photo automatically got archived = %d, %v", count, err)
+	}
+	if verified, err := storedSource(ctx, owner, original); err != nil || verified {
+		t.Fatalf("failed copy changed the persisted request: verified=%t, error=%v", verified, err)
+	}
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("archive failure did not hold offboarding: %v, %q", err, purger.tenant)
+	}
+	operator := newArchiveFixture(t, primary, true)
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err != nil || count != 1 {
+		t.Fatalf("archive verified legacy photo = %d, %v", count, err)
+	}
+	var observed bool
+	var digest []byte
+	want := sha256.Sum256(photo)
+	if err := owner.QueryRow(ctx, `SELECT a.digest_observed,u.sha256 FROM source_archives a JOIN uploads u ON u.key=a.source_key
+		WHERE a.source_key=$1`, original).Scan(&observed, &digest); err != nil || !observed || !bytes.Equal(digest, want[:]) {
+		t.Fatalf("legacy verification evidence: observed=%t, digest=%x, error=%v", observed, digest, err)
+	}
+	// A six-day-old copy cannot authorize a first removal under the 35-day lock.
+	runSQL(t, ctx, owner, `UPDATE source_archives SET requested_at=now()-interval '6 days' WHERE source_key=$1`, original)
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err == nil || purger.tenant != "" {
+		t.Fatalf("stale archive released the first offboarding attempt: %v, %q", err, purger.tenant)
+	}
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err != nil || count != 1 {
+		t.Fatalf("renew stale archive = %d, %v", count, err)
+	}
+	var generation string
+	if err := owner.QueryRow(ctx, `SELECT id::text FROM source_archives WHERE source_key=$1`, original).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	purger.err = errors.New("interrupted after removing original")
+	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); !errors.Is(err, purger.err) {
+		t.Fatalf("interrupted physical purge = %v", err)
+	}
+	if err := primary.Delete(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, ctx, owner, `UPDATE source_archives SET requested_at=now()-interval '6 days' WHERE source_key=$1`, original)
+	purger.err = nil
 	if err := store.FinalizeTenantOffboarding(ctx, cluster.OwnerDSN, id, "Synthetic tenant", purger); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.QueryRow(ctx, "SELECT EXISTS(SELECT FROM tenants WHERE id=$1)", key).Scan(&exists); err != nil || exists {
 		t.Fatalf("tenant survived completed purge: %t, %v", exists, err)
+	}
+	var finalGeneration string
+	if err := owner.QueryRow(ctx, `SELECT id::text FROM source_archives WHERE source_key=$1`, original).Scan(&finalGeneration); err != nil || finalGeneration != generation {
+		t.Fatalf("partial purge retry replaced the verified copy: %s, %v", finalGeneration, err)
+	}
+	if verified, err := storedSource(ctx, owner, original); err != nil || !verified {
+		t.Fatalf("verified receipt did not survive tenant deletion: %t %v", verified, err)
 	}
 	if err := owner.QueryRow(ctx, `SELECT EXISTS(SELECT FROM river.river_job WHERE args->>'tenant_id'=$1)`, key).Scan(&exists); err != nil || exists {
 		t.Fatalf("tenant jobs survived completed purge: %t, %v", exists, err)

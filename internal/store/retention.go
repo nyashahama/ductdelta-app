@@ -20,7 +20,7 @@ func (s *Retention) AnonymizeUsers(ctx context.Context) error {
 	return err
 }
 func (s *Retention) PurgeLogs(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, "SELECT purge_llm_calls(now()-interval '13 months'),purge_audit_log(now()-interval '2 years'),prune_offboarding_receipts()")
+	_, err := s.pool.Exec(ctx, "SELECT purge_llm_calls(now()-interval '13 months'),purge_audit_log(now()-interval '2 years'),prune_offboarding_receipts(),prune_source_archives()")
 	return err
 }
 

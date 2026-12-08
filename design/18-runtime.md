@@ -97,8 +97,9 @@ all SSE streams on that instance:
 
 ## 3. Operator CLI (`cmd/admin`)
 
-Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on success,
-`1` on runtime error, `2` on invalid flags.
+Owner commands use `DATABASE_OWNER_URL`. The archive command uses
+`ARCHIVE_DATABASE_URL` as the restricted backup login. Both run outside HTTP.
+Exit code `0` means success, `1` means a runtime error, and `2` means invalid flags.
 
 | Command | Flags | Behaviour |
 |---|---|---|
@@ -112,7 +113,8 @@ Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on succ
 | `admin offboarding-export prepare` | `--tenant-id`, `--confirm`, `--request-ref` | Queues or reports the current final export. Prints the export ID and state |
 | `admin offboarding-export download` | `--tenant-id`, `--confirm`, `--request-ref`, `--export-id`, `--output` | Downloads a ready final export to a new mode-0600 file and prints its SHA-256 |
 | `admin offboarding-export record` | `--tenant-id`, `--confirm`, `--request-ref`, `--disposition=delivered\|declined`, `--evidence-ref`; for delivery, `--export-id` and `--sha256` | Attests documented delivery or the owner's documented decline. Ends CLI download access |
-| `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Requires the final export disposition, waits out live upload URLs and running jobs, removes queued work and tenant objects, then finalizes deletion |
+| `admin offboard-tenant` | `--tenant-id`, `--confirm=<tenant-name>` | Requires the final export disposition, waits out live upload URLs and running jobs, and holds final deletion until the original uploads have verified archives |
+| `admin archive-originals` | `--limit=20`, `--verify-legacy-photos` (optional) | Runs with a separate backup login and the storage settings in the [deployment runbook](../ops/deployment.md#original-upload-disposition). Copies and verifies a batch of pending originals. |
 | `admin seed-catalogue` | `--file=scripts/seed-catalogue.json` | Idempotently inserts global `manufacturers` and `equipment_models` (`ON CONFLICT DO NOTHING`) |
 | `admin backfill-embeddings` | `--tenant-id` (optional), `--batch=200` | Enqueues `embed_page` River jobs for all `pages WHERE status = 'done' AND embedding IS NULL` (uses `pages_unembedded` index) |
 | `admin backfill-search-vectors` | `--tenant-id` (optional), `--batch=200` | Builds missing search projections from stored embeddings on pgvector 0.8.1 or 0.8.7 without provider calls. A later run can revisit locked pages skipped by the command. Search uses the exact source path while a projection is missing |
@@ -138,8 +140,9 @@ Runs under `DATABASE_OWNER_URL` (never exposed over HTTP). Exit code `0` on succ
    record command can be retried. Keep the archive local only as long as the
    approved transfer requires.
 5. Run `offboard-tenant`. A failed purge leaves the disposition in place for a
-   retry. Repeat within the 30-day offboarding window. The ordinary seven-day
-   archive expiry applies to final exports as well. Recording a disposition
+   retry. Process pending originals in the separate backup environment, then
+   run `offboard-tenant` again. Repeat within the 30-day offboarding window.
+   The ordinary seven-day archive expiry applies to final exports as well. Recording a disposition
    ends application download access. Copies already transferred follow the
    recipient's agreed handling process.
 

@@ -48,6 +48,7 @@ const (
 )
 
 type libraryHarness struct {
+	cluster  *testkit.Postgres
 	pool     *pgxpool.Pool
 	owner    *pgx.Conn
 	objects  *libraryObjects
@@ -119,7 +120,7 @@ func newLibraryHarness(t *testing.T, renderer library.Renderer) libraryHarness {
 		handler.ServeHTTP(out, req)
 		return out
 	}
-	return libraryHarness{pool: pool, owner: owner, objects: objects, analyzer: analyzer, queue: queue, request: request}
+	return libraryHarness{cluster: cluster, pool: pool, owner: owner, objects: objects, analyzer: analyzer, queue: queue, request: request}
 }
 
 func TestLibraryRegistration(t *testing.T) {
@@ -286,6 +287,14 @@ func TestLibraryRegistration(t *testing.T) {
 		t.Fatalf("delete = %d %s", deleted.Code, deleted.Body)
 	}
 	assertRequestAudit(t, owner, libraryTenant, libraryLead, "document.delete", "document", registeredID, deleted)
+	await("deletion waits for archive", func() bool {
+		var state string
+		return owner.QueryRow(ctx, `SELECT state::text FROM river.river_job WHERE kind='delete_document_objects'`).Scan(&state) == nil && state == "scheduled"
+	})
+	if _, err := objects.Head(ctx, originalKey); err != nil {
+		t.Fatalf("removed primary without a verified archive: %v", err)
+	}
+
 	for scope, want := range map[string]int{libraryTenant: 3, libraryOtherTenant: 0} {
 		var visible int
 		err := store.WithTenantTx(ctx, h.pool, scope, func(tx pgx.Tx) error {
@@ -294,6 +303,18 @@ func TestLibraryRegistration(t *testing.T) {
 		if err != nil || visible != want {
 			t.Fatalf("document audit rows for tenant %s=%d, want %d, err=%v", scope, visible, want, err)
 		}
+	}
+	backupDSN := enableArchiveOperator(t, h.cluster, owner)
+	operator := newArchiveFixture(t, objects, false)
+	if count, err := store.ArchiveOriginals(ctx, backupDSN, 10, operator.Copy); err != nil || count != 1 {
+		t.Fatalf("archive original PDF = %d, %v", count, err)
+	}
+	var cleanupJob int64
+	if err := owner.QueryRow(ctx, `SELECT id FROM river.river_job WHERE kind='delete_document_objects'`).Scan(&cleanupJob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.JobRetry(ctx, cleanupJob); err != nil {
+		t.Fatal(err)
 	}
 	await("source and rendered page purge", func() bool {
 		_, sourceErr := objects.Head(ctx, originalKey)

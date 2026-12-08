@@ -118,6 +118,22 @@ below 90% to resume. Older readings cannot overwrite a newer one. The applicatio
 allows ingestion until the first reading. A recorded high reading remains in force
 until a newer healthy one arrives, so monitor the age of the provider signal.
 
+## Archiving originals before removal
+
+The backup process copies original manuals and attached photos that are pending
+physical removal. It verifies primary bytes against the upload's SHA-256 and
+count, creates an immutable key in a separate backup account and hashes the
+destination bytes before recording a receipt. An explicit legacy-photo mode
+validates the existing image and records the first observed SHA-256 where older
+rows lack one. The original PDF remains on primary storage while River waits
+for verification. Final offboarding holds the entire tenant purge on missing or
+failed archive receipts.
+
+The [deployment runbook](../ops/deployment.md#original-upload-disposition)
+defines the roles, commands, 35-day prefix lock and checks on the actual
+provider account. A disposition copy covers the primary removal path. It does
+not establish continuous offsite protection beginning at upload acknowledgement.
+
 ## Proving restores work
 
 Monthly, and before the pilot (M13), `scripts/restore-drill.sh`:

@@ -1,4 +1,4 @@
-// Command admin runs owner-only operations outside the HTTP server.
+// Command admin runs operator commands outside the HTTP server.
 package main
 
 import (
@@ -35,6 +35,9 @@ var budgetPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,7})(\.[0-9]{1,2})?$`)
 type operation func(ctx context.Context, dsn string, stdout io.Writer) error
 
 func execute(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "archive-originals" {
+		return archiveOriginals(ctx, args[1:], getenv, stdout, stderr)
+	}
 	var op operation
 	var err error
 	switch {
