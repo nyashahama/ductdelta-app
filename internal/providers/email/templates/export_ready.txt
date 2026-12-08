@@ -1,0 +1,3 @@
+Your DuctDelta data export is ready. Sign in as an admin to download it within 7 days.
+
+{{.Link}}
