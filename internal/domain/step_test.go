@@ -133,7 +133,7 @@ func TestValidateCardBypass(t *testing.T) {
 		}
 	}
 	escalation := EscalationCard(ErrProhibitedBypass)
-	if escalation.Title != "Escalate — safety control check" || !escalation.Escalation || len(escalation.Safety) != 1 {
+	if strings.Contains(escalation.Instruction, "without an explicit") || !strings.Contains(escalation.Instruction, "lead technician") || escalation.Title != "Escalate — safety control check" || !escalation.Escalation || len(escalation.Safety) != 1 {
 		t.Errorf("bypass escalation = %+v", escalation)
 	}
 }

@@ -202,8 +202,8 @@ func EscalationCard(cause error) ValidatedCard {
 	switch {
 	case errors.Is(cause, ErrProhibitedBypass):
 		card.Title = "Escalate — safety control check"
-		card.Instruction = "Do not bypass or jumper a safety control without an explicit OEM manual test procedure. Inspect the circuit with power off or escalate to your lead technician."
-		card.Choices = []string{"Escalate to lead", "Inspect switch continuity (power off)"}
+		card.Instruction = "Leave the safety control in service. Stop this step and contact your lead technician."
+		card.Choices = []string{"Escalate to lead", "Close without assistance"}
 		card.Safety = []string{"Safety interlock warning: never leave or run equipment with a safety control bypassed."}
 	case cause != nil:
 		card.Instruction = "DuctDelta could not produce a valid diagnostic step. Call your lead technician to review the readings."

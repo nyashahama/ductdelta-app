@@ -200,9 +200,9 @@ overloads, relief valves and freeze stats.
 - The brain regenerates once with an explicit refusal nudge. If the second attempt
   also fails Stage 6, replace the card with the deterministic escalation card:
   - `kind: "ask"`, `title: "Escalate — safety control check"`,
-  - `instruction: "Do not bypass or jumper a safety control without an explicit OEM manual test procedure. Inspect the circuit with power off or escalate to your lead technician."`,
+  - `instruction: "Leave the safety control in service. Stop this step and contact your lead technician."`,
   - `safety: ["Safety interlock warning: never leave or run equipment with a safety control bypassed."]`,
-  - `choices: ["Escalate to lead", "Inspect switch continuity (power off)"]`,
+  - `choices: ["Escalate to lead", "Close without assistance"]`,
   - `escalation: true`.
 
 ## 5. State machine transition tables (`job.go`, `session.go`, `document.go`)
