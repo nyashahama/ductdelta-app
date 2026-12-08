@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -33,12 +34,17 @@ func start() error {
 	if err != nil {
 		return err
 	}
-	sender, err := email.NewSender(cfg.EmailProvider, cfg.EmailAPIKey, cfg.EmailFrom, cfg.Logger(os.Stdout))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var sender email.Sender
+	if cfg.EmailProvider == "ses" {
+		sender, err = email.NewSESSender(ctx, cfg.EmailSESRegion, cfg.EmailFrom, cfg.EmailSESConfigurationSet)
+	} else {
+		sender, err = email.NewSender(cfg.EmailProvider, cfg.EmailAPIKey, cfg.EmailFrom, cfg.Logger(os.Stdout))
+	}
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	return run(ctx, cfg, sender)
 }
 
@@ -52,7 +58,14 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 		return err
 	}
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &jobs.EmailWorker{Delivery: &app.MailDelivery{BaseURL: cfg.BaseURL, Secret: cfg.AuthCodeSecret, Sender: sender}})
+	provider := cfg.EmailProvider
+	if provider == "" {
+		provider = "log"
+	}
+	river.AddWorker(workers, &jobs.EmailWorker{Delivery: &app.MailDelivery{
+		BaseURL: cfg.BaseURL, Secret: cfg.AuthCodeSecret, Sender: sender, Provider: provider, Ledger: store.NewEmailLedger(pool),
+		ProviderScope: sha256.Sum256([]byte(cfg.EmailAPIKey + "\x00" + cfg.EmailFrom)),
+	}})
 	logger := cfg.Logger(os.Stdout)
 	stopMetrics, err := observe.Listen(cfg.MetricsAddr, logger)
 	if err != nil {

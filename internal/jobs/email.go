@@ -25,5 +25,9 @@ func (w *EmailWorker) Work(ctx context.Context, j *river.Job[domain.EmailMessage
 	if j.Attempt > 1 && age >= 24*time.Hour {
 		return river.JobCancel(errors.New("provider deduplication period elapsed"))
 	}
-	return w.Delivery.Deliver(ctx, j.Args)
+	err := w.Delivery.Deliver(ctx, j.Args, j.Attempt > 1)
+	if errors.Is(err, app.ErrDeliveryHeld) || errors.Is(err, app.ErrDeliveryRejected) || errors.Is(err, domain.ErrIdempotencyMismatch) {
+		return river.JobCancel(err)
+	}
+	return err
 }

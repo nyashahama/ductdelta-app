@@ -87,3 +87,18 @@ func TestWorkerConfiguration(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestSESMailUsesAWSConfigurationInsteadOfAPIToken(t *testing.T) {
+	env := settings()
+	env["EMAIL_PROVIDER"] = "ses"
+	env["AWS_REGION"] = "eu-west-1"
+	env["EMAIL_SES_CONFIGURATION_SET"] = "ductdelta-sends"
+	cfg, err := load(env, Worker)
+	if err != nil || cfg.EmailSESRegion != "eu-west-1" || cfg.EmailSESConfigurationSet != "ductdelta-sends" || cfg.EmailAPIKey != "" {
+		t.Fatalf("SES config = %v, region %q, configuration set %q", err, cfg.EmailSESRegion, cfg.EmailSESConfigurationSet)
+	}
+	env["EMAIL_PROVIDER"] = "postmark"
+	if _, err := load(env, Worker); err == nil || !strings.Contains(err.Error(), "EMAIL_API_KEY") {
+		t.Fatalf("Postmark accepted missing server token: %v", err)
+	}
+}

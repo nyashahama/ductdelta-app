@@ -40,6 +40,7 @@ type Config struct {
 	MinMobileAppVersion                                                string
 	MaxConcurrentStepsPerTenant                                        int
 	AnthropicAPIKey, VoyageAPIKey, DeepgramAPIKey                      string
+	EmailSESRegion, EmailSESConfigurationSet                           string
 	EmailProvider, EmailAPIKey, EmailFrom                              string
 	BlobEndpoint, BlobRegion, BlobBucket, BlobAccessKey, BlobSecretKey string
 	IngestUseBatch                                                     bool
@@ -189,8 +190,12 @@ func Load(command Command, getenv func(string) string) (Config, error) {
 			_, err = mail.ParseAddress(c.EmailFrom)
 			e.check(err == nil, "EMAIL_FROM", "must be a mail address")
 			switch c.EmailProvider {
-			case "resend", "postmark", "ses":
+			case "resend", "postmark":
 				c.EmailAPIKey = e.required("EMAIL_API_KEY")
+			case "ses":
+				// Default AWS config can resolve the region from the selected profile.
+				c.EmailSESRegion = e.value("EMAIL_SES_REGION", e.value("AWS_REGION", e.value("AWS_DEFAULT_REGION", "")))
+				c.EmailSESConfigurationSet = e.value("EMAIL_SES_CONFIGURATION_SET", "")
 			case "log":
 				local := valid && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())
 				e.check(local, "EMAIL_PROVIDER", "log delivery requires a loopback BASE_URL")

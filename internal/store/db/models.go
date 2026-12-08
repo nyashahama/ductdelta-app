@@ -119,6 +119,19 @@ type DocumentModel struct {
 	EquipmentModelID pgtype.UUID
 }
 
+type EmailDelivery struct {
+	Reference          string
+	PayloadFingerprint []byte
+	ProviderScope      []byte
+	Provider           string
+	Status             string
+	AttemptID          pgtype.UUID
+	ProviderMessageID  pgtype.Text
+	StartedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+	ReconciledAt       pgtype.Timestamptz
+}
+
 type EquipmentModel struct {
 	ID             pgtype.UUID
 	ManufacturerID pgtype.UUID
