@@ -161,8 +161,9 @@ the design-point check on staging before the pilot and before scaling past
     load binary uses a deterministic 200 ms response to isolate server, PG, and
     SSE overhead).
   - `library_search` (25% traffic): `GET /v1/library/search` mixing fault codes (`E33`),
-    part numbers, and natural-language queries across small and large tenants (verifying
-    pgvector `hnsw.iterative_scan` recall and latency).
+    part numbers, and natural-language queries across small and large tenants.
+    The HTTP route ranks eligible vectors exactly. A separate probe compares
+    filtered HNSW results against an exact top-20 scan.
   - `sse_streams` (15% traffic): 300 concurrent SSE connections receiving progress + card
     events across 3 server instances via `LISTEN`/`NOTIFY`.
 - **Hard pass thresholds (from `03-quality.md`):**

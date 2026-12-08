@@ -94,9 +94,9 @@ Design points the DDL encodes:
 - **Multi-model manuals:** `fault_codes` and `parts` belong to `(document_id, page_id)`
   and join `document_models` at query time, so linking an existing PDF to another
   equipment model (UC2) exposes its fault codes and parts immediately without duplication.
-- **Multi-tenant vector recall:** `pages_embedding` HNSW queries run with
-  `SET LOCAL hnsw.iterative_scan = relaxed_order` (pgvector 0.8+) so RLS and
-  `document_models` predicates never starve small tenants of results.
+- **Multi-tenant vector recall:** search applies RLS and document-model filters
+  before ranking by exact cosine distance and page ID. The local load harness
+  retains the global `pages_embedding` index for filtered HNSW comparisons.
 - **Global catalogue:** manufacturers and equipment models are shared, insert-only
   for the runtime role (no tenant can alter another's view of a model).
 - **Tenant provisioning** is an operator action under the owner role (a

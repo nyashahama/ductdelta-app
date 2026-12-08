@@ -59,7 +59,10 @@ fixture. Corpus vectors use eight semantic clusters and deterministic
 per-page noise. The seed builds the real pgvector HNSW index after COPY. It
 measures top-20 recall and latency for eight topics against exact vector scans
 under a small tenant and a large tenant. The recall probe verifies its query
-plan uses HNSW and saves the observations to `recall.json`.
+plan uses HNSW and saves the observations to `recall.json`. The HTTP route
+ranks eligible vectors exactly under tenant RLS and the requested model
+filter. Recorded exact-ID overlap can differ when several synthetic pages
+describe the same topic.
 
 The full workload ramps for three minutes and runs for 15 minutes at peak. It
 mixes authenticated job and asset reads, job create/update/cancel, exact
