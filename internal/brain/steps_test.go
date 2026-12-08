@@ -3,6 +3,7 @@ package brain
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -53,21 +54,28 @@ func TestNextStepUsesToolEvidence(t *testing.T) {
 }
 
 func TestNextStepRegeneratesThenUsesSafetyEscalation(t *testing.T) {
-	const unsafe = `{"kind":"inspect","title":"High limit","instruction":"Bypass safety control.","safety":[],"hypotheses":[],"citations":[{"source":"page","id":"manual","claim":"Hypothesized procedure"}]}`
-	for _, prose := range []string{"Test the high limit.", "Never bypass the high limit. Test continuity only."} {
-		t.Run(prose, func(t *testing.T) {
+	for _, tc := range []struct{ instruction, manual string }{
+		{"Bypass safety control.", "Test the high limit."},
+		{"Bypass safety control.", "Never bypass the high limit. Test continuity only."},
+		{"Disable the safety interlock.", "Never disable the safety interlock. See the diagnostic test."},
+	} {
+		t.Run(tc.manual, func(t *testing.T) {
+			const modelCard = `{"kind":"inspect","title":"High limit","instruction":%q,"safety":[],"hypotheses":[],"citations":[{"source":"page","id":"manual","claim":"Hypothesized procedure"}]}`
+			unsafe := json.RawMessage(fmt.Sprintf(modelCard, tc.instruction))
+			var calls int
 			var nudged bool
 			model := modelFunc(func(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+				calls++
 				nudged = len(req.Messages) > 2 && strings.Contains(req.Messages[len(req.Messages)-1].Text, "safety")
-				return llm.TurnResult{Output: json.RawMessage(unsafe)}, nil
+				return llm.TurnResult{Output: unsafe}, nil
 			})
 			out, err := New(model, nil).NextStep(t.Context(), Input{
 				KnownSources: map[domain.SourceRef]domain.SourceMeta{
-					{Source: domain.SourcePage, ID: "manual"}: {Label: "Manual p. 7", Text: prose},
+					{Source: domain.SourcePage, ID: "manual"}: {Label: "Manual p. 7", Text: tc.manual},
 				},
 			})
-			if err != nil || !nudged || !out.Card.Regenerated || !out.Card.Escalation || out.Card.Title != "Escalate — safety control check" {
-				t.Fatalf("NextStep unsafe = %+v, %v (nudged=%v)", out, err, nudged)
+			if err != nil || calls != 2 || !nudged || !out.Card.Regenerated || !out.Card.Escalation || out.Card.Title != "Escalate — safety control check" {
+				t.Fatalf("NextStep unsafe = %+v, %v (calls=%d, nudged=%v)", out, err, calls, nudged)
 			}
 		})
 	}

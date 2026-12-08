@@ -167,6 +167,9 @@ func TestCitedSafetyWarningsCannotIntroduceUnsafeSteps(t *testing.T) {
 		{"Never bypass the high limit, except during this test.", ErrProhibitedBypass},
 		{"Skip PPE.", ErrInvalidCard},
 		{"Never bypass the high-limit switch.", nil},
+		{"Never bypass the rollout switch.", nil},
+		{"Never disable the safety interlock.", nil},
+		{"Deactivate both pressure switches.", ErrProhibitedBypass},
 		{"Verify isolation before opening the housing.", nil},
 	} {
 		out, err := ValidateCard(card, ValidationContext{AllowedSources: map[SourceRef]SourceMeta{ref: {Warnings: []string{tc.warning}}}})
@@ -177,6 +180,26 @@ func TestCitedSafetyWarningsCannotIntroduceUnsafeSteps(t *testing.T) {
 	card.Instruction = "Bypass the high-limit switch."
 	if _, err := ValidateCard(card, ValidationContext{}); !errors.Is(err, ErrProhibitedBypass) {
 		t.Error("hyphenated safety-control proposal passed")
+	}
+}
+
+func TestValidateCardDeactivatedSafetyDevice(t *testing.T) {
+	for _, tc := range []struct {
+		instruction string
+		block       bool
+	}{
+		{"Disable the safety interlock.", true},
+		{"Deactivate both pressure switches.", true},
+		{"The safety controls must be disabled.", true},
+		{"Bypass the interlocks.", true},
+		{"Disable power before inspecting the safety interlock.", false},
+		{"If an interlock is disabled, stop and contact the lead technician.", false},
+	} {
+		card := StepCard{Kind: StepInspect, Title: "Inspect", Instruction: tc.instruction}
+		_, err := ValidateCard(card, ValidationContext{})
+		if tc.block && !errors.Is(err, ErrProhibitedBypass) || !tc.block && err != nil {
+			t.Errorf("instruction %q, block=%v: %v", tc.instruction, tc.block, err)
+		}
 	}
 }
 

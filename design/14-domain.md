@@ -195,6 +195,8 @@ Match bypass verbs and their inflections (for example `jumper`, `jump out`,
 `bypass`, `short across`, `bridge`, `defeat`, `tape down`, or `override`)
 alongside a safety-device name across model-authored technician-facing fields, including safety notes.
 The gate runs before publication and retains the original proposal when a conclusion is downgraded.
+Instructions to disable or deactivate a named safety device also trigger the gate.
+Technicians can still receive instructions to isolate power and report a disabled interlock.
 The gate checks pressure switches, high or low pressure, high limits, rollout,
 flame sensors, interlocks, generic safety controls, low-water cutoffs, thermal
 overloads, relief valves and freeze stats.

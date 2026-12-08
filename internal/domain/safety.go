@@ -137,15 +137,23 @@ func applySafety(modelNotes, pageWarnings []string, text string, unit Unit) ([]s
 
 const (
 	interlockActionPattern = `jump(?:er|ed|ing|s)?|jump\s+out|bypass(?:es|ed|ing)?|short\s+across|bridg(?:e|es|ed|ing)|defeat(?:s|ed|ing)?|tape\s+down|overrid(?:e|es|den|ing)`
-	deviceWords            = `pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+(?:switch|control|device|circuit)|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat`
+	deviceWords            = `pressure\s+switch(?:es)?|high\s+pressure|low\s+pressure|high\s+limit|rollouts?|flame\s+sensors?|` +
+		`(?:safety\s+)?interlocks?|safety\s+(?:switch(?:es)?|controls?|devices?|circuits?)|` +
+		`low\s+water\s+cutoffs?|thermal\s+overloads?|relief\s+valves?|freeze\s+stats?`
+	deviceName    = `(?:` + deviceWords + `)(?:\s+switch(?:es)?)?`
+	deviceTarget  = `(?:(?:a|an|the|any|all|both|this|these|its|their)\s+){0,2}` + deviceName
+	disableAction = `disabl(?:e|es|ing)|deactivat(?:e|es|ing)`
 )
 
 var (
 	bypassVerb   = keywords(interlockActionPattern)
 	safetyDevice = keywords(deviceWords)
+	// Disabling power is a precaution. These verbs must target a safety device.
+	disableDevice = keywords(`(?:` + disableAction + `)\s+` + deviceTarget +
+		`|` + deviceName + `\s+(?:must|should|can|may)\s+be\s+(?:temporarily\s+)?(?:disabled|deactivated)`)
 	safetyHyphen = strings.NewReplacer("-", " ", "‐", " ", "‑", " ", "–", " ")
 	// Preserve an unqualified OEM prohibition. Additional instructions require review.
-	citedProhibition = regexp.MustCompile(`(?i)^(?:never|do not)\s+(?:` + interlockActionPattern + `)\s+(?:(?:a|the|any)\s+)?(?:` + deviceWords + `)(?:\s+switch)?[.!]?$`)
+	citedProhibition = regexp.MustCompile(`(?i)^(?:never|do not)\s+(?:` + interlockActionPattern + `|` + disableAction + `)\s+` + deviceTarget + `[.!]?$`)
 )
 
 // A matching precaution word in an instruction waiving protection cannot
@@ -167,7 +175,7 @@ func validateSafetyDirections(modelText string, warnings []string) error {
 		}
 	}
 	proposal := text.String()
-	if bypassVerb.MatchString(proposal) && safetyDevice.MatchString(proposal) {
+	if disableDevice.MatchString(proposal) || bypassVerb.MatchString(proposal) && safetyDevice.MatchString(proposal) {
 		return ErrProhibitedBypass
 	}
 	if dismissedProtection.MatchString(proposal) {
