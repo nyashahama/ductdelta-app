@@ -37,6 +37,8 @@ functions).
 | `run_import` | `data` | `{tenant_id, import_id}` | `import_id` | 3 | 15 m | Streams CSV from R2; runs dry-run or idempotent `ON CONFLICT (tenant_id, external_ref)` upsert; uploads `error_report.csv` if any row rejected; updates `imports` counts and `status = 'done'` |
 | `run_export` | `data` | `{tenant_id, export_id}` | `export_id` | 3 | 30 m | Streams tenant tables + objects to `t/{tid}/exports/{export_id}.tar.gz` via multipart upload; sets `status = 'ready'`, `expires_at = now() + 7 days`; enqueues `send_email` (`export_ready`) |
 
+Synchronous and batch manual extraction accept a completed response with one final text block. Haiku may precede it with thinking or redacted-thinking blocks. The extractor skips those blocks and validates the final JSON before writing page data. A refusal, truncated answer, tool block or second answer fails the request. [Anthropic response format](https://platform.claude.com/docs/en/build-with-claude/thinking)
+
 Manual ingestion reserves the maximum cost of each Haiku request against the
 tenant's 150% daily limit, alongside diagnostic and field model requests. The
 worker settles the reservation from the provider's reported usage. It delays

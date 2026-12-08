@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func TestAnalyzeScannedManual(t *testing.T) {
@@ -46,7 +48,10 @@ func TestAnalyzeScannedManual(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id": "msg_synthetic", "type": "message", "role": "assistant", "model": "claude-haiku-5-5",
 			"stop_reason": "end_turn", "usage": map[string]int{"input_tokens": 100, "output_tokens": 20},
-			"content": []map[string]string{{"type": "text", "text": output[calls-1]}},
+			"content": []map[string]string{
+				{"type": "thinking", "thinking": "", "signature": "synthetic"},
+				{"type": "text", "text": output[calls-1]},
+			},
 		})
 	}))
 	defer server.Close()
@@ -74,5 +79,45 @@ func TestAnalyzeScannedManual(t *testing.T) {
 	}
 	if err != nil || got.TextSource != "vision" || got.Kind != "fault_table" || len(got.Faults) != 1 || got.Faults[0].Code != "E33" || len(got.Warnings) != 1 {
 		t.Fatalf("manual analysis = %+v, %v", got, err)
+	}
+}
+
+func TestManualMessageText(t *testing.T) {
+	const answer = `{"kind":"procedure","warnings":[]}`
+	for _, tc := range []struct {
+		name   string
+		stop   anthropic.StopReason
+		blocks []string
+		valid  bool
+	}{
+		{"plain", "end_turn", []string{"text"}, true},
+		{"thinking before answer", "end_turn", []string{"thinking", "text"}, true},
+		{"redacted before answer", "end_turn", []string{"redacted_thinking", "text"}, true},
+		{"both before answer", "end_turn", []string{"thinking", "redacted_thinking", "text"}, true},
+		{"missing answer", "end_turn", []string{"thinking"}, false},
+		{"two answers", "end_turn", []string{"text", "text"}, false},
+		{"unexpected tool", "end_turn", []string{"tool_use", "text"}, false},
+		{"trailing block", "end_turn", []string{"text", "thinking"}, false},
+		{"refusal", "refusal", []string{"thinking", "text"}, false},
+		{"truncated", "max_tokens", []string{"thinking", "text"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := anthropic.Message{StopReason: tc.stop}
+			for _, kind := range tc.blocks {
+				block := anthropic.ContentBlockUnion{Type: kind}
+				if kind == "text" {
+					block.Text = answer
+				}
+				msg.Content = append(msg.Content, block)
+			}
+			got, err := manualMessageText(msg)
+			want := ""
+			if tc.valid {
+				want = answer
+			}
+			if (err == nil) != tc.valid || got != want {
+				t.Fatalf("manual answer=%q error=%v", got, err)
+			}
+		})
 	}
 }

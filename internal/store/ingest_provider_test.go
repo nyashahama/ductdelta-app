@@ -62,8 +62,11 @@ func TestManualIngestFromProviderResponses(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id": "msg_training", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "stop_reason": "end_turn",
-			"usage":   map[string]int{"input_tokens": 100, "output_tokens": 20},
-			"content": []any{map[string]string{"type": "text", "text": output}},
+			"usage": map[string]int{"input_tokens": 100, "output_tokens": 20},
+			"content": []map[string]string{
+				{"type": "thinking", "thinking": "", "signature": "synthetic"},
+				{"type": "text", "text": output},
+			},
 		})
 	})
 	mux.HandleFunc("POST /v1/embeddings", func(w http.ResponseWriter, r *http.Request) {

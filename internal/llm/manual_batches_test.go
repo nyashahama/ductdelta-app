@@ -39,7 +39,7 @@ func TestManualBatchProviderProtocol(t *testing.T) {
 			}
 		case "GET /v1/messages/batches/msgbatch_synthetic/results":
 			w.Header().Set("Content-Type", "application/x-jsonl")
-			_, _ = fmt.Fprintln(w, `{"custom_id":"stable-page-id","result":{"type":"succeeded","message":{"id":"msg_batch_item","type":"message","role":"assistant","model":"claude-haiku-5-5","stop_reason":"end_turn","usage":{"input_tokens":100,"output_tokens":20},"content":[{"type":"text","text":"{\"kind\":\"procedure\",\"warnings\":[]}"}]}}}`)
+			_, _ = fmt.Fprintln(w, `{"custom_id":"stable-page-id","result":{"type":"succeeded","message":{"id":"msg_batch_item","type":"message","role":"assistant","model":"claude-haiku-5-5","stop_reason":"end_turn","usage":{"input_tokens":100,"output_tokens":20},"content":[{"type":"redacted_thinking","data":"dHJhaW5pbmc="},{"type":"text","text":"{\"kind\":\"procedure\",\"warnings\":[]}"}]}}}`)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(404)
@@ -61,5 +61,8 @@ func TestManualBatchProviderProtocol(t *testing.T) {
 	results, ready, err := a.PollManualBatch(t.Context(), id)
 	if err != nil || !ready || len(results) != 1 || results[0].CustomID != "stable-page-id" || results[0].Usage == nil || results[0].Usage.CostUSD != 0.00001 {
 		t.Fatalf("batch result = %+v, ready %v, %v", results, ready, err)
+	}
+	if results[0].Failure != "" || results[0].Output != `{"kind":"procedure","warnings":[]}` {
+		t.Fatalf("batch returned output %q, failure %q", results[0].Output, results[0].Failure)
 	}
 }

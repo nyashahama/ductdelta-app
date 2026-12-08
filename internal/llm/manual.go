@@ -214,10 +214,14 @@ func manualContent(text string, image []byte) []anthropic.ContentBlockParamUnion
 }
 
 func manualMessageText(msg anthropic.Message) (string, error) {
-	if msg.StopReason != "end_turn" || len(msg.Content) != 1 || msg.Content[0].Type != "text" {
+	blocks := msg.Content
+	for len(blocks) > 0 && (blocks[0].Type == "thinking" || blocks[0].Type == "redacted_thinking") {
+		blocks = blocks[1:]
+	}
+	if msg.StopReason != "end_turn" || len(blocks) != 1 || blocks[0].Type != "text" {
 		return "", fmt.Errorf("unexpected manual model response")
 	}
-	return msg.Content[0].Text, nil
+	return blocks[0].Text, nil
 }
 
 func decodeManualOutput(raw string, out any) error {
