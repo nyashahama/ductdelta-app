@@ -139,6 +139,7 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	recoveryStart := time.Now()
 	recovered, objectMode := recoverDrillObject(t, object, digest)
 	dest := testkit.StartPostgres(t)
 	start := time.Now()
@@ -211,5 +212,5 @@ func TestLogicalRestoreDrill(t *testing.T) {
 	if !bytes.Equal(gotHash[:], expectedHash) {
 		t.Fatal("recovered manual differs from its restored database record")
 	}
-	t.Logf("dump_age=%s restore_and_smoke=%s tables_matched=%d sign_in=pass manual_read=pass session_open=pass object_store=%s recovered_sha256=%x", start.Sub(snapshot).Round(time.Millisecond), time.Since(start).Round(time.Millisecond), len(expected), objectMode, gotHash)
+	t.Logf("dump_age=%s database_restore_and_smoke=%s object_and_database_exercise=%s tables_matched=%d sign_in=pass manual_read=pass session_open=pass object_store=%s recovered_sha256=%x", start.Sub(snapshot).Round(time.Millisecond), time.Since(start).Round(time.Millisecond), time.Since(recoveryStart).Round(time.Millisecond), len(expected), objectMode, gotHash)
 }
