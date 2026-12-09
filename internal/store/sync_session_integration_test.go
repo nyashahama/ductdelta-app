@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/brain"
@@ -76,21 +78,7 @@ func checkQueuedReadings(t *testing.T, mode string) {
 	photo := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,media_verified_at,sha256)
 		VALUES($1,$2,'photo','image/png',100,$3,now(),decode(repeat('ab',32),'hex'))`, photo, tenant, user)
-	credentials, err := auth.NewCredentials(bytes.Repeat([]byte("s"), 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := credentials.NewToken()
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash, err := auth.TokenHash(token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runSQL(t, ctx, owner, `INSERT INTO auth_sessions(tenant_id,user_id,token_hash,kind,expires_at,absolute_expires_at)
-		VALUES($1,$2,$3,'bearer',now()+interval '1 hour',now()+interval '2 hours')`, tenant, user, hash[:])
-	identity := app.NewIdentity(store.NewIdentity(pool, nil), credentials)
+	identity, credentials, token := syncIdentity(t, owner, pool, principal)
 	hasAudio := mode == "degraded audio" || mode == "interrupted then expired lease" || mode == "abandoned before transcription"
 	var audio string
 	if hasAudio {
@@ -362,4 +350,24 @@ func checkQueuedReadings(t *testing.T, mode string) {
 	if !slices.Equal(kinds, want) {
 		t.Errorf("persisted events %v, want %v", kinds, want)
 	}
+}
+
+func syncIdentity(t *testing.T, owner *pgx.Conn, pool *pgxpool.Pool, actor auth.Principal) (*app.Identity, *auth.Credentials, string) {
+	t.Helper()
+	credentials, err := auth.NewCredentials(bytes.Repeat([]byte("s"), 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := credentials.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := auth.TokenHash(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, t.Context(), owner, `INSERT INTO auth_sessions(tenant_id,user_id,token_hash,kind,expires_at,absolute_expires_at)
+		VALUES($1,$2,$3,'bearer',now()+interval '1 hour',now()+interval '2 hours')`, actor.TenantID.String(), actor.UserID.String(), hash[:])
+	identity := app.NewIdentity(store.NewIdentity(pool, nil), credentials)
+	return identity, credentials, token
 }
