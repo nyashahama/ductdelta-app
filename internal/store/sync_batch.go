@@ -26,11 +26,14 @@ type syncBatch struct {
 func (s *Sessions) SyncBatch(ctx context.Context, tenant domain.TenantID, apply func(context.Context) error) error {
 	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
 		deadline, _ := ctx.Deadline()
-		remaining := time.Until(deadline).Milliseconds()
-		if remaining < 1 {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
 			return context.DeadlineExceeded
 		}
-		if _, err := tx.Exec(ctx, "SELECT set_config('transaction_timeout',$1,true)", strconv.FormatInt(remaining, 10)+"ms"); err != nil {
+		// Let the request deadline classify ordinary timeout errors. The server
+		// watchdog also limits lock time if the client cannot cancel the query.
+		watchdog := (remaining + 100*time.Millisecond).Milliseconds()
+		if _, err := tx.Exec(ctx, "SELECT set_config('transaction_timeout',$1,true)", strconv.FormatInt(watchdog, 10)+"ms"); err != nil {
 			return err
 		}
 		scope := syncBatch{pool: s.pool, tx: tx, tenant: tenant.String()}
