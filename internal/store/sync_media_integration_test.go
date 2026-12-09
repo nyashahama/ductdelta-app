@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/brain"
@@ -46,16 +48,17 @@ func (s *delayedSyncPhotos) Get(ctx context.Context, key string) (io.ReadCloser,
 }
 
 func TestSyncRetainsMediaVerificationAfterDisconnect(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		invalid bool
-	}{{"valid photo", false}, {"invalid photo", true}} {
-		t.Run(tc.name, func(t *testing.T) { checkDisconnectedSyncPhoto(t, tc.invalid) })
+	for _, scenario := range []string{"valid photo", "invalid photo", "single start", "independent prior note", "service restart", "upload completed after first request"} {
+		t.Run(scenario, func(t *testing.T) { checkDisconnectedSyncPhoto(t, scenario) })
 	}
 }
 
-func checkDisconnectedSyncPhoto(t *testing.T, invalid bool) {
+func checkDisconnectedSyncPhoto(t *testing.T, scenario string) {
 	t.Helper()
+	invalid := scenario == "invalid photo"
+	priorNote := scenario == "independent prior note"
+	single := scenario == "single start" || priorNote
+	pendingUpload := scenario == "upload completed after first request"
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	pg := testkit.StartPostgres(t)
@@ -87,13 +90,18 @@ func checkDisconnectedSyncPhoto(t *testing.T, invalid bool) {
 	objects := &delayedSyncPhotos{sessionPhotos: sessionPhotos{&libraryObjects{data: data}}, slow: second, reading: make(chan struct{}), release: make(chan struct{})}
 	resume := sync.OnceFunc(func() { close(objects.release) })
 	media := app.NewLibrary(store.NewLibraryStore(pool, nil), objects)
-	diagnosis := app.NewDiagnosis(store.NewSessions(pool), brain.New(syntheticStepModel{}, nil), ctx, nil, media)
-	t.Cleanup(diagnosis.Wait)
 	defer resume()
-	mux := http.NewServeMux()
-	web.RegisterSessions(mux, diagnosis, nil, web.Principal)
-	web.RegisterSync(mux, diagnosis)
-	h := web.Authenticate(identity, credentials, mux)
+	startService := func(root context.Context) (*app.Diagnosis, http.Handler) {
+		diagnosis := app.NewDiagnosis(store.NewSessions(pool), brain.New(syntheticStepModel{}, nil), root, nil, media)
+		t.Cleanup(diagnosis.Wait)
+		mux := http.NewServeMux()
+		web.RegisterSessions(mux, diagnosis, nil, web.Principal)
+		web.RegisterSync(mux, diagnosis)
+		return diagnosis, web.Authenticate(identity, credentials, mux)
+	}
+	root, stop := context.WithCancel(ctx)
+	defer stop()
+	diagnosis, h := startService(root)
 
 	type obj = map[string]any
 	note := func(target string) obj {
@@ -101,21 +109,31 @@ func checkDisconnectedSyncPhoto(t *testing.T, invalid bool) {
 		return obj{"id": id, "resource_id": target, "method": "POST", "path": "/v1/sessions/" + target + "/events",
 			"body": obj{"id": id, "kind": "note", "payload": obj{"v": 1, "text": "Synthetic observation"}}}
 	}
-	raw, err := json.Marshal(obj{"mutations": []obj{
+	items := []obj{
 		{"id": newID(), "resource_id": session, "method": "POST", "path": "/v1/sessions",
 			"body": obj{"id": session, "job_id": job, "symptom": "Synthetic inspection", "source": "typed", "photo_keys": []string{first, second}}},
-		note(session), note(f.session),
-	}})
+	}
+	if priorNote {
+		items = append([]obj{note(f.session)}, items...)
+	} else if !single {
+		items = append(items, note(session), note(f.session))
+	}
+	raw, err := json.Marshal(obj{"mutations": items})
 	if err != nil {
 		t.Fatal(err)
 	}
 	send := func(ctx context.Context) *httptest.ResponseRecorder {
-		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/sync", bytes.NewReader(raw))
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec
+		return postSyncPhotos(ctx, h, token, raw)
+	}
+	if pendingUpload {
+		delete(data, second)
+		out := send(ctx)
+		if got := syncPhotoStatuses(t, out); !slices.Equal(got, []int{422, 424, 201}) {
+			t.Fatalf("before PUT, sync statuses = %v", got)
+		}
+		if err := objects.Put(ctx, second, "image/png", photo); err != nil {
+			t.Fatal(err)
+		}
 	}
 	firstRequest, disconnect := context.WithCancel(ctx)
 	defer disconnect()
@@ -145,6 +163,14 @@ func checkDisconnectedSyncPhoto(t *testing.T, invalid bool) {
 	if n := pool.Stat().AcquiredConns(); n != 0 {
 		t.Errorf("object read holds %d runtime database connections", n)
 	}
+	if scenario == "valid photo" {
+		checkForeignPhotoReplay(t, ctx, owner, pool, h, f, second)
+	} else if priorNote {
+		var notes int
+		if err := owner.QueryRow(ctx, "SELECT count(*) FROM session_events WHERE session_id=$1 AND kind='note'", f.session).Scan(&notes); err != nil || notes != 1 {
+			t.Fatalf("independent item before slow upload: %d notes, %v", notes, err)
+		}
+	}
 
 	disconnect()
 	select {
@@ -155,26 +181,37 @@ func checkDisconnectedSyncPhoto(t *testing.T, invalid bool) {
 	case <-ctx.Done():
 		t.Fatal("disconnect did not release the request")
 	}
+	wantReads := int32(1)
+	if scenario == "service restart" {
+		stop()
+		drained := make(chan struct{})
+		go func() { diagnosis.Wait(); close(drained) }()
+		select {
+		case <-drained:
+		case <-time.After(3 * time.Second):
+			t.Fatal("server shutdown did not cancel its object read")
+		}
+		diagnosis, h = startService(ctx)
+		wantReads = 2
+	}
 	resume()
 	diagnosis.Wait()
 	out := send(ctx)
-	var reply struct{ Results []struct{ Status int } }
-	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &reply) != nil {
-		t.Fatalf("retry returned %d %s", out.Code, out.Body)
-	}
-	var statuses []int
-	for _, item := range reply.Results {
-		statuses = append(statuses, item.Status)
-	}
 	want := []int{201, 201, 201}
 	if invalid {
 		want = []int{422, 424, 201}
+	} else if priorNote {
+		want = []int{200, 201}
+	} else if single {
+		want = []int{201}
+	} else if pendingUpload {
+		want = []int{201, 201, 200}
 	}
-	if !slices.Equal(statuses, want) {
+	if statuses := syncPhotoStatuses(t, out); !slices.Equal(statuses, want) {
 		t.Errorf("retry statuses %v, want %v", statuses, want)
 	}
-	if calls := objects.calls.Load(); calls != 1 {
-		t.Errorf("retry downloaded the slow photo %d times, want 1", calls)
+	if calls := objects.calls.Load(); calls != wantReads {
+		t.Errorf("retry downloaded the slow photo %d times, want %d", calls, wantReads)
 	}
 	var verified, references int
 	if err := owner.QueryRow(ctx, "SELECT count(media_verified_at),count(referenced_at) FROM uploads WHERE key IN ($1,$2)", first, second).Scan(&verified, &references); err != nil {
@@ -183,4 +220,58 @@ func checkDisconnectedSyncPhoto(t *testing.T, invalid bool) {
 	if invalid && (verified != 1 || references != 0) || !invalid && (verified != 2 || references != 2) {
 		t.Errorf("verified photos=%d referenced photos=%d", verified, references)
 	}
+}
+
+func postSyncPhotos(ctx context.Context, h http.Handler, token string, body []byte) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/sync", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, req)
+	return out
+}
+
+// Each technician owns the job they are starting, but neither owns the photo.
+func checkForeignPhotoReplay(t *testing.T, ctx context.Context, owner *pgx.Conn, pool *pgxpool.Pool, h http.Handler, local serviceFixture, photo string) {
+	t.Helper()
+	id := func() string { return uuid.Must(uuid.NewV7()).String() }
+	colleague := local
+	colleague.user = id()
+	runSQL(t, ctx, owner, "INSERT INTO users(id,tenant_id,email,name,role) VALUES ($1,$2,$3,'Other technician','tech')", colleague.user, colleague.tenant, colleague.user+"@example.test")
+	otherTenant := seedServiceFixture(t, ctx, owner, "Other synthetic tenant")
+	for _, f := range []serviceFixture{colleague, otherTenant} {
+		p := auth.Principal{TenantID: domain.TenantID(uuid.MustParse(f.tenant)), UserID: domain.UserID(uuid.MustParse(f.user)), Role: auth.Tech}
+		_, _, token := syncIdentity(t, owner, pool, p)
+		job, session, event := id(), id(), id()
+		runSQL(t, ctx, owner, "INSERT INTO jobs(id,tenant_id,asset_id,assigned_to,created_by) VALUES ($1,$2,$3,$4,$4)", job, f.tenant, f.asset, f.user)
+		type obj = map[string]any
+		raw, err := json.Marshal(obj{"mutations": []obj{
+			{"id": id(), "resource_id": session, "method": "POST", "path": "/v1/sessions",
+				"body": obj{"id": session, "job_id": job, "symptom": "Synthetic inspection", "photo_keys": []string{photo}}},
+			{"id": event, "resource_id": session, "method": "POST", "path": "/v1/sessions/" + session + "/events",
+				"body": obj{"id": event, "kind": "note", "payload": obj{"v": 1, "text": "Synthetic observation"}}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requestCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		out := postSyncPhotos(requestCtx, h, token, raw)
+		cancel()
+		if got := syncPhotoStatuses(t, out); !slices.Equal(got, []int{404, 424}) {
+			t.Fatalf("another technician's pending photo returned %v", got)
+		}
+	}
+}
+
+func syncPhotoStatuses(t *testing.T, out *httptest.ResponseRecorder) []int {
+	t.Helper()
+	var reply struct{ Results []struct{ Status int } }
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &reply) != nil {
+		t.Fatalf("sync returned %d %s", out.Code, out.Body)
+	}
+	var statuses []int
+	for _, item := range reply.Results {
+		statuses = append(statuses, item.Status)
+	}
+	return statuses
 }
