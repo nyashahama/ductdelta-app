@@ -32,6 +32,7 @@ type Diagnosis struct {
 	speech      voice.Transcriber
 	media       UploadMediaVerifier
 	syncMedia   syncMediaChecks
+	transcripts speechAttempts
 }
 
 func NewDiagnosis(repo *store.Sessions, engine *brain.Engine, root context.Context, log *slog.Logger, media ...UploadMediaVerifier) *Diagnosis {
@@ -57,10 +58,10 @@ func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.Start
 	return result, err
 }
 func (d *Diagnosis) Append(ctx context.Context, p auth.Principal, id domain.SessionID, event domain.Event) (store.SessionChange, error) {
-	result, err := d.recordEvent(ctx, p, id, event)
-	if err == nil && event.Kind == domain.EventAudio {
-		result, err = d.transcribe(ctx, p, id, result)
+	if event.Kind == domain.EventAudio {
+		return d.appendAudio(ctx, p, id, event)
 	}
+	result, err := d.recordEvent(ctx, p, id, event)
 	if err == nil {
 		d.scheduleStep(ctx, p.TenantID, result.ID, result.Lease)
 	}
@@ -128,7 +129,7 @@ func (d *Diagnosis) run(tenant domain.TenantID, id domain.SessionID, lease domai
 	})
 }
 
-// Wait waits for generations already accepted by the service to finish.
+// Wait joins accepted media checks, transcriptions and diagnostic generations.
 func (d *Diagnosis) Wait() { d.workers.Wait() }
 
 func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) error {

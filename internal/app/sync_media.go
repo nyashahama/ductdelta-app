@@ -56,6 +56,9 @@ func (d *Diagnosis) SyncMediaItem(ctx context.Context, p auth.Principal, apply f
 }
 
 func (d *Diagnosis) syncWithMedia(ctx context.Context, p auth.Principal, grouped bool, apply func(context.Context) error) error {
+	if _, scoped := ctx.Value(syncMediaKey{}).(*syncMediaAttempt); scoped {
+		return apply(ctx)
+	}
 	media := &syncMediaAttempt{actor: p}
 	ctx = context.WithValue(ctx, syncMediaKey{}, media)
 	for {

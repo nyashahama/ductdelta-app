@@ -187,7 +187,13 @@ func (s sessionRoutes) appendThen(w http.ResponseWriter, r *http.Request, p auth
 	if deferred, ok := r.Context().Value(deferredSyncResponseKey{}).(*mutationResponse); ok && event.Kind == domain.EventAudio {
 		return s.stageSyncAudio(w, r, p, id, event, deferred)
 	}
-	result, err := s.diagnosis.Append(r.Context(), p, id, event)
+	ctx := r.Context()
+	if event.Kind == domain.EventAudio {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, mobileMutationWorkTimeout)
+		defer cancel()
+	}
+	result, err := s.diagnosis.Append(ctx, p, id, event)
 	if err != nil {
 		return err
 	}

@@ -17,6 +17,8 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
+const mobileMutationWorkTimeout = 14 * time.Second
+
 type syncMutation struct {
 	ID         string          `json:"id"`
 	ResourceID string          `json:"resource_id"`
@@ -55,7 +57,7 @@ func RegisterSync(mux *http.ServeMux, diagnosis *app.Diagnosis) {
 			return
 		}
 		// Reserve response time within the 15-second mobile request budget.
-		ctx, cancel := context.WithTimeout(r.Context(), 14*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), mobileMutationWorkTimeout)
 		defer cancel()
 		var results []syncResult
 		grouped := groupedSessionWrites(mux, batch.Mutations)
@@ -99,7 +101,7 @@ func RegisterSync(mux *http.ServeMux, diagnosis *app.Diagnosis) {
 				return
 			}
 			if result.finish != nil {
-				results[i] = result.finish(r.Context())
+				results[i] = result.finish(ctx)
 			}
 		}
 		identityJSON(w, 200, map[string]any{"results": results})
