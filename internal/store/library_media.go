@@ -12,6 +12,15 @@ import (
 // ErrUploadUnverified identifies a slot that exists but needs byte-level validation.
 var ErrUploadUnverified = errors.New("upload has not been verified")
 
+// UnverifiedUpload names the owned slot that prevented the write.
+type UnverifiedUpload struct {
+	Key  domain.UploadKey
+	Kind string
+}
+
+func (u *UnverifiedUpload) Error() string { return ErrUploadUnverified.Error() }
+func (u *UnverifiedUpload) Unwrap() error { return ErrUploadUnverified }
+
 // ErrUploadDigestMismatch identifies bytes that differ from the upload's recorded digest.
 var ErrUploadDigestMismatch = errors.New("upload digest mismatch")
 
@@ -60,7 +69,7 @@ func referenceUploads(ctx context.Context, tx pgx.Tx, user domain.UserID, kind s
 			return domain.ErrNotFound
 		}
 		if !referenced {
-			return ErrUploadUnverified
+			return &UnverifiedUpload{Key: key, Kind: kind}
 		}
 	}
 	return nil

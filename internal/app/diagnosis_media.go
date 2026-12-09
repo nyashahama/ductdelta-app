@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
 // UploadMediaVerifier validates and prepares data before the upload is referenced.
@@ -21,38 +23,46 @@ func firstMediaVerifier(verifiers []UploadMediaVerifier) UploadMediaVerifier {
 	return verifiers[0]
 }
 
-func verifyUploadMedia(ctx context.Context, verifier UploadMediaVerifier, p auth.Principal, photoKeys []domain.UploadKey, audioKey domain.UploadKey) error {
-	if verifier == nil {
-		return &domain.DegradedError{DegradedFeatures: []string{"media_verification"}}
-	}
-	for _, key := range photoKeys {
-		if _, _, err := verifier.ReadPhoto(ctx, p, key); err != nil {
-			return err
+func applyWithVerifiedMedia[T any](ctx context.Context, verifier UploadMediaVerifier, p auth.Principal, apply func() (T, error)) (T, error) {
+	var verified map[store.UnverifiedUpload]bool
+	for {
+		result, err := apply()
+		slot, needed := errors.AsType[*store.UnverifiedUpload](err)
+		if !needed {
+			return result, err
 		}
-	}
-	if audioKey != "" {
-		if _, _, _, err := verifier.ReadAudio(ctx, p, audioKey); err != nil {
-			return err
+		if scope, grouped := ctx.Value(syncMediaKey{}).(*syncMediaAttempt); grouped {
+			return result, scope.require(p, verifier, *slot)
 		}
+		if verified[*slot] {
+			return result, mediaUnavailable()
+		}
+		if err := verifyMedia(ctx, verifier, p, *slot); err != nil {
+			return result, err
+		}
+		if verified == nil {
+			verified = make(map[store.UnverifiedUpload]bool)
+		}
+		verified[*slot] = true
 	}
-	return nil
 }
 
-func (d *Diagnosis) verifyEventMedia(ctx context.Context, p auth.Principal, event domain.Event) error {
-	switch event.Kind {
-	case domain.EventPhoto:
-		picture, err := eventPayload[domain.PhotoPayload](event.Payload)
-		if err != nil {
-			return err
-		}
-		return verifyUploadMedia(ctx, d.media, p, []domain.UploadKey{picture.Key}, "")
-	case domain.EventAudio:
-		sound, err := eventPayload[domain.AudioPayload](event.Payload)
-		if err != nil {
-			return err
-		}
-		return verifyUploadMedia(ctx, d.media, p, nil, sound.Key)
+func verifyMedia(ctx context.Context, verifier UploadMediaVerifier, p auth.Principal, slot store.UnverifiedUpload) error {
+	if verifier == nil {
+		return mediaUnavailable()
+	}
+	switch slot.Kind {
+	case "photo":
+		_, _, err := verifier.ReadPhoto(ctx, p, slot.Key)
+		return err
+	case "audio":
+		_, _, _, err := verifier.ReadAudio(ctx, p, slot.Key)
+		return err
 	default:
 		return domain.ErrInvalidTransition
 	}
+}
+
+func mediaUnavailable() error {
+	return &domain.DegradedError{DegradedFeatures: []string{"media_verification"}}
 }

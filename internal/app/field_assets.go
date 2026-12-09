@@ -2,14 +2,12 @@ package app
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
-	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
 func fieldAccess(actor auth.Principal) error {
@@ -68,13 +66,12 @@ func (f *Field) CreateAsset(ctx context.Context, actor auth.Principal, input dom
 	if err := normalizeAssetInput(actor, &input); err != nil {
 		return domain.AssetRecord{}, false, err
 	}
-	record, created, err := f.repo.CreateAsset(ctx, actor, input)
-	if errors.Is(err, store.ErrUploadUnverified) && input.NameplatePhotoKey != nil {
-		if err := verifyUploadMedia(ctx, f.media, actor, []domain.UploadKey{*input.NameplatePhotoKey}, ""); err != nil {
-			return domain.AssetRecord{}, false, err
-		}
-		return f.repo.CreateAsset(ctx, actor, input)
-	}
+	var created bool
+	record, err := applyWithVerifiedMedia(ctx, f.media, actor, func() (domain.AssetRecord, error) {
+		record, wasCreated, err := f.repo.CreateAsset(ctx, actor, input)
+		created = wasCreated
+		return record, err
+	})
 	return record, created, err
 }
 
@@ -82,14 +79,9 @@ func (f *Field) ConfirmAssetForJob(ctx context.Context, actor auth.Principal, ac
 	if err := normalizeAssetInput(actor, &input); err != nil {
 		return domain.JobRecord{}, err
 	}
-	job, err := f.repo.ConfirmAssetForJob(ctx, actor, action, input)
-	if errors.Is(err, store.ErrUploadUnverified) && input.NameplatePhotoKey != nil {
-		if err := verifyUploadMedia(ctx, f.media, actor, []domain.UploadKey{*input.NameplatePhotoKey}, ""); err != nil {
-			return domain.JobRecord{}, err
-		}
+	return applyWithVerifiedMedia(ctx, f.media, actor, func() (domain.JobRecord, error) {
 		return f.repo.ConfirmAssetForJob(ctx, actor, action, input)
-	}
-	return job, err
+	})
 }
 
 func normalizeAssetInput(actor auth.Principal, input *domain.AssetInput) error {

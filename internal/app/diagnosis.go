@@ -31,6 +31,7 @@ type Diagnosis struct {
 	tenantLimit int
 	speech      voice.Transcriber
 	media       UploadMediaVerifier
+	syncMedia   syncMediaChecks
 }
 
 func NewDiagnosis(repo *store.Sessions, engine *brain.Engine, root context.Context, log *slog.Logger, media ...UploadMediaVerifier) *Diagnosis {
@@ -47,13 +48,9 @@ func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.Start
 	if err := validateStart(&req); err != nil {
 		return store.SessionChange{}, err
 	}
-	result, err := d.repo.Start(ctx, p, req)
-	if errors.Is(err, store.ErrUploadUnverified) {
-		if err := verifyUploadMedia(ctx, d.media, p, req.PhotoKeys, req.AudioKey); err != nil {
-			return store.SessionChange{}, err
-		}
-		result, err = d.repo.Start(ctx, p, req)
-	}
+	result, err := applyWithVerifiedMedia(ctx, d.media, p, func() (store.SessionChange, error) {
+		return d.repo.Start(ctx, p, req)
+	})
 	if err == nil {
 		d.scheduleStep(ctx, p.TenantID, result.ID, result.Lease)
 	}
@@ -83,14 +80,9 @@ func (d *Diagnosis) recordEvent(ctx context.Context, p auth.Principal, id domain
 	if err := validateTechEvent(event); err != nil {
 		return store.SessionChange{}, err
 	}
-	result, err := d.repo.Append(ctx, p, id, event)
-	if errors.Is(err, store.ErrUploadUnverified) {
-		if err := d.verifyEventMedia(ctx, p, event); err != nil {
-			return store.SessionChange{}, err
-		}
-		result, err = d.repo.Append(ctx, p, id, event)
-	}
-	return result, err
+	return applyWithVerifiedMedia(ctx, d.media, p, func() (store.SessionChange, error) {
+		return d.repo.Append(ctx, p, id, event)
+	})
 }
 func (d *Diagnosis) Get(ctx context.Context, p auth.Principal, id domain.SessionID) (store.StoredSession, error) {
 	return d.repo.Get(ctx, p, id)
