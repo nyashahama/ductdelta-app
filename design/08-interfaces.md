@@ -101,6 +101,7 @@ loads the full row from `session_events` by `seq`.
 | Server → Deepgram | 30 s total | Up to 2 retries within the overall window. Then ask the tech to type |
 | Worker → email provider | 12 s | River retries explicit throttles. Unknown submissions follow the provider-specific handling in [15 §Transactional email](15-jobs.md#6-transactional-email-contract-internalprovidersemail). |
 | Server → object store | 30 s | Retry (PUT by key is idempotent) |
+| Offline sync verification of an owned photo or audio upload | 120 s across the metadata lookup, download and validation | The caller can retry after its 15 s deadline. The server stores the accepted digest before committing a reference. |
 
 Voyage and Deepgram use exponential backoff for transient transport errors and HTTP
 408, 429, 500, 502, 503 and 504. They honor a valid `Retry-After` within the

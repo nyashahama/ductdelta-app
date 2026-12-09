@@ -181,6 +181,19 @@ stateDiagram-v2
    send the preceding items first. The server can publish the next card after an
    acknowledged request. A later request for an older card follows the usual
    conflict rules.
+
+   The server allows 14 seconds for replay and upload verification within the
+   mobile mutation deadline. If a mutation needs a photo or audio check, it releases
+   its database transaction before reading the file. The check can finish after
+   the caller disconnects. A successful check stores the original SHA-256 in
+   PostgreSQL. The event or asset references the file only when its own write
+   commits. After a timeout, send the same IDs and upload key.
+
+   Each server can verify two uploads at once for up to 120 seconds each.
+   Concurrent requests from the same technician on that server share a check.
+   The server can keep up to 256 recent results for five minutes. A rejected
+   file returns its validation error, and a dependent item receives 424.
+   If the bytes have yet to arrive, retrying after the PUT checks storage again.
 4. **Per-item result handling:**
    - `2xx`: delete `outbox_mutations` row (cascading `local_attachments`), delete local
      temp file from `documentDirectory/pending/`, update TanStack Query cache with the
