@@ -187,13 +187,18 @@ sequenceDiagram
   Server-->>App: {key, put_url, required_headers}
   App->>R2: PUT audio clip
   App->>Server: POST /v1/sessions/{id}/events {kind: audio, key, for_card_seq}
+  Server->>DB: commit audio event and reference to verified clip
+  Server->>DB: claim transcription after reading audio
   Server->>D: transcribe with HVAC/OEM keyword boost (30s timeout)
+  opt mobile request reaches its deadline
+    Server-->>App: 503 degraded · replay original event ID or type
+  end
   alt Deepgram succeeds
     D-->>Server: transcript + confidence
-    Server->>DB: insert audio + transcript events · take step lease if awaited
-    Server-->>App: 201 {event, position: pending}
+    Server->>DB: insert one transcript · take step lease if awaited
+    Server-->>App: 201 on original request or 200 on replay
   else Deepgram fails or times out
-    Server->>DB: insert audio event (kept for retry)
+    Server->>DB: release claim and keep the original audio event
     Server-->>App: 503 {code: degraded, degraded_features: ["typed_input"]}
     App-->>Tech: "Voice unavailable — type your reading or note"
   end

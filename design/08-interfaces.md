@@ -98,7 +98,7 @@ loads the full row from `session_events` by `seq`.
 | Upload PUT | 120 s | Request a new URL and re-upload with the same key |
 | Server → Claude diagnosis | 30 s without stream progress per attempt, within the 120 s generation window | Up to two transient retries across a generation, each with a separate model budget reservation |
 | Server or worker → Voyage | 500 ms total for an interactive query. 10 s total for a document | Up to 3 retries within the overall window. Query failures fall back to text search |
-| Server → Deepgram | 30 s total | Up to 2 retries within the overall window. Then ask the tech to type |
+| Server → Deepgram | 30 s total per submission, independent of the mobile request | Up to 2 transient retries within this window. The technician can replay the same audio event or type. |
 | Worker → email provider | 12 s | River retries explicit throttles. Unknown submissions follow the provider-specific handling in [15 §Transactional email](15-jobs.md#6-transactional-email-contract-internalprovidersemail). |
 | Server → object store | 30 s | Retry (PUT by key is idempotent) |
 | Offline sync verification of an owned photo or audio upload | 120 s across the metadata lookup, download and validation | The caller can retry after its 15 s deadline. The server stores the accepted digest before committing a reference. |
@@ -106,8 +106,21 @@ loads the full row from `session_events` by `seq`.
 Voyage and Deepgram use exponential backoff for transient transport errors and HTTP
 408, 429, 500, 502, 503 and 504. They honor a valid `Retry-After` within the
 overall deadline and return the provider status when a retry cannot fit.
-Caller cancellation or an earlier deadline takes precedence. Redirects stop
+The provider caller's cancellation or an earlier deadline takes precedence. Redirects stop
 at the original response. A retry may repeat paid work at the provider.
+
+The server records the audio event before asking Deepgram for a transcript.
+The direct event endpoint and sync allow 14 seconds for this work in the mobile
+request. A retryable 503 can arrive while the server continues transcribing.
+Retry with the original event ID to receive the same stored event. When the
+transcript answers the current card, the server schedules the next card even
+if the technician has disconnected.
+
+Each server admits two transcriptions at a time. It reads the authorized audio
+before acquiring a 60-second database claim for the provider call and commit.
+A replacement server can acquire an expired claim. A process killed after
+submission can leave the provider's billing outcome unknown. PostgreSQL admits
+one transcript per audio event.
 
 The Claude watchdog starts before opening the request. Content blocks, model
 content deltas (including thinking and tool arguments) and a terminal message

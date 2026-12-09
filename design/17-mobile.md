@@ -203,11 +203,13 @@ stateDiagram-v2
      on the sync banner. Never silently drop.
    - `5xx` or network timeout: reset `status = 'pending'`, increment `attempts`, enter
      `Backoff` (`min(2^attempts, 60)` seconds with ±20% jitter).
-   - In a grouped diagnostic batch, the server records audio before calling the
-     transcription provider. A transcription failure can return `503` for an
-     already-recorded clip. Retry with the same event ID. If the session can no
-     longer transcribe the recorded clip, the result includes
-     `transcript_status: unavailable`.
+   - The server records audio before calling the transcription provider. A
+     `503` can mean the check is still running or the provider failed. Retry
+     with the same event ID. A grouped response can acknowledge the other
+     committed items while returning `503` for audio. If that session can
+     no longer transcribe the clip, its receipt includes
+     `transcript_status: unavailable`. A completed transcript stays available
+     for replay after the original audio is purged.
 5. **"Needs attention" actions (`src/app/sync/attention.tsx`):**
    - **Retry:** resets `status = 'pending'` (and for dependent `424` items resets them too)
      and triggers sync immediately.

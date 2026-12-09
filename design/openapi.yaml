@@ -676,11 +676,12 @@ paths:
     post:
       tags: [sessions]
       operationId: appendSessionEvent
-      summary: Answer a step, correct an answer, add a note or photo (UC6)
+      summary: Answer a step, correct an answer, or add a note, photo or voice recording (UC6)
       description: |
         Idempotent on the event `id`. The response carries the session position:
         the next card when it is already available, otherwise `pending`, in which
-        case the client follows the stream.
+        case the client follows the stream. A voice recording may return 503
+        while its transcription continues. Retry with the original event ID.
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
         required: true
@@ -692,6 +693,7 @@ paths:
         '200': { $ref: '#/components/responses/EventAppended' }
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /v1/sessions/{id}/stream:
     get:
       tags: [sessions]
@@ -1260,8 +1262,9 @@ paths:
         item can generate a card and a later item writes to the same session, the
         successful writes commit together before generation starts. The 15-second
         database batch either commits before per-item results or rolls back. In a
-        grouped batch, transcription runs after the audio event commits and can
-        be retried with the same event ID.
+        grouped batch, transcription runs after the audio event commits. A 503
+        for a recording can arrive while its transcription is still running.
+        Replay with the original event ID to receive the stored result.
       requestBody:
         required: true
         content:
