@@ -25,6 +25,10 @@
 | 2026-12-08 | Migration 89, operator file arguments | Fresh synthetic dump | 469 ms | 45 tables matched | Supplied file matched its retained upload and attachment | Passed |
 | 2026-12-08 | Migration 91, archive operator and River deletion worker, three independent local S3 processes | 2.140 s | 825 ms | 46 tables matched | Recovered the deleted PDF after the primary stopped | Passed |
 | 2026-12-08 | Migration 91, operator file arguments | Fresh synthetic dump | 641 ms | 46 tables matched | Supplied file matched its recorded upload and attachment | Passed |
+| 2026-12-09 | `87bdcd8`, PostgreSQL 18.7, archive operator and local S3 stores | 2.070 s | 754 ms | 46 tables matched | Restored the original PDF after primary shutdown and verified its SHA-256 | Passed |
+
+On `87bdcd8`, restoring the archived object and database took 16.317 s end to
+end. Sign-in, manual viewing and session creation passed.
 
 The migration-91 archive exercise took 11.336 s end to end. The supplied-file
 exercise took 1.850 s. Both included the import preview table and exercised
@@ -83,3 +87,7 @@ At migration 89, recovery to 22:24:07.723938 UTC took 212 ms through the service
 At migration 91, recovery to 22:59:35.123463 UTC took 333 ms through sign-in,
 manual viewing and session creation. The recovered database kept the first edit
 and its receipt, excluded the later edit and deduplicated the replay.
+
+On 9 December 2026, `87bdcd8` recovered to 15:11:25.137836 UTC. Physical
+recovery and the three service checks took 495 ms. The selected edit survived,
+the later edit was absent and replay returned the original receipt.

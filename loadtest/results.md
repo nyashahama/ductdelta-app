@@ -2,6 +2,47 @@
 
 ## Current release at 750,000 pages
 
+On 9 December 2026, release `87bdcd8` served 50 tenants, 2,000 users, 2,500
+manuals, 750,000 pages and 300 distinct watcher sessions. Three servers and two
+workers ran against disposable PostgreSQL 18.7 and pgvector 0.8.7 on a private
+Unix socket. The local provider supplied embeddings and diagnostic responses.
+
+| Measurement | Result | Target |
+|---|---:|---:|
+| Library search p95 | 656.79 ms | ≤ 800 ms |
+| CRUD p95 | 22.09 ms | ≤ 300 ms |
+| First cross-server SSE progress p95 | 63.05 ms | ≤ 1,500 ms |
+| k6 checks | 51,028/51,028 | All pass |
+| k6 thresholds | 9/9 | All pass |
+
+All 4,004 timed searches and three preflight requests used hybrid retrieval.
+Search p99 was 1,074.73 ms. All 2,520 cross-server step measurements received
+progress. Across 49,553 HTTP requests, k6 observed zero failures, tenant leaks
+or dropped arrivals. A worker consumed a newly queued sign-in email.
+
+Five-second samples counted 291–301 active streams in the sustained phase.
+Of 180 samples, 175 had at least 300 streams. The three servers and two workers
+used 35–37 runtime database connections. At the scheduled end, k6 closed
+250 watcher iterations still open after the ten-second grace period.
+
+The first index build used 5 GiB of maintenance memory and stopped under host
+memory pressure. PostgreSQL recovered all 750,000 pages. The completed run built
+a fresh fixture in its own service with 1 GiB of maintenance memory, one parallel
+index worker and 3 GiB of shared buffers. The application and traffic settings
+used the full profile. The previous pgvector 0.8.7 run measured 100.22 ms
+search p95 on a different fixture. Both runs met the 800 ms target.
+
+The k6 summary SHA-256 is
+`d8578c91f76ac85c47158c66bc58ac4177fa0b123842a70888866f3b06b3c112`.
+Dedicated staging and ingress measurements remain open.
+
+```sh
+DD_LOAD_MAINTENANCE_MEM=1GB DD_LOAD_INDEX_WORKERS=1 DD_LOAD_SHARED_BUFFERS=3GB \
+  K6_BIN=/path/to/ductdelta-k6 just loadtest full
+```
+
+### Earlier release measurements
+
 On 8 December 2026, three release servers and two release workers served the 18-minute design-point workload on PostgreSQL 18.6. The first three trials used pgvector 0.8.1. The migration-86 trial used PGDG pgvector 0.8.7 with the two-worker design-point queue limits. The retained corpus contained 50 tenants, 750,000 original 1,024-dimensional vectors and 750,000 search projections. The loopback provider supplied the query embeddings. The search ranked eligible pages by full-precision cosine distance and fused the results with full text.
 
 | PostgreSQL shared buffers | Search p95 (target ≤ 800 ms) | Search p99 | CRUD p95 | First SSE progress p95 | Dropped arrivals | Completed checks | k6 thresholds |
