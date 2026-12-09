@@ -111,7 +111,9 @@ systemd-run --user --pipe --wait --collect --working-directory="$PWD/internal/st
 | Object storage (manuals, photos) | 0 for acknowledged uploads (provider durability, immutable upload keys and retention-locked backup copies) | ≤ 4 hours |
 | Phone outbox | 0 across app kill, crash and reboot; lost only if the phone is destroyed before sync (accepted) | Automatic on reconnect |
 
-Measure database and object recovery in the restore drills (11). The server crash test interrupts a 20-item sync batch after ten commits, restarts PostgreSQL and replays the batch. The phone outbox target requires the native client to retain its queue across app kill and device reboot. Measure its sync time on throttled 3G.
+Measure database and object recovery in the restore drills (11). The server crash test interrupts a 20-item sync batch after ten commits. A whole-VM power cut also exercised database crash recovery and grouped diagnostic replay on a 384 kbit/s link. [Server recovery measurements](../ops/backend-acceptance.md#whole-vm-power-loss)
+
+The phone outbox target requires the native client to retain its queue across app kill and device reboot. Measure its sync time on throttled 3G.
 
 ## Correctness of the brain (bench, brain.md §6)
 

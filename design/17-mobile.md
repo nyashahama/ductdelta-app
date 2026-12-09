@@ -176,6 +176,11 @@ stateDiagram-v2
    item. The batch follows the 15-second mutation deadline. If it rolls back,
    retry with the same IDs. The previous committed card stays available during
    replay. Other batches commit each successful item as it runs.
+   Keep pending observations for one card in the same request when they and any
+   intervening mutations fit within 25 items. If the limit would split that group,
+   send the preceding items first. The server can publish the next card after an
+   acknowledged request. A later request for an older card follows the usual
+   conflict rules.
 4. **Per-item result handling:**
    - `2xx`: delete `outbox_mutations` row (cascading `local_attachments`), delete local
      temp file from `documentDirectory/pending/`, update TanStack Query cache with the
