@@ -49,6 +49,12 @@ func SetTenant(ctx context.Context, tx pgx.Tx, tenantID string) error {
 
 // WithTenantTx runs fn with a transaction-scoped tenant and commits on success.
 func WithTenantTx(ctx context.Context, pool *pgxpool.Pool, tenantID string, fn func(pgx.Tx) error) error {
+	if scope, ok := ctx.Value(syncBatchKey{}).(syncBatch); ok {
+		if pool != scope.pool || tenantID != scope.tenant {
+			return fmt.Errorf("sync mutation uses a different database pool or tenant")
+		}
+		return pgx.BeginFunc(ctx, scope.tx, fn)
+	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if err := SetTenant(ctx, tx, tenantID); err != nil {
 			return err

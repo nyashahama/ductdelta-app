@@ -54,14 +54,17 @@ type sessionRow struct {
 }
 
 func getSessionRow(ctx context.Context, tx pgx.Tx, id domain.SessionID, write bool) (sessionRow, error) {
+	lock := " FOR SHARE OF s"
+	if write {
+		lock = " FOR UPDATE OF s"
+	}
+	return selectSessionRow(ctx, tx, id, lock)
+}
+
+func selectSessionRow(ctx context.Context, tx pgx.Tx, id domain.SessionID, lock string) (sessionRow, error) {
 	query := `SELECT s.job_id::text,s.status,s.created_at,s.next_seq,s.pending_step_for_seq,
 	                 s.pending_step_attempt::text,coalesce(j.assigned_to,j.created_by)::text
-	          FROM sessions s JOIN jobs j ON j.id=s.job_id WHERE s.id=$1`
-	if write {
-		query += " FOR UPDATE OF s"
-	} else {
-		query += " FOR SHARE OF s"
-	}
+	          FROM sessions s JOIN jobs j ON j.id=s.job_id WHERE s.id=$1` + lock
 	var row sessionRow
 	row.ID = id
 	var job string
@@ -95,8 +98,8 @@ func (s *Sessions) Get(ctx context.Context, p auth.Principal, id domain.SessionI
 	if p.TenantID.IsZero() || p.UserID.IsZero() {
 		return result, domain.ErrUnauthenticated
 	}
-	err := WithTenantTx(ctx, s.pool, p.TenantID.String(), func(tx pgx.Tx) error {
-		row, err := getSessionRow(ctx, tx, id, false)
+	err := s.withSessionSnapshot(ctx, p.TenantID, func(tx pgx.Tx) error {
+		row, err := selectSessionRow(ctx, tx, id, "")
 		if err != nil {
 			return err
 		}
@@ -110,6 +113,17 @@ func (s *Sessions) Get(ctx context.Context, p auth.Principal, id domain.SessionI
 		return nil
 	})
 	return result, err
+}
+
+// Get and Replay use a consistent committed snapshot. A sync in progress
+// can hold the session write lock while the technician still sees its last card.
+func (s *Sessions) withSessionSnapshot(ctx context.Context, tenant domain.TenantID, read func(pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := SetTenant(ctx, tx, tenant.String()); err != nil {
+			return err
+		}
+		return read(tx)
+	})
 }
 
 func (s *Sessions) Start(ctx context.Context, p auth.Principal, input StartSession) (SessionChange, error) {

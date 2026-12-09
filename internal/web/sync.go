@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
@@ -28,6 +30,7 @@ type syncResult struct {
 	Status  int             `json:"status"`
 	Body    json.RawMessage `json:"body,omitempty"`
 	Problem *problemBody    `json:"problem,omitempty"`
+	finish  func(context.Context) syncResult
 }
 
 func syncFailure(r *http.Request, id string, status int, code string) syncResult {
@@ -35,9 +38,9 @@ func syncFailure(r *http.Request, id string, status int, code string) syncResult
 }
 
 // RegisterSync dispatches each mutation to its normal handler with the
-// authenticated request context. Domain writes and idempotency records use the
-// exact same transactions as a direct POST or PATCH.
-func RegisterSync(mux *http.ServeMux) {
+// authenticated request context. A batch with repeated writes to one
+// diagnostic session commits before any of those writes launch generation.
+func RegisterSync(mux *http.ServeMux, diagnosis *app.Diagnosis) {
 	mux.HandleFunc("POST /v1/sync", func(w http.ResponseWriter, r *http.Request) {
 		var batch struct {
 			Mutations []syncMutation `json:"mutations"`
@@ -50,33 +53,158 @@ func RegisterSync(mux *http.ServeMux) {
 			WriteProblem(w, r, domain.ErrValidation)
 			return
 		}
-		results := make([]syncResult, 0, len(batch.Mutations))
-		failed := map[string]bool{}
-		for _, m := range batch.Mutations {
-			if err := r.Context().Err(); err != nil {
+		var results []syncResult
+		grouped := groupedSessionWrites(mux, batch.Mutations)
+		apply := func(ctx context.Context) error {
+			var err error
+			results, err = replayMutations(r.WithContext(ctx), mux, batch.Mutations, grouped)
+			return err
+		}
+		var err error
+		if grouped {
+			principal, authErr := Principal(r)
+			if authErr != nil {
+				WriteProblem(w, r, authErr)
 				return
 			}
-			resource := m.ResourceID
-			if resource != "" {
-				id, err := uuid.Parse(resource)
-				if err != nil || id == uuid.Nil {
-					results = append(results, syncFailure(r, m.ID, 400, "bad_request"))
-					continue
+			err = diagnosis.SyncBatch(r.Context(), principal, apply)
+		} else {
+			err = apply(r.Context())
+		}
+		if err != nil {
+			if r.Context().Err() == nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					err = domain.ErrDegraded
 				}
-				resource = id.String()
+				WriteProblem(w, r, err)
 			}
-			if resource != "" && failed[resource] {
-				results = append(results, syncFailure(r, m.ID, 424, "dependency_failed"))
-				continue
+			return
+		}
+		for i, result := range results {
+			if r.Context().Err() != nil {
+				return
 			}
-			result := dispatchMutation(r, m, mux)
-			results = append(results, result)
-			if resource != "" && result.Status >= 400 && result.Status < 500 {
-				failed[resource] = true
+			if result.finish != nil {
+				results[i] = result.finish(r.Context())
 			}
 		}
 		identityJSON(w, 200, map[string]any{"results": results})
 	})
+}
+
+var errRejectedSyncItem = errors.New("rejected sync item")
+
+func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutation, grouped bool) ([]syncResult, error) {
+	results := make([]syncResult, 0, len(mutations))
+	failed := map[string]bool{}
+	for _, m := range mutations {
+		if err := r.Context().Err(); err != nil {
+			return nil, err
+		}
+		resource := m.ResourceID
+		if resource != "" {
+			id, err := uuid.Parse(resource)
+			if err != nil || id == uuid.Nil {
+				results = append(results, syncFailure(r, m.ID, 400, "bad_request"))
+				continue
+			}
+			resource = id.String()
+		}
+		if resource != "" && failed[resource] {
+			results = append(results, syncFailure(r, m.ID, 424, "dependency_failed"))
+			continue
+		}
+		var result syncResult
+		err := app.SyncItem(r.Context(), func(ctx context.Context) error {
+			result = dispatchMutation(r.WithContext(ctx), m, mux, grouped)
+			if result.Status >= 400 {
+				return errRejectedSyncItem
+			}
+			return nil
+		})
+		if err != nil && !errors.Is(err, errRejectedSyncItem) {
+			return nil, err
+		}
+		results = append(results, result)
+		if resource != "" && result.Status >= 400 && result.Status < 500 {
+			failed[resource] = true
+		}
+	}
+	return results, r.Context().Err()
+}
+
+func groupedSessionWrites(mux *http.ServeMux, mutations []syncMutation) bool {
+	generating := make(map[domain.SessionID]bool)
+	for _, m := range mutations {
+		id, generatesCard := syncSessionTarget(mux, m)
+		if id.IsZero() {
+			continue
+		}
+		if generating[id] {
+			return true
+		}
+		generating[id] = generatesCard
+	}
+	return false
+}
+
+func syncSessionTarget(mux *http.ServeMux, m syncMutation) (domain.SessionID, bool) {
+	var id domain.SessionID
+	if m.Method != http.MethodPost {
+		return id, false
+	}
+	u := mutationURL(m.Path)
+	if u == nil {
+		return id, false
+	}
+	_, pattern := mux.Handler(&http.Request{Method: m.Method, URL: u})
+	switch pattern {
+	case "POST /v1/sessions":
+		var input struct {
+			ID domain.SessionID `json:"id"`
+		}
+		if json.Unmarshal(m.Body, &input) != nil {
+			return id, false
+		}
+		return input.ID, true
+	case "POST /v1/sessions/{id}/events", "POST /v1/sessions/{id}/conclusion", "POST /v1/sessions/{id}/abandon", "POST /v1/sessions/{id}/close":
+		id, _ = domain.ParseSessionID(strings.Split(u.Path, "/")[3])
+	default:
+		return id, false
+	}
+	var input struct {
+		Decision string           `json:"decision"`
+		Kind     domain.EventKind `json:"kind"`
+		Payload  struct {
+			ForCardSeq         int64 `json:"for_card_seq"`
+			RequestAlternative bool  `json:"request_alternative"`
+		} `json:"payload"`
+	}
+	if json.Unmarshal(m.Body, &input) != nil {
+		return id, false
+	}
+	switch pattern {
+	case "POST /v1/sessions/{id}/conclusion":
+		return id, input.Decision == "reject"
+	case "POST /v1/sessions/{id}/events":
+		switch input.Kind {
+		case domain.EventReading, domain.EventAnswer, domain.EventSkip, domain.EventCorrection, domain.EventResumed:
+			return id, true
+		case domain.EventFeedback:
+			return id, input.Payload.RequestAlternative
+		case domain.EventPhoto, domain.EventAudio:
+			return id, input.Payload.ForCardSeq > 0
+		}
+	}
+	return id, false
+}
+
+func mutationURL(raw string) *url.URL {
+	u, err := url.ParseRequestURI(raw)
+	if err != nil || u.IsAbs() || u.Host != "" || u.EscapedPath() != u.Path || u.RawQuery != "" || u.ForceQuery || path.Clean(u.Path) != u.Path || !strings.HasPrefix(u.Path, "/v1/") {
+		return nil
+	}
+	return u
 }
 
 func offlineOperation(pattern string) bool {
@@ -90,7 +218,10 @@ func offlineOperation(pattern string) bool {
 	return false
 }
 
+type deferredSyncResponseKey struct{}
+
 type mutationResponse struct {
+	finish  func(context.Context, http.ResponseWriter)
 	headers http.Header
 	data    bytes.Buffer
 	status  int
@@ -104,7 +235,7 @@ func (w *mutationResponse) WriteHeader(status int) {
 }
 func (w *mutationResponse) Write(p []byte) (int, error) { w.WriteHeader(200); return w.data.Write(p) }
 
-func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux) syncResult {
+func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux, grouped bool) syncResult {
 	bad := syncFailure(r, m.ID, 400, "bad_request")
 	id, err := uuid.Parse(m.ID)
 	if err != nil || id.Version() != 7 || (m.Method != "POST" && m.Method != "PATCH") {
@@ -114,8 +245,8 @@ func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux) syncR
 	if len(payload) == 0 || payload[0] != '{' {
 		return bad
 	}
-	u, err := url.ParseRequestURI(m.Path)
-	if err != nil || u.IsAbs() || u.Host != "" || u.EscapedPath() != u.Path || u.RawQuery != "" || u.ForceQuery || path.Clean(u.Path) != u.Path || !strings.HasPrefix(u.Path, "/v1/") {
+	u := mutationURL(m.Path)
+	if u == nil {
 		return bad
 	}
 	if m.Key == "" {
@@ -155,29 +286,44 @@ func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux) syncR
 		req.Header.Set("If-Match", m.IfMatch)
 	}
 	w := &mutationResponse{headers: make(http.Header)}
+	if grouped {
+		req = req.WithContext(context.WithValue(req.Context(), deferredSyncResponseKey{}, w))
+	}
 	mux.ServeHTTP(w, req)
+	result := readMutationResponse(r, m.ID, w)
+	if w.finish != nil && result.Status < 300 {
+		result.finish = func(ctx context.Context) syncResult {
+			resumed := &mutationResponse{headers: make(http.Header)}
+			w.finish(ctx, resumed)
+			return readMutationResponse(r, m.ID, resumed)
+		}
+	}
+	return result
+}
+
+func readMutationResponse(r *http.Request, id string, w *mutationResponse) syncResult {
 	if w.status == 0 {
 		w.status = 200
 	}
 	if w.status >= 400 {
 		var p problemBody
 		if err := json.Unmarshal(w.data.Bytes(), &p); err == nil && p.Code != "" {
-			return syncResult{ID: m.ID, Status: w.status, Problem: &p}
+			return syncResult{ID: id, Status: w.status, Problem: &p}
 		}
 		switch w.status {
 		case 404:
-			return syncFailure(r, m.ID, 404, "not_found")
+			return syncFailure(r, id, 404, "not_found")
 		case 405:
-			return bad
+			return syncFailure(r, id, 400, "bad_request")
 		}
-		return syncFailure(r, m.ID, 500, "internal")
+		return syncFailure(r, id, 500, "internal")
 	}
 	if w.status < 200 || w.status >= 300 {
-		return bad
+		return syncFailure(r, id, 400, "bad_request")
 	}
 	var body json.RawMessage
 	if err := json.NewDecoder(&w.data).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-		return syncFailure(r, m.ID, 500, "internal")
+		return syncFailure(r, id, 500, "internal")
 	}
-	return syncResult{ID: m.ID, Status: w.status, Body: body}
+	return syncResult{ID: id, Status: w.status, Body: body}
 }

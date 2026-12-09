@@ -97,7 +97,7 @@ func run(logger *slog.Logger) error {
 	web.RegisterSearch(mux, &app.ManualSearch{Reader: svc.Search, Bundles: pages, Signer: svc.Objects}, web.Principal)
 	web.RegisterSessions(mux, svc.Diagnosis, hub, web.Principal)
 	web.RegisterTenantData(mux, app.NewTenantData(store.NewTenantData(pool, queueClient), svc.Objects), web.Principal, credentials)
-	web.RegisterSync(mux)
+	web.RegisterSync(mux, svc.Diagnosis)
 	web.RegisterAuth(mux, identity, credentials, strings.HasPrefix(cfg.BaseURL, "https://"))
 	requestCtx, stopRequests := context.WithCancel(context.Background())
 	defer stopRequests()

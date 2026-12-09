@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DuctDelta API
-  version: 1.2.0
+  version: 1.3.0
   summary: Field-diagnosis copilot for commercial HVAC/R technicians.
   description: |
     The contract between the mobile app, the server and any future client.
@@ -1256,7 +1256,12 @@ paths:
         audio attachments are uploaded via `POST /v1/uploads` and direct `PUT` to
         object storage before calling `/v1/sync`. Items are applied in order; a 4xx
         item does not stop unrelated items, while later items with the same
-        `resource_id` are skipped with status `424` (`dependency_failed`).
+        `resource_id` are skipped with status `424` (`dependency_failed`). If an
+        item can generate a card and a later item writes to the same session, the
+        successful writes commit together before generation starts. The 15-second
+        database batch either commits before per-item results or rolls back. In a
+        grouped batch, transcription runs after the audio event commits and can
+        be retried with the same event ID.
       requestBody:
         required: true
         content:
@@ -1284,6 +1289,7 @@ paths:
                       body: { type: object }
       responses:
         '401': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
         '200':
           description: Per-item results in request order.
           content:
@@ -1629,6 +1635,10 @@ components:
       type: object
       required: [session, position]
       properties:
+        transcript_status:
+          type: string
+          enum: [unavailable]
+          description: A grouped sync recorded the clip, and its session can no longer transcribe it.
         session: { $ref: '#/components/schemas/Session' }
         event: { $ref: '#/components/schemas/SessionEvent' }
         position:

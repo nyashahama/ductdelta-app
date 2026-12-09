@@ -76,8 +76,8 @@ func (s *Sessions) Replay(ctx context.Context, p auth.Principal, id domain.Sessi
 	if p.TenantID.IsZero() || p.UserID.IsZero() {
 		return nil, domain.ErrUnauthenticated
 	}
-	err := WithTenantTx(ctx, s.pool, p.TenantID.String(), func(tx pgx.Tx) error {
-		row, err := getSessionRow(ctx, tx, id, false)
+	err := s.withSessionSnapshot(ctx, p.TenantID, func(tx pgx.Tx) error {
+		row, err := selectSessionRow(ctx, tx, id, "")
 		if err != nil {
 			return err
 		}

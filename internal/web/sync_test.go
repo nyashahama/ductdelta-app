@@ -27,7 +27,7 @@ func TestSyncProcessesIndependentMutationsAndPreservesHeaders(t *testing.T) {
 		}
 		identityJSON(w, 200, map[string]string{"status": "open"})
 	})
-	RegisterSync(mux)
+	RegisterSync(mux, nil)
 	payload := map[string]any{"mutations": []any{
 		map[string]any{"id": a, "method": "PATCH", "path": "/v1/jobs/" + a, "body": map[string]string{"reported_fault": "first"}, "if_match": `"1"`, "resource_id": a, "idempotency_key": a},
 		map[string]any{"id": b, "method": "PATCH", "path": "/v1/jobs/" + a, "body": map[string]string{}, "if_match": `"1"`, "resource_id": a, "idempotency_key": b},
@@ -56,7 +56,7 @@ func TestSyncProcessesIndependentMutationsAndPreservesHeaders(t *testing.T) {
 
 func TestSyncAcceptsOnlyOrdinaryOfflineMutations(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterSync(mux)
+	RegisterSync(mux, nil)
 	mux.HandleFunc("POST /v1/auth/email/start", func(http.ResponseWriter, *http.Request) { t.Fatal("called public auth from batch") })
 	for _, route := range []string{"POST /v1/users", "POST /v1/exports", "POST /v1/assets/identify"} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) { identityJSON(w, 201, map[string]bool{"called": true}) })
@@ -70,5 +70,21 @@ func TestSyncAcceptsOnlyOrdinaryOfflineMutations(t *testing.T) {
 		if !strings.Contains(w.Body.String(), `"status":400`) {
 			t.Fatalf("%s %d %s", path, w.Code, w.Body)
 		}
+	}
+}
+
+func TestSyncGroupingUsesDispatchedSessionID(t *testing.T) {
+	const a = "01999724-7596-7707-8a20-fd53f31d5cae"
+	const b = "01999724-7596-7707-8a20-fd53f31d5caf"
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/sessions/{id}/events", func(http.ResponseWriter, *http.Request) {})
+	reading := syncMutation{Method: "POST", Path: "/v1/sessions/" + a + "/events", ResourceID: b, Body: json.RawMessage(`{"kind":"reading"}`)}
+	note := syncMutation{Method: "POST", Path: "/v1/sessions/" + strings.ToUpper(a) + "/events", Body: json.RawMessage(`{"kind":"note"}`)}
+	other := syncMutation{Method: "POST", Path: "/v1/sessions/" + b + "/events", ResourceID: b, Body: note.Body}
+	if !groupedSessionWrites(mux, []syncMutation{reading, note}) {
+		t.Fatal("a later write to the same session needs grouped generation")
+	}
+	if groupedSessionWrites(mux, []syncMutation{reading, other}) || groupedSessionWrites(mux, []syncMutation{note, reading}) {
+		t.Fatal("an unrelated session or a final reading does not need a group")
 	}
 }

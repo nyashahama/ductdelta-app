@@ -29,7 +29,7 @@ since events are never rewritten).
 | `symptom` | tech | `text`, `source` (`typed`/`voice`), `audio_key?`, `photo_keys[]` | First event of every session (seq 1) | `POST /v1/sessions` |
 | `photo` | tech | `key`, `for_card_seq?`, `caption?` | Session `active` | `POST …/events` |
 | `audio` | tech | `key`, `duration_ms`, `for_card_seq?` | Session `active` | `POST …/events` |
-| `transcript` | system | `audio_seq`, `text`, `confidence`, `provider` | After an `audio` event | Transcription (inline Deepgram call on `audio` append; fallback to typing on failure) |
+| `transcript` | system | `audio_seq`, `text`, `confidence`, `provider` | After an `audio` event | Transcription (Deepgram after the `audio` event commits; fallback to typing on temporary failure) |
 | `reading` | tech | `for_card_seq`, `quantity{value,unit}`, `confirmed_out_of_range` | `for_card_seq` is the awaited card and its kind is `test`; unit compatible with `expected.unit` | `POST …/events` |
 | `answer` | tech | `for_card_seq`, `choice?`, `text?` (one required) | Awaited card of kind `ask` or `inspect`; `choice` must be one of the card's `choices` when it has them | `POST …/events` |
 | `skip` | tech | `for_card_seq`, `reason`, `note?` | Awaited card of any kind except `conclude` | `POST …/events` |

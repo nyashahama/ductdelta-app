@@ -36,7 +36,7 @@ func (s *Sessions) Claim(ctx context.Context, tenant domain.TenantID, id domain.
 func (s *Sessions) Heartbeat(ctx context.Context, tenant domain.TenantID, id domain.SessionID, lease domain.StepLease) (bool, error) {
 	var renewed bool
 	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE sessions SET pending_step_lease_until=now()+interval '60 seconds'
+		tag, err := tx.Exec(ctx, `UPDATE sessions SET pending_step_lease_until=clock_timestamp()+interval '60 seconds'
 			WHERE id=$1 AND status='active' AND pending_step_for_seq=$2 AND pending_step_attempt=$3`,
 			id.String(), lease.ForSeq, lease.AttemptID.String())
 		renewed = tag.RowsAffected() == 1

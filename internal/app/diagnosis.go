@@ -55,11 +55,31 @@ func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.Start
 		result, err = d.repo.Start(ctx, p, req)
 	}
 	if err == nil {
-		d.launch(p.TenantID, result.ID, result.Lease)
+		d.scheduleStep(ctx, p.TenantID, result.ID, result.Lease)
 	}
 	return result, err
 }
 func (d *Diagnosis) Append(ctx context.Context, p auth.Principal, id domain.SessionID, event domain.Event) (store.SessionChange, error) {
+	result, err := d.recordEvent(ctx, p, id, event)
+	if err == nil && event.Kind == domain.EventAudio {
+		result, err = d.transcribe(ctx, p, id, result)
+	}
+	if err == nil {
+		d.scheduleStep(ctx, p.TenantID, result.ID, result.Lease)
+	}
+	return result, err
+}
+
+// RecordSyncAudio stores a clip with the other queued writes. Append retries the
+// resulting event ID to perform transcription outside the batch transaction.
+func (d *Diagnosis) RecordSyncAudio(ctx context.Context, p auth.Principal, id domain.SessionID, event domain.Event) (store.SessionChange, error) {
+	if event.Kind != domain.EventAudio {
+		return store.SessionChange{}, domain.ErrInvalidTransition
+	}
+	return d.recordEvent(ctx, p, id, event)
+}
+
+func (d *Diagnosis) recordEvent(ctx context.Context, p auth.Principal, id domain.SessionID, event domain.Event) (store.SessionChange, error) {
 	if err := validateTechEvent(event); err != nil {
 		return store.SessionChange{}, err
 	}
@@ -69,12 +89,6 @@ func (d *Diagnosis) Append(ctx context.Context, p auth.Principal, id domain.Sess
 			return store.SessionChange{}, err
 		}
 		result, err = d.repo.Append(ctx, p, id, event)
-	}
-	if err == nil && event.Kind == domain.EventAudio {
-		result, err = d.transcribe(ctx, p, id, result)
-	}
-	if err == nil {
-		d.launch(p.TenantID, result.ID, result.Lease)
 	}
 	return result, err
 }

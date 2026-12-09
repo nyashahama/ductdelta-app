@@ -170,7 +170,12 @@ stateDiagram-v2
      `local_ref` inside `outbox_mutations.body_json` with `uploaded_key` in a single
      SQLite transaction.
 3. **Batch replay phase:** send up to 25 `pending` mutations in `seq` order to
-   `POST /v1/sync`.
+   `POST /v1/sync`. When a mutation can generate a card and the batch has a later
+   write to the same diagnostic session, the server commits the batch's successful
+   items together before generating the next card. It uses a savepoint for each
+   item. The batch follows the 15-second mutation deadline. If it rolls back,
+   retry with the same IDs. The previous committed card stays available during
+   replay. Other batches commit each successful item as it runs.
 4. **Per-item result handling:**
    - `2xx`: delete `outbox_mutations` row (cascading `local_attachments`), delete local
      temp file from `documentDirectory/pending/`, update TanStack Query cache with the
@@ -180,6 +185,11 @@ stateDiagram-v2
      on the sync banner. Never silently drop.
    - `5xx` or network timeout: reset `status = 'pending'`, increment `attempts`, enter
      `Backoff` (`min(2^attempts, 60)` seconds with ±20% jitter).
+   - In a grouped diagnostic batch, the server records audio before calling the
+     transcription provider. A transcription failure can return `503` for an
+     already-recorded clip. Retry with the same event ID. If the session can no
+     longer transcribe the recorded clip, the result includes
+     `transcript_status: unavailable`.
 5. **"Needs attention" actions (`src/app/sync/attention.tsx`):**
    - **Retry:** resets `status = 'pending'` (and for dependent `424` items resets them too)
      and triggers sync immediately.

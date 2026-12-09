@@ -91,12 +91,17 @@ func writeSessionJSON(w http.ResponseWriter, status int, body any) error {
 }
 
 func writePosition(w http.ResponseWriter, result app.DiagnosisChange) error {
+	return writePositionWithTranscript(w, result, "")
+}
+
+func writePositionWithTranscript(w http.ResponseWriter, result app.DiagnosisChange, transcript string) error {
 	pos := struct {
-		Session  app.DiagnosisSession `json:"session"`
-		Event    *domain.Event        `json:"event,omitempty"`
-		Position string               `json:"position"`
-		Card     *storedStep          `json:"card,omitempty"`
-	}{Session: result.StoredSession, Event: result.Event, Position: "unavailable"}
+		Session    app.DiagnosisSession `json:"session"`
+		Event      *domain.Event        `json:"event,omitempty"`
+		Position   string               `json:"position"`
+		Card       *storedStep          `json:"card,omitempty"`
+		Transcript string               `json:"transcript_status,omitempty"`
+	}{Session: result.StoredSession, Event: result.Event, Position: "unavailable", Transcript: transcript}
 	pos.Session.Events = nil
 	switch {
 	case result.Status == domain.SessionClosed || result.Status == domain.SessionAbandoned:
@@ -179,6 +184,9 @@ func (s sessionRoutes) appendThen(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return err
 	}
+	if deferred, ok := r.Context().Value(deferredSyncResponseKey{}).(*mutationResponse); ok && event.Kind == domain.EventAudio {
+		return s.stageSyncAudio(w, r, p, id, event, deferred)
+	}
 	result, err := s.diagnosis.Append(r.Context(), p, id, event)
 	if err != nil {
 		return err
@@ -189,6 +197,32 @@ func (s sessionRoutes) appendThen(w http.ResponseWriter, r *http.Request, p auth
 	}
 	return writePosition(w, result)
 }
+func (s sessionRoutes) stageSyncAudio(w http.ResponseWriter, r *http.Request, p auth.Principal, id domain.SessionID, event domain.Event, deferred *mutationResponse) error {
+	staged, err := s.diagnosis.RecordSyncAudio(r.Context(), p, id, event)
+	if err != nil {
+		return err
+	}
+	deferred.finish = func(ctx context.Context, w http.ResponseWriter) {
+		result, err := s.diagnosis.Append(ctx, p, id, event)
+		result.Created = staged.Created
+		switch {
+		case err == nil:
+			err = writePosition(w, result)
+		case errors.Is(err, domain.ErrInvalidTransition) && result.Event != nil:
+			// The clip committed, but this session can no longer transcribe it.
+			err = writePositionWithTranscript(w, result, "unavailable")
+		case !errors.Is(err, domain.ErrDegraded):
+			// The accepted event remains safe to retry. Post-commit media errors
+			// cannot invalidate the other writes in the committed group.
+			err = &domain.DegradedError{DegradedFeatures: []string{"typed_input"}}
+		}
+		if err != nil {
+			WriteProblem(w, r.WithContext(ctx), err)
+		}
+	}
+	return writePosition(w, staged)
+}
+
 func (s sessionRoutes) conclusion(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	input, err := readSessionBody[struct {
 		EventID  domain.EventID `json:"event_id"`

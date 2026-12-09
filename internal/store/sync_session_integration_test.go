@@ -21,7 +21,7 @@ import (
 )
 
 func TestSyncGroupsQueuedReadingsBeforeGeneration(t *testing.T) {
-	for _, mode := range []string{"ordinary", "expired lease", "interrupted then expired lease", "concurrent retry"} {
+	for _, mode := range []string{"ordinary", "expired lease", "interrupted then expired lease", "concurrent retry", "degraded audio", "abandoned before transcription", "commit failure"} {
 		t.Run(mode, func(t *testing.T) { checkQueuedReadings(t, mode) })
 	}
 }
@@ -67,6 +67,12 @@ func checkQueuedReadings(t *testing.T, mode string) {
 		return id
 	}
 	main, separate, invalid := start(), start(), start()
+	if mode == "commit failure" {
+		runSQL(t, ctx, owner, `CREATE FUNCTION synthetic_fail_sync_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'synthetic commit failure'; END $$`)
+		runSQL(t, ctx, owner, `CREATE CONSTRAINT TRIGGER synthetic_fail_sync_commit AFTER INSERT ON session_events
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.kind = 'reading') EXECUTE FUNCTION synthetic_fail_sync_commit()`)
+	}
 	photo := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,media_verified_at,sha256)
 		VALUES($1,$2,'photo','image/png',100,$3,now(),decode(repeat('ab',32),'hex'))`, photo, tenant, user)
@@ -85,7 +91,16 @@ func checkQueuedReadings(t *testing.T, mode string) {
 	runSQL(t, ctx, owner, `INSERT INTO auth_sessions(tenant_id,user_id,token_hash,kind,expires_at,absolute_expires_at)
 		VALUES($1,$2,$3,'bearer',now()+interval '1 hour',now()+interval '2 hours')`, tenant, user, hash[:])
 	identity := app.NewIdentity(store.NewIdentity(pool, nil), credentials)
-	active := app.NewDiagnosis(repo, brain.New(syntheticStepModel{}, nil), ctx, nil)
+	hasAudio := mode == "degraded audio" || mode == "interrupted then expired lease" || mode == "abandoned before transcription"
+	var audio string
+	if hasAudio {
+		audio = "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
+		runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,media_verified_at)
+			VALUES($1,$2,'audio','audio/wav',3,$3,now())`, audio, tenant, user)
+	}
+	speech := &recordingSpeech{fail: mode == "degraded audio"}
+	active := app.NewDiagnosis(repo, brain.New(syntheticStepModel{}, nil), ctx, nil, fixtureAudio{})
+	active.UseTranscriber(speech)
 	t.Cleanup(active.Wait)
 	initial := active
 	expiry := mode == "expired lease" || mode == "interrupted then expired lease"
@@ -93,13 +108,14 @@ func checkQueuedReadings(t *testing.T, mode string) {
 		// Simulate a process unable to generate immediately. An active sweeper can claim expired work.
 		paused, cancel := context.WithCancel(ctx)
 		cancel()
-		initial = app.NewDiagnosis(repo, brain.New(syntheticStepModel{}, nil), paused, nil)
+		initial = app.NewDiagnosis(repo, brain.New(syntheticStepModel{}, nil), paused, nil, fixtureAudio{})
+		initial.UseTranscriber(speech)
 		t.Cleanup(initial.Wait)
 	}
 	handler := func(diagnosis *app.Diagnosis) http.Handler {
 		mux := http.NewServeMux()
 		web.RegisterSessions(mux, diagnosis, nil, web.Principal)
-		web.RegisterSync(mux)
+		web.RegisterSync(mux, diagnosis)
 		return web.Authenticate(identity, credentials, mux)
 	}
 
@@ -120,12 +136,23 @@ func checkQueuedReadings(t *testing.T, mode string) {
 	reading := func(value int) object {
 		return event(main, "reading", object{"v": 1, "for_card_seq": 2, "quantity": object{"value": value, "unit": "VAC"}})
 	}
-	request := object{"mutations": []object{
-		reading(24), event(separate, "note", object{"v": 1, "text": "Independent note"}), reading(25),
+	mutations := []object{reading(24)}
+	if hasAudio {
+		mutations = append(mutations, event(main, "audio", object{"v": 1, "key": audio, "duration_ms": 1000}))
+	}
+	invalidIndex := len(mutations) + 2
+	mutations = append(mutations,
+		event(separate, "note", object{"v": 1, "text": "Independent note"}), reading(25),
 		event(invalid, "answer", object{"v": 1, "text": "Wrong answer type", "for_card_seq": 2}),
 		reading(26), event(invalid, "note", object{"v": 1, "text": "Dependent note"}),
 		event(main, "photo", object{"v": 1, "key": photo}), event(separate, "note", object{"v": 1, "text": "Later independent note"}),
-	}}
+	)
+	if mode == "abandoned before transcription" {
+		id := uuid.Must(uuid.NewV7()).String()
+		mutations = append(mutations, object{"id": id, "resource_id": main.String(), "method": "POST",
+			"path": "/v1/sessions/" + main.String() + "/abandon", "body": object{"event_id": id, "reason": "other"}})
+	}
+	request := object{"mutations": mutations}
 	raw, err := json.Marshal(request)
 	if err != nil {
 		t.Fatal(err)
@@ -169,9 +196,18 @@ func checkQueuedReadings(t *testing.T, mode string) {
 		}
 	}
 	initial.Wait()
+	if hasAudio && speech.calls != 0 {
+		t.Error("transcription began before the group committed")
+	}
 	if mode == "interrupted then expired lease" {
 		interrupt()
-		wait(done)
+		if out := wait(done); bytes.Contains(out.Body.Bytes(), []byte(`"results"`)) {
+			t.Fatal("interrupted batch reported per-item successes")
+		}
+		var referenced bool
+		if err := observer.QueryRow(ctx, "SELECT referenced_at IS NOT NULL FROM uploads WHERE key=$1", audio).Scan(&referenced); err != nil || referenced {
+			t.Fatalf("interrupted batch left the audio referenced: %t, %v", referenced, err)
+		}
 	}
 	expire := func() {
 		t.Helper()
@@ -203,15 +239,37 @@ func checkQueuedReadings(t *testing.T, mode string) {
 	if mode == "interrupted then expired lease" {
 		done = send(ctx, handler(active))
 	}
-	check := func(out *httptest.ResponseRecorder, allowDuplicate bool) {
+	if mode == "commit failure" {
+		out := wait(done)
+		if out.Code != 500 || bytes.Contains(out.Body.Bytes(), []byte(`"results"`)) {
+			t.Fatalf("failed commit reported per-item successes: %d %s", out.Code, out.Body.String())
+		}
+		for _, id := range []domain.SessionID{main, separate} {
+			got, err := repo.Get(ctx, principal, id)
+			if err != nil || len(got.Events) != 2 {
+				t.Fatalf("session %s wrote events despite commit failure: %v, %v", id, got.Events, err)
+			}
+		}
+		return
+	}
+	check := func(out *httptest.ResponseRecorder, allowDuplicate bool, wantAudio int) {
 		t.Helper()
 		var got struct {
 			Results []struct {
 				Status  int
 				Problem struct{ Code string }
+				Body    struct {
+					TranscriptStatus string `json:"transcript_status"`
+				}
 			}
 		}
 		want := []int{201, 201, 201, 409, 201, 424, 201, 201}
+		if hasAudio {
+			want = slices.Insert(want, 1, wantAudio)
+		}
+		if mode == "abandoned before transcription" {
+			want = append(want, 200)
+		}
 		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &got) != nil || len(got.Results) != len(want) {
 			t.Fatalf("sync response: %d %s", out.Code, out.Body.String())
 		}
@@ -226,13 +284,42 @@ func checkQueuedReadings(t *testing.T, mode string) {
 		if !slices.Equal(actual, want) {
 			t.Errorf("mutation statuses %v, want %v", actual, want)
 		}
-		if got.Results[3].Problem.Code != "invalid_transition" || got.Results[5].Problem.Code != "dependency_failed" {
+		if got.Results[invalidIndex].Problem.Code != "invalid_transition" || got.Results[invalidIndex+2].Problem.Code != "dependency_failed" {
 			t.Errorf("true 4xx must skip only its dependent: %+v", got.Results)
 		}
+		if mode == "abandoned before transcription" && got.Results[1].Body.TranscriptStatus != "unavailable" {
+			t.Error("accepted audio should disclose that its transcript is unavailable")
+		}
 	}
-	check(wait(done), mode == "concurrent retry")
+	wantAudio := 201
+	if mode == "degraded audio" {
+		wantAudio = 503
+	}
+	check(wait(done), mode == "concurrent retry", wantAudio)
 	if concurrent != nil {
-		check(wait(concurrent), true)
+		check(wait(concurrent), true, wantAudio)
+	}
+	if mode == "degraded audio" {
+		if speech.calls != 1 {
+			t.Fatalf("provider received %d calls, want one failed attempt", speech.calls)
+		}
+		var count int
+		if err := observer.QueryRow(ctx, "SELECT count(*) FROM session_events WHERE session_id=$1 AND kind='audio'", main.String()).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("accepted audio was not durable after 503: rows=%d, err=%v", count, err)
+		}
+		speech.fail = false
+		for range 2 {
+			check(wait(send(ctx, handler(active))), true, 200)
+		}
+		if speech.calls != 2 {
+			t.Errorf("provider received %d calls, want one failure and one successful retry", speech.calls)
+		}
+	}
+	if mode == "interrupted then expired lease" && speech.calls != 1 {
+		t.Errorf("provider received %d calls, want one after retry committed", speech.calls)
+	}
+	if mode == "abandoned before transcription" && speech.calls != 0 {
+		t.Errorf("provider received %d calls after abandonment, want zero", speech.calls)
 	}
 	if mode == "expired lease" {
 		// When the HTTP runner is paused, the same durable lease is recovered after commit.
@@ -247,7 +334,21 @@ func checkQueuedReadings(t *testing.T, mode string) {
 	for _, item := range actual.Events {
 		kinds = append(kinds, item.Kind)
 	}
-	if want := []domain.EventKind{domain.EventSymptom, domain.EventStepCard, domain.EventReading, domain.EventReading, domain.EventReading, domain.EventPhoto, domain.EventStepCard}; !slices.Equal(kinds, want) {
+	want := []domain.EventKind{domain.EventSymptom, domain.EventStepCard, domain.EventReading, domain.EventReading, domain.EventReading, domain.EventPhoto, domain.EventStepCard}
+	if hasAudio {
+		want = slices.Insert(want, 3, domain.EventAudio)
+	}
+	if mode == "abandoned before transcription" {
+		want[len(want)-1] = domain.EventAbandoned
+	} else if hasAudio {
+		// The committed transcript and next card may publish in either order.
+		if len(kinds) == len(want)+1 && kinds[len(want)-1] == domain.EventTranscript {
+			want = slices.Insert(want, len(want)-1, domain.EventTranscript)
+		} else {
+			want = append(want, domain.EventTranscript)
+		}
+	}
+	if !slices.Equal(kinds, want) {
 		t.Errorf("persisted events %v, want %v", kinds, want)
 	}
 }
