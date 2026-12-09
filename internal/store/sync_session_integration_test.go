@@ -21,13 +21,13 @@ import (
 )
 
 func TestSyncGroupsQueuedReadingsBeforeGeneration(t *testing.T) {
-	for _, mode := range []string{"ordinary", "expired lease", "interrupted then expired lease", "concurrent retry", "degraded audio", "abandoned before transcription", "commit failure"} {
+	for _, mode := range []string{"ordinary", "expired lease", "interrupted then expired lease", "concurrent retry", "degraded audio", "abandoned before transcription", "commit failure", "server deadline"} {
 		t.Run(mode, func(t *testing.T) { checkQueuedReadings(t, mode) })
 	}
 }
 
 func checkQueuedReadings(t *testing.T, mode string) {
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	pg := testkit.StartPostgres(t)
 	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
@@ -195,6 +195,17 @@ func checkQueuedReadings(t *testing.T, mode string) {
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
+	if mode == "server deadline" {
+		// Keep the row locked until the server's own mutation deadline expires.
+		out := wait(done)
+		var problem struct {
+			Code    string
+			Results json.RawMessage
+		}
+		if err := json.Unmarshal(out.Body.Bytes(), &problem); err != nil || out.Code != http.StatusServiceUnavailable || problem.Code != "degraded" || problem.Results != nil {
+			t.Fatalf("timed-out batch returned %d %s", out.Code, out.Body.String())
+		}
+	}
 	initial.Wait()
 	if hasAudio && speech.calls != 0 {
 		t.Error("transcription began before the group committed")
@@ -236,7 +247,7 @@ func checkQueuedReadings(t *testing.T, mode string) {
 	if err := hold.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if mode == "interrupted then expired lease" {
+	if mode == "interrupted then expired lease" || mode == "server deadline" {
 		done = send(ctx, handler(active))
 	}
 	if mode == "commit failure" {
