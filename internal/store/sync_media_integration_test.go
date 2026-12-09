@@ -48,14 +48,14 @@ func (s *delayedSyncPhotos) Get(ctx context.Context, key string) (io.ReadCloser,
 }
 
 func TestSyncRetainsMediaVerificationAfterDisconnect(t *testing.T) {
-	for _, scenario := range []string{"valid photo", "invalid photo", "single start", "independent prior note", "service restart", "upload completed after first request"} {
+	for _, scenario := range []string{"valid photo", "invalid photo", "wrong declared checksum", "single start", "independent prior note", "service restart", "upload completed after first request"} {
 		t.Run(scenario, func(t *testing.T) { checkDisconnectedSyncPhoto(t, scenario) })
 	}
 }
 
 func checkDisconnectedSyncPhoto(t *testing.T, scenario string) {
 	t.Helper()
-	invalid := scenario == "invalid photo"
+	invalid := scenario == "invalid photo" || scenario == "wrong declared checksum"
 	priorNote := scenario == "independent prior note"
 	single := scenario == "single start" || priorNote
 	pendingUpload := scenario == "upload completed after first request"
@@ -81,11 +81,15 @@ func checkDisconnectedSyncPhoto(t *testing.T, scenario string) {
 	first, second := key(), key()
 	photo := originalPNGFixture(t)
 	data := map[string][]byte{first: photo, second: photo}
-	if invalid {
+	if scenario == "invalid photo" {
 		data[second] = []byte("synthetic invalid PNG")
 	}
 	for upload, b := range data {
 		runSQL(t, ctx, owner, "INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by) VALUES ($1,$2,'photo','image/png',$3,$4)", upload, f.tenant, len(b), f.user)
+	}
+	if scenario == "wrong declared checksum" {
+		wrong := sha256.Sum256([]byte("different original bytes"))
+		runSQL(t, ctx, owner, "UPDATE uploads SET sha256=$2 WHERE key=$1", second, wrong[:])
 	}
 	objects := &delayedSyncPhotos{sessionPhotos: sessionPhotos{&libraryObjects{data: data}}, slow: second, reading: make(chan struct{}), release: make(chan struct{})}
 	resume := sync.OnceFunc(func() { close(objects.release) })

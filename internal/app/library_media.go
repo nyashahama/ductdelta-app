@@ -27,7 +27,7 @@ func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.
 		return nil, "", mediaContentProblem(err)
 	}
 	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "photo", digest); err != nil {
-		return nil, "", mapMediaError(err)
+		return nil, "", mediaContentProblem(err)
 	}
 	return image, contentType, nil
 }
@@ -44,7 +44,7 @@ func (s *Library) ReadAudio(ctx context.Context, who auth.Principal, key domain.
 		return nil, "", 0, mediaContentProblem(err)
 	}
 	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "audio", digest); err != nil {
-		return nil, "", 0, mapMediaError(err)
+		return nil, "", 0, mediaContentProblem(err)
 	}
 	return data, slot.ContentType, d, nil
 }
@@ -94,37 +94,30 @@ func (s *Library) readMedia(ctx context.Context, who auth.Principal, key domain.
 	}
 	digest = sha256.Sum256(data)
 	if len(slot.SHA256) != 0 && !bytes.Equal(slot.SHA256, digest[:]) {
-		return nil, slot, digest, mapMediaError(store.ErrUploadDigestMismatch)
+		return nil, slot, digest, mediaContentProblem(store.ErrUploadDigestMismatch)
 	}
 	return data, slot, digest, nil
 }
 
-// mediaContentRejection is a byte-level verdict on a downloaded object.
-// Object absence and mismatches before decoding can change with a later PUT.
+// mediaContentRejection records a verdict on bytes from the immutable upload.
 type mediaContentRejection struct{ err error }
 
 func (r *mediaContentRejection) Error() string { return r.err.Error() }
 func (r *mediaContentRejection) Unwrap() error { return r.err }
 
 func mediaContentProblem(err error) error {
-	problem := mapMediaError(err)
-	if errors.Is(err, media.ErrInvalidMedia) || errors.Is(err, media.ErrMediaTooLarge) {
-		return &mediaContentRejection{err: problem}
-	}
-	return problem
-}
-
-func mapMediaError(err error) error {
+	var problem error
 	switch {
 	case errors.Is(err, store.ErrUploadDigestMismatch):
-		return libraryField("sha256", "The uploaded file differs from the recorded digest.")
+		problem = libraryField("sha256", "The uploaded file differs from the recorded digest.")
 	case errors.Is(err, media.ErrInvalidMedia):
-		return libraryField("key", "The uploaded media does not match a supported format.")
+		problem = libraryField("key", "The uploaded media does not match a supported format.")
 	case errors.Is(err, media.ErrMediaTooLarge):
-		return domain.ErrTooLarge
+		problem = domain.ErrTooLarge
 	default:
 		return err
 	}
+	return &mediaContentRejection{err: problem}
 }
 
 // VerifyLegacyArchivePhoto validates a historical photo before the backup
