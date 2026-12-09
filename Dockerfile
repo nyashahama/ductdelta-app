@@ -8,8 +8,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ductdelta-server .
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ductdelta-worker ./cmd/worker && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ductdelta-admin ./cmd/admin
 
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && \
+FROM debian:bookworm-slim AS runtime
+RUN apt-get -o APT::Update::Error-Mode=any update && \
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --with-new-pkgs upgrade && \
+    apt-get install -y --no-install-recommends ca-certificates tzdata && \
     rm -rf /var/lib/apt/lists/* && \
     useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin ductdelta
 COPY --from=build /out/ /usr/local/bin/

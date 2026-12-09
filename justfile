@@ -74,7 +74,7 @@ accessibility:
 
 # Exercise the release image, worker and owner CLI against a private PostgreSQL socket.
 container-smoke:
-    docker build -t ductdelta-backend:local .
+    docker build --pull --no-cache-filter runtime -t ductdelta-backend:local .
     DUCTDELTA_TEST_IMAGE=ductdelta-backend:local DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags smoke ./cmd/server -run '^TestReleaseImage$' -v -count=1
 
 # Roll the server and worker forward and back using two existing local images.

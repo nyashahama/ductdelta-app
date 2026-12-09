@@ -48,7 +48,7 @@ jobs:
         env:
           DUCTDELTA_TEST_IMAGE: ductdelta-backend:${{ github.sha }}
         run: |
-          docker build --tag "$DUCTDELTA_TEST_IMAGE" .
+          docker build --pull --no-cache-filter runtime --tag "$DUCTDELTA_TEST_IMAGE" .
           go test -tags smoke ./cmd/server -run '^TestReleaseImage$' -count=1 -v
           docker image save --output "$RUNNER_TEMP/ductdelta-backend.tar" "$DUCTDELTA_TEST_IMAGE"
       - name: Retain the tested backend image

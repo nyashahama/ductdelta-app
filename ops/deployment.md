@@ -1,5 +1,14 @@
 # Backend deployment
 
+Release builds pull the base image and refresh Debian packages in the runtime stage. A failed package-index download stops the build. To repeat the same build and exercise the packaged services locally, run `just container-smoke`. The Go build stage can reuse its cache.
+
+To check for pending vendor updates, start a disposable copy of the release image with its own writable package lists. Set `RELEASE_IMAGE` to the commit tag to inspect a particular release.
+
+```sh
+docker run --rm --user 0 --entrypoint /bin/sh "${RELEASE_IMAGE:-ductdelta-backend:local}" \
+  -ec 'apt-get -o APT::Update::Error-Mode=any update && apt-get --simulate dist-upgrade'
+```
+
 Pull requests to `rewrite` build the image, run the packaged server and worker at their pilot resource limits, and exercise the owner CLI. On a push to `main`, the Go CI job builds `ductdelta-backend:<full-commit-sha>`, runs the release smoke test and archives that image. From the successful CI run for the intended commit, download the `ductdelta-backend-<full-commit-sha>-<run-attempt>` artifact and run `docker image load --input ductdelta-backend.tar`. The archive retains the full commit tag. The server, worker and owner CLI run as UID and GID 10001. The worker embeds PDFium. The image includes CA certificates, time zones and the initial OEM catalogue.
 
 For a local build from the checked-out commit, run
