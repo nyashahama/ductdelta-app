@@ -14,7 +14,7 @@ import (
 const (
 	syncMediaWorkers   = 2
 	syncMediaCacheSize = 256
-	syncMediaTimeout   = 30 * time.Second
+	syncMediaTimeout   = 120 * time.Second
 	syncMediaRetention = 5 * time.Minute
 )
 
@@ -45,6 +45,38 @@ func (a *syncMediaAttempt) require(p auth.Principal, verifier UploadMediaVerifie
 	}
 	a.needed = &syncMediaRequest{slot: slot, verifier: verifier}
 	return errSyncMediaRequired
+}
+
+// SyncMediaItem retries only the item that needs verification. Other items in
+// an ungrouped envelope keep their own transaction and original result.
+func (d *Diagnosis) SyncMediaItem(ctx context.Context, p auth.Principal, apply func(context.Context) error) error {
+	return d.syncWithMedia(ctx, p, false, func(ctx context.Context) error {
+		return dispatchSyncItem(ctx, apply)
+	})
+}
+
+func (d *Diagnosis) syncWithMedia(ctx context.Context, p auth.Principal, grouped bool, apply func(context.Context) error) error {
+	media := &syncMediaAttempt{actor: p}
+	ctx = context.WithValue(ctx, syncMediaKey{}, media)
+	for {
+		media.needed = nil
+		err := apply(ctx)
+		if !errors.Is(err, errSyncMediaRequired) || media.needed == nil {
+			return err
+		}
+		needed := *media.needed
+		err = d.prepareSyncMedia(ctx, p, needed)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if grouped && err != nil && !definitiveMediaError(err) {
+			return mediaUnavailable()
+		}
+		if media.checked == nil {
+			media.checked = make(map[store.UnverifiedUpload]error)
+		}
+		media.checked[needed.slot] = err
+	}
 }
 
 type syncMediaIdentity struct {
@@ -123,7 +155,8 @@ func (d *Diagnosis) syncMediaCheck(key syncMediaIdentity, p auth.Principal, requ
 		err := verifyMedia(ctx, request.verifier, p, request.slot)
 		checks.mu.Lock()
 		job.err = err
-		if err == nil || definitiveMediaError(err) {
+		_, invalidBytes := errors.AsType[*mediaContentRejection](err)
+		if err == nil || invalidBytes {
 			job.expires = time.Now().Add(syncMediaRetention)
 		} else {
 			delete(checks.byUpload, key)

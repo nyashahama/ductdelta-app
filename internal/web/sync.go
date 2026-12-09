@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/nyashahama/ductdelta-app/internal/app"
@@ -53,23 +54,36 @@ func RegisterSync(mux *http.ServeMux, diagnosis *app.Diagnosis) {
 			WriteProblem(w, r, domain.ErrValidation)
 			return
 		}
+		// Reserve response time within the 15-second mobile request budget.
+		ctx, cancel := context.WithTimeout(r.Context(), 14*time.Second)
+		defer cancel()
 		var results []syncResult
 		grouped := groupedSessionWrites(mux, batch.Mutations)
+		principal, authErr := Principal(r)
+		runItem := app.SyncItem
+		if !grouped && authErr == nil && diagnosis != nil {
+			runItem = func(ctx context.Context, apply func(context.Context) error) error {
+				return diagnosis.SyncMediaItem(ctx, principal, apply)
+			}
+		}
 		apply := func(ctx context.Context) error {
 			var err error
-			results, err = replayMutations(r.WithContext(ctx), mux, batch.Mutations, grouped)
+			results, err = replayMutations(r.WithContext(ctx), mux, batch.Mutations, grouped, runItem)
 			return err
 		}
 		var err error
 		if grouped {
-			principal, authErr := Principal(r)
 			if authErr != nil {
 				WriteProblem(w, r, authErr)
 				return
 			}
-			err = diagnosis.SyncBatch(r.Context(), principal, apply)
+			if diagnosis == nil {
+				WriteProblem(w, r, domain.ErrDegraded)
+				return
+			}
+			err = diagnosis.SyncBatch(ctx, principal, apply)
 		} else {
-			err = apply(r.Context())
+			err = apply(ctx)
 		}
 		if err != nil {
 			if r.Context().Err() == nil {
@@ -94,7 +108,7 @@ func RegisterSync(mux *http.ServeMux, diagnosis *app.Diagnosis) {
 
 var errRejectedSyncItem = errors.New("rejected sync item")
 
-func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutation, grouped bool) ([]syncResult, error) {
+func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutation, grouped bool, runItem func(context.Context, func(context.Context) error) error) ([]syncResult, error) {
 	results := make([]syncResult, 0, len(mutations))
 	failed := map[string]bool{}
 	for _, m := range mutations {
@@ -115,7 +129,7 @@ func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutati
 			continue
 		}
 		var result syncResult
-		err := app.SyncItem(r.Context(), func(ctx context.Context) error {
+		err := runItem(r.Context(), func(ctx context.Context) error {
 			result = dispatchMutation(r.WithContext(ctx), m, mux, grouped)
 			if result.Status >= 400 {
 				return errRejectedSyncItem

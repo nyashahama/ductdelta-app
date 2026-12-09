@@ -24,7 +24,7 @@ func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.
 	}
 	image, contentType, err := media.PreparePhoto(slot.ContentType, data)
 	if err != nil {
-		return nil, "", mapMediaError(err)
+		return nil, "", mediaContentProblem(err)
 	}
 	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "photo", digest); err != nil {
 		return nil, "", mapMediaError(err)
@@ -41,7 +41,7 @@ func (s *Library) ReadAudio(ctx context.Context, who auth.Principal, key domain.
 	}
 	d, err := media.AudioDuration(slot.ContentType, data)
 	if err != nil {
-		return nil, "", 0, mapMediaError(err)
+		return nil, "", 0, mediaContentProblem(err)
 	}
 	if err := s.repo.MarkMediaVerified(ctx, who.TenantID, who.UserID, key, "audio", digest); err != nil {
 		return nil, "", 0, mapMediaError(err)
@@ -97,6 +97,21 @@ func (s *Library) readMedia(ctx context.Context, who auth.Principal, key domain.
 		return nil, slot, digest, mapMediaError(store.ErrUploadDigestMismatch)
 	}
 	return data, slot, digest, nil
+}
+
+// mediaContentRejection is a byte-level verdict on a downloaded object.
+// Object absence and mismatches before decoding can change with a later PUT.
+type mediaContentRejection struct{ err error }
+
+func (r *mediaContentRejection) Error() string { return r.err.Error() }
+func (r *mediaContentRejection) Unwrap() error { return r.err }
+
+func mediaContentProblem(err error) error {
+	problem := mapMediaError(err)
+	if errors.Is(err, media.ErrInvalidMedia) || errors.Is(err, media.ErrMediaTooLarge) {
+		return &mediaContentRejection{err: problem}
+	}
+	return problem
 }
 
 func mapMediaError(err error) error {
