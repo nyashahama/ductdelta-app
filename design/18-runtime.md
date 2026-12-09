@@ -6,8 +6,8 @@ and `loadtest/` in production.
 
 ## 1. Environment variable catalog (`internal/config`)
 
-`config.Load` validates every variable once at process start-up and fails fast with a
-clear error on invalid values.
+Each binary reads the settings for its command. `config.Load` validates command
+settings at startup. Provider constructors validate their connection settings.
 
 | Variable | Binaries | Required | Default | Secret | Validation / Notes |
 |---|---|---|---|---|---|
@@ -17,7 +17,7 @@ clear error on invalid values.
 | `LOG_FORMAT` | all | No | `json` | No | `json` or `text` (local dev) |
 | `LOG_LEVEL` | all | No | `info` | No | `debug`, `info`, `warn`, `error` |
 | `DATABASE_URL` | server, worker | Yes | — | Yes | PostgreSQL 18 DSN as **`ductdelta_app`** (non-owner, `NOBYPASSRLS`) |
-| `DATABASE_OWNER_URL` | admin | Yes (admin) | — | Yes | PostgreSQL 18 DSN as **`ductdelta_owner`** (migrations, provisioning) |
+| `DATABASE_OWNER_URL` | admin | Owner commands | — | Yes | PostgreSQL 18 DSN as **`ductdelta_owner`** for migrations, provisioning and offboarding |
 | `DB_MAX_CONNS` | server, worker | No | `15` (server) / `10` (worker) | No | Integer `2..100` |
 | `DB_MIN_CONNS` | server, worker | No | `2` | No | Integer `0..DB_MAX_CONNS` |
 | `AUTH_CODE_SECRET` | server, worker | Yes (M2+) | — | Yes | Hex/base64 ≥ 32 random bytes for HMAC-SHA256 sign-in codes, web CSRF and authenticated encryption of queued codes |
@@ -30,17 +30,35 @@ clear error on invalid values.
 | `EMAIL_PROVIDER` | worker | No | `resend` | No | `resend`, `postmark`, `ses`, or `log` (dev only) |
 | `EMAIL_API_KEY` | worker | Resend/Postmark | — | Yes | Resend API key or Postmark server token |
 | `EMAIL_SES_REGION` | worker | SES, if AWS configuration has no region | AWS configuration | No | SES sending region. The AWS SDK resolves credentials using the standard chain, including workload roles |
+| `AWS_REGION` | worker | No | — | No | First region fallback when `EMAIL_SES_REGION` is empty |
+| `AWS_DEFAULT_REGION` | worker | No | — | No | Second region fallback. If all three variables are empty, the SES adapter uses the AWS SDK configuration |
 | `EMAIL_SES_CONFIGURATION_SET` | worker | No | — | No | SES configuration set for correlated send and delivery events |
 | `EMAIL_FROM` | worker | Yes (prod) | `DuctDelta <no-reply@notify.ductdelta.com>` | No | Verified sender |
-| `BLOB_ENDPOINT` | server, worker | Yes (M3+) | — | No | S3/R2 endpoint URL |
-| `BLOB_REGION` | server, worker | No | `auto` | No | `auto` for R2 |
-| `BLOB_BUCKET` | server, worker | Yes (M3+) | — | No | Primary tenant object bucket |
-| `BLOB_ACCESS_KEY` | server, worker | Yes (M3+) | — | Yes | S3/R2 access key ID |
-| `BLOB_SECRET_KEY` | server, worker | Yes (M3+) | — | Yes | S3/R2 secret access key |
+| `BLOB_ENDPOINT` | server, worker, admin | Primary storage | — | No | S3/R2 endpoint URL |
+| `BLOB_REGION` | server, worker, admin | No | `auto` | No | `auto` for R2 |
+| `BLOB_BUCKET` | server, worker, admin | Primary storage | — | No | Primary tenant object bucket |
+| `BLOB_ACCESS_KEY` | server, worker, admin | Primary storage | — | Yes | S3/R2 access key ID |
+| `BLOB_SECRET_KEY` | server, worker, admin | Primary storage | — | Yes | S3/R2 secret access key |
 | `WORKER_PROFILE` | worker | No | `pilot` | No | `pilot` for one worker or `design-point` on each of two workers. [River queue limits](15-jobs.md#1-river-queues-and-worker-concurrency) |
 | `INGEST_USE_BATCH` | worker | No | `false` | No | Enable Anthropic Message Batches API for > 20-page manuals |
 | `MAX_CONCURRENT_STEPS_PER_TENANT` | server, worker | No | `20` | No | Matches `03-quality.md` §Limits |
 | `METRICS_ADDR` | server, worker | No | `:9090` | No | Internal-only Prometheus `/metrics` listener (not internet-exposed) |
+
+The admin commands `offboarding-export download` and `offboard-tenant` use
+the primary storage settings. Run `archive-originals` in the isolated backup
+environment. It reads the restricted `ductdelta_backup` DSN from
+`ARCHIVE_DATABASE_URL` (required, secret) and the following two sets of storage
+settings. The source and destination must use distinct account endpoints and
+credentials. Set `TMPDIR` to the backup operator's private encrypted scratch
+volume for temporary copies. [Archive provisioning and retention](../ops/deployment.md#original-upload-disposition)
+
+| Source variable | Destination variable | Required | Default | Secret | Purpose |
+|---|---|---|---|---|---|
+| `ARCHIVE_SOURCE_ENDPOINT` | `ARCHIVE_DESTINATION_ENDPOINT` | Yes | — | No | HTTPS account URL with no bucket path. Loopback tests can use HTTP |
+| `ARCHIVE_SOURCE_REGION` | `ARCHIVE_DESTINATION_REGION` | No | `auto` | No | S3 signing region |
+| `ARCHIVE_SOURCE_BUCKET` | `ARCHIVE_DESTINATION_BUCKET` | Yes | — | No | Primary originals and retained copies |
+| `ARCHIVE_SOURCE_ACCESS_KEY` | `ARCHIVE_DESTINATION_ACCESS_KEY` | Yes | — | Yes | Bucket-scoped access key ID |
+| `ARCHIVE_SOURCE_SECRET_KEY` | `ARCHIVE_DESTINATION_SECRET_KEY` | Yes | — | Yes | Secret for the corresponding access key |
 
 The on-demand live benchmark reads `DUCTDELTA_RUN_LIVE_BENCH`,
 `DUCTDELTA_BENCH_CASES_DIR`, `DUCTDELTA_BENCH_RESULTS_DIR` and
