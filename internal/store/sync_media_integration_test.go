@@ -132,7 +132,7 @@ func checkDisconnectedSyncPhoto(t *testing.T, scenario string) {
 	if pendingUpload {
 		delete(data, second)
 		out := send(ctx)
-		if got := syncPhotoStatuses(t, out); !slices.Equal(got, []int{422, 424, 201}) {
+		if got := syncItemStatuses(t, out); !slices.Equal(got, []int{422, 424, 201}) {
 			t.Fatalf("before PUT, sync statuses = %v", got)
 		}
 		if err := objects.Put(ctx, second, "image/png", photo); err != nil {
@@ -211,7 +211,7 @@ func checkDisconnectedSyncPhoto(t *testing.T, scenario string) {
 	} else if pendingUpload {
 		want = []int{201, 201, 200}
 	}
-	if statuses := syncPhotoStatuses(t, out); !slices.Equal(statuses, want) {
+	if statuses := syncItemStatuses(t, out); !slices.Equal(statuses, want) {
 		t.Errorf("retry statuses %v, want %v", statuses, want)
 	}
 	if calls := objects.calls.Load(); calls != wantReads {
@@ -261,13 +261,13 @@ func checkForeignPhotoReplay(t *testing.T, ctx context.Context, owner *pgx.Conn,
 		requestCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		out := postSyncPhotos(requestCtx, h, token, raw)
 		cancel()
-		if got := syncPhotoStatuses(t, out); !slices.Equal(got, []int{404, 424}) {
+		if got := syncItemStatuses(t, out); !slices.Equal(got, []int{404, 424}) {
 			t.Fatalf("another technician's pending photo returned %v", got)
 		}
 	}
 }
 
-func syncPhotoStatuses(t *testing.T, out *httptest.ResponseRecorder) []int {
+func syncItemStatuses(t *testing.T, out *httptest.ResponseRecorder) []int {
 	t.Helper()
 	var reply struct{ Results []struct{ Status int } }
 	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &reply) != nil {

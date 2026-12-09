@@ -81,13 +81,16 @@ func checkVoiceDisconnect(t *testing.T, route string) {
 	speech := &delayedSpeech{started: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(speech.release) })
 	defer release()
-	diagnosis := app.NewDiagnosis(repo, brain.New(syntheticStepModel{}, nil), ctx, nil, fixtureAudio{})
-	diagnosis.UseTranscriber(speech)
-	t.Cleanup(diagnosis.Wait)
-	mux := http.NewServeMux()
-	web.RegisterSessions(mux, diagnosis, nil, web.Principal)
-	web.RegisterSync(mux, diagnosis)
-	handler := web.Authenticate(identity, credentials, mux)
+	newServer := func(s voice.Transcriber) (*app.Diagnosis, http.Handler) {
+		diagnosis := app.NewDiagnosis(repo, brain.New(syntheticStepModel{}, nil), ctx, nil, fixtureAudio{})
+		diagnosis.UseTranscriber(s)
+		t.Cleanup(diagnosis.Wait)
+		mux := http.NewServeMux()
+		web.RegisterSessions(mux, diagnosis, nil, web.Principal)
+		web.RegisterSync(mux, diagnosis)
+		return diagnosis, web.Authenticate(identity, credentials, mux)
+	}
+	diagnosis, handler := newServer(speech)
 	type obj = map[string]any
 	path := "/v1/sessions/" + session + "/events"
 	event := obj{"id": audioID, "kind": "audio", "payload": obj{"v": 1, "key": key, "duration_ms": 1000, "for_card_seq": 2}}
@@ -132,6 +135,16 @@ func checkVoiceDisconnect(t *testing.T, route string) {
 	case <-ctx.Done():
 		t.Fatal("a disconnected caller still waits on the speech provider")
 	}
+	if route == "event" {
+		// Another server has its own memory and shares the database claim.
+		_, handler = newServer(speech)
+		retryCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		out := send(retryCtx)
+		cancel()
+		if out.Code != http.StatusServiceUnavailable || speech.calls.Load() != 1 {
+			t.Fatalf("second server during active claim: status=%d provider calls=%d", out.Code, speech.calls.Load())
+		}
+	}
 	release()
 	diagnosis.Wait()
 	assertHistory := func() {
@@ -150,13 +163,17 @@ func checkVoiceDisconnect(t *testing.T, route string) {
 		}
 	}
 	assertHistory() // The first request is gone and nobody has replayed the audio.
+	// Completed audio remains replayable after the clip expires and even when
+	// the replacement server has no speech provider.
+	runSQL(t, ctx, owner, "UPDATE uploads SET purged_at=now() WHERE key=$1", key)
+	_, handler = newServer(nil)
 	for range 2 {
 		out := send(ctx)
 		if out.Code != 200 || !bytes.Contains(out.Body.Bytes(), []byte(audioID)) {
 			t.Fatalf("retry: %d %s", out.Code, out.Body)
 		}
 		if route != "event" {
-			statuses := syncPhotoStatuses(t, out)
+			statuses := syncItemStatuses(t, out)
 			want := []int{200}
 			if route == "grouped sync" {
 				want = append(want, 200)
