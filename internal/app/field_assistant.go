@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"math"
 	"strings"
@@ -18,10 +19,11 @@ type FieldAssistant struct {
 	repo    *store.Field
 	model   llm.FieldModel
 	budget  *store.ModelBudget
+	drafts  *draftCache
 }
 
 func NewFieldAssistant(library *Library, repo *store.Field, model llm.FieldModel, budget *store.ModelBudget) *FieldAssistant {
-	return &FieldAssistant{library: library, repo: repo, model: model, budget: budget}
+	return &FieldAssistant{library: library, repo: repo, model: model, budget: budget, drafts: newDraftCache()}
 }
 
 func (a *FieldAssistant) Identify(ctx context.Context, actor auth.Principal, key domain.UploadKey, site *domain.SiteID) (domain.Identification, error) {
@@ -101,6 +103,12 @@ func (a *FieldAssistant) Draft(ctx context.Context, actor auth.Principal, sessio
 	if err != nil || len(evidence) > 32<<10 {
 		return domain.FixDraft{}, fieldAssistantUnavailable()
 	}
+	key := draftKey{tenant: actor.TenantID, session: session, evidence: sha256.Sum256(evidence)}
+	if a.drafts != nil {
+		if draft, ok := a.drafts.get(key); ok {
+			return draft, nil
+		}
+	}
 	reservation, err := a.budget.Reserve(ctx, actor.TenantID, &session, "draft_fix", llm.FieldDraftMaximumUSD)
 	if err != nil {
 		return domain.FixDraft{}, fieldAssistantUnavailable()
@@ -118,8 +126,10 @@ func (a *FieldAssistant) Draft(ctx context.Context, actor auth.Principal, sessio
 		!draftReferencesEvidence(draft, string(evidence)) {
 		return domain.FixDraft{}, fieldAssistantUnavailable()
 	}
-	draft.FaultCodes = append([]string{}, draft.FaultCodes...)
-	draft.PartsUsed = append([]domain.FixPart{}, draft.PartsUsed...)
+	draft = copyDraft(draft)
+	if a.drafts != nil {
+		a.drafts.put(key, draft)
+	}
 	return draft, nil
 }
 
