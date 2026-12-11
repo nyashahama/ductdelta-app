@@ -40,7 +40,7 @@ export function SyncBanner() {
     attention: {
       icon: 'alert-circle-outline' as const,
       title: `${plural(sync.needsAttention, 'change')} need${sync.needsAttention === 1 ? 's' : ''} attention`,
-      detail: 'The server did not accept them. Review now',
+      detail: sync.needsAttention === 1 ? 'The server did not accept it. Tap to review.' : 'The server did not accept them. Tap to review.',
       bg: color.danger.bg,
       fg: color.danger.text,
       onPress: () => router.push('/sync/attention'),
@@ -56,7 +56,7 @@ export function SyncBanner() {
     retry: {
       icon: 'cloud-sync-outline' as const,
       title: `${plural(sync.pending, 'change')} waiting`,
-      detail: seconds > 0 ? `Trying again in ${seconds} s. Tap to send now` : 'Tap to send now',
+      detail: seconds > 0 ? `Trying again in ${seconds} s. Tap to send now.` : 'Tap to send now.',
       bg: color.unverified.bg,
       fg: color.unverified.text,
       onPress: () => void engine.trigger('manual'),

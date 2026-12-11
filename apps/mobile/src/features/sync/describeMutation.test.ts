@@ -1,6 +1,6 @@
 import type { OutboxRow } from '@/offline/outbox';
 
-import { describeMutation, describeProblem } from './describeMutation';
+import { canRetry, describeMutation, describeProblem, readableFields, serverMessage } from './describeMutation';
 
 function row(overrides: Partial<OutboxRow>): OutboxRow {
   return {
@@ -50,7 +50,63 @@ describe('describeProblem', () => {
     expect(describeProblem(row({ last_status_code: 424 }))).toMatch(/earlier change/);
     expect(describeProblem(row({ last_status_code: 403 }))).toMatch(/no longer allowed/);
     expect(describeProblem(row({ last_status_code: 404 }))).toMatch(/no longer exists/);
-    expect(describeProblem(row({ last_status_code: 422 }))).toBe('validation_failed: reported fault is too long');
+    expect(describeProblem(row({ last_status_code: 422 }))).toBe('Reported fault is too long');
     expect(describeProblem(row({ last_status_code: 400, last_error: null }))).toMatch(/could not accept/);
+  });
+});
+
+describe('serverMessage', () => {
+  it('drops the machine code and starts with a capital', () => {
+    expect(serverMessage('version_mismatch: Someone else changed this record.')).toBe('Someone else changed this record.');
+    expect(serverMessage('validation_failed: reported fault is too long')).toBe('Reported fault is too long');
+    expect(serverMessage('Plain words stay as they are')).toBe('Plain words stay as they are');
+    expect(serverMessage(null)).toBeNull();
+  });
+});
+
+describe('canRetry', () => {
+  it('does not offer a retry that would meet the same conflict', () => {
+    expect(canRetry(row({ last_status_code: 412 }))).toBe(false);
+    expect(canRetry(row({ last_status_code: 409 }))).toBe(false);
+    expect(canRetry(row({ last_status_code: 422 }))).toBe(true);
+    expect(canRetry(row({ last_status_code: 424 }))).toBe(true);
+  });
+});
+
+describe('readableFields', () => {
+  const at = (iso: string) => `at ${iso.slice(0, 10)}`;
+
+  it('keeps what a person can read and skips identifiers, versions and blanks', () => {
+    const job = {
+      id: '01a26596-3f5b-7683-9eb0-2e71d1c8e09e',
+      assigned_to: '01a26596-3f5b-7689-aedd-0052705d93f5',
+      asset_id: null,
+      external_ref: null,
+      reported_fault: 'Front desk thermostat: customer called back',
+      status: 'open',
+      opened_at: '2026-12-11T14:41:15.163455Z',
+      closed_at: null,
+      version: 2,
+      parts: [],
+    };
+    expect(readableFields(job, at)).toEqual([
+      ['Reported fault', 'Front desk thermostat: customer called back'],
+      ['Status', 'open'],
+      ['Opened at', 'at 2026-12-11'],
+    ]);
+  });
+
+  it('walks nested records and lists, and says yes or no', () => {
+    const body = { fix_record: { root_cause: 'Failed capacitor', parts: [{ part_number: 'CAP-4505', quantity: 1 }] }, callback: false };
+    expect(readableFields(body, at)).toEqual([
+      ['Fix record › root cause', 'Failed capacitor'],
+      ['Fix record › parts 1 › part number', 'CAP-4505'],
+      ['Fix record › parts 1 › quantity', '1'],
+      ['Callback', 'no'],
+    ]);
+  });
+
+  it('returns nothing for an empty change', () => {
+    expect(readableFields({}, at)).toEqual([]);
   });
 });

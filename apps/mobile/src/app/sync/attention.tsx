@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
-import { describeMutation, describeProblem } from '@/features/sync/describeMutation';
+import { canRetry, describeMutation, describeProblem, readableFields, serverMessage } from '@/features/sync/describeMutation';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -13,36 +13,16 @@ import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, EmptyState, haptics, Icon, Loading, radius, Screen, Sheet, space, Tag, Text, useToast } from '@/ui';
 import { dateTime, relativeTime } from '@/ui/format';
 
-/** Flattens a JSON object into readable `path: value` lines. */
-function lines(value: unknown, prefix = '', out: [string, string][] = []): [string, string][] {
-  if (out.length >= 40) {
-    return out;
-  }
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
-      lines(inner, prefix ? `${prefix}.${key}` : key, out);
-    }
-  } else if (Array.isArray(value)) {
-    if (value.length === 0) {
-      out.push([prefix, 'none']);
-    }
-    value.forEach((inner, index) => lines(inner, `${prefix}[${index + 1}]`, out));
-  } else {
-    out.push([prefix || 'value', value === null || value === undefined ? '—' : String(value)]);
-  }
-  return out;
-}
-
-function Details({ title, value }: { title: string; value: unknown }) {
+function Details({ title, fields }: { title: string; fields: [string, string][] }) {
   return (
     <View style={styles.details}>
       <Text variant="kicker" tone="secondary">
         {title}
       </Text>
-      {lines(value).map(([key, text]) => (
+      {fields.map(([key, text]) => (
         <View key={key} style={styles.line}>
           <Text variant="footnote" tone="secondary" style={styles.key}>
-            {key.replaceAll('_', ' ')}
+            {key}
           </Text>
           <Text variant="footnote" selectable style={styles.value}>
             {text}
@@ -59,12 +39,16 @@ function AttentionCard({ row, onRetry, onDiscard }: { row: OutboxRow; onRetry: (
   const online = useOnline();
   const label = describeMutation(row);
   const dependent = row.last_status_code === 424;
+  const retry = canRetry(row);
   let current: unknown = null;
   try {
     current = row.server_current ? JSON.parse(row.server_current) : null;
   } catch {
     current = row.server_current;
   }
+  const said = serverMessage(row.last_error);
+  const yours = readableFields(parseBody(row), dateTime);
+  const theirs = current === null ? [] : readableFields(current, dateTime);
   return (
     <Animated.View layout={LinearTransition.reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(160)} style={styles.card} testID={`attention-${row.id}`}>
       <View style={styles.top}>
@@ -85,32 +69,40 @@ function AttentionCard({ row, onRetry, onDiscard }: { row: OutboxRow; onRetry: (
       <Text variant="body">{describeProblem(row)}</Text>
       {open ? (
         <View style={styles.open}>
-          <Text variant="footnote" tone="secondary">{`Saved on this phone ${dateTime(row.created_at)} · ${row.method} ${row.path}`}</Text>
-          {row.last_error ? (
+          <Text variant="footnote" tone="secondary">{`Saved on this phone ${dateTime(row.created_at)}`}</Text>
+          {said && said !== describeProblem(row) ? (
             <Text variant="footnote" tone="secondary" selectable>
-              {`Server said: ${row.last_error}`}
+              {`Server said: ${said}`}
             </Text>
           ) : null}
-          <Details title="Your change" value={parseBody(row)} />
-          {current !== null ? <Details title="What the server has now" value={current} /> : null}
+          {yours.length > 0 ? <Details title="Your change" fields={yours} /> : null}
+          {theirs.length > 0 ? <Details title="What the server has now" fields={theirs} /> : null}
         </View>
       ) : null}
-      <View style={styles.actions}>
-        <Button
-          label="Try again"
-          icon="refresh"
-          size="regular"
-          loading={busy}
-          disabled={!online}
-          onPress={() => {
-            setBusy(true);
-            void onRetry().finally(() => setBusy(false));
-          }}
-          style={styles.flex}
-          testID="attention-retry"
-        />
-        <Button label={open ? 'Less' : 'Details'} variant="secondary" onPress={() => setOpen(!open)} style={styles.flex} />
-        <Button label="Drop" icon="delete-outline" variant="quiet" onPress={onDiscard} testID="attention-discard" />
+      <Button
+        label={open ? 'Hide details' : 'Show details'}
+        iconRight={open ? 'chevron-up' : 'chevron-down'}
+        variant="quiet"
+        onPress={() => setOpen(!open)}
+        style={styles.disclosure}
+        testID="attention-details"
+      />
+      <View style={styles.row}>
+        {retry ? (
+          <Button
+            label="Try again"
+            icon="refresh"
+            loading={busy}
+            disabled={!online}
+            onPress={() => {
+              setBusy(true);
+              void onRetry().finally(() => setBusy(false));
+            }}
+            style={styles.flex}
+            testID="attention-retry"
+          />
+        ) : null}
+        <Button label="Drop" icon="delete-outline" variant="ghost" onPress={onDiscard} style={styles.flex} testID="attention-discard" />
       </View>
     </Animated.View>
   );
@@ -212,7 +204,8 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', gap: space.md },
   key: { width: 120 },
   value: { flex: 1 },
-  actions: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
+  disclosure: { alignSelf: 'flex-start', marginLeft: -space.sm },
+  row: { flexDirection: 'row', gap: space.sm },
   sheetActions: { gap: space.sm },
   preview: { backgroundColor: color.bg.surface, borderRadius: radius.button, padding: space.md, gap: 2 },
 });

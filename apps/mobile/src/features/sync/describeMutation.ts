@@ -97,5 +97,49 @@ export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_
     case 410:
       return 'What this change was for no longer exists on the server.';
   }
-  return row.last_error ?? 'The server could not accept this change.';
+  return serverMessage(row.last_error) ?? 'The server could not accept this change.';
+}
+
+/** "version_mismatch: Someone else changed this record." → "Someone else changed this record." */
+export function serverMessage(lastError: string | null): string | null {
+  if (!lastError) {
+    return null;
+  }
+  const message = lastError.replace(/^[a-z][a-z0-9_]*: /, '');
+  return message.charAt(0).toUpperCase() + message.slice(1);
+}
+
+/** A conflict comes back the same way until someone settles it, so only other refusals retry. */
+export function canRetry(row: Pick<OutboxRow, 'last_status_code'>): boolean {
+  return row.last_status_code !== 409 && row.last_status_code !== 412;
+}
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/**
+ * Flattens a change or the server's copy into labelled lines a lead can read
+ * on site: identifiers, versions and blanks are left out, times formatted.
+ */
+export function readableFields(value: unknown, formatTime: (iso: string) => string): [string, string][] {
+  const out: [string, string][] = [];
+  const walk = (inner: unknown, path: string[]) => {
+    if (out.length >= 40 || inner === null || inner === undefined) {
+      return;
+    }
+    const key = path.at(-1) ?? '';
+    if (Array.isArray(inner)) {
+      inner.forEach((item, index) => walk(item, [...path.slice(0, -1), `${key} ${index + 1}`.trim()]));
+    } else if (typeof inner === 'object') {
+      for (const [name, item] of Object.entries(inner as Record<string, unknown>)) {
+        walk(item, [...path, name]);
+      }
+    } else if (key !== 'version' && !(typeof inner === 'string' && (uuid.test(inner) || inner === ''))) {
+      const label = path.map((part) => part.replaceAll('_', ' ')).join(' › ');
+      const text = typeof inner === 'boolean' ? (inner ? 'yes' : 'no') : typeof inner === 'string' && instant.test(inner) ? formatTime(inner) : String(inner);
+      out.push([label.charAt(0).toUpperCase() + label.slice(1), text]);
+    }
+  };
+  walk(value, []);
+  return out;
 }
