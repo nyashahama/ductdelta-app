@@ -106,7 +106,10 @@ Design points the DDL encodes:
   operator entry or its own) is reused rather than contributed again. Model
   matching therefore uses only operator entries and the tenant's own
   contributions. The tenant export includes its contributions, and deleting the
-  tenant at offboarding deletes them.
+  tenant at offboarding deletes them. Models created before `contributed_by` existed
+  (migration 00092) have no recorded contributor, because model creation is not
+  audited, so they count as operator entries. No deployment held tenant data
+  then; an operator who restores an older database must review those rows.
 - **Tenant provisioning** is an operator action under the owner role (a
   `cmd/admin provision-tenant` command, added in M2) until self-service sign-up is
   designed.
