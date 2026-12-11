@@ -1,4 +1,4 @@
-import { checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey } from './units';
+import { checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge } from './units';
 
 describe('reading checks mirror internal/domain/reading.go', () => {
   it.each([
@@ -92,5 +92,23 @@ describe('formatNumber', () => {
     expect(formatNumber(24)).toBe('24');
     expect(formatNumber(24.6)).toBe('24.6');
     expect(formatNumber(1 / 3)).toBe('0.333');
+  });
+});
+
+describe('reading gauge', () => {
+  it('shows the expected band and the reading relative to it on one scale', () => {
+    const gauge = readingGauge({ value: 80, tolerance: 40, unit: 'Pa' }, { value: 165, unit: 'Pa' });
+    expect(gauge).toMatchObject({ minimum: 0, maximum: 200, expectedBand: [0.2, 0.6], marker: 0.825, status: '45 Pa high' });
+  });
+
+  it('does not infer a reading or compare an incompatible unit', () => {
+    expect(readingGauge({ value: 80, tolerance: 40, unit: 'Pa' }, null)).toMatchObject({ marker: null, status: null });
+    expect(readingGauge({ value: 80, tolerance: 40, unit: 'Pa' }, { value: 1, unit: 'VAC' })).toMatchObject({ marker: null, status: null });
+  });
+
+  it('compares a compatible alternate unit in the same calibration', () => {
+    const gauge = readingGauge({ value: 80, tolerance: 40, unit: 'Pa' }, { value: 0.3, unit: 'inWC' });
+    expect(gauge?.marker).toBeCloseTo(0.374);
+    expect(gauge?.status).toBe('Within range');
   });
 });

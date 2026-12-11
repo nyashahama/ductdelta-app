@@ -1,4 +1,4 @@
-import type { Unit } from '@/api/schemas';
+import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
 
 type UnitSpec = {
   dimension: string;
@@ -127,4 +127,54 @@ export function formatNumber(value: number): string {
     return String(value);
   }
   return String(Math.round(value * 1000) / 1000);
+}
+
+/** Matches domain.Quantity.Convert for the alternate units offered on the keypad. */
+function readingIn(quantity: Quantity, target: Unit): number | null {
+  if (quantity.unit === target) return quantity.value;
+  if (unitSpecs[quantity.unit].dimension !== unitSpecs[target].dimension) return null;
+  switch (target) {
+    case 'psig': return quantity.value / 6.894757293168;
+    case 'kPa': return quantity.value * 6.894757293168;
+    case 'Pa': return quantity.value * 249.08891;
+    case 'inWC': return quantity.value / 249.08891;
+    case 'degF': return quantity.value * 9 / 5 + 32;
+    case 'degC': return (quantity.value - 32) * 5 / 9;
+    default: return null;
+  }
+}
+
+/** Provides a single scale for the expected interval and the technician's actual reading. */
+export function readingGauge(expected: StoredStepCard['expected'], reading: Quantity | null) {
+  if (!expected) return null;
+  const tolerance = expected.tolerance ?? 0;
+  const low = expected.value - tolerance;
+  const high = expected.value + tolerance;
+  const converted = reading ? readingIn(reading, expected.unit) : null;
+  const span = Math.max(high - low, Math.abs(expected.value) * 0.25, 0.001);
+  const rawMaximum = Math.max(0, high + span, converted ?? high);
+  const rawMinimum = Math.min(0, low - span * 0.25, converted ?? low);
+  const rawStep = (rawMaximum - rawMinimum) / 5;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 4, 5, 10].find((factor) => factor * magnitude >= rawStep) ?? 10) * magnitude;
+  const minimum = Math.floor(rawMinimum / step) * step;
+  const maximum = minimum + Math.max(5, Math.ceil((rawMaximum - minimum) / step)) * step;
+  const position = (value: number) => (value - minimum) / (maximum - minimum);
+  let status = null;
+  let outside = false;
+  if (expected.tolerance !== undefined && converted !== null) {
+    const offset = converted < low ? converted - low : converted > high ? converted - high : 0;
+    outside = Math.abs(offset) > 1e-9;
+    status = outside
+      ? `${formatNumber(Math.abs(offset))} ${unitLabel(expected.unit)} ${offset < 0 ? 'low' : 'high'}`
+      : 'Within range';
+  }
+  return {
+    minimum,
+    maximum,
+    expectedBand: [position(low), position(high)] as const,
+    marker: converted === null ? null : position(converted),
+    status,
+    outside,
+  };
 }
