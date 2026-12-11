@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/store/db"
@@ -67,6 +68,9 @@ func (f *Field) CreateEquipmentModel(ctx context.Context, actor auth.Principal, 
 			}
 			model = equipmentModel(db.CatalogueModelByIDRow(natural))
 			return nil
+		}
+		if problem, ok := errors.AsType[*pgconn.PgError](err); ok && problem.Code == "2201B" {
+			return &domain.ValidationError{Fields: []domain.FieldError{{Field: "model_pattern", Message: "Enter a valid model pattern up to 200 characters."}}}
 		}
 		if err != nil {
 			return err

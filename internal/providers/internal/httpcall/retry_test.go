@@ -28,7 +28,7 @@ func TestDoReturnsInsteadOfWaitingPastTheRetryCap(t *testing.T) {
 	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
 	done := make(chan *http.Response, 1)
 	go func() {
-		res, err := Do(server.Client(), req, 3, time.Millisecond)
+		res, err := Do(server.Client(), req, 3, time.Millisecond) //nolint:bodyclose // closed by the receiver below
 		if err != nil {
 			t.Error(err)
 		}

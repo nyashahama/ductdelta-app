@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -55,8 +56,10 @@ func TestListFixesKeepsEachRecordsDetails(t *testing.T) {
 	}
 	for _, fix := range got {
 		i := strings.TrimPrefix(fix.RootCause, "Cause ")
-		var n int
-		fmt.Sscan(i, &n)
+		n, err := strconv.Atoi(i)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(fix.PartsUsed) != n+1 || fix.PartsUsed[0].PartNumber != "P"+i+"-1" || len(fix.FaultCodes) != 1 || fix.FaultCodes[0] != "E"+i {
 			t.Errorf("fix %s parts = %+v, codes = %v", i, fix.PartsUsed, fix.FaultCodes)
 		}
@@ -67,7 +70,7 @@ func TestListFixesKeepsEachRecordsDetails(t *testing.T) {
 		if len(fix.Refrigerant) != wantRefrigerant || len(fix.Callbacks) != wantRefrigerant {
 			t.Errorf("fix %s refrigerant = %+v, callbacks = %+v", i, fix.Refrigerant, fix.Callbacks)
 		}
-		if wantRefrigerant == 1 && (fix.Refrigerant[0].ChargedLB != float64(n+1) || fix.Callbacks[0].DaysAfter != int32(n)) {
+		if wantRefrigerant == 1 && (fix.Refrigerant[0].ChargedLB != float64(n+1) || int(fix.Callbacks[0].DaysAfter) != n) {
 			t.Errorf("fix %s refrigerant = %+v, callbacks = %+v", i, fix.Refrigerant, fix.Callbacks)
 		}
 		if !strings.Contains(fix.FSMSummary, wantModel) || !strings.Contains(fix.FSMSummary, "Cause "+i) {

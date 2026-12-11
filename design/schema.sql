@@ -1715,3 +1715,11 @@ $$;
 REVOKE ALL ON FUNCTION storage_usage_observation() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION storage_usage_observation() TO ductdelta_app;
 
+
+-- 00096_catalogue_pattern_compiles.sql
+-- Matching runs patterns through PostgreSQL's regex engine, so a pattern it
+-- cannot compile would fail every match for its manufacturer. Evaluating the
+-- pattern once raises invalid_regular_expression and refuses the row.
+ALTER TABLE public.equipment_models ADD CONSTRAINT equipment_models_pattern_compiles
+  CHECK (length(model_pattern) BETWEEN 1 AND 200 AND ('' ~ model_pattern) IS NOT NULL);
+

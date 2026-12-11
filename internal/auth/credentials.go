@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"net/mail"
 	"strings"
@@ -80,7 +81,7 @@ const DeviceProofLifetime = 90 * 24 * time.Hour
 // an address cannot lock out its own devices.
 func (c *Credentials) DeviceProof(email string, issued time.Time) string {
 	var raw [8 + sha256.Size]byte
-	binary.BigEndian.PutUint64(raw[:8], uint64(issued.Unix()))
+	binary.BigEndian.PutUint64(raw[:8], uint64(max(issued.Unix(), 0))) // #nosec G115 -- clamped to non-negative
 	sum := c.deviceMAC(email, raw[:8])
 	copy(raw[8:], sum[:])
 	return base64.RawURLEncoding.EncodeToString(raw[:])
@@ -95,7 +96,11 @@ func (c *Credentials) CheckDeviceProof(email, proof string, now time.Time) bool 
 	if !hmac.Equal(sum[:], raw[8:]) {
 		return false
 	}
-	issued := time.Unix(int64(binary.BigEndian.Uint64(raw[:8])), 0)
+	seconds := binary.BigEndian.Uint64(raw[:8])
+	if seconds > math.MaxInt64 {
+		return false
+	}
+	issued := time.Unix(int64(seconds), 0) // #nosec G115 -- bounded above
 	return !issued.After(now.Add(time.Minute)) && now.Sub(issued) < DeviceProofLifetime
 }
 

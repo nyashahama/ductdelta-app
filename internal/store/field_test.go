@@ -356,3 +356,27 @@ func mustSiteID(t *testing.T, raw string) domain.SiteID {
 	}
 	return id
 }
+
+// Patterns are matched by PostgreSQL, so one its regex engine cannot compile
+// must never be stored, whoever writes it.
+func TestCataloguePatternsMustCompileInPostgres(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	if _, err := f.owner.Exec(ctx, `INSERT INTO manufacturers (name) VALUES ('Pattern maker')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range []string{`^(?P<family>48TC)$`, `^48TC(`} {
+		if _, err := f.owner.Exec(ctx, `INSERT INTO equipment_models (manufacturer_id,family,model_pattern,kind)
+			SELECT id,$1,$1,'other' FROM manufacturers WHERE name='Pattern maker'`, pattern); err == nil {
+			t.Errorf("stored pattern %q that PostgreSQL cannot compile", pattern)
+		}
+	}
+	// Go's POSIX syntax accepts a repeated quantifier; PostgreSQL's engine does not.
+	id, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d51")
+	_, _, err := f.app.CreateEquipmentModel(ctx, f.lead, domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: id, Manufacturer: "Pattern maker", Family: "Engine gap", Kind: "other"}, ModelPattern: "^48TC{1,2}{3}",
+	})
+	if validation, ok := errors.AsType[*domain.ValidationError](err); !ok || validation.Fields[0].Field != "model_pattern" {
+		t.Fatalf("pattern PostgreSQL rejects = %v", err)
+	}
+}
