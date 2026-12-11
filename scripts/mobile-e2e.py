@@ -196,6 +196,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("site-chosen")).to_be_visible()
     page.get_by_test_id("save-unit").click()
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
+    expect(page.get_by_test_id("job-primary")).to_be_enabled(timeout=WAIT)
     shot(page, "07-job-with-unit")
     page.go_back()
 

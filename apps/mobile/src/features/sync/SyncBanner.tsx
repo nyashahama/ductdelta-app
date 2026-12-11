@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import Animated, { FadeInUp, FadeOutUp, ReduceMotion } from 'react-native-reanimated';
+import Animated, { FadeInUp, ReduceMotion } from 'react-native-reanimated';
 
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -91,7 +91,6 @@ export function SyncBanner() {
   return (
     <Animated.View
       entering={FadeInUp.duration(200).reduceMotion(ReduceMotion.System)}
-      exiting={FadeOutUp.duration(160)}
       accessibilityLiveRegion="polite"
       testID="sync-banner"
     >
