@@ -130,3 +130,38 @@ it('only waits for a new card when the submitted event can advance the current s
   expect(answersCurrentCard({ ...feedback, payload: { ...feedback.payload, request_alternative: false } }, current)).toBe(false);
   expect(answersCurrentCard({ ...feedback, payload: { ...feedback.payload, request_alternative: true } }, current)).toBe(true);
 });
+
+describe('a technician revisiting an answer', () => {
+  it('keeps the original server sequence through repeated corrections', () => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1), event('reading', { for_card_seq: 2, quantity: { value: 2, unit: 'VAC' } })];
+    for (const value of [21, 24]) {
+      events.push(event('correction', { corrects_seq: 3, replacement: { v: 1, for_card_seq: 2, quantity: { value, unit: 'VAC' } } }));
+      const view = deriveSession(events);
+      expect(view.lastAnswer).toMatchObject({ seq: 3, cardSeq: 2 });
+      expect(view.steps[0]?.correctedBy).toMatchObject({ quantity: { value } });
+    }
+  });
+
+  it('does not redisplay a rejected conclusion after generation fails', () => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1, { kind: 'conclude', conclusion: { cause: 'Failure', action: 'Inspect', confidence: 0.8 } }),
+      event('conclusion_rejected', { card_seq: 2, reason: 'Different cause' }), event('error', { code: 'brain_unavailable' }, 'system')];
+    expect(deriveSession(events)).toMatchObject({ position: 'unavailable', awaiting: null, conclusion: null });
+    events.push(card(3, 2));
+    expect(deriveSession(events)).toMatchObject({ position: 'card', lastError: null });
+  });
+});
+
+it('only marks the current proposal accepted, even across a correction and a second proposal', () => {
+  const proposal = { kind: 'conclude', conclusion: { cause: 'Contactor', confidence: 0.8, action: 'Replace' } };
+  const events = [event('symptom', { text: 'x' }), card(1, 1), event('reading', { for_card_seq: 2, quantity: { value: 2, unit: 'VAC' } }),
+    card(3, 2, proposal), event('conclusion_accepted', { card_seq: 4 })];
+  expect(deriveSession(events).accepted).toBe(true);
+  events.push(event('correction', { corrects_seq: 3, replacement: { v: 1, for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } } }));
+  expect(deriveSession(events).accepted).toBe(false);
+  events.push(card(6, 3, proposal));
+  expect(deriveSession(events).accepted).toBe(false);
+  events.push(event('conclusion_rejected', { card_seq: 4, reason: 'Old decision' }));
+  expect(deriveSession(events).conclusion?.cardSeq).toBe(7);
+  events.push(event('conclusion_accepted', { card_seq: 7 }));
+  expect(deriveSession(events).accepted).toBe(true);
+});

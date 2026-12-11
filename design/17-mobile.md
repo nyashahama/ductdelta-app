@@ -361,6 +361,12 @@ measurement with a reason. Typed answers are available on questions and inspecti
 The instrument and before-and-after repair report use the same conversions
 and tolerance boundary as the server. Preserve the recorded unit on the report.
 
+A technician can correct the last reading or typed answer even after a
+conclusion. Repeated corrections target the original event. Accepting or
+rejecting a proposal names its card sequence, including while offline.
+Only an explicit acceptance of the current proposal counts on a repair.
+A technician can return to review without submitting the same decision twice.
+
 A technician can enter a follow-up measurement in the original unit during
 repair review. The report encodes it as the first line of the service notes
 with the source sequence and original reading. The same notes travel through

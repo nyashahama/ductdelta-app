@@ -78,8 +78,12 @@ func conclusionCard(event *domain.Event, row sessionRow) error {
 	if err := json.Unmarshal(event.Payload, &p); err != nil {
 		return domain.ErrBadRequest
 	}
-	// The HTTP decision names the latest card implicitly. On a retry, preserve
-	// the target of that exact persisted event even if the session has moved on.
+	// An explicit target must survive replay unchanged. The reducer checks it
+	// against the current proposal, and duplicateEvent checks the original payload.
+	if p.CardSeq != 0 {
+		return nil
+	}
+	// Older clients omit the target. Preserve the first decision on retry.
 	for _, old := range row.Events {
 		if old.ID == event.ID {
 			var previous domain.ConclusionPayload

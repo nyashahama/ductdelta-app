@@ -33,7 +33,7 @@ export default function CloseSession() {
   const job = useJob(session.data?.job_id);
   const [manual, setManual] = useState(manualParam === '1');
   const draft = useQuery({
-    queryKey: ['fix-draft', id],
+    queryKey: ['fix-draft', id, session.data?.events.at(-1)?.seq],
     enabled: !!session.data && online && !manual,
     queryFn: () => getFixDraft(api, id),
     staleTime: Infinity,
@@ -55,7 +55,7 @@ export default function CloseSession() {
 
   const events = [...session.data.events, ...queuedEvents(rows, id, session.data.events)];
   const view = deriveSession(events, session.data.status);
-  const accepted = events.some((e) => e.kind === 'conclusion_accepted');
+  const accepted = !manual && view.accepted;
   const unitRefrigerant = job.data?.asset?.refrigerant ?? null;
   const unitName = equipmentName(job.data?.asset);
 

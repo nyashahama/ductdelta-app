@@ -114,7 +114,7 @@ export default function JobDetailScreen() {
   } else if (actions.identify && !hasUnit) {
     primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
   } else if (open && activeSession?.status === 'concluded') {
-    primary = { label: 'Review repair', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id: activeSession.id } }) };
+    primary = { label: 'Review conclusion', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
   } else if (open && activeSession) {
     primary = { label: 'Resume diagnosis', icon: 'arrow-right', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
   } else if (open && hasUnit) {

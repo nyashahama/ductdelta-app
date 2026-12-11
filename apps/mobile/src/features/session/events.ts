@@ -47,7 +47,11 @@ function queued(row: OutboxRow, tail: string): { id: string; kind: EventKind; pa
         ? {
             id: body.event_id,
             kind: body.decision === 'accept' ? 'conclusion_accepted' : 'conclusion_rejected',
-            payload: body.reason ? { v: 1, reason: body.reason } : { v: 1 },
+            payload: {
+              v: 1,
+              ...(typeof body.card_seq === 'number' ? { card_seq: body.card_seq } : {}),
+              ...(body.reason ? { reason: body.reason } : {}),
+            },
           }
         : null;
     case 'abandon':

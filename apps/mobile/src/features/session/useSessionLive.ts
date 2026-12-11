@@ -189,14 +189,14 @@ export function useSessionLive(id: string, { detached = false }: { detached?: bo
   );
 
   const decide = useCallback(
-    async (decision: 'accept' | 'reject', reason?: string): Promise<MutationOutcome> => {
+    async (decision: 'accept' | 'reject', cardSeq: number, reason?: string): Promise<MutationOutcome> => {
       const eventId = uuidv7();
       return engine.submit({
         id: eventId,
         resourceId: id,
         method: 'POST',
         path: `/v1/sessions/${id}/conclusion`,
-        body: reason ? { event_id: eventId, decision, reason } : { event_id: eventId, decision },
+        body: { event_id: eventId, decision, card_seq: cardSeq, ...(reason ? { reason } : {}) },
       });
     },
     [engine, id],
@@ -216,8 +216,6 @@ export function useSessionLive(id: string, { detached = false }: { detached?: bo
     [engine, id],
   );
 
-  const retry = useCallback(() => send({ id: uuidv7(), kind: 'resumed', payload: { v: 1 } }), [send]);
-
   return {
     query,
     view,
@@ -228,6 +226,5 @@ export function useSessionLive(id: string, { detached = false }: { detached?: bo
     send,
     decide,
     abandon,
-    retry,
   };
 }

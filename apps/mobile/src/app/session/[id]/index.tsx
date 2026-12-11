@@ -67,6 +67,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [error, setError] = useState<string | null>(null);
   const [alternative, setAlternative] = useState(true);
   const [deciding, setDeciding] = useState(false);
+  const submitting = useRef(false);
 
   const unitName = equipmentName(job.data?.asset) ?? 'Diagnosis';
   const site = job.data?.asset?.site_name;
@@ -78,7 +79,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
   const showCard = view?.position === 'card' && card !== null && !waiting;
   const instrument = showCard && card.kind === 'test' && (!!draft?.text || !online);
-  const correctable = view?.lastAnswer && view.status === 'active' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
+  const correctable = view?.lastAnswer && view.position !== 'closed' && Number.isInteger(view.lastAnswer.seq) ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
   const editReading = originalAnswer?.kind === 'reading' && (sheet === 'correct' || sheet === 'correctPad');
   const dark = instrument || editReading;
@@ -137,13 +138,14 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
 
   function answer(event: TechEventInput, attachments: AttachmentInput[] = [], onSaved?: (online: boolean) => void) {
+    if (submitting.current) return;
+    submitting.current = true;
     setSheet(null);
     setError(null);
     if (card && (answersCurrentCard(event, card) || event.kind === 'correction')) setSentFor(card.seq);
     haptics.press();
     void live.send(event, attachments).then((outcome) => {
       if (outcome.state === 'rejected') {
-        setSentFor(null);
         setError(outcome.message);
         haptics.error();
       } else {
@@ -151,9 +153,11 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         if (outcome.state === 'applied' && event.kind === 'audio') void query.refetch();
       }
     }).catch((failure: unknown) => {
-      setSentFor(null);
       setError(describeError(failure));
       haptics.error();
+    }).finally(() => {
+      submitting.current = false;
+      setSentFor(null);
     });
   }
 
@@ -210,39 +214,64 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   }
 
   async function accept() {
+    if (submitting.current || !view?.conclusion) return;
+    if (view.accepted) {
+      router.push({ pathname: '/session/[id]/close', params: { id } });
+      return;
+    }
+    submitting.current = true;
     setDeciding(true);
     try {
-      const outcome = await live.decide('accept');
+      const outcome = await live.decide('accept', view.conclusion.cardSeq);
       if (outcome.state === 'rejected') {
         setError(outcome.message);
         return;
       }
       haptics.success();
       router.push({ pathname: '/session/[id]/close', params: { id } });
+    } catch (failure) {
+      setError(describeError(failure));
     } finally {
+      submitting.current = false;
       setDeciding(false);
     }
   }
 
   async function reject(reason: string) {
+    if (submitting.current || !view?.conclusion) return;
+    submitting.current = true;
     setSheet(null);
-    const outcome = await live.decide('reject', reason);
-    if (outcome.state === 'rejected') {
-      setError(outcome.message);
-    } else {
-      toast('DuctDelta will keep diagnosing.');
+    setDeciding(true);
+    try {
+      const outcome = await live.decide('reject', view.conclusion.cardSeq, reason);
+      if (outcome.state === 'rejected') setError(outcome.message);
+      else toast(outcome.state === 'queued' ? 'Decision saved on this phone' : 'DuctDelta will keep diagnosing.');
+    } catch (failure) {
+      setError(describeError(failure));
+    } finally {
+      submitting.current = false;
+      setDeciding(false);
     }
   }
 
   async function abandon(reason: keyof typeof abandonReasonLabels, note: string) {
+    if (submitting.current) return;
+    submitting.current = true;
     setSheet(null);
-    const outcome = await live.abandon(reason, note || undefined);
-    if (outcome.state === 'rejected') {
-      setError(outcome.message);
-      return;
+    try {
+      const outcome = await live.abandon(reason, note || undefined);
+      if (outcome.state === 'rejected') {
+        setError(outcome.message);
+        return;
+      }
+      toast(outcome.state === 'applied' ? 'Diagnosis ended' : 'Saved on this phone. It will send when you are back online.');
+      if (live.jobId) router.dismissTo({ pathname: '/job/[id]', params: { id: live.jobId } });
+      else leave();
+    } catch (failure) {
+      setError(describeError(failure));
+    } finally {
+      submitting.current = false;
     }
-    toast(outcome.state === 'applied' ? 'Diagnosis ended' : 'Saved on this phone. It will send when you are back online.');
-    router.back();
   }
 
   const active = view.status === 'active' || view.status === 'concluded';
@@ -254,7 +283,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: 'Correct my last answer', onPress: openCorrection }] : []),
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: 'Add a note', detail: 'Something DuctDelta should know', onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera('evidence') }] : []),
-    ...(active ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id } }) }] : []),
+    ...(active ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
     ...(live.jobId ? [{ icon: 'briefcase-outline' as IconName, label: 'View job', onPress: () => router.push({ pathname: '/job/[id]', params: { id: live.jobId! } }) }] : []),
     ...(active ? [{ icon: 'close-octagon-outline' as IconName, label: 'End diagnosis', detail: 'Stop without a fix record', danger: true, onPress: () => setSheet('abandon'), testID: 'menu-abandon' }] : []),
   ];
@@ -398,7 +427,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                     ? 'Your company’s assistant budget is used up for now. You can still close out with what you found.'
                     : view.lastError?.message || 'The assistant is unavailable right now. Your answers are saved.'}
                 </Banner>
-                {view.lastError?.code !== 'budget_exceeded' ? <Button label="Try again" icon="refresh" size="large" block onPress={() => void live.retry()} testID="retry" /> : null}
+                {view.lastError?.code !== 'budget_exceeded' ? <Button label="Try again" icon="refresh" size="large" block onPress={() => answer({ id: uuidv7(), kind: 'resumed', payload: { v: 1 } })} testID="retry" /> : null}
                 <Button label="Close out with what I found" variant="ghost" size="large" block onPress={() => router.push({ pathname: '/session/[id]/close', params: { id } })} />
               </View>
             ) : null}

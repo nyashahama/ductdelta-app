@@ -752,6 +752,7 @@ paths:
               properties:
                 event_id: { $ref: '#/components/schemas/Id' }
                 decision: { type: string, enum: [accept, reject] }
+                card_seq: { type: integer, minimum: 1, description: Proposal shown to the technician. Supply when queueing a decision. A different current proposal returns 409. }
                 reason: { type: string, maxLength: 2000, description: Required when rejecting. }
       responses:
         '200': { $ref: '#/components/responses/EventAppended' }

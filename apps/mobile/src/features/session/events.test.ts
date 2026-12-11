@@ -104,3 +104,9 @@ describe('queuedEvents', () => {
     ]);
   });
 });
+
+it('ties a queued conclusion decision to the proposal the technician saw', () => {
+  const pending = row(1, `/v1/sessions/${sessionId}/conclusion`, { event_id: 'decision', decision: 'accept', card_seq: 6 });
+  const [decision] = queuedEvents([pending], sessionId, [symptom]);
+  expect(decision?.payload).toEqual({ v: 1, card_seq: 6 });
+});

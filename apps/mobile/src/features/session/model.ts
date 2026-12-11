@@ -39,6 +39,7 @@ export type SessionView = {
   lastError: { code: string; message: string } | null;
   hypotheses: Hypothesis[];
   conclusion: (Conclusion & { cardSeq: number }) | null;
+  accepted: boolean;
   steps: StepRecord[];
   lastAnswer: { seq: number; cardSeq: number; kind: 'reading' | 'answer' } | null;
   lastSeq: number;
@@ -124,6 +125,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
           break;
         }
         latest = card;
+        lastError = null;
         awaiting = card;
         hypotheses = card.hypotheses;
         steps.set(card.seq, { card, response: null, correctedBy: null });
@@ -172,7 +174,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         const corrects = num(p.corrects_seq);
         const replacement = (p.replacement ?? {}) as Payload;
         const cardSeq = corrects !== null ? answered.get(corrects) : undefined;
-        if (cardSeq !== undefined) {
+        if (cardSeq !== undefined && corrects !== null) {
           const step = steps.get(cardSeq);
           const kind = replacement.quantity ? 'reading' : 'answer';
           const r: Response =
@@ -182,8 +184,8 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
           if (step) {
             step.correctedBy = r;
           }
-          answered.set(event.seq, cardSeq);
-          lastAnswer = { seq: event.seq, cardSeq, kind };
+          // A further correction still targets the original reading or answer.
+          lastAnswer = { seq: corrects, cardSeq, kind };
         }
         awaiting = null;
         conclusion = null;
@@ -200,6 +202,8 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         }
         break;
       case 'conclusion_rejected':
+        if (p.card_seq !== undefined && p.card_seq !== conclusion?.cardSeq) break;
+        awaiting = null;
         conclusion = null;
         status = 'active';
         lastTrigger = event.seq;
@@ -247,6 +251,8 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
     lastError,
     hypotheses,
     conclusion,
+    accepted: status === 'concluded' && !!conclusion && events.some((e) =>
+      e.kind === 'conclusion_accepted' && e.payload.card_seq === conclusion?.cardSeq),
     steps: [...steps.values()].sort((a, b) => a.card.seq - b.card.seq),
     lastAnswer,
     lastSeq: events.reduce((max, e) => Math.max(max, e.seq), 0),

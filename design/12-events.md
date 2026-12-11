@@ -38,7 +38,7 @@ since events are never rewritten).
 | `note` | tech | `text` | Any status except `closed`, `abandoned` | `POST …/events` |
 | `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `source_refs[]?`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
 | `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event or newer attempt | Brain |
-| `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded` | `POST …/conclusion` |
+| `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded`. Mobile sends its `card_seq` to prevent a queued decision applying to a new proposal. Older clients can omit it | `POST …/conclusion` |
 | `conclusion_rejected` | tech | `card_seq`, `reason` | Same | `POST …/conclusion` |
 | `error` | system | `for_seq`, `code` (`brain_unavailable`, `budget_exceeded`, `invalid_card`, `internal`), `message` | Generation failed after retries | Brain / sweeper |
 | `abandoned` | tech or system | `reason` (`fixed_without_app`, `wrong_asset`, `escalated`, `idle_timeout`, `other`), `note?` | Status `active` or `concluded` | `POST …/abandon`, idle sweep (7 days) |

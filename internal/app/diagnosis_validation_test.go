@@ -21,6 +21,10 @@ func TestValidateTechEventBoundary(t *testing.T) {
 		{domain.EventNote, `{"v":1,"text":" "}`, domain.ErrValidation},
 		{domain.EventReading, `{"v":1,"for_card_seq":1,"quantity":{"value":700,"unit":"VAC"}}`, domain.ErrValidation},
 		{domain.EventReading, `{"v":1,"for_card_seq":1,"quantity":{"value":700,"unit":"VAC"},"confirmed_out_of_range":true}`, nil},
+		{domain.EventConclusionAccepted, `{"v":1,"card_seq":6}`, nil},
+		{domain.EventConclusionRejected, `{"v":1,"card_seq":6,"reason":"Different cause"}`, nil},
+		{domain.EventConclusionAccepted, `{"v":1,"card_seq":-1}`, domain.ErrValidation},
+		{domain.EventConclusionRejected, `{"v":1,"card_seq":6}`, domain.ErrValidation},
 		{domain.EventAbandoned, `{"v":1,"reason":"idle_timeout"}`, domain.ErrValidation},
 	} {
 		err := validateTechEvent(domain.Event{ID: valid, Kind: tc.kind, Payload: json.RawMessage(tc.data)})

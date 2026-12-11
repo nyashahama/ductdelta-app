@@ -233,6 +233,7 @@ func (s sessionRoutes) conclusion(w http.ResponseWriter, r *http.Request, p auth
 	input, err := readSessionBody[struct {
 		EventID  domain.EventID `json:"event_id"`
 		Decision string         `json:"decision"`
+		CardSeq  *int64         `json:"card_seq"`
 		Reason   string         `json:"reason"`
 	}](w, r)
 	if err != nil {
@@ -247,7 +248,14 @@ func (s sessionRoutes) conclusion(w http.ResponseWriter, r *http.Request, p auth
 	default:
 		return domain.ErrValidation
 	}
-	data, err := json.Marshal(domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, Reason: input.Reason})
+	payload := domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, Reason: input.Reason}
+	if input.CardSeq != nil {
+		if *input.CardSeq < 1 {
+			return domain.ErrValidation
+		}
+		payload.CardSeq = *input.CardSeq
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}

@@ -13,6 +13,7 @@ import sys
 import tempfile
 import textwrap
 import time
+import urllib.error
 import urllib.request
 
 from PIL import Image, ImageDraw, ImageFont
@@ -106,6 +107,17 @@ def api(method, path, token, body=None, headers=None):
     )
     with urllib.request.urlopen(request, timeout=10) as reply:
         return reply.headers, json.loads(reply.read() or b"null")
+
+
+def check_stale_conclusion(token, session_id, stale_card_seq):
+    # Another phone could replace a proposal while this decision waits offline.
+    try:
+        api("POST", f"/v1/sessions/{session_id}/conclusion", token,
+            {"event_id": "01999724-7596-7707-8a20-fd53f31d5777", "decision": "accept", "card_seq": stale_card_seq})
+    except urllib.error.HTTPError as error:
+        assert error.code == 409, (error.code, error.read()[:256])
+    else:
+        raise AssertionError("accepted a different proposal")
 
 
 def sign_in_code(email):
@@ -346,6 +358,11 @@ def field_day(page, context):
     expect(page.get_by_test_id("conclusion-cause")).to_contain_text("2.1")
     shot(page, "14-conclusion")
     audit(page, "conclusion")
+
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    _, diagnosed = api("GET", f"/v1/jobs/{day['diagnose_job']}", token)
+    session_id = diagnosed["session"]["id"]
+    check_stale_conclusion(token, session_id, 2)
 
     step("close out with the drafted fix record")
     page.get_by_test_id("accept-conclusion").click()

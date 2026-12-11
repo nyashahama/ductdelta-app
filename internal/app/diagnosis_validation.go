@@ -132,7 +132,7 @@ func validateTechPayload(kind domain.EventKind, data json.RawMessage) error {
 		if err != nil {
 			return err
 		}
-		valid = p.CardSeq == 0 && (kind == domain.EventConclusionAccepted && eventText(p.Reason, 0, 2000) ||
+		valid = p.CardSeq >= 0 && (kind == domain.EventConclusionAccepted && eventText(p.Reason, 0, 2000) ||
 			kind == domain.EventConclusionRejected && eventText(p.Reason, 1, 2000))
 	default:
 		return domain.ErrInvalidTransition
