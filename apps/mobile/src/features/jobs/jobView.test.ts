@@ -3,7 +3,7 @@ import type { JobDetail } from '@/api/schemas';
 import type { OutboxRow } from '@/offline/outbox';
 
 import { jobView } from './jobView';
-import { localJobs } from './queries';
+import { localJobs, mergeJobs } from './queries';
 
 const jobId = '0190a6e4-0000-7000-8000-000000000001';
 const assetId = '0190a6e4-0000-7000-8000-000000000002';
@@ -70,6 +70,13 @@ describe('jobView', () => {
     expect(view?.pendingClose).toBe(true);
   });
 
+  it('notices a queued cancellation until the server refuses it', () => {
+    const cancel = (status: OutboxRow['status']) => [row(1, 'POST', `/v1/jobs/${jobId}/cancel`, {}, jobId, status)];
+    expect(jobView(jobId, server, null, cancel('pending'))?.pendingCancel).toBe(true);
+    expect(jobView(jobId, server, null, cancel('needs_attention'))?.pendingCancel).toBe(false);
+    expect(jobView(jobId, server, null, [])?.pendingCancel).toBe(false);
+  });
+
   it('flags the saved copy it is showing', () => {
     const view = jobView(jobId, { ...server, _offline: { savedAt: '2026-12-11T07:00:00Z' } } as JobDetail, null, []);
     expect(view?.offlineCopy).toBe('2026-12-11T07:00:00Z');
@@ -87,5 +94,26 @@ describe('localJobs', () => {
       [jobId, 'Noisy', 'waiting'],
       [assetId, null, 'rejected'],
     ]);
+  });
+});
+
+describe('mergeJobs', () => {
+  it('puts unsent jobs first and marks queued cancellations and close-outs', () => {
+    const other = { ...server, id: assetId };
+    const rows = [
+      row(1, 'POST', '/v1/jobs', { id: '0190a6e4-0000-7000-8000-000000000009' }, '0190a6e4-0000-7000-8000-000000000009'),
+      row(2, 'POST', `/v1/jobs/${jobId}/cancel`, {}),
+      row(3, 'POST', `/v1/jobs/${assetId}/close`, { fix_record: {} }, assetId),
+    ];
+    expect(mergeJobs([server, other], rows).map((j) => [j.id, j.local, j.pending])).toEqual([
+      ['0190a6e4-0000-7000-8000-000000000009', 'waiting', undefined],
+      [jobId, undefined, 'cancel'],
+      [assetId, undefined, 'close'],
+    ]);
+  });
+
+  it('leaves a refused cancellation to Needs attention', () => {
+    const rows = [row(1, 'POST', `/v1/jobs/${jobId}/cancel`, {}, jobId, 'needs_attention')];
+    expect(mergeJobs([server], rows)[0]?.pending).toBeUndefined();
   });
 });

@@ -41,8 +41,11 @@ export default function JobDetailScreen() {
   const { job, pendingAsset } = view;
   const asset = job.asset ?? null;
   const session = job.session ?? null;
-  const status = jobStatusLook(view.pendingClose ? 'closed' : job.status);
-  const open = (job.status === 'open' || job.status === 'in_progress') && !view.pendingClose;
+  const status = view.pendingCancel
+    ? ({ label: 'Cancelling', tone: 'neutral', icon: 'close-circle-outline' } as const)
+    : jobStatusLook(view.pendingClose ? 'closed' : job.status);
+  const open = (job.status === 'open' || job.status === 'in_progress') && !view.pendingClose && !view.pendingCancel;
+  const waiting = view.local || view.pendingClose || view.pendingCancel;
   const unitName = equipmentName(asset) ?? (pendingAsset ? equipmentName(pendingAsset) : null);
   const hasUnit = !!asset || !!pendingAsset;
   const activeSession = session && (session.status === 'active' || session.status === 'concluded') ? session : null;
@@ -124,18 +127,19 @@ export default function JobDetailScreen() {
         <Animated.View entering={FadeIn.duration(200)} style={styles.head}>
           <View style={styles.kicker}>
             <Tag label={status.label} tone={status.tone} icon={status.icon} />
+            {waiting ? <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /> : null}
             <Text variant="footnote" tone="muted">
               Opened {relativeTime(job.opened_at).toLowerCase()}
             </Text>
           </View>
           <Text variant="title1">{job.reported_fault || 'No fault reported'}</Text>
+          {view.local ? (
+            <Text variant="callout" tone="secondary">
+              Saved on this phone. Your team sees it once it sends.
+            </Text>
+          ) : null}
         </Animated.View>
 
-        {view.local ? (
-          <Banner tone="offline" title="Waiting to send">
-            This job is saved on this phone. It will appear for your team once it sends.
-          </Banner>
-        ) : null}
         {view.offlineCopy ? (
           <Banner tone="info" icon="cloud-off-outline">
             {`Showing the copy saved ${relativeTime(view.offlineCopy).toLowerCase()}.`}

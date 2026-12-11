@@ -12,6 +12,8 @@ export type JobView = {
   pendingAsset: PendingAsset | null;
   /** A close-out saved on this phone that is still waiting to send. */
   pendingClose: boolean;
+  /** A cancellation waiting to send. A refused one shows under Needs attention instead. */
+  pendingCancel: boolean;
   offlineCopy: string | null;
 };
 
@@ -59,5 +61,6 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
     }
   }
   const pendingClose = rows.some((r) => r.method === 'POST' && r.path === `/v1/jobs/${id}/close`);
-  return { job, local: !server, pendingAsset, pendingClose, offlineCopy: server?._offline?.savedAt ?? null };
+  const pendingCancel = rows.some((r) => r.method === 'POST' && r.path === `/v1/jobs/${id}/cancel` && r.status !== 'needs_attention');
+  return { job, local: !server, pendingAsset, pendingClose, pendingCancel, offlineCopy: server?._offline?.savedAt ?? null };
 }

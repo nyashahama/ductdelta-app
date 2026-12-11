@@ -9,7 +9,11 @@ import { deletePageImages, downloadPageImage } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 
-export type JobListItem = Job & { local?: 'waiting' | 'rejected' };
+export type JobListItem = Job & {
+  local?: 'waiting' | 'rejected';
+  /** A cancellation or close-out saved on this phone, still waiting to send. */
+  pending?: 'cancel' | 'close';
+};
 
 export function useJobs(assigned: 'me' | 'anyone') {
   const api = useApi();
@@ -110,11 +114,21 @@ export function localJobs(rows: OutboxRow[]): JobListItem[] {
     });
 }
 
+/** Unsent jobs first, then the server's, with queued endings laid over them. */
+export function mergeJobs(server: Job[] | undefined, rows: OutboxRow[]): JobListItem[] {
+  const known = new Set((server ?? []).map((j) => j.id));
+  const pending = new Map<string, 'cancel' | 'close'>();
+  for (const row of rows) {
+    const ending = /^\/v1\/jobs\/([^/]+)\/(cancel|close)$/.exec(row.path);
+    if (row.method === 'POST' && ending && row.status !== 'needs_attention') {
+      pending.set(ending[1] ?? '', ending[2] as 'cancel' | 'close');
+    }
+  }
+  return [...localJobs(rows).filter((j) => !known.has(j.id)), ...(server ?? []).map((j) => (pending.has(j.id) ? { ...j, pending: pending.get(j.id) } : j))];
+}
+
 export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): JobListItem[] {
-  return useMemo(() => {
-    const known = new Set((server ?? []).map((j) => j.id));
-    return [...localJobs(rows).filter((j) => !known.has(j.id)), ...(server ?? [])];
-  }, [server, rows]);
+  return useMemo(() => mergeJobs(server, rows), [server, rows]);
 }
 
 /**

@@ -2,18 +2,28 @@ import { StyleSheet, View } from 'react-native';
 
 import type { JobDetail } from '@/api/schemas';
 import type { Cached } from '@/offline/cache';
+import { useOnline } from '@/offline/network';
 import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '@/ui/format';
 import { Card, color, Icon, Skeleton, space, Tag, Text } from '@/ui';
 
 import type { JobListItem } from './queries';
 
+const pendingLook = {
+  cancel: { label: 'Cancelling', tone: 'neutral', icon: 'close-circle-outline' },
+  close: { label: 'Closing', tone: 'neutral', icon: 'check-circle-outline' },
+} as const;
+
 export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Cached<JobDetail>; onPress: () => void }) {
-  const status = jobStatusLook(job.status);
+  const online = useOnline();
+  const status = job.pending ? pendingLook[job.pending] : jobStatusLook(job.status);
   const name = equipmentName(detail?.asset);
   const site = detail?.asset?.site_name;
   const session = detail?.session;
-  const done = job.status === 'closed' || job.status === 'cancelled';
+  const done = job.status === 'closed' || job.status === 'cancelled' || !!job.pending;
   const title = name ?? (job.asset_id ? null : 'Unit not identified');
+  const waiting = job.local === 'waiting' || !!job.pending;
+  // Offline, the banner above the list already says these are saved copies.
+  const savedCopy = !!detail?._offline && !waiting && online;
   return (
     <Card
       tone="outline"
@@ -28,14 +38,14 @@ export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Ca
         </View>
         <View style={styles.heading}>
           {title ? (
-            <Text variant="headline" numberOfLines={1}>
+            <Text variant="headline" numberOfLines={2}>
               {title}
             </Text>
           ) : (
             <Skeleton width="60%" height={20} />
           )}
           <Text variant="subhead" tone="secondary" numberOfLines={1}>
-            {site ?? (job.asset_id ? ' ' : 'Identify it to start a diagnosis')}
+            {site ?? (job.asset_id ? ' ' : done ? 'No unit recorded' : 'Identify it to start a diagnosis')}
           </Text>
         </View>
         <Tag label={status.label} tone={status.tone} />
@@ -62,9 +72,9 @@ export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Ca
           </>
         ) : null}
         <View style={styles.flex} />
-        {job.local === 'waiting' ? <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /> : null}
+        {waiting ? <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /> : null}
         {job.local === 'rejected' ? <Tag label="Not accepted" tone="danger" icon="alert-circle-outline" /> : null}
-        {detail?._offline ? <Tag label="Saved copy" tone="neutral" icon="cloud-off-outline" /> : null}
+        {savedCopy ? <Tag label="Saved copy" tone="neutral" icon="cloud-off-outline" /> : null}
       </View>
     </Card>
   );
