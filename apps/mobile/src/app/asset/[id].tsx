@@ -1,11 +1,11 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
 
 import { describeError } from '@/api/errors';
 import { useAsset } from '@/features/jobs/queries';
 import { Banner, Card, color, EmptyState, Icon, Loading, PressableScale, Screen, SectionHeader, space, Tag, Text } from '@/ui';
-import { equipmentName, jobStatusLook, longDate, outcomeLook, relativeTime } from '@/ui/format';
+import { calendarDate, equipmentName, jobStatusLook, outcomeLook, relativeTime } from '@/ui/format';
 
 function Spec({ label, value }: { label: string; value: string | null | undefined }) {
   return (
@@ -36,14 +36,21 @@ export default function AssetScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: equipmentName(unit) ?? 'Unit' }} />
       <Screen topInset={false} refreshing={asset.isRefetching} onRefresh={() => void asset.refetch()}>
         <View style={styles.head}>
           <View style={styles.icon}>
             <Icon name="hvac" size={32} tint={color.action.primary} />
           </View>
           <View style={styles.flex}>
-            <Text variant="title1">{equipmentName(unit)}</Text>
+            {/* The model on its own line, so "AR-48TC" never breaks at its hyphen. */}
+            {unit.model_text ? (
+              <Text variant="subhead" tone="secondary">
+                {unit.manufacturer_text}
+              </Text>
+            ) : null}
+            <Text variant="title1" accessibilityRole="header">
+              {unit.model_text || equipmentName(unit)}
+            </Text>
             <Text variant="callout" tone="secondary">
               {unit.site_name ?? 'Unknown site'}
             </Text>
@@ -60,7 +67,7 @@ export default function AssetScreen() {
           <Spec label="Serial" value={unit.serial} />
           <Spec label="Refrigerant" value={unit.refrigerant} />
           <Spec label="Voltage" value={unit.voltage} />
-          <Spec label="Installed" value={unit.installed_on ? longDate(Date.parse(unit.installed_on)) : null} />
+          <Spec label="Installed" value={unit.installed_on ? calendarDate(unit.installed_on, { year: 'always' }) : null} />
         </Card>
         <View style={styles.tags}>
           {unit.has_manuals ? <Tag label="Manual on file" tone="verified" icon="book-open-variant" /> : <Tag label="No manual on file" tone="unverified" icon="alert-outline" dashed />}
@@ -87,11 +94,11 @@ export default function AssetScreen() {
                     depth={0.98}
                     onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.job_id } })}
                     accessibilityRole="button"
-                    accessibilityLabel={`${longDate(Date.parse(item.opened_at))}. ${item.root_cause ?? item.reported_fault ?? status.label}`}
+                    accessibilityLabel={`${calendarDate(item.opened_at)}. ${item.root_cause ?? item.reported_fault ?? status.label}`}
                     style={styles.itemBody}
                   >
                     <Text variant="footnote" tone="muted">
-                      {longDate(Date.parse(item.opened_at))}
+                      {calendarDate(item.opened_at)}
                     </Text>
                     <Text variant="headline">{item.root_cause ?? item.reported_fault ?? 'No details recorded'}</Text>
                     {item.root_cause && item.reported_fault ? (

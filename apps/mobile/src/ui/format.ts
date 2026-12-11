@@ -34,6 +34,26 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   return new Intl.DateTimeFormat(undefined, sameYear && delta < 6 * day ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' }).format(date);
 }
 
+/** A date-only value ("2021-04-12") stays on its day; anything else is an instant. */
+function parseDay(value: string): Date | null {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (day) {
+    return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
+  }
+  const instant = Date.parse(value);
+  return Number.isNaN(instant) ? null : new Date(instant);
+}
+
+/** "Thursday, October 8" this year, "April 12, 2021" before then. */
+export function calendarDate(value: string, { year = 'auto', now = Date.now() }: { year?: 'auto' | 'always'; now?: number } = {}): string {
+  const date = parseDay(value);
+  if (!date) {
+    return '';
+  }
+  const showYear = year === 'always' || date.getFullYear() !== new Date(now).getFullYear();
+  return new Intl.DateTimeFormat(undefined, showYear ? { day: 'numeric', month: 'long', year: 'numeric' } : { weekday: 'long', day: 'numeric', month: 'long' }).format(date);
+}
+
 export function longDate(now: number = Date.now()): string {
   return new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(now));
 }

@@ -1,4 +1,4 @@
-import { equipmentName, jobStatusLook, percent, quantityText, relativeTime } from './format';
+import { calendarDate, equipmentName, jobStatusLook, percent, quantityText, relativeTime } from './format';
 
 describe('format', () => {
   const now = new Date(2026, 11, 11, 15, 0, 0).getTime();
@@ -18,5 +18,19 @@ describe('format', () => {
     expect(percent(0.456)).toBe('46%');
     expect(equipmentName({ manufacturer_text: 'Fixture', model_text: 'Bench 4' })).toBe('Fixture Bench 4');
     expect(equipmentName(null)).toBeNull();
+  });
+
+  it('names calendar days, with the year only when it differs', () => {
+    const now = new Date(2026, 11, 11, 10, 0).getTime();
+    expect(calendarDate('2021-04-12', { now })).toMatch(/April 12.*2021/);
+    expect(calendarDate(new Date(2026, 9, 8, 14, 0).toISOString(), { now })).toMatch(/October 8/);
+    expect(calendarDate(new Date(2026, 9, 8, 14, 0).toISOString(), { now })).not.toMatch(/2026/);
+    expect(calendarDate('2026-10-08', { now, year: 'always' })).toMatch(/October 8.*2026/);
+    expect(calendarDate('nonsense', { now })).toBe('');
+  });
+
+  it('keeps a date-only value on its calendar day in any time zone', () => {
+    // Parsed as UTC midnight, 2021-04-12 would be 11 April west of Greenwich.
+    expect(calendarDate('2021-04-12', { year: 'always' })).toMatch(/12/);
   });
 });
