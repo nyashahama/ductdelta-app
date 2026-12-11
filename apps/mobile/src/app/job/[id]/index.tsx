@@ -12,7 +12,7 @@ import { useOutboxRows } from '@/offline/useOutbox';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, color, Divider, EmptyState, Icon, ListRow, Loading, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { Banner, Button, Card, color, Divider, EmptyState, Icon, ListRow, Loading, PressableScale, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
 import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '@/ui/format';
 
 export default function JobDetailScreen() {
@@ -23,6 +23,7 @@ export default function JobDetailScreen() {
   const submit = useSubmit();
   const toast = useToast();
   const [picking, setPicking] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -132,7 +133,7 @@ export default function JobDetailScreen() {
               Opened {relativeTime(job.opened_at).toLowerCase()}
             </Text>
           </View>
-          <Text variant="title1">{job.reported_fault || 'No fault reported'}</Text>
+          <Text variant="title1" accessibilityRole="header">{job.reported_fault || 'No fault reported'}</Text>
           {view.local ? (
             <Text variant="callout" tone="secondary">
               Saved on this phone. Your team sees it once it sends.
@@ -174,17 +175,15 @@ export default function JobDetailScreen() {
         ) : pendingAsset ? (
           <Card tone="outline">
             <View style={styles.unitRow}>
-              <View style={styles.unitIcon}>
-                <Icon name="hvac" size={28} tint={color.action.primary} />
-              </View>
+              <View style={styles.unitIcon}><Icon name="hvac" size={28} tint={color.action.primary} /></View>
               <View style={styles.unitText}>
-                <Text variant="headline">{equipmentName(pendingAsset)}</Text>
+                <Text variant="headline">{unitName}</Text>
                 <Text variant="subhead" tone="secondary">
                   {pendingAsset.serial ? `S/N ${pendingAsset.serial}` : 'Saved on this phone'}
                 </Text>
               </View>
-              <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" />
             </View>
+            <View style={styles.pendingTag}><Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /></View>
           </Card>
         ) : open ? (
           <Card style={styles.identify}>
@@ -193,7 +192,7 @@ export default function JobDetailScreen() {
             </View>
             <Text variant="headline">Identify the unit</Text>
             <Text variant="callout" tone="secondary">
-              Photograph the nameplate and DuctDelta reads the make, model and serial. Diagnosis starts once the unit is known.
+              Scan the nameplate to read the make, model and serial number.
             </Text>
             <Button label="Choose a unit already on file" variant="ghost" icon="format-list-bulleted" onPress={() => setPicking(true)} testID="choose-asset" />
           </Card>
@@ -231,21 +230,24 @@ export default function JobDetailScreen() {
           </>
         ) : null}
 
-        {open ? (
-          <>
-            <SectionHeader title="Other actions" />
-            {!activeSession && hasUnit ? (
-              <ListRow
-                icon="clipboard-check-outline"
-                title="Close without a diagnosis"
-                subtitle="Record what you found and did yourself"
-                onPress={() => router.push({ pathname: '/job/[id]/close', params: { id: job.id } })}
-                testID="close-without-session"
-              />
+        {open && !activeSession && (hasUnit || (!session && !view.local)) ? (
+          <View>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Manage job" accessibilityState={{ expanded: showActions }} onPress={() => setShowActions(!showActions)} style={styles.manage}>
+              <Text variant="bodyStrong" tone="secondary">Manage job</Text>
+              <Icon name={showActions ? 'chevron-up' : 'chevron-down'} size={20} tint={color.text.secondary} />
+            </PressableScale>
+            {showActions ? (
+              <>
+                {hasUnit ? (
+                  <>
+                    <ListRow icon="clipboard-check-outline" title="Close without a diagnosis" subtitle="Record what you found and did yourself" onPress={() => router.push({ pathname: '/job/[id]/close', params: { id: job.id } })} testID="close-without-session" />
+                    <ListRow icon="swap-horizontal" title="Change unit" onPress={() => setPicking(true)} />
+                  </>
+                ) : null}
+                {!session && !view.local ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setConfirmCancel(true)} /> : null}
+              </>
             ) : null}
-            {hasUnit && !activeSession ? <ListRow icon="swap-horizontal" title="Change unit" onPress={() => setPicking(true)} /> : null}
-            {!session && !view.local ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setConfirmCancel(true)} /> : null}
-          </>
+          </View>
         ) : null}
       </Screen>
 
@@ -273,6 +275,7 @@ export default function JobDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  manage: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border.subtle },
   head: { gap: space.sm, paddingTop: space.xs },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   unitRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
@@ -280,6 +283,7 @@ const styles = StyleSheet.create({
   unitText: { flex: 1, gap: 2 },
   specs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingVertical: space.md },
   history: { fontWeight: '700', paddingTop: space.md },
-  identify: { gap: space.sm, alignItems: 'flex-start', backgroundColor: color.info.bg, borderWidth: 1.5, borderColor: color.info.border, borderStyle: 'dashed' },
+  pendingTag: { paddingTop: space.md },
+  identify: { gap: space.sm, alignItems: 'flex-start', backgroundColor: color.info.bg, borderWidth: 1, borderColor: color.info.border },
   identifyIcon: { width: 52, height: 52, borderRadius: 14, backgroundColor: color.bg.canvas, alignItems: 'center', justifyContent: 'center', marginBottom: space.xs },
 });

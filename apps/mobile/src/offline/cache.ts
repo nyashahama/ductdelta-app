@@ -15,6 +15,8 @@ export type Cached<T> = T & { readonly _offline?: { savedAt: string } };
 /** Cap on cached manual page images; least recently opened pages go first. */
 export const pageImageBudgetBytes = 250 * 1024 * 1024;
 
+export const cacheOwnerKey = 'owner_user_id';
+
 export class Cache {
   constructor(private readonly store: LocalStore) {}
 
@@ -51,9 +53,19 @@ export class Cache {
     return row ? (JSON.parse(row.value) as T) : null;
   }
 
-  async putLibrary(equipmentModelId: string, pages: Page[], faultCodes: FaultCode[]): Promise<void> {
+  async putLibrary(userId: string, equipmentModelId: string, pages: Page[], faultCodes: FaultCode[]): Promise<boolean> {
     const now = new Date().toISOString();
-    await this.store.transaction(async (db) => {
+    return this.store.transaction(async (db) => {
+      // A response can arrive after sign-out. Check ownership in the write transaction.
+      const owner = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [cacheOwnerKey]);
+      if (owner?.value !== JSON.stringify(userId)) return false;
+
+      // Each response contains the full page and citation set for this model.
+      await db.runAsync('DELETE FROM cached_model_pages WHERE equipment_model_id = ?', [equipmentModelId]);
+      const pageIds = new Set([...pages.map((p) => p.id), ...faultCodes.map((c) => c.page_id)]);
+      for (const id of pageIds) {
+        await db.runAsync('INSERT OR IGNORE INTO cached_model_pages VALUES (?, ?)', [equipmentModelId, id]);
+      }
       for (const page of pages) {
         await db.runAsync(
           `INSERT INTO cached_pages (id, document_id, equipment_model_id, document_title, number, kind, text, warnings_json, last_accessed_at)
@@ -69,6 +81,7 @@ export class Cache {
           [fc.id, equipmentModelId, fc.code, fc.meaning, JSON.stringify(fc.probable_causes), fc.page_id, fc.document_title, fc.page_number],
         );
       }
+      return true;
     });
   }
 
@@ -150,12 +163,13 @@ export class Cache {
   }
 
   /** Searches cached fault codes and page text while offline. */
-  async searchOffline(q: string): Promise<{ faultCodes: FaultCode[]; pages: { id: string; document_title: string; number: number; snippet: string }[] }> {
+  async searchOffline(q: string, modelId: string | null = null): Promise<{ faultCodes: FaultCode[]; pages: { id: string; document_title: string; number: number; snippet: string }[] }> {
     const term = q.trim();
     if (!term) {
       return { faultCodes: [], pages: [] };
     }
     const like = `%${term.replace(/[%_]/g, (c) => `\\${c}`)}%`;
+    const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
     const codes = await this.store.all<{
       id: string;
       code: string;
@@ -164,10 +178,15 @@ export class Cache {
       page_id: string;
       document_title: string;
       page_number: number;
-    }>(`SELECT * FROM cached_fault_codes WHERE code LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\' LIMIT 20`, [like, like]);
+    }>(
+      `SELECT * FROM cached_fault_codes WHERE (code LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\')
+       AND (? IS NULL OR page_id IN (${modelPages})) LIMIT 20`,
+      [like, like, modelId, modelId],
+    );
     const pages = await this.store.all<{ id: string; document_title: string; number: number; text: string }>(
-      `SELECT id, document_title, number, text FROM cached_pages WHERE text LIKE ? ESCAPE '\\' LIMIT 20`,
-      [like],
+      `SELECT id, document_title, number, text FROM cached_pages WHERE text LIKE ? ESCAPE '\\'
+       AND (? IS NULL OR id IN (${modelPages})) LIMIT 20`,
+      [like, modelId, modelId],
     );
     return {
       faultCodes: codes.map((c) => ({

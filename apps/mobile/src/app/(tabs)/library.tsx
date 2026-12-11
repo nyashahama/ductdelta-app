@@ -12,8 +12,7 @@ import { useApi } from '@/auth/session';
 import { useJobDetails, useJobs } from '@/features/jobs/queries';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Chip, color, EmptyState, Icon, LargeHeader, PressableScale, radius, SectionHeader, Sheet, space, Tag, Text, TextField } from '@/ui';
-import { tabBarTopInset } from '@/ui/tabBarInset';
+import { Banner, Chip, color, EmptyState, Icon, LargeHeader, PressableScale, radius, SectionHeader, Sheet, space, Text, TextField } from '@/ui';
 import { useDebounced } from '@/ui/useDebounced';
 
 type ModelFilter = { id: string; label: string } | null;
@@ -47,21 +46,14 @@ function FaultCodeRow({ code }: { code: FaultCode }) {
 function PageRow({ id, title, number, snippet, kind }: { id: string; title: string; number: number; snippet: string; kind?: string }) {
   return (
     <PressableScale depth={0.98} onPress={() => openPage(id)} accessibilityRole="button" accessibilityLabel={`${title}, page ${number}`} style={styles.result}>
-      <View style={styles.pageIcon}>
-        <Icon name="file-document-outline" size={22} tint={color.action.primary} />
+      <View style={styles.pageNumber}>
+        <Text variant="footnote" tone="secondary">Page</Text>
+        <Text variant="title2" style={styles.tabular}>{number}</Text>
       </View>
       <View style={styles.flex}>
-        {/* The page number leads: rows from one manual differ only by page. */}
-        <View style={styles.pageTitle}>
-          <Text variant="bodyStrong" style={styles.flex} numberOfLines={1}>{`Page ${number}`}</Text>
-          {kind && kind !== 'other' ? <Tag label={kind.replace('_', ' ')} /> : null}
-        </View>
-        <Text variant="callout" tone="secondary" numberOfLines={3}>
-          {snippet}
-        </Text>
-        <Text variant="footnote" tone="muted" numberOfLines={1}>
-          {title}
-        </Text>
+        <Text variant="bodyStrong">{title}</Text>
+        <Text variant="callout" tone="secondary" numberOfLines={3}>{snippet}</Text>
+        {kind && kind !== 'other' ? <Text variant="footnote" tone="muted">{kind.replaceAll('_', ' ')}</Text> : null}
       </View>
     </PressableScale>
   );
@@ -98,9 +90,9 @@ export default function Library() {
     staleTime: 60_000,
   });
   const offline_results = useQuery({
-    queryKey: ['library-offline', term],
+    queryKey: ['library-offline', term, model?.id ?? null],
     enabled: !online && term.length >= 1,
-    queryFn: () => cache.searchOffline(term),
+    queryFn: () => cache.searchOffline(term, model?.id),
   });
   const saved = useQuery({ queryKey: ['library-saved'], queryFn: () => cache.pageCount(), staleTime: 30_000 });
 
@@ -113,7 +105,7 @@ export default function Library() {
 
   return (
     <View style={styles.root}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + tabBarTopInset + space.sm, paddingBottom: insets.bottom + space.huge }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.huge }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <LargeHeader title="Library" subtitle="Manuals, fault codes and parts" />
         <TextField
           label="Search"
@@ -126,7 +118,8 @@ export default function Library() {
           testID="library-search"
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} keyboardShouldPersistTaps="handled">
-          <Chip label={model ? model.label : 'All models'} icon="filter-variant" selected={!!model} onPress={() => setPicking(true)} testID="model-filter" />
+          {online ? <Chip label={model ? model.label : 'All models'} icon="filter-variant" selected={!!model} onPress={() => setPicking(true)} testID="model-filter" /> : null}
+          {!online && model ? <Text variant="subhead" style={styles.selectedModel}>{model.label}</Text> : null}
           {model ? <Chip label="Clear" icon="close" onPress={() => setModel(null)} /> : null}
           {todaysModels
             .filter((m) => m.id !== model?.id)
@@ -137,16 +130,17 @@ export default function Library() {
 
         {!online ? (
           <Banner tone="offline" title="Offline">
-            {`Searching ${saved.data ?? 0} pages saved on this phone.`}
+            {`Searching ${model ? 'this model’s saved pages and fault codes' : 'the pages and fault codes saved on this phone'}.`}
           </Banner>
         ) : null}
 
+        {!searching && online && term.length === 1 ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
         {searching ? (
           <View style={styles.center}>
             <ActivityIndicator color={color.action.primary} />
           </View>
         ) : null}
-        {online_results.error ? <Banner tone="danger">{describeError(online_results.error)}</Banner> : null}
+        {online && online_results.error ? <Banner tone="danger">{describeError(online_results.error)}</Banner> : null}
 
         {!term ? (
           <EmptyState
@@ -271,12 +265,13 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space.xl, gap: space.md, width: '100%', maxWidth: 720, alignSelf: 'center' },
   filters: { gap: space.sm },
   center: { paddingVertical: space.lg, alignItems: 'center' },
-  sections: { gap: space.sm },
-  result: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, padding: space.md, borderRadius: radius.card, backgroundColor: color.bg.surface },
+  sections: { gap: space.xs },
+  result: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.lg, minHeight: 56, borderBottomWidth: 1, borderBottomColor: color.border.subtle },
   codeBadge: { minWidth: 56, height: 44, paddingHorizontal: space.sm, borderRadius: 10, backgroundColor: color.offline.bg, alignItems: 'center', justifyContent: 'center' },
   tabular: { fontVariant: ['tabular-nums'] },
   flex: { flex: 1, gap: 2 },
   pageIcon: { width: 40, height: 40, borderRadius: 10, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
-  pageTitle: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  selectedModel: { alignSelf: 'center' },
+  pageNumber: { width: 56, alignItems: 'center', backgroundColor: color.info.bg, borderRadius: radius.sm, paddingVertical: space.xs },
   modelRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.sm, borderRadius: radius.button, backgroundColor: color.bg.surface },
 });

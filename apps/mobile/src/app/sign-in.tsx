@@ -1,13 +1,11 @@
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, FadeInRight, ReduceMotion } from 'react-native-reanimated';
+import { useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, describeError } from '@/api/errors';
 import { normalizeEmail, useSession } from '@/auth/session';
 import { apiConfigured } from '@/config';
-import { CodeInput, codeLength } from '@/features/auth/CodeInput';
 import { useSyncState } from '@/offline/DataProvider';
 import { Banner, Button, color, haptics, space, Text, TextField } from '@/ui';
 
@@ -18,12 +16,13 @@ export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
   const sync = useSyncState();
   const insets = useSafeAreaInsets();
+  const submitting = useRef(false);
   const [step, setStep] = useState<'email' | 'code'>('email');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(process.env.EXPO_PUBLIC_PREVIEW_EMAIL ?? '');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [shake, setShake] = useState(0);
+  const [retry, setRetry] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
@@ -38,12 +37,14 @@ export default function SignIn() {
   const expired = state.status === 'signedOut' && state.reason === 'expired';
 
   async function sendCode() {
+    if (submitting.current) return;
     const address = normalizeEmail(email);
     if (!emailPattern.test(address)) {
       setError('Enter the email address your company invited.');
       haptics.error();
       return;
     }
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -51,45 +52,46 @@ export default function SignIn() {
       haptics.success();
       setStep('code');
       setCode('');
+      setRetry(false);
       setCooldown(resendSeconds);
     } catch (e) {
       setError(describeError(e));
       haptics.error();
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   async function submit(value: string) {
-    if (value.length !== codeLength || busy) {
+    if (value.length !== 6 || submitting.current) {
       return;
     }
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
       await verifyCode(email, value);
       haptics.success();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 401 ? 'That code did not work. Check the newest email and try again.' : describeError(e));
-      setShake((n) => n + 1);
-      setCode('');
+      const rejected = e instanceof ApiError && e.status === 401;
+      setError(rejected ? 'Enter the newest code sent to the address above.' : describeError(e));
+      setRetry(!rejected);
+      if (rejected) setCode('');
       haptics.error();
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.content, { paddingTop: insets.top + space.xxxl, paddingBottom: insets.bottom + space.xl }]}>
-        <Animated.View entering={FadeInDown.duration(380).reduceMotion(ReduceMotion.System)} style={styles.brand}>
-          {/* Decorative. expo-image's web <img> takes its alt from accessibilityLabel, not alt. */}
-          <Image source={require('../../assets/brand-mark.png')} style={styles.mark} accessibilityLabel="" accessibilityIgnoresInvertColors accessible={false} />
-          <Text variant="title3" style={styles.wordmark}>
-            DuctDelta
-          </Text>
-        </Animated.View>
-
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingTop: insets.top + space.xxxl, paddingBottom: insets.bottom + space.xl }]}>
+        <View style={styles.brand}>
+          <Image source={require('../../assets/brand-mark.png')} style={styles.mark} accessible={false} accessibilityLabel="" />
+          <Text variant="headline">DuctDelta</Text>
+        </View>
         {!apiConfigured ? (
           <Banner tone="danger" title="No server address">
             This build was made without EXPO_PUBLIC_API_URL. Ask your admin for a current build.
@@ -103,23 +105,16 @@ export default function SignIn() {
         ) : null}
 
         {step === 'email' ? (
-          <Animated.View key="email" entering={FadeInDown.duration(320).delay(60).reduceMotion(ReduceMotion.System)} style={styles.step}>
+          <View key="email" style={styles.step}>
             <View style={styles.copy}>
-              <Text variant="display" accessibilityRole="header">
-                Sign in
-              </Text>
-              <Text variant="body" tone="secondary">
-                Use the email your company invited. We will send you a 6-digit code.
-              </Text>
+              <Text variant="display" accessibilityRole="header">Sign in</Text>
+              <Text variant="body" tone="secondary">We’ll send a code to your work email.</Text>
             </View>
             <TextField
               label="Work email"
               testID="email"
               value={email}
-              onChangeText={(text) => {
-                setEmail(text);
-                setError(null);
-              }}
+              onChangeText={(value) => { setEmail(value); setError(null); }}
               onSubmitEditing={sendCode}
               placeholder="you@company.com"
               keyboardType="email-address"
@@ -128,69 +123,65 @@ export default function SignIn() {
               autoComplete="email"
               autoCapitalize="none"
               autoCorrect={false}
-              autoFocus
               returnKeyType="send"
+              editable={!busy}
               error={error}
             />
             <Button label="Email me a code" size="large" block loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim()} />
-          </Animated.View>
+          </View>
         ) : (
-          <Animated.View key="code" entering={FadeInRight.duration(320).reduceMotion(ReduceMotion.System)} style={styles.step}>
+          <View key="code" style={styles.step}>
             <View style={styles.copy}>
-              <Text variant="display" accessibilityRole="header">
-                Check your email
-              </Text>
-              <Text variant="body" tone="secondary">
-                Enter the 6-digit code sent to{' '}
-                <Text variant="bodyStrong" tone="primary">
-                  {normalizeEmail(email)}
-                </Text>
-                .
-              </Text>
+              <Text variant="display" accessibilityRole="header">Enter your code</Text>
+              <Text variant="body" tone="secondary">We sent six digits to</Text>
+              <Text variant="bodyStrong" selectable>{normalizeEmail(email)}</Text>
+              <Button label="Change email" variant="quiet" disabled={busy} style={styles.changeEmail} onPress={() => {
+                setStep('email');
+                setCode('');
+                setError(null);
+                setRetry(false);
+              }} />
             </View>
-            <CodeInput value={code} onChange={setCode} onComplete={submit} error={!!error} shakeKey={shake} testID="code" />
-            {error ? (
-              <Text variant="callout" tone="danger" accessibilityLiveRegion="assertive">
-                {error}
-              </Text>
-            ) : null}
-            <Button label="Sign in" size="large" block loading={busy} disabled={code.length !== codeLength} onPress={() => submit(code)} testID="verify" />
-            <View style={styles.links}>
-              <Button
-                label={cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
-                variant="quiet"
-                disabled={cooldown > 0 || busy}
-                onPress={sendCode}
-              />
-              <Button
-                label="Use a different email"
-                variant="quiet"
-                onPress={() => {
-                  setStep('email');
-                  setError(null);
-                  setCode('');
-                }}
-              />
-            </View>
-          </Animated.View>
+            <TextField
+              label="Six-digit code"
+              testID="code"
+              value={code}
+              onChangeText={(value) => {
+                const digits = value.replace(/\D/g, '').slice(0, 6);
+                setCode(digits);
+                setError(null);
+                setRetry(false);
+                if (digits.length === 6) void submit(digits);
+              }}
+              autoFocus
+              inputMode="numeric"
+              keyboardType="number-pad"
+              textContentType="oneTimeCode"
+              autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
+              autoCorrect={false}
+              editable={!busy}
+              style={styles.digits}
+              error={error}
+            />
+            {busy ? <Text accessibilityLiveRegion="polite" tone="secondary">Please wait…</Text> : null}
+            {retry ? <Button label="Try sign-in again" onPress={() => void submit(code)} disabled={busy} /> : null}
+            {cooldown ? (
+              <Text variant="footnote" tone="muted">{`You can resend the code in ${cooldown}s.`}</Text>
+            ) : <Button label="Resend code" variant="quiet" disabled={busy} onPress={sendCode} />}
+          </View>
         )}
-        <View style={styles.spacer} />
-        <Text variant="footnote" tone="muted" align="center">
-          Having trouble? Your admin can resend your invite from the DuctDelta workspace.
-        </Text>
-      </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
-  content: { flex: 1, paddingHorizontal: space.xxl, gap: space.xl, width: '100%', maxWidth: 520, alignSelf: 'center' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  mark: { width: 44, height: 44, borderRadius: 12 },
-  wordmark: { letterSpacing: -0.3 },
-  step: { gap: space.xl },
-  copy: { gap: space.sm },
-  links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space.sm },
-  spacer: { flex: 1 },
+  content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: space.xxl, gap: space.xxl, width: '100%', maxWidth: 480, alignSelf: 'center' },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  mark: { width: 32, height: 32, borderRadius: 8 },
+  step: { gap: space.xxl },
+  copy: { gap: space.xs },
+  changeEmail: { alignSelf: 'flex-start', marginLeft: -space.sm },
+  digits: { fontSize: 28, letterSpacing: 4, fontVariant: ['tabular-nums'] },
 });

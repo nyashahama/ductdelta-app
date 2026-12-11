@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion, ZoomIn } from 'react-native-reanimated';
 
 import type { Conclusion, StoredStepCard } from '@/api/schemas';
-import { color, Icon, Meter, radius, space, Text } from '@/ui';
+import { color, Icon, Meter, space, Text } from '@/ui';
 import { percent } from '@/ui/format';
 
 import { Citations, SafetyNote } from './StepCardView';
@@ -19,7 +19,7 @@ export function ConclusionCard({ conclusion, card }: { conclusion: Conclusion; c
           Likely cause
         </Text>
       </View>
-      <Text variant="display" testID="conclusion-cause">
+      <Text variant="title1" testID="conclusion-cause">
         {conclusion.cause}
       </Text>
       <View style={styles.confidence}>
@@ -67,7 +67,7 @@ export function ConclusionCard({ conclusion, card }: { conclusion: Conclusion; c
 }
 
 const styles = StyleSheet.create({
-  root: { gap: space.lg, backgroundColor: color.verified.bg, borderRadius: radius.sheet, padding: space.xl },
+  root: { gap: space.lg },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   badge: { width: 48, height: 48, borderRadius: 24, backgroundColor: color.verified.text, alignItems: 'center', justifyContent: 'center' },
   confidence: { flexDirection: 'row', alignItems: 'center', gap: space.md },

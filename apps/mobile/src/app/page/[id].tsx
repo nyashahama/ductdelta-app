@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -8,6 +8,7 @@ import { describeError, NetworkError } from '@/api/errors';
 import { getPage } from '@/api/endpoints';
 import { useApi } from '@/auth/session';
 import { ZoomableImage } from '@/features/library/ZoomableImage';
+import { useOnline } from '@/offline/network';
 import { useData } from '@/offline/DataProvider';
 import { Banner, color, EmptyState, Loading, SegmentedControl, space, Text } from '@/ui';
 
@@ -18,20 +19,27 @@ export default function PageScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const api = useApi();
   const { cache } = useData();
+  const online = useOnline();
+  const client = useQueryClient();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<'page' | 'text' | null>(null);
   const page = useQuery({
-    queryKey: ['page', id],
+    queryKey: ['page', id, online],
     queryFn: async (): Promise<ViewedPage> => {
-      try {
-        return await getPage(api, id);
-      } catch (error) {
-        const saved = error instanceof NetworkError ? await cache.page(id) : null;
-        if (saved) {
-          return { ...saved, offline: true };
+      if (online) {
+        try {
+          return await getPage(api, id);
+        } catch (error) {
+          if (!(error instanceof NetworkError)) throw error;
         }
-        throw error;
       }
+      const saved = await cache.page(id);
+      if (saved) return { ...saved, offline: true };
+      // A previously opened page may still be in memory even if the job's
+      // prefetch did not include it. Only its text can be trusted offline.
+      const opened = client.getQueryData<ViewedPage>(['page', id, true]);
+      if (opened) return { ...opened, image_url: null, offline: true };
+      throw new NetworkError('Page unavailable offline');
     },
     staleTime: 5 * 60_000,
   });
@@ -40,7 +48,7 @@ export default function PageScreen() {
     return <Loading label="Loading page" />;
   }
   if (!page.data) {
-    return <EmptyState icon="book-alert-outline" title="Page not available" message={page.error ? describeError(page.error) : undefined} actionLabel="Try again" onAction={() => void page.refetch()} />;
+    return <EmptyState icon="book-alert-outline" title="Page not available" message={page.error instanceof NetworkError ? 'Connect to open this page. It is not saved on this phone.' : page.error ? describeError(page.error) : undefined} actionLabel="Try again" onAction={() => void page.refetch()} />;
   }
   const data = page.data;
   const offline = 'offline' in data;
@@ -58,7 +66,7 @@ export default function PageScreen() {
         ) : null}
         {offline ? (
           <Banner tone="info" icon="cloud-off-outline">
-            {image ? 'Saved copy. You are offline.' : 'Only the text of this page is saved on this phone.'}
+            {image ? 'Saved copy. You are offline.' : 'Showing page text offline.'}
           </Banner>
         ) : null}
         {image ? (

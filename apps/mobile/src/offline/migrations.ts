@@ -85,4 +85,22 @@ export const migrations: readonly string[] = [
     value TEXT NOT NULL
   );
   `,
+  `
+  CREATE TABLE cached_model_pages (
+    equipment_model_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    PRIMARY KEY (equipment_model_id, page_id)
+  );
+  -- Model links belong to a whole document. Older caches recorded only
+  -- one model on each row, but citations may identify additional models.
+  WITH known_models(document_id, model_id) AS (
+    SELECT document_id, equipment_model_id FROM cached_pages
+    UNION
+    SELECT p.document_id, c.equipment_model_id FROM cached_fault_codes c
+    JOIN cached_pages p ON p.id = c.page_id
+  )
+  INSERT INTO cached_model_pages
+    SELECT k.model_id, p.id FROM known_models k JOIN cached_pages p USING (document_id)
+    UNION SELECT equipment_model_id, page_id FROM cached_fault_codes;
+  `,
 ];

@@ -50,6 +50,9 @@ src/app/
 - **426 Upgrade Required:** global interceptor opens a blocking update screen linking to
   the App Store / Play Store listing; local unsynced outbox items are preserved untouched
   across app updates.
+- A read that receives HTTP 429 with a one-second `Retry-After` keeps its
+  current query and retries up to twice, after one and two seconds.
+  Longer limits display the requested wait.
 - **Permissions (`app.json` config plugins):**
   - Camera (`expo-camera`): nameplate & equipment photos.
   - Microphone (`expo-audio`): push-to-talk voice beside equipment.
@@ -146,6 +149,13 @@ CREATE TABLE cached_fault_codes (
   page_number        INTEGER NOT NULL
 );
 CREATE INDEX cached_fc_lookup ON cached_fault_codes (equipment_model_id, code);
+
+-- A saved page or fault-code citation can belong to multiple equipment models.
+CREATE TABLE cached_model_pages (
+  equipment_model_id TEXT NOT NULL,
+  page_id TEXT NOT NULL,
+  PRIMARY KEY (equipment_model_id, page_id)
+);
 
 CREATE TABLE sync_meta (
   key   TEXT PRIMARY KEY,
@@ -275,10 +285,37 @@ Designed for direct outdoor rooftop sunlight and gloved hands (`03-quality.md`, 
 | `info.bg` / `info.text` | `#F2F8F4` / `#0E2A1F` (**14.2:1**) | Informational banners |
 | `touch.min` / `touch.primary` / `touch.key` / `touch.shutter` | `48` / `56` / `64` / `76` dp | Gloved-hand targets: controls, primary actions, keypad keys, camera shutter |
 | `type.body` / `type.reading` / `type.title1` | `17` pt / `28` pt tabular / `28` pt | Respects OS text scaling; fixed chrome stops at `1.5×` (`chromeScale`) |
-| `radius.card` / `radius.button` / `radius.sheet` | `16` / `14` / `24` dp | Clear boundaries with light shadows |
+| `radius.card` / `radius.button` / `radius.sheet` | `14` / `12` / `24` dp | Clear boundaries with light shadows |
 
 `tokens.test.ts` fails the build if any text pair drops below 7:1. Motion uses
 Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
+
+### Field screens
+
+Sign-in uses the system email and one-time-code fields. The address stays visible
+beside Change email. The sixth digit submits the code. A connection failure keeps
+the entered digits available for retry. A local phone review can prefill its synthetic
+address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary API.
+
+Jobs shows current and open work first. A visit with a known active diagnosis
+offers Resume diagnosis directly. A concluded session offers Review conclusion.
+Job details remain accessible beside that action. Jobs without a resumable
+session open their record. Finished jobs expand on request, including when
+they are the only jobs. New job sits beside the screen title. A job's Manage job
+disclosure holds the available change, close and cancel actions.
+
+Manual results align fault codes and page numbers in the first column. Model filters
+apply to both online and saved results. Opening a page offline uses its local image
+or readable text, including when the online page was recently open. Safety notes use the full text column above
+the step and the conclusion. On the active step, the technician sees what to do before
+the assistant's likely cause. A source row includes the claim and opens its manual page
+or past fix. Unconfirmed sources say so.
+
+The reading editor names the measurement above its blank readout. The unit selector sits beside the digits. Twelve
+keys occupy four fixed rows of three, with at least 64 dp per key. The expected
+value and an available range comparison stay beside the reading. Opening a source
+and going back restores the unsubmitted digits, unit and confirmation for that step.
+Only the Record button submits the reading.
 
 ## 7. Web verification build
 
@@ -293,8 +330,7 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - The bearer token is kept in `localStorage` (`src/auth/credentials.web.ts`), page images are
   not saved for offline use, and hold-to-talk is hidden because browsers record WebM,
   which the API does not accept.
-- Tabs render as a floating pill at the top; tab screens start below it
-  (`src/ui/tabBarInset.web.ts`).
+- Expo Router’s JavaScript tabs place Jobs, Library and Me at the bottom of the web viewport. Phone builds use native tabs.
 
 ## 8. How to verify
 
@@ -312,7 +348,8 @@ screens against a real server in Chromium. It is a verification target, not a pr
   under Needs attention; check Me and sign out. Every screen is checked with axe
   (WCAG 2.2 A/AA), and any console or page error fails the run. It needs Chromium
   (`google-chrome` or `CHROME_BIN`), Playwright, Pillow, `AXE_CORE_JS` and `PG_BINDIR`;
-  set `MOBILE_E2E_SHOTS` to keep a screenshot of each step. CI runs it on every pull
+  set `MOBILE_E2E_SHOTS` to keep a screenshot of each step and `MOBILE_E2E_WIDTH` /
+  `MOBILE_E2E_HEIGHT` to choose the viewport. CI runs it on every pull
   request and keeps the screenshots as an artifact.
 - Native builds are checked on devices with `npx expo run:ios` / `run:android`; the
   e2e run does not cover the camera, haptics, secure storage or hold-to-talk on phones.

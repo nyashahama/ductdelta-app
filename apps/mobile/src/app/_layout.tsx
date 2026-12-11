@@ -22,6 +22,11 @@ const queryClient = new QueryClient({
       networkMode: 'always',
       staleTime: 20_000,
       retry: (failures, error) => {
+        // The API asks for one second when a burst of reads fills its bucket.
+        // Query's default backoff waits one second, then two.
+        if (error instanceof ApiError && error.status === 429) {
+          return failures < 2 && error.retryAfterSeconds !== null && error.retryAfterSeconds <= 1;
+        }
         if (error instanceof ContractError || (error instanceof ApiError && error.status < 500)) {
           return false;
         }

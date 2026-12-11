@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { TouchableRipple } from 'react-native-paper';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
-import { Button, Chip, color, haptics, Icon, IconButton, PressableScale, radius, Sheet, space, Text, touch } from '@/ui';
+import { Button, Chip, color, haptics, Icon, IconButton, PressableScale, radius, Sheet, space, Text, touch, type as typography } from '@/ui';
 
-import { expectedText } from './StepCardView';
+import { Citations, expectedText } from './StepCardView';
 import { allUnits, checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey, unitLabel } from './units';
 
-const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'sign', '0', '.'] as const;
+const keyRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['sign', '0', '.']] as const;
 const keyNames: Record<string, string> = { sign: 'Plus or minus', '.': 'Decimal point' };
 
 type Props = {
@@ -25,16 +27,25 @@ type Props = {
  * gloves, and warns before the server would refuse a value.
  */
 export function ReadingSheet({ visible, onClose, card, initial, title, onSubmit }: Props) {
+  const focused = useIsFocused();
   const expectedUnit = card.expected?.unit;
-  const [text, setText] = useState(initial ? formatNumber(initial.value) : '');
+  const [text, setText] = useState(() => initial ? new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).format(initial.value) : '');
   const [unit, setUnit] = useState<Unit>(initial?.unit ?? expectedUnit ?? 'VAC');
   const [confirmed, setConfirmed] = useState(false);
-  const [showAll, setShowAll] = useState(!expectedUnit);
+  const [showAll, setShowAll] = useState(false);
+  const [choosingUnit, setChoosingUnit] = useState(false);
 
+  const { fontScale } = useWindowDimensions();
+  const [valueWidth, setValueWidth] = useState(0);
+  // Reserve two thirds of an em per tabular digit. The web Text implementation
+  // ignores adjustsFontSizeToFit, and the unit and delete targets must stay put.
+  const fontSize = valueWidth && text
+    ? Math.min(typography.display2.fontSize, valueWidth / (text.length * (2 / 3) * fontScale))
+    : typography.display2.fontSize;
   const check = checkReading(text, unit);
   const value = parseReading(text);
   const comparison = value !== null ? compareToExpected(value, unit, card.expected) : null;
-  const units = showAll ? allUnits : compatibleUnits(expectedUnit ?? unit);
+  const units = showAll || !expectedUnit ? allUnits : compatibleUnits(expectedUnit);
   const canSubmit = value !== null && check.kind !== 'impossible' && check.kind !== 'invalid' && (check.kind !== 'unusual' || confirmed);
 
   function press(key: string) {
@@ -45,13 +56,14 @@ export function ReadingSheet({ visible, onClose, card, initial, title, onSubmit 
 
   return (
     <Sheet
-      visible={visible}
+      visible={visible && focused}
+      expanded
       onClose={onClose}
-      title={title ?? 'Record reading'}
-      subtitle={card.expected ? `Expected ${expectedText(card.expected)}` : card.title}
+      title={card.title}
+      subtitle={title}
       footer={
         <Button
-          label={value !== null ? `Record ${formatNumber(value)} ${unitLabel(unit)}` : 'Record reading'}
+          label={value !== null ? `Record ${text} ${unitLabel(unit)}` : 'Record reading'}
           size="large"
           block
           disabled={!canSubmit}
@@ -61,22 +73,52 @@ export function ReadingSheet({ visible, onClose, card, initial, title, onSubmit 
       }
       testID="reading-sheet"
     >
-      <View style={styles.display} accessibilityLiveRegion="polite" accessibilityLabel={value !== null ? `${formatNumber(value)} ${unitLabel(unit)}` : 'No reading entered'}>
-        <Text variant="display2" tone={text ? 'primary' : 'muted'} style={styles.value} numberOfLines={1} adjustsFontSizeToFit testID="reading-value">
-          {text || '0'}
-        </Text>
-        <Text variant="title2" tone="secondary" style={styles.unit}>
-          {unitLabel(unit)}
-        </Text>
-        <IconButton icon="backspace-outline" label="Delete" onPress={() => press('back')} testID="key-back" />
-      </View>
-
-      {comparison ? (
-        <View style={styles.compare}>
-          <Icon name={comparison === 'within' ? 'check-circle' : comparison === 'below' ? 'arrow-down-circle' : 'arrow-up-circle'} size={20} tint={comparison === 'within' ? color.verified.text : color.unverified.text} />
-          <Text variant="callout" tone={comparison === 'within' ? 'verified' : 'unverified'}>
-            {comparison === 'within' ? 'Within the expected range' : comparison === 'below' ? 'Below the expected range' : 'Above the expected range'}
+      <View style={styles.instrument}>
+        <View style={styles.display}>
+          <Text
+            variant="display2"
+            tone={text ? 'primary' : 'muted'}
+            style={[styles.value, { fontSize }]}
+            onLayout={({ nativeEvent }) => setValueWidth(nativeEvent.layout.width)}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={text || 'No reading entered'}
+            testID="reading-value"
+          >
+            {text || '—'}
           </Text>
+          <PressableScale
+            onPress={() => setChoosingUnit(!choosingUnit)}
+            accessibilityRole="button"
+            accessibilityLabel={`Change unit, currently ${unitLabel(unit)}`}
+            accessibilityState={{ expanded: choosingUnit }}
+            style={styles.unit}
+          >
+            <Text variant="headline" tone="action">{unitLabel(unit)}</Text>
+            <Icon name={choosingUnit ? 'chevron-up' : 'chevron-down'} size={16} tint={color.action.primary} />
+          </PressableScale>
+          <IconButton icon="backspace-outline" label="Delete" onPress={() => press('back')} testID="key-back" />
+        </View>
+        <Text variant="subhead" tone="secondary">
+          {card.expected ? `Expected ${expectedText(card.expected)}` : null}
+          {comparison ? (
+            <Text variant="subhead" tone={comparison === 'within' ? 'verified' : 'unverified'}>
+              {` · ${comparison === 'within' ? 'Within range' : comparison === 'below' ? 'Below range' : 'Above range'}`}
+            </Text>
+          ) : null}
+        </Text>
+      </View>
+      {choosingUnit ? (
+        <View style={styles.units}>
+          {units.map((u) => (
+            <Chip key={u} label={unitLabel(u)} selected={u === unit} onPress={() => {
+              setUnit(u);
+              setConfirmed(false);
+              setChoosingUnit(false);
+            }} testID={`unit-${u}`} />
+          ))}
+          {expectedUnit && !showAll ? <Chip label="Other unit" icon="dots-horizontal" onPress={() => setShowAll(true)} /> : null}
         </View>
       ) : null}
 
@@ -108,48 +150,34 @@ export function ReadingSheet({ visible, onClose, card, initial, title, onSubmit 
         </PressableScale>
       ) : null}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.units} keyboardShouldPersistTaps="handled">
-        {units.map((u) => (
-          <Chip
-            key={u}
-            label={unitLabel(u)}
-            selected={u === unit}
-            onPress={() => {
-              setUnit(u);
-              setConfirmed(false);
-            }}
-            testID={`unit-${u}`}
-          />
-        ))}
-        {!showAll ? <Chip label="Other unit" icon="dots-horizontal" onPress={() => setShowAll(true)} /> : null}
-      </ScrollView>
-
       <View style={styles.pad}>
-        {keys.map((key) => (
-          <PressableScale
-            key={key}
-            depth={0.94}
-            onPress={() => press(key)}
-            accessibilityRole="button"
-            accessibilityLabel={keyNames[key] ?? key}
-            style={styles.key}
-            testID={`key-${key}`}
-          >
-            <Text variant="reading" align="center">
-              {key === 'sign' ? '±' : key}
-            </Text>
-          </PressableScale>
+        {keyRows.map((row) => (
+          <View style={styles.keyRow} key={row[0]}>
+            {row.map((key) => (
+              <TouchableRipple
+                key={key}
+                onPress={() => press(key)}
+                accessibilityRole="button"
+                accessibilityLabel={keyNames[key] ?? key}
+                style={styles.key}
+                testID={`key-${key}`}
+              >
+                <Text variant="reading" align="center">{key === 'sign' ? '±' : key}</Text>
+              </TouchableRipple>
+            ))}
+          </View>
         ))}
       </View>
+      <Citations card={card} compact />
     </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  display: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderBottomWidth: 2, borderBottomColor: color.border.subtle, paddingBottom: space.sm },
-  value: { flex: 1, textAlign: 'right' },
-  unit: { minWidth: 56 },
-  compare: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  instrument: { gap: space.xs, paddingBottom: space.sm },
+  display: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  value: { flex: 1, textAlign: 'left' },
+  unit: { minHeight: touch.min, minWidth: touch.min, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, paddingHorizontal: space.sm, borderRadius: radius.sm, backgroundColor: color.action.secondaryBg },
   confirm: {
     flexDirection: 'row',
     gap: space.md,
@@ -162,14 +190,8 @@ const styles = StyleSheet.create({
   },
   confirmOn: { borderWidth: 2.5 },
   flex: { flex: 1, gap: 2 },
-  units: { gap: space.sm, paddingVertical: space.xs },
-  pad: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'space-between' },
-  key: {
-    width: '31.5%',
-    height: touch.key,
-    borderRadius: radius.button,
-    backgroundColor: color.bg.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  units: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  pad: { gap: 1, padding: 1, backgroundColor: color.border.subtle, borderRadius: radius.button, overflow: 'hidden' },
+  keyRow: { flexDirection: 'row', gap: 1 },
+  key: { flex: 1, minHeight: touch.key, backgroundColor: color.bg.surface, alignItems: 'center', justifyContent: 'center' },
 });

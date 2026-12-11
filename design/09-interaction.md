@@ -17,11 +17,11 @@ schema, offline sync state machine, and sunlight ≥ 7:1 design tokens.)
 | Screen | Discover | Complete | Recognise success | Recover from a mistake |
 |---|---|---|---|---|
 | Sign in | App launch | Email → code (auto-filled from the email on iOS/Android where possible) | Lands on Jobs | "Send a new code"; change email |
-| Jobs | Home tab; assigned jobs first, today's first | Tap a job, or "+ New job" | Job opens | Pull to refresh; jobs created by mistake can be cancelled while empty |
+| Jobs | Home tab, assigned jobs grouped by progress and status | Resume an active diagnosis, open a job record, or tap New job | Job opens | Pull to refresh; jobs created by mistake can be cancelled while empty |
 | Job | From Jobs | "Identify unit" → "Start diagnosis" (primary button changes with state) | Asset card shows model and manuals available | Edit asset; change linked asset |
 | Identify | Job → "Identify unit" | Camera with nameplate frame → review fields → Confirm | "Carrier 48TC · 2 manuals" chip | Retake; edit any field; choose an existing asset |
-| Session | Job → "Start diagnosis" | Answer the card: number pad with unit chips for readings, big choice buttons, photo, hold-to-talk, "Skip / can't do this" | Next card slides in; previous card collapses into history with the answer | "Correct last answer" on the latest answered card; "This doesn't look right" sends a `feedback` event (`request_alternative: true`) and asks for another approach |
-| Citation viewer | Tap a citation chip | Page image with the cited region highlighted when known; pinch zoom | — | Back returns to the same card |
+| Session | Job → "Start diagnosis" | Answer the card: number pad with a unit selector and a link back to the source for readings, big choice buttons, photo, hold-to-talk, "Skip / can't do this" | Next card slides in; previous card collapses into history with the answer | "Correct last answer" on the latest answered card; "This doesn't look right" sends a `feedback` event (`request_alternative: true`) and asks for another approach |
+| Citation viewer | Tap a source on the step or in the reading editor | Page image with the cited region highlighted when known; pinch zoom | — | Back returns to the same card or unsubmitted reading |
 | Conclusion | `conclude` card | Accept or "I found something else"; then the close-out form | "Saved" with a copyable summary for the FSM | Edit for 24 h or until reviewed |
 | Library | Tab | Search box with model filter; recent pages | — | Clear filters |
 | Me | Tab | Sign out; sync status; app version | — | — |
@@ -38,7 +38,7 @@ schema, offline sync state machine, and sunlight ≥ 7:1 design tokens.)
 │ With a cooling call active,      │
 │ measure A1–A2.                   │
 │ Expect 24 VAC (21–27)            │
-│ [📄 48TC Service p.88] [🔧 Fix #212]│ ← citation chips
+│ [📄 48TC Service p.88] [🔧 Fix #212]│ ← citation links
 ├──────────────────────────────────┤
 │  [ 24.6 ]  [VAC ▾]               │
 │  [  Hold to talk  ] [ 📷 ]       │

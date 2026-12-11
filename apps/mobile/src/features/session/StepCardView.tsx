@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
 
 import type { Citation, StoredStepCard } from '@/api/schemas';
-import { Banner, Chip, color, Icon, radius, space, Text, type IconName } from '@/ui';
+import { Banner, color, Icon, PressableScale, radius, space, Text, touch, type IconName } from '@/ui';
 
 import { formatNumber, unitLabel } from './units';
 
@@ -31,32 +31,38 @@ export function openCitation(citation: Citation) {
   }
 }
 
-/** Where the step came from; unverified sources are dashed and say so. */
-export function Citations({ card }: { card: StoredStepCard }) {
+/** A citation opens the actual page or fix, including when viewed from a draft. */
+export function Citations({ card, compact = false }: { card: StoredStepCard; compact?: boolean }) {
   if (card.citations.length === 0) {
-    return (
-      <View style={styles.citations}>
+    return compact ? null : (
+      <View style={styles.sourceRow}>
         <Icon name="book-off-outline" size={18} tint={color.unverified.text} />
-        <Text variant="footnote" tone="unverified">
-          No manual page backs this step.
-        </Text>
+        <Text variant="footnote" tone="unverified" style={styles.flex}>No manual page backs this step.</Text>
       </View>
     );
   }
   return (
-    <View style={styles.citations}>
+    <View>
       {card.citations.map((citation, index) => {
         const verified = citation.verified !== false && !card.unverified_claims;
+        const label = citationLabel(citation) + (verified ? '' : ' · not confirmed');
         return (
-          <Chip
+          <PressableScale
             key={`${citation.id}-${index}`}
-            label={verified ? citationLabel(citation) : `${citationLabel(citation)} · not confirmed`}
-            icon={verified ? (citation.source === 'page' ? 'book-check-outline' : 'clipboard-check-outline') : 'alert-outline'}
-            tone={verified ? 'verified' : 'unverified'}
-            dashed={!verified}
-            onPress={() => openCitation(citation)}
+            accessibilityRole="button"
+            accessibilityLabel={label}
             accessibilityHint={citation.claim}
-          />
+            onPress={() => openCitation(citation)}
+            style={styles.sourceRow}
+            testID={compact ? `reading-source-${index}` : undefined}
+          >
+            <Icon name={citation.source === 'page' ? 'book-open-page-variant-outline' : 'clipboard-text-outline'} size={20} tint={verified ? color.action.primary : color.unverified.text} />
+            <View style={styles.sourceText}>
+              <Text variant="subhead" tone={verified ? 'action' : 'unverified'}>{label}</Text>
+              {!compact && citation.claim ? <Text variant="callout" tone="secondary">{citation.claim}</Text> : null}
+            </View>
+            <Icon name="chevron-right" size={18} tint={color.text.muted} />
+          </PressableScale>
         );
       })}
     </View>
@@ -69,7 +75,11 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
     return null;
   }
   return (
-    <Banner tone="safety" title="Safety first" testID="safety">
+    <View style={styles.safety} accessibilityRole="alert" testID="safety">
+      <View style={styles.safetyHeading}>
+        <Icon name="shield-alert-outline" size={22} tint={color.safety.text} />
+        <Text variant="headline" tone="safety">Safety first</Text>
+      </View>
       <View style={styles.safetyList}>
         {card.safety.map((line) => {
           // "Electrical hazard: use LOTO…": the hazard is what the eye looks for.
@@ -98,7 +108,7 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
           </Text>
         ) : null}
       </View>
-    </Banner>
+    </View>
   );
 }
 
@@ -153,7 +163,9 @@ export function StepCardView({ card }: { card: StoredStepCard }) {
 
 const styles = StyleSheet.create({
   card: { gap: space.md },
-  safetyList: { gap: space.xs },
+  safety: { backgroundColor: color.safety.bg, borderLeftWidth: 4, borderLeftColor: color.safety.border, borderRadius: radius.sm, padding: space.md, gap: space.sm },
+  safetyHeading: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  safetyList: { gap: space.sm },
   safetyRow: { flexDirection: 'row', gap: space.sm },
   flex: { flex: 1 },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
@@ -161,6 +173,7 @@ const styles = StyleSheet.create({
   instruction: { fontSize: 19, lineHeight: 28 },
   expected: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.sm,
     alignSelf: 'flex-start',
@@ -170,5 +183,6 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
   },
   tabular: { fontVariant: ['tabular-nums'] },
-  citations: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
+  sourceRow: { flexDirection: 'row', gap: space.md, alignItems: 'center', minHeight: touch.min, paddingVertical: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border.subtle },
+  sourceText: { flex: 1, gap: space.xs },
 });

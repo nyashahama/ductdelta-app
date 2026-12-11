@@ -107,10 +107,11 @@ export function Divider({ inset = 0 }: { inset?: number }) {
 
 export function SectionHeader({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <View style={styles.section} accessibilityRole="header">
-      <Text variant="kicker" tone="secondary">
+    <View style={styles.section}>
+      <Text variant="headline" accessibilityRole="header" style={styles.sectionTitle}>
         {title}
       </Text>
+      <View style={styles.sectionRule} />
       {action}
     </View>
   );
@@ -175,7 +176,9 @@ const styles = StyleSheet.create({
   bannerIcon: { paddingTop: 1 },
   bannerBody: { flex: 1, gap: space.xs },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.border.subtle },
-  section: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: space.xxl, paddingBottom: space.sm, minHeight: 32 },
+  section: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingTop: space.lg, minHeight: 32 },
+  sectionTitle: { flexShrink: 1 },
+  sectionRule: { flex: 1, height: 1, backgroundColor: color.border.subtle },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touch.primary, paddingVertical: space.sm },
   rowIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
