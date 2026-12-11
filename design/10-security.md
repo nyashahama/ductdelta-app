@@ -35,7 +35,10 @@
 **Where it is enforced**
 1. Middleware authenticates and loads user, role and tenant.
 2. Each handler calls `auth.Require(user, action, resource)` against the table above
-   (one policy table in code, unit-tested per row).
+   (one policy table in code, unit-tested per row). An end-to-end test
+   (`cmd/server/authorization_test.go`) signs in one user per role against the running
+   server and checks that every lead- or admin-only API route and page returns 403 to
+   lower roles and admits permitted ones. Add new restricted routes to it.
 3. Every transaction sets `app.tenant_id`; Postgres RLS blocks cross-tenant access even
    if a handler is wrong. Tests prove it: as tenant A, every read and write of tenant B
    IDs returns not found.
