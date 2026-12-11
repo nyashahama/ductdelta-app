@@ -308,6 +308,11 @@ def field_day(page, context):
 
     step("look up a fault code and zoom into its page")
     page.get_by_role("tab", name="Library").click()
+    # The API can briefly throttle a read after a busy visit. Keep the search
+    # in place and get the real results when the server's wait has elapsed.
+    page.route("**/v1/library/search?*", lambda route: route.fulfill(
+        status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
+    ), times=1)
     page.get_by_test_id("library-search").fill("E7")
     code = page.get_by_role("button", name=re.compile("^Fault code E7"))
     expect(code).to_be_visible(timeout=WAIT)

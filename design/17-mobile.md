@@ -50,6 +50,9 @@ src/app/
 - **426 Upgrade Required:** global interceptor opens a blocking update screen linking to
   the App Store / Play Store listing; local unsynced outbox items are preserved untouched
   across app updates.
+- A read that receives HTTP 429 with a one-second `Retry-After` keeps its
+  current query and retries up to twice, after one and two seconds.
+  Longer limits display the requested wait.
 - **Permissions (`app.json` config plugins):**
   - Camera (`expo-camera`): nameplate & equipment photos.
   - Microphone (`expo-audio`): push-to-talk voice beside equipment.

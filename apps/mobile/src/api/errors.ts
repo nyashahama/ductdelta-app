@@ -39,8 +39,12 @@ export function isOffline(error: unknown): boolean {
   return error instanceof NetworkError;
 }
 
-function minutes(seconds: number): string {
-  const m = Math.max(1, Math.ceil(seconds / 60));
+function retryInterval(seconds: number): string {
+  if (seconds < 60) {
+    const rounded = Math.ceil(seconds);
+    return rounded === 1 ? '1 second' : `${rounded} seconds`;
+  }
+  const m = Math.ceil(seconds / 60);
   return m === 1 ? '1 minute' : `${m} minutes`;
 }
 
@@ -82,8 +86,11 @@ export function describeError(error: unknown): string {
     case 'upgrade_required':
       return 'Update DuctDelta to keep working.';
     case 'rate_limited':
+      if (error.retryAfterSeconds === 0) {
+        return 'Too many attempts. Try again.';
+      }
       return error.retryAfterSeconds
-        ? `Too many attempts. Try again in ${minutes(error.retryAfterSeconds)}.`
+        ? `Too many attempts. Try again in ${retryInterval(error.retryAfterSeconds)}.`
         : 'Too many attempts. Wait a few minutes and try again.';
     case 'storage_pressure':
       return 'The server is not accepting new files right now. Your work is saved; it will send later.';
