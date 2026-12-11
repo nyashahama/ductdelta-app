@@ -1,12 +1,13 @@
 import { StyleSheet, View } from 'react-native';
 
+import { router } from 'expo-router';
 import { List } from 'react-native-paper';
 
 import type { JobDetail } from '@/api/schemas';
 import type { Cached } from '@/offline/cache';
 import { useOnline } from '@/offline/network';
 import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '@/ui/format';
-import { color, Icon, Skeleton, space, Tag, Text } from '@/ui';
+import { Button, color, Icon, PressableScale, palette, radius, Skeleton, space, Tag, Text } from '@/ui';
 
 import type { JobListItem } from './queries';
 
@@ -36,6 +37,27 @@ export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Ca
   const opened = age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age;
   const summary = [done ? statusLabel : null, opened && `Opened ${opened}`].filter(Boolean).join(' · ');
 
+  if (job.status === 'in_progress' && !job.pending && session && (session.status === 'active' || session.status === 'concluded')) {
+    const action = session.status === 'concluded' ? 'Review conclusion' : 'Resume diagnosis';
+    const step = session.step_count ? `Step ${session.step_count}` : null;
+    return (
+      <View style={styles.visit} testID={`job-${job.id}`}>
+        <View style={styles.visitHeading}>
+          <Text variant="title1" tone="inverse" accessibilityRole="header">{site || title}</Text>
+          {site && site !== title ? <Text variant="body" tone="inverse">{title}</Text> : null}
+          {step || name ? <Text variant="subhead" style={styles.visitMeta}>{[step, name !== title ? name : null].filter(Boolean).join(' · ')}</Text> : null}
+          {sync ? <Tag {...sync} /> : null}
+        </View>
+        <View style={styles.visitActions}>
+          <Button label={action} variant="secondary" iconRight="arrow-right" onPress={() => router.push({ pathname: '/session/[id]', params: { id: session.id } })} testID={`resume-${job.id}`} />
+          <PressableScale accessibilityRole="button" accessibilityLabel={`Job details for ${site || title}`} onPress={onPress} style={styles.details}>
+            <Text variant="subhead" tone="inverse">Job details</Text>
+          </PressableScale>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <List.Item
       onPress={onPress}
@@ -46,7 +68,7 @@ export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Ca
         <View style={styles.description}>
           {unit ? <Text variant="subhead" tone="secondary">{unit}</Text> : null}
           {progress ? <Text variant="subhead" tone="action">{progress}</Text> : null}
-          {summary ? <Text variant="footnote" tone="muted">{summary}</Text> : null}
+          {done && summary ? <Text variant="footnote" tone="muted">{summary}</Text> : null}
           {sync ? <Tag {...sync} /> : null}
         </View>
       )}
@@ -70,6 +92,11 @@ export function JobRowSkeleton() {
 }
 
 const styles = StyleSheet.create({
+  visit: { backgroundColor: palette.green900, borderRadius: radius.card, padding: space.lg, marginBottom: space.sm, gap: space.lg },
+  visitHeading: { gap: space.sm },
+  visitMeta: { color: palette.green200 },
+  visitActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  details: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.sm },
   row: { paddingVertical: space.lg, paddingRight: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border.subtle },
   container: { marginVertical: 0, alignItems: 'center', gap: space.md },
   copy: { paddingLeft: 0 },

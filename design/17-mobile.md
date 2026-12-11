@@ -294,13 +294,12 @@ beside Change email. The sixth digit submits the code. A connection failure keep
 the entered digits available for retry. A local phone review can prefill its synthetic
 address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary API.
 
-Jobs groups work by In progress, Open and Finished. Each job is one Material 3
-list item. The reported fault leads, followed by the site and equipment when known.
-The fault wraps. Finished jobs show Closed or Cancelled, and the timestamp describes
-when the job opened. Diagnosis progress and pending sync remain on the affected row.
-A labeled New job button stays above the tabs as the list scrolls. The app uses the
-MIT-licensed [React Native Paper list and FAB](https://github.com/callstack/react-native-paper/tree/v5.15.5/src/components).
-The sign-in photo is bundled for offline display and comes from the [marketing photo sources](../apps/site/src/assets/photos/SOURCES.md).
+Jobs shows current and open work first. A visit with a known active diagnosis
+offers Resume diagnosis directly. A concluded session offers Review conclusion.
+Job details remain accessible beside that action. Jobs without a resumable
+session open their record. Finished jobs expand on request, including when
+they are the only jobs. New job sits beside the screen title. A job's Manage job
+disclosure holds the available change, close and cancel actions.
 
 Manual results align fault codes and page numbers in the first column. Model filters
 apply to both online and saved results. Opening a page offline uses its local image
@@ -309,7 +308,7 @@ the step and the conclusion. On the active step, the technician sees what to do 
 the assistant's likely cause. A source row includes the claim and opens its manual page
 or past fix. Unconfirmed sources say so.
 
-The reading editor starts blank. The unit selector sits beside the digits. Twelve
+The reading editor names the measurement above its blank readout. The unit selector sits beside the digits. Twelve
 keys occupy four fixed rows of three, with at least 64 dp per key. The expected
 value and an available range comparison stay beside the reading. Opening a source
 and going back restores the unsubmitted digits, unit and confirmation for that step.

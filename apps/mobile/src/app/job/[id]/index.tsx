@@ -12,7 +12,7 @@ import { useOutboxRows } from '@/offline/useOutbox';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, color, Divider, EmptyState, Icon, ListRow, Loading, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { Banner, Button, Card, color, Divider, EmptyState, Icon, ListRow, Loading, PressableScale, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
 import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '@/ui/format';
 
 export default function JobDetailScreen() {
@@ -23,6 +23,7 @@ export default function JobDetailScreen() {
   const submit = useSubmit();
   const toast = useToast();
   const [picking, setPicking] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -229,21 +230,24 @@ export default function JobDetailScreen() {
           </>
         ) : null}
 
-        {open ? (
-          <>
-            <SectionHeader title="Other actions" />
-            {!activeSession && hasUnit ? (
-              <ListRow
-                icon="clipboard-check-outline"
-                title="Close without a diagnosis"
-                subtitle="Record what you found and did yourself"
-                onPress={() => router.push({ pathname: '/job/[id]/close', params: { id: job.id } })}
-                testID="close-without-session"
-              />
+        {open && !activeSession && (hasUnit || (!session && !view.local)) ? (
+          <View>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Manage job" accessibilityState={{ expanded: showActions }} onPress={() => setShowActions(!showActions)} style={styles.manage}>
+              <Text variant="bodyStrong" tone="secondary">Manage job</Text>
+              <Icon name={showActions ? 'chevron-up' : 'chevron-down'} size={20} tint={color.text.secondary} />
+            </PressableScale>
+            {showActions ? (
+              <>
+                {hasUnit ? (
+                  <>
+                    <ListRow icon="clipboard-check-outline" title="Close without a diagnosis" subtitle="Record what you found and did yourself" onPress={() => router.push({ pathname: '/job/[id]/close', params: { id: job.id } })} testID="close-without-session" />
+                    <ListRow icon="swap-horizontal" title="Change unit" onPress={() => setPicking(true)} />
+                  </>
+                ) : null}
+                {!session && !view.local ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setConfirmCancel(true)} /> : null}
+              </>
             ) : null}
-            {hasUnit && !activeSession ? <ListRow icon="swap-horizontal" title="Change unit" onPress={() => setPicking(true)} /> : null}
-            {!session && !view.local ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setConfirmCancel(true)} /> : null}
-          </>
+          </View>
         ) : null}
       </Screen>
 
@@ -271,6 +275,7 @@ export default function JobDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  manage: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border.subtle },
   head: { gap: space.sm, paddingTop: space.xs },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   unitRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },

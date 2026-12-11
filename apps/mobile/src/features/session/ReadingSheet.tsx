@@ -59,7 +59,8 @@ export function ReadingSheet({ visible, onClose, card, initial, title, onSubmit 
       visible={visible && focused}
       expanded
       onClose={onClose}
-      title={title ?? 'Record reading'}
+      title={card.title}
+      subtitle={title}
       footer={
         <Button
           label={value !== null ? `Record ${text} ${unitLabel(unit)}` : 'Record reading'}
@@ -100,7 +101,7 @@ export function ReadingSheet({ visible, onClose, card, initial, title, onSubmit 
           <IconButton icon="backspace-outline" label="Delete" onPress={() => press('back')} testID="key-back" />
         </View>
         <Text variant="subhead" tone="secondary">
-          {card.expected ? `Expected ${expectedText(card.expected)}` : card.title}
+          {card.expected ? `Expected ${expectedText(card.expected)}` : null}
           {comparison ? (
             <Text variant="subhead" tone={comparison === 'within' ? 'verified' : 'unverified'}>
               {` · ${comparison === 'within' ? 'Within range' : comparison === 'below' ? 'Below range' : 'Above range'}`}
