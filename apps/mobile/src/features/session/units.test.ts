@@ -1,4 +1,4 @@
-import { checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge } from './units';
+import { adjustReading, checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge } from './units';
 
 describe('reading checks mirror internal/domain/reading.go', () => {
   it.each([
@@ -111,4 +111,11 @@ describe('reading gauge', () => {
     expect(gauge?.marker).toBeCloseTo(0.374);
     expect(gauge?.status).toBe('Within range');
   });
+});
+
+it('nudges a pressure reading by the dial increment without rounding unrelated measurements', () => {
+  expect(adjustReading({ value: 165, unit: 'Pa' }, -1)).toBe('160');
+  expect(adjustReading({ value: 165, unit: 'Pa' }, 1)).toBe('170');
+  expect(adjustReading({ value: 0.12345, unit: 'inWC' }, 1)).toBe('0.13345');
+  expect(adjustReading({ value: 0.000001, unit: 'VAC' }, -1)).toBeNull();
 });

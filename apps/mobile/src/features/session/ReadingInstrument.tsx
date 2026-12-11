@@ -3,7 +3,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { Quantity, StoredStepCard } from '@/api/schemas';
 import { color, Icon, Text } from '@/ui';
 
-import { formatNumber, readingGauge, unitLabel } from './units';
+import { formatNumber, readingGauge, readingInputText, unitLabel } from './units';
 
 const dial = {
   aqua: '#91F5D0',
@@ -36,7 +36,7 @@ export function ReadingInstrument({ card, reading, online, saved, previous }: {
     return { x: size / 2 + Math.cos(angle) * radius * scale, y: (188 + Math.sin(angle) * radius) * scale };
   };
   const marker = gauge?.marker == null ? null : point(gauge.marker, 173);
-  const value = reading ? formatNumber(reading.value) : '—';
+  const value = reading ? readingInputText(reading.value) : '—';
   const status = previous ? `Was ${previous}` : !online ? 'On phone' : saved ? 'Draft saved' : null;
 
   return (

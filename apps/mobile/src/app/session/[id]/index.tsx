@@ -18,7 +18,7 @@ import { ProgressFeed } from '@/features/session/ProgressFeed';
 import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingInstrument';
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { draftForCard } from '@/features/session/readingDraftStore';
-import { checkReading, formatNumber, parseReading, unitLabel } from '@/features/session/units';
+import { adjustReading, checkReading, parseReading, readingInputText, unitLabel } from '@/features/session/units';
 import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
@@ -32,10 +32,14 @@ import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
 import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, Sheet, space, Text, useToast, type IconName } from '@/ui';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
 
-type SheetName = 'differentFinding' | 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' | 'reject' | 'hypotheses' | 'menu' | 'correct';
+type SheetName = 'differentFinding' | 'correctPad' | 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' | 'reject' | 'hypotheses' | 'menu' | 'correct';
 
 export default function SessionScreen() {
-  const { id, history, reading } = useLocalSearchParams<{ id: string; history?: string; reading?: string }>();
+  const params = useLocalSearchParams<{ id: string; history?: string; reading?: string }>();
+  return <SessionFlow key={params.id} {...params} />;
+}
+
+function SessionFlow({ id, history, reading }: { id: string; history?: string; reading?: string }) {
   const insets = useSafeAreaInsets();
   // "Stop waiting" detaches the stream until the session moves on.
   const [detachedAt, setDetachedAt] = useState<number | null>(null);
@@ -49,6 +53,7 @@ export default function SessionScreen() {
   const sync = useSyncState();
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetName | null>(null);
+  const [correctionValue, setCorrectionValue] = useState<Quantity | null>(null);
   const [camera, setCamera] = useState<'answer' | 'evidence' | null>(null);
   const [showHistory, setShowHistory] = useState(history === 'show');
   const resumeOpened = useRef(false);
@@ -71,14 +76,24 @@ export default function SessionScreen() {
   const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
   const showCard = view?.position === 'card' && card !== null && !waiting;
   const instrument = showCard && card.kind === 'test' && (!!draft?.text || !online);
+  const correctable = view?.lastAnswer && view.status === 'active' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
+  const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
+  const editReading = originalAnswer?.kind === 'reading' && (sheet === 'correct' || sheet === 'correctPad');
+  const dark = instrument || editReading;
+  const editedQuantity = editReading ? correctionValue ?? originalAnswer.quantity : null;
+
+  function openCorrection() {
+    setCorrectionValue(null);
+    setSheet('correct');
+  }
   const header = <Stack.Screen options={{ headerShown: false }} />;
 
   useEffect(() => {
-    if (reading === 'resume' && showCard && card?.kind === 'test' && !draftQuery.isPending && !resumeOpened.current) {
+    if (reading === 'resume' && showCard && card?.kind === 'test' && (!draftQuery.isPending || draftQuery.isError) && !resumeOpened.current) {
       resumeOpened.current = true;
       setSheet('reading');
     }
-  }, [reading, showCard, card?.kind, draftQuery.isPending]);
+  }, [reading, showCard, card?.kind, draftQuery.isPending, draftQuery.isError]);
 
   function leave() {
     if (router.canGoBack()) router.back();
@@ -87,13 +102,13 @@ export default function SessionScreen() {
   }
 
   const bar = (
-    <View style={[styles.bar, { paddingTop: insets.top + 7 }, instrument && styles.barDark]}>
-      <RoundAction icon="chevron-down" label="Back to visit" onPress={leave} dark={instrument} />
+    <View style={[styles.bar, { paddingTop: insets.top + 7 }, dark && styles.barDark]}>
+      <RoundAction icon="chevron-down" label={editReading ? 'Back to check' : 'Back to visit'} onPress={editReading ? () => setSheet(null) : leave} dark={dark} />
       <PressableScale accessibilityRole="button" accessibilityLabel="More actions" onPress={() => setSheet('menu')} style={styles.barText} testID="session-menu">
-        <Text variant="headline" align="center" tone={instrument ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
-        {site && site !== unitName ? <Text variant="footnote" align="center" style={instrument && styles.barDetail} tone="secondary" numberOfLines={2}>{unitName}</Text> : null}
+        <Text variant="headline" align="center" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
+        {site && site !== unitName ? <Text variant="footnote" align="center" style={dark && styles.barDetail} tone="secondary" numberOfLines={2}>{unitName}</Text> : null}
       </PressableScale>
-      <RoundAction icon="history" label="Visit log" onPress={() => setShowHistory(true)} dark={instrument} testID="session-history" />
+      <RoundAction icon="history" label="Visit log" onPress={() => setShowHistory(true)} dark={dark} testID="session-history" />
     </View>
   );
 
@@ -127,20 +142,20 @@ export default function SessionScreen() {
   const lead = leadingHypothesis(view.hypotheses);
   const lastStep = [...view.steps].reverse().find((s) => s.response);
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
-  const correctable = view.lastAnswer && view.status === 'active' ? view.steps.find((s) => s.card.seq === view.lastAnswer!.cardSeq) ?? null : null;
 
-  function answer(event: TechEventInput, attachments: AttachmentInput[] = []) {
+  function answer(event: TechEventInput, attachments: AttachmentInput[] = [], onSaved?: (online: boolean) => void) {
     setSheet(null);
     setError(null);
-    if (card && answersCurrentCard(event, card)) setSentFor(card.seq);
+    if (card && (answersCurrentCard(event, card) || event.kind === 'correction')) setSentFor(card.seq);
     haptics.press();
     void live.send(event, attachments).then((outcome) => {
       if (outcome.state === 'rejected') {
         setSentFor(null);
         setError(outcome.message);
         haptics.error();
-      } else if (outcome.state === 'applied' && event.kind === 'audio') {
-        void query.refetch();
+      } else {
+        onSaved?.(outcome.state === 'applied');
+        if (outcome.state === 'applied' && event.kind === 'audio') void query.refetch();
       }
     }).catch((failure: unknown) => {
       setSentFor(null);
@@ -179,8 +194,8 @@ export default function SessionScreen() {
       answer(
         { id: eventId, kind: 'audio', payload: card && card.kind !== 'test' ? { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs), for_card_seq: card.seq } : { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs) } },
         [attachment],
+        (sent) => toast(sent ? 'Voice answer sent' : 'Voice answer saved on this phone'),
       );
-      toast(online ? 'Voice answer sent' : 'Voice answer saved on this phone');
     } catch (e) {
       setError(describeError(e));
     }
@@ -194,8 +209,11 @@ export default function SessionScreen() {
     const replacement = quantity
       ? { v: 1 as const, for_card_seq: last.cardSeq, quantity, confirmed_out_of_range: confirmed }
       : { v: 1 as const, for_card_seq: last.cardSeq, text: text ?? '' };
-    answer({ id: uuidv7(), kind: 'correction', payload: { v: 1, corrects_seq: last.seq, replacement } });
-    toast('Correction sent. DuctDelta will rethink from there.');
+    answer(
+      { id: uuidv7(), kind: 'correction', payload: { v: 1, corrects_seq: last.seq, replacement } },
+      [],
+      (sent) => toast(sent ? 'Correction sent. DuctDelta will rethink from there.' : 'Correction saved on this phone'),
+    );
   }
 
   async function accept() {
@@ -240,7 +258,7 @@ export default function SessionScreen() {
       ? [{ icon: 'flag-outline' as IconName, label: 'This step doesn’t look right', detail: 'Tell DuctDelta and get a different step', onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
       : []),
     ...(card && showCard && card.kind === 'test' ? [{ icon: 'keyboard-outline' as IconName, label: 'Type an answer', onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
-    ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: 'Correct my last answer', onPress: () => setSheet('correct') }] : []),
+    ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: 'Correct my last answer', onPress: openCorrection }] : []),
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: 'Add a note', detail: 'Something DuctDelta should know', onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera('evidence') }] : []),
     ...(active ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id } }) }] : []),
@@ -259,21 +277,46 @@ export default function SessionScreen() {
   ) : null;
   const quantityCheck = draft ? checkReading(draft.text, draft.unit) : null;
   const directRecord = quantityCheck?.kind === 'ok' ? quantity : null;
-  function adjust(delta: number) {
+  function nudgeCorrection(current: Quantity, delta: -1 | 1) {
+    const adjusted = adjustReading(current, delta);
+    if (adjusted !== null) setCorrectionValue({ value: Number(adjusted), unit: current.unit });
+  }
+
+  function adjust(delta: -1 | 1) {
     if (!quantity) {
       setSheet('reading');
       return;
     }
-    saveDraft(formatNumber(quantity.value + delta), quantity.unit);
+    const next = adjustReading(quantity, delta);
+    if (next !== null) saveDraft(next, quantity.unit);
   }
 
   return (
     <>
       {header}
-      <StatusBar style={instrument ? 'light' : 'dark'} />
-      <View style={[styles.root, instrument && styles.dark]}>
+      <StatusBar style={dark ? 'light' : 'dark'} />
+      <View style={[styles.root, dark && styles.dark]}>
         {bar}
-        <ScrollView
+        {editReading && correctable && editedQuantity ? (
+          <ScrollView contentContainerStyle={styles.scroll}>
+            <ReadingInstrument card={correctable.card} reading={editedQuantity} online={online} saved={false} previous={responseText(originalAnswer)} />
+            <View style={[styles.content, styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
+              <Text variant="bodyStrong">{`The original ${responseText(correctable.response)} stays in the log. Check the new value before saving.`}</Text>
+              <Citations card={correctable.card} compact />
+              <View style={styles.readingControls}>
+                <RoundAction icon="minus" label="Decrease corrected reading" onPress={() => nudgeCorrection(editedQuantity, -1)} />
+                <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={styles.flex} size="large" onPress={() => setSheet('correctPad')} testID="enter-correction" />
+                <RoundAction icon="plus" label="Increase corrected reading" onPress={() => nudgeCorrection(editedQuantity, 1)} />
+              </View>
+              <Button label={`Save correction · ${readingInputText(editedQuantity.value)} ${unitLabel(editedQuantity.unit)}`} iconRight="arrow-right"
+                size="large" block testID="save-correction"
+                onPress={() => checkReading(readingInputText(editedQuantity.value), editedQuantity.unit).kind === 'ok'
+                  ? correct(editedQuantity, null)
+                  : setSheet('correctPad')} />
+              <Button label="Cancel" variant="quiet" size="large" block onPress={() => setSheet(null)} />
+            </View>
+          </ScrollView>
+        ) : <ScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => {
@@ -301,7 +344,7 @@ export default function SessionScreen() {
                       <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={styles.flex} size="large" onPress={() => setSheet('reading')} testID="enter-reading" />
                       <RoundAction icon="plus" label="Increase reading" onPress={() => adjust(1)} testID="reading-plus" />
                     </View>
-                    {quantity ? <Button label={`${online ? 'Record' : 'Save on phone'} · ${formatNumber(quantity.value)} ${unitLabel(quantity.unit)}`} iconRight="arrow-right" size="large" block
+                    {quantity ? <Button label={`${online ? 'Record' : 'Save on phone'} · ${readingInputText(quantity.value)} ${unitLabel(quantity.unit)}`} iconRight="arrow-right" size="large" block
                       onPress={() => directRecord ? recordReading(directRecord, false) : setSheet('reading')} testID="record-instrument" /> : null}
                   </>
                 ) : (
@@ -311,7 +354,7 @@ export default function SessionScreen() {
                       <View style={styles.savedAnswer}>
                         <Icon name="check-all" tint={color.verified.text} size={20} />
                         <Text variant="subhead" style={[styles.flex, styles.bold]}>{`${responseText(correctable.correctedBy ?? correctable.response)} saved`}</Text>
-                        <Button label="Correct" variant="quiet" iconRight="pencil-outline" onPress={() => setSheet('correct')} testID="correct-last" />
+                        <Button label="Correct" variant="quiet" iconRight="pencil-outline" onPress={openCorrection} testID="correct-last" />
                       </View>
                     ) : null}
                     {card.kind === 'test' ? <Button label="Enter reading" iconRight="arrow-right" size="large" block onPress={() => setSheet('reading')} testID="enter-reading" /> : null}
@@ -407,7 +450,7 @@ export default function SessionScreen() {
             ) : null}
             {tools}
           </View>
-        </ScrollView>
+        </ScrollView>}
       </View>
 
       {card && sheet === 'reading' ? (
@@ -508,18 +551,18 @@ export default function SessionScreen() {
         onSubmit={(reason, note) => void abandon(reason, note)}
         testID="abandon"
       />
-      {correctable?.response?.kind === 'reading' && sheet === 'correct' ? (
+      {correctable && editedQuantity && sheet === 'correctPad' ? (
         <ReadingSheet
           key={`correct-${correctable.card.seq}`}
-          visible={sheet === 'correct'}
-          onClose={() => setSheet(null)}
+          visible
+          onClose={() => setSheet('correct')}
           card={correctable.card}
-          initial={(correctable.correctedBy ?? correctable.response).kind === 'reading' ? ((correctable.correctedBy ?? correctable.response) as { quantity: Quantity }).quantity : null}
+          initial={editedQuantity}
           title="Correct reading"
           context={unitName}
           onSubmit={(quantity, confirmed) => correct(quantity, null, confirmed)}
         />
-      ) : correctable && sheet === 'correct' ? (
+      ) : correctable && !editReading && sheet === 'correct' ? (
         <TextSheet
           key={`correct-${correctable.card.seq}`}
           visible={sheet === 'correct'}
@@ -537,13 +580,13 @@ export default function SessionScreen() {
       <MenuSheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title="Diagnosis" items={menu} />
       <Sheet visible={showHistory} onClose={() => setShowHistory(false)} title="Visit log" subtitle={site ?? unitName}>
         {view.steps.some((step) => step.response) ? (
-          <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); setSheet('correct'); }} />
+          <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); openCorrection(); }} />
         ) : (
           <Text variant="body" tone="secondary">Recorded answers will appear here.</Text>
         )}
       </Sheet>
       <MenuSheet visible={sheet === 'differentFinding'} onClose={() => setSheet(null)} title="I found something else" items={[
-        { icon: 'clipboard-check-outline', label: 'Write what I found', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id } }) },
+        { icon: 'clipboard-check-outline', label: 'Write what I found', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) },
         { icon: 'comment-question-outline', label: 'Ask for another check', onPress: () => setSheet('reject') },
       ]} />
       <Modal visible={camera !== null} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setCamera(null)} statusBarTranslucent>

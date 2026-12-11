@@ -178,3 +178,14 @@ export function readingGauge(expected: StoredStepCard['expected'], reading: Quan
     outside,
   };
 }
+
+export function readingInputText(value: number): string {
+  return new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).format(value);
+}
+
+/** Nudges the displayed reading without crossing the unit's physical bounds. */
+export function adjustReading({ value, unit }: Quantity, direction: -1 | 1): string | null {
+  const [amount, factor] = unit === 'Pa' ? [5, 1] : unit === 'inWC' ? [1, 100] : [1, 1];
+  const next = readingInputText(Number(((value * factor + direction * amount) / factor).toFixed(10)));
+  return checkReading(next, unit).kind === 'impossible' ? null : next;
+}

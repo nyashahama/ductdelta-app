@@ -9,7 +9,7 @@ import { Button, Chip, color, haptics, Icon, IconButton, PressableScale, Text } 
 
 import { rangeText } from './ReadingInstrument';
 import { Citations } from './StepCardView';
-import { allUnits, checkReading, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge, unitLabel } from './units';
+import { allUnits, checkReading, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge, readingInputText, unitLabel } from './units';
 
 const keyRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['sign', '0', '.']] as const;
 const keyNames: Record<string, string> = { sign: 'Plus or minus', '.': 'Decimal point' };
@@ -33,7 +33,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
   const insets = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
   const expectedUnit = card.expected?.unit;
-  const [text, setText] = useState(() => initialText ?? (initial ? new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).format(initial.value) : ''));
+  const [text, setText] = useState(() => initialText ?? (initial ? readingInputText(initial.value) : ''));
   const [unit, setUnit] = useState<Unit>(initialUnit ?? initial?.unit ?? expectedUnit ?? 'VAC');
   const [confirmed, setConfirmed] = useState(false);
   const [showAll, setShowAll] = useState(false);
