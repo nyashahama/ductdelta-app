@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -60,6 +61,7 @@ func (i *Identity) RequestCode(ctx context.Context, rawEmail string, meta Reques
 	if err != nil {
 		return err
 	}
+	meta.KnownDevice = i.credentials.CheckDeviceProof(address, meta.DeviceProof, time.Now())
 	return i.repo.IssueCode(ctx, auth.IssueCode{
 		Email: address, Hash: i.credentials.CodeHash(code), SealedCode: sealed, RequestMeta: meta,
 	})
@@ -68,6 +70,8 @@ func (i *Identity) RequestCode(ctx context.Context, rawEmail string, meta Reques
 type SignIn struct {
 	auth.Session
 	Token string
+	// DeviceProof lets this device keep requesting codes while the address is flooded.
+	DeviceProof string
 }
 
 func (i *Identity) VerifyCode(ctx context.Context, rawEmail, code, client string, meta RequestMeta) (SignIn, error) {
@@ -90,6 +94,8 @@ func (i *Identity) VerifyCode(ctx context.Context, rawEmail, code, client string
 	if err != nil {
 		return SignIn{}, err
 	}
+	now := time.Now()
+	meta.KnownDevice = i.credentials.CheckDeviceProof(address, meta.DeviceProof, now)
 	session, err := i.repo.ExchangeCode(ctx, auth.ExchangeCode{
 		Email: address, Matches: func(hash []byte) bool { return i.credentials.CheckCode(hash, code) },
 		TokenHash: hash, Kind: kind, RequestMeta: meta,
@@ -97,7 +103,7 @@ func (i *Identity) VerifyCode(ctx context.Context, rawEmail, code, client string
 	if err != nil {
 		return SignIn{}, err
 	}
-	return SignIn{Session: session, Token: token}, nil
+	return SignIn{Session: session, Token: token, DeviceProof: i.credentials.DeviceProof(address, now)}, nil
 }
 
 func (i *Identity) Authenticate(ctx context.Context, token string, kind auth.SessionKind) (auth.Session, error) {

@@ -1698,3 +1698,9 @@ $$;
 CREATE TRIGGER tenants_delete_catalogue_contributions AFTER DELETE ON public.tenants
   FOR EACH ROW EXECUTE FUNCTION public.delete_tenant_catalogue_contributions();
 
+
+-- 00094_known_device_sign_in.sql
+-- Requests from devices that signed in to an address before are counted apart
+-- from everyone else's, so flooding an address cannot lock out its devices.
+ALTER TABLE public.auth_codes ADD COLUMN known_device boolean NOT NULL DEFAULT false;
+

@@ -47,6 +47,10 @@ type RequestMeta struct {
 	IP        netip.Addr
 	UserAgent string
 	RequestID string
+	// DeviceProof is the client's proof of an earlier sign-in, if it has one.
+	DeviceProof string
+	// KnownDevice is set by the service once DeviceProof checks out for the address.
+	KnownDevice bool
 }
 
 type IssueCode struct {

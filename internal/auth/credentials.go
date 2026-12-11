@@ -7,11 +7,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/big"
 	"net/mail"
 	"strings"
+	"time"
 )
 
 const tokenBytes = 32
@@ -68,6 +70,37 @@ func (c *Credentials) CSRF(sessionID string) string {
 
 func (c *Credentials) CheckCSRF(sessionID, token string) bool {
 	return hmac.Equal([]byte(c.CSRF(sessionID)), []byte(token))
+}
+
+// DeviceProofLifetime bounds how long a device counts as known to an address.
+const DeviceProofLifetime = 90 * 24 * time.Hour
+
+// DeviceProof marks a device that signed in to an address. Sign-in requests
+// carrying it are rate-limited apart from requests by anyone else, so flooding
+// an address cannot lock out its own devices.
+func (c *Credentials) DeviceProof(email string, issued time.Time) string {
+	var raw [8 + sha256.Size]byte
+	binary.BigEndian.PutUint64(raw[:8], uint64(issued.Unix()))
+	sum := c.deviceMAC(email, raw[:8])
+	copy(raw[8:], sum[:])
+	return base64.RawURLEncoding.EncodeToString(raw[:])
+}
+
+func (c *Credentials) CheckDeviceProof(email, proof string, now time.Time) bool {
+	raw, err := base64.RawURLEncoding.DecodeString(proof)
+	if err != nil || len(raw) != 8+sha256.Size {
+		return false
+	}
+	sum := c.deviceMAC(email, raw[:8])
+	if !hmac.Equal(sum[:], raw[8:]) {
+		return false
+	}
+	issued := time.Unix(int64(binary.BigEndian.Uint64(raw[:8])), 0)
+	return !issued.After(now.Add(time.Minute)) && now.Sub(issued) < DeviceProofLifetime
+}
+
+func (c *Credentials) deviceMAC(email string, issued []byte) [sha256.Size]byte {
+	return mac(c.secret, "device:v1:"+email+":"+string(issued))
 }
 
 func (c *Credentials) SealCode(code string) (string, error) {

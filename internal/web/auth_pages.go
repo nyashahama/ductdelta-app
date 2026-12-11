@@ -77,6 +77,7 @@ func (h identityHandlers) verifyWebEmail(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.setSessionCookie(w, result.Token)
+	h.setDeviceCookie(w, result.DeviceProof)
 	if input.Next == "" {
 		input.Next = "/app/jobs"
 	}

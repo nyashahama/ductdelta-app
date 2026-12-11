@@ -33,7 +33,7 @@ func NewIdentity(pool *pgxpool.Pool, queue IdentityEmailQueue) *Identity {
 
 func (i *Identity) IssueCode(ctx context.Context, input auth.IssueCode) error {
 	return pgx.BeginFunc(ctx, i.pool, func(tx pgx.Tx) error {
-		if _, err := lockAndCheckSignInLimit(ctx, tx, "issue", input.Email, input.IP); err != nil {
+		if _, err := lockAndCheckSignInLimit(ctx, tx, "issue", input.Email, input.IP, input.KnownDevice); err != nil {
 			return err
 		}
 		profile, err := lockSignInUser(ctx, tx, input.Email)
@@ -43,6 +43,7 @@ func (i *Identity) IssueCode(ctx context.Context, input auth.IssueCode) error {
 		q := db.New(tx)
 		id, err := q.InsertIssuedCode(ctx, db.InsertIssuedCodeParams{
 			Email: input.Email, CodeHash: input.Hash[:], RequestedIp: asIP(input.IP), SignInUserID: pgUUID(profile.User.ID),
+			KnownDevice: input.KnownDevice,
 		})
 		if err != nil || profile.User.ID.IsZero() {
 			return err
@@ -60,13 +61,13 @@ func (i *Identity) ExchangeCode(ctx context.Context, input auth.ExchangeCode) (a
 	var session auth.Session
 	var invalid bool
 	err := pgx.BeginFunc(ctx, i.pool, func(tx pgx.Tx) error {
-		attempt, err := lockAndCheckSignInLimit(ctx, tx, "verify", input.Email, input.IP)
+		attempt, err := lockAndCheckSignInLimit(ctx, tx, "verify", input.Email, input.IP, input.KnownDevice)
 		if err != nil {
 			return err
 		}
 		q := db.New(tx)
 		if err := q.RecordVerificationAttempt(ctx, db.RecordVerificationAttemptParams{
-			Email: input.Email, RequestedIp: asIP(input.IP),
+			Email: input.Email, RequestedIp: asIP(input.IP), KnownDevice: input.KnownDevice,
 		}); err != nil {
 			return err
 		}
@@ -153,9 +154,10 @@ func asIP(addr netip.Addr) *netip.Addr {
 	return &ip
 }
 
-func lockAndCheckSignInLimit(ctx context.Context, tx pgx.Tx, purpose, address string, addr netip.Addr) (int64, error) {
+func lockAndCheckSignInLimit(ctx context.Context, tx pgx.Tx, purpose, address string, addr netip.Addr, known bool) (int64, error) {
 	// Each path locks email first, IP second, in distinct advisory namespaces.
 	// Unknown emails count too, so a 429 cannot reveal whether an account exists.
+	// Devices that signed in to the address before have their own email limit.
 	q := db.New(tx)
 	if err := q.LockSignInEmail(ctx, address); err != nil {
 		return 0, err
@@ -167,7 +169,7 @@ func lockAndCheckSignInLimit(ctx context.Context, tx pgx.Tx, purpose, address st
 		}
 	}
 	window, err := q.SignInRateLimit(ctx, db.SignInRateLimitParams{
-		Email: address, Purpose: purpose, RequestedIp: ip,
+		Email: address, Purpose: purpose, RequestedIp: ip, KnownDevice: known,
 	})
 	if err != nil {
 		return 0, err

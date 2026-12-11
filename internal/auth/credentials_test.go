@@ -3,6 +3,7 @@ package auth
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCredentials(t *testing.T) {
@@ -59,5 +60,32 @@ func TestSealedCode(t *testing.T) {
 	}
 	if _, err := OpenCode([]byte(strings.Repeat("y", 32)), sealed); err == nil {
 		t.Fatal("opened the queued code with a different key")
+	}
+}
+
+func TestDeviceProof(t *testing.T) {
+	c, err := NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	proof := c.DeviceProof("tech@example.test", issued)
+	for _, tc := range []struct {
+		name, email, proof string
+		at                 time.Time
+		want               bool
+	}{
+		{"fresh", "tech@example.test", proof, issued.Add(time.Hour), true},
+		{"near expiry", "tech@example.test", proof, issued.Add(DeviceProofLifetime - time.Second), true},
+		{"expired", "tech@example.test", proof, issued.Add(DeviceProofLifetime), false},
+		{"from the future", "tech@example.test", proof, issued.Add(-2 * time.Minute), false},
+		{"other email", "lead@example.test", proof, issued, false},
+		{"tampered", "tech@example.test", proof[:len(proof)-2] + "AA", issued, false},
+		{"empty", "tech@example.test", "", issued, false},
+		{"garbage", "tech@example.test", "not base64!", issued, false},
+	} {
+		if got := c.CheckDeviceProof(tc.email, tc.proof, tc.at); got != tc.want {
+			t.Errorf("%s: CheckDeviceProof = %t, want %t", tc.name, got, tc.want)
+		}
 	}
 }

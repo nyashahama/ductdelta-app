@@ -43,8 +43,31 @@ func RegisterAuth(mux *http.ServeMux, service *app.Identity, credentials *auth.C
 	h.registerIdentityPages(mux, sameOrigin)
 }
 
+// deviceCookie holds a browser's proof of an earlier sign-in. It grants no access;
+// it only keeps the browser's sign-in requests apart from other people's limits.
+const deviceCookie = "dd_device"
+
 func identityMeta(r *http.Request) app.RequestMeta {
-	return app.RequestMeta{IP: resolvedIP(r), UserAgent: r.UserAgent(), RequestID: requestID(r.Context())}
+	meta := app.RequestMeta{IP: resolvedIP(r), UserAgent: r.UserAgent(), RequestID: requestID(r.Context())}
+	if cookie, err := r.Cookie(deviceCookie); err == nil {
+		meta.DeviceProof = cookie.Value
+	}
+	return meta
+}
+
+// withDeviceProof prefers a proof sent in the body, as the mobile app does.
+func withDeviceProof(meta app.RequestMeta, proof string) app.RequestMeta {
+	if proof != "" {
+		meta.DeviceProof = proof
+	}
+	return meta
+}
+
+func (h identityHandlers) setDeviceCookie(w http.ResponseWriter, proof string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: deviceCookie, Value: proof, Path: "/", MaxAge: int(auth.DeviceProofLifetime / time.Second),
+		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func decodeIdentityBody(r *http.Request, out any) error {
@@ -86,13 +109,14 @@ func identityJSON(w http.ResponseWriter, status int, value any) {
 
 func (h identityHandlers) startEmail(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Email string `json:"email"`
+		Email       string `json:"email"`
+		DeviceProof string `json:"device_proof"`
 	}
 	if err := decodeIdentityBody(r, &input); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
-	if err := h.service.RequestCode(r.Context(), input.Email, identityMeta(r)); err != nil {
+	if err := h.service.RequestCode(r.Context(), input.Email, withDeviceProof(identityMeta(r), input.DeviceProof)); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
@@ -102,29 +126,33 @@ func (h identityHandlers) startEmail(w http.ResponseWriter, r *http.Request) {
 
 func (h identityHandlers) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Email  string `json:"email"`
-		Code   string `json:"code"`
-		Client string `json:"client"`
+		Email       string `json:"email"`
+		Code        string `json:"code"`
+		Client      string `json:"client"`
+		DeviceProof string `json:"device_proof"`
 	}
 	if err := decodeIdentityBody(r, &input); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
-	result, err := h.service.VerifyCode(r.Context(), input.Email, input.Code, input.Client, identityMeta(r))
+	result, err := h.service.VerifyCode(r.Context(), input.Email, input.Code, input.Client, withDeviceProof(identityMeta(r), input.DeviceProof))
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
 	response := struct {
 		auth.Profile
-		ExpiresAt time.Time `json:"expires_at"`
-		Token     string    `json:"token,omitempty"`
+		ExpiresAt   time.Time `json:"expires_at"`
+		Token       string    `json:"token,omitempty"`
+		DeviceProof string    `json:"device_proof,omitempty"`
 	}{Profile: result.Profile, ExpiresAt: result.ExpiresAt.UTC()}
 	if input.Client == "web" {
 		h.setSessionCookie(w, result.Token)
+		h.setDeviceCookie(w, result.DeviceProof)
 		w.Header().Set("X-CSRF-Token", h.credentials.CSRF(result.Principal.SessionID.String()))
 	} else {
 		response.Token = result.Token
+		response.DeviceProof = result.DeviceProof
 	}
 	identityJSON(w, http.StatusOK, response)
 }

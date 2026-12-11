@@ -5,6 +5,11 @@
 - Email one-time codes (UC1): 6 digits from a CSPRNG, stored as `HMAC-SHA256(AUTH_CODE_SECRET, code)`
   (32 bytes, constant-time compare — prevents offline brute-force of the 10^6 space from a DB dump),
   10-minute expiry, single use, 5 attempts, 5 codes/hour per email and 20/hour per IP.
+  A successful sign-in also gives the device an HMAC-signed proof bound to the address
+  (90 days; an HttpOnly `dd_device` cookie on the web, `device_proof` on mobile). Code
+  requests and verifications carrying a valid proof count against a separate 5/hour
+  per-email budget, so someone who floods an address cannot lock its own devices out.
+  The proof grants no access by itself.
   A newly issued code supersedes earlier codes. Issued codes are bound to the active
   user and invalidated on deactivation. The queued email holds an AES-GCM sealed
   code with a key derived from `AUTH_CODE_SECRET`. Only the email worker opens it.

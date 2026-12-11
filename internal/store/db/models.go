@@ -53,6 +53,7 @@ type AuthCode struct {
 	CreatedAt    pgtype.Timestamptz
 	Purpose      string
 	SignInUserID pgtype.UUID
+	KnownDevice  bool
 }
 
 type AuthSession struct {

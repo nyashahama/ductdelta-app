@@ -1,11 +1,11 @@
 -- name: InsertIssuedCode :one
-INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, sign_in_user_id, created_at)
-VALUES (sqlc.arg(email), sqlc.arg(code_hash), sqlc.narg(requested_ip), clock_timestamp() + interval '10 minutes', sqlc.narg(sign_in_user_id), clock_timestamp())
+INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, sign_in_user_id, created_at, known_device)
+VALUES (sqlc.arg(email), sqlc.arg(code_hash), sqlc.narg(requested_ip), clock_timestamp() + interval '10 minutes', sqlc.narg(sign_in_user_id), clock_timestamp(), sqlc.arg(known_device))
 RETURNING id;
 
 -- name: RecordVerificationAttempt :exec
-INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, purpose, created_at)
-VALUES (sqlc.arg(email), decode(repeat('00', 32), 'hex'), sqlc.narg(requested_ip), clock_timestamp(), 'verify', clock_timestamp());
+INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, purpose, created_at, known_device)
+VALUES (sqlc.arg(email), decode(repeat('00', 32), 'hex'), sqlc.narg(requested_ip), clock_timestamp(), 'verify', clock_timestamp(), sqlc.arg(known_device));
 
 -- name: GetLatestAuthCode :one
 SELECT id, code_hash, used_at IS NULL
@@ -35,7 +35,8 @@ SELECT pg_advisory_xact_lock(2012, hashtext($1));
 -- name: SignInRateLimit :one
 WITH cutoff AS (SELECT clock_timestamp() AS at),
 e AS (SELECT count(*) AS n, extract(epoch FROM min(created_at) + interval '1 hour' - (SELECT at FROM cutoff)) AS wait
-FROM auth_codes c WHERE c.email = sqlc.arg(email) AND c.purpose = sqlc.arg(purpose) AND c.created_at > (SELECT at FROM cutoff) - interval '1 hour'),
+FROM auth_codes c WHERE c.email = sqlc.arg(email) AND c.purpose = sqlc.arg(purpose) AND c.known_device = sqlc.arg(known_device)
+AND c.created_at > (SELECT at FROM cutoff) - interval '1 hour'),
 p AS (SELECT count(*) AS n, extract(epoch FROM min(created_at) + interval '1 hour' - (SELECT at FROM cutoff)) AS wait
 FROM auth_codes c WHERE c.requested_ip = sqlc.narg(requested_ip) AND c.purpose = sqlc.arg(purpose) AND c.created_at > (SELECT at FROM cutoff) - interval '1 hour')
 SELECT e.n AS email_count, p.n AS ip_count, coalesce(e.wait, 0)::float8 AS email_wait, coalesce(p.wait, 0)::float8 AS ip_wait FROM e, p;

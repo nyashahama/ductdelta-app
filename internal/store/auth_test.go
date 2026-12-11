@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/app"
@@ -139,6 +140,70 @@ func TestIdentityRateLimitsUnknownAddresses(t *testing.T) {
 	}
 	if _, err := identity.VerifyCode(ctx, "unknown@example.test", "000000", "mobile", app.RequestMeta{IP: ip}); !errors.Is(err, domain.ErrRateLimited) {
 		t.Fatalf("sixth verification attempt: %v", err)
+	}
+}
+
+// Someone who knows an address can exhaust its hourly code limit, but not for
+// devices that signed in to that address before.
+func TestIdentityKnownDevicesSurviveSignInFlooding(t *testing.T) {
+	ctx := t.Context()
+	identity, owner, queue, secret := newIdentityTest(t)
+	if _, err := owner.Exec(ctx, `WITH t AS (INSERT INTO tenants (name) VALUES ('Synthetic tenant') RETURNING id)
+		INSERT INTO users (tenant_id, email, name, role) SELECT id, 'tech@example.test', 'Synthetic technician', 'tech' FROM t`); err != nil {
+		t.Fatal(err)
+	}
+	device := app.RequestMeta{IP: netip.MustParseAddr("192.0.2.10")}
+	if err := identity.RequestCode(ctx, "tech@example.test", device); err != nil {
+		t.Fatal(err)
+	}
+	code, err := auth.OpenCode(secret, queue.messages[len(queue.messages)-1].Vars["SealedCode"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := identity.VerifyCode(ctx, "tech@example.test", code, "mobile", device)
+	if err != nil || signed.DeviceProof == "" {
+		t.Fatalf("sign-in = %q, %v", signed.DeviceProof, err)
+	}
+	device.DeviceProof = signed.DeviceProof
+
+	// An attacker floods the address from other networks, and with a stolen proof for another address.
+	credentials, _ := auth.NewCredentials(secret)
+	foreign := credentials.DeviceProof("attacker@example.test", time.Now())
+	for i := range 4 {
+		if err := identity.RequestCode(ctx, "tech@example.test", app.RequestMeta{IP: netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}), DeviceProof: foreign}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := identity.RequestCode(ctx, "tech@example.test", app.RequestMeta{IP: netip.MustParseAddr("198.51.100.9")}); !errors.Is(err, domain.ErrRateLimited) {
+		t.Fatalf("unknown device past the limit: %v", err)
+	}
+	for range 4 {
+		if _, err := identity.VerifyCode(ctx, "tech@example.test", "000000", "mobile", app.RequestMeta{IP: netip.MustParseAddr("198.51.100.9")}); !errors.Is(err, domain.ErrInvalidCode) {
+			t.Fatalf("attacker guess: %v", err)
+		}
+	}
+	if _, err := identity.VerifyCode(ctx, "tech@example.test", "000000", "mobile", app.RequestMeta{IP: netip.MustParseAddr("198.51.100.9")}); !errors.Is(err, domain.ErrRateLimited) {
+		t.Fatalf("unknown device past the verification limit: %v", err)
+	}
+
+	// The known device still gets and redeems a code, within its own limit.
+	if err := identity.RequestCode(ctx, "tech@example.test", device); err != nil {
+		t.Fatalf("known device was locked out: %v", err)
+	}
+	code, err = auth.OpenCode(secret, queue.messages[len(queue.messages)-1].Vars["SealedCode"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identity.VerifyCode(ctx, "tech@example.test", code, "mobile", device); err != nil {
+		t.Fatalf("known device could not verify: %v", err)
+	}
+	for range 4 {
+		if err := identity.RequestCode(ctx, "tech@example.test", device); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := identity.RequestCode(ctx, "tech@example.test", device); !errors.Is(err, domain.ErrRateLimited) {
+		t.Fatalf("known device past its own limit: %v", err)
 	}
 }
 

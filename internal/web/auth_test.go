@@ -2,8 +2,10 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +54,7 @@ func TestWebCookieRequiresCSRF(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	reply := httptest.NewRecorder()
 	handler.ServeHTTP(reply, req)
-	cookies := reply.Result().Cookies()
+	cookies := slices.DeleteFunc(reply.Result().Cookies(), func(c *http.Cookie) bool { return c.Name == deviceCookie })
 	if reply.Code != http.StatusOK || len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite != http.SameSiteLaxMode {
 		t.Fatalf("verify returned %d and %v", reply.Code, cookies)
 	}
@@ -131,5 +133,81 @@ func TestBrowserSignInFormAndRedirect(t *testing.T) {
 				t.Fatalf("response missing %q", test.expectedBody)
 			}
 		})
+	}
+}
+
+type deviceRecordingRepository struct {
+	identityHTTPRepository
+	known *[]bool
+}
+
+func (r deviceRecordingRepository) IssueCode(_ context.Context, input auth.IssueCode) error {
+	*r.known = append(*r.known, input.KnownDevice)
+	return nil
+}
+
+func (r deviceRecordingRepository) ExchangeCode(_ context.Context, input auth.ExchangeCode) (auth.Session, error) {
+	*r.known = append(*r.known, input.KnownDevice)
+	return r.session, nil
+}
+
+func TestSignInIssuesAndHonoursDeviceProofs(t *testing.T) {
+	credentials, err := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var known []bool
+	service := app.NewIdentity(deviceRecordingRepository{known: &known}, credentials)
+	mux := http.NewServeMux()
+	RegisterAuth(mux, service, credentials, true)
+	handler := Authenticate(service, credentials, mux)
+	send := func(path, contentType, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		return out
+	}
+	deviceCookie := func(out *httptest.ResponseRecorder) *http.Cookie {
+		t.Helper()
+		for _, c := range out.Result().Cookies() {
+			if c.Name == "dd_device" {
+				if !c.HttpOnly || !c.Secure || c.Path != "/" || c.MaxAge <= 0 {
+					t.Fatalf("device cookie attributes = %+v", c)
+				}
+				return c
+			}
+		}
+		t.Fatalf("no device cookie in %v", out.Header())
+		return nil
+	}
+
+	mobile := send("/v1/auth/email/verify", "application/json", `{"email":"alice@example.test","code":"123456","client":"mobile"}`, nil)
+	var body struct {
+		DeviceProof string `json:"device_proof"`
+	}
+	if err := json.Unmarshal(mobile.Body.Bytes(), &body); err != nil || !credentials.CheckDeviceProof("alice@example.test", body.DeviceProof, time.Now()) {
+		t.Fatalf("mobile sign-in device proof = %q, %v (%s)", body.DeviceProof, err, mobile.Body.String())
+	}
+	webAPI := deviceCookie(send("/v1/auth/email/verify", "application/json", `{"email":"alice@example.test","code":"123456","client":"web"}`, nil))
+	if strings.Contains(webAPI.Value, "device_proof") || !credentials.CheckDeviceProof("alice@example.test", webAPI.Value, time.Now()) {
+		t.Fatalf("web device cookie = %q", webAPI.Value)
+	}
+	page := deviceCookie(send("/app/sign-in/verify", "application/x-www-form-urlencoded", "email=alice%40example.test&code=123456", nil))
+
+	known = nil
+	other := credentials.DeviceProof("mallory@example.test", time.Now())
+	send("/v1/auth/email/start", "application/json", `{"email":"alice@example.test","device_proof":"`+body.DeviceProof+`"}`, nil)
+	send("/v1/auth/email/start", "application/json", `{"email":"alice@example.test","device_proof":"`+other+`"}`, nil)
+	send("/v1/auth/email/start", "application/json", `{"email":"alice@example.test"}`, webAPI)
+	send("/app/sign-in/start", "application/x-www-form-urlencoded", "email=alice%40example.test", page)
+	send("/app/sign-in/start", "application/x-www-form-urlencoded", "email=alice%40example.test", nil)
+	send("/v1/auth/email/verify", "application/json", `{"email":"alice@example.test","code":"123456","client":"mobile","device_proof":"`+body.DeviceProof+`"}`, nil)
+	if want := []bool{true, false, true, true, false, true}; !slices.Equal(known, want) {
+		t.Fatalf("known device per request = %v, want %v", known, want)
 	}
 }

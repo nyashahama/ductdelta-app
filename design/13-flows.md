@@ -37,13 +37,13 @@ sequenceDiagram
   participant Server
   participant DB as PostgreSQL
   participant Mail as Email provider
-  App->>Server: POST /v1/auth/email/start {email}
+  App->>Server: POST /v1/auth/email/start {email, device_proof?}
   Server->>DB: find_sign_in_user(email) · rate-limit check · insert auth_code (hash)
   Server-->>Mail: send code (River job, retried)
   Server-->>App: 202 (same answer for unknown emails)
-  App->>Server: POST /v1/auth/email/verify {email, code}
+  App->>Server: POST /v1/auth/email/verify {email, code, device_proof?}
   Server->>DB: check hash, expiry, attempts · mark used · insert auth_session (token hash)
-  Server-->>App: 200 {token, user, tenant}
+  Server-->>App: 200 {token, device_proof, user, tenant}
 ```
 
 ### Answer a step (UC6) — the core loop

@@ -259,8 +259,8 @@ func (q *Queries) InsertInvitedUser(ctx context.Context, arg InsertInvitedUserPa
 }
 
 const insertIssuedCode = `-- name: InsertIssuedCode :one
-INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, sign_in_user_id, created_at)
-VALUES ($1, $2, $3, clock_timestamp() + interval '10 minutes', $4, clock_timestamp())
+INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, sign_in_user_id, created_at, known_device)
+VALUES ($1, $2, $3, clock_timestamp() + interval '10 minutes', $4, clock_timestamp(), $5)
 RETURNING id
 `
 
@@ -269,6 +269,7 @@ type InsertIssuedCodeParams struct {
 	CodeHash     []byte
 	RequestedIp  *netip.Addr
 	SignInUserID pgtype.UUID
+	KnownDevice  bool
 }
 
 func (q *Queries) InsertIssuedCode(ctx context.Context, arg InsertIssuedCodeParams) (pgtype.UUID, error) {
@@ -277,6 +278,7 @@ func (q *Queries) InsertIssuedCode(ctx context.Context, arg InsertIssuedCodePara
 		arg.CodeHash,
 		arg.RequestedIp,
 		arg.SignInUserID,
+		arg.KnownDevice,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -498,17 +500,18 @@ func (q *Queries) MarkCodeUsed(ctx context.Context, id pgtype.UUID) error {
 }
 
 const recordVerificationAttempt = `-- name: RecordVerificationAttempt :exec
-INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, purpose, created_at)
-VALUES ($1, decode(repeat('00', 32), 'hex'), $2, clock_timestamp(), 'verify', clock_timestamp())
+INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, purpose, created_at, known_device)
+VALUES ($1, decode(repeat('00', 32), 'hex'), $2, clock_timestamp(), 'verify', clock_timestamp(), $3)
 `
 
 type RecordVerificationAttemptParams struct {
 	Email       string
 	RequestedIp *netip.Addr
+	KnownDevice bool
 }
 
 func (q *Queries) RecordVerificationAttempt(ctx context.Context, arg RecordVerificationAttemptParams) error {
-	_, err := q.db.Exec(ctx, recordVerificationAttempt, arg.Email, arg.RequestedIp)
+	_, err := q.db.Exec(ctx, recordVerificationAttempt, arg.Email, arg.RequestedIp, arg.KnownDevice)
 	return err
 }
 
@@ -588,15 +591,17 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, userID pgtype.UUID) er
 const signInRateLimit = `-- name: SignInRateLimit :one
 WITH cutoff AS (SELECT clock_timestamp() AS at),
 e AS (SELECT count(*) AS n, extract(epoch FROM min(created_at) + interval '1 hour' - (SELECT at FROM cutoff)) AS wait
-FROM auth_codes c WHERE c.email = $1 AND c.purpose = $2 AND c.created_at > (SELECT at FROM cutoff) - interval '1 hour'),
+FROM auth_codes c WHERE c.email = $1 AND c.purpose = $2 AND c.known_device = $3
+AND c.created_at > (SELECT at FROM cutoff) - interval '1 hour'),
 p AS (SELECT count(*) AS n, extract(epoch FROM min(created_at) + interval '1 hour' - (SELECT at FROM cutoff)) AS wait
-FROM auth_codes c WHERE c.requested_ip = $3 AND c.purpose = $2 AND c.created_at > (SELECT at FROM cutoff) - interval '1 hour')
+FROM auth_codes c WHERE c.requested_ip = $4 AND c.purpose = $2 AND c.created_at > (SELECT at FROM cutoff) - interval '1 hour')
 SELECT e.n AS email_count, p.n AS ip_count, coalesce(e.wait, 0)::float8 AS email_wait, coalesce(p.wait, 0)::float8 AS ip_wait FROM e, p
 `
 
 type SignInRateLimitParams struct {
 	Email       string
 	Purpose     string
+	KnownDevice bool
 	RequestedIp *netip.Addr
 }
 
@@ -608,7 +613,12 @@ type SignInRateLimitRow struct {
 }
 
 func (q *Queries) SignInRateLimit(ctx context.Context, arg SignInRateLimitParams) (SignInRateLimitRow, error) {
-	row := q.db.QueryRow(ctx, signInRateLimit, arg.Email, arg.Purpose, arg.RequestedIp)
+	row := q.db.QueryRow(ctx, signInRateLimit,
+		arg.Email,
+		arg.Purpose,
+		arg.KnownDevice,
+		arg.RequestedIp,
+	)
 	var i SignInRateLimitRow
 	err := row.Scan(
 		&i.EmailCount,

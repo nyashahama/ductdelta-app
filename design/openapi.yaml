@@ -93,6 +93,10 @@ paths:
               required: [email]
               properties:
                 email: { type: string, format: email, maxLength: 254 }
+                device_proof:
+                  type: string
+                  maxLength: 128
+                  description: Proof from an earlier sign-in to this address (mobile). Requests carrying a valid one have their own per-address limit, so others cannot exhaust it. Browsers send the dd_device cookie instead.
       responses:
         '202': { description: 'If the address has an active account, a code was sent.' }
         '422': { $ref: '#/components/responses/Problem' }
@@ -118,6 +122,10 @@ paths:
                   type: string
                   enum: [mobile, web]
                   description: mobile returns a bearer token; web sets a cookie.
+                device_proof:
+                  type: string
+                  maxLength: 128
+                  description: Proof from an earlier sign-in to this address (mobile). Requests carrying a valid one have their own per-address limit, so others cannot exhaust it. Browsers send the dd_device cookie instead.
       responses:
         '200':
           description: Signed in.
@@ -128,6 +136,7 @@ paths:
                 required: [user, tenant, expires_at]
                 properties:
                   token: { type: string, description: Bearer token (mobile only). Shown once. }
+                  device_proof: { type: string, description: 'Device proof for this address, valid 90 days (mobile only; web sets the HttpOnly dd_device cookie). Store it and send it with later sign-in requests.' }
                   expires_at: { type: string, format: date-time }
                   user: { $ref: '#/components/schemas/User' }
                   tenant: { $ref: '#/components/schemas/Tenant' }
