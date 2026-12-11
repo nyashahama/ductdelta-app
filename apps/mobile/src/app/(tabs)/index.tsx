@@ -10,6 +10,7 @@ import { useJobDetails, useJobs, useLibraryPrefetch, useMergedJobs, type JobList
 import { useOutbox } from '@/offline/useOutbox';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { Banner, Button, color, EmptyState, LargeHeader, SectionHeader, SegmentedControl, space } from '@/ui';
+import { tabBarTopInset } from '@/ui/tabBarInset';
 import { longDate } from '@/ui/format';
 
 type Row = { kind: 'section'; title: string } | { kind: 'job'; job: JobListItem };
@@ -75,7 +76,7 @@ export default function Jobs() {
         data={rows}
         keyExtractor={(row) => (row.kind === 'section' ? `s-${row.title}` : row.job.id)}
         ListHeaderComponent={header}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.sm, paddingBottom: insets.bottom + space.huge }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + tabBarTopInset + space.sm, paddingBottom: insets.bottom + space.huge }]}
         renderItem={({ item }) =>
           item.kind === 'section' ? (
             <SectionHeader title={item.title} />

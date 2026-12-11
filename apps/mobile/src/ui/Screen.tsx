@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from './Text';
 import { color, shadow, space } from './tokens';
+import { tabBarTopInset } from './tabBarInset';
 
 /** Large-title header used at the top of each tab, in the style of iOS large titles. */
 export function LargeHeader({ title, subtitle, trailing }: { title: string; subtitle?: string; trailing?: ReactNode }) {
@@ -32,6 +33,7 @@ export function Screen({
   children,
   footer,
   topInset = true,
+  tab = false,
   refreshing,
   onRefresh,
   contentStyle,
@@ -42,6 +44,8 @@ export function Screen({
   children: ReactNode;
   footer?: ReactNode;
   topInset?: boolean;
+  /** A tab's root screen, which leaves room for the web tab bar. */
+  tab?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
   contentStyle?: StyleProp<ViewStyle>;
@@ -50,7 +54,7 @@ export function Screen({
   banner?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
-  const padding = [styles.content, { paddingTop: topInset ? insets.top + space.sm : space.lg }, contentStyle];
+  const padding = [styles.content, { paddingTop: topInset ? insets.top + (tab ? tabBarTopInset : 0) + space.sm : space.lg }, contentStyle];
   return (
     <View style={styles.root} testID={testID}>
       {banner}

@@ -13,6 +13,7 @@ import { useJobDetails, useJobs } from '@/features/jobs/queries';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Chip, color, EmptyState, Icon, LargeHeader, PressableScale, radius, SectionHeader, Sheet, space, Tag, Text, TextField } from '@/ui';
+import { tabBarTopInset } from '@/ui/tabBarInset';
 import { useDebounced } from '@/ui/useDebounced';
 
 type ModelFilter = { id: string; label: string } | null;
@@ -108,7 +109,7 @@ export default function Library() {
 
   return (
     <View style={styles.root}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + space.sm, paddingBottom: insets.bottom + space.huge }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + tabBarTopInset + space.sm, paddingBottom: insets.bottom + space.huge }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <LargeHeader title="Library" subtitle="Manuals, fault codes and parts" />
         <TextField
           label="Search"

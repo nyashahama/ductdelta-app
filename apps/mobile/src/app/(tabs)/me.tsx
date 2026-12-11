@@ -181,7 +181,7 @@ export default function Me() {
   const unsent = sync.pending + sync.needsAttention;
 
   return (
-    <Screen>
+    <Screen tab>
       <LargeHeader title="Me" />
       <View style={styles.profile}>
         <View style={styles.avatar}>
