@@ -70,6 +70,15 @@ describe('jobView', () => {
     expect(view?.pendingClose).toBe(true);
   });
 
+  it('recognizes only a pending close for this job’s session', () => {
+    const job: JobDetail = { ...server, status: 'in_progress',
+      session: { id: 's1', job_id: jobId, created_at: server.opened_at, status: 'active' } };
+    const close = row(1, 'POST', '/v1/sessions/s1/close', {}, 's1');
+    expect(jobView(jobId, job, null, [close])?.pendingClose).toBe(true);
+    expect(jobView(jobId, server, null, [close])?.pendingClose).toBe(false);
+    expect(jobView(jobId, job, null, [{ ...close, status: 'needs_attention' }])?.pendingClose).toBe(false);
+  });
+
   it('notices a queued cancellation until the server refuses it', () => {
     const cancel = (status: OutboxRow['status']) => [row(1, 'POST', `/v1/jobs/${jobId}/cancel`, {}, jobId, status)];
     expect(jobView(jobId, server, null, cancel('pending'))?.pendingCancel).toBe(true);

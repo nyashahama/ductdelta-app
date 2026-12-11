@@ -2,6 +2,13 @@ import { ApiError } from '@/api/errors';
 import type { Asset, JobDetail } from '@/api/schemas';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 
+export function hasPendingClose(job: JobDetail, rows: OutboxRow[]) {
+  const session = job.session;
+  return rows.some(row => row.status !== 'needs_attention' && row.method === 'POST' &&
+    (row.path === `/v1/jobs/${job.id}/close` ||
+      (session?.job_id === job.id && row.path === `/v1/sessions/${session.id}/close`)));
+}
+
 export type PendingAsset = Pick<Asset, 'id' | 'manufacturer_text' | 'model_text'> & Partial<Asset> & { pending: true };
 
 export type JobView = {
@@ -60,7 +67,7 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
       };
     }
   }
-  const pendingClose = rows.some((r) => r.method === 'POST' && r.path === `/v1/jobs/${id}/close`);
+  const pendingClose = hasPendingClose(job, rows);
   const pendingCancel = rows.some((r) => r.method === 'POST' && r.path === `/v1/jobs/${id}/cancel` && r.status !== 'needs_attention');
   return { job, local: !server, pendingAsset, pendingClose, pendingCancel, offlineCopy: server?._offline?.savedAt ?? null };
 }

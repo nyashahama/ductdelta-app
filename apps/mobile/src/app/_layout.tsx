@@ -4,7 +4,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, Image, Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -78,7 +78,12 @@ function RootNavigator({ ready }: { ready: boolean }) {
     }
   }, [loaded]);
   if (!loaded) {
-    return null;
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.action.primary }}>
+        <StatusBar style="light" />
+        <Image source={require('../../assets/splash-icon.png')} style={{ width: 210, height: 210 }} accessibilityLabel="DuctDelta Field service" />
+      </View>
+    );
   }
   const signedIn = state.status === 'signedIn';
   return (
@@ -112,8 +117,13 @@ function RootNavigator({ ready }: { ready: boolean }) {
           <Stack.Screen name="session/[id]/close" options={{ title: 'Close out' }} />
           <Stack.Screen name="fix/[id]" options={{ title: 'Fix record' }} />
           <Stack.Screen name="asset/[id]" options={{ title: 'Unit' }} />
-          <Stack.Screen name="page/[id]" options={{ title: 'Manual page' }} />
-          <Stack.Screen name="sync/attention" options={{ title: 'Needs attention' }} />
+          <Stack.Screen name="page/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="sync/attention" options={{ headerShown: false }} />
+          <Stack.Screen name="sync/index" options={{ headerShown: false }} />
+          <Stack.Screen name="history" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/devices" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/about" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/sign-out" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
     </>

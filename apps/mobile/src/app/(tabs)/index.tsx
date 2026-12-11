@@ -1,129 +1,146 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
-import { useSignedIn } from '@/auth/session';
+import { ActiveVisit } from '@/features/jobs/ActiveVisit';
 import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
-import { useJobDetails, useJobs, useLibraryPrefetch, useMergedJobs, type JobListItem } from '@/features/jobs/queries';
-import { useOutbox } from '@/offline/useOutbox';
+import { useWorkday } from '@/features/jobs/Workday';
 import { SyncBanner } from '@/features/sync/SyncBanner';
-import { Banner, Button, color, EmptyState, LargeHeader, PressableScale, SegmentedControl, space, Text, Icon } from '@/ui';
+import { useOnline } from '@/offline/network';
+import { Banner, Button, color, Icon, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
+import { Photo } from '@/ui/Photo';
+import { Wordmark } from '@/ui/Wordmark';
 
-type Row = { kind: 'section'; title: string } | { kind: 'finished' } | { kind: 'job'; job: JobListItem };
-
-export default function Jobs() {
-  const { user } = useSignedIn();
-  const insets = useSafeAreaInsets();
-  const canSeeAll = user.role !== 'tech';
-  const [assigned, setAssigned] = useState<'me' | 'anyone'>('me');
-  const [showFinished, setShowFinished] = useState(false);
-  const jobs = useJobs(canSeeAll ? assigned : 'me');
-  const outbox = useOutbox();
-  const merged = useMergedJobs(jobs.data?.items, outbox);
-  const inProgress = merged.filter((j) => j.status === 'in_progress');
-  const open = merged.filter((j) => j.status === 'open');
-  const done = merged.filter((j) => j.status === 'closed' || j.status === 'cancelled');
-  const detailIds = useMemo(() => [...inProgress, ...open.slice(0, Math.max(0, 25 - inProgress.length)), ...done.slice(0, 5)].filter((j) => !j.local).map((j) => j.id), [inProgress, open, done]);
-  const details = useJobDetails(detailIds);
-  const detailById = useMemo(() => new Map(details.map((d, i) => [detailIds[i]!, d.data])), [details, detailIds]);
-  useLibraryPrefetch(details.map((d) => d.data));
-
-  const rows: Row[] = [];
-  for (const [title, items] of [
-    ['In progress', inProgress],
-    ['Open jobs', open],
-  ] as const) {
-    if (items.length) {
-      rows.push({ kind: 'section', title }, ...items.map((job) => ({ kind: 'job' as const, job })));
-    }
+function VisitSummary() {
+  const { target, detail, current, setOverview, resume } = useWorkday();
+  const online = useOnline();
+  if (!current || !target) return null;
+  const name = detail?.asset?.site_name || current.reported_fault || 'Visit';
+  if (target.kind === 'report') {
+    return (
+      <PressableScale accessibilityRole="button" testID="latest-report" onPress={resume} style={styles.saved}>
+        <View style={styles.check}><Icon name="check" tint={palette.white} size={21} /></View>
+        <View style={styles.copy}>
+          <Text variant="headline" tone="verified">{name} closed</Text>
+          <Text variant="subhead" tone="verified">View service report</Text>
+        </View>
+        <Icon name="arrow-top-right" tint={color.verified.text} size={19} />
+      </PressableScale>
+    );
   }
-
-  if (done.length) {
-    rows.push({ kind: 'finished' });
-    if (showFinished) rows.push(...done.map((job) => ({ kind: 'job' as const, job })));
-  }
-
-  const header = (
-    <View style={styles.header}>
-      <LargeHeader title="Jobs" trailing={<Button label="New job" icon="plus" variant="secondary" onPress={() => router.push('/job/new')} testID="new-job" />} />
-      <SyncBanner />
-      {canSeeAll ? (
-        <SegmentedControl
-          testID="assigned"
-          value={assigned}
-          onChange={setAssigned}
-          options={[
-            { value: 'me', label: 'Mine' },
-            { value: 'anyone', label: 'Everyone' },
-          ]}
-        />
-      ) : null}
-      {jobs.data?._offline ? (
-        <Banner tone="info" icon="cloud-off-outline" title="Showing the saved list">
-          You are offline. New jobs you create still save on this phone.
-        </Banner>
-      ) : null}
-      {jobs.error && !jobs.data ? (
-        <Banner tone="danger" title="Could not load jobs" action={<Button label="Try again" variant="ghost" onPress={() => void jobs.refetch()} />}>
-          {describeError(jobs.error)}
-        </Banner>
-      ) : null}
-    </View>
-  );
-
   return (
-    <View style={styles.root}>
-      <FlatList
-        style={styles.list}
-        data={rows}
-        keyExtractor={(row) => (row.kind === 'job' ? row.job.id : row.kind === 'section' ? row.title : 'finished')}
-        ListHeaderComponent={header}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.xxl }]}
-        renderItem={({ item }) => {
-          if (item.kind === 'section') return <Text accessibilityRole="header" variant="headline" style={styles.section}>{item.title}</Text>;
-          if (item.kind === 'finished') return (
-            <PressableScale onPress={() => setShowFinished(!showFinished)} accessibilityRole="button" accessibilityState={{ expanded: showFinished }} style={styles.finished} testID="finished-jobs">
-              <Text variant="bodyStrong" tone="secondary">{`Finished jobs (${done.length})`}</Text>
-              <Icon name={showFinished ? 'chevron-up' : 'chevron-down'} size={20} tint={color.text.secondary} />
-            </PressableScale>
-          );
-          return <JobRow job={item.job} detail={detailById.get(item.job.id)} onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.job.id } })} />;
-        }}
-        ListEmptyComponent={
-          jobs.isPending ? (
-            <View style={styles.skeletons}>
-              <JobRowSkeleton />
-              <JobRowSkeleton />
-              <JobRowSkeleton />
-            </View>
-          ) : jobs.data ? (
-            <EmptyState
-              icon="clipboard-text-outline"
-              title="No jobs assigned"
-              message="Create one to start. You can identify the unit and diagnose it from here."
-              testID="jobs-empty"
-            />
-          ) : undefined
-        }
-        refreshControl={
-          <RefreshControl refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()} tintColor={color.action.primary} colors={[color.action.primary]} />
-        }
-        windowSize={7}
-        initialNumToRender={8}
-        removeClippedSubviews
-      />
+    <View style={{ gap: 12 }}>
+      <PressableScale testID={`job-${current.id}`} accessibilityRole="button" accessibilityLabel={'Open visit at ' + name}
+        onPress={() => setOverview(false)} style={[styles.visit, !online && { minHeight: 180 }]}>
+        <Photo kind="unit" style={StyleSheet.absoluteFill} />
+        <View style={styles.shade} />
+        <View style={styles.onSite}><Tag label="On site" tone="verified" icon="circle-medium" /></View>
+        <View style={styles.bottom}>
+          <View style={styles.copy}>
+            <Text variant="title1" tone="inverse">{name}</Text>
+            <Text variant="smallStrong" tone="inverse">{current.reported_fault || 'Diagnosis in progress'}</Text>
+          </View>
+          <View style={styles.jump}><Icon name="arrow-top-right" size={22} /></View>
+        </View>
+      </PressableScale>
+      <Button size="large" block iconRight="arrow-right" label={online ? 'Continue visit' : 'Resume offline'} onPress={resume} />
     </View>
   );
 }
 
+function FirstVisit() {
+  return (
+    <View testID="jobs-empty" style={styles.first}>
+      <View style={styles.placeholder}>
+        <View style={styles.icon}><Icon name="briefcase-outline" size={38} tint={color.action.primary} /></View>
+      </View>
+      <Text variant="title1">No visits assigned</Text>
+      <Text tone="secondary">Create your first job or check back after your next assignment.</Text>
+      <Button block label="Create a job" size="large" onPress={() => router.push('/job/new')} />
+    </View>
+  );
+}
+
+export default function Jobs() {
+  const { jobs, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
+  const { top } = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const online = useOnline();
+  if (!overview && target?.kind === 'session' && detail) {
+    return <ActiveVisit key={target.id} job={detail} sessionId={target.id} />;
+  }
+  const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
+  const today = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
+  const openHistory = () => router.push({ pathname: '/history', params: { scope } });
+  return (
+    <FlatList style={styles.root} data={items} keyExtractor={job => job.id}
+      contentContainerStyle={[styles.content, { paddingTop: top + 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
+      refreshControl={<RefreshControl refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()} tintColor={color.action.primary} />}
+      ListHeaderComponent={<View style={styles.header}>
+        <View style={styles.tools}>
+          <View style={styles.flex}><Wordmark /></View>
+          <PressableScale style={styles.status} accessibilityRole="button" accessibilityLabel="Sync status" onPress={() => router.push('/sync')}>
+            <Icon name={online ? 'cloud-outline' : 'wifi-off'} size={21} />
+          </PressableScale>
+          <PressableScale style={styles.person} accessibilityRole="button" accessibilityLabel="View profile" onPress={() => router.navigate('/me')}>
+            <Photo kind="avatar" style={styles.portrait} />
+          </PressableScale>
+        </View>
+        <View style={styles.between}>
+          <Text variant="hero" accessibilityRole="header">Today</Text>
+          <Text variant="smallStrong" tone="secondary">{today}</Text>
+        </View>
+        {canSeeAll && <SegmentedControl testID="assigned" value={scope} onChange={setScope}
+          options={[{ value: 'me', label: 'Mine' }, { value: 'anyone', label: 'Everyone' }]} />}
+        <SyncBanner />
+        {jobs.data?._offline && online && <Banner title="Showing the saved list" tone="info">Pull down to refresh.</Banner>}
+        {jobs.error && !jobs.data && <Banner title="Could not load jobs" tone="danger"
+          action={<Button label="Try again" variant="ghost" onPress={() => void jobs.refetch()} />}>{describeError(jobs.error)}</Banner>}
+        <VisitSummary />
+        {jobs.isPending && <><JobRowSkeleton /><JobRowSkeleton /></>}
+        {jobs.data && !upcoming.length && !history.length && <FirstVisit />}
+        {!!(upcoming.length || history.length) && <View style={styles.between}>
+          <Text accessibilityRole="header" variant="title3">{online ? (items.length ? 'Up next' : 'No more visits') : 'Saved jobs'}</Text>
+          <Button label={online ? 'History' : 'Offline log'} variant="quiet" testID="finished-jobs" onPress={online ? openHistory : () => router.push('/sync')} />
+        </View>}
+        {target?.kind === 'report' && items[0] && <PressableScale style={styles.next} onPress={() => router.push({ pathname: '/job/[id]', params: { id: items[0]!.id } })}
+          accessibilityRole="button" accessibilityLabel="Open next job">
+          <Photo kind="site" style={StyleSheet.absoluteFill} />
+          <View style={styles.onSite}><Tag label="Next visit" tone="brand" /></View>
+        </PressableScale>}
+      </View>}
+      renderItem={({ item }) => <JobRow job={item} detail={details.get(item.id)}
+        onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.id } })} />}
+      ListFooterComponent={<View>
+        {jobs.hasNextPage && <Button label={jobs.isFetchNextPageError ? 'Retry loading more jobs' : 'Load more jobs'} variant="quiet"
+          loading={jobs.isFetchingNextPage} onPress={() => void jobs.fetchNextPage()} />}
+        {!online && <Button variant="quiet" label="Saved pages & codes" icon="book-open-outline" onPress={() => router.navigate('/library')} />}
+      </View>}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.bg.canvas },
-  content: { paddingHorizontal: space.xl, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  header: { gap: space.lg, paddingBottom: space.xs },
-  list: { flex: 1 },
-  section: { paddingTop: space.xxl, paddingBottom: space.md },
-  finished: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, minHeight: 56, marginTop: space.lg },
-  skeletons: { gap: space.md, paddingTop: space.xl },
+  root: { flex: 1, backgroundColor: palette.white },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingBottom: 18 },
+  tools: { minHeight: 59, flexDirection: 'row', gap: 6, alignItems: 'center' },
+  flex: { flex: 1 },
+  header: { gap: 13 },
+  between: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
+  person: { height: 48, width: 48, alignItems: 'center', justifyContent: 'center' },
+  portrait: { width: 44, height: 44, borderRadius: 22 },
+  status: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.surface },
+  copy: { flex: 1, gap: 4 },
+  first: { gap: 14, paddingTop: 42 },
+  placeholder: { minHeight: 210, borderRadius: 26, backgroundColor: color.info.bg, alignItems: 'center', justifyContent: 'center' },
+  icon: { padding: 24, borderRadius: 26, backgroundColor: palette.white, ...shadow.raised },
+  saved: { minHeight: 89, padding: 15, backgroundColor: color.verified.bg, borderRadius: 21, gap: 12, alignItems: 'center', flexDirection: 'row' },
+  check: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.verified.text },
+  visit: { minHeight: 221, padding: 14, gap: 58, borderRadius: 22, overflow: 'hidden', backgroundColor: color.offline.bg, justifyContent: 'space-between' },
+  shade: { ...StyleSheet.absoluteFill, backgroundImage: 'linear-gradient(to bottom, rgba(18,25,41,0) 11%, rgba(18,25,41,.75) 52%, rgba(18,25,41,.88) 75%, #121929)' },
+  onSite: { alignSelf: 'flex-start', borderRadius: 17, backgroundColor: palette.white },
+  bottom: { padding: 4, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  jump: { width: 48, height: 48, borderRadius: 24, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center' },
+  next: { height: 177, borderRadius: 22, overflow: 'hidden', padding: 14, marginBottom: 4 },
 });
