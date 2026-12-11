@@ -91,7 +91,7 @@ mobile:
 
 # The required checks for mobile changes.
 mobile-check:
-    cd apps/mobile && pnpm install --frozen-lockfile && pnpm typecheck
+    cd apps/mobile && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm test
 
 # Run the marketing site at http://127.0.0.1:4321.
 site:
