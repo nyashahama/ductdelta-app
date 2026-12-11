@@ -23,6 +23,7 @@ import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
+import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { useSessionLive, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useData, useSyncState } from '@/offline/DataProvider';
@@ -127,17 +128,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   }
 
   if (!view) {
-    return (
-      <>
-        {header}
-        {bar}
-        {query.isPending ? (
-          <Loading label="Loading diagnosis" />
-        ) : (
-          <EmptyState icon="stethoscope" title="Diagnosis not available" message={query.error ? describeError(query.error) : undefined} actionLabel="Try again" onAction={() => void query.refetch()} />
-        )}
-      </>
-    );
+    return query.isPending ? <Loading label="Loading diagnosis" /> :
+      <RecordUnavailable title="Diagnosis not available" error={query.error} retry={() => void query.refetch()} />;
   }
 
   const lead = leadingHypothesis(view.hypotheses);

@@ -47,7 +47,7 @@ export function EmptyState({
           {message}
         </Text>
       ) : null}
-      {actionLabel && onAction ? <Button label={actionLabel} onPress={onAction} icon="plus" style={styles.emptyAction} /> : null}
+      {actionLabel && onAction ? <Button label={actionLabel} onPress={onAction} style={styles.emptyAction} /> : null}
     </Animated.View>
   );
 }

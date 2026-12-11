@@ -39,6 +39,11 @@ export function isOffline(error: unknown): boolean {
   return error instanceof NetworkError;
 }
 
+export function retryableRead(error: unknown): boolean {
+  return !(error instanceof ContractError) && (!(error instanceof ApiError) ||
+    error.status === 408 || error.status === 429 || error.status >= 500);
+}
+
 function retryInterval(seconds: number): string {
   if (seconds < 60) {
     const rounded = Math.ceil(seconds);
@@ -52,8 +57,8 @@ function retryInterval(seconds: number): string {
 export function describeError(error: unknown): string {
   if (error instanceof NetworkError) {
     return error.timedOut
-      ? 'The connection is too slow right now. Your work is saved on this phone.'
-      : 'No connection. Your work is saved on this phone.';
+      ? 'The connection timed out. Check your signal and try again.'
+      : 'No connection. Reconnect and try again.';
   }
   if (error instanceof ContractError) {
     return 'This version of the app could not read the reply. Update the app and try again.';
@@ -72,7 +77,7 @@ export function describeError(error: unknown): string {
     case 'forbidden':
       return 'Your role does not allow this. Ask your lead.';
     case 'not_found':
-      return 'That record no longer exists.';
+      return 'This record is missing or you no longer have access to it.';
     case 'conflict':
       return error.problem?.detail ?? 'This conflicts with a record that already exists.';
     case 'invalid_transition':
@@ -93,7 +98,7 @@ export function describeError(error: unknown): string {
         ? `Too many attempts. Try again in ${retryInterval(error.retryAfterSeconds)}.`
         : 'Too many attempts. Wait a few minutes and try again.';
     case 'storage_pressure':
-      return 'The server is not accepting new files right now. Your work is saved; it will send later.';
+      return 'The server cannot accept new files right now. Try again later.';
     case 'degraded':
       return 'The assistant is unavailable right now.';
     case 'dependency_failed':

@@ -3,9 +3,9 @@ import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AssetDetail } from '@/api/schemas';
-import { describeError } from '@/api/errors';
+import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { useAsset } from '@/features/jobs/queries';
-import { Banner, Button, color, Divider, EmptyState, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
+import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
 import { calendarDate, equipmentName, jobStatusLook, outcomeLook, relativeTime } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
 
@@ -53,7 +53,7 @@ export default function AssetScreen() {
   const insets = useSafeAreaInsets();
   if (asset.isPending) return <Loading label="Loading unit" />;
   if (!asset.data) {
-    return <EmptyState icon="hvac-off" title="Unit not available" message={asset.error ? describeError(asset.error) : undefined} />;
+    return <RecordUnavailable title="Unit not available" error={asset.error} retry={() => void asset.refetch()} />;
   }
   const unit = asset.data;
   const full = view === 'history';

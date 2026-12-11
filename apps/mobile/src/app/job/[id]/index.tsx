@@ -2,27 +2,21 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
-import { useSignedIn } from '@/auth/session';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDraft } from '@/features/assets/siteDraft';
-import { jobActions, jobView } from '@/features/jobs/jobView';
-import { useJob } from '@/features/jobs/queries';
-import { useOutboxRows } from '@/offline/useOutbox';
+import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Divider, EmptyState, ListRow, Loading, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '@/ui/format';
 
 export default function JobDetailScreen() {
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
-  const { user } = useSignedIn();
   const siteDraft = useSiteDraft(id);
-  const query = useJob(id);
-  const { rows, loaded } = useOutboxRows();
+  const { query, view, actions, blocked } = useJobScreen(id);
   const online = useOnline();
   const submit = useSubmit();
   const toast = useToast();
@@ -31,24 +25,13 @@ export default function JobDetailScreen() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const view = id ? jobView(id, query.data, rows) : null;
   const historicFix = fromHistory === 'true' ? view?.job.fix_record_id : null;
   useEffect(() => {
     if (historicFix) router.replace({ pathname: '/fix/[id]', params: { id: historicFix, fromHistory: 'true' } });
   }, [historicFix]);
-  if (!view || !loaded) {
-    if (query.isPending || !loaded) {
-      return <Loading label="Loading job" />;
-    }
-    return (
-      <Screen topInset={false}>
-        <EmptyState icon="clipboard-alert-outline" title="Job not available" message={query.error ? describeError(query.error) : undefined} />
-      </Screen>
-    );
-  }
+  if (!view) return blocked;
 
   const { job, pendingAsset } = view;
-  const actions = jobActions(view, user);
   const { open } = actions;
   const asset = pendingAsset ? null : job.asset ?? null;
   const session = job.session ?? null;

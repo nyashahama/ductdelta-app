@@ -332,6 +332,10 @@ While replacing a unit, show the new selection and wait for confirmation
 before starting a diagnosis or closing against it. A previous repair locks
 the unit. An abandoned diagnosis by itself does not.
 
+Missing or inaccessible records give a route back to Day, including when
+opened from a direct link. If a read fails temporarily and there is no
+offline copy, offer retry. Only confirm a local save once it has succeeded.
+
 The four images bundled with Studio are illustrative artwork. The API supplies
 the signed-in user, site, equipment and visit data. Only photos selected or
 taken by the technician are submitted as evidence.

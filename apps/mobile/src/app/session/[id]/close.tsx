@@ -7,6 +7,7 @@ import { getFixDraft } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavailable';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { lastRepairReading } from '@/features/fix/RepairEvidence';
 import { emptyFix, fixFromDraft, rowKey, type FixForm } from '@/features/fix/fixForm';
@@ -27,18 +28,22 @@ export default function CloseSession() {
   const { engine } = useData();
   const queryClient = useQueryClient();
   const online = useOnline();
-  const { rows, loaded } = useOutboxRows();
+  const { rows, loaded, failed, retry } = useOutboxRows();
   const session = useSessionQuery(id);
   const job = useJob(session.data?.job_id);
   const [manual, setManual] = useState(manualParam === '1');
   const draft = useQuery({
     queryKey: ['fix-draft', id],
-    enabled: online && !manual,
+    enabled: !!session.data && online && !manual,
     queryFn: () => getFixDraft(api, id),
     staleTime: Infinity,
     retry: 0,
   });
 
+  if (failed) return <StorageUnavailable retry={retry} />;
+  if (!session.data && !session.isPending) {
+    return <RecordUnavailable title="Diagnosis not available" error={session.error} retry={() => void session.refetch()} />;
+  }
   if (!session.data || !loaded || (online && !manual && draft.isPending)) {
     return (
       <View style={styles.drafting}>

@@ -14,13 +14,11 @@ import { useSiteDraft } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
-import { jobView } from '@/features/jobs/jobView';
-import { useJob } from '@/features/jobs/queries';
-import { useOutbox } from '@/offline/useOutbox';
+import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
+import { Banner, Button, Card, color, haptics, IconButton, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
 type Phase =
@@ -36,9 +34,7 @@ export default function Identify() {
   const initialSite = useSiteDraft(id);
   const api = useApi();
   const online = useOnline();
-  const query = useJob(id);
-  const rows = useOutbox();
-  const view = id ? jobView(id, query.data, rows) : null;
+  const { view, blocked } = useJobScreen(id, 'identify');
   const [phase, setPhase] = useState<Phase>(() => mode === 'manual'
     ? { step: 'review', photo: null, photoKey: null, result: null, note: null, attempt: 0 }
     : { step: 'camera' });
@@ -81,9 +77,7 @@ export default function Identify() {
     }
   }
 
-  if (!view) {
-    return <Loading label="Loading job" />;
-  }
+  if (!view) return blocked;
 
   if (phase.step === 'camera') {
     return (

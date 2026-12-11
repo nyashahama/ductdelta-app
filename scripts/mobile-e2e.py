@@ -191,6 +191,26 @@ def field_day(page, context):
     shot(page, "03-jobs")
     audit(page, "jobs")
 
+    step("recover from missing records and blocked job reads without navigation history")
+    missing = "01999724-7596-7707-8a20-fd53f31d5999"
+    for route in ("job/{}/start", "job/{}/close", "job/{}/identify", "job/{}", "session/{}", "session/{}/close", "fix/{}", "asset/{}"):
+        page.goto(base + "/" + route.format(missing))
+        expect(page.get_by_test_id("record-unavailable")).to_be_visible(timeout=WAIT)
+        expect(page.get_by_test_id("retry-record")).to_have_count(0)
+        if route.endswith("start"):
+            shot(page, "03-missing-job")
+            audit(page, "missing job")
+    blocked = f"**/v1/jobs/{missing}"
+    page.route(blocked, lambda route: route.abort("internetdisconnected"))
+    page.goto(f"{base}/job/{missing}/start")
+    expect(page.get_by_test_id("retry-record")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("There is no saved copy on this phone.", exact=False)).to_be_visible()
+    page.unroute(blocked)
+    page.get_by_test_id("retry-record").click()
+    expect(page.get_by_text("This record is missing or you no longer have access to it.")).to_be_visible(timeout=WAIT)
+    page.get_by_test_id("return-day").click()
+    expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+
     step("identify the unknown unit from its nameplate")
     page.get_by_role("button", name=re.compile("^Kitchen unit blowing warm air")).click(timeout=5000)
     expect(page.get_by_test_id("job-primary")).to_contain_text("Scan the nameplate", timeout=WAIT)

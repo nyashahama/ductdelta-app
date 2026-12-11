@@ -11,11 +11,11 @@ import type { SessionWithEvents } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
-import { useJob } from '@/features/jobs/queries';
+import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { cardEvent } from '@/features/session/events';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, haptics, Icon, IconButton, ListRow, Loading, PressableScale, Screen, SectionHeader, space, Text, TextField } from '@/ui';
+import { Banner, Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, SectionHeader, space, Text, TextField } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 
@@ -27,21 +27,20 @@ export default function StartDiagnosis() {
   const { cache } = useData();
   const queryClient = useQueryClient();
   const online = useOnline();
-  const job = useJob(id);
   const [symptom, setSymptom] = useState<string | null>(null);
   const [photos, setPhotos] = useState<CapturedPhoto[]>([]);
   const [camera, setCamera] = useState(false);
   const [stage, setStage] = useState<'idle' | 'photos' | 'starting'>('idle');
   const [error, setError] = useState<string | null>(null);
 
-  if (!job.data) {
-    return <Loading label="Loading job" />;
-  }
-  const text = symptom ?? job.data.reported_fault ?? '';
+  const { view, blocked } = useJobScreen(id, stage === 'idle' ? 'start' : undefined);
+  if (!view) return blocked;
+  const job = view.job;
+  const text = symptom ?? job.reported_fault ?? '';
 
   async function start() {
     const trimmed = text.trim();
-    if (!trimmed || !job.data) {
+    if (!trimmed || stage !== 'idle' || !online) {
       return;
     }
     setError(null);
@@ -54,7 +53,7 @@ export default function StartDiagnosis() {
       setStage('starting');
       const position = await startSession(api, {
         id: uuidv7(),
-        job_id: job.data.id,
+        job_id: job.id,
         symptom: trimmed,
         source: 'typed',
         ...(keys.length ? { photo_keys: keys } : {}),
@@ -69,7 +68,7 @@ export default function StartDiagnosis() {
       queryClient.setQueryData(['session', session.id], seeded);
       void cache.put('cached_sessions', session.id, seeded);
       void queryClient.invalidateQueries({ queryKey: ['session', session.id] });
-      void queryClient.invalidateQueries({ queryKey: ['job', job.data.id] });
+      void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
       void queryClient.invalidateQueries({ queryKey: ['jobs'] });
       haptics.success();
       router.replace({ pathname: '/session/[id]', params: { id: session.id } });
@@ -81,7 +80,7 @@ export default function StartDiagnosis() {
     }
   }
 
-  const asset = job.data.asset;
+  const asset = job.asset;
   return (
     <>
       <Stack.Screen options={{ title: asset?.site_name ?? 'Start diagnosis' }} />

@@ -1,15 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 
 import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput } from '@/api/schemas';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { emptyFix } from '@/features/fix/fixForm';
-import { jobView } from '@/features/jobs/jobView';
-import { useJob } from '@/features/jobs/queries';
+import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useData } from '@/offline/DataProvider';
-import { useOutboxRows } from '@/offline/useOutbox';
-import { Loading } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
 /** UC18: close a job with a fix record and no diagnosis, online or off. */
@@ -17,17 +15,14 @@ export default function CloseJob() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { engine } = useData();
   const queryClient = useQueryClient();
-  const query = useJob(id);
-  const { rows, loaded } = useOutboxRows();
-  const view = id && loaded ? jobView(id, query.data, rows) : null;
-
-  if (!view) {
-    return <Loading label="Loading job" />;
-  }
+  const [submitting, setSubmitting] = useState(false);
+  const { view, blocked } = useJobScreen(id, submitting ? undefined : 'close');
+  if (!view) return blocked;
   const { job } = view;
-  const asset = job.asset ?? view.pendingAsset;
+  const asset = view.pendingAsset ?? job.asset;
 
   async function submit(fix: FixRecordInput) {
+    setSubmitting(true);
     const mutation = uuidv7();
     const outcome = await engine.submit({
       id: mutation,
@@ -36,8 +31,13 @@ export default function CloseJob() {
       path: `/v1/jobs/${job.id}/close`,
       idempotencyKey: mutation,
       body: { fix_record: fix },
+    }).catch((error: unknown) => {
+      setSubmitting(false);
+      throw error;
     });
-    if (outcome.state !== 'rejected') {
+    if (outcome.state === 'rejected') {
+      setSubmitting(false);
+    } else {
       void queryClient.invalidateQueries({ queryKey: ['jobs'] });
       void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
     }

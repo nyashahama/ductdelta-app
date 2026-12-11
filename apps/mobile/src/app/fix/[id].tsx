@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
+import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { getFixRecord } from '@/api/endpoints';
 import type { FixRecord } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
@@ -52,7 +53,7 @@ export default function FixRecordScreen() {
 
   if (record.isPending) return <Loading label="Loading fix record" />;
   if (!record.data) {
-    return <EmptyState icon="file-alert-outline" title="Fix record not available" message={record.error ? describeError(record.error) : undefined} />;
+    return <RecordUnavailable title="Fix record not available" error={record.error} retry={() => void record.refetch()} />;
   }
 
   const fix = record.data;

@@ -4,25 +4,28 @@ import { useData, useSyncState } from './DataProvider';
 import type { OutboxRow } from './outbox';
 
 /** Outbox rows, re-read whenever the sync state changes. */
-export function useOutboxRows(): { rows: OutboxRow[]; loaded: boolean } {
+export function useOutboxRows() {
   const { outbox } = useData();
   const sync = useSyncState();
-  const [state, setState] = useState<{ rows: OutboxRow[]; loaded: boolean }>({ rows: [], loaded: false });
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ rows: OutboxRow[]; loaded: boolean; failed: boolean }>({ rows: [], loaded: false, failed: false });
   useEffect(() => {
     let cancelled = false;
     outbox
       .all()
       .then((rows) => {
         if (!cancelled) {
-          setState({ rows, loaded: true });
+          setState({ rows, loaded: true, failed: false });
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setState(previous => ({ ...previous, failed: true }));
+      });
     return () => {
       cancelled = true;
     };
-  }, [outbox, sync.pending, sync.needsAttention, sync.phase, sync.lastSyncedAt]);
-  return state;
+  }, [outbox, attempt, sync.pending, sync.needsAttention, sync.phase, sync.lastSyncedAt]);
+  return { ...state, retry: () => setAttempt(n => n + 1) };
 }
 
 export function useOutbox(): OutboxRow[] {
