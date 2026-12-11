@@ -1,9 +1,12 @@
 import { Image, type ImageSource } from 'expo-image';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { color, IconButton, radius, shadow, space } from '@/ui';
+
+import { fitPage } from './fitPage';
 
 const minScale = 1;
 const maxScale = 5;
@@ -26,6 +29,9 @@ export function ZoomableImage({ source, label }: { source: ImageSource; label: s
   const startY = useSharedValue(0);
   const width = useSharedValue(0);
   const height = useSharedValue(0);
+  const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
+  const [ratio, setRatio] = useState<number | null>(null);
+  const paper = frame && ratio ? fitPage(frame, ratio, space.md) : null;
 
   function bound(value: number, size: number, s: number): number {
     'worklet';
@@ -84,13 +90,25 @@ export function ZoomableImage({ source, label }: { source: ImageSource; label: s
     <View
       style={styles.frame}
       onLayout={(e) => {
-        width.set(e.nativeEvent.layout.width);
-        height.set(e.nativeEvent.layout.height);
+        const { width: w, height: h } = e.nativeEvent.layout;
+        width.set(w);
+        height.set(h);
+        setFrame({ width: w, height: h });
       }}
     >
       <GestureDetector gesture={gesture}>
-        <Animated.View style={[styles.fill, style]}>
-          <Image source={source} style={styles.fill} contentFit="contain" accessibilityLabel={label} transition={150} />
+        <Animated.View style={[styles.stage, style]}>
+          {/* Sized to the page once it loads, like a sheet on a desk; the controls sit below it. */}
+          <View style={[styles.paper, paper ?? styles.fill]}>
+            <Image
+              source={source}
+              style={styles.fill}
+              contentFit="contain"
+              accessibilityLabel={label}
+              transition={150}
+              onLoad={(e) => setRatio(e.source.width > 0 && e.source.height > 0 ? e.source.width / e.source.height : null)}
+            />
+          </View>
         </Animated.View>
       </GestureDetector>
       <View style={styles.controls}>
@@ -103,8 +121,10 @@ export function ZoomableImage({ source, label }: { source: ImageSource; label: s
 }
 
 const styles = StyleSheet.create({
-  frame: { flex: 1, overflow: 'hidden', backgroundColor: color.bg.surface, borderRadius: radius.card },
-  fill: { flex: 1 },
+  frame: { flex: 1, overflow: 'hidden', backgroundColor: color.bg.sunken, borderRadius: radius.card },
+  stage: { flex: 1, alignItems: 'center', paddingTop: space.md },
+  paper: { backgroundColor: color.bg.canvas, borderRadius: 4, ...shadow.raised },
+  fill: { flex: 1, alignSelf: 'stretch' },
   controls: {
     position: 'absolute',
     right: space.md,
