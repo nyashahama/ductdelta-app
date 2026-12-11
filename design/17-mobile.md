@@ -348,6 +348,8 @@ in place of the dial. Only an explicit record action submits the value.
 The keypad, instrument and correction editor require a unit compatible with
 the measurement, even when offline. A technician can add a note or skip a
 measurement with a reason. Typed answers are available on questions and inspections.
+The instrument and before-and-after repair report use the same conversions
+and tolerance boundary as the server. Preserve the recorded unit on the report.
 
 A technician can enter a follow-up measurement in the original unit during
 repair review. The report encodes it as the first line of the service notes

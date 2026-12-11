@@ -83,16 +83,13 @@ export function compareToExpected(
   unit: Unit,
   expected: { value: number; unit: Unit; tolerance?: number } | null | undefined,
 ): 'below' | 'within' | 'above' | null {
-  if (!expected || expected.unit !== unit || expected.tolerance === undefined) {
-    return null;
-  }
-  if (value < expected.value - expected.tolerance) {
-    return 'below';
-  }
-  if (value > expected.value + expected.tolerance) {
-    return 'above';
-  }
-  return 'within';
+  if (!expected || expected.tolerance === undefined) return null;
+  const converted = readingIn({ value, unit }, expected.unit);
+  if (converted === null) return null;
+  // Match the server's rounding allowance at the ends of the interval.
+  const difference = converted - expected.value;
+  if (Math.abs(difference) <= expected.tolerance + 1e-9) return 'within';
+  return difference < 0 ? 'below' : 'above';
 }
 
 /** Applies one reading-pad key press to the typed text. */
@@ -134,7 +131,7 @@ export function formatNumber(value: number): string {
 }
 
 /** Matches domain.Quantity.Convert for the alternate units offered on the keypad. */
-function readingIn(quantity: Quantity, target: Unit): number | null {
+export function readingIn(quantity: Quantity, target: Unit): number | null {
   if (quantity.unit === target) return quantity.value;
   if (unitSpecs[quantity.unit].dimension !== unitSpecs[target].dimension) return null;
   switch (target) {

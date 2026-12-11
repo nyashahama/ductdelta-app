@@ -129,3 +129,19 @@ it('nudges a pressure reading by the dial increment without rounding unrelated m
   expect(adjustReading({ value: 0.12345, unit: 'inWC' }, 1)).toBe('0.13345');
   expect(adjustReading({ value: 0.000001, unit: 'VAC' }, -1)).toBeNull();
 });
+
+describe('a repair recheck in a compatible unit', () => {
+  it.each([
+    [68, 'degF', 20, 'degC', 'within'],
+    [18, 'degC', 68, 'degF', 'below'],
+    [1, 'inWC', 249.08891, 'Pa', 'within'],
+    [250, 'Pa', 1, 'inWC', 'above'],
+    [100, 'psig', 689.4757293168, 'kPa', 'within'],
+    [690, 'kPa', 100, 'psig', 'above'],
+    [26.0000000001, 'VAC', 26, 'VAC', 'within'],
+  ] as const)('compares %s %s with %s %s on the same scale', (value, unit, target, expectedUnit, result) => {
+    const expected = { value: target, unit: expectedUnit, tolerance: 0 };
+    expect(compareToExpected(value, unit, expected)).toBe(result);
+    expect(readingGauge(expected, { value, unit })?.outside).toBe(result !== 'within');
+  });
+});
