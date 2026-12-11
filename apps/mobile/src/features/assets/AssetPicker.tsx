@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
@@ -9,15 +9,7 @@ import { useApi } from '@/auth/session';
 import { useOnline } from '@/offline/network';
 import { Button, color, Icon, PressableScale, radius, Sheet, space, Text, TextField } from '@/ui';
 import { equipmentName } from '@/ui/format';
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [current, setCurrent] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setCurrent(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return current;
-}
+import { useDebounced } from '@/ui/useDebounced';
 
 /** Finds a unit already on file by site, make, model or serial. */
 export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boolean; onClose: () => void; onPick: (asset: Asset) => void; onScan: () => void }) {
