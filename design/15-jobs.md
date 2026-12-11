@@ -99,7 +99,7 @@ run, empty lines skipped, max 50,000 data rows, max 10 KB per row.
 | Kind | Columns (`*` = required) | Validation & upsert key |
 |---|---|---|
 | `sites` | `external_ref*`, `name*` (1..200), `address` (≤ 500) | Upsert on `(tenant_id, external_ref)` |
-| `assets` | `external_ref*`, `site_external_ref*`, `manufacturer*` (1..100), `model*` (1..100), `serial` (≤ 100), `refrigerant` (`^R-?[0-9A-Z]+$`), `installed_on` (`YYYY-MM-DD`) | `site_external_ref` must exist in `sites`; auto-matches `equipment_models.model_pattern`; upsert on `(tenant_id, external_ref)`; rejects serial clash against a different asset |
+| `assets` | `external_ref*`, `site_external_ref*`, `manufacturer*` (1..100), `model*` (1..100), `serial` (≤ 100), `refrigerant` (`^R-?[0-9A-Z]+$`), `installed_on` (`YYYY-MM-DD`) | `site_external_ref` must exist in `sites`; auto-matches `equipment_models.model_pattern` with the same rule as nameplate matching (anchored, longest pattern wins); upsert on `(tenant_id, external_ref)`; rejects serial clash against a different asset |
 | `jobs` | `external_ref*`, `asset_external_ref*`, `opened_at*` (RFC 3339 or `YYYY-MM-DD` in tenant TZ), `closed_at` (optional, ≥ `opened_at`), `reported_fault` (≤ 2000), `resolution_notes` (≤ 4000) | `asset_external_ref` must exist in `assets`; `source = 'import'`; if `closed_at` set then `status = 'closed'`, else `status = 'open'`; upsert on `(tenant_id, external_ref)` |
 
 - **Batching:** `apply` mode commits in batches of 500 valid rows; the uploaded file must have a completed dry run of the same kind before apply. Re-importing an
