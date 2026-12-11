@@ -1,54 +1,43 @@
 import { Linking, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { describeError } from '@/api/errors';
 import { updateUrl } from '@/config';
+import { DetailIntro } from '@/features/me/ProfileDetails';
 import { useSyncState } from '@/offline/DataProvider';
-import { Banner, Button, color, Icon, space, Text } from '@/ui';
+import { useOutboxRows } from '@/offline/useOutbox';
+import { Banner, Button, Screen, space, Text, useToast } from '@/ui';
+import { Wordmark } from '@/ui/Wordmark';
 
-/** Shown when the server answers 426: this build is older than it supports. */
+/** Shown when the server answers 426. */
 export default function UpdateRequired() {
-  const insets = useSafeAreaInsets();
   const sync = useSyncState();
+  const { rows } = useOutboxRows();
+  const toast = useToast();
   const unsent = sync.pending + sync.needsAttention;
+  const latest = rows.at(-1);
+  const url = updateUrl;
   return (
-    <View style={[styles.root, { paddingTop: insets.top + space.huge, paddingBottom: insets.bottom + space.xl }]}>
-      <View style={styles.icon}>
-        <Icon name="cellphone-arrow-down" size={40} tint={color.action.primary} />
-      </View>
-      <Text variant="display" align="center" accessibilityRole="header">
-        Update DuctDelta
-      </Text>
-      <Text variant="body" tone="secondary" align="center">
-        This version is too old to talk to the server. Install the latest version to keep working.
-      </Text>
-      {unsent > 0 ? (
-        <Banner tone="verified" title="Your work is safe">
-          {`${unsent} saved ${unsent === 1 ? 'change stays' : 'changes stay'} on this phone and will send after the update.`}
+    <Screen
+      contentStyle={styles.content}
+      footer={url ? <Button label="Get the update" size="large" block onPress={() => void Linking.openURL(url).catch((error: unknown) => toast(describeError(error)))} /> : undefined}
+    >
+      <View style={styles.brand}><Wordmark /></View>
+      <DetailIntro
+        icon="cellphone"
+        title={url ? 'Update DuctDelta' : 'Update required'}
+        message="Install the latest version before continuing. Your unsent work will stay on this phone."
+      />
+      {unsent > 0 && latest ? (
+        <Banner tone="verified" icon="check-all">
+          {`Last local save   ·   ${new Date(latest.created_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`}
         </Banner>
       ) : null}
-      <View style={styles.spacer} />
-      {updateUrl ? (
-        <Button label="Get the update" size="large" block icon="download" onPress={() => void Linking.openURL(updateUrl)} />
-      ) : (
-        <Text variant="callout" tone="secondary" align="center">
-          Update from your app store, or ask your admin for the latest build.
-        </Text>
-      )}
-    </View>
+      {!url ? <Text tone="secondary">Get the update from your app store or contact your administrator.</Text> : null}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.bg.canvas, paddingHorizontal: space.xxl, gap: space.lg, alignItems: 'stretch' },
-  icon: {
-    alignSelf: 'center',
-    width: 88,
-    height: 88,
-    borderRadius: 28,
-    backgroundColor: color.action.secondaryBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.md,
-  },
-  spacer: { flex: 1 },
+  content: { paddingHorizontal: space.xxl },
+  brand: { minHeight: 80, alignItems: 'flex-start', marginBottom: space.lg },
 });
