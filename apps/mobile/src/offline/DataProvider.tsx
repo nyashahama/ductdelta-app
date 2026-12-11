@@ -1,0 +1,174 @@
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+
+import type { ApiClient } from '@/api/client';
+import { createUpload } from '@/api/endpoints';
+import { SyncResponseSchema } from '@/api/schemas';
+import { useSession } from '@/auth/session';
+
+import { Cache } from './cache';
+import { LocalStore, migrate, wipeTenantData } from './database';
+import { deleteFiles, uploadFile } from './files';
+import { onlineNow, subscribeNetwork, watchNetwork } from './network';
+import { Outbox, type OutboxRow } from './outbox';
+import { SyncEngine, type SyncSnapshot, type SyncTransport } from './sync';
+
+type Data = { store: LocalStore; outbox: Outbox; cache: Cache; engine: SyncEngine };
+
+const DataContext = createContext<Data | null>(null);
+
+export function useData(): Data {
+  const value = useContext(DataContext);
+  if (!value) {
+    throw new Error('useData must be used inside DataProvider');
+  }
+  return value;
+}
+
+export function useSyncState(): SyncSnapshot {
+  const { engine } = useData();
+  return useSyncExternalStore(
+    (listener) => engine.subscribe(listener),
+    () => engine.snapshot(),
+    () => engine.snapshot(),
+  );
+}
+
+async function initialize(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  await migrate(db);
+}
+
+function transport(api: ApiClient): SyncTransport {
+  return {
+    createUpload: (body) => createUpload(api, body),
+    put: (attachment, slot, signal) => uploadFile(attachment.local_uri, slot.put_url, slot.required_headers, signal),
+    sync: async (mutations) => (await api.post('/v1/sync', { mutations }, SyncResponseSchema, { timeoutMs: 30_000 })).results,
+  };
+}
+
+/** Refreshes the screens a replayed mutation affects. */
+export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' | 'resource_id'>): void {
+  const [, , resource, id] = row.path.split('/');
+  const keys: unknown[][] = [];
+  switch (resource) {
+    case 'jobs':
+      keys.push(['jobs'], ['job', id ?? row.resource_id]);
+      break;
+    case 'sessions':
+      keys.push(['session', id ?? row.resource_id], ['job'], ['jobs']);
+      break;
+    case 'assets':
+      keys.push(['asset'], ['assets'], ['job']);
+      break;
+    case 'sites':
+      keys.push(['sites']);
+      break;
+    case 'fix-records':
+      keys.push(['fix-record'], ['job']);
+      break;
+  }
+  for (const queryKey of keys) {
+    void client.invalidateQueries({ queryKey });
+  }
+}
+
+const ownerKey = 'owner_user_id';
+
+function DataLayer({ children }: { children: ReactNode }) {
+  const db = useSQLiteContext();
+  const queryClient = useQueryClient();
+  const { api, onSignOut, state } = useSession();
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+
+  const data = useMemo<Data>(() => {
+    const store = new LocalStore(db);
+    const outbox = new Outbox(store);
+    const cache = new Cache(store);
+    const engine = new SyncEngine({
+      outbox,
+      transport: transport(api),
+      isOnline: onlineNow,
+      onApplied: (row) => invalidateFor(queryClient, row),
+      onFilesReleased: deleteFiles,
+    });
+    return { store, outbox, cache, engine };
+  }, [db, api, queryClient]);
+
+  // Leaving on purpose clears this phone for the next person. An expired
+  // session keeps unsent work so the same person can send it after signing in.
+  useEffect(
+    () =>
+      onSignOut(async (reason) => {
+        queryClient.clear();
+        if (reason === 'signedOut') {
+          const files = (await data.outbox.attachments((await data.outbox.all()).map((r) => r.id))).map((a) => a.local_uri);
+          await wipeTenantData(data.store);
+          deleteFiles(files);
+        }
+        await data.engine.refreshCounts();
+        setReadyFor(null);
+      }),
+    [onSignOut, queryClient, data],
+  );
+
+  const userId = state.status === 'signedIn' ? state.user.id : null;
+  useEffect(() => {
+    if (!userId) {
+      void data.engine.refreshCounts();
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const owner = await data.cache.getMeta<string>(ownerKey);
+      if (owner && owner !== userId) {
+        const files = (await data.outbox.attachments((await data.outbox.all()).map((r) => r.id))).map((a) => a.local_uri);
+        await wipeTenantData(data.store);
+        deleteFiles(files);
+      }
+      await data.cache.putMeta(ownerKey, userId);
+      await data.outbox.recover();
+      if (!cancelled) {
+        data.engine.unblock();
+        setReadyFor(userId);
+        void data.engine.trigger('start');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, data]);
+
+  useEffect(() => {
+    watchNetwork();
+    const unsubscribe = subscribeNetwork((online) => {
+      if (online) {
+        void data.engine.trigger('online');
+      } else {
+        void data.engine.refreshCounts();
+      }
+    });
+    const appState = AppState.addEventListener('change', (next) => {
+      if (next === 'active') {
+        void data.engine.trigger('foreground');
+      }
+    });
+    return () => {
+      unsubscribe();
+      appState.remove();
+    };
+  }, [data]);
+
+  const gated = userId !== null && readyFor !== userId;
+  return <DataContext.Provider value={data}>{gated ? null : children}</DataContext.Provider>;
+}
+
+export function DataProvider({ children }: { children: ReactNode }) {
+  return (
+    <SQLiteProvider databaseName="ductdelta.db" onInit={initialize}>
+      <DataLayer>{children}</DataLayer>
+    </SQLiteProvider>
+  );
+}

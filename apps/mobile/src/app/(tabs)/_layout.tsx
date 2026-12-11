@@ -1,0 +1,26 @@
+import { NativeTabs } from 'expo-router/native-tabs';
+
+import { useSyncState } from '@/offline/DataProvider';
+import { color } from '@/ui';
+
+/** Platform tab bar: Liquid Glass on iOS, Material 3 on Android. */
+export default function TabsLayout() {
+  const { needsAttention } = useSyncState();
+  return (
+    <NativeTabs tintColor={color.action.primary} iconColor={color.text.secondary} indicatorColor={color.action.secondaryBg} labelVisibilityMode="labeled">
+      <NativeTabs.Trigger name="index">
+        <NativeTabs.Trigger.Label>Jobs</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'wrench.and.screwdriver', selected: 'wrench.and.screwdriver.fill' }} md="home_repair_service" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="library">
+        <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'book', selected: 'book.fill' }} md="menu_book" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="me">
+        <NativeTabs.Trigger.Label>Me</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'person.crop.circle', selected: 'person.crop.circle.fill' }} md="account_circle" />
+        <NativeTabs.Trigger.Badge hidden={needsAttention === 0}>{String(needsAttention)}</NativeTabs.Trigger.Badge>
+      </NativeTabs.Trigger>
+    </NativeTabs>
+  );
+}

@@ -1,0 +1,172 @@
+/**
+ * Offline read cache (design/17-mobile.md §3). Screens read through
+ * `cachedRead`: the network answer when there is one, the last saved copy
+ * when there is not.
+ */
+import { NetworkError } from '@/api/errors';
+import type { FaultCode, Page } from '@/api/schemas';
+
+import type { LocalStore } from './database';
+
+export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
+
+export type Cached<T> = T & { readonly _offline?: { savedAt: string } };
+
+/** Cap on cached manual page images; least recently opened pages go first. */
+export const pageImageBudgetBytes = 250 * 1024 * 1024;
+
+export class Cache {
+  constructor(private readonly store: LocalStore) {}
+
+  async put(table: DocumentTable, id: string, payload: unknown): Promise<void> {
+    await this.store.write((db) =>
+      db.runAsync(`INSERT OR REPLACE INTO ${table} (id, payload_json, updated_at) VALUES (?, ?, ?)`, [id, JSON.stringify(payload), new Date().toISOString()]),
+    );
+  }
+
+  async get<T>(table: DocumentTable, id: string): Promise<Cached<T> | null> {
+    const row = await this.store.first<{ payload_json: string; updated_at: string }>(`SELECT payload_json, updated_at FROM ${table} WHERE id = ?`, [id]);
+    if (!row) {
+      return null;
+    }
+    return { ...(JSON.parse(row.payload_json) as T), _offline: { savedAt: row.updated_at } };
+  }
+
+  /** Saves a whole response (a list page, say) under one key. */
+  async putDoc(key: string, payload: object): Promise<void> {
+    await this.putMeta(`doc:${key}`, { payload, savedAt: new Date().toISOString() });
+  }
+
+  async getDoc<T extends object>(key: string): Promise<Cached<T> | null> {
+    const stored = await this.getMeta<{ payload: T; savedAt: string }>(`doc:${key}`);
+    return stored ? { ...stored.payload, _offline: { savedAt: stored.savedAt } } : null;
+  }
+
+  async putMeta(key: string, value: unknown): Promise<void> {
+    await this.store.write((db) => db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(value)]));
+  }
+
+  async getMeta<T>(key: string): Promise<T | null> {
+    const row = await this.store.first<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
+    return row ? (JSON.parse(row.value) as T) : null;
+  }
+
+  async putLibrary(equipmentModelId: string, pages: Page[], faultCodes: FaultCode[]): Promise<void> {
+    const now = new Date().toISOString();
+    await this.store.transaction(async (db) => {
+      for (const page of pages) {
+        await db.runAsync(
+          `INSERT INTO cached_pages (id, document_id, equipment_model_id, document_title, number, kind, text, warnings_json, last_accessed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET text = excluded.text, warnings_json = excluded.warnings_json, document_title = excluded.document_title`,
+          [page.id, page.document_id, equipmentModelId, page.document_title, page.number, page.kind, page.text, JSON.stringify(page.warnings), now],
+        );
+      }
+      for (const fc of faultCodes) {
+        await db.runAsync(
+          `INSERT OR REPLACE INTO cached_fault_codes (id, equipment_model_id, code, meaning, probable_causes_json, page_id, document_title, page_number)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [fc.id, equipmentModelId, fc.code, fc.meaning, JSON.stringify(fc.probable_causes), fc.page_id, fc.document_title, fc.page_number],
+        );
+      }
+    });
+  }
+
+  async page(id: string): Promise<(Omit<Page, 'image_url'> & { image_url: string | null }) | null> {
+    const row = await this.store.first<{
+      id: string;
+      document_id: string;
+      document_title: string;
+      number: number;
+      kind: Page['kind'];
+      text: string;
+      warnings_json: string;
+      local_image_uri: string | null;
+    }>('SELECT * FROM cached_pages WHERE id = ?', [id]);
+    if (!row) {
+      return null;
+    }
+    await this.store.write((db) => db.runAsync('UPDATE cached_pages SET last_accessed_at = ? WHERE id = ?', [new Date().toISOString(), id]));
+    return {
+      id: row.id,
+      document_id: row.document_id,
+      document_title: row.document_title,
+      number: row.number,
+      kind: row.kind,
+      text: row.text,
+      warnings: JSON.parse(row.warnings_json) as string[],
+      image_url: row.local_image_uri,
+    };
+  }
+
+  /** Searches cached fault codes and page text while offline. */
+  async searchOffline(q: string): Promise<{ faultCodes: FaultCode[]; pages: { id: string; document_title: string; number: number; snippet: string }[] }> {
+    const term = q.trim();
+    if (!term) {
+      return { faultCodes: [], pages: [] };
+    }
+    const like = `%${term.replace(/[%_]/g, (c) => `\\${c}`)}%`;
+    const codes = await this.store.all<{
+      id: string;
+      code: string;
+      meaning: string;
+      probable_causes_json: string;
+      page_id: string;
+      document_title: string;
+      page_number: number;
+    }>(`SELECT * FROM cached_fault_codes WHERE code LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\' LIMIT 20`, [like, like]);
+    const pages = await this.store.all<{ id: string; document_title: string; number: number; text: string }>(
+      `SELECT id, document_title, number, text FROM cached_pages WHERE text LIKE ? ESCAPE '\\' LIMIT 20`,
+      [like],
+    );
+    return {
+      faultCodes: codes.map((c) => ({
+        id: c.id,
+        document_id: '',
+        document_title: c.document_title,
+        page_id: c.page_id,
+        page_number: c.page_number,
+        code: c.code,
+        meaning: c.meaning,
+        probable_causes: JSON.parse(c.probable_causes_json) as string[],
+      })),
+      pages: pages.map((p) => ({ id: p.id, document_title: p.document_title, number: p.number, snippet: snippet(p.text, term) })),
+    };
+  }
+
+  async pageCount(): Promise<number> {
+    const row = await this.store.first<{ n: number }>('SELECT COUNT(*) AS n FROM cached_pages');
+    return row?.n ?? 0;
+  }
+}
+
+export function snippet(text: string, term: string, radius = 70): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const at = flat.toLowerCase().indexOf(term.toLowerCase());
+  if (at < 0) {
+    return flat.slice(0, radius * 2);
+  }
+  const start = Math.max(0, at - radius);
+  const end = Math.min(flat.length, at + term.length + radius);
+  return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
+}
+
+/**
+ * Network first, cache second. Saves fresh answers; when the network fails,
+ * returns the saved copy marked with when it was saved.
+ */
+export async function cachedRead<T extends object>(fetcher: () => Promise<T>, read: () => Promise<Cached<T> | null>, save: (value: T) => Promise<void>): Promise<Cached<T>> {
+  try {
+    const value: T = await fetcher();
+    await save(value).catch(() => undefined);
+    return value as Cached<T>;
+  } catch (error) {
+    if (error instanceof NetworkError) {
+      const saved = await read();
+      if (saved) {
+        return saved;
+      }
+    }
+    throw error;
+  }
+}
