@@ -5,7 +5,7 @@ import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
-import { Button, color, haptics, Icon, IconButton, PressableScale, space, Text, type IconName } from '@/ui';
+import { Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, space, Text, type IconName } from '@/ui';
 
 import { pickPhoto, preparePhoto, type CapturedPhoto } from './photo';
 
@@ -91,6 +91,34 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         <View style={styles.center}>
           <ActivityIndicator color={color.text.inverse} />
         </View>
+      </View>
+    );
+  }
+
+  if (nameplate && !permission.granted) {
+    return (
+      <View style={styles.nameplatePermissionRoot}>
+        <View style={[styles.permissionHeader, { paddingTop: insets.top + space.sm }]}>
+          <IconButton icon="arrow-left" label="Close camera" onPress={onClose} testID="camera-close" />
+          <Text variant="headline" chrome>{title}</Text>
+          <View style={styles.spacer48} />
+        </View>
+        <Screen topInset={false} footer={
+          <>
+            {permission.canAskAgain ? (
+              <Button label="Allow camera" size="large" block onPress={() => void requestPermission()} testID="allow-camera" />
+            ) : (
+              <Button label="Open Settings" size="large" block onPress={() => void Linking.openSettings()} />
+            )}
+            {onManual ? <Button label="Enter manually" variant="quiet" block onPress={onManual} testID="manual-entry" /> : null}
+          </>
+        }>
+          <View style={styles.permissionBadge}><Icon name="camera-outline" size={28} tint={color.action.primary} /></View>
+          <Text variant="display" accessibilityRole="header">Allow camera access</Text>
+          <Text variant="body" tone="secondary">DuctDelta reads equipment labels with your camera. You can choose a photo or enter the details by hand.</Text>
+          <ListRow icon="image-multiple-outline" title="Choose a photo" onPress={() => void library()} />
+          {error ? <Text variant="callout" tone="danger">{error}</Text> : null}
+        </Screen>
       </View>
     );
   }
@@ -243,6 +271,9 @@ const veil = 'rgba(8, 14, 11, 0.62)';
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#050806' },
   nameplateRoot: { flex: 1, backgroundColor: color.offline.bg },
+  nameplatePermissionRoot: { flex: 1, backgroundColor: color.bg.canvas },
+  permissionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.md },
+  permissionBadge: { width: 64, height: 64, backgroundColor: color.info.bg, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
   nameplateTopBar: { position: 'relative', paddingBottom: space.sm },
   nameplatePreview: { flex: 1, justifyContent: 'center', overflow: 'hidden' },
   nameplateGuide: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26 },
