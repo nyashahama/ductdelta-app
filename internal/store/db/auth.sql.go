@@ -499,6 +499,27 @@ func (q *Queries) MarkCodeUsed(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const recentInviteRejections = `-- name: RecentInviteRejections :one
+SELECT count(*) AS rejected,
+coalesce(extract(epoch FROM min(at) + interval '24 hours' - clock_timestamp()), 0)::float8 AS wait
+FROM audit_log
+WHERE tenant_id = current_tenant() AND subject_type = 'user' AND subject_id IS NULL
+AND action = 'user_invite_rejected' AND at > clock_timestamp() - interval '24 hours'
+`
+
+type RecentInviteRejectionsRow struct {
+	Rejected int64
+	Wait     float64
+}
+
+// Rejected invites are recorded without a subject; the window spans 24 hours.
+func (q *Queries) RecentInviteRejections(ctx context.Context) (RecentInviteRejectionsRow, error) {
+	row := q.db.QueryRow(ctx, recentInviteRejections)
+	var i RecentInviteRejectionsRow
+	err := row.Scan(&i.Rejected, &i.Wait)
+	return i, err
+}
+
 const recordVerificationAttempt = `-- name: RecordVerificationAttempt :exec
 INSERT INTO auth_codes (email, code_hash, requested_ip, expires_at, purpose, created_at, known_device)
 VALUES ($1, decode(repeat('00', 32), 'hex'), $2, clock_timestamp(), 'verify', clock_timestamp(), $3)

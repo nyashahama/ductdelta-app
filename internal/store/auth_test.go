@@ -309,3 +309,47 @@ func TestIdentityAdminBoundaries(t *testing.T) {
 		t.Fatalf("audit counts: sign ins %d updates %d error %v", signs, updates, err)
 	}
 }
+
+// Addresses are unique across tenants, so an invite can reveal that one is in
+// use elsewhere. Rejections are audited and capped so an admin cannot probe.
+func TestIdentityInviteConflictsAreAuditedAndCapped(t *testing.T) {
+	ctx := t.Context()
+	identity, owner, queue, _ := newIdentityTest(t)
+	var tenant, admin string
+	if err := owner.QueryRow(ctx, `WITH t AS (INSERT INTO tenants (name) VALUES ('Probing tenant') RETURNING id)
+		INSERT INTO users (tenant_id, email, name, role) SELECT id, 'admin@example.test', 'Synthetic admin', 'admin' FROM t
+		RETURNING tenant_id::text, id::text`).Scan(&tenant, &admin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `WITH t AS (INSERT INTO tenants (name) VALUES ('Other tenant') RETURNING id)
+		INSERT INTO users (tenant_id, email, name, role) SELECT id, 'elsewhere@example.test', 'Synthetic tech', 'tech' FROM t`); err != nil {
+		t.Fatal(err)
+	}
+	tenantID, _ := domain.ParseTenantID(tenant)
+	adminID, _ := domain.ParseUserID(admin)
+	actor := auth.Principal{UserID: adminID, TenantID: tenantID, Role: auth.Admin}
+	invite := func(email string) error {
+		id, _ := domain.ParseUserID(uuidText(t, ctx, owner))
+		_, _, err := identity.Invite(ctx, actor, auth.Invitation{ID: id, Email: email, Name: "Synthetic", Role: auth.Tech}, "probe")
+		return err
+	}
+	for range 10 {
+		if err := invite("elsewhere@example.test"); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("invite of an address in use = %v", err)
+		}
+	}
+	var audited int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE tenant_id=$1 AND action='user_invite_rejected'
+		AND detail->>'email'='elsewhere@example.test' AND user_id=$2`, tenant, admin).Scan(&audited); err != nil || audited != 10 {
+		t.Fatalf("audited %d rejected invites, %v", audited, err)
+	}
+	// Past the cap every invite waits, so the answer reveals nothing about the address.
+	for _, email := range []string{"elsewhere@example.test", "fresh@example.test"} {
+		if err := invite(email); !errors.Is(err, domain.ErrRateLimited) {
+			t.Fatalf("invite of %s past the cap = %v", email, err)
+		}
+	}
+	if len(queue.messages) != 0 {
+		t.Fatalf("queued %d invitation emails", len(queue.messages))
+	}
+}

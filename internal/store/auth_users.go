@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/store/db"
@@ -33,7 +35,7 @@ func (i *Identity) ListUsers(ctx context.Context, principal auth.Principal, befo
 
 func (i *Identity) InviteUser(ctx context.Context, principal auth.Principal, input auth.Invitation, requestID string) (auth.User, bool, error) {
 	var user auth.User
-	var created bool
+	var created, rejected bool
 	err := WithTenantTx(ctx, i.pool, principal.TenantID.String(), func(tx pgx.Tx) error {
 		if _, err := lockActiveAdmins(ctx, tx, principal.UserID); err != nil {
 			return err
@@ -44,13 +46,27 @@ func (i *Identity) InviteUser(ctx context.Context, principal auth.Principal, inp
 		}
 		fingerprint := hex.EncodeToString(hash[:])
 		q := db.New(tx)
+		// Addresses are unique across tenants, so a rejected invite shows the
+		// address is in use. Past the cap every invite waits, whatever the address.
+		recent, err := q.RecentInviteRejections(ctx)
+		if err != nil {
+			return err
+		}
+		if recent.Rejected >= maxInviteRejections {
+			return &domain.RateLimitError{RetryAfter: time.Duration(recent.Wait * float64(time.Second))}
+		}
 		inserted, err := q.InsertInvitedUser(ctx, db.InsertInvitedUserParams{
 			ID: pgUUID(input.ID), TenantID: pgUUID(principal.TenantID),
 			Email: input.Email, Name: input.Name, Role: string(input.Role),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			user, err = findInvitation(ctx, q, input.ID, fingerprint)
-			return err
+			if !errors.Is(err, errAddressInUse) {
+				return err
+			}
+			rejected = true
+			return recordIdentityAudit(ctx, tx, principal.TenantID, principal.UserID,
+				"user_invite_rejected", "user", pgtype.UUID{}, requestID, map[string]any{"email": input.Email})
 		}
 		if err != nil {
 			return err
@@ -74,13 +90,22 @@ func (i *Identity) InviteUser(ctx context.Context, principal auth.Principal, inp
 				"role": user.Role, "request_hash": fingerprint,
 			})
 	})
+	if err == nil && rejected {
+		err = domain.ErrConflict
+	}
 	return user, created, err
 }
+
+// maxInviteRejections caps rejected invites per tenant in 24 hours.
+const maxInviteRejections = 10
+
+// errAddressInUse marks an invite whose new ID collided on its address.
+var errAddressInUse = errors.New("address in use")
 
 func findInvitation(ctx context.Context, q *db.Queries, id domain.UserID, fingerprint string) (auth.User, error) {
 	row, err := q.GetIdentityUser(ctx, pgUUID(id))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return auth.User{}, domain.ErrConflict
+		return auth.User{}, errAddressInUse
 	}
 	if err != nil {
 		return auth.User{}, err

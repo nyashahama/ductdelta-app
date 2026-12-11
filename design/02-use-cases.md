@@ -140,7 +140,7 @@ Examples
 |---|---|
 | Actor | Admin |
 | Inputs | Email, name, role; deactivate |
-| Rules | Email unique across the system; an Admin cannot deactivate themself or remove the last Admin (active admin rows locked `FOR UPDATE` in T7); deactivation revokes all sessions immediately; anonymized users (> 30 days deactivated) cannot be reactivated |
+| Rules | Email unique across the system (a rejected invite is audited; 10 rejections in 24 hours pause the tenant's invites); an Admin cannot deactivate themself or remove the last Admin (active admin rows locked `FOR UPDATE` in T7); deactivation revokes all sessions immediately; anonymized users (> 30 days deactivated) cannot be reactivated |
 | Result | Invite email with a sign-in link (or the user can sign in directly via UC1) |
 
 Examples

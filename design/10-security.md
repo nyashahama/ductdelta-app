@@ -79,10 +79,15 @@ and retention terms are confirmed when contracting and recorded here.
 - **Harmful advice:** the safety rules in 07 apply to every card regardless of what
   the model returned.
 
+Addresses are unique across tenants because sign-in has no tenant picker, so an
+invite rejected with 409 shows the address is in use elsewhere. Each rejection is
+audited, and after 10 in 24 hours every invite from that tenant returns 429 until
+the window passes, whatever the address, so the cap reveals nothing further.
+
 ## Audit records
 
 `audit_log` (append-only) records: sign-in, failed sign-in bursts, sign-out,
-user/role changes, document upload/delete, fix-record edits (changed fields),
+user/role changes, rejected invites (with the address), document upload/delete, fix-record edits (changed fields),
 reviews and outcome overrides, job reopen, CSV imports, data exports, tenant
 deletion steps, and support access to a tenant. Each entry has who, what, which
 record, when and the request ID. Retained 2 years.

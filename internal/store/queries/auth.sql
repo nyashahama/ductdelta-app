@@ -125,3 +125,11 @@ WHERE email = $1 AND purpose = 'issue' AND sign_in_user_id = $2 AND used_at IS N
 -- name: LockActiveTenantAdmins :many
 SELECT u.id FROM users u JOIN tenants t ON t.id = u.tenant_id
 WHERE u.active AND u.role = 'admin' AND t.status = 'active' ORDER BY u.id FOR UPDATE OF u;
+
+-- Rejected invites are recorded without a subject; the window spans 24 hours.
+-- name: RecentInviteRejections :one
+SELECT count(*) AS rejected,
+coalesce(extract(epoch FROM min(at) + interval '24 hours' - clock_timestamp()), 0)::float8 AS wait
+FROM audit_log
+WHERE tenant_id = current_tenant() AND subject_type = 'user' AND subject_id IS NULL
+AND action = 'user_invite_rejected' AND at > clock_timestamp() - interval '24 hours';
