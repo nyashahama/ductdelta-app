@@ -5,8 +5,8 @@ import { Platform } from 'react-native';
 export const appVersion = Constants.expoConfig?.version ?? '0.0.0';
 
 /**
- * API origin, inlined at build time from EXPO_PUBLIC_API_URL. On web the app is
- * served by the API itself, so it uses relative URLs.
+ * API origin, inlined at build time from EXPO_PUBLIC_API_URL. The web build is
+ * served from the API's origin, so it uses relative URLs.
  */
 export const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
 
