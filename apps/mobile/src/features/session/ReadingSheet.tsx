@@ -141,7 +141,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                 </View>
               ))}
             </View>
-            <Citations card={card} compact />
+            <Citations card={card} compact testIDPrefix="reading-source" />
           </ScrollView>
           <View style={styles.footer}>
             <Button

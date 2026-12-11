@@ -26,7 +26,7 @@ export function openCitation(citation: Citation) {
 }
 
 /** A citation opens the actual page or fix, including when viewed from a draft. */
-export function Citations({ card, compact = false }: { card: StoredStepCard; compact?: boolean }) {
+export function Citations({ card, compact = false, testIDPrefix }: { card: StoredStepCard; compact?: boolean; testIDPrefix?: string }) {
   if (card.citations.length === 0) {
     return compact ? null : (
       <View style={styles.sourceRow}>
@@ -48,7 +48,7 @@ export function Citations({ card, compact = false }: { card: StoredStepCard; com
             accessibilityHint={citation.claim}
             onPress={() => openCitation(citation)}
             style={styles.sourceRow}
-            testID={compact ? `reading-source-${index}` : undefined}
+            testID={testIDPrefix ? `${testIDPrefix}-${index}` : undefined}
           >
             <Icon name={citation.source === 'page' ? 'book-open-page-variant-outline' : 'clipboard-text-outline'} size={20} tint={verified ? color.action.primary : color.unverified.text} />
             <View style={styles.sourceText}>
