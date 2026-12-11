@@ -72,6 +72,56 @@ export class Cache {
     });
   }
 
+  /** Of `ids`, the cached pages that have no image on the device yet. */
+  async pagesWithoutImages(ids: string[]): Promise<string[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const rows = await this.store.all<{ id: string }>(
+      `SELECT id FROM cached_pages WHERE local_image_uri IS NULL AND id IN (${ids.map(() => '?').join(', ')})`,
+      ids,
+    );
+    const missing = new Set(rows.map((r) => r.id));
+    return ids.filter((id) => missing.has(id));
+  }
+
+  async setPageImage(id: string, uri: string, bytes: number): Promise<void> {
+    await this.store.write((db) => db.runAsync('UPDATE cached_pages SET local_image_uri = ?, image_bytes = ? WHERE id = ?', [uri, bytes, id]));
+  }
+
+  async pageImageBytes(): Promise<number> {
+    const row = await this.store.first<{ total: number | null }>('SELECT SUM(image_bytes) AS total FROM cached_pages WHERE local_image_uri IS NOT NULL');
+    return row?.total ?? 0;
+  }
+
+  /**
+   * design/17-mobile.md §3: drops the least recently opened page images until
+   * the total fits `budget`, never touching pages in `keep` (today's jobs).
+   * Returns the files to delete.
+   */
+  async evictPageImages(budget: number, keep: Set<string>): Promise<string[]> {
+    return this.store.transaction(async (db) => {
+      const rows = await db.getAllAsync<{ id: string; local_image_uri: string; image_bytes: number }>(
+        'SELECT id, local_image_uri, image_bytes FROM cached_pages WHERE local_image_uri IS NOT NULL ORDER BY last_accessed_at ASC, id ASC',
+        [],
+      );
+      let total = rows.reduce((sum, r) => sum + r.image_bytes, 0);
+      const removed: string[] = [];
+      for (const row of rows) {
+        if (total <= budget) {
+          break;
+        }
+        if (keep.has(row.id)) {
+          continue;
+        }
+        await db.runAsync('UPDATE cached_pages SET local_image_uri = NULL, image_bytes = 0 WHERE id = ?', [row.id]);
+        total -= row.image_bytes;
+        removed.push(row.local_image_uri);
+      }
+      return removed;
+    });
+  }
+
   async page(id: string): Promise<(Omit<Page, 'image_url'> & { image_url: string | null }) | null> {
     const row = await this.store.first<{
       id: string;

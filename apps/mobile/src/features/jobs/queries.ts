@@ -2,9 +2,10 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
-import type { AssetDetail, Job, JobDetail } from '@/api/schemas';
+import type { AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
-import { cachedRead } from '@/offline/cache';
+import { cachedRead, pageImageBudgetBytes, type Cache } from '@/offline/cache';
+import { deletePageImages, downloadPageImage } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 
@@ -72,6 +73,24 @@ export function useAsset(id: string | null | undefined) {
   });
 }
 
+/**
+ * Downloads page images while their signed URLs are fresh, then trims the
+ * oldest images beyond the budget, keeping this bundle's pages.
+ */
+async function savePageImages(cache: Cache, pages: Page[]): Promise<void> {
+  const missing = new Set(await cache.pagesWithoutImages(pages.map((p) => p.id)));
+  for (const page of pages) {
+    if (!missing.has(page.id) || !page.image_url) {
+      continue;
+    }
+    const saved = await downloadPageImage(page.id, page.image_url).catch(() => null);
+    if (saved) {
+      await cache.setPageImage(page.id, saved.uri, saved.bytes);
+    }
+  }
+  deletePageImages(await cache.evictPageImages(pageImageBudgetBytes, new Set(pages.map((p) => p.id))));
+}
+
 /** Jobs created on this phone that the server has not confirmed yet. */
 export function localJobs(rows: OutboxRow[]): JobListItem[] {
   return rows
@@ -126,7 +145,10 @@ export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
     }
     for (const [model, ids] of byModel) {
       prefetchLibrary(api, ids)
-        .then((bundle) => cache.putLibrary(model, bundle.pages, bundle.fault_codes))
+        .then(async (bundle) => {
+          await cache.putLibrary(model, bundle.pages, bundle.fault_codes);
+          await savePageImages(cache, bundle.pages);
+        })
         .catch(() => ids.forEach((id) => done.current.delete(id)));
     }
     // `key` captures the asset set; `assets` is rebuilt each render.
