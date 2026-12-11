@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
@@ -41,6 +41,7 @@ export default function SessionScreen() {
 
 function SessionFlow({ id, history, reading }: { id: string; history?: string; reading?: string }) {
   const insets = useSafeAreaInsets();
+  const compact = useWindowDimensions().width < 375;
   // "Stop waiting" detaches the stream until the session moves on.
   const [detachedAt, setDetachedAt] = useState<number | null>(null);
   const cachedLastSeq = useSessionQuery(id).data?.events.reduce((max, e) => Math.max(max, e.seq), 0) ?? null;
@@ -300,12 +301,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         {editReading && correctable && editedQuantity ? (
           <ScrollView contentContainerStyle={styles.scroll}>
             <ReadingInstrument card={correctable.card} reading={editedQuantity} online={online} saved={false} previous={responseText(originalAnswer)} />
-            <View style={[styles.content, styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
+            <View style={[styles.content, compact && styles.compact, styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
               <Text variant="bodyStrong">{`The original ${responseText(correctable.response)} stays in the log. Check the new value before saving.`}</Text>
               <Citations card={correctable.card} compact />
               <View style={styles.readingControls}>
                 <RoundAction icon="minus" label="Decrease corrected reading" onPress={() => nudgeCorrection(editedQuantity, -1)} />
-                <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={styles.flex} size="large" onPress={() => setSheet('correctPad')} testID="enter-correction" />
+                <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={[styles.flex, { paddingHorizontal: 8 }]} size="large" onPress={() => setSheet('correctPad')} testID="enter-correction" />
                 <RoundAction icon="plus" label="Increase corrected reading" onPress={() => nudgeCorrection(editedQuantity, 1)} />
               </View>
               <Button label={`Save correction · ${readingInputText(editedQuantity.value)} ${unitLabel(editedQuantity.unit)}`} iconRight="arrow-right"
@@ -327,7 +328,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         >
           {instrument && card.safety.length > 0 ? <View style={styles.instrumentSafety}><SafetyNote card={card} /></View> : null}
           {instrument ? <ReadingInstrument card={card} reading={quantity} online={online} saved={!!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
-          <View style={[styles.content, instrument && styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
+          <View style={[styles.content, compact && styles.compact, instrument && styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
             {(!waiting && (online || !instrument)) || sync.needsAttention > 0 ? <SyncBanner /> : null}
             {error ? <Banner tone="danger" title="That answer was not accepted">{error}</Banner> : null}
             {draftError ? <Banner tone="danger" title="Couldn’t save the reading draft">Keep this screen open until you record the reading.</Banner> : null}
@@ -341,7 +342,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                     <Citations card={card} compact />
                     <View style={styles.readingControls}>
                       <RoundAction icon="minus" label="Decrease reading" onPress={() => adjust(-1)} testID="reading-minus" />
-                      <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={styles.flex} size="large" onPress={() => setSheet('reading')} testID="enter-reading" />
+                      <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={[styles.flex, { paddingHorizontal: 8 }]} size="large" onPress={() => setSheet('reading')} testID="enter-reading" />
                       <RoundAction icon="plus" label="Increase reading" onPress={() => adjust(1)} testID="reading-plus" />
                     </View>
                     {quantity ? <Button label={`${online ? 'Record' : 'Save on phone'} · ${readingInputText(quantity.value)} ${unitLabel(quantity.unit)}`} iconRight="arrow-right" size="large" block
@@ -649,6 +650,7 @@ const styles = StyleSheet.create({
   round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.surface },
   roundDark: { backgroundColor: '#343E50' },
   scroll: { flexGrow: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  compact: { paddingHorizontal: 16 },
   content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 4, gap: 12 },
   instrumentSafety: { paddingHorizontal: 24, paddingBottom: 12 },
   answerPanel: { backgroundColor: color.bg.canvas, borderTopLeftRadius: 29, borderTopRightRadius: 29, paddingTop: 16 },
