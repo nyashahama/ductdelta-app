@@ -37,6 +37,16 @@ describe('reading checks mirror internal/domain/reading.go', () => {
 });
 
 describe('compatible units share a dimension', () => {
+  it.each([
+    ['24', 'VDC', 'VAC', 'incompatible'],
+    ['24', 'A', 'uF', 'incompatible'],
+    ['0.3', 'inWC', 'Pa', 'ok'],
+    ['700', 'VAC', 'VAC', 'unusual'],
+    ['700', 'VAC', 'VDC', 'incompatible'],
+  ] as const)('checks %s %s against a %s card', (text, actual, expected, kind) => {
+    expect(checkReading(text, actual, expected).kind).toBe(kind);
+  });
+
   it('offers the other pressure and temperature scales', () => {
     expect(compatibleUnits('psig')).toEqual(['psig', 'kPa']);
     expect(compatibleUnits('degF')).toEqual(['degF', 'degC']);

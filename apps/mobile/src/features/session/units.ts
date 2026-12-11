@@ -38,6 +38,7 @@ export function compatibleUnits(unit: Unit): Unit[] {
 }
 
 export type ReadingCheck =
+  | { kind: 'incompatible' }
   | { kind: 'empty' }
   | { kind: 'invalid' }
   | { kind: 'impossible'; range: [number, number] }
@@ -53,7 +54,10 @@ export function parseReading(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-export function checkReading(text: string, unit: Unit): ReadingCheck {
+export function checkReading(text: string, unit: Unit, expected?: Unit): ReadingCheck {
+  if (expected && unitSpecs[unit].dimension !== unitSpecs[expected].dimension) {
+    return { kind: 'incompatible' };
+  }
   if (text === '' || text === '-') {
     return { kind: 'empty' };
   }

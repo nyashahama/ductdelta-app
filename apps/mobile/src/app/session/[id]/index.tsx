@@ -258,7 +258,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(card && view.position === 'card' && !waiting
       ? [{ icon: 'flag-outline' as IconName, label: 'This step doesn’t look right', detail: 'Tell DuctDelta and get a different step', onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
       : []),
-    ...(card && showCard && card.kind === 'test' ? [{ icon: 'keyboard-outline' as IconName, label: 'Type an answer', onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
+    ...(card && showCard && card.kind !== 'test' ? [{ icon: 'keyboard-outline' as IconName, label: 'Type an answer', onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
     ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: 'Correct my last answer', onPress: openCorrection }] : []),
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: 'Add a note', detail: 'Something DuctDelta should know', onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera('evidence') }] : []),
@@ -271,12 +271,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const tools = showCard ? (
     <View style={styles.tools}>
       <Tool icon="camera-outline" label="Photo" onPress={() => setCamera(card.kind === 'inspect' ? 'answer' : 'evidence')} testID="take-photo" />
-      {voiceSupported ? <TalkButton onRecorded={(clip) => void voice(clip)} label="Voice" /> : <Tool icon="keyboard-outline" label="Type" onPress={() => setSheet('text')} testID="tool-type" />}
+      {voiceSupported ? <TalkButton onRecorded={(clip) => void voice(clip)} label="Voice" /> : card.kind !== 'test' && <Tool icon="keyboard-outline" label="Type" onPress={() => setSheet('text')} testID="tool-type" />}
       <Tool icon="note-plus-outline" label="Note" onPress={() => setSheet('note')} testID="tool-note" />
       <Tool icon="debug-step-over" label="Skip" onPress={() => setSheet('skip')} testID="tool-skip" />
     </View>
   ) : null;
-  const quantityCheck = draft ? checkReading(draft.text, draft.unit) : null;
+  const quantityCheck = draft ? checkReading(draft.text, draft.unit, card?.expected?.unit) : null;
   const directRecord = quantityCheck?.kind === 'ok' ? quantity : null;
   function nudgeCorrection(current: Quantity, delta: -1 | 1) {
     const adjusted = adjustReading(current, delta);
@@ -311,7 +311,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               </View>
               <Button label={`Save correction · ${readingInputText(editedQuantity.value)} ${unitLabel(editedQuantity.unit)}`} iconRight="arrow-right"
                 size="large" block testID="save-correction"
-                onPress={() => checkReading(readingInputText(editedQuantity.value), editedQuantity.unit).kind === 'ok'
+                onPress={() => checkReading(readingInputText(editedQuantity.value), editedQuantity.unit, correctable.card.expected?.unit).kind === 'ok'
                   ? correct(editedQuantity, null)
                   : setSheet('correctPad')} />
               <Button label="Cancel" variant="quiet" size="large" block onPress={() => setSheet(null)} />
@@ -345,7 +345,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                       <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={[styles.flex, { paddingHorizontal: 8 }]} size="large" onPress={() => setSheet('reading')} testID="enter-reading" />
                       <RoundAction icon="plus" label="Increase reading" onPress={() => adjust(1)} testID="reading-plus" />
                     </View>
-                    {quantity ? <Button label={`${online ? 'Record' : 'Save on phone'} · ${readingInputText(quantity.value)} ${unitLabel(quantity.unit)}`} iconRight="arrow-right" size="large" block
+                    {quantityCheck?.kind === 'incompatible' && card.expected && <Text variant="callout" tone="danger" accessibilityRole="alert">
+                      {`Choose ${unitLabel(card.expected.unit)} or a compatible unit before recording.`}
+                    </Text>}
+                    {quantity ? <Button label={`${online ? 'Record' : 'Save on phone'} · ${readingInputText(quantity.value)} ${unitLabel(quantity.unit)}`} iconRight="arrow-right" size="large" block disabled={quantityCheck?.kind === 'incompatible'}
                       onPress={() => directRecord ? recordReading(directRecord, false) : setSheet('reading')} testID="record-instrument" /> : null}
                   </>
                 ) : (
@@ -457,7 +460,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       {card && sheet === 'reading' ? (
         <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName} initialText={draft?.text} initialUnit={draft?.unit} onChange={saveDraft} onSubmit={recordReading} />
       ) : null}
-      {card ? (
+      {card && card.kind !== 'test' ? (
         <TextSheet
           key={`text-${card.seq}`}
           visible={sheet === 'text'}

@@ -40,12 +40,12 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
   const [showAll, setShowAll] = useState(false);
   const [help, setHelp] = useState(false);
   const [valueWidth, setValueWidth] = useState(0);
-  const check = checkReading(text, unit);
+  const check = checkReading(text, unit, expectedUnit);
   const value = parseReading(text);
   const gauge = readingGauge(card.expected, value !== null ? { value, unit } : null);
   const units = expectedUnit ? compatibleUnits(expectedUnit) : [unit];
-  const incompatible = expectedUnit ? !units.includes(unit) : false;
-  const canSubmit = value !== null && check.kind !== 'impossible' && check.kind !== 'invalid' && (check.kind !== 'unusual' || confirmed);
+  const incompatible = check.kind === 'incompatible';
+  const canSubmit = check.kind === 'ok' || (check.kind === 'unusual' && confirmed);
   const compact = height - insets.top - insets.bottom < 760;
   const maxFont = compact ? 60 : 78;
   const fontSize = valueWidth && text ? Math.max(14, Math.min(maxFont, (valueWidth - 65) / (text.length * (2 / 3) * fontScale))) : maxFont;
@@ -114,7 +114,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                 ))}
               </View>
             ) : null}
-            {incompatible ? <Text variant="callout" tone="unverified">{`This step expects ${unitLabel(expectedUnit!)}. This reading cannot be compared with that range.`}</Text> : null}
+            {incompatible ? <Text variant="callout" tone="danger" accessibilityRole="alert">{`This step needs ${units.map(unitLabel).join(' or ')}. Select the unit shown on your meter or add a note instead.`}</Text> : null}
             {check.kind === 'impossible' ? (
               <Text variant="callout" tone="danger" testID="reading-impossible">
                 {`That is not a possible ${unitLabel(unit)} reading (${formatNumber(check.range[0])} to ${formatNumber(check.range[1])}).`}
@@ -151,7 +151,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
               size="large"
               block
               disabled={!canSubmit}
-              onPress={() => value !== null && onSubmit({ value, unit }, check.kind === 'unusual' && confirmed)}
+              onPress={() => canSubmit && value !== null && onSubmit({ value, unit }, check.kind === 'unusual' && confirmed)}
               testID="record-reading"
             />
           </View>
