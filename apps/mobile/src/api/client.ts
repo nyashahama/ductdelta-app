@@ -1,0 +1,160 @@
+import type { z } from 'zod';
+
+import { ApiError, ContractError, NetworkError } from './errors';
+import { uuidv7 } from './ids';
+import { ProblemSchema } from './schemas';
+
+export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+export type RequestOptions<T> = {
+  body?: unknown;
+  schema?: z.ZodType<T>;
+  query?: Record<string, string | number | undefined | null>;
+  ifMatch?: number | string;
+  idempotencyKey?: string;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  /** Skip the global 401 handler (used while signing in). */
+  anonymous?: boolean;
+};
+
+export type ApiResponse<T> = { status: number; data: T; headers: Headers };
+
+export type ClientHooks = {
+  getToken: () => string | null;
+  onUnauthorized: () => void;
+  onUpgradeRequired: () => void;
+};
+
+export type ClientConfig = ClientHooks & {
+  baseUrl: string;
+  appVersion: string;
+  fetch?: typeof fetch;
+};
+
+/** Mutations must finish inside the server's 15-second deadline. */
+export const defaultTimeoutMs = 20_000;
+
+export function quoteVersion(version: number | string): string {
+  const text = String(version);
+  return text.startsWith('"') ? text : `"${text}"`;
+}
+
+function retryAfter(headers: Headers): number | null {
+  const value = headers.get('Retry-After');
+  if (!value) {
+    return null;
+  }
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+}
+
+export class ApiClient {
+  constructor(private readonly config: ClientConfig) {}
+
+  get baseUrl(): string {
+    return this.config.baseUrl;
+  }
+
+  url(path: string, query?: RequestOptions<unknown>['query']): string {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined && value !== null && value !== '') {
+        params.set(key, String(value));
+      }
+    }
+    const search = params.toString();
+    return `${this.config.baseUrl}${path}${search ? `?${search}` : ''}`;
+  }
+
+  headers(extra?: Record<string, string>, anonymous = false): Record<string, string> {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-App-Version': this.config.appVersion,
+      'X-Request-ID': uuidv7(),
+      ...extra,
+    };
+    const token = anonymous ? null : this.config.getToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
+  async request<T = unknown>(method: Method, path: string, options: RequestOptions<T> = {}): Promise<ApiResponse<T>> {
+    const extra: Record<string, string> = { ...options.headers };
+    if (options.body !== undefined) {
+      extra['Content-Type'] = 'application/json';
+    }
+    if (options.ifMatch !== undefined) {
+      extra['If-Match'] = quoteVersion(options.ifMatch);
+    }
+    if (options.idempotencyKey) {
+      extra['Idempotency-Key'] = options.idempotencyKey;
+    }
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    options.signal?.addEventListener('abort', onAbort);
+    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? defaultTimeoutMs);
+    let response: Response;
+    try {
+      response = await (this.config.fetch ?? fetch)(this.url(path, options.query), {
+        method,
+        headers: this.headers(extra, options.anonymous),
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (options.signal?.aborted) {
+        throw error;
+      }
+      throw new NetworkError(error instanceof Error ? error.message : 'Network request failed', controller.signal.aborted);
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onAbort);
+    }
+    return this.read(path, response, options);
+  }
+
+  private async read<T>(path: string, response: Response, options: RequestOptions<T>): Promise<ApiResponse<T>> {
+    const text = await response.text().catch(() => '');
+    let json: unknown = undefined;
+    if (text) {
+      try {
+        json = JSON.parse(text);
+      } catch {
+        if (response.ok) {
+          throw new ContractError(path, 'body is not JSON');
+        }
+      }
+    }
+    if (!response.ok) {
+      const parsed = ProblemSchema.safeParse(json);
+      const error = new ApiError(response.status, parsed.success ? parsed.data : null, retryAfter(response.headers));
+      if (response.status === 401 && !options.anonymous) {
+        this.config.onUnauthorized();
+      }
+      if (response.status === 426) {
+        this.config.onUpgradeRequired();
+      }
+      throw error;
+    }
+    if (!options.schema) {
+      return { status: response.status, data: json as T, headers: response.headers };
+    }
+    const parsed = options.schema.safeParse(json);
+    if (!parsed.success) {
+      throw new ContractError(path, parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+    }
+    return { status: response.status, data: parsed.data, headers: response.headers };
+  }
+
+  async get<T>(path: string, schema: z.ZodType<T>, options: Omit<RequestOptions<T>, 'schema'> = {}): Promise<T> {
+    return (await this.request('GET', path, { ...options, schema })).data;
+  }
+
+  async post<T>(path: string, body: unknown, schema: z.ZodType<T>, options: Omit<RequestOptions<T>, 'schema' | 'body'> = {}): Promise<T> {
+    return (await this.request('POST', path, { ...options, body, schema })).data;
+  }
+}

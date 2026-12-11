@@ -1,0 +1,257 @@
+import { ApiError, NetworkError } from '@/api/errors';
+import { uuidv7 } from '@/api/ids';
+import type { SyncResult, UploadSlot } from '@/api/schemas';
+
+import { LocalStore, migrate } from './database';
+import { migrations } from './migrations';
+import { nodeDatabase } from './nodeDatabase.testutil';
+import { Outbox, type MutationInput, type OutboxRow } from './outbox';
+import { backoffDelayMs, SyncEngine, trimBatch, type SyncTransport, type WireMutation } from './sync';
+
+async function setup() {
+  const db = nodeDatabase();
+  await db.execAsync('PRAGMA foreign_keys = ON');
+  await migrate(db);
+  const outbox = new Outbox(new LocalStore(db));
+  return { db, outbox };
+}
+
+function mutation(overrides: Partial<MutationInput> = {}): MutationInput {
+  const id = uuidv7();
+  return { id, resourceId: id, method: 'POST', path: '/v1/jobs', body: { id }, ...overrides };
+}
+
+type FakeTransport = SyncTransport & { batches: WireMutation[][]; puts: string[] };
+
+function transport(answer: (m: WireMutation) => SyncResult | Error = (m) => ({ id: m.id, status: 201, body: m.body })): FakeTransport {
+  const batches: WireMutation[][] = [];
+  const puts: string[] = [];
+  let slots = 0;
+  return {
+    batches,
+    puts,
+    async createUpload() {
+      slots++;
+      return { key: `t/1/uploads/${slots}.jpg`, put_url: `https://storage.test/${slots}`, required_headers: {}, expires_at: '' } satisfies UploadSlot;
+    },
+    async put(attachment) {
+      puts.push(attachment.local_uri);
+    },
+    async sync(mutations) {
+      batches.push(mutations);
+      const results: SyncResult[] = [];
+      for (const m of mutations) {
+        const r = answer(m);
+        if (r instanceof Error) {
+          throw r;
+        }
+        results.push(r);
+      }
+      return results;
+    },
+  };
+}
+
+function engine(outbox: Outbox, t: SyncTransport, online = { value: true }) {
+  const timers: { delay: number; task: () => void }[] = [];
+  const released: string[] = [];
+  const applied: string[] = [];
+  const e = new SyncEngine({
+    outbox,
+    transport: t,
+    isOnline: () => online.value,
+    random: () => 0.5,
+    schedule: (task, delay) => {
+      const entry = { delay, task };
+      timers.push(entry);
+      return () => timers.splice(timers.indexOf(entry), 1);
+    },
+    onFilesReleased: (uris) => released.push(...uris),
+    onApplied: (row) => applied.push(row.id),
+  });
+  return { e, timers, released, applied };
+}
+
+describe('migrations', () => {
+  it('builds the schema once and records the version', async () => {
+    const db = nodeDatabase();
+    expect(await migrate(db)).toBe(migrations.length);
+    expect(await migrate(db)).toBe(migrations.length);
+    const tables = await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", []);
+    expect(tables.map((t) => t.name)).toEqual(
+      expect.arrayContaining(['outbox_mutations', 'local_attachments', 'cached_jobs', 'cached_sessions', 'cached_pages', 'sync_meta']),
+    );
+  });
+});
+
+describe('Outbox', () => {
+  it('replaces a local placeholder with the uploaded key in one transaction', async () => {
+    const { outbox } = await setup();
+    const m = mutation({
+      path: '/v1/sessions/s1/events',
+      body: { id: 'e1', kind: 'photo', payload: { v: 1, key: 'local://a', caption: 'local://a is mentioned' } },
+      attachments: [{ localRef: 'local://a', kind: 'photo', contentType: 'image/jpeg', localUri: 'file:///pending/a.jpg', bytes: 10 }],
+    });
+    await outbox.enqueue(m);
+    const [attachment] = await outbox.attachments([m.id]);
+    await outbox.markUploaded(attachment!, 't/1/uploads/a.jpg');
+    const [row] = await outbox.rows([m.id]);
+    expect(JSON.parse(row!.body_json).payload).toEqual({ v: 1, key: 't/1/uploads/a.jpg', caption: 'local://a is mentioned' });
+  });
+
+  it('deletes attachments with their mutation', async () => {
+    const { outbox } = await setup();
+    const m = mutation({ attachments: [{ localRef: 'local://b', kind: 'audio', contentType: 'audio/mp4', localUri: 'file:///b.m4a', bytes: 5 }] });
+    await outbox.enqueue(m);
+    expect(await outbox.complete(m.id)).toEqual(['file:///b.m4a']);
+    expect(await outbox.attachments([m.id])).toEqual([]);
+  });
+
+  it('requeues later dependency failures with a retried mutation', async () => {
+    const { outbox } = await setup();
+    const first = mutation();
+    const dependent = mutation();
+    const unrelated = mutation();
+    for (const m of [first, dependent, unrelated]) {
+      await outbox.enqueue(m);
+    }
+    await outbox.needsAttention(first.id, 422, { code: 'validation' }, 'bad');
+    await outbox.needsAttention(dependent.id, 424, { code: 'dependency_failed' }, 'dep');
+    await outbox.needsAttention(unrelated.id, 409, { code: 'conflict' }, 'other');
+    await outbox.retry(first.id);
+    const statuses = Object.fromEntries((await outbox.all()).map((r) => [r.id, r.status]));
+    expect(statuses).toEqual({ [first.id]: 'pending', [dependent.id]: 'pending', [unrelated.id]: 'needs_attention' });
+  });
+});
+
+describe('SyncEngine', () => {
+  it('sends a saved mutation and resolves with the server answer', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e, applied } = engine(outbox, t);
+    const m = mutation();
+    await expect(e.submit(m)).resolves.toEqual({ state: 'applied', status: 201, body: { id: m.id } });
+    expect(applied).toEqual([m.id]);
+    expect(await outbox.counts()).toEqual({ pending: 0, needsAttention: 0 });
+    expect(e.snapshot().phase).toBe('idle');
+  });
+
+  it('keeps mutations queued while offline and sends them once back online', async () => {
+    const { outbox } = await setup();
+    const online = { value: false };
+    const t = transport();
+    const { e } = engine(outbox, t, online);
+    await expect(e.submit(mutation())).resolves.toEqual({ state: 'queued', reason: 'offline' });
+    expect(t.batches).toHaveLength(0);
+    online.value = true;
+    await e.trigger('online');
+    expect(t.batches).toHaveLength(1);
+    expect(await outbox.counts()).toEqual({ pending: 0, needsAttention: 0 });
+  });
+
+  it('uploads attachments before replaying the mutation that references them', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e, released } = engine(outbox, t);
+    const m = mutation({
+      path: '/v1/assets',
+      body: { id: 'a1', nameplate_photo_key: 'local://p' },
+      attachments: [{ localRef: 'local://p', kind: 'photo', contentType: 'image/jpeg', localUri: 'file:///p.jpg', bytes: 9 }],
+    });
+    await e.submit(m);
+    expect(t.puts).toEqual(['file:///p.jpg']);
+    expect(t.batches[0]![0]!.body).toEqual({ id: 'a1', nameplate_photo_key: 't/1/uploads/1.jpg' });
+    expect(released).toEqual(['file:///p.jpg']);
+  });
+
+  it('holds a refused mutation for review and keeps the rest moving', async () => {
+    const { outbox } = await setup();
+    const bad = mutation();
+    const t = transport((m) =>
+      m.id === bad.id ? { id: m.id, status: 409, problem: { code: 'invalid_transition', current: { v: 2 } } } : { id: m.id, status: 201 },
+    );
+    const { e } = engine(outbox, t, { value: false });
+    await e.submit(bad);
+    await e.submit(mutation());
+    (e as unknown as { deps: { isOnline: () => boolean } }).deps.isOnline = () => true;
+    await e.trigger('manual');
+    const rows = await outbox.all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: bad.id, status: 'needs_attention', last_status_code: 409, server_current: '{"v":2}' });
+    expect(e.snapshot().needsAttention).toBe(1);
+  });
+
+  it('backs off on server errors and retries with the same mutation ids', async () => {
+    const { outbox } = await setup();
+    let fail = true;
+    const t = transport((m) => (fail ? new ApiError(503, { code: 'degraded' }) : { id: m.id, status: 200 }));
+    const { e, timers } = engine(outbox, t);
+    const m = mutation();
+    await expect(e.submit(m)).resolves.toEqual({ state: 'queued', reason: 'retrying' });
+    expect(e.snapshot().phase).toBe('backoff');
+    const retry = timers.find((timer) => timer.delay === 1000);
+    expect(retry).toBeDefined();
+    expect((await outbox.all())[0]).toMatchObject({ status: 'pending', attempts: 1 });
+    fail = false;
+    retry!.task();
+    await e.trigger('manual');
+    expect(t.batches.map((b) => b.map((x) => x.id))).toEqual([[m.id], [m.id]]);
+    expect(await outbox.counts()).toEqual({ pending: 0, needsAttention: 0 });
+  });
+
+  it('stops when the server refuses the client and keeps the outbox', async () => {
+    const { outbox } = await setup();
+    const t = transport(() => new ApiError(426, { code: 'upgrade_required' }));
+    const blocked: number[] = [];
+    const e = new SyncEngine({ outbox, transport: t, isOnline: () => true, schedule: () => () => undefined, onBlocked: (err) => blocked.push(err.status) });
+    await e.submit(mutation());
+    expect(blocked).toEqual([426]);
+    expect(e.snapshot().phase).toBe('blocked');
+    expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
+  });
+
+  it('treats a network failure as transient', async () => {
+    const { outbox } = await setup();
+    const t = transport(() => new NetworkError('offline'));
+    const { e } = engine(outbox, t);
+    await e.submit(mutation());
+    expect(e.snapshot().phase).toBe('backoff');
+  });
+});
+
+describe('batching', () => {
+  const row = (seq: number, path: string, payload?: object): OutboxRow => ({
+    seq,
+    id: `m${seq}`,
+    resource_id: 'r',
+    method: 'POST',
+    path,
+    if_match: null,
+    idempotency_key: null,
+    body_json: JSON.stringify(payload ? { payload } : {}),
+    status: 'pending',
+    attempts: 0,
+    last_status_code: null,
+    last_error: null,
+    server_current: null,
+    created_at: '',
+  });
+
+  it('does not split observations for one card across requests', () => {
+    const batch = [row(1, '/v1/jobs'), row(2, '/v1/sessions/s/events', { for_card_seq: 4 }), row(3, '/v1/sessions/s/events', { for_card_seq: 4 })];
+    const next = row(4, '/v1/sessions/s/events', { for_card_seq: 4 });
+    expect(trimBatch(batch, next).map((r) => r.seq)).toEqual([1]);
+  });
+
+  it('sends an oversized group whole when nothing precedes it', () => {
+    const batch = [row(1, '/v1/sessions/s/events', { for_card_seq: 4 })];
+    expect(trimBatch(batch, row(2, '/v1/sessions/s/events', { for_card_seq: 4 }))).toHaveLength(1);
+  });
+
+  it('computes jittered exponential backoff capped at a minute', () => {
+    expect(backoffDelayMs(0, () => 0.5)).toBe(1000);
+    expect(backoffDelayMs(3, () => 0)).toBe(6400);
+    expect(backoffDelayMs(3, () => 1)).toBe(9600);
+    expect(backoffDelayMs(10, () => 0.5)).toBe(60_000);
+  });
+});
