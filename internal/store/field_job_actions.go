@@ -23,12 +23,8 @@ func (f *Field) UpdateJob(ctx context.Context, actor auth.Principal, input domai
 			}
 			asset := nullableFieldID(input.AssetID)
 			if asset.Valid && asset != current.AssetID {
-				count, err := q.CountJobSessions(ctx, current.ID)
-				if err != nil {
+				if err := checkEquipmentChange(ctx, q, current.ID); err != nil {
 					return current, err
-				}
-				if count > 0 {
-					return current, domain.ErrInvalidTransition
 				}
 			}
 			if err := checkJobLinks(ctx, q, input.AssetID, input.AssignedTo); err != nil {
@@ -38,6 +34,18 @@ func (f *Field) UpdateJob(ctx context.Context, actor auth.Principal, input domai
 				ID: current.ID, AssetID: asset, Assignee: nullableFieldID(input.AssignedTo), ReportedFault: fieldText(input.ReportedFault),
 			})
 		})
+}
+
+// Called with the job locked, including against concurrent starts and close-outs.
+func checkEquipmentChange(ctx context.Context, q *db.Queries, job pgtype.UUID) error {
+	locked, err := q.JobEquipmentLocked(ctx, job)
+	if err != nil {
+		return err
+	}
+	if locked {
+		return domain.ErrInvalidTransition
+	}
+	return nil
 }
 
 func (f *Field) CancelJob(ctx context.Context, actor auth.Principal, input domain.JobAction, requestID string) (domain.JobRecord, error) {
@@ -141,12 +149,8 @@ func (f *Field) ConfirmAssetForJob(ctx context.Context, actor auth.Principal, ac
 				return current, domain.ErrInvalidTransition
 			}
 			if current.AssetID != pgUUID(input.ID) {
-				count, err := q.CountJobSessions(ctx, current.ID)
-				if err != nil {
+				if err := checkEquipmentChange(ctx, q, current.ID); err != nil {
 					return current, err
-				}
-				if count > 0 {
-					return current, domain.ErrInvalidTransition
 				}
 			}
 			asset, _, err := createFieldAsset(ctx, tx, q, actor, input)

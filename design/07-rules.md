@@ -33,6 +33,12 @@ Fix outcome: pending ──labeller──▶ held | callback | unknown
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
 (HTTP 409).
 
+UC15 allows a technician to correct the unit on an open or in-progress job
+when all previous diagnoses were abandoned and there is no confirmed repair.
+Choosing a saved unit and confirming a new one both check this under the job
+lock. Reopening a job keeps its repair history tied to the original unit.
+Cancellation still requires a job with no diagnosis history.
+
 ## What happens together (transactions)
 
 | # | Operation | One transaction contains |

@@ -380,3 +380,86 @@ func TestCataloguePatternsMustCompileInPostgres(t *testing.T) {
 		t.Fatalf("pattern PostgreSQL rejects = %v", err)
 	}
 }
+
+func TestFieldRelinkAfterWrongUnit(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	sid, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d06")
+	if _, err := f.sessions.Start(ctx, f.tech, store.StartSession{ID: sid, JobID: id, Symptom: "Fan stops", Source: "typed"}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d01")
+	unit, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5d22")
+	scan := domain.AssetInput{ID: unit, SiteID: site, ManufacturerText: "Trane", ModelText: "Replacement"}
+	action := domain.JobAction{ID: id, Version: job.Version}
+	if _, err := f.app.ConfirmAssetForJob(ctx, f.tech, action, scan); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("changed equipment during diagnosis: %v", err)
+	}
+	eid, _ := domain.ParseEventID("01999724-7596-7707-8a20-fd53f31d5d07")
+	_, err = f.sessions.Append(ctx, f.tech, sid, domain.Event{ID: eid, Kind: domain.EventAbandoned, Payload: []byte(`{"v":1,"reason":"wrong_asset"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.CancelJob(ctx, f.tech, action, "cancel"); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("cancel after abandonment: %v", err)
+	}
+	if _, err := f.app.ConfirmAssetForJob(ctx, f.other, action, scan); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign job: %v", err)
+	}
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5d30")
+	action.Key = key
+	for range 2 {
+		changed, err := f.app.ConfirmAssetForJob(ctx, f.tech, action, scan)
+		if err != nil || changed.AssetID == nil || *changed.AssetID != unit || changed.Version != job.Version+1 {
+			t.Fatalf("scan after abandonment: %+v, %v", changed, err)
+		}
+	}
+	// Picking an existing unit follows the same rule as scanning a new one.
+	patch := domain.JobUpdate{JobAction: domain.JobAction{ID: id, Version: job.Version + 1}, AssetID: job.AssetID}
+	if _, err := f.app.UpdateJob(ctx, f.tech, patch); err != nil {
+		t.Fatalf("choose existing unit: %v", err)
+	}
+	next, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d08")
+	start, err := f.sessions.Start(ctx, f.tech, store.StartSession{ID: next, JobID: id, Symptom: "Rattle", Source: "typed"})
+	if err != nil || start.ID != next {
+		t.Fatalf("restart on corrected unit: %+v, %v", start, err)
+	}
+	job, err = f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch.Version, patch.AssetID = job.Version, &unit
+	if _, err := f.app.UpdateJob(ctx, f.tech, patch); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("changed unit during second diagnosis: %v", err)
+	}
+}
+
+func TestFieldReopenedRepairKeepsItsEquipment(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	fix, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5d03")
+	input := domain.FixClose{JobID: id, Fix: domain.FixInput{ID: fix, RootCause: "Loose panel", Action: "Secured panel"}}
+	if _, _, err := f.app.CloseFix(ctx, f.tech, input, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := f.app.ReopenJob(ctx, f.lead, domain.JobAction{ID: id, Version: job.Version}, "Rattle persists", "reopen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d01")
+	unit, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5d22")
+	scan := domain.AssetInput{ID: unit, SiteID: site, ManufacturerText: "Trane", ModelText: "Replacement"}
+	if _, err := f.app.ConfirmAssetForJob(ctx, f.tech, domain.JobAction{ID: id, Version: reopened.Version}, scan); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("changed equipment on a job with a confirmed repair: %v", err)
+	}
+}

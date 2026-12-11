@@ -43,6 +43,10 @@ SELECT * FROM jobs WHERE id = $1 FOR UPDATE;
 -- name: CountJobSessions :one
 SELECT count(*) FROM sessions WHERE job_id = $1;
 
+-- name: JobEquipmentLocked :one
+SELECT (EXISTS (SELECT 1 FROM sessions WHERE sessions.job_id = sqlc.arg(job_id) AND status <> 'abandoned')
+    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = sqlc.arg(job_id)))::boolean AS locked;
+
 -- name: SetJobStatus :one
 UPDATE jobs
 SET status = sqlc.arg(status), closed_at = sqlc.narg(closed_at)
