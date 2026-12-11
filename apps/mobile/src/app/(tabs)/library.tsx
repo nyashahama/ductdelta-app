@@ -51,12 +51,16 @@ function PageRow({ id, title, number, snippet, kind }: { id: string; title: stri
         <Icon name="file-document-outline" size={22} tint={color.action.primary} />
       </View>
       <View style={styles.flex}>
+        {/* The page number leads: rows from one manual differ only by page. */}
         <View style={styles.pageTitle}>
-          <Text variant="bodyStrong" style={styles.flex} numberOfLines={1}>{`${title} · p.${number}`}</Text>
+          <Text variant="bodyStrong" style={styles.flex} numberOfLines={1}>{`Page ${number}`}</Text>
           {kind && kind !== 'other' ? <Tag label={kind.replace('_', ' ')} /> : null}
         </View>
         <Text variant="callout" tone="secondary" numberOfLines={3}>
           {snippet}
+        </Text>
+        <Text variant="footnote" tone="muted" numberOfLines={1}>
+          {title}
         </Text>
       </View>
     </PressableScale>
