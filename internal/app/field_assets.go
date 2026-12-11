@@ -14,8 +14,14 @@ func fieldAccess(actor auth.Principal) error {
 	return auth.Require(actor, auth.ViewAssets, auth.Resource{TenantID: actor.TenantID})
 }
 
+// recordFieldAssets covers what a technician records while identifying a unit
+// on site: new sites, and new or corrected assets. Editing a site stays lead-only.
+func recordFieldAssets(actor auth.Principal) error {
+	return auth.Require(actor, auth.RecordFieldAssets, auth.Resource{TenantID: actor.TenantID})
+}
+
 func (f *Field) CreateSite(ctx context.Context, actor auth.Principal, input domain.SiteInput) (domain.SiteRecord, bool, error) {
-	if err := fieldAccess(actor); err != nil {
+	if err := recordFieldAssets(actor); err != nil {
 		return domain.SiteRecord{}, false, err
 	}
 	input.Name = strings.TrimSpace(input.Name)
@@ -85,7 +91,7 @@ func (f *Field) ConfirmAssetForJob(ctx context.Context, actor auth.Principal, ac
 }
 
 func normalizeAssetInput(actor auth.Principal, input *domain.AssetInput) error {
-	if err := fieldAccess(actor); err != nil {
+	if err := recordFieldAssets(actor); err != nil {
 		return err
 	}
 	input.ManufacturerText = strings.TrimSpace(input.ManufacturerText)
@@ -118,7 +124,7 @@ func (f *Field) Assets(ctx context.Context, actor auth.Principal, filter domain.
 }
 
 func (f *Field) UpdateAsset(ctx context.Context, actor auth.Principal, patch domain.AssetUpdate) (domain.AssetRecord, error) {
-	if err := fieldAccess(actor); err != nil {
+	if err := recordFieldAssets(actor); err != nil {
 		return domain.AssetRecord{}, err
 	}
 	fields := validateField(nil, "body", "Provide a field to edit.",

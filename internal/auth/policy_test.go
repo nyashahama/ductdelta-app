@@ -10,6 +10,7 @@ func TestRolePolicy(t *testing.T) {
 		{UseOwnJobs, [3]bool{true, true, true}},
 		{ManageOwnJobAndDevices, [3]bool{true, true, true}},
 		{ViewAssets, [3]bool{true, true, true}},
+		{RecordFieldAssets, [3]bool{true, true, true}},
 		{ViewTenantJobs, [3]bool{false, true, true}},
 		{SearchLibrary, [3]bool{true, true, true}},
 		{ManageSitesAndModels, [3]bool{false, true, true}},

@@ -23,9 +23,10 @@
 | View and create own jobs; run sessions; flag/feedback steps; close own jobs | ✓ | ✓ | ✓ |
 | Cancel own job without a session; abandon own session; close own job without a session; sign out own devices | ✓ | ✓ | ✓ |
 | View asset history, sites, assets, equipment models | ✓ | ✓ | ✓ |
+| Create sites, create and correct assets while identifying a unit (UC4) | ✓ | ✓ | ✓ |
 | View all jobs and sessions in tenant | — | ✓ | ✓ |
 | Search library, view pages | ✓ | ✓ | ✓ |
-| Edit sites; add equipment models to catalogue | — | ✓ | ✓ |
+| Edit existing sites; add equipment models to catalogue | — | ✓ | ✓ |
 | Upload, edit, retry, delete documents | — | ✓ | ✓ |
 | Edit own fix record (24 h, unreviewed) | ✓ | ✓ | ✓ |
 | Edit any fix record, review, override outcome, reopen job | — | ✓ | ✓ |

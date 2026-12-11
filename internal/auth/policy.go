@@ -22,6 +22,7 @@ const (
 	UseOwnJobs               Action = "use_own_jobs"
 	ManageOwnJobAndDevices   Action = "manage_own_job_and_devices"
 	ViewAssets               Action = "view_assets"
+	RecordFieldAssets        Action = "record_field_assets"
 	ViewTenantJobs           Action = "view_tenant_jobs"
 	SearchLibrary            Action = "search_library"
 	ManageSitesAndModels     Action = "manage_sites_and_models"
@@ -41,6 +42,7 @@ var policy = map[Action]permission{
 	UseOwnJobs:               {minimum: Tech, own: true},
 	ManageOwnJobAndDevices:   {minimum: Tech, own: true},
 	ViewAssets:               {minimum: Tech},
+	RecordFieldAssets:        {minimum: Tech},
 	ViewTenantJobs:           {minimum: Lead},
 	SearchLibrary:            {minimum: Tech},
 	ManageSitesAndModels:     {minimum: Lead},
