@@ -19,12 +19,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Install PostgreSQL 18 and pgvector (no default cluster)
-        run: |
-          sudo mkdir -p /etc/postgresql-common/createcluster.d
-          echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/no-main.conf
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-18 postgresql-18-pgvector
+      - name: Install PostgreSQL 18 and certified pgvector (no default cluster)
+        run: scripts/install-postgres-ci.sh
       - run: ./scripts/bench.sh
       - name: Save the synthetic benchmark report
         if: ${{ !cancelled() && hashFiles('evals/results/*-offline-synthetic-*.json') != '' }}
