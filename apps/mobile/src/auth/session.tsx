@@ -110,6 +110,7 @@ class AuthCore {
     }
     this.ending = true;
     try {
+      if (reason === 'signedOut') await revokeSession(this.api).catch(() => undefined);
       this.token = null;
       await Promise.allSettled([credentialStore.remove(tokenKey), credentialStore.remove(profileKey)]);
       await Promise.allSettled([...this.cleanups].map(async (cleanup) => cleanup(reason)));
@@ -187,10 +188,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [api, core],
   );
 
-  const signOut = useCallback(async () => {
-    await revokeSession(api).catch(() => undefined);
-    await core.end('signedOut');
-  }, [api, core]);
+  const signOut = useCallback(() => core.end('signedOut'), [core]);
 
   const refreshProfile = useCallback(async () => {
     const me = await getMe(api);
