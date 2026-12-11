@@ -7,7 +7,8 @@ import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { jobView } from '@/features/jobs/jobView';
-import { useJob, useOutbox } from '@/features/jobs/queries';
+import { useJob } from '@/features/jobs/queries';
+import { useOutboxRows } from '@/offline/useOutbox';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
@@ -17,7 +18,7 @@ import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '
 export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const query = useJob(id);
-  const rows = useOutbox();
+  const { rows, loaded } = useOutboxRows();
   const online = useOnline();
   const submit = useSubmit();
   const toast = useToast();
@@ -27,7 +28,7 @@ export default function JobDetailScreen() {
 
   const view = id ? jobView(id, query.data, query.error, rows) : null;
   if (!view) {
-    if (query.isPending) {
+    if (query.isPending || !loaded) {
       return <Loading label="Loading job" />;
     }
     return (
@@ -229,7 +230,7 @@ export default function JobDetailScreen() {
         {open ? (
           <>
             <SectionHeader title="Other actions" />
-            {!activeSession ? (
+            {!activeSession && hasUnit ? (
               <ListRow
                 icon="clipboard-check-outline"
                 title="Close without a diagnosis"

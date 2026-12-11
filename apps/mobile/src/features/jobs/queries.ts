@@ -1,11 +1,11 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { AssetDetail, Job, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { cachedRead } from '@/offline/cache';
-import { useData, useSyncState } from '@/offline/DataProvider';
+import { useData } from '@/offline/DataProvider';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 
 export type JobListItem = Job & { local?: 'waiting' | 'rejected' };
@@ -70,28 +70,6 @@ export function useAsset(id: string | null | undefined) {
         (asset) => cache.put('cached_assets', asset.id, asset),
       ),
   });
-}
-
-/** Outbox rows, refreshed whenever the sync state changes. */
-export function useOutbox(): OutboxRow[] {
-  const { outbox } = useData();
-  const sync = useSyncState();
-  const [rows, setRows] = useState<OutboxRow[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    outbox
-      .all()
-      .then((all) => {
-        if (!cancelled) {
-          setRows(all);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [outbox, sync.pending, sync.needsAttention, sync.phase, sync.lastSyncedAt]);
-  return rows;
 }
 
 /** Jobs created on this phone that the server has not confirmed yet. */

@@ -1,0 +1,93 @@
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { Button, color, Icon, PressableScale, space, Text } from '@/ui';
+import { quantityText, skipReasonLabels } from '@/ui/format';
+
+import type { Response, StepRecord } from './model';
+import { stepKindLook } from './StepCardView';
+
+export function responseText(response: Response | null): string {
+  if (!response) {
+    return 'No answer';
+  }
+  switch (response.kind) {
+    case 'reading':
+      return quantityText(response.quantity);
+    case 'answer':
+      return [response.choice, response.text].filter(Boolean).join(' · ') || 'Answered';
+    case 'skip':
+      return `Skipped: ${skipReasonLabels[response.reason as keyof typeof skipReasonLabels] ?? response.reason}`;
+    case 'photo':
+      return 'Photo added';
+    case 'voice':
+      return response.text ? `“${response.text}”` : 'Voice answer';
+  }
+}
+
+/** Earlier steps, newest first, with a way to correct the last answer. */
+export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepRecord[]; correctableSeq: number | null; onCorrect: () => void }) {
+  const [open, setOpen] = useState(false);
+  const answered = steps.filter((s) => s.response).reverse();
+  if (answered.length === 0) {
+    return null;
+  }
+  const shown = open ? answered : answered.slice(0, 2);
+  return (
+    <View style={styles.root} testID="step-history">
+      <Text variant="kicker" tone="secondary" accessibilityRole="header">
+        Earlier steps
+      </Text>
+      {shown.map((step) => {
+        const look = stepKindLook[step.card.kind];
+        const effective = step.correctedBy ?? step.response;
+        return (
+          <View key={step.card.seq} style={styles.row}>
+            <View style={styles.number}>
+              <Text variant="footnote" tone="secondary" style={styles.bold}>
+                {step.card.step_number}
+              </Text>
+            </View>
+            <View style={styles.text}>
+              <Text variant="subhead" tone="secondary" numberOfLines={2}>
+                {step.card.title}
+              </Text>
+              <View style={styles.answer}>
+                <Icon name={look.icon} size={16} tint={color.text.muted} />
+                <Text variant="bodyStrong" style={styles.flex}>
+                  {responseText(effective)}
+                </Text>
+              </View>
+              {step.correctedBy ? (
+                <Text variant="footnote" tone="muted" style={styles.struck}>
+                  {`Was ${responseText(step.response)}`}
+                </Text>
+              ) : null}
+            </View>
+            {correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
+          </View>
+        );
+      })}
+      {answered.length > 2 ? (
+        <PressableScale onPress={() => setOpen((o) => !o)} accessibilityRole="button" style={styles.more}>
+          <Text variant="subhead" tone="action" style={styles.bold}>
+            {open ? 'Show fewer' : `Show all ${answered.length} steps`}
+          </Text>
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={20} tint={color.action.primary} />
+        </PressableScale>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { gap: space.sm, paddingTop: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border.subtle },
+  row: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start', paddingVertical: space.xs },
+  number: { width: 28, height: 28, borderRadius: 14, backgroundColor: color.bg.sunken, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  bold: { fontWeight: '700' },
+  text: { flex: 1, gap: 2 },
+  answer: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  flex: { flex: 1 },
+  struck: { textDecorationLine: 'line-through' },
+  more: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44 },
+});

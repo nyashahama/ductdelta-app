@@ -150,6 +150,38 @@ export class ApiClient {
     return { status: response.status, data: parsed.data, headers: response.headers };
   }
 
+  /**
+   * Opens a server-sent event stream and returns the response for the caller
+   * to read. The timeout covers connecting only; `signal` ends the stream.
+   */
+  async openStream(path: string, options: { signal: AbortSignal; lastEventId?: string | null; connectTimeoutMs?: number }): Promise<Response> {
+    const extra: Record<string, string> = { Accept: 'text/event-stream' };
+    if (options.lastEventId) {
+      extra['Last-Event-ID'] = options.lastEventId;
+    }
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    options.signal.addEventListener('abort', onAbort);
+    const timer = setTimeout(() => controller.abort(), options.connectTimeoutMs ?? defaultTimeoutMs);
+    let response: Response;
+    try {
+      response = await (this.config.fetch ?? fetch)(this.url(path), { method: 'GET', headers: this.headers(extra), signal: controller.signal });
+    } catch (error) {
+      options.signal.removeEventListener('abort', onAbort);
+      if (options.signal.aborted) {
+        throw error;
+      }
+      throw new NetworkError(error instanceof Error ? error.message : 'Stream failed to open', controller.signal.aborted);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) {
+      options.signal.removeEventListener('abort', onAbort);
+      await this.read(path, response, {});
+    }
+    return response;
+  }
+
   async get<T>(path: string, schema: z.ZodType<T>, options: Omit<RequestOptions<T>, 'schema'> = {}): Promise<T> {
     return (await this.request('GET', path, { ...options, schema })).data;
   }
