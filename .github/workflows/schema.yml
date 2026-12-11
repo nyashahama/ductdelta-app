@@ -21,7 +21,7 @@ jobs:
   schema:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install PostgreSQL 18 and certified pgvector (no default cluster)
         run: scripts/install-postgres-ci.sh
       - run: design/tools/generate-schema.sh --check
@@ -33,7 +33,7 @@ jobs:
   openapi:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version: 24

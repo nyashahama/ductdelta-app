@@ -15,7 +15,7 @@ jobs:
       DUCTDELTA_REQUIRE_POSTGRES: "1"
       PG_BINDIR: /usr/lib/postgresql/18/bin
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -61,7 +61,7 @@ jobs:
       DUCTDELTA_REQUIRE_POSTGRES: "1"
       PG_BINDIR: /usr/lib/postgresql/18/bin
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -103,7 +103,7 @@ jobs:
       run:
         working-directory: apps/mobile
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           version: 11
@@ -124,7 +124,7 @@ jobs:
       run:
         working-directory: apps/site
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           version: 11
