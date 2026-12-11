@@ -14,6 +14,7 @@ import { deleteFiles, uploadFile } from './files';
 import { onlineNow, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
 import { deletePageImages } from './pageImages';
+import { saveReceipt } from './receipts';
 import { SyncEngine, type SyncSnapshot, type SyncTransport } from './sync';
 
 type Data = { store: LocalStore; outbox: Outbox; cache: Cache; engine: SyncEngine };
@@ -97,6 +98,7 @@ function DataLayer({ children }: { children: ReactNode }) {
       outbox,
       transport: transport(api),
       isOnline: onlineNow,
+      saveResult: userId ? (db, row, result) => saveReceipt(queryClient, userId, db, row, result) : undefined,
       onApplied: (row) => invalidateFor(queryClient, row),
       onFilesReleased: deleteFiles,
     });

@@ -486,6 +486,9 @@ def field_day(page, context):
     expect(page.get_by_test_id("email")).to_be_visible(timeout=WAIT)
     assert not replayed, "dispatched another person's pending change"
 
+    step("lose the connection for job reads immediately after the server accepts the change")
+    jobs_url = re.compile(r"/v1/jobs(?:/|\?|$)")
+    page.route(jobs_url, lambda route: route.abort("internetdisconnected") if route.request.method == "GET" else route.continue_())
     sign_in_again(day["tech_email"])
     expect(page.get_by_test_id(f"job-{pending_id}")).to_contain_text(pending_fault, timeout=WAIT)
     page.get_by_role("tab", name="Profile").click()
@@ -494,6 +497,15 @@ def field_day(page, context):
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, saved = api("GET", f"/v1/jobs/{pending_id}", token)
     assert saved["reported_fault"] == pending_fault
+    page.goto(base + "/")
+    recovered = page.get_by_test_id(f"job-{pending_id}")
+    expect(recovered).to_contain_text(pending_fault, timeout=WAIT)
+    recovered.click()
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("heading", name=pending_fault, exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "26d-last-response")
+    page.unroute(jobs_url)
+    page.goto(base + "/me")
     page.get_by_test_id("sign-out").click()
     expect(page.get_by_test_id("confirm-sign-out")).to_be_visible(timeout=WAIT)
     shot(page, "27-sign-out")
@@ -517,6 +529,10 @@ with sync_playwright() as driver:
     try:
         field_day(page, context)
     except Exception:
+        for message in errors:
+            if "Failed to load resource" not in message:
+                print(message, flush=True)
+        print(page.locator("body").inner_text()[:1400], flush=True)
         shot(page, "failure")
         raise
     finally:

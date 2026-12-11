@@ -1,6 +1,6 @@
 import type { Problem } from '@/api/schemas';
 
-import { ownsData, type LocalStore } from './database';
+import { ownsData, type LocalStore, type SqlDatabase } from './database';
 
 export type MutationMethod = 'POST' | 'PATCH';
 export type MutationStatus = 'pending' | 'syncing' | 'needs_attention';
@@ -135,8 +135,13 @@ export class Outbox {
   }
 
   /** Deletes an accepted mutation. Returns the local files it no longer needs. */
-  async complete(id: string): Promise<string[]> {
+  async complete(id: string, saveResult?: (db: SqlDatabase) => Promise<void>): Promise<string[]> {
     return this.store.transaction(async (db) => {
+      if (!await ownsData(db, this.userId)) return [];
+      if (saveResult) {
+        const active = await db.getFirstAsync('SELECT 1 FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
+        if (active) await saveResult(db);
+      }
       const files = await db.getAllAsync<{ local_uri: string }>('SELECT local_uri FROM local_attachments JOIN outbox_mutations ON mutation_id = id WHERE user_id = ? AND id = ?', [this.userId, id]);
       await db.runAsync('DELETE FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
       return files.map((f) => f.local_uri);

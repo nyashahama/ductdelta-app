@@ -238,9 +238,12 @@ stateDiagram-v2
    file returns its validation error, and a dependent item receives 424.
    If the bytes have yet to arrive, retrying after the PUT checks storage again.
 4. **Per-item result handling:**
-   - `2xx`: delete `outbox_mutations` row (cascading `local_attachments`), delete local
-     temp file from `documentDirectory/pending/`, update TanStack Query cache with the
-     returned authoritative server object.
+   - `2xx`: validate the returned object and its target. Save the job, site, unit,
+     diagnosis event or repair to SQLite in the transaction that removes the outbox
+     row. Keep Day, job details and repair history consistent even if the next read
+     fails. A recorded reading retires only its own card's draft. After commit remove
+     released files and publish the saved state to TanStack Query, then refresh.
+     A mismatched or unreadable reply leaves the original IDs available for retry.
    - Permanent `4xx` or `424 dependency_failed`: mark `status = 'needs_attention'`, store
      `last_status_code`, `last_error`, and `problem.current` (if present); increment badge
      on the sync banner. Never silently drop.

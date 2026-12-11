@@ -1,0 +1,128 @@
+import { QueryClient } from '@tanstack/react-query';
+
+import type { Asset, FixRecord, Job, JobDetail, SessionWithEvents } from '@/api/schemas';
+
+import { Cache } from './cache';
+import { cacheOwnerKey, prepare } from './database';
+import { nodeDatabase } from './nodeDatabase.testutil';
+import { Outbox, type MutationInput } from './outbox';
+import { saveReceipt } from './receipts';
+import { SyncEngine } from './sync';
+
+const now = '2026-12-12T12:00:00Z';
+const job: Job = { id: 'j', reported_fault: 'Fan stopped', assigned_to: 'alex', status: 'open', opened_at: now, version: 1 };
+const asset: Asset = { id: 'a', manufacturer_text: 'Example', model_text: 'AR48', site_id: 'site', has_manuals: true, version: 1 };
+const session: SessionWithEvents = { id: 's', job_id: 'j', created_at: now, status: 'active', step_count: 1,
+  events: [{ id: 'before', kind: 'symptom', seq: 1, actor: 'tech', created_at: now, payload: { v: 1, text: 'Fan stopped' } }] };
+
+async function setup() {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'alex');
+  await cache.putMeta(cacheOwnerKey, 'alex');
+  const outbox = new Outbox(store, 'alex');
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  async function replay(input: Partial<MutationInput>, body: unknown) {
+    const engine = new SyncEngine({
+      outbox, isOnline: () => true, schedule: () => () => undefined,
+      transport: {
+        createUpload: jest.fn(), put: jest.fn(),
+        sync: async ([m]) => [{ id: m!.id, status: 200, body }],
+      },
+      saveResult: (db, row, result) => saveReceipt(client, 'alex', db, row, result),
+    });
+    await outbox.enqueue({ id: 'change', method: 'POST', path: '/v1/jobs', resourceId: 'j', body: { id: 'j' }, ...input });
+    await engine.trigger('start');
+    return new Cache(await prepare(store.db), 'alex');
+  }
+  return { cache, client, outbox, replay, store };
+}
+
+it('keeps accepted work on Day and in job details without a single successful refetch', async () => {
+  const { cache, client, outbox, replay } = await setup();
+  await cache.putDoc('jobs:anyone', { items: [{ ...job, id: 'other' }], next_cursor: 'more' });
+  client.setQueryData(['jobs', 'me'], { pages: [{ items: [] }], pageParams: [null] });
+  const reopened = await replay({}, job);
+  expect(await outbox.all()).toEqual([]);
+  expect(await reopened.getDoc('jobs:me')).toMatchObject({ items: [job] });
+  expect(await reopened.getDoc('jobs:anyone')).toMatchObject({ items: [job, { id: 'other' }], next_cursor: 'more' });
+  expect(await reopened.get('cached_jobs', 'j')).toMatchObject(job);
+  expect(client.getQueryData(['job', 'j'])).toMatchObject(job);
+  expect(client.getQueryData(['jobs', 'me'])).toMatchObject({ pages: [{ items: [job] }] });
+});
+
+it('keeps the right unit, version and assignment when acknowledgements arrive out of date', async () => {
+  const { cache, replay } = await setup();
+  await cache.put('cached_jobs', 'j', { ...job, asset: { ...asset, id: 'old' }, asset_id: 'old' });
+  await cache.putDoc('jobs:me', { items: [job] });
+  await cache.putDoc('jobs:anyone:second', { items: [job] });
+  await replay({ path: '/v1/assets', resourceId: 'a', body: asset }, asset);
+  const linked = { ...job, version: 3, asset_id: 'a', assigned_to: 'another' };
+  const reopened = await replay({ path: '/v1/jobs/j', method: 'PATCH' }, linked);
+  expect(await reopened.get('cached_jobs', 'j')).toMatchObject({ ...linked, asset });
+  expect(await reopened.getDoc('jobs:me')).toMatchObject({ items: [] });
+  expect(await reopened.getDoc('jobs:anyone:second')).toMatchObject({ items: [linked] });
+  await replay({ path: '/v1/jobs/j', method: 'PATCH' }, { ...job, version: 2 });
+  expect(await reopened.get('cached_jobs', 'j')).toMatchObject({ ...linked, asset });
+});
+
+it('saves a confirmed session event and a close-out with the repair, job and unit history', async () => {
+  const { cache, client, replay } = await setup();
+  const active = { ...job, asset, asset_id: 'a', status: 'in_progress', session };
+  await cache.put('cached_jobs', 'j', active);
+  await cache.put('cached_assets', 'a', { ...asset, history: [{ job_id: 'j', opened_at: now, status: 'in_progress' }] });
+  await cache.put('cached_sessions', 's', session);
+  await cache.putDoc('jobs:me', { items: [active] });
+  const event = { ...session.events[0], id: 'new', kind: 'answer', seq: 2, payload: { v: 1, text: 'No' } };
+  const reopened = await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'new' } }, { session, event, position: 'pending' });
+  expect((await reopened.get<SessionWithEvents>('cached_sessions', 's'))?.events).toEqual([...session.events, event]);
+  expect(client.getQueryData(['session', 's'])).toMatchObject({ events: [...session.events, event] });
+  const fix: FixRecord = {
+    id: 'fix', session_id: 's', job_id: 'j', asset_id: 'a', root_cause: 'Worn bearing', action: 'Replaced fan', symptom: 'Noise',
+    confirmed_at: now, confirmed_by: 'alex', editable_until: now, outcome: 'pending', fsm_summary: 'Checked fan', parts_used: [], refrigerant: [], version: 1,
+  };
+  await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
+  expect(await reopened.getDoc('fix:fix')).toMatchObject(fix);
+  expect(await reopened.get<JobDetail>('cached_jobs', 'j')).toMatchObject({ status: 'closed', fix_record_id: 'fix', session: { status: 'closed' } });
+  expect(await reopened.getDoc('jobs:me')).toMatchObject({ items: [{ status: 'closed' }] });
+  expect(await reopened.get('cached_assets', 'a')).toMatchObject({ history: [{ status: 'closed', root_cause: 'Worn bearing' }] });
+  expect(await reopened.get('cached_sessions', 's')).toMatchObject({ status: 'closed' });
+  expect(client.getQueryData(['fix-record', 'fix'])).toMatchObject(fix);
+});
+
+it('rolls the cache and deletion back together when local storage fails', async () => {
+  const { store, cache, client, outbox, replay } = await setup();
+  await store.db.execAsync("CREATE TRIGGER busy BEFORE DELETE ON outbox_mutations BEGIN SELECT RAISE(ABORT, 'busy'); END;");
+  await replay({}, job);
+  expect(await cache.get('cached_jobs', 'j')).toBeNull();
+  expect(client.getQueryData(['job', 'j'])).toBeUndefined();
+  expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
+});
+
+it('does not drop the original mutation on a malformed or mismatched success receipt', async () => {
+  const { cache, outbox, replay } = await setup();
+  await replay({}, { ...job, id: 'wrong' });
+  expect(await cache.get('cached_jobs', 'wrong')).toBeNull();
+  expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
+});
+
+it('retires the recorded reading draft but leaves a draft on a later card alone', async () => {
+  const { cache, replay } = await setup();
+  await cache.put('cached_sessions', 's', session);
+  const key = 'draft:alex:s';
+  const event = { ...session.events[0], id: 'answer', seq: 3, kind: 'reading', payload: { v: 1, for_card_seq: 2, quantity: { value: 5, unit: 'A' } } };
+  const answer = () => replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'answer' } }, { session, event, position: 'pending' });
+  await cache.putMeta(key, { cardSeq: 2, text: '5' });
+  await answer();
+  expect(await cache.getMeta(key)).toBeNull();
+  await cache.putMeta(key, { cardSeq: 4, text: '6' });
+  await answer();
+  expect(await cache.getMeta(key)).toMatchObject({ cardSeq: 4 });
+});
+
+it('never reopens a closed job when an old event is acknowledged again', async () => {
+  const { cache, replay } = await setup();
+  await cache.put('cached_jobs', 'j', { ...job, status: 'closed', fix_record_id: 'saved' });
+  await cache.put('cached_sessions', 's', { ...session, status: 'closed' });
+  await replay({ path: '/v1/sessions/s/events', resourceId: 's' }, { session: { ...session, status: 'closed' }, position: 'closed' });
+  expect(await cache.get('cached_jobs', 'j')).toMatchObject({ status: 'closed', fix_record_id: 'saved' });
+});

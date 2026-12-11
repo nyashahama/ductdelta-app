@@ -6,7 +6,7 @@ import type { ApiClient } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { getSession } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
-import { SessionPositionSchema, type AbandonReason, type ProgressStage, type SessionEvent, type SessionWithEvents, type TechEventInput } from '@/api/schemas';
+import type { AbandonReason, ProgressStage, SessionEvent, SessionWithEvents, TechEventInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { useAppActive } from '@/offline/appState';
 import { cachedRead, type Cache, type Cached } from '@/offline/cache';
@@ -174,24 +174,9 @@ export function useSessionLive(id: string, { detached = false }: { detached?: bo
     return () => controller.abort();
   }, [wantStream, api, queryClient, key, onFrame]);
 
-  /** Folds a SessionPosition response into the cached session. */
-  const absorb = useCallback(
-    (body: unknown) => {
-      const position = SessionPositionSchema.safeParse(body);
-      if (!position.success) {
-        void queryClient.invalidateQueries({ queryKey: key });
-        return;
-      }
-      const { event, card, session } = position.data;
-      learn([event, card ? cardEvent(card) : undefined].filter((e): e is SessionEvent => !!e));
-      queryClient.setQueryData<SessionData>(key, (old) => (old ? { ...old, status: session.status, step_count: session.step_count } : old));
-    },
-    [learn, queryClient, key],
-  );
-
   const send = useCallback(
     async (event: TechEventInput, attachments: AttachmentInput[] = []): Promise<MutationOutcome> => {
-      const outcome = await engine.submit({
+      return engine.submit({
         id: event.id,
         resourceId: id,
         method: 'POST',
@@ -199,49 +184,36 @@ export function useSessionLive(id: string, { detached = false }: { detached?: bo
         body: { ...event, client_created_at: new Date().toISOString() },
         attachments,
       });
-      if (outcome.state === 'applied') {
-        absorb(outcome.body);
-      }
-      return outcome;
     },
-    [engine, id, absorb],
+    [engine, id],
   );
 
   const decide = useCallback(
     async (decision: 'accept' | 'reject', reason?: string): Promise<MutationOutcome> => {
       const eventId = uuidv7();
-      const outcome = await engine.submit({
+      return engine.submit({
         id: eventId,
         resourceId: id,
         method: 'POST',
         path: `/v1/sessions/${id}/conclusion`,
         body: reason ? { event_id: eventId, decision, reason } : { event_id: eventId, decision },
       });
-      if (outcome.state === 'applied') {
-        absorb(outcome.body);
-      }
-      return outcome;
     },
-    [engine, id, absorb],
+    [engine, id],
   );
 
   const abandon = useCallback(
     async (reason: AbandonReason, note?: string): Promise<MutationOutcome> => {
       const eventId = uuidv7();
-      const outcome = await engine.submit({
+      return engine.submit({
         id: eventId,
         resourceId: id,
         method: 'POST',
         path: `/v1/sessions/${id}/abandon`,
         body: note ? { event_id: eventId, reason, note } : { event_id: eventId, reason },
       });
-      if (outcome.state === 'applied') {
-        void queryClient.invalidateQueries({ queryKey: key });
-        void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-      }
-      return outcome;
     },
-    [engine, id, queryClient, key],
+    [engine, id],
   );
 
   const retry = useCallback(() => send({ id: uuidv7(), kind: 'resumed', payload: { v: 1 } }), [send]);

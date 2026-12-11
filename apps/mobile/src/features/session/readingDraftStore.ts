@@ -13,14 +13,14 @@ export type ReadingDraft = {
 
 type SavedReadingDraft = ReadingDraft & { savedAt: string };
 
-const draftKey = (userId: string, sessionId: string) => `draft:${userId}:${sessionId}`;
+export const readingDraftKey = (userId: string, sessionId: string) => `draft:${userId}:${sessionId}`;
 
 export function draftForCard(draft: SavedReadingDraft | null | undefined, cardSeq: number | undefined) {
   return draft?.cardSeq === cardSeq ? draft ?? null : null;
 }
 
 export function readReadingDraft(cache: Cache, userId: string, sessionId: string) {
-  return cache.getMeta<SavedReadingDraft>(draftKey(userId, sessionId));
+  return cache.getMeta<SavedReadingDraft>(readingDraftKey(userId, sessionId));
 }
 
 export function writeReadingDraft(store: LocalStore, userId: string, sessionId: string, draft: ReadingDraft | null) {
@@ -29,7 +29,7 @@ export function writeReadingDraft(store: LocalStore, userId: string, sessionId: 
       return false;
     }
 
-    const key = draftKey(userId, sessionId);
+    const key = readingDraftKey(userId, sessionId);
     if (draft?.text) {
       const value = { ...draft, savedAt: new Date().toISOString() };
       await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(value)]);

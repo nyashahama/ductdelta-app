@@ -1,0 +1,151 @@
+import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+
+import { ContractError } from '@/api/errors';
+import {
+  AssetSchema, FixRecordSchema, JobSchema, SessionPositionSchema, SiteSchema,
+  type AssetDetail, type Job, type JobDetail, type SessionWithEvents, type Site, type SyncResult,
+} from '@/api/schemas';
+import { cardEvent, mergeEvents } from '@/features/session/events';
+import { readingDraftKey } from '@/features/session/readingDraftStore';
+
+import type { DocumentTable } from './cache';
+import type { SqlDatabase } from './database';
+import type { OutboxRow } from './outbox';
+
+type Page<T> = { items: T[]; next_cursor?: string | null };
+type StoredPage<T> = { payload: Page<T>; savedAt: string };
+
+async function read<T>(db: SqlDatabase, table: DocumentTable, id: string): Promise<T | undefined> {
+  const row = await db.getFirstAsync<{ payload_json: string }>(`SELECT payload_json FROM ${table} WHERE id = ?`, [id]);
+  return row ? JSON.parse(row.payload_json) as T : undefined;
+}
+
+function updatePage<T extends { id: string }>(page: Page<T>, item: T, include: boolean, insert: boolean): Page<T> {
+  const index = page.items.findIndex(old => old.id === item.id);
+  if (index < 0) return include && insert ? { ...page, items: [item, ...page.items] } : page;
+  const items = page.items.slice();
+  if (include) items[index] = item;
+  else items.splice(index, 1);
+  return { ...page, items };
+}
+
+/** Runs inside the transaction removing a mutation. Publish only after it commits.
+ * A successful write may be the last response the phone gets for the whole visit.
+ */
+export async function saveReceipt(client: QueryClient, userId: string, db: SqlDatabase, row: OutboxRow, result: SyncResult) {
+  const now = new Date().toISOString();
+  const publish: (() => void)[] = [];
+  const [, , resource, target, action] = row.path.split('/');
+  const invalid = () => new ContractError(row.path, 'Unexpected sync receipt');
+
+  async function put<T extends { id: string }>(table: DocumentTable, key: string, value: T) {
+    await db.runAsync(`INSERT OR REPLACE INTO ${table} (id, payload_json, updated_at) VALUES (?, ?, ?)`, [value.id, JSON.stringify(value), now]);
+    publish.push(() => client.setQueryData([key, value.id], value));
+  }
+
+  async function doc(key: string, payload: object, savedAt = now) {
+    await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [`doc:${key}`, JSON.stringify({ payload, savedAt })]);
+  }
+
+  async function clearReading(sessionId: string, cardSeq?: number) {
+    const key = readingDraftKey(userId, sessionId);
+    await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND (? IS NULL OR json_extract(value, '$.cardSeq') = ?)", [key, cardSeq ?? null, cardSeq ?? null]);
+    publish.push(() => { void client.invalidateQueries({ queryKey: ['reading-draft', userId, sessionId] }); });
+  }
+
+  async function saveJob(job: JobDetail, insert = false) {
+    await put('cached_jobs', 'job', job);
+    const summary = JobSchema.parse(job);
+    const mine = job.assigned_to === userId;
+    const pages = await db.getAllAsync<{ key: string; value: string }>("SELECT key, value FROM sync_meta WHERE key GLOB 'doc:jobs:*'", []);
+    if (insert && mine && !pages.some(p => p.key === 'doc:jobs:me')) await doc('jobs:me', { items: [summary] });
+    for (const { key, value } of pages) {
+      const stored = JSON.parse(value) as StoredPage<Job>;
+      const include = mine || key.startsWith('doc:jobs:anyone');
+      const first = key === 'doc:jobs:me' || key === 'doc:jobs:anyone';
+      const next = updatePage(stored.payload, summary, include, insert && first);
+      if (next !== stored.payload) await doc(key.slice(4), next, stored.savedAt);
+    }
+    publish.push(() => {
+      for (const scope of ['me', 'anyone']) {
+        client.setQueryData<InfiniteData<Page<Job>>>(['jobs', scope], current => current && ({
+          ...current,
+          pages: current.pages.map((page, i) => updatePage(page, summary, mine || scope === 'anyone', insert && i === 0)),
+        }));
+      }
+    });
+  }
+
+  if (action === 'close' || resource === 'fix-records') {
+    const fix = FixRecordSchema.parse(result.body);
+    const expected = resource === 'jobs' ? fix.job_id : resource === 'sessions' ? fix.session_id : fix.id;
+    if (target !== expected) throw invalid();
+    await doc(`fix:${fix.id}`, fix);
+    publish.push(() => client.setQueryData(['fix-record', fix.id], fix));
+    const job = await read<JobDetail>(db, 'cached_jobs', fix.job_id);
+    if (action === 'close' && fix.session_id) {
+      await clearReading(fix.session_id);
+      const current = await read<SessionWithEvents>(db, 'cached_sessions', fix.session_id);
+      if (current) await put('cached_sessions', 'session', { ...current, status: 'closed' });
+    }
+    if (job && action === 'close') {
+      await saveJob({
+        ...job, status: 'closed', closed_at: fix.confirmed_at, fix_record_id: fix.id,
+        fix_record_ids: [...new Set([...(job.fix_record_ids ?? []), fix.id])],
+        session: job.session && job.session.id === fix.session_id ? { ...job.session, status: 'closed' } : job.session,
+      });
+    }
+    const unit = await read<AssetDetail>(db, 'cached_assets', fix.asset_id);
+    if (unit) {
+      const history = unit.history.map(entry => entry.job_id !== fix.job_id ? entry : {
+        ...entry, status: 'closed' as const, root_cause: fix.root_cause, outcome: fix.outcome,
+      });
+      if (job && !history.some(entry => entry.job_id === job.id)) {
+        history.unshift({ job_id: job.id, opened_at: job.opened_at, status: 'closed', reported_fault: job.reported_fault, root_cause: fix.root_cause, outcome: fix.outcome });
+      }
+      await put('cached_assets', 'asset', { ...unit, history });
+    }
+  } else if (resource === 'jobs') {
+    const job = JobSchema.parse(result.body);
+    if (job.id !== (target ?? row.resource_id)) throw invalid();
+    const old = await read<JobDetail>(db, 'cached_jobs', job.id);
+    if (!old || old.version <= job.version) {
+      const asset = job.asset_id && job.asset_id !== old?.asset_id
+        ? await read<AssetDetail>(db, 'cached_assets', job.asset_id) : old?.asset;
+      await saveJob({ ...old, ...job, asset: job.asset_id ? asset : null }, !target);
+    }
+  } else if (resource === 'sessions') {
+    const { session, event, card } = SessionPositionSchema.parse(result.body);
+    if (session.id !== (target ?? row.resource_id)) throw invalid();
+    const old = await read<SessionWithEvents>(db, 'cached_sessions', session.id);
+    const fromServer = event ? [event] : [];
+    const events = mergeEvents(fromServer, mergeEvents(old?.events ?? [], card ? [cardEvent(card)] : []));
+    await put('cached_sessions', 'session', { ...session, events });
+    if (session.status === 'abandoned' || session.status === 'closed') await clearReading(session.id);
+    else if (event && (event.kind === 'reading' || event.kind === 'skip') && typeof event.payload.for_card_seq === 'number') {
+      await clearReading(session.id, event.payload.for_card_seq);
+    }
+    const job = await read<JobDetail>(db, 'cached_jobs', session.job_id);
+    if (job && (!job.session || session.id === job.session.id || !target)) {
+      await saveJob({ ...job, session, status: !target && job.status === 'open' ? 'in_progress' : job.status });
+    }
+  } else if (resource === 'assets') {
+    const asset = AssetSchema.parse(result.body);
+    if (asset.id !== (target ?? row.resource_id)) throw invalid();
+    const current = await read<AssetDetail>(db, 'cached_assets', asset.id);
+    if (!current || current.version <= asset.version) {
+      await put('cached_assets', 'asset', { ...current, ...asset, history: current?.history ?? [] });
+    }
+  } else if (resource === 'sites') {
+    const site = SiteSchema.parse(result.body);
+    if (site.id !== (target ?? row.resource_id)) throw invalid();
+    const saved = await db.getFirstAsync<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'doc:sites'", []);
+    const page = saved ? (JSON.parse(saved.value) as StoredPage<Site>).payload : { items: [] };
+    const next = updatePage(page, site, true, true);
+    await doc('sites', next);
+    publish.push(() => client.setQueryData(['sites'], next));
+  } else {
+    throw invalid();
+  }
+  return () => publish.forEach(commit => commit());
+}

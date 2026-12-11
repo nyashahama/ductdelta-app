@@ -8,6 +8,7 @@
 import { ApiError, ContractError, describeError, NetworkError } from '@/api/errors';
 import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
 
+import type { SqlDatabase } from './database';
 import { parseBody, type AttachmentRow, type MutationInput, type Outbox, type OutboxRow } from './outbox';
 
 export const batchLimit = 25;
@@ -54,6 +55,8 @@ export type SyncEngineDeps = {
   random?: () => number;
   schedule?: (task: () => void, delayMs: number) => () => void;
   onApplied?: (row: OutboxRow, result: SyncResult) => void;
+  /** Save in the outbox transaction, then publish to the UI after commit. */
+  saveResult?: (db: SqlDatabase, row: OutboxRow, result: SyncResult) => Promise<() => void>;
   onFilesReleased?: (uris: string[]) => void;
   /** Called when the server refuses this client (401 or 426): stop syncing. */
   onBlocked?: (error: ApiError) => void;
@@ -403,10 +406,15 @@ export class SyncEngine {
           continue;
         }
         if (result.status >= 200 && result.status < 300) {
-          const files = await outbox.complete(row.id);
+          let publish: (() => void) | undefined;
+          const files = await outbox.complete(row.id, async db => {
+            publish = await this.deps.saveResult?.(db, row, result);
+          });
           if (files.length > 0) {
             this.deps.onFilesReleased?.(files);
           }
+          if (this.paused) return;
+          publish?.();
           this.deps.onApplied?.(row, result);
           this.resolve(row.id, { state: 'applied', status: result.status, body: result.body });
         } else if (result.status >= 500 || result.status === 429 || result.status === 408 ||
