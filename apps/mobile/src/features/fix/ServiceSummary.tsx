@@ -29,7 +29,7 @@ export function ServiceSummary({ result, dismiss, site, unit }: {
   return (
     <Modal visible animationType="slide" onRequestClose={dismiss}>
       <TopBar title="Service summary" onBack={dismiss} />
-      <Screen topInset={false} footer={
+      <Screen topInset={false} scrollLabel="Service summary" footer={
         <>
           <Button label="Back to jobs" size="large" block testID="summary-jobs" onPress={() => {
             dismiss();
