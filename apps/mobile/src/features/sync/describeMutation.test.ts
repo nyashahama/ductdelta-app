@@ -1,0 +1,56 @@
+import type { OutboxRow } from '@/offline/outbox';
+
+import { describeMutation, describeProblem } from './describeMutation';
+
+function row(overrides: Partial<OutboxRow>): OutboxRow {
+  return {
+    seq: 1,
+    id: 'm1',
+    resource_id: 'r1',
+    method: 'POST',
+    path: '/v1/jobs',
+    if_match: null,
+    idempotency_key: null,
+    body_json: '{}',
+    status: 'needs_attention',
+    attempts: 0,
+    last_status_code: 422,
+    last_error: 'validation_failed: reported fault is too long',
+    server_current: null,
+    created_at: '2026-12-11T09:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('describeMutation', () => {
+  it.each([
+    [{ path: '/v1/jobs', body_json: '{"id":"j1","reported_fault":"No cooling upstairs"}' }, 'New job', 'No cooling upstairs'],
+    [{ path: '/v1/jobs/j1', method: 'PATCH' as const, body_json: '{"asset_id":"a1"}' }, 'Unit for a job', null],
+    [{ path: '/v1/jobs/j1/cancel' }, 'Cancel a job', null],
+    [{ path: '/v1/jobs/j1/close', body_json: '{"fix_record":{"root_cause":"Failed capacitor"}}' }, 'Fix record', 'Failed capacitor'],
+    [{ path: '/v1/sites', body_json: '{"name":"Riverside Dental"}' }, 'New site', 'Riverside Dental'],
+    [{ path: '/v1/assets', body_json: '{"manufacturer_text":"Carrier","model_text":"48TC"}' }, 'New unit', 'Carrier 48TC'],
+    [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"reading","payload":{"quantity":{"value":4.2,"unit":"VAC"}}}' }, 'Reading', '4.2 V AC'],
+    [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"answer","payload":{"choice":"Yes"}}' }, 'Answer', 'Yes'],
+    [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"note","payload":{"text":"Filter clogged"}}' }, 'Note', 'Filter clogged'],
+    [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"photo","payload":{}}' }, 'Photo', null],
+    [{ path: '/v1/sessions/s1/conclusion', body_json: '{"decision":"accept"}' }, 'Accepted conclusion', null],
+    [{ path: '/v1/sessions/s1/abandon' }, 'Ended diagnosis', null],
+    [{ path: '/v1/sessions/s1/close', body_json: '{"fix_record":{"root_cause":"Low charge"}}' }, 'Fix record', 'Low charge'],
+    [{ path: '/v1/unknown' }, 'Change', null],
+  ])('labels %j', (overrides, title, detail) => {
+    expect(describeMutation(row(overrides))).toEqual({ title, detail });
+  });
+});
+
+describe('describeProblem', () => {
+  it('explains conflicts, dependencies and refusals in plain words', () => {
+    expect(describeProblem(row({ last_status_code: 412 }))).toMatch(/changed on the server/);
+    expect(describeProblem(row({ last_status_code: 409 }))).toMatch(/changed on the server/);
+    expect(describeProblem(row({ last_status_code: 424 }))).toMatch(/earlier change/);
+    expect(describeProblem(row({ last_status_code: 403 }))).toMatch(/no longer allowed/);
+    expect(describeProblem(row({ last_status_code: 404 }))).toMatch(/no longer exists/);
+    expect(describeProblem(row({ last_status_code: 422 }))).toBe('validation_failed: reported fault is too long');
+    expect(describeProblem(row({ last_status_code: 400, last_error: null }))).toMatch(/could not accept/);
+  });
+});

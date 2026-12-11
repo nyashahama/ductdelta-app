@@ -21,7 +21,7 @@ export function Sheet({
   onClose: () => void;
   title: string;
   subtitle?: string;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
   testID?: string;
 }) {
