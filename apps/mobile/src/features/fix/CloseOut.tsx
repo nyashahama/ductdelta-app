@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import * as Clipboard from 'expo-clipboard';
 import { router, Stack } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -12,9 +11,10 @@ import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { readingInputText, unitLabel } from '@/features/session/units';
 import { useOnline } from '@/offline/network';
 import type { MutationOutcome } from '@/offline/sync';
-import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, PressableScale, Screen, shadow, space, Tag, Text, useToast } from '@/ui';
+import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, PressableScale, Screen, shadow, space, Tag, Text } from '@/ui';
 import { outcomeLook } from '@/ui/format';
 
+import { ServiceSummary, useServiceSummary } from './ServiceSummary';
 import { FixRecordForm } from './FixRecordForm';
 import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm } from './fixForm';
 import { canEditFix, refForParts } from './fixRecord';
@@ -130,7 +130,7 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
 }
 
 function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Done; unitName: string | null; siteName?: string | null; externalRef?: string | null; evidence?: Evidence | null }) {
-  const toast = useToast();
+  const handoff = useServiceSummary();
   const { user } = useSignedIn();
   const online = useOnline();
   const initial = done.kind === 'applied' ? done.record : undefined;
@@ -141,18 +141,13 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
   const { root_cause, action } = done.kind === 'applied' ? (fix ?? done.record) : done.form;
   const parts = fix ? refForParts(fix.parts_used) : '';
 
-  async function copy() {
-    await Clipboard.setStringAsync(summary);
-    haptics.success();
-    toast('Copied. Paste it into the job notes.');
-  }
-
   return (
     <>
-      <Stack.Screen options={{ title: fix ? 'Visit complete' : 'Report saved', headerRight: () => <IconButton icon="content-copy" label="Copy service summary" onPress={() => void copy()} /> }} />
+      <ServiceSummary {...handoff} site={siteName} unit={unitName} />
+      <Stack.Screen options={{ title: fix ? 'Visit complete' : 'Report saved', headerRight: () => <IconButton icon="content-copy" label="Copy service summary" onPress={() => void handoff.copy(summary)} /> }} />
       <Screen topInset={false} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
-          <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void copy()} testID="copy-fsm" />
+          <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
           <Button label="Back to jobs" variant="quiet" block onPress={() => router.dismissAll()} testID="back-to-jobs" />
         </>
       }>

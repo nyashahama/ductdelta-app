@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import { getFixRecord } from '@/api/endpoints';
 import type { FixRecord } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
+import { ServiceSummary, useServiceSummary } from '@/features/fix/ServiceSummary';
 import { RepairDetails } from '@/features/fix/RepairDetails';
 import { canEditFix, refForParts } from '@/features/fix/fixRecord';
 import { useAsset } from '@/features/jobs/queries';
@@ -17,7 +17,7 @@ import { useSessionQuery } from '@/features/session/useSessionLive';
 import { cachedRead } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Divider, EmptyState, haptics, ListRow, Loading, Screen, SectionHeader, space, Tag, Text, useToast } from '@/ui';
+import { Banner, Button, color, Divider, EmptyState, ListRow, Loading, Screen, SectionHeader, space, Tag, Text } from '@/ui';
 import { calendarDate, equipmentName, outcomeLook, relativeTime } from '@/ui/format';
 
 function Field({ label, value }: { label: string; value: string }) {
@@ -38,7 +38,7 @@ export default function FixRecordScreen() {
   const { user } = useSignedIn();
   const { cache } = useData();
   const online = useOnline();
-  const toast = useToast();
+  const handoff = useServiceSummary();
   const record = useQuery({
     queryKey: ['fix-record', id],
     queryFn: () => cachedRead<FixRecord>(
@@ -63,12 +63,6 @@ export default function FixRecordScreen() {
   const steps = diagnosis?.steps ?? [];
   const evidence = diagnosis && lastRepairReading(diagnosis);
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
-
-  async function copy() {
-    await Clipboard.setStringAsync(fix.fsm_summary);
-    haptics.success();
-    toast('Copied. Paste it into the job notes.');
-  }
 
   if (view === 'edit') {
     return <RepairDetails fix={fix} siteName={asset.data?.site_name} unitRefrigerant={asset.data?.refrigerant ?? null} onDismiss={() => router.back()} />;
@@ -117,10 +111,11 @@ export default function FixRecordScreen() {
 
   return (
     <>
+      <ServiceSummary {...handoff} site={asset.data?.site_name} unit={unit} />
       <Stack.Screen options={{ title: header }} />
       <Screen topInset={false} refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
         <>
-          <Button label="Copy summary" size="large" block onPress={() => void copy()} testID="copy-fsm" />
+          <Button label="Copy summary" size="large" block onPress={() => void handoff.copy(fix.fsm_summary)} testID="copy-fsm" />
           <Button label={asset.data ? 'Back to history' : 'Back to job'} variant="quiet" block onPress={() => router.back()} />
         </>
       }>
