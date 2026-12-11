@@ -340,6 +340,11 @@ The four images bundled with Studio are illustrative artwork. The API supplies
 the signed-in user, site, equipment and visit data. Only photos selected or
 taken by the technician are submitted as evidence.
 
+Retain camera alternatives when access is denied. Recheck access on return
+from system settings. The web camera shows the full, unmirrored frame.
+An attachment missing from the phone needs review and a new capture.
+Only a successful upload response permits the change to continue.
+
 The site and unit pickers search the full directory online and can load the
 next 50 results. Offline, label the limited search clearly. Keep the latest
 200 results for each picker, plus equipment from saved job or unit details.

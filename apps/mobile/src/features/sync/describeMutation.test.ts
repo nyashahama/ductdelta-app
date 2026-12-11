@@ -110,3 +110,9 @@ describe('readableFields', () => {
     expect(readableFields({}, at)).toEqual([]);
   });
 });
+
+it('distinguishes a lost local attachment from a deleted server record', () => {
+  const missing = row({ last_status_code: 410, last_error: 'file_missing: File was removed' });
+  expect(describeProblem(missing)).toContain('photo or recording');
+  expect(canRetry(missing)).toBe(false);
+});

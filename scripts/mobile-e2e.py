@@ -223,6 +223,20 @@ def field_day(page, context):
     page.get_by_test_id("return-day").click()
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
+    step("use manual entry when camera access is denied")
+    context.grant_permissions([], origin=base)
+    page.goto(f"{base}/job/{day['identify_job']}/identify")
+    expect(page.get_by_test_id("manual-entry")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("button", name="Open Settings")).to_have_count(0)
+    expect(page.get_by_text("Allow camera access", exact=True)).to_be_visible()
+    shot(page, "04-camera-blocked")
+    page.get_by_test_id("manual-entry").click()
+    expect(page.get_by_test_id("make")).to_be_editable(timeout=WAIT)
+    context.clear_permissions()
+    context.grant_permissions(["camera", "clipboard-read", "clipboard-write"], origin=base)
+    page.goto(base + "/")
+    expect(page.get_by_test_id(f"job-{day['identify_job']}")).to_be_visible(timeout=WAIT)
+
     step("identify the unknown unit from its nameplate")
     page.get_by_role("button", name=re.compile("^Kitchen unit blowing warm air")).click(timeout=5000)
     expect(page.get_by_test_id("job-primary")).to_contain_text("Scan the nameplate", timeout=WAIT)
@@ -239,6 +253,14 @@ def field_day(page, context):
     expect(shutter).to_be_enabled(timeout=WAIT)
     page.wait_for_timeout(1500)  # the fake camera delivers frames
     shot(page, "05-camera")
+    video = page.locator("video")
+    expect(video).to_be_visible()
+    preview = video.evaluate("""el => {
+      const style = getComputedStyle(el)
+      return { mirrored: new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform).a < 0,
+        fit: style.objectFit, width: el.videoWidth }
+    }""")
+    assert preview["width"] > 0 and not preview["mirrored"] and preview["fit"] == "contain", preview
     shutter.click()
     expect(page.get_by_test_id("make")).to_have_value("Aurora Comfort", timeout=WAIT)
     shot(page, "06-nameplate-review")

@@ -85,6 +85,9 @@ export function describeMutation(row: Pick<OutboxRow, 'method' | 'path' | 'body_
 
 /** Why the server refused it, and what that means for the technician. */
 export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_error'>): string {
+  if (row.last_error?.startsWith('file_missing:')) {
+    return 'The photo or recording is missing from this phone. Add it again from the visit.';
+  }
   switch (row.last_status_code) {
     case 409:
     case 412:
@@ -111,7 +114,7 @@ export function serverMessage(lastError: string | null): string | null {
 
 /** A conflict comes back the same way until someone settles it, so only other refusals retry. */
 export function canRetry(row: Pick<OutboxRow, 'last_status_code'>): boolean {
-  return row.last_status_code !== 409 && row.last_status_code !== 412;
+  return ![409, 410, 412, 413].includes(row.last_status_code ?? 0);
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

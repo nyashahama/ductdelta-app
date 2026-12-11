@@ -1,10 +1,12 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useRef, useState } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
+import { useAppActive } from '@/offline/appState';
 import { Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, space, Text, type IconName } from '@/ui';
 
 import { pickPhoto, preparePhoto, type CapturedPhoto } from './photo';
@@ -26,8 +28,16 @@ type Props = {
 export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual, manualLabel = 'Type it in', layout, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
+  const focused = useIsFocused();
+  const foreground = useAppActive();
+  const visible = focused && foreground;
+  const refreshOnReturn = useRef(false);
   const [ready, setReady] = useState(false);
+  const attachCamera = useCallback((instance: CameraView | null) => {
+    camera.current = instance;
+    if (!instance) setReady(false);
+  }, []);
   const [torch, setTorch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +45,36 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const nameplate = layout === 'nameplate';
   const flash = useSharedValue(0);
   const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
+
+  useEffect(() => {
+    if (visible && refreshOnReturn.current) {
+      refreshOnReturn.current = false;
+      void getPermission().catch(() => setError('Could not check camera access. Try again.'));
+    }
+  }, [visible, getPermission]);
+
+  async function allow() {
+    setError(null);
+    try {
+      if (Platform.OS !== 'web' && !permission?.canAskAgain) {
+        refreshOnReturn.current = true;
+        await Linking.openSettings();
+        return;
+      }
+      const result = await requestPermission();
+      if (!result.granted) {
+        setError(Platform.OS === 'web' ? 'Enable camera access in the browser’s site settings or choose a photo.' :
+          'Camera access is off. You can still choose a photo.');
+      }
+    } catch {
+      setError('Could not open the camera. Choose a photo or check your camera settings.');
+    }
+  }
+
+  const nativeSettings = Platform.OS !== 'web' && !permission?.canAskAgain;
+  const permissionAction = (
+    <Button label={nativeSettings ? 'Open Settings' : 'Allow camera'} size="large" block onPress={() => void allow()} testID="allow-camera" />
+  );
 
   async function capture() {
     if (!camera.current || busy || !ready) {
@@ -55,6 +95,8 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   }
 
   async function library() {
+    if (busy) return;
+    setError(null);
     setBusy(true);
     try {
       const photo = await pickPhoto();
@@ -76,7 +118,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       </Text>
       {nameplate ? (
         <IconButton icon="help-circle-outline" label="Camera help" tone="inverse" onPress={() => setHelp((shown) => !shown)} />
-      ) : permission?.granted ? (
+      ) : permission?.granted && Platform.OS !== 'web' ? (
         <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />
       ) : (
         <View style={styles.spacer48} />
@@ -105,11 +147,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         </View>
         <Screen topInset={false} footer={
           <>
-            {permission.canAskAgain ? (
-              <Button label="Allow camera" size="large" block onPress={() => void requestPermission()} testID="allow-camera" />
-            ) : (
-              <Button label="Open Settings" size="large" block onPress={() => void Linking.openSettings()} />
-            )}
+            {permissionAction}
             {onManual ? <Button label="Enter manually" variant="quiet" block onPress={onManual} testID="manual-entry" /> : null}
           </>
         }>
@@ -137,11 +175,8 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
           <Text variant="body" tone="inverse" align="center" style={styles.soft}>
             {detail ?? 'DuctDelta reads details from a photo so you do not have to type them.'}
           </Text>
-          {permission.canAskAgain ? (
-            <Button label="Allow camera" size="large" block onPress={() => void requestPermission()} testID="allow-camera" />
-          ) : (
-            <Button label="Open Settings" size="large" block icon="cog-outline" onPress={() => void Linking.openSettings()} />
-          )}
+          {error ? <Text variant="callout" tone="inverse" align="center">{error}</Text> : null}
+          {permissionAction}
           <View style={styles.permissionLinks}>
             <DarkAction icon="image-multiple-outline" label="Choose a photo" onPress={library} />
             {onManual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} /> : null}
@@ -152,16 +187,19 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   }
 
   const preview = (
-    <>
-      <CameraView
-        ref={camera}
+    <View nativeID="field-camera" style={StyleSheet.absoluteFill}>
+      {visible && <CameraView
+        ref={attachCamera}
         style={StyleSheet.absoluteFill}
         facing="back"
         enableTorch={torch}
         animateShutter={false}
         onCameraReady={() => setReady(true)}
-        onMountError={(e) => setError(e.message)}
-      />
+        onMountError={() => {
+          setReady(false);
+          setError('Camera unavailable. Choose a photo or reopen the camera.');
+        }}
+      />}
       {nameplate ? (
         <View style={styles.nameplateGuide} pointerEvents="none">
           <View style={[styles.nameplateFrame, { aspectRatio: aspect }]} />
@@ -183,7 +221,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         </View>
       )}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.flash, flashStyle]} />
-    </>
+    </View>
   );
 
   const shutter = (
@@ -211,7 +249,8 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
           <View style={styles.nameplateShutter}>
             <IconButton icon="image-multiple-outline" label="Photos" tone="inverse" onPress={() => void library()} />
             {shutter}
-            <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />
+            {Platform.OS === 'web' ? <View style={styles.spacer48} /> :
+              <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />}
           </View>
           {onManual ? (
             <PressableScale style={styles.nameplateManual} accessibilityLabel={manualLabel} accessibilityRole="button" testID="manual-entry" onPress={onManual}>

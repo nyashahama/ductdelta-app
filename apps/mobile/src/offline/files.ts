@@ -26,6 +26,9 @@ export async function keepFile(sourceUri: string, name: string): Promise<{ uri: 
 }
 
 export async function uploadFile(uri: string, url: string, headers: Record<string, string>, signal: AbortSignal): Promise<void> {
+  if (!fileExists(uri)) {
+    throw new ApiError(410, { code: 'file_missing', detail: 'The photo or recording is missing from this phone.' });
+  }
   let status: number;
   try {
     const result = await new File(uri).upload(url, { httpMethod: 'PUT', uploadType: UploadType.BINARY_CONTENT, headers, signal });
@@ -33,7 +36,7 @@ export async function uploadFile(uri: string, url: string, headers: Record<strin
   } catch (error) {
     throw new NetworkError(error instanceof Error ? error.message : 'Upload failed', signal.aborted);
   }
-  if (status >= 400) {
+  if (status < 200 || status >= 300) {
     // Storage errors are XML, not problem details. A rejected signature or an
     // expired URL resolves with a fresh slot, so only size is permanent.
     throw new ApiError(status === 413 ? 413 : status >= 500 ? status : 503, { code: status === 413 ? 'too_large' : 'storage_unavailable' });
