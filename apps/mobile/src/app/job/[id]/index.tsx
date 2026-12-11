@@ -158,7 +158,7 @@ export default function JobDetailScreen() {
           </Banner>
         ) : null}
         <View style={styles.hero}>
-          <Photo kind={hasUnit ? 'unit' : 'site'} style={StyleSheet.absoluteFillObject} />
+          <Photo kind={hasUnit ? 'unit' : 'site'} style={StyleSheet.absoluteFill} />
           <View style={styles.scrim} />
           <View style={styles.head}>
             <View style={styles.kicker}>
@@ -241,7 +241,7 @@ export default function JobDetailScreen() {
 
 const styles = StyleSheet.create({
   hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(18, 25, 41, 0.54)' },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(18, 25, 41, 0.54)' },
   head: { gap: space.sm, padding: space.lg },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
 });

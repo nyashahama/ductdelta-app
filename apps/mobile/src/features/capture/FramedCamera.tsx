@@ -245,7 +245,7 @@ const styles = StyleSheet.create({
   nameplateRoot: { flex: 1, backgroundColor: color.offline.bg },
   nameplateTopBar: { position: 'relative', paddingBottom: space.sm },
   nameplatePreview: { flex: 1, justifyContent: 'center', overflow: 'hidden' },
-  nameplateGuide: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26 },
+  nameplateGuide: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26 },
   nameplateFrame: { width: '100%', maxHeight: '84%', borderColor: '#FFFFFF', borderWidth: 1, borderRadius: 18 },
   nameplateControls: { paddingTop: 24, alignItems: 'center', gap: space.md },
   nameplateShutter: { width: '100%', maxWidth: 340, flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'center' },
