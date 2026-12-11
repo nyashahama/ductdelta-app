@@ -74,12 +74,15 @@ const pageLabels: Record<string, string> = {
 };
 
 export default function Library() {
+  const { saved } = useLocalSearchParams<{ saved?: string }>();
+  return <LibraryContent key={saved === '1' ? 'saved' : 'all'} savedOnly={saved === '1'} />;
+}
+
+function LibraryContent({ savedOnly }: { savedOnly: boolean }) {
   const api = useApi();
   const { cache } = useData();
   const online = useOnline();
   const client = useQueryClient();
-  const { saved } = useLocalSearchParams<{ saved?: string }>();
-  const savedOnly = saved === '1';
   const input = useRef<TextInputInstance>(null);
   const [q, setQ] = useState('');
   const [model, setModel] = useState<Model | null>(null);
