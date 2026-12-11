@@ -1,0 +1,91 @@
+import { ApiError } from '@/api/errors';
+import type { JobDetail } from '@/api/schemas';
+import type { OutboxRow } from '@/offline/outbox';
+
+import { jobView } from './jobView';
+import { localJobs } from './queries';
+
+const jobId = '0190a6e4-0000-7000-8000-000000000001';
+const assetId = '0190a6e4-0000-7000-8000-000000000002';
+
+function row(seq: number, method: 'POST' | 'PATCH', path: string, body: Record<string, unknown>, resourceId = jobId, status: OutboxRow['status'] = 'pending'): OutboxRow {
+  return {
+    seq,
+    id: `0190a6e4-0000-7000-8000-0000000001${String(seq).padStart(2, '0')}`,
+    resource_id: resourceId,
+    method,
+    path,
+    if_match: null,
+    idempotency_key: null,
+    body_json: JSON.stringify(body),
+    status,
+    attempts: 0,
+    last_status_code: null,
+    last_error: null,
+    server_current: null,
+    created_at: '2026-12-11T09:00:00Z',
+  };
+}
+
+const server: JobDetail = {
+  id: jobId,
+  status: 'open',
+  opened_at: '2026-12-11T08:00:00Z',
+  version: 3,
+  reported_fault: 'Not cooling',
+  asset: null,
+  session: null,
+};
+
+describe('jobView', () => {
+  it('shows a job created on this phone before the server knows it', () => {
+    const rows = [row(1, 'POST', '/v1/jobs', { id: jobId, reported_fault: 'No heat' })];
+    const view = jobView(jobId, undefined, new ApiError(404, { code: 'not_found' }), rows);
+    expect(view?.local).toBe(true);
+    expect(view?.job).toMatchObject({ id: jobId, status: 'open', reported_fault: 'No heat', version: 1 });
+  });
+
+  it('returns nothing for an unknown job', () => {
+    expect(jobView(jobId, undefined, new ApiError(404, { code: 'not_found' }), [])).toBeNull();
+  });
+
+  it('lays a queued unit over the server copy', () => {
+    const rows = [
+      row(1, 'POST', '/v1/assets', { id: assetId, manufacturer_text: 'Carrier', model_text: '48TC', serial: 'X1' }, assetId),
+      row(2, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId }),
+    ];
+    const view = jobView(jobId, server, null, rows);
+    expect(view?.local).toBe(false);
+    expect(view?.pendingAsset).toMatchObject({ id: assetId, manufacturer_text: 'Carrier', model_text: '48TC', serial: 'X1', pending: true });
+  });
+
+  it('drops the overlay once the server has the unit', () => {
+    const rows = [row(2, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId })];
+    const view = jobView(jobId, { ...server, asset_id: assetId }, null, rows);
+    expect(view?.pendingAsset).toBeNull();
+  });
+
+  it('notices a queued close-out', () => {
+    const view = jobView(jobId, server, null, [row(1, 'POST', `/v1/jobs/${jobId}/close`, { fix_record: {} })]);
+    expect(view?.pendingClose).toBe(true);
+  });
+
+  it('flags the saved copy it is showing', () => {
+    const view = jobView(jobId, { ...server, _offline: { savedAt: '2026-12-11T07:00:00Z' } } as JobDetail, null, []);
+    expect(view?.offlineCopy).toBe('2026-12-11T07:00:00Z');
+  });
+});
+
+describe('localJobs', () => {
+  it('lists unsent jobs and marks rejected ones', () => {
+    const rows = [
+      row(1, 'POST', '/v1/jobs', { id: jobId, reported_fault: 'Noisy' }),
+      row(2, 'POST', '/v1/jobs', { id: assetId }, assetId, 'needs_attention'),
+      row(3, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId }),
+    ];
+    expect(localJobs(rows).map((j) => [j.id, j.reported_fault, j.local])).toEqual([
+      [jobId, 'Noisy', 'waiting'],
+      [assetId, null, 'rejected'],
+    ]);
+  });
+});
