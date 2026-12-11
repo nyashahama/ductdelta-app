@@ -1,4 +1,4 @@
-import { Image } from 'expo-image';
+import { FAB } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
@@ -10,7 +10,7 @@ import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useJobDetails, useJobs, useLibraryPrefetch, useMergedJobs, type JobListItem } from '@/features/jobs/queries';
 import { useOutbox } from '@/offline/useOutbox';
 import { SyncBanner } from '@/features/sync/SyncBanner';
-import { Banner, Button, color, EmptyState, palette, radius, SectionHeader, SegmentedControl, space, Text } from '@/ui';
+import { Banner, Button, color, EmptyState, LargeHeader, SectionHeader, SegmentedControl, space, Icon } from '@/ui';
 import { longDate } from '@/ui/format';
 
 type Row = { kind: 'section'; title: string } | { kind: 'job'; job: JobListItem };
@@ -31,23 +31,19 @@ export default function Jobs() {
   useLibraryPrefetch(details.map((d) => d.data));
 
   const rows: Row[] = [];
-  if (active.length > 0) {
-    rows.push({ kind: 'section', title: `Active · ${active.length}` }, ...active.map((job) => ({ kind: 'job' as const, job })));
-  }
-  if (done.length > 0) {
-    rows.push({ kind: 'section', title: 'Recently closed' }, ...done.map((job) => ({ kind: 'job' as const, job })));
+  for (const [title, items] of [
+    ['In progress', active.filter((job) => job.status === 'in_progress')],
+    ['Open', active.filter((job) => job.status === 'open')],
+    ['Finished', done],
+  ] as const) {
+    if (items.length) {
+      rows.push({ kind: 'section', title: `${title} · ${items.length}` }, ...items.map((job) => ({ kind: 'job' as const, job })));
+    }
   }
 
   const header = (
     <View style={styles.header}>
-      <View style={styles.masthead}>
-        <Image source={require('../../../assets/rooftop-unit.svg')} contentFit="contain" style={styles.drawing} accessible={false} accessibilityLabel="" />
-        <View style={styles.mastheadCopy}>
-          <Text variant="footnote" style={styles.date}>{longDate()}</Text>
-          <Text variant="display" tone="inverse" accessibilityRole="header">Jobs</Text>
-          <Button label="New job" variant="secondary" icon="plus" onPress={() => router.push('/job/new')} testID="new-job" style={styles.newJob} />
-        </View>
-      </View>
+      <LargeHeader title="Jobs" subtitle={longDate()} />
       <SyncBanner />
       {canSeeAll ? (
         <SegmentedControl
@@ -79,7 +75,7 @@ export default function Jobs() {
         data={rows}
         keyExtractor={(row) => (row.kind === 'section' ? `s-${row.title}` : row.job.id)}
         ListHeaderComponent={header}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.huge }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + 96 }]}
         renderItem={({ item }) =>
           item.kind === 'section' ? (
             <SectionHeader title={item.title} />
@@ -99,8 +95,6 @@ export default function Jobs() {
               icon="clipboard-text-outline"
               title="No jobs assigned"
               message="Create one to start. You can identify the unit and diagnose it from here."
-              actionLabel="New job"
-              onAction={() => router.push('/job/new')}
               testID="jobs-empty"
             />
           ) : undefined
@@ -112,6 +106,17 @@ export default function Jobs() {
         initialNumToRender={8}
         removeClippedSubviews
       />
+      <View pointerEvents="box-none" style={[styles.actions, { bottom: space.lg + insets.bottom }]}>
+        <FAB
+          icon={({ size, color: tint }) => <Icon name="plus" size={size} tint={tint} />}
+          label="New job"
+          accessibilityLabel="New job"
+          color={color.action.onPrimary}
+          style={styles.fab}
+          onPress={() => router.push('/job/new')}
+          testID="new-job"
+        />
+      </View>
     </View>
   );
 }
@@ -120,10 +125,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
   content: { paddingHorizontal: space.xl, width: '100%', maxWidth: 720, alignSelf: 'center' },
   header: { gap: space.lg, paddingBottom: space.xs },
-  masthead: { backgroundColor: palette.green900, borderRadius: radius.card, overflow: 'hidden', padding: space.lg },
-  drawing: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '49%' },
-  mastheadCopy: { width: '55%', alignItems: 'flex-start', gap: space.xs },
-  date: { color: palette.green200 },
-  newJob: { marginTop: space.sm },
+  actions: { position: 'absolute', width: '100%', maxWidth: 720, alignSelf: 'center', alignItems: 'flex-end', paddingHorizontal: space.xl },
+  fab: { backgroundColor: color.action.primary },
   skeletons: { gap: space.md, paddingTop: space.xl },
 });

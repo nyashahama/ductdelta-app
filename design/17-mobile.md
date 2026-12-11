@@ -289,10 +289,14 @@ Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
 
 ### Field screens
 
-Jobs leads with the reported fault. Equipment, site, job status and pending sync state
-stay on the same tappable row. When a fault is missing, the equipment name leads.
-The masthead uses an original rooftop unit drawing. The sign-in photo is bundled for
-offline display and comes from the [marketing photo sources](../apps/site/src/assets/photos/SOURCES.md).
+Jobs groups work by In progress, Open and Finished. Each job is one Material 3
+list item. The reported fault leads, followed by the site and equipment when known.
+The fault wraps. Finished jobs show Closed or Cancelled, and the timestamp describes
+when the job opened. Diagnosis progress and pending sync remain on the affected row.
+A labeled New job button stays above the tabs as the list scrolls. The app uses the
+MIT-licensed [React Native Paper list and FAB](https://github.com/callstack/react-native-paper/tree/v5.15.5/src/components).
+The sign-in photo is bundled for offline display and comes from the [marketing photo sources](../apps/site/src/assets/photos/SOURCES.md).
+
 Manual results align fault codes and page numbers in the first column. Model filters
 apply to both online and saved results. Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Safety notes use the full text column above

@@ -1,10 +1,12 @@
 import { StyleSheet, View } from 'react-native';
 
+import { List } from 'react-native-paper';
+
 import type { JobDetail } from '@/api/schemas';
 import type { Cached } from '@/offline/cache';
 import { useOnline } from '@/offline/network';
 import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '@/ui/format';
-import { color, Icon, PressableScale, Skeleton, space, Tag, Text } from '@/ui';
+import { color, Icon, Skeleton, space, Tag, Text } from '@/ui';
 
 import type { JobListItem } from './queries';
 
@@ -31,30 +33,29 @@ export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Ca
   if (!sync && job.pending) sync = delivery.waiting;
   if (!sync && detail?._offline && online) sync = delivery.saved;
   const age = relativeTime(job.opened_at);
+  const opened = age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age;
+  const summary = [done ? statusLabel : null, opened && `Opened ${opened}`].filter(Boolean).join(' · ');
 
   return (
-    <PressableScale
-      depth={0.99}
+    <List.Item
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={[title, unit, statusLabel, age, progress, sync?.label].filter(Boolean).join('. ')}
+      accessibilityLabel={[title, unit, statusLabel, progress, opened && `Opened ${opened}`, sync?.label].filter(Boolean).join('. ')}
+      title={() => <Text variant="headline">{title}</Text>}
+      description={() => (
+        <View style={styles.description}>
+          {unit ? <Text variant="subhead" tone="secondary">{unit}</Text> : null}
+          {progress ? <Text variant="subhead" tone="action">{progress}</Text> : null}
+          {summary ? <Text variant="footnote" tone="muted">{summary}</Text> : null}
+          {sync ? <Tag {...sync} /> : null}
+        </View>
+      )}
+      right={() => <Icon name="chevron-right" size={20} tint={color.text.muted} />}
       style={styles.row}
+      containerStyle={styles.container}
+      contentStyle={styles.copy}
       testID={`job-${job.id}`}
-    >
-      <View style={styles.statusLine}>
-        <Text variant="footnote" tone={done ? 'muted' : 'action'} style={styles.status}>
-          {statusLabel}
-        </Text>
-        <Text variant="footnote" tone="muted">{age}</Text>
-      </View>
-      <View style={styles.subject}>
-        <Text variant="title3" style={styles.title} numberOfLines={3}>{title}</Text>
-        <Icon name="chevron-right" size={22} tint={color.text.muted} />
-      </View>
-      {unit ? <Text variant="subhead" tone="secondary">{unit}</Text> : null}
-      {progress ? <Text variant="footnote" tone="action">{progress}</Text> : null}
-      {sync ? <Tag {...sync} /> : null}
-    </PressableScale>
+    />
   );
 }
 
@@ -69,9 +70,8 @@ export function JobRowSkeleton() {
 }
 
 const styles = StyleSheet.create({
-  row: { paddingVertical: space.lg, gap: space.xs, borderBottomWidth: 1, borderBottomColor: color.border.subtle },
-  statusLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: space.md },
-  status: { fontWeight: '700' },
-  subject: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { flex: 1 },
+  row: { paddingVertical: space.lg, paddingRight: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border.subtle },
+  container: { marginVertical: 0, alignItems: 'center', gap: space.md },
+  copy: { paddingLeft: 0 },
+  description: { alignItems: 'flex-start', gap: space.xs, paddingTop: space.xs },
 });
