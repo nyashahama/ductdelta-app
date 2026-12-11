@@ -53,6 +53,10 @@ Every request traverses these layers in strict order:
     - Authenticated API/web requests: in-memory per-instance token bucket keyed by
       `user_id` — **120 req/min, burst 30** (ADR-15; simple, zero DB overhead, acceptable
       at 1–5 server instances). Returns `429 rate_limited` with `Retry-After`.
+      Each instance counts on its own, so behind N instances one user can reach
+      N × 120 req/min and N × 5 streams. This bounds load, not spend: model calls are
+      capped by the per-tenant daily budget in PostgreSQL, and sign-in by the limits
+      below. Revisit ADR-15 before running more than five instances.
     - Sign-in endpoints (`/v1/auth/email/start`, `/v1/auth/email/verify`, `/app/sign-in`):
       **PostgreSQL-backed** sliding 1-hour window on `auth_codes` (**5/hour per email**,
       **20/hour per resolved IP**) so limits hold strictly across all instances. Code issues
