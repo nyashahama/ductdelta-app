@@ -71,16 +71,27 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
   return (
     <Banner tone="safety" title="Safety first" testID="safety">
       <View style={styles.safetyList}>
-        {card.safety.map((line) => (
-          <View key={line} style={styles.safetyRow}>
-            <Text variant="bodyStrong" tone="safety">
-              •
-            </Text>
-            <Text variant="bodyStrong" tone="safety" style={styles.flex}>
-              {line}
-            </Text>
-          </View>
-        ))}
+        {card.safety.map((line) => {
+          // "Electrical hazard: use LOTO…": the hazard is what the eye looks for.
+          const split = /^([^:]{3,40}):\s+([\s\S]+)$/.exec(line);
+          return (
+            <View key={line} style={styles.safetyRow}>
+              <Text variant="bodyStrong" tone="safety">
+                •
+              </Text>
+              <Text variant="body" tone="safety" style={styles.flex}>
+                {split ? (
+                  <>
+                    <Text variant="bodyStrong" tone="safety">{`${split[1]}: `}</Text>
+                    {split[2]}
+                  </>
+                ) : (
+                  line
+                )}
+              </Text>
+            </View>
+          );
+        })}
         {card.safety_added_by_server ? (
           <Text variant="footnote" tone="safety">
             Added by DuctDelta’s safety check.

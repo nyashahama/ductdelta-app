@@ -196,25 +196,20 @@ export default function SessionScreen() {
 
   // The one control that answers this card, plus the tools around it.
   const choices = card?.choices ?? [];
-  const primary =
-    card?.kind === 'test' ? 'reading' : card?.kind === 'inspect' ? 'photo' : choices.length > 0 && choices.length <= 3 ? 'choices' : 'text';
+  const primary = card?.kind === 'test' ? 'reading' : card?.kind === 'inspect' ? 'photo' : choices.length > 0 ? 'choices' : 'text';
+  // Answers sit under the question they answer, so they are read after it, not before.
+  const inlineChoices = primary === 'choices' || choices.length > 3;
   const footer = showCard ? (
     <View style={[styles.footer, { paddingBottom: insets.bottom + space.md }]}>
-      {primary === 'choices' ? (
-        <View style={styles.choiceStack}>
-          {choices.map((choice) => (
-            <Button key={choice} label={choice} variant="secondary" size="large" block onPress={() => choose(choice)} testID={`choice-${choice}`} />
-          ))}
-        </View>
+      {/* The answer gets the full width; with Talk beside it, a phone left it a word or two. */}
+      {primary === 'reading' ? (
+        <Button label="Enter reading" icon="numeric" size="large" block onPress={() => setSheet('reading')} testID="enter-reading" />
+      ) : primary === 'photo' ? (
+        <Button label="Take photo" icon="camera-outline" size="large" block onPress={() => setCamera(true)} testID="take-photo" />
+      ) : primary === 'text' ? (
+        <Button label="Type answer" icon="keyboard-outline" size="large" block onPress={() => setSheet('text')} testID="type-answer" />
       ) : null}
       <View style={styles.tools}>
-        {primary === 'reading' ? (
-          <Button label="Enter reading" icon="numeric" size="large" style={styles.flex} onPress={() => setSheet('reading')} testID="enter-reading" />
-        ) : primary === 'photo' ? (
-          <Button label="Take photo" icon="camera-outline" size="large" style={styles.flex} onPress={() => setCamera(true)} testID="take-photo" />
-        ) : primary === 'text' ? (
-          <Button label="Type answer" icon="keyboard-outline" size="large" style={styles.flex} onPress={() => setSheet('text')} testID="type-answer" />
-        ) : null}
         {voiceSupported ? <TalkButton onRecorded={(clip) => void voice(clip)} label="Talk" /> : null}
         {primary !== 'text' ? <Tool icon="keyboard-outline" label="Type" onPress={() => setSheet('text')} testID="tool-type" /> : null}
         {primary !== 'photo' ? <Tool icon="camera-outline" label="Photo" onPress={() => setCamera(true)} /> : null}
@@ -270,7 +265,7 @@ export default function SessionScreen() {
           {showCard && card ? (
             <>
               <StepCardView card={card} />
-              {choices.length > 3 ? (
+              {inlineChoices ? (
                 <View style={styles.choiceList}>
                   {choices.map((choice) => (
                     <Button key={choice} label={choice} variant="secondary" size="large" block onPress={() => choose(choice)} testID={`choice-${choice}`} />
@@ -496,8 +491,7 @@ const styles = StyleSheet.create({
     borderTopColor: color.border.subtle,
     ...shadow.bar,
   },
-  choiceStack: { gap: space.sm },
-  tools: { flexDirection: 'row', alignItems: 'center', gap: space.sm, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  tools: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', gap: space.sm, width: '100%', maxWidth: 720, alignSelf: 'center' },
   tool: { minWidth: 56, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: space.xs },
   stopped: { gap: space.md },
   symptom: { gap: space.xs },
