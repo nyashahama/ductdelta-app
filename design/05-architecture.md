@@ -71,7 +71,7 @@ Expensive-to-reverse choices. New ones are appended with a date.
 
 | Concern | Choice | Licence |
 |---|---|---|
-| Language | Go 1.26 (toolchain pinned in `go.mod`, currently go1.26.11) | BSD-3 |
+| Language | Go 1.26 (toolchain pinned in `go.mod`, currently go1.26.12) | BSD-3 |
 | HTTP routing | `net/http` ServeMux (method and path patterns); chi only if middleware needs outgrow it | stdlib |
 | Postgres driver | pgx v5 + pgxpool | MIT |
 | Queries | sqlc (generates type-safe Go from SQL) | MIT |
