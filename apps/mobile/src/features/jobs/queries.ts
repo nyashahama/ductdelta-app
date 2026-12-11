@@ -100,8 +100,8 @@ async function savePageImages(cache: Cache, pages: Page[]): Promise<void> {
       continue;
     }
     const saved = await downloadPageImage(page.id, page.image_url).catch(() => null);
-    if (saved) {
-      await cache.setPageImage(page.id, saved.uri, saved.bytes);
+    if (saved && !await cache.setPageImage(page.id, saved.uri, saved.bytes)) {
+      deletePageImages([saved.uri]);
     }
   }
   deletePageImages(await cache.evictPageImages(pageImageBudgetBytes, new Set(pages.map((p) => p.id))));

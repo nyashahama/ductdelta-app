@@ -47,8 +47,13 @@ src/app/
 
 - **Token storage:** bearer token stored exclusively in OS hardware-backed keystore via
   `expo-secure-store` (never `AsyncStorage`, never SQLite). On `401 unauthenticated` or
-  sign-out, wipe `SecureStore`, clear TanStack Query memory cache, and wipe tenant rows
-  from local SQLite so a shared device cannot leak data between users.
+  sign-out, remove the token and profile, clear TanStack Query, and remove the shared
+  SQLite read cache and page images. Stop replay and ignore replies from the old session.
+  On expiry, keep unsent work, pending files and drafts under the technician's user ID.
+  Only the same account can list, send, retry or discard that work. Explicit sign-out
+  removes that account's remaining work after confirmation. Switching accounts never
+  transfers or deletes someone else's queue. When upgrading, bind the previous queue
+  to its recorded owner. Do not replay legacy rows without an owner.
 - **Standard headers on every API call:** `Authorization: Bearer <token>`,
   `X-App-Version: <semver from expo-constants>`, `X-Request-ID: <uuidv7>`, and
   `Idempotency-Key: <uuidv7>` on all non-entity mutating actions (`cancel`, `reopen`,
@@ -92,8 +97,10 @@ CREATE TABLE outbox_mutations (
   last_status_code INTEGER,
   last_error       TEXT,
   server_current   TEXT,                   -- JSON of server's current record on 409/412
-  created_at       TEXT NOT NULL           -- RFC 3339 UTC
+  created_at       TEXT NOT NULL,          -- RFC 3339 UTC
+  user_id          TEXT                    -- signed-in owner, null only for unowned legacy rows
 );
+CREATE INDEX outbox_user_seq ON outbox_mutations (user_id, seq);
 
 -- Local photo/audio files awaiting presigned R2 upload before their mutation replays.
 CREATE TABLE local_attachments (

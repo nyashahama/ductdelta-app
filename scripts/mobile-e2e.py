@@ -152,7 +152,8 @@ for page_fixture in day["pages"]:
         buffer.seek(0)
         put_object(page_fixture["key"], buffer.read(), "image/png")
 
-video = os.path.join(tempfile.mkdtemp(prefix="ductdelta-camera-"), "nameplate.y4m")
+camera = tempfile.TemporaryDirectory(prefix="ductdelta-camera-")
+video = os.path.join(camera.name, "nameplate.y4m")
 nameplate_video(video)
 if shots:
     os.makedirs(shots, exist_ok=True)
@@ -306,6 +307,14 @@ def field_day(page, context):
     draft = page.get_by_role("button", name="Edit draft reading")
     expect(draft).to_contain_text("2.1", timeout=WAIT)
     shot(page, "12c-draft-day")
+    step("warn before deleting an unsubmitted draft")
+    page.get_by_role("tab", name="Profile").click()
+    page.get_by_test_id("sign-out").click()
+    expect(page.get_by_test_id("confirm-sign-out")).to_have_text("Delete and sign out")
+    expect(page.get_by_text("1 unsent draft", exact=True)).to_be_visible()
+    shot(page, "12d-draft-sign-out")
+    page.get_by_role("button", name="Stay signed in").click()
+    page.get_by_role("tab", name="Day").click()
     draft.click()
     expect(page.get_by_test_id("reading-value")).to_have_text("2.1", timeout=WAIT)
     page.get_by_test_id("record-reading").click()
@@ -444,6 +453,47 @@ def field_day(page, context):
     expect(page.get_by_text("This phone", exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "26b-devices")
     page.get_by_role("button", name="Done", exact=True).click()
+    step("recover an unsent job after a revoked session and a different technician signing in")
+    page.goto(base + "/")
+    expect(page.get_by_test_id("new-job")).to_be_visible(timeout=WAIT)
+    context.set_offline(True)
+    page.get_by_test_id("new-job").click()
+    pending_fault = "Roof fan intermittent after rain"
+    page.get_by_test_id("reported-fault").fill(pending_fault)
+    page.get_by_test_id("create-job").click()
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    pending_id = page.url.split("/job/")[-1].split("?")[0]
+    api("POST", "/v1/auth/sign-out", token)
+    context.set_offline(False)
+    expect(page.get_by_role("heading", name="Sign in again")).to_be_visible(timeout=WAIT)
+    shot(page, "26c-expired")
+    replayed = []
+    page.on("request", lambda req: replayed.append(req.post_data) if req.url.endswith("/v1/sync") else None)
+
+    def sign_in_again(email):
+        page.get_by_test_id("email").fill(email)
+        page.get_by_test_id("send-code").click()
+        expect(page.get_by_test_id("code")).to_be_editable(timeout=WAIT)
+        page.get_by_test_id("code").fill(sign_in_code(email))
+        expect(page.get_by_role("tab", name="Profile")).to_be_visible(timeout=WAIT)
+
+    sign_in_again("dispatch@example.test")
+    expect(page.get_by_text(pending_fault, exact=True)).to_have_count(0)
+    page.get_by_role("tab", name="Profile").click()
+    expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
+    page.get_by_test_id("sign-out").click()
+    page.get_by_test_id("confirm-sign-out").click()
+    expect(page.get_by_test_id("email")).to_be_visible(timeout=WAIT)
+    assert not replayed, "dispatched another person's pending change"
+
+    sign_in_again(day["tech_email"])
+    expect(page.get_by_test_id(f"job-{pending_id}")).to_contain_text(pending_fault, timeout=WAIT)
+    page.get_by_role("tab", name="Profile").click()
+    expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
+    assert len(replayed) == 1 and pending_id in replayed[0], "unsent job did not resume exactly once"
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    _, saved = api("GET", f"/v1/jobs/{pending_id}", token)
+    assert saved["reported_fault"] == pending_fault
     page.get_by_test_id("sign-out").click()
     expect(page.get_by_test_id("confirm-sign-out")).to_be_visible(timeout=WAIT)
     shot(page, "27-sign-out")

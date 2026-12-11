@@ -1,6 +1,6 @@
 import type { Problem } from '@/api/schemas';
 
-import type { LocalStore } from './database';
+import { ownsData, type LocalStore } from './database';
 
 export type MutationMethod = 'POST' | 'PATCH';
 export type MutationStatus = 'pending' | 'syncing' | 'needs_attention';
@@ -60,16 +60,18 @@ export const localRefPrefix = 'local://';
 export class Outbox {
   constructor(
     private readonly store: LocalStore,
+    private readonly userId: string | null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
   async enqueue(input: MutationInput): Promise<void> {
     const createdAt = this.now().toISOString();
     await this.store.transaction(async (db) => {
+      if (!await ownsData(db, this.userId)) throw new Error('Sign in again to save changes.');
       await db.runAsync(
-        `INSERT INTO outbox_mutations (id, resource_id, method, path, if_match, idempotency_key, body_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [input.id, input.resourceId, input.method, input.path, input.ifMatch ?? null, input.idempotencyKey ?? null, JSON.stringify(input.body), createdAt],
+        `INSERT INTO outbox_mutations (user_id, id, resource_id, method, path, if_match, idempotency_key, body_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [this.userId, input.id, input.resourceId, input.method, input.path, input.ifMatch ?? null, input.idempotencyKey ?? null, JSON.stringify(input.body), createdAt],
       );
       for (const a of input.attachments ?? []) {
         await db.runAsync(
@@ -83,22 +85,22 @@ export class Outbox {
 
   /** Mutations ready to send, oldest first. */
   pending(limit: number): Promise<OutboxRow[]> {
-    return this.store.all<OutboxRow>(`SELECT * FROM outbox_mutations WHERE status = 'pending' ORDER BY seq LIMIT ?`, [limit]);
+    return this.store.all<OutboxRow>(`SELECT * FROM outbox_mutations WHERE user_id = ? AND status = 'pending' ORDER BY seq LIMIT ?`, [this.userId, limit]);
   }
 
   rows(ids: string[]): Promise<OutboxRow[]> {
     if (ids.length === 0) {
       return Promise.resolve([]);
     }
-    return this.store.all<OutboxRow>(`SELECT * FROM outbox_mutations WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY seq`, ids);
+    return this.store.all<OutboxRow>(`SELECT * FROM outbox_mutations WHERE user_id = ? AND id IN (${ids.map(() => '?').join(',')}) ORDER BY seq`, [this.userId, ...ids]);
   }
 
   all(): Promise<OutboxRow[]> {
-    return this.store.all<OutboxRow>('SELECT * FROM outbox_mutations ORDER BY seq');
+    return this.store.all<OutboxRow>('SELECT * FROM outbox_mutations WHERE user_id = ? ORDER BY seq', [this.userId]);
   }
 
   get(id: string): Promise<OutboxRow | null> {
-    return this.store.first<OutboxRow>('SELECT * FROM outbox_mutations WHERE id = ?', [id]);
+    return this.store.first<OutboxRow>('SELECT * FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
   }
 
   attachments(mutationIds: string[]): Promise<AttachmentRow[]> {
@@ -106,17 +108,17 @@ export class Outbox {
       return Promise.resolve([]);
     }
     return this.store.all<AttachmentRow>(
-      `SELECT * FROM local_attachments WHERE mutation_id IN (${mutationIds.map(() => '?').join(',')}) ORDER BY created_at, local_ref`,
-      mutationIds,
+      `SELECT a.* FROM local_attachments a JOIN outbox_mutations m ON a.mutation_id = m.id WHERE m.user_id = ? AND mutation_id IN (${mutationIds.map(() => '?').join(',')}) ORDER BY a.created_at, local_ref`,
+      [this.userId, ...mutationIds],
     );
   }
 
   /** Records an uploaded file and swaps its placeholder for the storage key. */
   async markUploaded(attachment: AttachmentRow, key: string): Promise<void> {
     await this.store.transaction(async (db) => {
-      await db.runAsync('UPDATE local_attachments SET uploaded_key = ? WHERE local_ref = ?', [key, attachment.local_ref]);
-      const row = await db.getFirstAsync<{ body_json: string }>('SELECT body_json FROM outbox_mutations WHERE id = ?', [attachment.mutation_id]);
+      const row = await db.getFirstAsync<{ body_json: string }>('SELECT body_json FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, attachment.mutation_id]);
       if (row) {
+        await db.runAsync('UPDATE local_attachments SET uploaded_key = ? WHERE local_ref = ? AND mutation_id = ?', [key, attachment.local_ref, attachment.mutation_id]);
         const body = row.body_json.split(JSON.stringify(attachment.local_ref)).join(JSON.stringify(key));
         await db.runAsync('UPDATE outbox_mutations SET body_json = ? WHERE id = ?', [body, attachment.mutation_id]);
       }
@@ -128,15 +130,15 @@ export class Outbox {
       return;
     }
     await this.store.write((db) =>
-      db.runAsync(`UPDATE outbox_mutations SET status = 'syncing' WHERE id IN (${ids.map(() => '?').join(',')})`, ids),
+      db.runAsync(`UPDATE outbox_mutations SET status = 'syncing' WHERE user_id = ? AND id IN (${ids.map(() => '?').join(',')})`, [this.userId, ...ids]),
     );
   }
 
   /** Deletes an accepted mutation. Returns the local files it no longer needs. */
   async complete(id: string): Promise<string[]> {
     return this.store.transaction(async (db) => {
-      const files = await db.getAllAsync<{ local_uri: string }>('SELECT local_uri FROM local_attachments WHERE mutation_id = ?', [id]);
-      await db.runAsync('DELETE FROM outbox_mutations WHERE id = ?', [id]);
+      const files = await db.getAllAsync<{ local_uri: string }>('SELECT local_uri FROM local_attachments JOIN outbox_mutations ON mutation_id = id WHERE user_id = ? AND id = ?', [this.userId, id]);
+      await db.runAsync('DELETE FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
       return files.map((f) => f.local_uri);
     });
   }
@@ -146,8 +148,8 @@ export class Outbox {
       db.runAsync(
         `UPDATE outbox_mutations
            SET status = 'needs_attention', last_status_code = ?, last_error = ?, server_current = ?
-         WHERE id = ?`,
-        [status, problem?.code ? `${problem.code}: ${message}` : message, problem?.current === undefined ? null : JSON.stringify(problem.current), id],
+         WHERE user_id = ? AND id = ?`,
+        [status, problem?.code ? `${problem.code}: ${message}` : message, problem?.current === undefined ? null : JSON.stringify(problem.current), this.userId, id],
       ),
     );
   }
@@ -161,29 +163,29 @@ export class Outbox {
       db.runAsync(
         `UPDATE outbox_mutations
            SET status = 'pending', attempts = attempts + 1, last_status_code = ?, last_error = ?
-         WHERE id IN (${ids.map(() => '?').join(',')})`,
-        [status, message, ...ids],
+         WHERE user_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
+        [status, message, this.userId, ...ids],
       ),
     );
   }
 
   /** After a crash mid-sync, rows left in `syncing` go back to the queue. */
   async recover(): Promise<void> {
-    await this.store.write((db) => db.runAsync(`UPDATE outbox_mutations SET status = 'pending' WHERE status = 'syncing'`, []));
+    await this.store.write((db) => db.runAsync(`UPDATE outbox_mutations SET status = 'pending' WHERE user_id = ? AND status = 'syncing'`, [this.userId]));
   }
 
   /** Requeues a rejected mutation and the later ones that failed because of it. */
   async retry(id: string): Promise<void> {
     await this.store.transaction(async (db) => {
-      const row = await db.getFirstAsync<{ seq: number }>('SELECT seq FROM outbox_mutations WHERE id = ?', [id]);
+      const row = await db.getFirstAsync<{ seq: number }>('SELECT seq FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
       if (!row) {
         return;
       }
       await db.runAsync(
         `UPDATE outbox_mutations
            SET status = 'pending', attempts = 0, last_status_code = NULL, last_error = NULL, server_current = NULL
-         WHERE id = ? OR (status = 'needs_attention' AND last_status_code = 424 AND seq > ?)`,
-        [id, row.seq],
+         WHERE user_id = ? AND (id = ? OR (status = 'needs_attention' AND last_status_code = 424 AND seq > ?))`,
+        [this.userId, id, row.seq],
       );
     });
   }
@@ -195,7 +197,7 @@ export class Outbox {
 
   async counts(): Promise<OutboxCounts> {
     const rows = await this.store.all<{ status: MutationStatus; n: number }>(
-      'SELECT status, COUNT(*) AS n FROM outbox_mutations GROUP BY status',
+      'SELECT status, COUNT(*) AS n FROM outbox_mutations WHERE user_id = ? GROUP BY status', [this.userId],
     );
     let pending = 0;
     let needsAttention = 0;

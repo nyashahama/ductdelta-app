@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError, describeError } from '@/api/errors';
 import { normalizeEmail, useSession } from '@/auth/session';
 import { apiConfigured } from '@/config';
-import { useSyncState } from '@/offline/DataProvider';
 import { CodeField } from '@/features/auth/CodeField';
 import { Photo } from '@/ui/Photo';
 import { TopBar } from '@/ui/TopBar';
@@ -17,7 +16,6 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
-  const sync = useSyncState();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const submitting = useRef(false);
@@ -37,7 +35,6 @@ export default function SignIn() {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
-  const unsent = sync.pending + sync.needsAttention;
   const expired = state.status === 'signedOut' && state.reason === 'expired';
 
   async function sendCode() {
@@ -115,9 +112,6 @@ export default function SignIn() {
               </Banner>
             ) : <>
               <Text tone="secondary">{expired ? 'Your session ended. Sign in with the same account to send your saved changes.' : 'Enter your work email to receive a sign-in code.'}</Text>
-              {unsent > 0 && <Banner tone="offline" title={unsent + ' unsent ' + (unsent === 1 ? 'change' : 'changes') + ' saved on this phone'}>
-                Sign in as the same person to send them.
-              </Banner>}
               <TextField label="Work email" testID="email" value={email}
                 onChangeText={(value) => { setEmail(value); setError(null); }}
                 onSubmitEditing={() => { if (!cooldown) void sendCode(); }}

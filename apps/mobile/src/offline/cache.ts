@@ -6,7 +6,7 @@
 import { NetworkError } from '@/api/errors';
 import type { FaultCode, Page } from '@/api/schemas';
 
-import type { LocalStore } from './database';
+import { ownsData, type LocalStore } from './database';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
@@ -17,15 +17,16 @@ export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title
 /** Cap on cached manual page images; least recently opened pages go first. */
 export const pageImageBudgetBytes = 250 * 1024 * 1024;
 
-export const cacheOwnerKey = 'owner_user_id';
+export { cacheOwnerKey } from './database';
 
 export class Cache {
-  constructor(private readonly store: LocalStore) {}
+  constructor(private readonly store: LocalStore, private readonly userId: string | null) {}
 
   async put(table: DocumentTable, id: string, payload: unknown): Promise<void> {
-    await this.store.write((db) =>
-      db.runAsync(`INSERT OR REPLACE INTO ${table} (id, payload_json, updated_at) VALUES (?, ?, ?)`, [id, JSON.stringify(payload), new Date().toISOString()]),
-    );
+    await this.store.transaction(async (db) => {
+      if (!await ownsData(db, this.userId)) return;
+      await db.runAsync(`INSERT OR REPLACE INTO ${table} (id, payload_json, updated_at) VALUES (?, ?, ?)`, [id, JSON.stringify(payload), new Date().toISOString()]);
+    });
   }
 
   async get<T>(table: DocumentTable, id: string): Promise<Cached<T> | null> {
@@ -38,7 +39,10 @@ export class Cache {
 
   /** Saves a whole response (a list page, say) under one key. */
   async putDoc(key: string, payload: object): Promise<void> {
-    await this.putMeta(`doc:${key}`, { payload, savedAt: new Date().toISOString() });
+    await this.store.transaction(async (db) => {
+      if (!await ownsData(db, this.userId)) return;
+      await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [`doc:${key}`, JSON.stringify({ payload, savedAt: new Date().toISOString() })]);
+    });
   }
 
   async getDoc<T extends object>(key: string): Promise<Cached<T> | null> {
@@ -59,8 +63,7 @@ export class Cache {
     const now = new Date().toISOString();
     return this.store.transaction(async (db) => {
       // A response can arrive after sign-out. Check ownership in the write transaction.
-      const owner = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [cacheOwnerKey]);
-      if (owner?.value !== JSON.stringify(userId)) return false;
+      if (userId !== this.userId || !await ownsData(db, userId)) return false;
 
       // Each response contains the full page and citation set for this model.
       await db.runAsync('DELETE FROM cached_model_pages WHERE equipment_model_id = ?', [equipmentModelId]);
@@ -100,8 +103,11 @@ export class Cache {
     return ids.filter((id) => missing.has(id));
   }
 
-  async setPageImage(id: string, uri: string, bytes: number): Promise<void> {
-    await this.store.write((db) => db.runAsync('UPDATE cached_pages SET local_image_uri = ?, image_bytes = ? WHERE id = ?', [uri, bytes, id]));
+  async setPageImage(id: string, uri: string, bytes: number): Promise<boolean> {
+    return this.store.transaction(async (db) => {
+      if (!await ownsData(db, this.userId)) return false;
+      return (await db.runAsync('UPDATE cached_pages SET local_image_uri = ?, image_bytes = ? WHERE id = ?', [uri, bytes, id])).changes > 0;
+    });
   }
 
   async pageImageBytes(): Promise<number> {
@@ -116,6 +122,7 @@ export class Cache {
    */
   async evictPageImages(budget: number, keep: Set<string>): Promise<string[]> {
     return this.store.transaction(async (db) => {
+      if (!await ownsData(db, this.userId)) return [];
       const rows = await db.getAllAsync<{ id: string; local_image_uri: string; image_bytes: number }>(
         'SELECT id, local_image_uri, image_bytes FROM cached_pages WHERE local_image_uri IS NOT NULL ORDER BY last_accessed_at ASC, id ASC',
         [],
@@ -217,6 +224,12 @@ export class Cache {
 
   async pageCount(): Promise<number> {
     const row = await this.store.first<{ n: number }>('SELECT COUNT(*) AS n FROM cached_pages');
+    return row?.n ?? 0;
+  }
+
+  async draftCount(): Promise<number> {
+    if (!this.userId) return 0;
+    const row = await this.store.first<{ n: number }>('SELECT COUNT(*) AS n FROM sync_meta WHERE key GLOB ?', [`draft:${this.userId}:*`]);
     return row?.n ?? 0;
   }
 }

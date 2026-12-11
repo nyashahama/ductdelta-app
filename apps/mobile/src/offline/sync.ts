@@ -131,6 +131,7 @@ export class SyncEngine {
   private running: Promise<void> | null = null;
   private rerun = false;
   private failures = 0;
+  private paused = false;
   private cancelTimer: (() => void) | null = null;
   private readonly now: () => number;
   private readonly random: () => number;
@@ -163,8 +164,17 @@ export class SyncEngine {
     this.set(counts);
   }
 
+  /** Stop replay before signing out, including a batch waiting on an upload. */
+  pause(): void {
+    this.paused = true;
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+    this.resolveAllQueued('retrying');
+  }
+
   /** Clears the blocked state after the person signs in again or updates. */
   unblock(): void {
+    this.paused = false;
     if (this.state.phase === 'blocked') {
       this.set({ phase: 'idle' });
     }
@@ -208,6 +218,7 @@ export class SyncEngine {
   }
 
   trigger(reason: SyncTrigger): Promise<void> {
+    if (this.paused) return Promise.resolve();
     if (this.state.phase === 'blocked' && reason !== 'manual') {
       return this.running ?? Promise.resolve();
     }
@@ -235,6 +246,7 @@ export class SyncEngine {
   }
 
   private backoff(error: unknown): void {
+    if (this.paused) return;
     const message = describeError(error);
     let delay = backoffDelayMs(this.failures, this.random);
     if (error instanceof ApiError && error.retryAfterSeconds) {
@@ -263,6 +275,7 @@ export class SyncEngine {
   private async run(): Promise<void> {
     const { outbox } = this.deps;
     for (;;) {
+      if (this.paused) return;
       if (!this.deps.isOnline()) {
         this.set({ phase: 'offline' });
         this.resolveAllQueued('offline');
@@ -279,6 +292,7 @@ export class SyncEngine {
       const waiting = (await outbox.attachments(batch.map((r) => r.id))).filter((a) => a.uploaded_key === null);
       const refused = new Set<string>();
       for (const attachment of waiting) {
+        if (this.paused) return;
         if (refused.has(attachment.mutation_id)) {
           continue;
         }
@@ -288,6 +302,7 @@ export class SyncEngine {
             content_type: attachment.content_type,
             bytes: attachment.bytes,
           });
+          if (this.paused) return;
           const controller = new AbortController();
           const cancel = this.schedule(() => controller.abort(), uploadTimeoutMs);
           try {
@@ -321,6 +336,10 @@ export class SyncEngine {
       this.set({ phase: 'replaying' });
       const ids = batch.map((r) => r.id);
       await outbox.markSyncing(ids);
+      if (this.paused) {
+        await outbox.retryLater(ids, null, null);
+        return;
+      }
       let results: SyncResult[];
       try {
         results = await this.deps.transport.sync(batch.map(toWire));

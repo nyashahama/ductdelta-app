@@ -1,6 +1,6 @@
 import type { StoredStepCard, Unit } from '@/api/schemas';
-import { cacheOwnerKey, type Cache } from '@/offline/cache';
-import type { LocalStore } from '@/offline/database';
+import type { Cache } from '@/offline/cache';
+import { ownsData, type LocalStore } from '@/offline/database';
 
 export type ReadingDraft = {
   cardSeq: number;
@@ -13,7 +13,7 @@ export type ReadingDraft = {
 
 type SavedReadingDraft = ReadingDraft & { savedAt: string };
 
-const draftKey = (userId: string, sessionId: string) => `reading-draft:${userId}:${sessionId}`;
+const draftKey = (userId: string, sessionId: string) => `draft:${userId}:${sessionId}`;
 
 export function draftForCard(draft: SavedReadingDraft | null | undefined, cardSeq: number | undefined) {
   return draft?.cardSeq === cardSeq ? draft ?? null : null;
@@ -25,8 +25,7 @@ export function readReadingDraft(cache: Cache, userId: string, sessionId: string
 
 export function writeReadingDraft(store: LocalStore, userId: string, sessionId: string, draft: ReadingDraft | null) {
   return store.transaction(async (db) => {
-    const owner = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [cacheOwnerKey]);
-    if (owner?.value !== JSON.stringify(userId)) {
+    if (!await ownsData(db, userId)) {
       return false;
     }
 

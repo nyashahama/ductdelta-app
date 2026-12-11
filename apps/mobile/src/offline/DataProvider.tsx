@@ -13,6 +13,7 @@ import { LocalStore, migrate, wipeTenantData } from './database';
 import { deleteFiles, uploadFile } from './files';
 import { onlineNow, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
+import { deletePageImages } from './pageImages';
 import { SyncEngine, type SyncSnapshot, type SyncTransport } from './sync';
 
 type Data = { store: LocalStore; outbox: Outbox; cache: Cache; engine: SyncEngine };
@@ -75,16 +76,23 @@ export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' |
   }
 }
 
+async function clearPhone(store: LocalStore, discardFor: string | null) {
+  const { files, pages } = await wipeTenantData(store, discardFor);
+  deleteFiles(files);
+  deletePageImages(pages);
+}
+
 function DataLayer({ children }: { children: ReactNode }) {
   const db = useSQLiteContext();
   const queryClient = useQueryClient();
   const { api, onSignOut, state } = useSession();
   const [readyFor, setReadyFor] = useState<string | null>(null);
+  const userId = state.status === 'signedIn' ? state.user.id : null;
+  const store = useMemo(() => new LocalStore(db), [db]);
 
   const data = useMemo<Data>(() => {
-    const store = new LocalStore(db);
-    const outbox = new Outbox(store);
-    const cache = new Cache(store);
+    const outbox = new Outbox(store, userId);
+    const cache = new Cache(store, userId);
     const engine = new SyncEngine({
       outbox,
       transport: transport(api),
@@ -93,26 +101,22 @@ function DataLayer({ children }: { children: ReactNode }) {
       onFilesReleased: deleteFiles,
     });
     return { store, outbox, cache, engine };
-  }, [db, api, queryClient]);
+  }, [store, userId, api, queryClient]);
 
   // Leaving on purpose clears this phone for the next person. An expired
   // session keeps unsent work so the same person can send it after signing in.
   useEffect(
     () =>
       onSignOut(async (reason) => {
+        data.engine.pause();
         queryClient.clear();
-        if (reason === 'signedOut') {
-          const files = (await data.outbox.attachments((await data.outbox.all()).map((r) => r.id))).map((a) => a.local_uri);
-          await wipeTenantData(data.store);
-          deleteFiles(files);
-        }
+        await clearPhone(data.store, reason === 'signedOut' ? userId : null);
         await data.engine.refreshCounts();
         setReadyFor(null);
       }),
-    [onSignOut, queryClient, data],
+    [onSignOut, queryClient, data, userId],
   );
 
-  const userId = state.status === 'signedIn' ? state.user.id : null;
   useEffect(() => {
     if (!userId) {
       void data.engine.refreshCounts();
@@ -121,13 +125,14 @@ function DataLayer({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       const owner = await data.cache.getMeta<string>(cacheOwnerKey);
+      if (cancelled) return;
       if (owner && owner !== userId) {
-        const files = (await data.outbox.attachments((await data.outbox.all()).map((r) => r.id))).map((a) => a.local_uri);
-        await wipeTenantData(data.store);
-        deleteFiles(files);
+        await clearPhone(data.store, null);
       }
+      if (cancelled) return;
       await data.cache.putMeta(cacheOwnerKey, userId);
       await data.outbox.recover();
+      await data.engine.refreshCounts();
       if (!cancelled) {
         data.engine.unblock();
         setReadyFor(userId);
@@ -136,11 +141,13 @@ function DataLayer({ children }: { children: ReactNode }) {
     })();
     return () => {
       cancelled = true;
+      data.engine.pause();
     };
   }, [userId, data]);
 
   useEffect(() => {
     watchNetwork();
+    if (!userId || readyFor !== userId) return;
     const unsubscribe = subscribeNetwork((online) => {
       if (online) {
         void data.engine.trigger('online');
@@ -157,7 +164,7 @@ function DataLayer({ children }: { children: ReactNode }) {
       unsubscribe();
       appState.remove();
     };
-  }, [data]);
+  }, [data, readyFor, userId]);
 
   const gated = userId !== null && readyFor !== userId;
   return <DataContext.Provider value={data}>{gated ? null : children}</DataContext.Provider>;

@@ -71,19 +71,36 @@ export async function prepare(db: SqlDatabase): Promise<LocalStore> {
   return new LocalStore(db);
 }
 
-/** Removes every tenant row so the next person on this phone starts clean. */
-export async function wipeTenantData(store: LocalStore): Promise<void> {
-  await store.transaction(async (db) => {
+export const cacheOwnerKey = 'owner_user_id';
+
+export async function ownsData(db: SqlDatabase, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const owner = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [cacheOwnerKey]);
+  return owner?.value === JSON.stringify(userId);
+}
+
+/**
+ * Clear shared read caches on any change of account. Only an explicit sign-out
+ * can discard the current person's drafts, pending changes and attached files.
+ * Take the file list before the transaction deletes their references.
+ */
+export async function wipeTenantData(store: LocalStore, discardFor: string | null) {
+  return store.transaction(async (db) => {
+    const files = await db.getAllAsync<{ local_uri: string }>(
+      'SELECT local_uri FROM local_attachments JOIN outbox_mutations ON mutation_id = id WHERE user_id = ?', [discardFor],
+    );
+    await db.runAsync('DELETE FROM outbox_mutations WHERE user_id = ?', [discardFor]);
+    const pages = await db.getAllAsync<{ local_image_uri: string }>('SELECT local_image_uri FROM cached_pages WHERE local_image_uri IS NOT NULL', []);
     await db.execAsync(`
-      DELETE FROM local_attachments;
-      DELETE FROM outbox_mutations;
       DELETE FROM cached_jobs;
       DELETE FROM cached_assets;
       DELETE FROM cached_sessions;
       DELETE FROM cached_model_pages;
       DELETE FROM cached_pages;
       DELETE FROM cached_fault_codes;
-      DELETE FROM sync_meta;
+      DELETE FROM sync_meta WHERE key NOT GLOB 'draft:*';
     `);
+    if (discardFor) await db.runAsync('DELETE FROM sync_meta WHERE key GLOB ?', [`draft:${discardFor}:*`]);
+    return { files: files.map((f) => f.local_uri), pages: pages.map((p) => p.local_image_uri) };
   });
 }

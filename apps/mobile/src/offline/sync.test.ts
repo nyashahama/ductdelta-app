@@ -12,7 +12,8 @@ async function setup() {
   const db = nodeDatabase();
   await db.execAsync('PRAGMA foreign_keys = ON');
   await migrate(db);
-  const outbox = new Outbox(new LocalStore(db));
+  await db.runAsync('INSERT INTO sync_meta VALUES (?, ?)', ['owner_user_id', JSON.stringify('tech')]);
+  const outbox = new Outbox(new LocalStore(db), 'tech');
   return { db, outbox };
 }
 
@@ -125,6 +126,28 @@ describe('Outbox', () => {
 });
 
 describe('SyncEngine', () => {
+  it('cannot send an old queue after leaving the account during an upload', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e } = engine(outbox, t);
+    const item = mutation({ attachments: [{ localRef: 'local://a', kind: 'audio', contentType: 'audio/mp4', localUri: 'file:///a', bytes: 1 }] });
+    await outbox.enqueue(item);
+    const upload = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    t.put = async () => { started.resolve(); await upload.promise; };
+    const sending = e.trigger('start');
+    await started.promise;
+    e.pause();
+    upload.resolve();
+    await sending;
+    await e.trigger('foreground');
+    expect(t.batches).toHaveLength(0);
+    expect((await outbox.get(item.id))?.status).toBe('pending');
+    e.unblock();
+    await e.trigger('start');
+    expect(t.batches).toHaveLength(1);
+  });
+
   it('sends a saved mutation and resolves with the server answer', async () => {
     const { outbox } = await setup();
     const t = transport();

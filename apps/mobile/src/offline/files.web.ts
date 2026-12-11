@@ -33,6 +33,9 @@ export async function uploadFile(uri: string, url: string, headers: Record<strin
 
 export function deleteFiles(uris: string[]): void {
   for (const uri of uris) {
+    const preview = previews.get(uri);
+    if (preview) URL.revokeObjectURL(preview);
+    previews.delete(uri);
     blobs.delete(uri);
   }
 }

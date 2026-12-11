@@ -4,6 +4,7 @@ import { Cache } from './cache';
 import { LocalStore, migrate, wipeTenantData } from './database';
 import { migrations } from './migrations';
 import { nodeDatabase } from './nodeDatabase.testutil';
+import { Outbox } from './outbox';
 
 const model = '0190a6e4-0000-7000-8000-00000000d001';
 
@@ -34,12 +35,36 @@ const code: FaultCode = {
 async function setup() {
   const db = nodeDatabase();
   await migrate(db);
-  const cache = Object.assign(new Cache(new LocalStore(db)), { db });
+  const cache = Object.assign(new Cache(new LocalStore(db), 'tech'), { db });
   await cache.putMeta('owner_user_id', 'tech');
   return cache;
 }
 
 describe('Cache library', () => {
+  it('fences delayed job lists, details, files and writes when another technician signs in', async () => {
+    const { db } = await setup();
+    const store = new LocalStore(db);
+    const previous = new Cache(store, 'tech');
+    const outbox = new Outbox(store, 'tech');
+    await previous.putDoc('jobs:me', { items: ['mine'] });
+    expect(await previous.getDoc('jobs:me')).toMatchObject({ items: ['mine'] });
+    await previous.putLibrary('tech', model, [page(1)], []);
+    await previous.setPageImage(page(1).id, 'file:///old-page', 25);
+    const removed = await wipeTenantData(store, null);
+    const current = new Cache(store, 'next-tech');
+    await current.putMeta('owner_user_id', 'next-tech');
+    await current.putDoc('jobs:me', { items: ['new'] });
+    await previous.putDoc('jobs:me', { items: ['old'] });
+    await previous.put('cached_jobs', 'old', { id: 'old' });
+    await previous.put('cached_sessions', 'old', { id: 'old' });
+    expect(await current.getDoc('jobs:me')).toMatchObject({ items: ['new'] });
+    expect(await current.get('cached_jobs', 'old')).toBeNull();
+    expect(await current.get('cached_sessions', 'old')).toBeNull();
+    expect(removed.pages).toEqual(['file:///old-page']);
+    await expect(outbox.enqueue({ id: 'late', method: 'POST', resourceId: 'late', path: '/v1/jobs', body: {} })).rejects.toThrow();
+    expect(await outbox.all()).toEqual([]);
+  });
+
   it('finds fault codes and page text offline, escaping LIKE wildcards', async () => {
     const cache = await setup();
     await cache.putLibrary('tech', model, [page(1, 'Check the low pressure switch'), page(2, 'Fan motor wiring 50% speed')], [code]);
@@ -101,10 +126,10 @@ describe('Cache library', () => {
     }
     await migrate(db);
     const store = new LocalStore(db);
-    const cache = new Cache(store);
+    const cache = new Cache(store, 'tech');
     expect((await cache.searchOffline(code.code, model)).faultCodes).toHaveLength(1);
     expect((await cache.searchOffline('compressor', model)).pages).toHaveLength(2);
-    await wipeTenantData(store);
+    await wipeTenantData(store, null);
     expect(await store.all('SELECT * FROM cached_model_pages')).toEqual([]);
   });
 
