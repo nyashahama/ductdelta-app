@@ -103,7 +103,7 @@ func (q *Queries) RevokeTenantSessions(ctx context.Context, tenantID pgtype.UUID
 const seedEquipmentModel = `-- name: SeedEquipmentModel :exec
 INSERT INTO equipment_models(manufacturer_id,family,model_pattern,kind)
 SELECT id,$1::text,$2::text,$3::text FROM manufacturers WHERE name=$4
-ON CONFLICT(manufacturer_id,family) DO NOTHING
+ON CONFLICT(manufacturer_id,family) WHERE contributed_by IS NULL DO NOTHING
 `
 
 type SeedEquipmentModelParams struct {

@@ -13,9 +13,14 @@ SELECT id FROM manufacturers WHERE name = sqlc.arg(name);
 -- name: InsertCatalogueManufacturer :exec
 INSERT INTO manufacturers (name) VALUES ($1) ON CONFLICT (name) DO NOTHING;
 
+-- A family already visible to the tenant (an operator entry or its own) is
+-- not contributed again.
 -- name: InsertCatalogueModel :one
 INSERT INTO equipment_models (id, manufacturer_id, family, model_pattern, kind)
-VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING
+SELECT sqlc.arg(id), sqlc.arg(manufacturer_id), sqlc.arg(family), sqlc.arg(model_pattern), sqlc.arg(kind)
+WHERE NOT EXISTS (SELECT 1 FROM equipment_models
+                  WHERE manufacturer_id = sqlc.arg(manufacturer_id) AND family = sqlc.arg(family))
+ON CONFLICT DO NOTHING
 RETURNING id;
 
 -- name: CatalogueModelByID :one

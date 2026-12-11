@@ -126,6 +126,7 @@ ductdelta-export-<export_id>/
 │   ├── users.ndjson              active + deactivated users (no token hashes)
 │   ├── sites.ndjson
 │   ├── assets.ndjson
+│   ├── equipment_models.ndjson   models this tenant contributed to the catalogue
 │   ├── documents.ndjson
 │   ├── document_models.ndjson
 │   ├── jobs.ndjson

@@ -233,6 +233,11 @@ func TestTenantDataHTTP(t *testing.T) {
 	}
 
 	runSQL(t, ctx, owner, `UPDATE sites SET create_fingerprint=decode(repeat('ab',32),'hex') WHERE tenant_id=$1`, tenant)
+	runSQL(t, ctx, owner, `INSERT INTO manufacturers(name) VALUES('Export Synthetic')`)
+	runSQL(t, ctx, owner, `INSERT INTO equipment_models(manufacturer_id,family,model_pattern,kind,contributed_by)
+		SELECT id,'Own contribution','^OWN','other',$1::uuid FROM manufacturers WHERE name='Export Synthetic'
+		UNION ALL SELECT id,'Foreign contribution','^FOR','other',$2::uuid FROM manufacturers WHERE name='Export Synthetic'
+		UNION ALL SELECT id,'Operator entry','^OPR','other',NULL FROM manufacturers WHERE name='Export Synthetic'`, tenant, other)
 	runSQL(t, ctx, owner, `INSERT INTO fix_records(id,tenant_id,job_id,asset_id,symptom,root_cause,action,confirmed_by,editable_until,create_fingerprint)
 		SELECT uuidv7(),tenant_id,id,asset_id,'Synthetic symptom','Synthetic cause','Synthetic repair',$2,now(),decode(repeat('ab',32),'hex')
 		FROM jobs WHERE tenant_id=$1 AND external_ref='job-1'`, tenant, user)
@@ -291,6 +296,10 @@ func TestTenantDataHTTP(t *testing.T) {
 		!bytes.Contains(members["tables/jobs.ndjson"], []byte("Repaired wiring")) ||
 		!bytes.Contains(members["manifest.json"], []byte(`"file_count": 2`)) {
 		t.Fatalf("unexpected archive rows or manifest: sites=%s jobs=%s manifest=%s", members["tables/sites.ndjson"], members["tables/jobs.ndjson"], members["manifest.json"])
+	}
+	if models := members["tables/equipment_models.ndjson"]; !bytes.Contains(models, []byte("Own contribution")) ||
+		!bytes.Contains(models, []byte("Export Synthetic")) || bytes.Contains(models, []byte("Foreign contribution")) || bytes.Contains(models, []byte("Operator entry")) {
+		t.Fatalf("exported catalogue contributions = %s", models)
 	}
 	if _, ok := members["tables/auth_sessions.ndjson"]; ok {
 		t.Fatal("archive includes auth sessions")

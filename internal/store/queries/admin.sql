@@ -23,4 +23,4 @@ INSERT INTO manufacturers(name) VALUES($1) ON CONFLICT(name) DO NOTHING;
 -- name: SeedEquipmentModel :exec
 INSERT INTO equipment_models(manufacturer_id,family,model_pattern,kind)
 SELECT id,sqlc.arg(family)::text,sqlc.arg(model_pattern)::text,sqlc.arg(kind)::text FROM manufacturers WHERE name=sqlc.arg(manufacturer)
-ON CONFLICT(manufacturer_id,family) DO NOTHING;
+ON CONFLICT(manufacturer_id,family) WHERE contributed_by IS NULL DO NOTHING;

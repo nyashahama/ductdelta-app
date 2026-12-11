@@ -202,9 +202,12 @@ func TestEquipmentCatalogueRolesAndAssetMatching(t *testing.T) {
 	if _, _, err := f.app.CreateEquipmentModel(ctx, f.lead, model); !errors.Is(err, domain.ErrIdempotencyMismatch) {
 		t.Fatalf("mismatched model retry = %v", err)
 	}
-	items, err := f.app.EquipmentModels(ctx, f.other, "voyager")
-	if err != nil || len(items) != 1 || items[0].ID != modelID {
-		t.Fatalf("global catalogue search = %+v, %v", items, err)
+	if items, err := f.app.EquipmentModels(ctx, f.tech, "voyager"); err != nil || len(items) != 1 || items[0].ID != modelID {
+		t.Fatalf("own catalogue search = %+v, %v", items, err)
+	}
+	// A tenant's contribution is private to that tenant.
+	if items, err := f.app.EquipmentModels(ctx, f.other, "voyager"); err != nil || len(items) != 0 {
+		t.Fatalf("foreign tenant sees contribution = %+v, %v", items, err)
 	}
 	jobID := createFixJob(t, f)
 	job, err := f.app.JobDetail(ctx, f.tech, jobID)
@@ -247,6 +250,20 @@ func TestForeignCatalogueContributionCannotCaptureAssetMatching(t *testing.T) {
 		t.Fatalf("asset matched a foreign contribution: %+v, %v", job.Asset, err)
 	}
 
+	if items, err := f.app.EquipmentModels(ctx, f.lead, "voyager"); err != nil || len(items) != 1 || items[0].ID != ownID {
+		t.Fatalf("catalogue lists a foreign contribution: %+v, %v", items, err)
+	}
+	foreignLink := domain.AssetInput{ID: mustAssetID(t, "01999724-7596-7707-8a20-fd53f31d5d35"),
+		SiteID: mustSiteID(t, "01999724-7596-7707-8a20-fd53f31d5d01"), EquipmentModelID: &foreignID, ManufacturerText: "Trane", ModelText: "YSC"}
+	if _, _, err := f.app.CreateAsset(ctx, f.tech, foreignLink); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("asset linked a foreign model: %v", err)
+	}
+	// The database refuses the link even for writers that skip the visibility check.
+	if _, err := f.owner.Exec(ctx, `INSERT INTO assets (id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text)
+		VALUES (uuidv7(),$1,$2,$3,'Trane','YSC')`, f.tech.TenantID.String(), "01999724-7596-7707-8a20-fd53f31d5d01", foreignID.String()); err == nil {
+		t.Fatal("database accepted a link to a foreign contribution")
+	}
+
 	// The contributing tenant still matches its own, longer entry.
 	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d33")
 	assetID, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5d34")
@@ -284,4 +301,58 @@ func TestAssetConfirmationUsesJobVersionAndRollsBack(t *testing.T) {
 	if err != nil || confirmed.AssetID == nil || *confirmed.AssetID != assetID || confirmed.Version != job.Version+1 {
 		t.Fatalf("confirmation = %+v, %v", confirmed, err)
 	}
+}
+
+func TestCatalogueContributionsDeferToOperatorEntriesAndLeaveWithTheirTenant(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	var operatorID string
+	if err := f.owner.QueryRow(ctx, `WITH m AS (INSERT INTO manufacturers (name) VALUES ('Carrier') RETURNING id)
+		INSERT INTO equipment_models (manufacturer_id,family,model_pattern,kind) SELECT id,'48TC','^48TC','rooftop' FROM m
+		RETURNING id::text`).Scan(&operatorID); err != nil {
+		t.Fatal(err)
+	}
+	// Contributing an operator family returns the operator entry rather than a private copy.
+	copyID, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d41")
+	model, created, err := f.app.CreateEquipmentModel(ctx, f.lead, domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: copyID, Manufacturer: "Carrier", Family: "48TC", Kind: "rooftop"}, ModelPattern: "^48TC",
+	})
+	if err != nil || created || model.ID.String() != operatorID {
+		t.Fatalf("operator family contribution = %+v, %t, %v", model, created, err)
+	}
+
+	// Offboarding removes the tenant's private contributions.
+	var departing string
+	if err := f.owner.QueryRow(ctx, `INSERT INTO tenants (name) VALUES ('Departing contractor') RETURNING id::text`).Scan(&departing); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.owner.Exec(ctx, `INSERT INTO equipment_models (manufacturer_id,family,model_pattern,kind,contributed_by)
+		SELECT id,'Private','^PV','other',$1 FROM manufacturers WHERE name='Carrier'`, departing); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.owner.Exec(ctx, `DELETE FROM tenants WHERE id=$1`, departing); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := f.owner.QueryRow(ctx, `SELECT count(*) FROM equipment_models WHERE contributed_by=$1`, departing).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("offboarded tenant left %d contributions, %v", left, err)
+	}
+}
+
+func mustAssetID(t *testing.T, raw string) domain.AssetID {
+	t.Helper()
+	id, err := domain.ParseAssetID(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func mustSiteID(t *testing.T, raw string) domain.SiteID {
+	t.Helper()
+	id, err := domain.ParseSiteID(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
