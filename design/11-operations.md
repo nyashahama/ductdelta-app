@@ -59,6 +59,7 @@ Prometheus metrics (low-cardinality labels only — **never** `tenant_id`, `user
 - `ductdelta_step_safety_actions_total{action}` (`safety_injected`, `unverified_citation`, `conclude_downgraded`, `bypass_regenerated`, `escalated`)
 - `ductdelta_llm_calls_total{purpose, model, outcome}` and `ductdelta_llm_cost_usd_total{purpose, model}`
 - `ductdelta_river_jobs_total{kind, state}` and `ductdelta_river_queue_oldest_seconds{queue}`
+- `ductdelta_storage_used_percent` and `ductdelta_storage_observation_age_seconds` (worker)
 - `ductdelta_pending_leases_expired_total` and `ductdelta_sse_streams_active`
 - Alert on an increase in `ductdelta_model_budget_warnings_total`. The corresponding `model_budget_alert` audit entry identifies the tenant, its local calendar day, spend and budget. The database records one warning per tenant per day.
 
@@ -122,6 +123,9 @@ check again after one minute without spending retry attempts. Report a newer rea
 below 90% to resume. Older readings cannot overwrite a newer one. The application
 allows ingestion until the first reading. A recorded high reading remains in force
 until a newer healthy one arrives, so monitor the age of the provider signal.
+The worker publishes the last reading as `ductdelta_storage_used_percent` and its
+age as `ductdelta_storage_observation_age_seconds`. Alert when the age exceeds the
+provider's reporting interval plus a margin while usage is above 70%.
 
 ## Archiving originals before removal
 

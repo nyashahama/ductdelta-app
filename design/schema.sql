@@ -1704,3 +1704,14 @@ CREATE TRIGGER tenants_delete_catalogue_contributions AFTER DELETE ON public.ten
 -- from everyone else's, so flooding an address cannot lock out its devices.
 ALTER TABLE public.auth_codes ADD COLUMN known_device boolean NOT NULL DEFAULT false;
 
+
+-- 00095_storage_observation.sql
+-- Lets the worker publish the last provider reading and its age as metrics.
+CREATE FUNCTION storage_usage_observation(OUT used_percent float8, OUT age_seconds float8)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT used_percent::float8, extract(epoch FROM clock_timestamp() - observed_at)::float8
+  FROM public.managed_storage_usage WHERE singleton;
+$$;
+REVOKE ALL ON FUNCTION storage_usage_observation() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION storage_usage_observation() TO ductdelta_app;
+

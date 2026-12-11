@@ -162,7 +162,11 @@ func run(ctx context.Context, cfg config.Config, sender email.Sender) error {
 	observerDone := make(chan struct{})
 	go func() {
 		defer close(observerDone)
-		observeJobs(observerCtx, logger, events, func(ctx context.Context) (map[string]float64, error) { return store.QueueAges(ctx, pool) })
+		observeJobs(observerCtx, logger, events,
+			func(ctx context.Context) (map[string]float64, error) { return store.QueueAges(ctx, pool) },
+			func(ctx context.Context) (store.StorageReading, bool, error) {
+				return store.StorageObservation(ctx, pool)
+			})
 	}()
 	defer func() { stopObserver(); <-observerDone }()
 	if err := client.Start(context.WithoutCancel(ctx)); err != nil {

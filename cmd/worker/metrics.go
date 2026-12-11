@@ -6,10 +6,12 @@ import (
 	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/observe"
+	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/riverqueue/river"
 )
 
-func observeJobs(ctx context.Context, log *slog.Logger, events <-chan *river.Event, queueAge func(context.Context) (map[string]float64, error)) {
+func observeJobs(ctx context.Context, log *slog.Logger, events <-chan *river.Event, queueAge func(context.Context) (map[string]float64, error),
+	storage func(context.Context) (store.StorageReading, bool, error)) {
 	refresh := func() {
 		read, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -18,10 +20,19 @@ func observeJobs(ctx context.Context, log *slog.Logger, events <-chan *river.Eve
 			if ctx.Err() == nil {
 				log.Warn("read queue age", "error", err)
 			}
-			return
 		}
 		for queue, seconds := range ages {
 			observe.QueueAge(queue, seconds)
+		}
+		reading, ok, err := storage(read)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Warn("read storage observation", "error", err)
+			}
+			return
+		}
+		if ok {
+			observe.StorageReading(reading.UsedPercent, reading.Age)
 		}
 	}
 	refresh()

@@ -27,9 +27,11 @@ var librarySearches = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "duc
 var budgetWarnings = prometheus.NewCounter(prometheus.CounterOpts{Name: "ductdelta_model_budget_warnings_total", Help: "Tenant-local days reaching eighty percent of the model budget."})
 var leases = prometheus.NewCounter(prometheus.CounterOpts{Name: "ductdelta_pending_leases_expired_total", Help: "Expired step leases taken over by this process."})
 var streams = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ductdelta_sse_streams_active", Help: "Open diagnosis streams."})
+var storageUsed = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ductdelta_storage_used_percent", Help: "Last recorded database volume usage."})
+var storageAge = prometheus.NewGauge(prometheus.GaugeOpts{Name: "ductdelta_storage_observation_age_seconds", Help: "Age of the last recorded database volume usage."})
 
 func init() {
-	registry.MustRegister(requests, duration, steps, safety, calls, costs, jobs, oldest, leases, streams, budgetWarnings, librarySearches)
+	registry.MustRegister(requests, duration, steps, safety, calls, costs, jobs, oldest, leases, streams, budgetWarnings, librarySearches, storageUsed, storageAge)
 }
 func HTTP(pattern, method string, status int, elapsed time.Duration) {
 	if _, path, ok := strings.Cut(pattern, " "); ok {
@@ -90,7 +92,14 @@ func RiverJob(kind, state string) {
 	jobs.WithLabelValues(kind, state).Inc()
 }
 func QueueAge(queue string, seconds float64) { oldest.WithLabelValues(queue).Set(seconds) }
-func Handler() http.Handler                  { return promhttp.HandlerFor(registry, promhttp.HandlerOpts{}) }
+
+// StorageReading publishes the reading that decides whether ingestion pauses.
+// A high reading stays in force until a newer one arrives, so alert on its age.
+func StorageReading(usedPercent float64, age time.Duration) {
+	storageUsed.Set(usedPercent)
+	storageAge.Set(age.Seconds())
+}
+func Handler() http.Handler { return promhttp.HandlerFor(registry, promhttp.HandlerOpts{}) }
 func Listen(addr string, log *slog.Logger) (func(), error) {
 	if addr == "" {
 		return func() {}, nil
