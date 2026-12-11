@@ -1,0 +1,138 @@
+import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+
+import { haptics } from './haptics';
+import { Icon, type IconName } from './Icon';
+import { PressableScale } from './Pressable';
+import { Text } from './Text';
+import { color, radius, space, touch } from './tokens';
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'quiet';
+
+type Props = {
+  label: string;
+  onPress: () => void;
+  variant?: ButtonVariant;
+  size?: 'regular' | 'large';
+  icon?: IconName;
+  iconRight?: IconName;
+  loading?: boolean;
+  disabled?: boolean;
+  block?: boolean;
+  accessibilityHint?: string;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+};
+
+const looks: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
+  primary: { bg: color.action.primary, fg: color.action.onPrimary },
+  secondary: { bg: color.action.secondaryBg, fg: color.action.onSecondary },
+  ghost: { bg: 'transparent', fg: color.text.link, border: color.border.strong },
+  danger: { bg: color.danger.solid, fg: color.text.inverse },
+  quiet: { bg: 'transparent', fg: color.text.link },
+};
+
+export function Button({
+  label,
+  onPress,
+  variant = 'primary',
+  size = 'regular',
+  icon,
+  iconRight,
+  loading,
+  disabled,
+  block,
+  accessibilityHint,
+  testID,
+  style,
+}: Props) {
+  const look = looks[variant];
+  const inactive = disabled || loading;
+  return (
+    <PressableScale
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: !!inactive, busy: !!loading }}
+      disabled={inactive}
+      onPress={() => {
+        if (variant === 'primary' || variant === 'danger') {
+          haptics.press();
+        } else {
+          haptics.tap();
+        }
+        onPress();
+      }}
+      hitSlop={size === 'regular' ? 4 : 0}
+      style={[
+        styles.base,
+        {
+          minHeight: size === 'large' ? touch.primary : touch.min,
+          backgroundColor: look.bg,
+          borderColor: look.border ?? 'transparent',
+          borderWidth: look.border ? 1.5 : 0,
+          paddingHorizontal: variant === 'quiet' ? space.sm : space.xl,
+          opacity: disabled && !loading ? 0.45 : 1,
+        },
+        block && styles.block,
+        style,
+      ]}
+    >
+      <View style={styles.row}>
+        {loading ? (
+          <ActivityIndicator color={look.fg} />
+        ) : (
+          <>
+            {icon ? <Icon name={icon} size={22} tint={look.fg} /> : null}
+            <Text chrome variant={size === 'large' ? 'headline' : 'bodyStrong'} style={{ color: look.fg }} numberOfLines={2} align="center">
+              {label}
+            </Text>
+            {iconRight ? <Icon name={iconRight} size={22} tint={look.fg} /> : null}
+          </>
+        )}
+      </View>
+    </PressableScale>
+  );
+}
+
+/** A round icon-only control, at least 48 dp. */
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  tone = 'plain',
+  size = touch.min,
+  testID,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  tone?: 'plain' | 'filled' | 'tinted' | 'inverse';
+  size?: number;
+  testID?: string;
+}) {
+  const bg = { plain: 'transparent', filled: color.action.primary, tinted: color.action.secondaryBg, inverse: 'rgba(0,0,0,0.45)' }[tone];
+  const fg = { plain: color.text.primary, filled: color.action.onPrimary, tinted: color.action.onSecondary, inverse: color.text.inverse }[tone];
+  return (
+    <PressableScale
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={6}
+      onPress={() => {
+        haptics.tap();
+        onPress();
+      }}
+      style={[styles.icon, { width: size, height: size, borderRadius: size / 2, backgroundColor: bg }]}
+    >
+      <Icon name={icon} size={Math.round(size * 0.5)} tint={fg} />
+    </PressableScale>
+  );
+}
+
+const styles = StyleSheet.create({
+  base: { borderRadius: radius.button, alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm },
+  block: { alignSelf: 'stretch' },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  icon: { alignItems: 'center', justifyContent: 'center' },
+});

@@ -1,0 +1,82 @@
+import type { ReactNode } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { ReduceMotion, SlideInDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { IconButton } from './Button';
+import { Text } from './Text';
+import { color, radius, space } from './tokens';
+
+/** A bottom sheet for one focused choice: skip reasons, feedback, a quick note. */
+export function Sheet({
+  visible,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  testID,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  testID?: string;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+        <Animated.View
+          testID={testID}
+          entering={SlideInDown.springify().damping(20).stiffness(220).reduceMotion(ReduceMotion.System)}
+          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
+          accessibilityViewIsModal
+        >
+          <View style={styles.grabber} />
+          <View style={styles.header}>
+            <View style={styles.headerText}>
+              <Text variant="title3" accessibilityRole="header">
+                {title}
+              </Text>
+              {subtitle ? (
+                <Text variant="callout" tone="secondary">
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <IconButton icon="close" label="Close" onPress={onClose} tone="tinted" size={40} />
+          </View>
+          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} keyboardShouldPersistTaps="handled" bounces={false}>
+            {children}
+          </ScrollView>
+          {footer ? <View style={styles.footer}>{footer}</View> : null}
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: color.overlay },
+  sheet: {
+    backgroundColor: color.bg.canvas,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    paddingHorizontal: space.xl,
+    maxHeight: '88%',
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+  },
+  grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: color.border.subtle, marginTop: space.sm, marginBottom: space.md },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.md },
+  headerText: { flex: 1, gap: space.xs },
+  body: { flexGrow: 0 },
+  bodyContent: { gap: space.sm, paddingBottom: space.md },
+  footer: { paddingTop: space.md, gap: space.sm },
+});
