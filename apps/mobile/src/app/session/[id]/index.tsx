@@ -254,7 +254,7 @@ export default function SessionScreen() {
                     {lead.cause}
                   </Text>
                 </Text>
-                <Meter value={lead.likelihood} />
+                <Meter value={lead.likelihood} label={`Likelihood of ${lead.cause}`} />
               </View>
               <Text variant="subhead" tone="action" style={styles.bold}>
                 {percent(lead.likelihood)}

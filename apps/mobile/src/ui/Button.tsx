@@ -19,6 +19,9 @@ type Props = {
   disabled?: boolean;
   block?: boolean;
   accessibilityHint?: string;
+  /** "tab" for a segment of a SegmentedControl; `selected` then marks the current one. */
+  role?: 'button' | 'tab';
+  selected?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
@@ -42,6 +45,8 @@ export function Button({
   disabled,
   block,
   accessibilityHint,
+  role = 'button',
+  selected,
   testID,
   style,
 }: Props) {
@@ -50,10 +55,10 @@ export function Button({
   return (
     <PressableScale
       testID={testID}
-      accessibilityRole="button"
+      accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: !!inactive, busy: !!loading }}
+      accessibilityState={{ disabled: !!inactive, busy: !!loading, selected }}
       disabled={inactive}
       onPress={() => {
         if (variant === 'primary' || variant === 'danger') {

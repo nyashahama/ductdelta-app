@@ -83,7 +83,8 @@ export default function SignIn() {
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[styles.content, { paddingTop: insets.top + space.xxxl, paddingBottom: insets.bottom + space.xl }]}>
         <Animated.View entering={FadeInDown.duration(380).reduceMotion(ReduceMotion.System)} style={styles.brand}>
-          <Image source={require('../../assets/brand-mark.png')} style={styles.mark} accessibilityIgnoresInvertColors accessible={false} />
+          {/* Decorative. expo-image's web <img> takes its alt from accessibilityLabel, not alt. */}
+          <Image source={require('../../assets/brand-mark.png')} style={styles.mark} accessibilityLabel="" accessibilityIgnoresInvertColors accessible={false} />
           <Text variant="title3" style={styles.wordmark}>
             DuctDelta
           </Text>

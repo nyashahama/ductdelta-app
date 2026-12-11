@@ -128,7 +128,7 @@ export function HypothesesSheet({ visible, onClose, hypotheses }: { visible: boo
                 {percent(h.likelihood)}
               </Text>
             </View>
-            <Meter value={h.likelihood} tone={index === 0 ? 'brand' : 'unverified'} />
+            <Meter value={h.likelihood} label={`Likelihood of ${h.cause}`} tone={index === 0 ? 'brand' : 'unverified'} />
           </View>
         ))
       )}

@@ -2,14 +2,15 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion, ZoomIn } from 'react-native-reanimated';
 
 import type { Conclusion, StoredStepCard } from '@/api/schemas';
-import { Banner, color, Icon, Meter, radius, space, Text } from '@/ui';
+import { color, Icon, Meter, radius, space, Text } from '@/ui';
 import { percent } from '@/ui/format';
 
-import { Citations } from './StepCardView';
+import { Citations, SafetyNote } from './StepCardView';
 
 export function ConclusionCard({ conclusion, card }: { conclusion: Conclusion; card: StoredStepCard | null }) {
   return (
     <Animated.View entering={FadeInDown.duration(360).springify().damping(16).reduceMotion(ReduceMotion.System)} style={styles.root} testID="conclusion">
+      {card ? <SafetyNote card={card} /> : null}
       <View style={styles.head}>
         <Animated.View entering={ZoomIn.delay(120).duration(260).reduceMotion(ReduceMotion.System)} style={styles.badge}>
           <Icon name="check-decagram" size={30} tint={color.text.inverse} />
@@ -23,7 +24,7 @@ export function ConclusionCard({ conclusion, card }: { conclusion: Conclusion; c
       </Text>
       <View style={styles.confidence}>
         <View style={styles.flex}>
-          <Meter value={conclusion.confidence} tone="verified" />
+          <Meter value={conclusion.confidence} label="Confidence" tone="verified" />
         </View>
         <Text variant="bodyStrong" tone="verified" style={styles.tabular}>
           {`${percent(conclusion.confidence)} confident`}
@@ -60,11 +61,6 @@ export function ConclusionCard({ conclusion, card }: { conclusion: Conclusion; c
         </View>
       ) : null}
 
-      {card?.safety.length ? (
-        <Banner tone="safety" title="Safety first">
-          {card.safety.join('\n')}
-        </Banner>
-      ) : null}
       {card ? <Citations card={card} /> : null}
     </Animated.View>
   );

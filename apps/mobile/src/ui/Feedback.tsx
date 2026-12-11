@@ -79,11 +79,12 @@ export function Skeleton({ width = '100%', height = 16, radiusSize = 8 }: { widt
 }
 
 /** A horizontal meter for likelihood and confidence values from 0 to 1. */
-export function Meter({ value, tone = 'brand' }: { value: number; tone?: 'brand' | 'unverified' | 'verified' }) {
+/** A likelihood or confidence bar. `label` names what it measures for screen readers. */
+export function Meter({ value, label, tone = 'brand' }: { value: number; label: string; tone?: 'brand' | 'unverified' | 'verified' }) {
   const fill = { brand: color.action.primary, unverified: color.unverified.border, verified: color.verified.border }[tone];
   const clamped = Math.max(0, Math.min(1, value));
   return (
-    <View style={styles.meter} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}>
+    <View style={styles.meter} accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}>
       <View style={[styles.meterFill, { width: `${clamped * 100}%`, backgroundColor: fill }]} />
     </View>
   );
@@ -108,6 +109,8 @@ export function SegmentedControl<T extends string>({
           <View key={option.value} style={styles.segmentSlot}>
             <Button
               label={option.label}
+              role="tab"
+              selected={selected}
               variant={selected ? 'primary' : 'quiet'}
               onPress={() => {
                 if (!selected) {

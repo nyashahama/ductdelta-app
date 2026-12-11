@@ -63,31 +63,39 @@ export function Citations({ card }: { card: StoredStepCard }) {
   );
 }
 
+/** Lockout and PPE lines. They lead every card that has them (design/17-mobile.md §6). */
+export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'safety_added_by_server'> }) {
+  if (card.safety.length === 0) {
+    return null;
+  }
+  return (
+    <Banner tone="safety" title="Safety first" testID="safety">
+      <View style={styles.safetyList}>
+        {card.safety.map((line) => (
+          <View key={line} style={styles.safetyRow}>
+            <Text variant="bodyStrong" tone="safety">
+              •
+            </Text>
+            <Text variant="bodyStrong" tone="safety" style={styles.flex}>
+              {line}
+            </Text>
+          </View>
+        ))}
+        {card.safety_added_by_server ? (
+          <Text variant="footnote" tone="safety">
+            Added by DuctDelta’s safety check.
+          </Text>
+        ) : null}
+      </View>
+    </Banner>
+  );
+}
+
 export function StepCardView({ card }: { card: StoredStepCard }) {
   const look = stepKindLook[card.kind];
   return (
     <Animated.View key={card.seq} entering={FadeInDown.duration(320).springify().damping(18).reduceMotion(ReduceMotion.System)} style={styles.card} testID="step-card">
-      {card.safety.length > 0 ? (
-        <Banner tone="safety" title="Safety first" testID="safety">
-          <View style={styles.safetyList}>
-            {card.safety.map((line) => (
-              <View key={line} style={styles.safetyRow}>
-                <Text variant="bodyStrong" tone="safety">
-                  •
-                </Text>
-                <Text variant="bodyStrong" tone="safety" style={styles.flex}>
-                  {line}
-                </Text>
-              </View>
-            ))}
-            {card.safety_added_by_server ? (
-              <Text variant="footnote" tone="safety">
-                Added by DuctDelta’s safety check.
-              </Text>
-            ) : null}
-          </View>
-        </Banner>
-      ) : null}
+      <SafetyNote card={card} />
 
       <View style={styles.kicker}>
         <View style={styles.kickerIcon}>
