@@ -235,25 +235,6 @@ export default function SessionScreen() {
               tintColor={color.action.primary} colors={[color.action.primary]} />}
         >
           <SyncBanner />
-          {lead && view.status === 'active' ? (
-            <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button" accessibilityLabel={`Likely: ${lead.cause}, ${percent(lead.likelihood)}. Show all`} style={styles.lead} testID="hypothesis-pill">
-              <Icon name="lightbulb-on-outline" size={20} tint={color.action.primary} />
-              <View style={styles.flex}>
-                <Text variant="subhead" numberOfLines={1}>
-                  <Text variant="subhead" tone="secondary">
-                    Likely:{' '}
-                  </Text>
-                  <Text variant="subhead" style={styles.bold}>
-                    {lead.cause}
-                  </Text>
-                </Text>
-                <Meter value={lead.likelihood} label={`Likelihood of ${lead.cause}`} />
-              </View>
-              <Text variant="subhead" tone="action" style={styles.bold}>
-                {percent(lead.likelihood)}
-              </Text>
-            </PressableScale>
-          ) : null}
           {error ? (
             <Banner tone="danger" title="That answer was not accepted">
               {error}
@@ -320,6 +301,25 @@ export default function SessionScreen() {
               </Text>
               <Text variant="body">{view.symptom}</Text>
             </View>
+          ) : null}
+          {lead && view.status === 'active' ? (
+            <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button" accessibilityLabel={`Likely: ${lead.cause}, ${percent(lead.likelihood)}. Show all`} style={styles.lead} testID="hypothesis-pill">
+              <Icon name="lightbulb-on-outline" size={20} tint={color.action.primary} />
+              <View style={styles.flex}>
+                <Text variant="subhead">
+                  <Text variant="subhead" tone="secondary">
+                    Likely:{' '}
+                  </Text>
+                  <Text variant="subhead" style={styles.bold}>
+                    {lead.cause}
+                  </Text>
+                </Text>
+                <Meter value={lead.likelihood} label={`Likelihood of ${lead.cause}`} />
+              </View>
+              <Text variant="subhead" tone="action" style={styles.bold}>
+                {percent(lead.likelihood)}
+              </Text>
+            </PressableScale>
           ) : null}
           <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => setSheet('correct')} />
         </ScrollView>

@@ -300,7 +300,15 @@ The sign-in photo is bundled for offline display and comes from the [marketing p
 Manual results align fault codes and page numbers in the first column. Model filters
 apply to both online and saved results. Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Safety notes use the full text column above
-the step and the conclusion. Primary actions align with the reading column.
+the step and the conclusion. On the active step, the technician sees what to do before
+the assistant's likely cause. A source row includes the claim and opens its manual page
+or past fix. Unconfirmed sources say so.
+
+The reading editor starts blank. The unit selector sits beside the digits. Twelve
+keys occupy four fixed rows of three, with at least 64 dp per key. The expected
+value and an available range comparison stay beside the reading. Opening a source
+and going back restores the unsubmitted digits, unit and confirmation for that step.
+Only the Record button submits the reading.
 
 ## 7. Web verification build
 

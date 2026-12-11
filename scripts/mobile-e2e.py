@@ -222,8 +222,38 @@ def field_day(page, context):
     expect(page.get_by_text("What it might be")).to_have_count(0, timeout=WAIT)
     page.get_by_test_id("enter-reading").click()
     expect(page.get_by_test_id("reading-sheet")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("reading-value")).to_have_text("—")
+    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    # Sample all keys in one frame, even while the sheet animates into view.
+    keys = page.get_by_test_id(re.compile(r"^key-([0-9.]|sign)$")).evaluate_all(
+        "(keys) => keys.map(key => key.getBoundingClientRect().toJSON())"
+    )
+    assert len(keys) == 12
+    for start in (0, 3, 6, 9):
+        a, b, c = keys[start:start + 3]
+        assert abs(a["y"] - b["y"]) < 1 and abs(a["y"] - c["y"]) < 1, (a, b, c)
+        assert a["x"] < b["x"] < c["x"] and min(a["height"], b["height"], c["height"]) >= 64
+    # Exercise all nine digits, a sign and a decimal point on the narrow phone.
+    for key in ("sign", ".", *"00001234"):
+        page.get_by_test_id(f"key-{key}").click()
+    readout = page.get_by_test_id("reading-value")
+    expect(readout).to_have_text("-0.00001234")
+    assert readout.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "reading clipped"
+    expect(page.get_by_test_id("record-reading")).to_contain_text("-0.00001234")
+    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    for _ in "-0.00001234":
+        page.get_by_test_id("key-back").click()
     for key in ("2", ".", "1"):
         page.get_by_test_id(f"key-{key}").click()
+    page.get_by_test_id("reading-source-0").click()
+    expect(page.get_by_test_id("page-tab")).to_be_visible(timeout=WAIT)
+    manual = next(p for p in day["pages"] if p["number"] == 4)
+    expect(page).to_have_url(base + "/page/" + manual["id"])
+    page.go_back()
+    expect(page.get_by_test_id("reading-value")).to_have_text("2.1", timeout=WAIT)
+    # Going back from the source must restore the whole readout, even on a short phone.
+    expect(page.get_by_test_id("reading-value")).to_be_in_viewport(ratio=1)
+    expect(page.get_by_test_id("record-reading")).to_contain_text("2.1 µF")
     shot(page, "12-reading")
     audit(page, "reading sheet")
     page.get_by_test_id("record-reading").click()

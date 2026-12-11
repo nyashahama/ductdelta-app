@@ -13,6 +13,7 @@ export function Sheet({
   onClose,
   title,
   subtitle,
+  expanded,
   children,
   footer,
   testID,
@@ -21,6 +22,7 @@ export function Sheet({
   onClose: () => void;
   title: string;
   subtitle?: string;
+  expanded?: boolean;
   children?: ReactNode;
   footer?: ReactNode;
   testID?: string;
@@ -28,16 +30,16 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={[styles.fill, expanded && { paddingTop: insets.top }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         <Animated.View
           testID={testID}
           entering={SlideInDown.springify().damping(20).stiffness(220).reduceMotion(ReduceMotion.System)}
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
+          style={[styles.sheet, expanded && styles.expandedSheet, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
           accessibilityViewIsModal
         >
-          <View style={styles.grabber} />
-          <View style={styles.header}>
+          {expanded ? null : <View style={styles.grabber} />}
+          <View style={[styles.header, expanded && styles.expandedHeader]}>
             <View style={styles.headerText}>
               <Text variant="title3" accessibilityRole="header">
                 {title}
@@ -50,7 +52,7 @@ export function Sheet({
             </View>
             <IconButton icon="close" label="Close sheet" onPress={onClose} tone="tinted" />
           </View>
-          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} keyboardShouldPersistTaps="handled" bounces={false}>
+          <ScrollView style={styles.body} contentContainerStyle={[styles.bodyContent, expanded && styles.expandedBody]} keyboardShouldPersistTaps="handled" bounces={false}>
             {children}
           </ScrollView>
           {footer ? <View style={styles.footer}>{footer}</View> : null}
@@ -73,6 +75,9 @@ const styles = StyleSheet.create({
     maxWidth: 640,
     alignSelf: 'center',
   },
+  expandedSheet: { maxHeight: '100%', maxWidth: 480, paddingTop: space.sm },
+  expandedHeader: { alignItems: 'center', marginBottom: space.xs },
+  expandedBody: { paddingBottom: 0 },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: color.border.subtle, marginTop: space.sm, marginBottom: space.md },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.md },
   headerText: { flex: 1, gap: space.xs },
