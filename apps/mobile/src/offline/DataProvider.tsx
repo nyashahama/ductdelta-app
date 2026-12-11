@@ -8,7 +8,7 @@ import { createUpload } from '@/api/endpoints';
 import { SyncResponseSchema } from '@/api/schemas';
 import { useSession } from '@/auth/session';
 
-import { Cache } from './cache';
+import { Cache, cacheOwnerKey } from './cache';
 import { LocalStore, migrate, wipeTenantData } from './database';
 import { deleteFiles, uploadFile } from './files';
 import { onlineNow, subscribeNetwork, watchNetwork } from './network';
@@ -75,8 +75,6 @@ export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' |
   }
 }
 
-const ownerKey = 'owner_user_id';
-
 function DataLayer({ children }: { children: ReactNode }) {
   const db = useSQLiteContext();
   const queryClient = useQueryClient();
@@ -122,13 +120,13 @@ function DataLayer({ children }: { children: ReactNode }) {
     }
     let cancelled = false;
     (async () => {
-      const owner = await data.cache.getMeta<string>(ownerKey);
+      const owner = await data.cache.getMeta<string>(cacheOwnerKey);
       if (owner && owner !== userId) {
         const files = (await data.outbox.attachments((await data.outbox.all()).map((r) => r.id))).map((a) => a.local_uri);
         await wipeTenantData(data.store);
         deleteFiles(files);
       }
-      await data.cache.putMeta(ownerKey, userId);
+      await data.cache.putMeta(cacheOwnerKey, userId);
       await data.outbox.recover();
       if (!cancelled) {
         data.engine.unblock();

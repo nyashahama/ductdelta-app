@@ -147,6 +147,13 @@ CREATE TABLE cached_fault_codes (
 );
 CREATE INDEX cached_fc_lookup ON cached_fault_codes (equipment_model_id, code);
 
+-- A saved page or fault-code citation can belong to multiple equipment models.
+CREATE TABLE cached_model_pages (
+  equipment_model_id TEXT NOT NULL,
+  page_id TEXT NOT NULL,
+  PRIMARY KEY (equipment_model_id, page_id)
+);
+
 CREATE TABLE sync_meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

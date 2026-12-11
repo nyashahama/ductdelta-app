@@ -98,9 +98,9 @@ export default function Library() {
     staleTime: 60_000,
   });
   const offline_results = useQuery({
-    queryKey: ['library-offline', term],
+    queryKey: ['library-offline', term, model?.id ?? null],
     enabled: !online && term.length >= 1,
-    queryFn: () => cache.searchOffline(term),
+    queryFn: () => cache.searchOffline(term, model?.id),
   });
   const saved = useQuery({ queryKey: ['library-saved'], queryFn: () => cache.pageCount(), staleTime: 30_000 });
 

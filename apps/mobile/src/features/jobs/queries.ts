@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
-import { useApi } from '@/auth/session';
+import { useApi, useSignedIn } from '@/auth/session';
 import { cachedRead, pageImageBudgetBytes, type Cache } from '@/offline/cache';
 import { deletePageImages, downloadPageImage } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
@@ -136,6 +136,7 @@ export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): Job
  * library works on a roof with no signal. Runs once per set of units.
  */
 export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
+  const { user } = useSignedIn();
   const api = useApi();
   const { cache } = useData();
   const done = useRef(new Set<string>());
@@ -160,12 +161,13 @@ export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
     for (const [model, ids] of byModel) {
       prefetchLibrary(api, ids)
         .then(async (bundle) => {
-          await cache.putLibrary(model, bundle.pages, bundle.fault_codes);
-          await savePageImages(cache, bundle.pages);
+          if (await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes)) {
+            await savePageImages(cache, bundle.pages);
+          }
         })
         .catch(() => ids.forEach((id) => done.current.delete(id)));
     }
     // `key` captures the asset set; `assets` is rebuilt each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, api, cache]);
+  }, [key, api, cache, user.id]);
 }
