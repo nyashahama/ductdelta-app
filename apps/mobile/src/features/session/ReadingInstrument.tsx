@@ -1,0 +1,112 @@
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+
+import type { Quantity, StoredStepCard } from '@/api/schemas';
+import { color, Icon, Text } from '@/ui';
+
+import { formatNumber, readingGauge, unitLabel } from './units';
+
+const dial = {
+  aqua: '#91F5D0',
+  ghost: '#C6D0E2',
+  dim: '#343E50',
+  steel: '#CAD7F1',
+  orange: '#FF6B29',
+};
+
+export function rangeText(expected: NonNullable<StoredStepCard['expected']>) {
+  const range = expected.tolerance === undefined
+    ? formatNumber(expected.value)
+    : `${formatNumber(expected.value - expected.tolerance)}–${formatNumber(expected.value + expected.tolerance)}`;
+  return `${range} ${unitLabel(expected.unit)}`;
+}
+
+export function ReadingInstrument({ card, reading, online, saved, previous }: {
+  card: StoredStepCard;
+  reading: Quantity | null;
+  online: boolean;
+  saved: boolean;
+  previous?: string;
+}) {
+  const { width, fontScale } = useWindowDimensions();
+  const size = Math.min(354, width - 40);
+  const scale = size / 354;
+  const gauge = readingGauge(card.expected, reading);
+  const point = (fraction: number, radius: number) => {
+    const angle = Math.PI * (1 + fraction);
+    return { x: size / 2 + Math.cos(angle) * radius * scale, y: (188 + Math.sin(angle) * radius) * scale };
+  };
+  const marker = gauge?.marker == null ? null : point(gauge.marker, 173);
+  const value = reading ? formatNumber(reading.value) : '—';
+  const status = previous ? `Was ${previous}` : !online ? 'On phone' : saved ? 'Draft saved' : null;
+
+  return (
+    <View style={styles.root} testID="step-card">
+      <View style={styles.meta}>
+        <Text style={styles.code} chrome>{`${String(card.step_number).padStart(2, '0')}    /    ${online ? 'TEST' : 'OFFLINE'}`}</Text>
+        {status ? <View style={styles.inline}><Icon name="check-all" tint={dial.aqua} size={18} /><Text variant="subhead" style={styles.status}>{status}</Text></View> : null}
+      </View>
+      <Text variant="title1" align="center" tone="inverse" accessibilityRole="header" testID="step-title" style={styles.title}>{card.title}</Text>
+      <View style={{ width: size, height: (gauge ? 218 : 104) * scale, alignSelf: 'center' }}>
+        {gauge ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
+            {Array.from({ length: 101 }, (_, index) => {
+              const fraction = index / 100;
+              const length = (index % 10 === 0 ? 27 : index % 5 === 0 ? 21 : 13) * scale;
+              const { x, y } = point(fraction, 163 - length / scale / 2);
+              const inBand = fraction >= gauge.expectedBand[0] && fraction <= gauge.expectedBand[1];
+              return <View key={index} style={[styles.tick, {
+                left: x - 1.5, top: y - length / 2, width: 3 * scale, height: length,
+                backgroundColor: inBand ? dial.aqua : gauge.marker === null || fraction <= gauge.marker ? dial.steel : dial.dim,
+                transform: [{ rotate: `${index * 1.8 - 90}deg` }],
+              }]} />;
+            })}
+            {Array.from({ length: 6 }, (_, index) => {
+              const { x, y } = point(index / 5, 120);
+              return <Text key={index} style={[styles.axis, { left: x - 27, top: y - 9 }]} maxFontSizeMultiplier={1}>{formatNumber(gauge.minimum + (gauge.maximum - gauge.minimum) * index / 5)}</Text>;
+            })}
+            {marker ? <View style={[styles.marker, { left: marker.x - 7, top: marker.y - 7, backgroundColor: gauge.outside ? dial.orange : dial.aqua }]} /> : null}
+          </View>
+        ) : null}
+        <View style={[styles.amount, { top: (gauge ? 103 : 8) * scale }]}>
+          <View style={styles.inline}>
+            <Text variant="display2" tone="inverse" testID="instrument-value" numberOfLines={1} style={[styles.value, { fontSize: Math.min(78 * scale, 245 / Math.max(1, value.length) / fontScale), lineHeight: 84 * scale }]}>{value}</Text>
+            {reading ? <Text variant="headline" style={styles.light}>{unitLabel(reading.unit)}</Text> : null}
+          </View>
+          {gauge?.status ? <Text variant="subhead" tone="inverse" align="center" style={styles.bold}>{gauge.status}</Text> : null}
+        </View>
+      </View>
+      {card.expected ? <View style={[styles.inline, styles.expected]}><View style={styles.dot} /><Text variant="subhead" style={styles.light}>{`Expected ${rangeText(card.expected)}`}</Text></View> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { gap: 12, paddingHorizontal: 24, paddingBottom: 27 },
+  meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 30 },
+  code: { fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55, color: dial.ghost, flexShrink: 1 },
+  status: { fontFamily: 'Geist-600', color: dial.aqua, flexShrink: 1 },
+  title: { fontSize: 30, lineHeight: 35, letterSpacing: -1.25 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  tick: { position: 'absolute', borderRadius: 2 },
+  axis: { position: 'absolute', color: dial.ghost, fontFamily: 'Geist-500', fontSize: 13, lineHeight: 18, textAlign: 'center', width: 54 },
+  marker: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
+  amount: { position: 'absolute', left: 40, right: 40, alignItems: 'center', gap: 0 },
+  value: { fontFamily: 'Geist-600', letterSpacing: -4, flexShrink: 1 },
+  light: { color: dial.ghost, fontFamily: 'Geist-600', flexShrink: 1 },
+  bold: { fontFamily: 'Geist-600' },
+  expected: { justifyContent: 'center', minHeight: 24 },
+  dot: { backgroundColor: dial.aqua, width: 8, height: 8, borderRadius: 4 },
+});
+
+export function ExpectedReading({ card }: { card: StoredStepCard }) {
+  return card.expected ? (
+    <View style={expectedStyles.panel}>
+      <Text variant="kicker" style={styles.light}>Expected</Text>
+      <Text variant="display" tone="inverse" align="center">{rangeText(card.expected)}</Text>
+    </View>
+  ) : null;
+}
+
+const expectedStyles = StyleSheet.create({
+  panel: { backgroundColor: color.offline.bg, borderRadius: 22, minHeight: 167, padding: 20, alignItems: 'center', justifyContent: 'center', gap: 8 },
+});

@@ -1,6 +1,8 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
@@ -11,24 +13,30 @@ import type { CapturedPhoto } from '@/features/capture/photo';
 import { useJob } from '@/features/jobs/queries';
 import { HypothesesSheet, MenuSheet, ReasonSheet, TextSheet } from '@/features/session/AnswerSheets';
 import { ConclusionCard } from '@/features/session/ConclusionCard';
-import { leadingHypothesis } from '@/features/session/model';
+import { answersCurrentCard, leadingHypothesis } from '@/features/session/model';
 import { ProgressFeed } from '@/features/session/ProgressFeed';
+import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingInstrument';
+import { useReadingDraft } from '@/features/session/readingDraft';
+import { draftForCard } from '@/features/session/readingDraftStore';
+import { checkReading, formatNumber, parseReading, unitLabel } from '@/features/session/units';
 import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
-import { StepCardView } from '@/features/session/StepCardView';
+import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
 import { useSessionLive, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
+import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
-import { Banner, Button, color, EmptyState, haptics, Icon, IconButton, Loading, Meter, PressableScale, radius, ScreenFooter, space, Text, useToast, type IconName } from '@/ui';
+import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, Sheet, space, Text, useToast, type IconName } from '@/ui';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
 
-type SheetName = 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' | 'reject' | 'hypotheses' | 'menu' | 'correct';
+type SheetName = 'differentFinding' | 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' | 'reject' | 'hypotheses' | 'menu' | 'correct';
 
 export default function SessionScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, history, reading } = useLocalSearchParams<{ id: string; history?: string; reading?: string }>();
+  const insets = useSafeAreaInsets();
   // "Stop waiting" detaches the stream until the session moves on.
   const [detachedAt, setDetachedAt] = useState<number | null>(null);
   const cachedLastSeq = useSessionQuery(id).data?.events.reduce((max, e) => Math.max(max, e.seq), 0) ?? null;
@@ -37,28 +45,76 @@ export default function SessionScreen() {
   const { view, query } = live;
   const job = useJob(live.jobId ?? undefined);
   const online = useOnline();
+  const { engine } = useData();
+  const sync = useSyncState();
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetName | null>(null);
-  const [camera, setCamera] = useState(false);
+  const [camera, setCamera] = useState<'answer' | 'evidence' | null>(null);
+  const [showHistory, setShowHistory] = useState(history === 'show');
+  const resumeOpened = useRef(false);
+  const draftQuery = useReadingDraft(id);
+  const [recentInput, setRecentInput] = useState<{ cardSeq: number; text: string; unit: Quantity['unit'] } | null>(null);
+  const [draftError, setDraftError] = useState(false);
+  const draftWrite = useRef(0);
   const [sentFor, setSentFor] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [alternative, setAlternative] = useState(true);
   const [deciding, setDeciding] = useState(false);
 
   const unitName = equipmentName(job.data?.asset) ?? 'Diagnosis';
-  const header = (
-    <Stack.Screen
-      options={{
-        title: unitName,
-        headerRight: () => <IconButton icon="dots-horizontal-circle-outline" label="More actions" onPress={() => setSheet('menu')} testID="session-menu" />,
-      }}
-    />
+  const site = job.data?.asset?.site_name;
+  const card = view?.awaiting ?? null;
+  const savedDraft = draftForCard(draftQuery.data, card?.seq);
+  const draft = recentInput && recentInput.cardSeq === card?.seq ? recentInput : savedDraft;
+  const readingValue = draft ? parseReading(draft.text) : null;
+  const quantity = draft && readingValue !== null ? { value: readingValue, unit: draft.unit } : null;
+  const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
+  const showCard = view?.position === 'card' && card !== null && !waiting;
+  const instrument = showCard && card.kind === 'test' && (!!draft?.text || !online);
+  const header = <Stack.Screen options={{ headerShown: false }} />;
+
+  useEffect(() => {
+    if (reading === 'resume' && showCard && card?.kind === 'test' && !draftQuery.isPending && !resumeOpened.current) {
+      resumeOpened.current = true;
+      setSheet('reading');
+    }
+  }, [reading, showCard, card?.kind, draftQuery.isPending]);
+
+  function leave() {
+    if (router.canGoBack()) router.back();
+    else if (live.jobId) router.replace({ pathname: '/job/[id]', params: { id: live.jobId } });
+    else router.replace('/(tabs)');
+  }
+
+  const bar = (
+    <View style={[styles.bar, { paddingTop: insets.top + 7 }, instrument && styles.barDark]}>
+      <RoundAction icon="chevron-down" label="Back to visit" onPress={leave} dark={instrument} />
+      <PressableScale accessibilityRole="button" accessibilityLabel="More actions" onPress={() => setSheet('menu')} style={styles.barText} testID="session-menu">
+        <Text variant="headline" align="center" tone={instrument ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
+        {site && site !== unitName ? <Text variant="footnote" align="center" style={instrument && styles.barDetail} tone="secondary" numberOfLines={2}>{unitName}</Text> : null}
+      </PressableScale>
+      <RoundAction icon="history" label="Visit log" onPress={() => setShowHistory(true)} dark={instrument} testID="session-history" />
+    </View>
   );
+
+  function saveDraft(text: string, unit: Quantity['unit']) {
+    if (!card) return;
+    const input = { cardSeq: card.seq, text, unit };
+    const write = ++draftWrite.current;
+    setRecentInput(input);
+    setDraftError(false);
+    void draftQuery.save({ ...input, expected: card.expected, cardTitle: card.title, stepNumber: card.step_number }).then((saved) => {
+      if (!saved && draftWrite.current === write) setDraftError(true);
+    }).catch(() => {
+      if (draftWrite.current === write) setDraftError(true);
+    });
+  }
 
   if (!view) {
     return (
       <>
         {header}
+        {bar}
         {query.isPending ? (
           <Loading label="Loading diagnosis" />
         ) : (
@@ -68,9 +124,6 @@ export default function SessionScreen() {
     );
   }
 
-  const card = view.awaiting ?? null;
-  const waiting = view.pending || (sentFor !== null && card?.seq === sentFor);
-  const showCard = view.position === 'card' && card && !waiting;
   const lead = leadingHypothesis(view.hypotheses);
   const lastStep = [...view.steps].reverse().find((s) => s.response);
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
@@ -79,9 +132,7 @@ export default function SessionScreen() {
   function answer(event: TechEventInput, attachments: AttachmentInput[] = []) {
     setSheet(null);
     setError(null);
-    if (card && 'for_card_seq' in event.payload && event.payload.for_card_seq === card.seq) {
-      setSentFor(card.seq);
-    }
+    if (card && answersCurrentCard(event, card)) setSentFor(card.seq);
     haptics.press();
     void live.send(event, attachments).then((outcome) => {
       if (outcome.state === 'rejected') {
@@ -91,6 +142,10 @@ export default function SessionScreen() {
       } else if (outcome.state === 'applied' && event.kind === 'audio') {
         void query.refetch();
       }
+    }).catch((failure: unknown) => {
+      setSentFor(null);
+      setError(describeError(failure));
+      haptics.error();
     });
   }
 
@@ -108,8 +163,8 @@ export default function SessionScreen() {
   }
 
   function photo(captured: CapturedPhoto) {
-    setCamera(false);
-    if (card) {
+    setCamera(null);
+    if (card && camera === 'answer') {
       answer({ id: uuidv7(), kind: 'photo', payload: { v: 1, key: captured.localRef, for_card_seq: card.seq } }, [captured]);
     } else {
       answer({ id: uuidv7(), kind: 'photo', payload: { v: 1, key: captured.localRef } }, [captured]);
@@ -122,7 +177,7 @@ export default function SessionScreen() {
       const kept = await keepFile(clip.uri, `${eventId}.m4a`);
       const attachment: AttachmentInput = { localRef: `${localRefPrefix}${eventId}`, kind: 'audio', contentType: 'audio/mp4', localUri: kept.uri, bytes: kept.bytes };
       answer(
-        { id: eventId, kind: 'audio', payload: card ? { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs), for_card_seq: card.seq } : { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs) } },
+        { id: eventId, kind: 'audio', payload: card && card.kind !== 'test' ? { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs), for_card_seq: card.seq } : { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs) } },
         [attachment],
       );
       toast(online ? 'Voice answer sent' : 'Voice answer saved on this phone');
@@ -184,150 +239,179 @@ export default function SessionScreen() {
     ...(card && view.position === 'card' && !waiting
       ? [{ icon: 'flag-outline' as IconName, label: 'This step doesn’t look right', detail: 'Tell DuctDelta and get a different step', onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
       : []),
+    ...(card && showCard && card.kind === 'test' ? [{ icon: 'keyboard-outline' as IconName, label: 'Type an answer', onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
     ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: 'Correct my last answer', onPress: () => setSheet('correct') }] : []),
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: 'Add a note', detail: 'Something DuctDelta should know', onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
-    ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera(true) }] : []),
+    ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera('evidence') }] : []),
     ...(active ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id } }) }] : []),
     ...(live.jobId ? [{ icon: 'briefcase-outline' as IconName, label: 'View job', onPress: () => router.push({ pathname: '/job/[id]', params: { id: live.jobId! } }) }] : []),
     ...(active ? [{ icon: 'close-octagon-outline' as IconName, label: 'End diagnosis', detail: 'Stop without a fix record', danger: true, onPress: () => setSheet('abandon'), testID: 'menu-abandon' }] : []),
   ];
 
-  // The one control that answers this card, plus the tools around it.
   const choices = card?.choices ?? [];
-  const primary = card?.kind === 'test' ? 'reading' : card?.kind === 'inspect' ? 'photo' : choices.length > 0 ? 'choices' : 'text';
-  // Answers sit under the question they answer, so they are read after it, not before.
-  const inlineChoices = primary === 'choices' || choices.length > 3;
-  const footer = showCard ? (
-    <ScreenFooter>
-      {/* The answer gets the full width; with Talk beside it, a phone left it a word or two. */}
-      {primary === 'reading' ? (
-        <Button label="Enter reading" icon="numeric" size="large" block onPress={() => setSheet('reading')} testID="enter-reading" />
-      ) : primary === 'photo' ? (
-        <Button label="Take photo" icon="camera-outline" size="large" block onPress={() => setCamera(true)} testID="take-photo" />
-      ) : primary === 'text' ? (
-        <Button label="Type answer" icon="keyboard-outline" size="large" block onPress={() => setSheet('text')} testID="type-answer" />
-      ) : null}
-      <View style={styles.tools}>
-        {voiceSupported ? <TalkButton onRecorded={(clip) => void voice(clip)} label="Talk" /> : null}
-        {primary !== 'text' ? <Tool icon="keyboard-outline" label="Type" onPress={() => setSheet('text')} testID="tool-type" /> : null}
-        {primary !== 'photo' ? <Tool icon="camera-outline" label="Photo" onPress={() => setCamera(true)} /> : null}
-        <Tool icon="debug-step-over" label="Skip" onPress={() => setSheet('skip')} testID="tool-skip" />
-      </View>
-    </ScreenFooter>
-  ) : view.position === 'concluded' && view.conclusion ? (
-    <ScreenFooter>
-      <Button label="Accept and close out" icon="check" size="large" block loading={deciding} onPress={accept} testID="accept-conclusion" />
-      <Button label="That’s not it" variant="ghost" size="large" block onPress={() => setSheet('reject')} testID="reject-conclusion" />
-    </ScreenFooter>
+  const tools = showCard ? (
+    <View style={styles.tools}>
+      <Tool icon="camera-outline" label="Photo" onPress={() => setCamera(card.kind === 'inspect' ? 'answer' : 'evidence')} testID="take-photo" />
+      {voiceSupported ? <TalkButton onRecorded={(clip) => void voice(clip)} label="Voice" /> : <Tool icon="keyboard-outline" label="Type" onPress={() => setSheet('text')} testID="tool-type" />}
+      <Tool icon="note-plus-outline" label="Note" onPress={() => setSheet('note')} testID="tool-note" />
+      <Tool icon="debug-step-over" label="Skip" onPress={() => setSheet('skip')} testID="tool-skip" />
+    </View>
   ) : null;
+  const quantityCheck = draft ? checkReading(draft.text, draft.unit) : null;
+  const directRecord = quantityCheck?.kind === 'ok' ? quantity : null;
+  function adjust(delta: number) {
+    if (!quantity) {
+      setSheet('reading');
+      return;
+    }
+    saveDraft(formatNumber(quantity.value + delta), quantity.unit);
+  }
 
   return (
     <>
       {header}
-      <View style={styles.root}>
+      <StatusBar style={instrument ? 'light' : 'dark'} />
+      <View style={[styles.root, instrument && styles.dark]}>
+        {bar}
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: space.huge }]}
+          contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => {
                 setDetachedAt(null);
                 void query.refetch();
               }}
-              tintColor={color.action.primary} colors={[color.action.primary]} />}
+              tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
         >
-          <SyncBanner />
-          {error ? (
-            <Banner tone="danger" title="That answer was not accepted">
-              {error}
-            </Banner>
-          ) : null}
+          {instrument && card.safety.length > 0 ? <View style={styles.instrumentSafety}><SafetyNote card={card} /></View> : null}
+          {instrument ? <ReadingInstrument card={card} reading={quantity} online={online} saved={!!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
+          <View style={[styles.content, instrument && styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
+            {(!waiting && (online || !instrument)) || sync.needsAttention > 0 ? <SyncBanner /> : null}
+            {error ? <Banner tone="danger" title="That answer was not accepted">{error}</Banner> : null}
+            {draftError ? <Banner tone="danger" title="Couldn’t save the reading draft">Keep this screen open until you record the reading.</Banner> : null}
 
-          {showCard && card ? (
-            <>
-              <StepCardView card={card} />
-              {inlineChoices ? (
-                <View style={styles.choiceList}>
-                  {choices.map((choice) => (
-                    <Button key={choice} label={choice} variant="secondary" size="large" block onPress={() => choose(choice)} testID={`choice-${choice}`} />
-                  ))}
+            {showCard && card ? (
+              <>
+                {instrument ? (
+                  <>
+                    <CardNotices card={card} includeSafety={false} />
+                    <Text variant="bodyStrong">{card.instruction}</Text>
+                    <Citations card={card} compact />
+                    <View style={styles.readingControls}>
+                      <RoundAction icon="minus" label="Decrease reading" onPress={() => adjust(-1)} testID="reading-minus" />
+                      <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={styles.flex} size="large" onPress={() => setSheet('reading')} testID="enter-reading" />
+                      <RoundAction icon="plus" label="Increase reading" onPress={() => adjust(1)} testID="reading-plus" />
+                    </View>
+                    {quantity ? <Button label={`${online ? 'Record' : 'Save on phone'} · ${formatNumber(quantity.value)} ${unitLabel(quantity.unit)}`} iconRight="arrow-right" size="large" block
+                      onPress={() => directRecord ? recordReading(directRecord, false) : setSheet('reading')} testID="record-instrument" /> : null}
+                  </>
+                ) : (
+                  <>
+                    <StepCardView card={card} expected={card.kind === 'test' ? <ExpectedReading card={card} /> : undefined} />
+                    {card.kind !== 'test' && correctable ? (
+                      <View style={styles.savedAnswer}>
+                        <Icon name="check-all" tint={color.verified.text} size={20} />
+                        <Text variant="subhead" style={[styles.flex, styles.bold]}>{`${responseText(correctable.correctedBy ?? correctable.response)} saved`}</Text>
+                        <Button label="Correct" variant="quiet" iconRight="pencil-outline" onPress={() => setSheet('correct')} testID="correct-last" />
+                      </View>
+                    ) : null}
+                    {card.kind === 'test' ? <Button label="Enter reading" iconRight="arrow-right" size="large" block onPress={() => setSheet('reading')} testID="enter-reading" /> : null}
+                    {choices.length > 0 && card.kind !== 'test' ? <Choices choices={choices} onChoose={choose} /> : null}
+                    {card.kind !== 'test' && choices.length === 0 ? (
+                      card.kind === 'inspect'
+                        ? <Button label="Take photo" iconRight="camera-outline" size="large" block onPress={() => setCamera('answer')} testID="inspect-photo" />
+                        : <Button label="Type answer" iconRight="keyboard-outline" size="large" block onPress={() => setSheet('text')} testID="type-answer" />
+                    ) : null}
+                  </>
+                )}
+              </>
+            ) : null}
+
+            {waiting && view.status === 'active' ? (
+              <ProgressFeed
+                progress={live.progress}
+                stream={live.stream}
+                queued={live.queuedCount}
+                online={online}
+                lastAnswer={lastAnswerText}
+                lastCard={lastStep?.card ?? view.card}
+                onSync={() => { void engine.trigger('manual'); void query.refetch(); }}
+                onViewQueue={() => router.push('/sync' as Href)}
+                onResume={() => { setDetachedAt(null); void query.refetch(); }}
+                detached={detached}
+                onStopWaiting={() => setDetachedAt(cachedLastSeq)}
+              />
+            ) : null}
+
+            {view.position === 'concluded' && view.conclusion ? (
+              <>
+                <ConclusionCard conclusion={view.conclusion} card={card ?? view.card} steps={view.steps} onEvidence={() => setShowHistory(true)} onAlternative={() => setSheet('reject')} />
+                <View style={styles.conclusionActions}>
+                  <Button label="Review repair" iconRight="arrow-right" size="large" block loading={deciding} onPress={() => void accept()} testID="accept-conclusion" />
+                  <Button label="I found something else" variant="quiet" size="large" block onPress={() => setSheet('differentFinding')} testID="other-finding" />
                 </View>
-              ) : null}
-            </>
-          ) : null}
+              </>
+            ) : null}
 
-          {waiting && view.status === 'active' ? (
-            <ProgressFeed
-              progress={live.progress}
-              stream={live.stream}
-              queued={live.queuedCount}
-              online={online}
-              lastAnswer={lastAnswerText}
-              detached={detached}
-              onStopWaiting={() => setDetachedAt(cachedLastSeq)}
-            />
-          ) : null}
-
-          {view.position === 'concluded' && view.conclusion ? <ConclusionCard conclusion={view.conclusion} card={card ?? view.card} /> : null}
-
-          {view.position === 'unavailable' && !waiting ? (
-            <View style={styles.stopped} testID="assistant-stopped">
-              <Banner tone={view.lastError?.code === 'budget_exceeded' ? 'unverified' : 'danger'} title={view.lastError?.code === 'budget_exceeded' ? 'Assistant limit reached' : 'The assistant stopped'}>
-                {view.lastError?.code === 'budget_exceeded'
-                  ? 'Your company’s assistant budget is used up for now. You can still close out with what you found.'
-                  : view.lastError?.message || 'The assistant is unavailable right now. Your answers are saved.'}
-              </Banner>
-              {view.lastError?.code !== 'budget_exceeded' ? <Button label="Try again" icon="refresh" size="large" block onPress={() => void live.retry()} testID="retry" /> : null}
-              <Button label="Close out with what I found" variant="ghost" size="large" block onPress={() => router.push({ pathname: '/session/[id]/close', params: { id } })} />
-            </View>
-          ) : null}
-
-          {view.position === 'closed' ? (
-            <EmptyState
-              icon={view.status === 'closed' ? 'check-decagram' : 'close-octagon-outline'}
-              title={view.status === 'closed' ? 'Fix recorded' : 'Diagnosis ended'}
-              message={view.status === 'closed' ? 'This job is closed out.' : 'This diagnosis was stopped without a fix record.'}
-              actionLabel={job.data?.fix_record_id ? 'View fix record' : live.jobId ? 'View job' : undefined}
-              onAction={() =>
-                job.data?.fix_record_id
-                  ? router.push({ pathname: '/fix/[id]', params: { id: job.data.fix_record_id } })
-                  : live.jobId && router.push({ pathname: '/job/[id]', params: { id: live.jobId } })
-              }
-            />
-          ) : null}
-
-          {view.symptom && view.steps.length === 0 && !showCard ? (
-            <View style={styles.symptom}>
-              <Text variant="kicker" tone="secondary">
-                Symptom
-              </Text>
-              <Text variant="body">{view.symptom}</Text>
-            </View>
-          ) : null}
-          {lead && view.status === 'active' ? (
-            <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button" accessibilityLabel={`Likely: ${lead.cause}, ${percent(lead.likelihood)}. Show all`} style={styles.lead} testID="hypothesis-pill">
-              <Icon name="lightbulb-on-outline" size={20} tint={color.action.primary} />
-              <View style={styles.flex}>
-                <Text variant="subhead">
-                  <Text variant="subhead" tone="secondary">
-                    Likely:{' '}
-                  </Text>
-                  <Text variant="subhead" style={styles.bold}>
-                    {lead.cause}
-                  </Text>
-                </Text>
-                <Meter value={lead.likelihood} label={`Likelihood of ${lead.cause}`} />
+            {view.position === 'unavailable' && !waiting ? (
+              <View style={styles.stopped} testID="assistant-stopped">
+                <Banner tone={view.lastError?.code === 'budget_exceeded' ? 'unverified' : 'danger'} title={view.lastError?.code === 'budget_exceeded' ? 'Assistant limit reached' : 'The assistant stopped'}>
+                  {view.lastError?.code === 'budget_exceeded'
+                    ? 'Your company’s assistant budget is used up for now. You can still close out with what you found.'
+                    : view.lastError?.message || 'The assistant is unavailable right now. Your answers are saved.'}
+                </Banner>
+                {view.lastError?.code !== 'budget_exceeded' ? <Button label="Try again" icon="refresh" size="large" block onPress={() => void live.retry()} testID="retry" /> : null}
+                <Button label="Close out with what I found" variant="ghost" size="large" block onPress={() => router.push({ pathname: '/session/[id]/close', params: { id } })} />
               </View>
-              <Text variant="subhead" tone="action" style={styles.bold}>
-                {percent(lead.likelihood)}
-              </Text>
-            </PressableScale>
-          ) : null}
-          <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => setSheet('correct')} />
+            ) : null}
+
+            {view.position === 'closed' ? (
+              <EmptyState
+                icon={view.status === 'closed' ? 'check-decagram' : 'close-octagon-outline'}
+                title={view.status === 'closed' ? 'Fix recorded' : 'Diagnosis ended'}
+                message={view.status === 'closed' ? 'This job is closed out.' : 'This diagnosis was stopped without a fix record.'}
+                actionLabel={job.data?.fix_record_id ? 'View fix record' : live.jobId ? 'View job' : undefined}
+                onAction={() =>
+                  job.data?.fix_record_id
+                    ? router.push({ pathname: '/fix/[id]', params: { id: job.data.fix_record_id } })
+                    : live.jobId && router.push({ pathname: '/job/[id]', params: { id: live.jobId } })
+                }
+              />
+            ) : null}
+
+            {view.symptom && view.steps.length === 0 && !showCard ? (
+              <View style={styles.symptom}>
+                <Text variant="kicker" tone="secondary">
+                  Symptom
+                </Text>
+                <Text variant="body">{view.symptom}</Text>
+              </View>
+            ) : null}
+            {lead && view.status === 'active' ? (
+              <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button" accessibilityLabel={`Likely: ${lead.cause}, ${percent(lead.likelihood)}. Show all`} style={styles.lead} testID="hypothesis-pill">
+                <Icon name="lightbulb-on-outline" size={20} tint={color.action.primary} />
+                <View style={styles.flex}>
+                  <Text variant="subhead">
+                    <Text variant="subhead" tone="secondary">
+                      Likely:{' '}
+                    </Text>
+                    <Text variant="subhead" style={styles.bold}>
+                      {lead.cause}
+                    </Text>
+                  </Text>
+                  <Meter value={lead.likelihood} label={`Likelihood of ${lead.cause}`} />
+                </View>
+                <Text variant="subhead" tone="action" style={styles.bold}>
+                  {percent(lead.likelihood)}
+                </Text>
+              </PressableScale>
+            ) : null}
+            {tools}
+          </View>
         </ScrollView>
-        {footer}
       </View>
 
-      {card ? (
-        <ReadingSheet key={`reading-${card.seq}`} visible={sheet === 'reading'} onClose={() => setSheet(null)} card={card} onSubmit={recordReading} />
+      {card && sheet === 'reading' ? (
+        <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName} initialText={draft?.text} initialUnit={draft?.unit} onChange={saveDraft} onSubmit={recordReading} />
       ) : null}
       {card ? (
         <TextSheet
@@ -424,7 +508,7 @@ export default function SessionScreen() {
         onSubmit={(reason, note) => void abandon(reason, note)}
         testID="abandon"
       />
-      {correctable?.response?.kind === 'reading' ? (
+      {correctable?.response?.kind === 'reading' && sheet === 'correct' ? (
         <ReadingSheet
           key={`correct-${correctable.card.seq}`}
           visible={sheet === 'correct'}
@@ -432,9 +516,10 @@ export default function SessionScreen() {
           card={correctable.card}
           initial={(correctable.correctedBy ?? correctable.response).kind === 'reading' ? ((correctable.correctedBy ?? correctable.response) as { quantity: Quantity }).quantity : null}
           title="Correct reading"
+          context={unitName}
           onSubmit={(quantity, confirmed) => correct(quantity, null, confirmed)}
         />
-      ) : correctable ? (
+      ) : correctable && sheet === 'correct' ? (
         <TextSheet
           key={`correct-${correctable.card.seq}`}
           visible={sheet === 'correct'}
@@ -442,6 +527,7 @@ export default function SessionScreen() {
           title="Correct your answer"
           subtitle={correctable.card.title}
           label="Corrected answer"
+          initial={responseText(correctable.correctedBy ?? correctable.response)}
           maxLength={4000}
           confirmLabel="Send correction"
           onSubmit={(text) => correct(null, text)}
@@ -449,14 +535,28 @@ export default function SessionScreen() {
       ) : null}
       <HypothesesSheet visible={sheet === 'hypotheses'} onClose={() => setSheet(null)} hypotheses={view.hypotheses} />
       <MenuSheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title="Diagnosis" items={menu} />
-      <Modal visible={camera} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setCamera(false)} statusBarTranslucent>
-        <FramedCamera
-          title={card?.kind === 'inspect' ? 'Inspect' : 'Add photo'}
-          hint={card?.kind === 'inspect' ? card.title : 'Photograph what you see'}
-          aspect={0.8}
+      <Sheet visible={showHistory} onClose={() => setShowHistory(false)} title="Visit log" subtitle={site ?? unitName}>
+        {view.steps.some((step) => step.response) ? (
+          <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); setSheet('correct'); }} />
+        ) : (
+          <Text variant="body" tone="secondary">Recorded answers will appear here.</Text>
+        )}
+      </Sheet>
+      <MenuSheet visible={sheet === 'differentFinding'} onClose={() => setSheet(null)} title="I found something else" items={[
+        { icon: 'clipboard-check-outline', label: 'Write what I found', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id } }) },
+        { icon: 'comment-question-outline', label: 'Ask for another check', onPress: () => setSheet('reject') },
+      ]} />
+      <Modal visible={camera !== null} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setCamera(null)} statusBarTranslucent>
+        {camera ? <FramedCamera
+          title={camera === 'answer' ? 'Inspect' : 'Visit photo'}
+          hint={camera === 'answer' && card ? card.title : 'Photograph what you see'}
+          detail="Allow the camera to add an observation to this visit."
+          aspect={1.42}
           onCaptured={photo}
-          onClose={() => setCamera(false)}
-        />
+          onManual={() => { setCamera(null); setSheet(camera === 'answer' ? 'text' : 'note'); }}
+          manualLabel={camera === 'answer' ? 'Type' : 'Write note'}
+          onClose={() => setCamera(null)}
+        /> : null}
       </Modal>
     </>
   );
@@ -465,23 +565,60 @@ export default function SessionScreen() {
 function Tool({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID?: string }) {
   return (
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.tool} testID={testID}>
-      <Icon name={icon} size={24} tint={color.text.secondary} />
-      <Text variant="footnote" tone="secondary" style={styles.bold} chrome>
+      <Icon name={icon} size={24} tint={color.text.primary} />
+      <Text variant="footnote" chrome>
         {label}
       </Text>
     </PressableScale>
   );
 }
 
+function Choices({ choices, onChoose }: { choices: string[]; onChoose: (choice: string) => void }) {
+  const [first, ...other] = choices;
+  return (
+    <View style={styles.choiceList}>
+      <Button label={first!} iconRight="arrow-right" size="large" block onPress={() => onChoose(first!)} testID={`choice-${first}`} />
+      <View style={other.length === 2 ? styles.choiceRow : styles.choiceList}>
+        {other.map((choice, index) => (
+          <Button key={choice} label={choice} variant={index === 0 ? 'secondary' : 'ghost'} size="large"
+            style={other.length === 2 ? styles.flex : undefined} onPress={() => onChoose(choice)} testID={`choice-${choice}`} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function RoundAction({ icon, label, onPress, dark, testID }: { icon: IconName; label: string; onPress: () => void; dark?: boolean; testID?: string }) {
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[styles.round, dark && styles.roundDark]} testID={testID}>
+      <Icon name={icon} size={22} tint={dark ? color.text.inverse : color.text.primary} />
+    </PressableScale>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
-  content: { paddingHorizontal: space.xl, paddingTop: space.md, gap: space.lg, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  flex: { flex: 1, gap: 4 },
-  bold: { fontWeight: '700' },
+  dark: { backgroundColor: color.offline.bg },
+  bar: { width: '100%', maxWidth: 600, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingBottom: 11, backgroundColor: color.bg.canvas },
+  barDark: { backgroundColor: color.offline.bg },
+  barText: { flex: 1, minHeight: 48, justifyContent: 'center', gap: 2 },
+  barDetail: { color: '#C6D0E2' },
+  round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.surface },
+  roundDark: { backgroundColor: '#343E50' },
+  scroll: { flexGrow: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 4, gap: 12 },
+  instrumentSafety: { paddingHorizontal: 24, paddingBottom: 12 },
+  answerPanel: { backgroundColor: color.bg.canvas, borderTopLeftRadius: 29, borderTopRightRadius: 29, paddingTop: 16 },
+  flex: { flex: 1 },
+  bold: { fontFamily: 'Geist-600' },
   lead: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.bg.surface, borderRadius: radius.button, paddingHorizontal: space.lg, paddingVertical: space.md },
-  choiceList: { gap: space.sm },
-  tools: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', gap: space.sm, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  tool: { minWidth: 56, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: space.xs },
+  choiceList: { gap: 10 },
+  choiceRow: { flexDirection: 'row', gap: 10 },
+  readingControls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  savedAnswer: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 15, backgroundColor: color.bg.surface, minHeight: 58 },
+  conclusionActions: { marginTop: 'auto', gap: 4, paddingTop: 16 },
+  tools: { marginTop: 'auto', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, width: '100%', minHeight: 58 },
+  tool: { flex: 1, minWidth: 45, minHeight: 55, alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: space.xs },
   stopped: { gap: space.md },
   symptom: { gap: space.xs },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 },

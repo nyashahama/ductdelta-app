@@ -126,7 +126,7 @@ export function TalkButton({ onRecorded, disabled, label = 'Hold to talk' }: { o
         style={[styles.button, recording && styles.buttonOn, disabled && styles.disabled]}
         testID="talk"
       >
-        <Icon name={recording ? 'stop' : 'microphone'} size={26} tint={recording ? color.text.inverse : color.action.onSecondary} />
+        <Icon name={recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
         <Text variant="footnote" style={[styles.label, recording && styles.labelOn]} chrome numberOfLines={1}>
           {recording ? (phase === 'toggled' ? 'Tap to send' : 'Release') : label}
         </Text>
@@ -171,18 +171,19 @@ function RecordingPill({ durationMs, metering, toggled }: { durationMs: number; 
 
 const styles = StyleSheet.create({
   button: {
-    minWidth: 72,
-    minHeight: 64,
+    flex: 1,
+    minWidth: 45,
+    minHeight: 55,
     paddingHorizontal: space.sm,
     borderRadius: radius.button,
-    backgroundColor: color.action.secondaryBg,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
   },
   buttonOn: { backgroundColor: color.danger.solid },
   disabled: { opacity: 0.45 },
-  label: { color: color.action.onSecondary, fontWeight: '700' },
+  label: { color: color.text.primary },
   labelOn: { color: color.text.inverse },
   pill: {
     position: 'absolute',

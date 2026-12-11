@@ -1,13 +1,15 @@
-import { useState } from 'react';
 import { useIsFocused } from 'expo-router';
-import { TouchableRipple } from 'react-native-paper';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
+import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
-import { Button, Chip, color, haptics, Icon, IconButton, PressableScale, radius, Sheet, space, Text, touch, type as typography } from '@/ui';
+import { Button, Chip, color, haptics, Icon, IconButton, PressableScale, Text } from '@/ui';
 
-import { Citations, expectedText } from './StepCardView';
-import { allUnits, checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey, unitLabel } from './units';
+import { rangeText } from './ReadingInstrument';
+import { Citations } from './StepCardView';
+import { allUnits, checkReading, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge, unitLabel } from './units';
 
 const keyRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['sign', '0', '.']] as const;
 const keyNames: Record<string, string> = { sign: 'Plus or minus', '.': 'Decimal point' };
@@ -16,182 +18,176 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   card: StoredStepCard;
-  /** Prefill when correcting an earlier reading. */
+  context?: string;
   initial?: Quantity | null;
+  initialText?: string;
+  initialUnit?: Unit;
   title?: string;
+  onChange?: (text: string, unit: Unit) => void;
   onSubmit: (quantity: Quantity, confirmedOutOfRange: boolean) => void;
 };
 
-/**
- * A big-key number pad for meter readings: no system keyboard, works with
- * gloves, and warns before the server would refuse a value.
- */
-export function ReadingSheet({ visible, onClose, card, initial, title, onSubmit }: Props) {
+/** The full-screen input keeps large, consistent targets for a gloved hand. */
+export function ReadingSheet({ visible, onClose, card, context, initial, initialText, initialUnit, title, onChange, onSubmit }: Props) {
   const focused = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const { height, fontScale } = useWindowDimensions();
   const expectedUnit = card.expected?.unit;
-  const [text, setText] = useState(() => initial ? new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).format(initial.value) : '');
-  const [unit, setUnit] = useState<Unit>(initial?.unit ?? expectedUnit ?? 'VAC');
+  const [text, setText] = useState(() => initialText ?? (initial ? new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).format(initial.value) : ''));
+  const [unit, setUnit] = useState<Unit>(initialUnit ?? initial?.unit ?? expectedUnit ?? 'VAC');
   const [confirmed, setConfirmed] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const [choosingUnit, setChoosingUnit] = useState(false);
-
-  const { fontScale } = useWindowDimensions();
+  const [help, setHelp] = useState(false);
   const [valueWidth, setValueWidth] = useState(0);
-  // Reserve two thirds of an em per tabular digit. The web Text implementation
-  // ignores adjustsFontSizeToFit, and the unit and delete targets must stay put.
-  const fontSize = valueWidth && text
-    ? Math.min(typography.display2.fontSize, valueWidth / (text.length * (2 / 3) * fontScale))
-    : typography.display2.fontSize;
   const check = checkReading(text, unit);
   const value = parseReading(text);
-  const comparison = value !== null ? compareToExpected(value, unit, card.expected) : null;
-  const units = showAll || !expectedUnit ? allUnits : compatibleUnits(expectedUnit);
+  const gauge = readingGauge(card.expected, value !== null ? { value, unit } : null);
+  const units = expectedUnit ? compatibleUnits(expectedUnit) : [unit];
+  const incompatible = expectedUnit ? !units.includes(unit) : false;
   const canSubmit = value !== null && check.kind !== 'impossible' && check.kind !== 'invalid' && (check.kind !== 'unusual' || confirmed);
+  const compact = height - insets.top - insets.bottom < 760;
+  const maxFont = compact ? 66 : 78;
+  const fontSize = valueWidth && text ? Math.max(14, Math.min(maxFont, (valueWidth - 65) / (text.length * (2 / 3) * fontScale))) : maxFont;
+
+  function change(next: string, nextUnit: Unit) {
+    setText(next);
+    setUnit(nextUnit);
+    setConfirmed(false);
+    onChange?.(next, nextUnit);
+  }
 
   function press(key: string) {
     haptics.tap();
-    setText((current) => pressKey(current, key));
-    setConfirmed(false);
+    change(pressKey(text, key), unit);
   }
 
   return (
-    <Sheet
-      visible={visible && focused}
-      expanded
-      onClose={onClose}
-      title={card.title}
-      subtitle={title}
-      footer={
-        <Button
-          label={value !== null ? `Record ${text} ${unitLabel(unit)}` : 'Record reading'}
-          size="large"
-          block
-          disabled={!canSubmit}
-          onPress={() => value !== null && onSubmit({ value, unit }, check.kind === 'unusual' && confirmed)}
-          testID="record-reading"
-        />
-      }
-      testID="reading-sheet"
-    >
-      <View style={styles.instrument}>
-        <View style={styles.display}>
-          <Text
-            variant="display2"
-            tone={text ? 'primary' : 'muted'}
-            style={[styles.value, { fontSize }]}
-            onLayout={({ nativeEvent }) => setValueWidth(nativeEvent.layout.width)}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            accessibilityLiveRegion="polite"
-            accessibilityLabel={text || 'No reading entered'}
-            testID="reading-value"
-          >
-            {text || '—'}
-          </Text>
-          <PressableScale
-            onPress={() => setChoosingUnit(!choosingUnit)}
-            accessibilityRole="button"
-            accessibilityLabel={`Change unit, currently ${unitLabel(unit)}`}
-            accessibilityState={{ expanded: choosingUnit }}
-            style={styles.unit}
-          >
-            <Text variant="headline" tone="action">{unitLabel(unit)}</Text>
-            <Icon name={choosingUnit ? 'chevron-up' : 'chevron-down'} size={16} tint={color.action.primary} />
-          </PressableScale>
-          <IconButton icon="backspace-outline" label="Delete" onPress={() => press('back')} testID="key-back" />
-        </View>
-        <Text variant="subhead" tone="secondary">
-          {card.expected ? `Expected ${expectedText(card.expected)}` : null}
-          {comparison ? (
-            <Text variant="subhead" tone={comparison === 'within' ? 'verified' : 'unverified'}>
-              {` · ${comparison === 'within' ? 'Within range' : comparison === 'below' ? 'Below range' : 'Above range'}`}
-            </Text>
-          ) : null}
-        </Text>
-      </View>
-      {choosingUnit ? (
-        <View style={styles.units}>
-          {units.map((u) => (
-            <Chip key={u} label={unitLabel(u)} selected={u === unit} onPress={() => {
-              setUnit(u);
-              setConfirmed(false);
-              setChoosingUnit(false);
-            }} testID={`unit-${u}`} />
-          ))}
-          {expectedUnit && !showAll ? <Chip label="Other unit" icon="dots-horizontal" onPress={() => setShowAll(true)} /> : null}
-        </View>
-      ) : null}
-
-      {check.kind === 'impossible' ? (
-        <Text variant="callout" tone="danger" testID="reading-impossible">
-          {`That is not a possible ${unitLabel(unit)} reading (${formatNumber(check.range[0])} to ${formatNumber(check.range[1])}).`}
-        </Text>
-      ) : null}
-      {check.kind === 'unusual' ? (
-        <PressableScale
-          onPress={() => {
-            haptics.press();
-            setConfirmed((c) => !c);
-          }}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: confirmed }}
-          style={[styles.confirm, confirmed && styles.confirmOn]}
-          testID="confirm-out-of-range"
-        >
-          <Icon name={confirmed ? 'checkbox-marked' : 'checkbox-blank-outline'} size={26} tint={color.unverified.text} />
-          <View style={styles.flex}>
-            <Text variant="bodyStrong" tone="unverified">
-              Unusual for HVAC work
-            </Text>
-            <Text variant="footnote" tone="unverified">
-              {`Usually ${formatNumber(check.range[0])} to ${formatNumber(check.range[1])} ${unitLabel(unit)}. Check the meter, then tick to record it anyway.`}
-            </Text>
+    <Modal visible={visible && focused} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <StatusBar style="dark" />
+      <View style={[styles.root, { paddingTop: insets.top, paddingBottom: Math.max(16, insets.bottom) }]} accessibilityViewIsModal testID="reading-sheet">
+        <View style={styles.screen}>
+          <View style={styles.header}>
+            <IconButton icon="arrow-left" label="Back to diagnosis" onPress={onClose} />
+            <Text variant="headline" align="center" accessibilityRole="header" numberOfLines={2} style={styles.flex}>{title ?? card.title}</Text>
+            <IconButton icon="help-circle-outline" label="Reading help" onPress={() => setHelp((open) => !open)} />
           </View>
-        </PressableScale>
-      ) : null}
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" bounces={false}>
+            <View style={[styles.instrument, compact && styles.compactInstrument]}>
+              <View style={styles.context}>
+                {context ? <Text style={styles.code} numberOfLines={1}>{context}</Text> : <View />}
+                {card.expected ? <Text variant="footnote" style={styles.light}>{`${rangeText(card.expected)} expected`}</Text> : null}
+              </View>
+              <View style={styles.display}>
+                <View style={styles.amount} onLayout={({ nativeEvent }) => setValueWidth(nativeEvent.layout.width)}>
+                  <Text variant="display2" tone="inverse" style={[styles.value, { fontSize, lineHeight: maxFont + 10 }]}
+                    numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite" accessibilityLabel={text || 'No reading entered'} testID="reading-value">
+                    {text || '—'}
+                  </Text>
+                  <Text variant="title2" style={styles.light}>{unitLabel(unit)}</Text>
+                </View>
+                <PressableScale onPress={() => press('back')} accessibilityRole="button" accessibilityLabel="Delete" style={styles.delete} testID="key-back">
+                  <Icon name="backspace-outline" size={24} tint={color.text.inverse} />
+                </PressableScale>
+              </View>
+              {gauge?.status ? (
+                <View style={styles.status}>
+                  <View style={[styles.dot, { backgroundColor: gauge.outside ? '#FF6B29' : '#91F5D0' }]} />
+                  <Text variant="subhead" tone="inverse" style={styles.strong}>{gauge.status}</Text>
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.segments}>
+              {units.map((option) => (
+                <PressableScale key={option} onPress={() => { change(text, option); setShowAll(false); }} accessibilityRole="button" accessibilityState={{ selected: option === unit }} style={[styles.unit, option === unit && styles.selected]} testID={`unit-${option}`}>
+                  <Text variant="subhead" tone={option === unit ? 'inverse' : 'secondary'} style={styles.strong}>{unitLabel(option)}</Text>
+                </PressableScale>
+              ))}
+              <PressableScale onPress={() => setShowAll((open) => !open)} accessibilityRole="button" accessibilityState={{ expanded: showAll }} style={[styles.unit, incompatible && styles.selected]}>
+                <Text variant="subhead" tone={incompatible ? 'inverse' : 'secondary'} style={styles.strong}>{incompatible ? unitLabel(unit) : 'Other unit'}</Text>
+              </PressableScale>
+            </View>
+            {showAll ? (
+              <View style={styles.units}>
+                {allUnits.filter((option) => !units.includes(option)).map((option) => (
+                  <Chip key={option} label={unitLabel(option)} selected={option === unit} onPress={() => { change(text, option); setShowAll(false); }} testID={`unit-${option}`} />
+                ))}
+              </View>
+            ) : null}
+            {incompatible ? <Text variant="callout" tone="unverified">{`This step expects ${unitLabel(expectedUnit!)}. This reading cannot be compared with that range.`}</Text> : null}
+            {check.kind === 'impossible' ? (
+              <Text variant="callout" tone="danger" testID="reading-impossible">
+                {`That is not a possible ${unitLabel(unit)} reading (${formatNumber(check.range[0])} to ${formatNumber(check.range[1])}).`}
+              </Text>
+            ) : null}
+            {check.kind === 'unusual' ? (
+              <PressableScale onPress={() => setConfirmed((current) => !current)} accessibilityRole="checkbox" accessibilityState={{ checked: confirmed }} style={styles.confirm} testID="confirm-out-of-range">
+                <Icon name={confirmed ? 'checkbox-marked' : 'checkbox-blank-outline'} size={24} tint={color.unverified.text} />
+                <View style={styles.flex}>
+                  <Text variant="bodyStrong" tone="unverified">Unusual for HVAC work</Text>
+                  <Text variant="footnote" tone="unverified">{`Usually ${formatNumber(check.range[0])} to ${formatNumber(check.range[1])} ${unitLabel(unit)}. Check the meter, then tick to record it anyway.`}</Text>
+                </View>
+              </PressableScale>
+            ) : null}
+            {help ? <Text variant="callout" tone="secondary">{card.instruction}</Text> : null}
 
-      <View style={styles.pad}>
-        {keyRows.map((row) => (
-          <View style={styles.keyRow} key={row[0]}>
-            {row.map((key) => (
-              <TouchableRipple
-                key={key}
-                onPress={() => press(key)}
-                accessibilityRole="button"
-                accessibilityLabel={keyNames[key] ?? key}
-                style={styles.key}
-                testID={`key-${key}`}
-              >
-                <Text variant="reading" align="center">{key === 'sign' ? '±' : key}</Text>
-              </TouchableRipple>
-            ))}
+            <View style={styles.pad}>
+              {keyRows.map((row) => (
+                <View style={styles.keyRow} key={row[0]}>
+                  {row.map((key) => (
+                    <PressableScale key={key} onPress={() => press(key)} accessibilityRole="button" accessibilityLabel={keyNames[key] ?? key} style={[styles.key, compact && styles.compactKey, keyNames[key] && styles.otherKey]} testID={`key-${key}`}>
+                      <Text variant="reading" align="center" style={styles.digit}>{key === 'sign' ? '±' : key}</Text>
+                    </PressableScale>
+                  ))}
+                </View>
+              ))}
+            </View>
+            <Citations card={card} compact />
+          </ScrollView>
+          <View style={styles.footer}>
+            <Button
+              label={value !== null ? `${title ? 'Save' : 'Record'} ${text} ${unitLabel(unit)}` : 'Record reading'}
+              iconRight={canSubmit ? 'arrow-right' : undefined}
+              size="large"
+              block
+              disabled={!canSubmit}
+              onPress={() => value !== null && onSubmit({ value, unit }, check.kind === 'unusual' && confirmed)}
+              testID="record-reading"
+            />
           </View>
-        ))}
+        </View>
       </View>
-      <Citations card={card} compact />
-    </Sheet>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  instrument: { gap: space.xs, paddingBottom: space.sm },
-  display: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  value: { flex: 1, textAlign: 'left' },
-  unit: { minHeight: touch.min, minWidth: touch.min, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, paddingHorizontal: space.sm, borderRadius: radius.sm, backgroundColor: color.action.secondaryBg },
-  confirm: {
-    flexDirection: 'row',
-    gap: space.md,
-    alignItems: 'flex-start',
-    padding: space.md,
-    borderRadius: radius.button,
-    borderWidth: 1.5,
-    borderColor: color.unverified.border,
-    backgroundColor: color.unverified.bg,
-  },
-  confirmOn: { borderWidth: 2.5 },
-  flex: { flex: 1, gap: 2 },
-  units: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  pad: { gap: 1, padding: 1, backgroundColor: color.border.subtle, borderRadius: radius.button, overflow: 'hidden' },
-  keyRow: { flexDirection: 'row', gap: 1 },
-  key: { flex: 1, minHeight: touch.key, backgroundColor: color.bg.surface, alignItems: 'center', justifyContent: 'center' },
+  root: { flex: 1, backgroundColor: '#F3F4F6' },
+  screen: { flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', minHeight: 66, paddingHorizontal: 12, gap: 8 },
+  content: { paddingHorizontal: 24, paddingTop: 7, paddingBottom: 12, gap: 12 },
+  instrument: { gap: 3, minHeight: 198, backgroundColor: color.offline.bg, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 17 },
+  compactInstrument: { minHeight: 153, paddingVertical: 12 },
+  context: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 18 },
+  code: { color: '#C6D0E2', fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55, textTransform: 'uppercase', flexShrink: 1 },
+  light: { color: '#C6D0E2', flexShrink: 1 },
+  display: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  amount: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  value: { flexShrink: 1, fontFamily: 'Geist-600', letterSpacing: -4 },
+  delete: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#343E50', alignItems: 'center', justifyContent: 'center' },
+  status: { flexDirection: 'row', alignItems: 'center', minHeight: 24, gap: 8 },
+  dot: { width: 9, height: 9, borderRadius: 5 },
+  strong: { fontFamily: 'Geist-600' },
+  confirm: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', padding: 12, borderRadius: 16, backgroundColor: color.unverified.bg },
+  flex: { flex: 1 },
+  units: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  segments: { flexDirection: 'row', gap: 6, alignItems: 'center' },
+  unit: { minHeight: 50, flex: 1, alignItems: 'center', justifyContent: 'center', padding: 8, borderRadius: 14 },
+  selected: { backgroundColor: color.offline.bg },
+  pad: { gap: 10, paddingTop: 8 },
+  keyRow: { flexDirection: 'row', gap: 9 },
+  key: { flex: 1, minHeight: 72, backgroundColor: color.bg.canvas, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  compactKey: { minHeight: 64 },
+  otherKey: { backgroundColor: '#E9ECF0' },
+  digit: { fontFamily: 'Geist-500', fontSize: 30, lineHeight: 35 },
+  footer: { paddingHorizontal: 24, paddingTop: 12 },
 });
