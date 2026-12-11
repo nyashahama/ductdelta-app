@@ -10,6 +10,7 @@ import { identifyAsset } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { AssetIdentification, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { useSiteDraft } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
@@ -19,7 +20,7 @@ import { useOutbox } from '@/offline/useOutbox';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, color, haptics, Icon, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
+import { Banner, Button, Card, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
 type Phase =
@@ -31,13 +32,16 @@ type Phase =
 const confident = 0.8;
 
 export default function Identify() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, mode } = useLocalSearchParams<{ id: string; mode?: 'manual' }>();
+  const initialSite = useSiteDraft(id);
   const api = useApi();
   const online = useOnline();
   const query = useJob(id);
   const rows = useOutbox();
   const view = id ? jobView(id, query.data, query.error, rows) : null;
-  const [phase, setPhase] = useState<Phase>({ step: 'camera' });
+  const [phase, setPhase] = useState<Phase>(() => mode === 'manual'
+    ? { step: 'review', photo: null, photoKey: null, result: null, note: null, attempt: 0 }
+    : { step: 'camera' });
   const [stage, setStage] = useState<'upload' | 'read'>('upload');
   const abort = useRef<AbortController | null>(null);
   const attempts = useRef(0);
@@ -62,7 +66,7 @@ export default function Identify() {
     try {
       key = await uploadNow(api, photo, controller.signal);
       setStage('read');
-      const result = await identifyAsset(api, key);
+      const result = await identifyAsset(api, key, initialSite?.kind === 'existing' ? initialSite.id : undefined);
       if (controller.signal.aborted) {
         return;
       }
@@ -85,9 +89,11 @@ export default function Identify() {
     return (
       <FramedCamera
         title="Scan nameplate"
-        hint="Fit the nameplate in the frame"
+        hint="Fit the full label inside the frame"
+        manualLabel="Type the details"
         detail="DuctDelta reads the make, model and serial from a photo of the nameplate."
-        aspect={1.45}
+        aspect={1.61}
+        layout="nameplate"
         onCaptured={(photo) => void read(photo)}
         onManual={() => review({ photo: null, photoKey: null, result: null, note: null })}
         onClose={() => router.back()}
@@ -108,7 +114,7 @@ export default function Identify() {
     );
   }
 
-  return <Review key={phase.attempt} job={view.job} {...phase} onRetake={() => setPhase({ step: 'camera' })} />;
+  return <Review key={phase.attempt} job={view.job} initialSite={initialSite} {...phase} onRetake={() => setPhase({ step: 'camera' })} />;
 }
 
 function Reading({ photo, stage, onCancel }: { photo: CapturedPhoto; stage: 'upload' | 'read'; onCancel: () => void }) {
@@ -146,7 +152,8 @@ function Review({
   result,
   note,
   onRetake,
-}: Extract<Phase, { step: 'review' }> & { job: JobDetail; onRetake: () => void }) {
+  initialSite,
+}: Extract<Phase, { step: 'review' }> & { job: JobDetail; onRetake: () => void; initialSite: SiteChoice | null }) {
   const insets = useSafeAreaInsets();
   const { outbox } = useData();
   const submit = useSubmit();
@@ -157,7 +164,7 @@ function Review({
   const [serial, setSerial] = useState(f?.serial.value ?? '');
   const [refrigerant, setRefrigerant] = useState(f?.refrigerant.value ?? '');
   const [voltage, setVoltage] = useState(f?.voltage.value ?? '');
-  const [site, setSite] = useState<SiteChoice | null>(null);
+  const [site, setSite] = useState(initialSite);
   const [existing, setExisting] = useState(result?.existing_asset ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -262,42 +269,26 @@ function Review({
   return (
     <View style={styles.reviewRoot}>
       <View style={[styles.reviewHeader, { paddingTop: insets.top + space.xs }]}>
-        <IconButton icon="close" label="Close" onPress={() => router.back()} />
-        <Text variant="headline">Confirm the unit</Text>
+        <IconButton icon="arrow-left" label="Close" onPress={() => router.back()} />
+        <Text variant="headline">{photo ? 'Nameplate' : (initialSite?.name ?? 'Equipment')}</Text>
         <View style={styles.spacer48} />
       </View>
       <Screen
         topInset={false}
         footer={
           existing ? undefined : (
-            <Button label="Save unit" icon="check" size="large" block loading={saving} disabled={!ready} onPress={save} testID="save-unit" />
+            <>
+              <Button label={photo ? 'Confirm equipment' : 'Save equipment'} size="large" block loading={saving} disabled={!ready} onPress={save} testID="save-unit" />
+              <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={onRetake} disabled={saving} />
+            </>
           )
         }
       >
-        <Animated.View entering={FadeIn.duration(220)} style={styles.photoRow}>
-          {photo ? (
-            <Image source={{ uri: photo.previewUri }} style={styles.thumb} contentFit="cover" accessibilityLabel="Nameplate photo" />
-          ) : (
-            <View style={[styles.thumb, styles.noPhoto]}>
-              <Icon name="camera-off-outline" size={28} tint={color.text.muted} />
-            </View>
-          )}
-          <View style={styles.photoText}>
-            {result ? (
-              <>
-                <Tag label={result.needs_confirmation ? 'Check the details' : 'Read from photo'} tone={result.needs_confirmation ? 'unverified' : 'verified'} icon={result.needs_confirmation ? 'alert-outline' : 'check'} />
-                <Text variant="callout" tone="secondary">
-                  {result.needs_confirmation ? 'Compare the highlighted fields with the nameplate.' : 'Glance over the details, then pick the site.'}
-                </Text>
-              </>
-            ) : (
-              <Text variant="callout" tone="secondary">
-                {photo ? 'Type the details from the nameplate.' : 'Type the details from the nameplate or the paperwork.'}
-              </Text>
-            )}
-            <Button label={photo ? 'Retake photo' : 'Take a photo'} variant="quiet" icon="camera-retake-outline" onPress={onRetake} />
-          </View>
-        </Animated.View>
+        <Text variant="display" accessibilityRole="header">{photo ? 'Check the scan' : 'Enter unit details'}</Text>
+        {result?.equipment_model ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
+        {photo ? (
+          <Image source={{ uri: photo.previewUri }} style={styles.thumb} contentFit="cover" accessibilityLabel="Nameplate photo" />
+        ) : null}
 
         {note ? <Banner tone="unverified">{note}</Banner> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
@@ -316,16 +307,15 @@ function Review({
           </Animated.View>
         ) : (
           <>
-            <SectionHeader title="Details" />
-            <TextField label="Make" value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
+            <TextField label="Manufacturer" value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
             <TextField label="Model" value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
-            <TextField label="Serial number" value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} hint="Optional" testID="serial" />
+            <TextField label="Serial number" value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="serial" />
             <View style={styles.pair}>
               <View style={styles.flex}>
                 <TextField label="Refrigerant" value={refrigerant} onChangeText={setRefrigerant} flag={flag('refrigerant', refrigerant)} maxLength={20} autoCapitalize="characters" autoCorrect={false} placeholder="R-410A" />
               </View>
               <View style={styles.flex}>
-                <TextField label="Voltage" value={voltage} onChangeText={setVoltage} flag={flag('voltage', voltage)} maxLength={40} autoCorrect={false} placeholder="208-230/1/60" />
+                <TextField label="Power supply" value={voltage} onChangeText={setVoltage} flag={flag('voltage', voltage)} maxLength={40} autoCorrect={false} placeholder="208-230/1/60" />
               </View>
             </View>
             {result ? (
@@ -365,10 +355,7 @@ const styles = StyleSheet.create({
   reviewRoot: { flex: 1, backgroundColor: color.bg.canvas },
   reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.sm, paddingBottom: space.xs },
   spacer48: { width: 48 },
-  photoRow: { flexDirection: 'row', gap: space.lg, alignItems: 'center' },
-  thumb: { width: 104, height: 104, borderRadius: 16, backgroundColor: color.bg.sunken },
-  noPhoto: { alignItems: 'center', justifyContent: 'center' },
-  photoText: { flex: 1, gap: space.xs, alignItems: 'flex-start' },
+  thumb: { width: '100%', height: 136, borderRadius: 16, backgroundColor: color.bg.sunken },
   existing: { gap: space.sm, backgroundColor: color.verified.bg },
   pair: { flexDirection: 'row', gap: space.md },
   flex: { flex: 1 },
