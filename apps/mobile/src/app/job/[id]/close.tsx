@@ -9,7 +9,7 @@ import { jobView } from '@/features/jobs/jobView';
 import { useJob } from '@/features/jobs/queries';
 import { useData } from '@/offline/DataProvider';
 import { useOutboxRows } from '@/offline/useOutbox';
-import { Banner, Loading } from '@/ui';
+import { Loading } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
 /** UC18: close a job with a fix record and no diagnosis, online or off. */
@@ -50,14 +50,11 @@ export default function CloseJob() {
       symptom={job.reported_fault ? 'optional' : 'required'}
       symptomHint={job.reported_fault ? `Optional. Leave blank to use “${job.reported_fault}”.` : undefined}
       unitName={equipmentName(asset)}
+      siteName={job.asset?.site_name}
+      externalRef={job.external_ref}
       accepted={false}
       submitLabel="Close job"
       onSubmit={submit}
-      intro={
-        <Banner tone="info" icon="clipboard-text-outline" title="Close without a diagnosis">
-          Record what you found and what you did. This works offline too.
-        </Banner>
-      }
     />
   );
 }

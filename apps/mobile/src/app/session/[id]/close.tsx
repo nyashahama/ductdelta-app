@@ -8,6 +8,7 @@ import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { CloseOut } from '@/features/fix/CloseOut';
+import { lastRepairReading } from '@/features/fix/RepairEvidence';
 import { emptyFix, fixFromDraft, rowKey, type FixForm } from '@/features/fix/fixForm';
 import { useJob } from '@/features/jobs/queries';
 import { queuedEvents } from '@/features/session/events';
@@ -92,8 +93,11 @@ export default function CloseSession() {
       initial={initial}
       symptom="hidden"
       unitName={unitName}
+      siteName={job.data?.asset?.site_name}
+      externalRef={job.data?.external_ref}
+      evidence={lastRepairReading(view)}
       accepted={accepted}
-      submitLabel="Close job"
+      submitLabel="Close & save report"
       onSubmit={submit}
       intro={
         <View style={styles.intro}>
