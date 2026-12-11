@@ -35,7 +35,7 @@ export function ReadingInstrument({ card, reading, online, saved, previous }: {
     const angle = Math.PI * (1 + fraction);
     return { x: size / 2 + Math.cos(angle) * radius * scale, y: (188 + Math.sin(angle) * radius) * scale };
   };
-  const marker = gauge?.marker == null ? null : point(gauge.marker, 173);
+  const marker = gauge && gauge.marker !== null ? point(gauge.marker, 173) : null;
   const value = reading ? readingInputText(reading.value) : '—';
   const status = previous ? `Was ${previous}` : !online ? 'On phone' : saved ? 'Draft saved' : null;
 
