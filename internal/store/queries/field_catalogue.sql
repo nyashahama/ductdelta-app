@@ -28,8 +28,10 @@ SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
 FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE e.manufacturer_id = sqlc.arg(manufacturer_id) AND e.family = sqlc.arg(family);
 
+-- Automatic matching ignores other tenants' contributions.
 -- name: CatalogueModelsForManufacturer :many
 SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
 FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE m.name = sqlc.arg(manufacturer)
+  AND (e.contributed_by IS NULL OR e.contributed_by = current_tenant())
 ORDER BY e.family, e.id;

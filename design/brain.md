@@ -199,7 +199,8 @@ over the EXIF-stripped nameplate photo (resized ≤ 1568 px long edge).
 - `needs_confirmation = true` when any non-null field has `confidence < 0.8`, or either
   `manufacturer.value` or `model.value` is null.
 - Model matching: query `equipment_models` for `manufacturers.name = manufacturer.value`
-  (case-insensitive); test each `model_pattern` (compiled as POSIX/RE2 regex); longest
+  (case-insensitive), limited to operator entries and the tenant's own contributions;
+  test each `model_pattern` (compiled as POSIX/RE2 regex); longest
   matching `length(model_pattern)` wins (tie-break by `family` ascending).
 - Existing asset lookup: if both `manufacturer` and `serial` are non-null, query
   `assets WHERE lower(manufacturer_text) = lower($1) AND serial = $2`.

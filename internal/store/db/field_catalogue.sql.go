@@ -85,6 +85,7 @@ const catalogueModelsForManufacturer = `-- name: CatalogueModelsForManufacturer 
 SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
 FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE m.name = $1
+  AND (e.contributed_by IS NULL OR e.contributed_by = current_tenant())
 ORDER BY e.family, e.id
 `
 
@@ -96,6 +97,7 @@ type CatalogueModelsForManufacturerRow struct {
 	Kind         string
 }
 
+// Automatic matching ignores other tenants' contributions.
 func (q *Queries) CatalogueModelsForManufacturer(ctx context.Context, manufacturer string) ([]CatalogueModelsForManufacturerRow, error) {
 	rows, err := q.db.Query(ctx, catalogueModelsForManufacturer, manufacturer)
 	if err != nil {

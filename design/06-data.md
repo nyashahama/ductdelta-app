@@ -98,7 +98,11 @@ Design points the DDL encodes:
   before ranking by exact cosine distance and page ID. The local load harness
   retains the global `pages_embedding` index for filtered HNSW comparisons.
 - **Global catalogue:** manufacturers and equipment models are shared, insert-only
-  for the runtime role (no tenant can alter another's view of a model).
+  for the runtime role (no tenant can alter another's view of a model). Each model
+  records its contributing tenant in `contributed_by` (`NULL` for operator seeds).
+  Every tenant can browse and link any entry, but automatic model matching considers
+  only operator entries and the tenant's own contributions, so a foreign pattern can
+  never capture another tenant's assets.
 - **Tenant provisioning** is an operator action under the owner role (a
   `cmd/admin provision-tenant` command, added in M2) until self-service sign-up is
   designed.

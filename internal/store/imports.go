@@ -187,7 +187,8 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
 	}
 	var equipment *string
 	err = tx.QueryRow(ctx, `SELECT (SELECT e.id::text FROM equipment_models e JOIN manufacturers m ON m.id=e.manufacturer_id
-		WHERE m.name=$1 AND $2~*e.model_pattern ORDER BY e.id LIMIT 1)`, row.Manufacturer, row.Model).Scan(&equipment)
+		WHERE m.name=$1 AND $2~*e.model_pattern AND (e.contributed_by IS NULL OR e.contributed_by=current_tenant())
+		ORDER BY e.id LIMIT 1)`, row.Manufacturer, row.Model).Scan(&equipment)
 	if err != nil {
 		return "", err
 	}

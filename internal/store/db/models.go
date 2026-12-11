@@ -140,6 +140,7 @@ type EquipmentModel struct {
 	ModelPattern   string
 	Kind           string
 	CreatedAt      pgtype.Timestamptz
+	ContributedBy  pgtype.UUID
 }
 
 type Export struct {

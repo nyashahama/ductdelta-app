@@ -213,6 +213,54 @@ func TestEquipmentCatalogueRolesAndAssetMatching(t *testing.T) {
 	}
 }
 
+func TestForeignCatalogueContributionCannotCaptureAssetMatching(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	var foreignLeadID string
+	if err := f.owner.QueryRow(ctx, `INSERT INTO users (tenant_id, name, email, role)
+		VALUES ($1, 'Synthetic lead', 'field-other-lead@example.test', 'lead') RETURNING id::text`,
+		f.other.TenantID.String()).Scan(&foreignLeadID); err != nil {
+		t.Fatal(err)
+	}
+	foreignUser, _ := domain.ParseUserID(foreignLeadID)
+	foreignLead := auth.Principal{TenantID: f.other.TenantID, UserID: foreignUser, Role: auth.Lead}
+
+	ownID, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d31")
+	foreignID, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d32")
+	if _, _, err := f.app.CreateEquipmentModel(ctx, f.lead, domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: ownID, Manufacturer: "Trane", Family: "Voyager", Kind: "rooftop"},
+		ModelPattern:   "^YSC",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The longest matching pattern wins, so a foreign entry must not be able to
+	// redirect this tenant's assets to itself.
+	if _, _, err := f.app.CreateEquipmentModel(ctx, foreignLead, domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: foreignID, Manufacturer: "Trane", Family: "Voyager copy", Kind: "rooftop"},
+		ModelPattern:   "^YSC[A-Z0-9-]*",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	jobID := createFixJob(t, f)
+	job, err := f.app.JobDetail(ctx, f.tech, jobID)
+	if err != nil || job.Asset == nil || job.Asset.EquipmentModelID == nil || *job.Asset.EquipmentModelID != ownID {
+		t.Fatalf("asset matched a foreign contribution: %+v, %v", job.Asset, err)
+	}
+
+	// The contributing tenant still matches its own, longer entry.
+	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d33")
+	assetID, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5d34")
+	if _, _, err := f.app.CreateSite(ctx, foreignLead, domain.SiteInput{ID: siteID, Name: "Synthetic site"}); err != nil {
+		t.Fatal(err)
+	}
+	asset, _, err := f.app.CreateAsset(ctx, foreignLead, domain.AssetInput{
+		ID: assetID, SiteID: siteID, ManufacturerText: "Trane", ModelText: "YSC",
+	})
+	if err != nil || asset.EquipmentModelID == nil || *asset.EquipmentModelID != foreignID {
+		t.Fatalf("contributor lost its own match: %+v, %v", asset, err)
+	}
+}
+
 func TestAssetConfirmationUsesJobVersionAndRollsBack(t *testing.T) {
 	f := openFieldTest(t)
 	ctx := t.Context()
