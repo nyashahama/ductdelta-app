@@ -1,0 +1,258 @@
+/**
+ * Folds a session's event log into what the step screen shows. Mirrors the
+ * server reducer (design/12-events.md, "Session state") for the fields the
+ * app needs, so a reopened session renders the same as a live one.
+ */
+import {
+  StoredStepCardSchema,
+  type Conclusion,
+  type Hypothesis,
+  type Position,
+  type Quantity,
+  type SessionEvent,
+  type SessionStatus,
+  type StepCard,
+  type StoredStepCard,
+} from '@/api/schemas';
+
+export type Response =
+  | { kind: 'reading'; seq: number; quantity: Quantity }
+  | { kind: 'answer'; seq: number; choice?: string; text?: string }
+  | { kind: 'skip'; seq: number; reason: string; note?: string }
+  | { kind: 'photo'; seq: number }
+  | { kind: 'voice'; seq: number; text: string | null };
+
+export type StepRecord = {
+  card: StoredStepCard;
+  response: Response | null;
+  correctedBy: Response | null;
+};
+
+export type SessionView = {
+  status: SessionStatus;
+  position: Position;
+  symptom: string | null;
+  card: StoredStepCard | null;
+  awaiting: StoredStepCard | null;
+  pending: boolean;
+  lastError: { code: string; message: string } | null;
+  hypotheses: Hypothesis[];
+  conclusion: (Conclusion & { cardSeq: number }) | null;
+  steps: StepRecord[];
+  lastAnswer: { seq: number; cardSeq: number; kind: 'reading' | 'answer' } | null;
+  lastSeq: number;
+};
+
+type Payload = Record<string, unknown>;
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' ? value : null;
+}
+
+function str(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+export function storedCard(event: SessionEvent): StoredStepCard | null {
+  const p = event.payload as Payload;
+  const card = p.card as StepCard | undefined;
+  const validation = (p.validation ?? {}) as Payload;
+  const parsed = StoredStepCardSchema.safeParse({
+    ...card,
+    seq: event.seq,
+    step_number: p.step_number,
+    for_seq: p.for_seq,
+    unverified_claims: validation.unverified_claims === true,
+    safety_added_by_server: validation.safety_added_by_server === true,
+    escalation: validation.escalation === true,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+function response(event: SessionEvent): Response | null {
+  const p = event.payload as Payload;
+  switch (event.kind) {
+    case 'reading': {
+      const q = p.quantity as Quantity | undefined;
+      return q ? { kind: 'reading', seq: event.seq, quantity: q } : null;
+    }
+    case 'answer':
+      return { kind: 'answer', seq: event.seq, choice: str(p.choice), text: str(p.text) };
+    case 'skip':
+      return { kind: 'skip', seq: event.seq, reason: str(p.reason) ?? 'other', note: str(p.note) };
+    default:
+      return null;
+  }
+}
+
+export function deriveSession(events: SessionEvent[], serverStatus?: SessionStatus): SessionView {
+  let status: SessionStatus = 'active';
+  let symptom: string | null = null;
+  let awaiting: StoredStepCard | null = null;
+  let latest: StoredStepCard | null = null;
+  let hypotheses: Hypothesis[] = [];
+  let conclusion: SessionView['conclusion'] = null;
+  let lastError: SessionView['lastError'] = null;
+  let lastTrigger = 0;
+  let lastOutcome = 0;
+  let lastAnswer: SessionView['lastAnswer'] = null;
+  const steps = new Map<number, StepRecord>();
+  const bySeq = new Map<number, SessionEvent>();
+  const answered = new Map<number, number>();
+
+  const answer = (cardSeq: number, r: Response) => {
+    const step = steps.get(cardSeq);
+    if (step && !step.response) {
+      step.response = r;
+    }
+    answered.set(r.seq, cardSeq);
+  };
+
+  for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
+    bySeq.set(event.seq, event);
+    const p = event.payload as Payload;
+    switch (event.kind) {
+      case 'symptom':
+        symptom = str(p.text) ?? null;
+        status = 'active';
+        lastTrigger = event.seq;
+        break;
+      case 'step_card': {
+        const card = storedCard(event);
+        if (!card) {
+          break;
+        }
+        latest = card;
+        awaiting = card;
+        hypotheses = card.hypotheses;
+        steps.set(card.seq, { card, response: null, correctedBy: null });
+        if (card.kind === 'conclude' && card.conclusion) {
+          conclusion = { ...card.conclusion, cardSeq: card.seq };
+          status = 'concluded';
+        }
+        lastOutcome = event.seq;
+        break;
+      }
+      case 'reading':
+      case 'answer':
+      case 'skip': {
+        const r = response(event);
+        const cardSeq = num(p.for_card_seq);
+        if (r && cardSeq !== null) {
+          answer(cardSeq, r);
+          if (r.kind === 'reading' || r.kind === 'answer') {
+            lastAnswer = { seq: event.seq, cardSeq, kind: r.kind };
+          }
+        }
+        awaiting = null;
+        lastTrigger = event.seq;
+        break;
+      }
+      case 'photo': {
+        const cardSeq = num(p.for_card_seq);
+        if (awaiting && cardSeq === awaiting.seq && awaiting.kind === 'inspect') {
+          answer(cardSeq, { kind: 'photo', seq: event.seq });
+          awaiting = null;
+          lastTrigger = event.seq;
+        }
+        break;
+      }
+      case 'transcript': {
+        const audio = bySeq.get(num(p.audio_seq) ?? -1);
+        const cardSeq = audio ? num((audio.payload as Payload).for_card_seq) : null;
+        if (awaiting && cardSeq === awaiting.seq && (awaiting.kind === 'ask' || awaiting.kind === 'inspect')) {
+          answer(cardSeq, { kind: 'voice', seq: event.seq, text: str(p.text) ?? null });
+          awaiting = null;
+          lastTrigger = event.seq;
+        }
+        break;
+      }
+      case 'correction': {
+        const corrects = num(p.corrects_seq);
+        const replacement = (p.replacement ?? {}) as Payload;
+        const cardSeq = corrects !== null ? answered.get(corrects) : undefined;
+        if (cardSeq !== undefined) {
+          const step = steps.get(cardSeq);
+          const kind = replacement.quantity ? 'reading' : 'answer';
+          const r: Response =
+            kind === 'reading'
+              ? { kind: 'reading', seq: event.seq, quantity: replacement.quantity as Quantity }
+              : { kind: 'answer', seq: event.seq, choice: str(replacement.choice), text: str(replacement.text) };
+          if (step) {
+            step.correctedBy = r;
+          }
+          answered.set(event.seq, cardSeq);
+          lastAnswer = { seq: event.seq, cardSeq, kind };
+        }
+        awaiting = null;
+        conclusion = null;
+        status = 'active';
+        lastTrigger = event.seq;
+        break;
+      }
+      case 'feedback':
+        if (p.request_alternative === true) {
+          awaiting = null;
+          conclusion = null;
+          status = 'active';
+          lastTrigger = event.seq;
+        }
+        break;
+      case 'conclusion_rejected':
+        conclusion = null;
+        status = 'active';
+        lastTrigger = event.seq;
+        break;
+      case 'error':
+        lastError = { code: str(p.code) ?? 'internal', message: str(p.message) ?? '' };
+        lastOutcome = event.seq;
+        break;
+      case 'resumed':
+        lastError = null;
+        lastTrigger = event.seq;
+        break;
+      case 'abandoned':
+        status = 'abandoned';
+        break;
+      default:
+        break;
+    }
+  }
+
+  if (serverStatus === 'closed' || serverStatus === 'abandoned') {
+    status = serverStatus;
+  }
+  const pending = status === 'active' && lastTrigger > lastOutcome;
+  let position: Position;
+  if (status === 'closed' || status === 'abandoned') {
+    position = 'closed';
+  } else if (status === 'concluded') {
+    position = 'concluded';
+  } else if (pending) {
+    position = 'pending';
+  } else if (awaiting) {
+    position = 'card';
+  } else {
+    position = 'unavailable';
+  }
+
+  return {
+    status,
+    position,
+    symptom,
+    card: latest,
+    awaiting: position === 'card' || position === 'concluded' ? awaiting : null,
+    pending,
+    lastError,
+    hypotheses,
+    conclusion,
+    steps: [...steps.values()].sort((a, b) => a.card.seq - b.card.seq),
+    lastAnswer,
+    lastSeq: events.reduce((max, e) => Math.max(max, e.seq), 0),
+  };
+}
+
+/** The leading hypothesis, as "Likely: <cause> 45%". */
+export function leadingHypothesis(hypotheses: Hypothesis[]): Hypothesis | null {
+  return [...hypotheses].sort((a, b) => b.likelihood - a.likelihood)[0] ?? null;
+}

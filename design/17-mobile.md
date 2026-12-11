@@ -9,23 +9,28 @@ from [openapi.yaml](openapi.yaml) (`zod`).
 
 ```text
 src/app/
-├── _layout.tsx                  Root providers (QueryClient, SQLite, SyncEngine, AuthGate)
-├── (auth)/
-│   └── sign-in.tsx              Email → 6-digit code (SMS/email autofill supported)
+├── _layout.tsx                  Providers (SafeArea, QueryClient, Session, Data, Toast) and a
+│                                Stack whose Stack.Protected guards pick update, sign-in or the app
+├── update.tsx                   Blocking 426 screen; links to EXPO_PUBLIC_UPDATE_URL when set
+├── sign-in.tsx                  Email → 6-digit code (one-time-code autofill)
 ├── (tabs)/
-│   ├── _layout.tsx              3 tabs: Jobs, Library, Me (48 dp+ targets)
-│   ├── jobs.tsx                 Assigned open jobs first; "+ New job"; sync banner
-│   ├── library.tsx              Search manuals + model filter + cached offline pages
-│   └── me.tsx                   User/tenant info, sync queue & "Needs attention", devices, version, sign out
+│   ├── _layout.tsx              NativeTabs: Jobs, Library, Me; Me badge counts Needs attention
+│   ├── index.tsx                Jobs: assigned open jobs first, "+ New job", sync banner
+│   ├── library.tsx              Search with model filter; today's models; saved pages offline
+│   └── me.tsx                   User/tenant, sync & "Needs attention", saved pages, devices, version, sign out
 ├── job/
-│   ├── [id].tsx                 Job detail: asset card, history link, primary CTA, close without session
+│   ├── new.tsx                  Modal: reported fault (quick chips) → create, offline too
+│   ├── [id]/index.tsx           Job: unit card, primary action by state, cancel while empty
 │   ├── [id]/identify.tsx        Nameplate camera frame → review/edit fields → confirm asset
+│   ├── [id]/start.tsx           Modal: confirm the symptom, then start the diagnosis
 │   └── [id]/close.tsx           Close without session (UC18)
 ├── session/
-│   ├── [id].tsx                 Active step card + collapsible history + hold-to-talk + camera
+│   ├── [id]/index.tsx           Step card, answer sheets, history, hold-to-talk, photo, notes
 │   └── [id]/close.tsx           Conclusion & fix-record close-out (UC7) + FSM summary copy
+├── fix/
+│   └── [id].tsx                 Fix record with "Copy for FSM"
 ├── asset/
-│   └── [id].tsx                 Asset detail + service history newest first (UC17)
+│   └── [id].tsx                 Unit detail + service history newest first (UC17)
 ├── page/
 │   └── [id].tsx                 Pinch-zoomable citation/manual page viewer + warnings
 └── sync/
@@ -50,8 +55,13 @@ src/app/
   - Microphone (`expo-audio`): push-to-talk voice beside equipment.
   - Network state (`@react-native-community/netinfo` or `expo-network`): offline banner & sync trigger.
   - **Explicitly NOT requested:** location/GPS (`NSLocation*`, `ACCESS_FINE_LOCATION` omitted; `10-security.md`).
+- **Build-time configuration (`src/config.ts`):** `EXPO_PUBLIC_API_URL` is the API origin
+  for phone builds; the web build uses relative URLs, so it is served from the API's
+  origin (the e2e harness proxies `/v1/` to the server).
+  `EXPO_PUBLIC_UPDATE_URL` is the store listing the 426 screen opens; without it the
+  screen asks the technician to update from their store.
 
-## 3. On-device SQLite schema (`src/offline/db.ts`)
+## 3. On-device SQLite schema (`src/offline/database.ts`)
 
 Opened via `expo-sqlite` with `PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;`.
 Schema versioned with `PRAGMA user_version` (forward-only migrations in `src/offline/migrations.ts`).
@@ -87,6 +97,7 @@ CREATE TABLE local_attachments (
   uploaded_key   TEXT,                     -- populated after POST /v1/uploads + PUT to R2 succeeds
   created_at     TEXT NOT NULL
 );
+CREATE INDEX local_attachments_mutation ON local_attachments (mutation_id);
 
 -- Offline read cache for assigned jobs, their assets, and pre-fetched manual pages.
 CREATE TABLE cached_jobs (
@@ -101,6 +112,13 @@ CREATE TABLE cached_assets (
   updated_at     TEXT NOT NULL
 );
 
+-- The last session state seen, so a step card and its history open without signal.
+CREATE TABLE cached_sessions (
+  id             TEXT PRIMARY KEY,
+  payload_json   TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
+
 CREATE TABLE cached_pages (
   id                 TEXT PRIMARY KEY,
   document_id        TEXT NOT NULL,
@@ -110,7 +128,7 @@ CREATE TABLE cached_pages (
   kind               TEXT NOT NULL,
   text               TEXT NOT NULL,
   warnings_json      TEXT NOT NULL,
-  local_image_uri    TEXT,                 -- file:// path in cacheDirectory/pages/<id>.png
+  local_image_uri    TEXT,                 -- file:// path in Paths.cache/pages/<id>.png
   image_bytes        INTEGER NOT NULL DEFAULT 0,
   last_accessed_at   TEXT NOT NULL
 );
@@ -137,10 +155,12 @@ CREATE TABLE sync_meta (
 
 **Storage & RAM budget (reference ≤ 3 GB RAM Android device):**
 - Cached manual page images capped at **250 MB** (`SUM(image_bytes)`). After each
-  prefetch (`GET /v1/library/prefetch`), evict least-recently-accessed `cached_pages`
-  files not belonging to currently open assigned jobs until under 250 MB.
-- `FlatList` / `FlashList` used for all lists (jobs, library search, session history,
-  asset history) with `windowSize` tuned for low-RAM devices.
+  prefetch (`GET /v1/library/prefetch`), download missing page images, then evict
+  least-recently-accessed `cached_pages` images (ties by `id`) not belonging to currently
+  open assigned jobs until under 250 MB. The web build keeps page text only.
+- Lists that can grow without bound (jobs, unit service history) use `FlatList` with
+  `windowSize` 7 for low-RAM devices. Library search (the API returns at most 20 hits)
+  and a session's step history, which stays short in practice, render in a `ScrollView`.
 - Photos compressed on capture to max 2048 px long edge (JPEG quality 0.85, ≤ 3 MB typical)
   before saving to `documentDirectory/pending/`.
 
@@ -212,13 +232,16 @@ stateDiagram-v2
      for replay after the original audio is purged.
 5. **"Needs attention" actions (`src/app/sync/attention.tsx`):**
    - **Retry:** resets `status = 'pending'` (and for dependent `424` items resets them too)
-     and triggers sync immediately.
+     and triggers sync immediately. Not offered for `409`/`412`: the same `If-Match`
+     would conflict again, so a conflict is shown to the lead or discarded.
    - **Discard:** requires explicit confirmation modal ("Discard unsaved change? This
      cannot be undone."), deletes row + local attachment file.
    - **Show lead:** displays full payload, timestamp, and server conflict details (`current`)
-     in a readable card so the lead can resolve it on site or in `/admin`.
+     in a readable card so the lead can resolve it on site or in `/admin`. Fields are
+     labelled in words; identifiers, versions and blank values are omitted, times are
+     formatted, and the server's message is shown without its machine code.
 
-## 5. SSE session streaming on mobile (`src/features/step-card/useSessionStream.ts`)
+## 5. SSE session streaming on mobile (`src/features/session/useSessionLive.ts`)
 
 - Opens `GET /v1/sessions/{id}/stream` with `Authorization: Bearer` and `Last-Event-ID`
   (last received `seq`) whenever `position == 'pending'`.
@@ -229,7 +252,9 @@ stateDiagram-v2
   `GET /v1/sessions/{id}` to reconcile any cards generated while backgrounded, then
   re-open the stream only if `position == 'pending'`.
 - **"Stop waiting" (after 10 s):** detaches the stream cleanly and shows "Still working in
-  background — pull to refresh or send a new answer".
+  the background. Pull down to refresh, or add a note or photo from the menu." Pull to
+  refresh reattaches and fetches the session; a card that arrived meanwhile replaces the
+  notice.
 
 ## 6. Sunlight-readable design system (`src/ui/tokens.ts`)
 
@@ -237,16 +262,57 @@ Designed for direct outdoor rooftop sunlight and gloved hands (`03-quality.md`, 
 
 | Token | Value | Purpose & contrast |
 |---|---|---|
-| `bg.canvas` | `#FFFFFF` | High-luminance outdoor surface |
-| `bg.surface` | `#F3F5F7` | Cards and history rows |
-| `text.primary` | `#0B1220` | Primary text (**18.4:1** on `#FFFFFF`, exceeds 7:1) |
-| `text.secondary` | `#334155` | Supporting metadata (**10.3:1** on `#FFFFFF`) |
-| `action.primary` | `#0B5CAD` (text `#FFFFFF`, **7.1:1**) | Primary submit / confirm buttons |
-| `safety.bg` / `safety.border` / `safety.text` | `#FFF3CD` / `#B45309` / `#451A03` (**12.8:1**) | Safety LOTO/PPE banner, always top of card |
-| `danger.bg` / `danger.text` | `#FEE2E2` / `#7F1D1D` (**9.4:1**) | Prohibited bypass / high-severity alert / error |
-| `unverified.bg` / `unverified.border` / `unverified.text` | `#FEF3C7` / `#D97706` / `#78350F` (**8.9:1**) | Unverified citation chip & no-manual warning |
-| `verified.bg` / `verified.text` | `#DCFCE7` / `#14532D` (**9.1:1**) | Verified manual / held-fix citation chip |
-| `offline.bg` / `offline.text` | `#1E293B` / `#F8FAFC` (**14.2:1**) | Persistent offline / outbox status banner |
-| `touch.minTarget` | `48` dp (`56` dp for primary step actions & hold-to-talk) | Gloved-hand usability |
-| `font.body` / `font.reading` / `font.title` | `16` pt / `28` pt (tabular nums) / `20` pt | Respects OS dynamic text scaling (`allowFontScaling: true`, `maxFontSizeMultiplier: 1.5` on fixed chrome) |
-| `radius.card` / `radius.button` | `12` dp / `10` dp | Clear visual boundaries without heavy shadows |
+| `bg.canvas` / `bg.surface` / `bg.sunken` | `#FFFFFF` / `#F3F6F4` / `#E9EFEB` | Outdoor surface; cards and rows; the desk behind manual pages |
+| `text.primary` | `#14201A` | Primary text (**16.8:1** on `#FFFFFF`) |
+| `text.secondary` / `text.muted` | `#34453B` / `#3F5147` | Supporting text (**10.2:1**); metadata (**8.5:1**, **7.8:1** on `bg.surface`) |
+| `action.primary` | `#214939` (text `#FFFFFF`, **10.1:1**) | Primary buttons; the workspace green, so field and office read as one product |
+| `action.secondaryBg` / `action.onSecondary` | `#E0EEE5` / `#0E2A1F` (**12.8:1**) | Secondary buttons, chips, the active tab |
+| `safety.bg` / `safety.border` / `safety.text` | `#FFF3CD` / `#B45309` / `#451A03` (**13.5:1**) | Safety LOTO/PPE banner, always top of card (step and conclusion) |
+| `danger.bg` / `danger.text` / `danger.solid` | `#FEE2E2` / `#7F1D1D` (**8.2:1**) / `#9F1D17` (white **7.9:1**) | Errors, Needs attention, destructive buttons, badges |
+| `unverified.bg` / `unverified.border` / `unverified.text` | `#FEF3C7` / `#D97706` / `#78350F` (**8.1:1**) | Unverified citation chip & no-manual warning |
+| `verified.bg` / `verified.text` | `#DCFCE7` / `#14532D` (**8.3:1**) | Verified manual / held-fix citation chip, conclusion card |
+| `offline.bg` / `offline.text` | `#13201A` / `#F8FAFC` (**16.1:1**) | Offline banner, toasts, "Waiting to send" tags |
+| `info.bg` / `info.text` | `#F2F8F4` / `#0E2A1F` (**14.2:1**) | Informational banners |
+| `touch.min` / `touch.primary` / `touch.key` / `touch.shutter` | `48` / `56` / `64` / `76` dp | Gloved-hand targets: controls, primary actions, keypad keys, camera shutter |
+| `type.body` / `type.reading` / `type.title1` | `17` pt / `28` pt tabular / `28` pt | Respects OS text scaling; fixed chrome stops at `1.5×` (`chromeScale`) |
+| `radius.card` / `radius.button` / `radius.sheet` | `16` / `14` / `24` dp | Clear boundaries with light shadows |
+
+`tokens.test.ts` fails the build if any text pair drops below 7:1. Motion uses
+Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
+
+## 7. Web verification build
+
+`npx expo export --platform web` produces a single-page build that exercises the same
+screens against a real server in Chromium. It is a verification target, not a product.
+
+- One bundle: `expo-router` `asyncRoutes.web` is off, so every screen is in the first
+  download and works offline after it loads, as on a phone.
+- `expo-sqlite` runs as WebAssembly, which needs cross-origin isolation:
+  `metro.config.js` sends `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: credentialless`, and a server hosting the build must too.
+- The bearer token is kept in `localStorage` (`src/auth/credentials.web.ts`), page images are
+  not saved for offline use, and hold-to-talk is hidden because browsers record WebM,
+  which the API does not accept.
+- Tabs render as a floating pill at the top; tab screens start below it
+  (`src/ui/tabBarInset.web.ts`).
+
+## 8. How to verify
+
+- `just mobile-check`: frozen install, `tsc --noEmit`, `expo lint` with no warnings, and
+  the Jest suites (offline cache and outbox against SQLite, sync engine, SSE parsing,
+  step model, units, formatting, OpenAPI contract).
+- `just mobile-e2e`: exports the web build and runs `TestMobileFieldFlow`
+  (`cmd/server/mobile_e2e_test.go`). It starts a disposable PostgreSQL 18 cluster and the
+  real server with a scripted model provider and an in-memory object store, seeds one
+  synthetic tenant, then `scripts/mobile-e2e.py` drives Chromium through a field day:
+  sign in with an emailed code; identify a unit from a fake-camera nameplate; diagnose
+  with a reading and a question to a conclusion; close out with the drafted fix record
+  and copy the FSM summary; look up a fault code and zoom its page; read the unit's
+  history; create a job and cancel another with no signal; settle the resulting conflict
+  under Needs attention; check Me and sign out. Every screen is checked with axe
+  (WCAG 2.2 A/AA), and any console or page error fails the run. It needs Chromium
+  (`google-chrome` or `CHROME_BIN`), Playwright, Pillow, `AXE_CORE_JS` and `PG_BINDIR`;
+  set `MOBILE_E2E_SHOTS` to keep a screenshot of each step. CI runs it on every pull
+  request and keeps the screenshots as an artifact.
+- Native builds are checked on devices with `npx expo run:ios` / `run:android`; the
+  e2e run does not cover the camera, haptics, secure storage or hold-to-talk on phones.

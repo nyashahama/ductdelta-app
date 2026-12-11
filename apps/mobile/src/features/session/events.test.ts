@@ -1,0 +1,106 @@
+import type { SessionEvent, StoredStepCard } from '@/api/schemas';
+import type { OutboxRow } from '@/offline/outbox';
+
+import { cardEvent, errorEvent, mergeEvents, queuedEvents } from './events';
+import { deriveSession, storedCard } from './model';
+
+const sessionId = '0190a6e4-0000-7000-8000-00000000a001';
+const at = '2026-12-11T09:00:00Z';
+
+const card: StoredStepCard = {
+  kind: 'test',
+  title: 'Check control voltage',
+  instruction: 'Measure across R and C at the contactor coil.',
+  expected: { value: 24, unit: 'VAC', tolerance: 2 },
+  safety: ['Disconnect power before touching the contactor.'],
+  citations: [{ source: 'page', id: '0190a6e4-0000-7000-8000-00000000c001', claim: 'Coil is 24 VAC', verified: true, label: '48TC Service p.88' }],
+  hypotheses: [{ cause: 'Failed transformer', likelihood: 0.45 }],
+  conclusion: null,
+  seq: 2,
+  step_number: 1,
+  for_seq: 1,
+  unverified_claims: false,
+  safety_added_by_server: true,
+  escalation: false,
+};
+
+const symptom: SessionEvent = { id: '0190a6e4-0000-7000-8000-00000000e001', seq: 1, actor: 'tech', kind: 'symptom', payload: { v: 1, text: 'No cooling' }, created_at: at };
+
+function row(seq: number, path: string, body: Record<string, unknown>, status: OutboxRow['status'] = 'pending'): OutboxRow {
+  return {
+    seq,
+    id: `0190a6e4-0000-7000-8000-0000000b00${seq}0`,
+    resource_id: sessionId,
+    method: 'POST',
+    path,
+    if_match: null,
+    idempotency_key: null,
+    body_json: JSON.stringify(body),
+    status,
+    attempts: 0,
+    last_status_code: null,
+    last_error: null,
+    server_current: null,
+    created_at: at,
+  };
+}
+
+describe('stream frames as events', () => {
+  it('turns a card frame back into the step_card event it came from', () => {
+    expect(storedCard(cardEvent(card, at))).toEqual(card);
+  });
+
+  it('records a stream error so the screen can offer a retry', () => {
+    const view = deriveSession([symptom, errorEvent(2, 'brain_unavailable', 'The assistant is unavailable.', at)]);
+    expect(view.lastError).toEqual({ code: 'brain_unavailable', message: 'The assistant is unavailable.' });
+    expect(view.pending).toBe(false);
+  });
+});
+
+describe('mergeEvents', () => {
+  it('keeps the server copy of an event and orders by seq', () => {
+    const live = cardEvent(card, at);
+    const server = { ...live, id: '0190a6e4-0000-7000-8000-00000000e002' };
+    const merged = mergeEvents([server, symptom], [live]);
+    expect(merged.map((e) => [e.seq, e.id])).toEqual([
+      [1, symptom.id],
+      [2, server.id],
+    ]);
+  });
+});
+
+describe('queuedEvents', () => {
+  const answerId = '0190a6e4-0000-7000-8000-00000000e003';
+  const answer = row(1, `/v1/sessions/${sessionId}/events`, { id: answerId, kind: 'reading', payload: { v: 1, for_card_seq: 2, quantity: { value: 24.6, unit: 'VAC' }, confirmed_out_of_range: false } });
+
+  it('places unsent answers after everything the server has', () => {
+    const known = [symptom, cardEvent(card, at)];
+    const queued = queuedEvents([answer], sessionId, known);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ id: answerId, kind: 'reading', actor: 'tech' });
+    expect(queued[0]!.seq).toBeGreaterThan(2);
+    expect(queued[0]!.seq).toBeLessThan(3);
+    const view = deriveSession([...known, ...queued]);
+    expect(view.awaiting).toBeNull();
+    expect(view.pending).toBe(true);
+    expect(view.steps[0]?.response).toMatchObject({ kind: 'reading', quantity: { value: 24.6, unit: 'VAC' } });
+  });
+
+  it('drops events the server already recorded, refused rows and other sessions', () => {
+    const known = [symptom, cardEvent(card, at), { ...symptom, id: answerId, seq: 3, kind: 'reading' as const }];
+    const other = row(2, '/v1/sessions/0190a6e4-0000-7000-8000-00000000a999/events', { id: '0190a6e4-0000-7000-8000-00000000e004', kind: 'note', payload: { v: 1, text: 'x' } });
+    const refused = row(3, `/v1/sessions/${sessionId}/events`, { id: '0190a6e4-0000-7000-8000-00000000e005', kind: 'note', payload: { v: 1, text: 'y' } }, 'needs_attention');
+    expect(queuedEvents([answer, other, refused], sessionId, known)).toEqual([]);
+  });
+
+  it('maps queued conclusion decisions and abandonment', () => {
+    const rows = [
+      row(1, `/v1/sessions/${sessionId}/conclusion`, { event_id: '0190a6e4-0000-7000-8000-00000000e006', decision: 'reject', reason: 'Already replaced' }),
+      row(2, `/v1/sessions/${sessionId}/abandon`, { event_id: '0190a6e4-0000-7000-8000-00000000e007', reason: 'wrong_asset' }),
+    ];
+    expect(queuedEvents(rows, sessionId, [symptom]).map((e) => [e.kind, e.payload])).toEqual([
+      ['conclusion_rejected', { v: 1, reason: 'Already replaced' }],
+      ['abandoned', { v: 1, reason: 'wrong_asset' }],
+    ]);
+  });
+});

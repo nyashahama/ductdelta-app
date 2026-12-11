@@ -1,0 +1,382 @@
+/**
+ * Offline sync engine (design/17-mobile.md §4).
+ *
+ * Idle → UploadingBlobs → ReplayingBatch → Reconciling → Idle, with Backoff on
+ * network or server errors. One run at a time. Every mutation is written to the
+ * outbox before it is sent, so nothing a technician enters is lost.
+ */
+import { ApiError, describeError, NetworkError } from '@/api/errors';
+import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
+
+import { parseBody, type AttachmentRow, type MutationInput, type Outbox, type OutboxRow } from './outbox';
+
+export const batchLimit = 25;
+export const uploadTimeoutMs = 120_000;
+
+export type SyncPhase = 'idle' | 'uploading' | 'replaying' | 'reconciling' | 'backoff' | 'offline' | 'blocked';
+export type SyncTrigger = 'start' | 'online' | 'foreground' | 'enqueue' | 'manual' | 'timer';
+
+export type SyncSnapshot = {
+  phase: SyncPhase;
+  pending: number;
+  needsAttention: number;
+  nextAttemptAt: number | null;
+  lastError: string | null;
+  lastSyncedAt: number | null;
+};
+
+export type WireMutation = {
+  id: string;
+  resource_id: string;
+  method: 'POST' | 'PATCH';
+  path: string;
+  if_match?: string;
+  idempotency_key?: string;
+  body: Record<string, unknown>;
+};
+
+export type SyncTransport = {
+  createUpload(body: { kind: 'photo' | 'audio'; content_type: string; bytes: number }): Promise<UploadSlot>;
+  put(attachment: AttachmentRow, slot: UploadSlot, signal: AbortSignal): Promise<void>;
+  sync(mutations: WireMutation[]): Promise<SyncResult[]>;
+};
+
+export type MutationOutcome =
+  | { state: 'applied'; status: number; body: unknown }
+  | { state: 'queued'; reason: 'offline' | 'retrying' }
+  | { state: 'rejected'; status: number; problem: Problem | null; message: string };
+
+export type SyncEngineDeps = {
+  outbox: Outbox;
+  transport: SyncTransport;
+  isOnline: () => boolean;
+  now?: () => number;
+  random?: () => number;
+  schedule?: (task: () => void, delayMs: number) => () => void;
+  onApplied?: (row: OutboxRow, result: SyncResult) => void;
+  onFilesReleased?: (uris: string[]) => void;
+  /** Called when the server refuses this client (401 or 426): stop syncing. */
+  onBlocked?: (error: ApiError) => void;
+  /** How long `submit` waits for its own result before reporting it queued. */
+  waitMs?: number;
+};
+
+const defaultSchedule = (task: () => void, delayMs: number) => {
+  const timer = setTimeout(task, delayMs);
+  return () => clearTimeout(timer);
+};
+
+/** min(2^attempts, 60) seconds with ±20% jitter. */
+export function backoffDelayMs(attempts: number, random: () => number = Math.random): number {
+  const base = Math.min(2 ** attempts, 60) * 1000;
+  const jitter = 1 + (random() * 0.4 - 0.2);
+  return Math.round(base * jitter);
+}
+
+/**
+ * Observations for one card travel together: if the 25-item limit would split
+ * such a group, send the items before it first.
+ */
+export function cardGroup(row: Pick<OutboxRow, 'path' | 'method' | 'body_json'>): string | null {
+  const match = /^\/v1\/sessions\/([^/]+)\/events$/.exec(row.path);
+  if (!match || row.method !== 'POST') {
+    return null;
+  }
+  const payload = parseBody(row).payload as { for_card_seq?: unknown } | undefined;
+  return typeof payload?.for_card_seq === 'number' ? `${match[1]}:${payload.for_card_seq}` : null;
+}
+
+export function trimBatch(batch: OutboxRow[], next: OutboxRow | undefined): OutboxRow[] {
+  if (!next || batch.length === 0) {
+    return batch;
+  }
+  const group = cardGroup(next);
+  if (group === null || cardGroup(batch[batch.length - 1]!) !== group) {
+    return batch;
+  }
+  let cut = batch.length;
+  while (cut > 0 && cardGroup(batch[cut - 1]!) === group) {
+    cut--;
+  }
+  return cut === 0 ? batch : batch.slice(0, cut);
+}
+
+function toWire(row: OutboxRow): WireMutation {
+  const wire: WireMutation = { id: row.id, resource_id: row.resource_id, method: row.method, path: row.path, body: parseBody(row) };
+  if (row.if_match) {
+    wire.if_match = row.if_match;
+  }
+  if (row.idempotency_key) {
+    wire.idempotency_key = row.idempotency_key;
+  }
+  return wire;
+}
+
+function transient(error: unknown): boolean {
+  if (error instanceof NetworkError) {
+    return true;
+  }
+  if (error instanceof ApiError) {
+    return error.status >= 500 || error.status === 429 || error.status === 408;
+  }
+  return false;
+}
+
+type Waiter = (outcome: MutationOutcome) => void;
+
+export class SyncEngine {
+  private state: SyncSnapshot = { phase: 'idle', pending: 0, needsAttention: 0, nextAttemptAt: null, lastError: null, lastSyncedAt: null };
+  private readonly listeners = new Set<(snapshot: SyncSnapshot) => void>();
+  private readonly waiters = new Map<string, Waiter>();
+  private running: Promise<void> | null = null;
+  private rerun = false;
+  private failures = 0;
+  private cancelTimer: (() => void) | null = null;
+  private readonly now: () => number;
+  private readonly random: () => number;
+  private readonly schedule: (task: () => void, delayMs: number) => () => void;
+
+  constructor(private readonly deps: SyncEngineDeps) {
+    this.now = deps.now ?? Date.now;
+    this.random = deps.random ?? Math.random;
+    this.schedule = deps.schedule ?? defaultSchedule;
+  }
+
+  snapshot(): SyncSnapshot {
+    return this.state;
+  }
+
+  subscribe(listener: (snapshot: SyncSnapshot) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private set(patch: Partial<SyncSnapshot>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) {
+      listener(this.state);
+    }
+  }
+
+  async refreshCounts(): Promise<void> {
+    const counts = await this.deps.outbox.counts();
+    this.set(counts);
+  }
+
+  /** Clears the blocked state after the person signs in again or updates. */
+  unblock(): void {
+    if (this.state.phase === 'blocked') {
+      this.set({ phase: 'idle' });
+    }
+  }
+
+  /**
+   * Saves a mutation locally, then sends it when possible. Resolves with the
+   * server's answer when it arrives in time, or `queued` when it will be sent
+   * later. The mutation is never dropped either way.
+   */
+  async submit(input: MutationInput): Promise<MutationOutcome> {
+    await this.deps.outbox.enqueue(input);
+    await this.refreshCounts();
+    if (!this.deps.isOnline()) {
+      this.set({ phase: 'offline' });
+      return { state: 'queued', reason: 'offline' };
+    }
+    if (this.state.phase === 'backoff' || this.state.phase === 'blocked') {
+      return { state: 'queued', reason: 'retrying' };
+    }
+    const outcome = new Promise<MutationOutcome>((resolve) => {
+      this.waiters.set(input.id, resolve);
+      this.schedule(() => this.resolve(input.id, { state: 'queued', reason: 'retrying' }), this.deps.waitMs ?? 25_000);
+    });
+    this.trigger('enqueue');
+    return outcome;
+  }
+
+  private resolve(id: string, outcome: MutationOutcome): void {
+    const waiter = this.waiters.get(id);
+    if (waiter) {
+      this.waiters.delete(id);
+      waiter(outcome);
+    }
+  }
+
+  private resolveAllQueued(reason: 'offline' | 'retrying'): void {
+    for (const id of [...this.waiters.keys()]) {
+      this.resolve(id, { state: 'queued', reason });
+    }
+  }
+
+  trigger(reason: SyncTrigger): Promise<void> {
+    if (this.state.phase === 'blocked' && reason !== 'manual') {
+      return this.running ?? Promise.resolve();
+    }
+    if (this.state.phase === 'backoff' && reason === 'enqueue') {
+      return this.running ?? Promise.resolve();
+    }
+    if (this.running) {
+      this.rerun = true;
+      return this.running;
+    }
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+    this.running = (async () => {
+      try {
+        do {
+          this.rerun = false;
+          await this.run();
+        } while (this.rerun && this.state.phase !== 'backoff' && this.state.phase !== 'blocked' && this.state.phase !== 'offline');
+      } finally {
+        this.running = null;
+        await this.refreshCounts().catch(() => undefined);
+      }
+    })();
+    return this.running;
+  }
+
+  private backoff(error: unknown): void {
+    const message = describeError(error);
+    let delay = backoffDelayMs(this.failures, this.random);
+    if (error instanceof ApiError && error.retryAfterSeconds) {
+      delay = Math.max(delay, error.retryAfterSeconds * 1000);
+    }
+    this.failures++;
+    this.set({ phase: 'backoff', nextAttemptAt: this.now() + delay, lastError: message });
+    this.resolveAllQueued('retrying');
+    this.cancelTimer = this.schedule(() => {
+      this.cancelTimer = null;
+      void this.trigger('timer');
+    }, delay);
+  }
+
+  private block(error: ApiError): void {
+    this.set({ phase: 'blocked', lastError: describeError(error) });
+    this.resolveAllQueued('retrying');
+    this.deps.onBlocked?.(error);
+  }
+
+  private async reject(row: OutboxRow, status: number, problem: Problem | null, message: string): Promise<void> {
+    await this.deps.outbox.needsAttention(row.id, status, problem, message);
+    this.resolve(row.id, { state: 'rejected', status, problem, message });
+  }
+
+  private async run(): Promise<void> {
+    const { outbox } = this.deps;
+    for (;;) {
+      if (!this.deps.isOnline()) {
+        this.set({ phase: 'offline' });
+        this.resolveAllQueued('offline');
+        return;
+      }
+      const candidates = await outbox.pending(batchLimit + 1);
+      if (candidates.length === 0) {
+        this.set({ phase: 'idle', nextAttemptAt: null, lastError: null });
+        return;
+      }
+      let batch = trimBatch(candidates.slice(0, batchLimit), candidates[batchLimit]);
+
+      this.set({ phase: 'uploading' });
+      const waiting = (await outbox.attachments(batch.map((r) => r.id))).filter((a) => a.uploaded_key === null);
+      const refused = new Set<string>();
+      for (const attachment of waiting) {
+        if (refused.has(attachment.mutation_id)) {
+          continue;
+        }
+        try {
+          const slot = await this.deps.transport.createUpload({
+            kind: attachment.kind,
+            content_type: attachment.content_type,
+            bytes: attachment.bytes,
+          });
+          const controller = new AbortController();
+          const cancel = this.schedule(() => controller.abort(), uploadTimeoutMs);
+          try {
+            await this.deps.transport.put(attachment, slot, controller.signal);
+          } finally {
+            cancel();
+          }
+          await outbox.markUploaded(attachment, slot.key);
+        } catch (error) {
+          if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
+            this.block(error);
+            return;
+          }
+          if (transient(error)) {
+            this.backoff(error);
+            return;
+          }
+          const row = batch.find((r) => r.id === attachment.mutation_id);
+          if (row) {
+            const status = error instanceof ApiError ? error.status : 400;
+            await this.reject(row, status, error instanceof ApiError ? error.problem : null, describeError(error));
+          }
+          refused.add(attachment.mutation_id);
+        }
+      }
+      batch = (await outbox.rows(batch.map((r) => r.id))).filter((r) => r.status === 'pending');
+      if (batch.length === 0) {
+        continue;
+      }
+
+      this.set({ phase: 'replaying' });
+      const ids = batch.map((r) => r.id);
+      await outbox.markSyncing(ids);
+      let results: SyncResult[];
+      try {
+        results = await this.deps.transport.sync(batch.map(toWire));
+      } catch (error) {
+        await outbox.retryLater(ids, error instanceof ApiError ? error.status : null, describeError(error));
+        if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
+          this.block(error);
+          return;
+        }
+        if (transient(error)) {
+          this.backoff(error);
+          return;
+        }
+        // The server refused the batch itself; hold each item for review.
+        for (const row of batch) {
+          await this.reject(row, error instanceof ApiError ? error.status : 400, error instanceof ApiError ? error.problem : null, describeError(error));
+        }
+        continue;
+      }
+
+      this.set({ phase: 'reconciling' });
+      const byId = new Map(results.map((r) => [r.id, r]));
+      let retry = false;
+      let retryError: ApiError | null = null;
+      for (const row of batch) {
+        const result = byId.get(row.id);
+        if (!result) {
+          await outbox.retryLater([row.id], null, 'No result for this change');
+          retry = true;
+          continue;
+        }
+        if (result.status >= 200 && result.status < 300) {
+          const files = await outbox.complete(row.id);
+          if (files.length > 0) {
+            this.deps.onFilesReleased?.(files);
+          }
+          this.deps.onApplied?.(row, result);
+          this.resolve(row.id, { state: 'applied', status: result.status, body: result.body });
+        } else if (result.status >= 500 || result.status === 429) {
+          const error = new ApiError(result.status, result.problem ?? null);
+          await outbox.retryLater([row.id], result.status, describeError(error));
+          this.resolve(row.id, { state: 'queued', reason: 'retrying' });
+          retry = true;
+          retryError = error;
+        } else {
+          const error = new ApiError(result.status, result.problem ?? null);
+          await this.reject(row, result.status, result.problem ?? null, describeError(error));
+        }
+      }
+      await this.refreshCounts();
+      if (retry) {
+        this.backoff(retryError ?? new NetworkError('Some changes did not reach the server'));
+        return;
+      }
+      this.failures = 0;
+      this.set({ lastSyncedAt: this.now(), lastError: null });
+    }
+  }
+}

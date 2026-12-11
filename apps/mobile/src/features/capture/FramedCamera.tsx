@@ -1,0 +1,248 @@
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { describeError } from '@/api/errors';
+import { Button, color, haptics, Icon, IconButton, PressableScale, space, Text, type IconName } from '@/ui';
+
+import { pickPhoto, preparePhoto, type CapturedPhoto } from './photo';
+
+type Props = {
+  title: string;
+  hint: string;
+  detail?: string;
+  /** Width over height of the framing guide. */
+  aspect?: number;
+  onCaptured: (photo: CapturedPhoto) => void;
+  onManual?: () => void;
+  manualLabel?: string;
+  onClose: () => void;
+};
+
+/** Full-screen capture with a framing guide, torch and library fallback. */
+export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual, manualLabel = 'Type it in', onClose }: Props) {
+  const insets = useSafeAreaInsets();
+  const camera = useRef<CameraView>(null);
+  const [permission, requestPermission] = useCameraPermissions();
+  const [ready, setReady] = useState(false);
+  const [torch, setTorch] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const flash = useSharedValue(0);
+  const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
+
+  async function capture() {
+    if (!camera.current || busy || !ready) {
+      return;
+    }
+    setBusy(true);
+    haptics.firm();
+    flash.set(withSequence(withTiming(0.85, { duration: 60 }), withTiming(0, { duration: 260 })));
+    try {
+      const shot = await camera.current.takePictureAsync({ quality: 1, exif: false });
+      onCaptured(await preparePhoto(shot.uri, shot.width, shot.height));
+    } catch (e) {
+      setError(describeError(e));
+      haptics.error();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function library() {
+    setBusy(true);
+    try {
+      const photo = await pickPhoto();
+      if (photo) {
+        onCaptured(photo);
+      }
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const topBar = (
+    <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
+      <IconButton icon="close" label="Close camera" tone="inverse" onPress={onClose} testID="camera-close" />
+      <Text variant="headline" tone="inverse" chrome>
+        {title}
+      </Text>
+      {permission?.granted ? (
+        <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />
+      ) : (
+        <View style={styles.spacer48} />
+      )}
+    </View>
+  );
+
+  if (!permission) {
+    return (
+      <View style={styles.root}>
+        {topBar}
+        <View style={styles.center}>
+          <ActivityIndicator color={color.text.inverse} />
+        </View>
+      </View>
+    );
+  }
+
+  if (!permission.granted) {
+    return (
+      <View style={styles.root}>
+        {topBar}
+        <View style={styles.permission}>
+          <View style={styles.permissionIcon}>
+            <Icon name="camera-outline" size={40} tint={color.text.inverse} />
+          </View>
+          <Text variant="title2" tone="inverse" align="center">
+            Allow the camera
+          </Text>
+          <Text variant="body" tone="inverse" align="center" style={styles.soft}>
+            {detail ?? 'DuctDelta reads details from a photo so you do not have to type them.'}
+          </Text>
+          {permission.canAskAgain ? (
+            <Button label="Allow camera" size="large" block onPress={() => void requestPermission()} testID="allow-camera" />
+          ) : (
+            <Button label="Open Settings" size="large" block icon="cog-outline" onPress={() => void Linking.openSettings()} />
+          )}
+          <View style={styles.permissionLinks}>
+            <DarkAction icon="image-multiple-outline" label="Choose a photo" onPress={library} />
+            {onManual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} /> : null}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      <CameraView
+        ref={camera}
+        style={StyleSheet.absoluteFill}
+        facing="back"
+        enableTorch={torch}
+        animateShutter={false}
+        onCameraReady={() => setReady(true)}
+        onMountError={(e) => setError(e.message)}
+      />
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <View style={styles.mask} />
+        <View style={styles.middle}>
+          <View style={styles.maskSide} />
+          <View style={[styles.frame, { aspectRatio: aspect }]}>
+            <Corner style={styles.tl} />
+            <Corner style={[styles.tr, { transform: [{ rotate: '90deg' }] }]} />
+            <Corner style={[styles.br, { transform: [{ rotate: '180deg' }] }]} />
+            <Corner style={[styles.bl, { transform: [{ rotate: '270deg' }] }]} />
+          </View>
+          <View style={styles.maskSide} />
+        </View>
+        <View style={[styles.mask, styles.maskBottom]} />
+      </View>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.flash, flashStyle]} />
+
+      {topBar}
+      <Animated.View entering={FadeIn.delay(150).reduceMotion(ReduceMotion.System)} style={styles.hint} pointerEvents="none">
+        <Text variant="title3" tone="inverse" align="center" chrome>
+          {hint}
+        </Text>
+        <Text variant="callout" tone="inverse" align="center" style={styles.soft} chrome>
+          {error ?? 'Get close enough to read the small print. Avoid glare.'}
+        </Text>
+      </Animated.View>
+
+      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.lg }]}>
+        <DarkAction icon="image-multiple-outline" label="Photos" onPress={library} />
+        <PressableScale
+          onPress={capture}
+          disabled={busy || !ready}
+          depth={0.92}
+          accessibilityRole="button"
+          accessibilityLabel="Take photo"
+          accessibilityState={{ disabled: busy || !ready, busy }}
+          style={styles.shutter}
+          testID="shutter"
+        >
+          <View style={[styles.shutterInner, (busy || !ready) && styles.shutterBusy]}>{busy ? <ActivityIndicator color={color.action.primary} /> : null}</View>
+        </PressableScale>
+        {onManual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} testID="manual-entry" /> : <View style={styles.spacer72} />}
+      </View>
+    </View>
+  );
+}
+
+function Corner({ style }: { style: object }) {
+  return (
+    <View style={[styles.corner, style]}>
+      <View style={styles.cornerH} />
+      <View style={styles.cornerV} />
+    </View>
+  );
+}
+
+function DarkAction({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID?: string }) {
+  return (
+    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.darkAction} testID={testID}>
+      <View style={styles.darkIcon}>
+        <Icon name={icon} size={24} tint={color.text.inverse} />
+      </View>
+      <Text variant="footnote" tone="inverse" chrome numberOfLines={1}>
+        {label}
+      </Text>
+    </PressableScale>
+  );
+}
+
+const veil = 'rgba(8, 14, 11, 0.62)';
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#050806' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md },
+  spacer48: { width: 48 },
+  spacer72: { width: 72 },
+  mask: { flex: 1, backgroundColor: veil },
+  maskBottom: { flex: 1.35 },
+  middle: { flexDirection: 'row' },
+  maskSide: { width: space.xl, backgroundColor: veil },
+  frame: { flex: 1, borderRadius: 18 },
+  corner: { position: 'absolute', width: 34, height: 34 },
+  cornerH: { position: 'absolute', top: 0, left: 0, width: 34, height: 5, borderRadius: 3, backgroundColor: '#FFFFFF' },
+  cornerV: { position: 'absolute', top: 0, left: 0, width: 5, height: 34, borderRadius: 3, backgroundColor: '#FFFFFF' },
+  tl: { top: -2, left: -2 },
+  tr: { top: -2, right: -2 },
+  br: { bottom: -2, right: -2 },
+  bl: { bottom: -2, left: -2 },
+  flash: { backgroundColor: '#FFFFFF' },
+  hint: { position: 'absolute', left: space.xxl, right: space.xxl, top: '17%', gap: space.xs },
+  soft: { opacity: 0.86 },
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    paddingTop: space.xl,
+  },
+  shutter: { width: 80, height: 80, borderRadius: 40, borderWidth: 5, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  shutterInner: { width: 62, height: 62, borderRadius: 31, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  shutterBusy: { opacity: 0.7 },
+  darkAction: { width: 72, alignItems: 'center', gap: space.xs, minHeight: 64 },
+  darkIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
+  permission: { flex: 1, justifyContent: 'center', paddingHorizontal: space.xxl, gap: space.lg },
+  permissionIcon: {
+    alignSelf: 'center',
+    width: 88,
+    height: 88,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  permissionLinks: { flexDirection: 'row', justifyContent: 'center', gap: space.xxl, paddingTop: space.md },
+});
