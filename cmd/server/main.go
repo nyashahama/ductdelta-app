@@ -101,12 +101,8 @@ func run(logger *slog.Logger) error {
 	web.RegisterAuth(mux, identity, credentials, strings.HasPrefix(cfg.BaseURL, "https://"))
 	requestCtx, stopRequests := context.WithCancel(context.Background())
 	defer stopRequests()
-	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		BaseContext:       func(net.Listener) context.Context { return requestCtx },
-		Handler:           web.CancelStreamsOnShutdown(ctx, web.Middleware(cfg, logger, web.Authenticate(identity, credentials, mux))),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := newHTTPServer(cfg.HTTPAddr, requestCtx,
+		web.CancelStreamsOnShutdown(ctx, web.Middleware(cfg, logger, web.Authenticate(identity, credentials, mux))))
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -148,5 +144,17 @@ func run(logger *slog.Logger) error {
 		return nil
 	case <-shutdownCtx.Done():
 		return forceClose(shutdownCtx.Err())
+	}
+}
+
+// newHTTPServer bounds header reads and idle keep-alive connections. It sets no
+// whole-request deadline: streams last for minutes and set per-write deadlines.
+func newHTTPServer(addr string, base context.Context, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		BaseContext:       func(net.Listener) context.Context { return base },
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 	}
 }
