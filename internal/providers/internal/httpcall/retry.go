@@ -13,6 +13,10 @@ import (
 	"time"
 )
 
+// maxRetryDelay bounds a single wait even when the caller set no deadline;
+// a provider asking for longer gets its response returned to the adapter.
+const maxRetryDelay = 2 * time.Minute
+
 // Do retries transient failures on a replayable request. The request context
 // bounds all attempts, waiting, and reading the returned response.
 func Do(client *http.Client, request *http.Request, retries int, backoff time.Duration) (*http.Response, error) {
@@ -49,7 +53,7 @@ func Do(client *http.Client, request *http.Request, retries int, backoff time.Du
 		}
 		// If a retry cannot start within the budget, preserve the actual
 		// response for the adapter instead of turning it into a timeout.
-		if deadline, ok := ctx.Deadline(); ok && delay >= time.Until(deadline) {
+		if deadline, ok := ctx.Deadline(); ok && delay >= time.Until(deadline) || delay > maxRetryDelay {
 			return res, err
 		}
 		if res != nil {
