@@ -1762,10 +1762,16 @@ components:
     CorrectionPayload:
       type: object
       additionalProperties: false
-      required: [v, corrects_seq, replacement]
+      required: [v, replacement]
+      oneOf:
+        - required: [corrects_seq]
+        - required: [corrects_event_id]
       properties:
         v: { const: 1 }
         corrects_seq: { type: integer, minimum: 1 }
+        corrects_event_id:
+          $ref: '#/components/schemas/Id'
+          description: Original reading or answer ID when its server sequence is not yet known.
         replacement:
           oneOf:
             - { $ref: '#/components/schemas/ReadingPayload' }

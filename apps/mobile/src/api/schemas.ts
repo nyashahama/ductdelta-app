@@ -440,7 +440,8 @@ export type ReadingPayload = {
 };
 export type AnswerPayload = { v: 1; for_card_seq: number; choice?: string; text?: string };
 export type SkipPayload = { v: 1; for_card_seq: number; reason: SkipReason; note?: string };
-export type CorrectionPayload = { v: 1; corrects_seq: number; replacement: ReadingPayload | AnswerPayload };
+export type CorrectionTarget = { corrects_seq: number; corrects_event_id?: never } | { corrects_event_id: string; corrects_seq?: never };
+export type CorrectionPayload = CorrectionTarget & { v: 1; replacement: ReadingPayload | AnswerPayload };
 export type FeedbackPayload = {
   v: 1;
   for_card_seq: number;

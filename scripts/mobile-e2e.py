@@ -349,7 +349,23 @@ def field_day(page, context):
     page.get_by_role("tab", name="Day").click()
     draft.click()
     expect(page.get_by_test_id("reading-value")).to_have_text("2.1", timeout=WAIT)
+    step("correct a saved reading twice before it has a server sequence")
+    context.set_offline(True)
     page.get_by_test_id("record-reading").click()
+    queued = page.get_by_test_id("queued-answer")
+    expect(queued).to_contain_text("2.1", timeout=WAIT)
+    for direction, corrected in [("Increase", "3.1"), ("Decrease", "2.1")]:
+        page.get_by_test_id("session-history").click()
+        page.get_by_test_id("step-history").get_by_test_id("correct-last").click()
+        page.get_by_role("button", name=f"{direction} corrected reading").click()
+        expect(page.get_by_test_id("save-correction")).to_contain_text(corrected)
+        if direction == "Increase":
+            shot(page, "12e-correction")
+            audit(page, "correct reading")
+        page.get_by_test_id("save-correction").click()
+        expect(queued).to_contain_text(corrected, timeout=WAIT)
+    shot(page, "12f-queued")
+    context.set_offline(False)
     expect(page.get_by_test_id("step-title")).to_contain_text("spin freely", timeout=WAIT)
     expect(page.get_by_test_id("tool-type")).to_be_visible()
     shot(page, "13-step-ask")
@@ -362,6 +378,11 @@ def field_day(page, context):
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, diagnosed = api("GET", f"/v1/jobs/{day['diagnose_job']}", token)
     session_id = diagnosed["session"]["id"]
+    _, diagnosis = api("GET", f"/v1/sessions/{session_id}", token)
+    reading_event = next(e for e in diagnosis["events"] if e["kind"] == "reading")
+    corrections = [e["payload"] for e in diagnosis["events"] if e["kind"] == "correction"]
+    assert [c["corrects_seq"] for c in corrections] == [reading_event["seq"]] * 2, corrections
+    assert [c["replacement"]["quantity"]["value"] for c in corrections] == [3.1, 2.1], corrections
     check_stale_conclusion(token, session_id, 2)
 
     step("close out with the drafted fix record")

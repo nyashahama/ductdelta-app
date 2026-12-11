@@ -71,6 +71,7 @@ export function queuedEvents(rows: OutboxRow[], sessionId: string, known: Sessio
   const prefix = `/v1/sessions/${sessionId}/`;
   const ids = new Set(known.map((e) => e.id));
   const last = known.reduce((max, e) => Math.max(max, e.seq), 0);
+  // Keep provisional ordinals strictly between two server events regardless of queue size.
   const out: SessionEvent[] = [];
   for (const row of rows) {
     if (row.method !== 'POST' || row.status === 'needs_attention' || !row.path.startsWith(prefix)) {
@@ -80,7 +81,7 @@ export function queuedEvents(rows: OutboxRow[], sessionId: string, known: Sessio
     if (!event || ids.has(event.id)) {
       continue;
     }
-    out.push({ ...event, seq: last + (out.length + 1) / 1000, actor: 'tech', created_at: row.created_at });
+    out.push({ ...event, seq: last + (out.length + 1) / (rows.length + 1), actor: 'tech', created_at: row.created_at });
   }
   return out;
 }

@@ -45,7 +45,7 @@ describe('deriveSession', () => {
     const view = deriveSession(events);
     expect(view.position).toBe('pending');
     expect(view.steps[0]!.response).toEqual({ kind: 'reading', seq: 3, quantity: { value: 0, unit: 'VAC' } });
-    expect(view.lastAnswer).toEqual({ seq: 3, cardSeq: 2, kind: 'reading' });
+    expect(view.lastAnswer).toEqual({ seq: 3, cardSeq: 2, kind: 'reading', target: { corrects_seq: 3 } });
   });
 
   it('shows the error and becomes pending again when resumed', () => {

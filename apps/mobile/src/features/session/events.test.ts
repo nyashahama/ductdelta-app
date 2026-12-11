@@ -110,3 +110,22 @@ it('ties a queued conclusion decision to the proposal the technician saw', () =>
   const [decision] = queuedEvents([pending], sessionId, [symptom]);
   expect(decision?.payload).toEqual({ v: 1, card_seq: 6 });
 });
+
+it('preserves an unsent correction when a second device changes the sequence', () => {
+  const response = { id: 'answer', kind: 'reading', payload: { v: 1, for_card_seq: 2, quantity: { value: 2, unit: 'VAC' } } };
+  const pending = row(1, `/v1/sessions/${sessionId}/events`, response);
+  const known = [symptom, cardEvent(card)];
+  const local = deriveSession([...known, ...queuedEvents([pending], sessionId, known)]);
+  expect(local.lastAnswer?.target).toEqual({ corrects_event_id: 'answer' });
+  const change = row(2, pending.path, { id: 'change', kind: 'correction', payload: {
+    v: 1, corrects_event_id: 'answer', replacement: { v: 1, for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } },
+  } });
+  const edited = deriveSession([...known, ...queuedEvents([pending, change], sessionId, known)]);
+  expect(edited.steps[0]?.correctedBy).toMatchObject({ quantity: { value: 24 } });
+  expect(edited.lastAnswer?.target).toEqual({ corrects_event_id: 'answer' });
+  const received: SessionEvent[] = [...known, { ...symptom, kind: 'note', seq: 3, id: 'note' },
+    { ...response, seq: 4, actor: 'tech', kind: 'reading', created_at: at }];
+  const replayed = deriveSession([...received, ...queuedEvents([change], sessionId, received)]);
+  expect(replayed.steps[0]?.correctedBy).toMatchObject({ quantity: { value: 24 } });
+  expect(replayed.lastAnswer?.target).toEqual({ corrects_seq: 4 });
+});

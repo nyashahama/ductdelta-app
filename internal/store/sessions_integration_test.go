@@ -298,3 +298,54 @@ func watchCard(t *testing.T, url, cursor string, seq int) {
 	}
 	t.Fatalf("card %d missing from stream: %v", seq, body.Err())
 }
+
+func TestOfflineCorrectionTargetsTheOriginalEvent(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	session, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d06")
+	start, err := f.sessions.Start(ctx, f.tech, store.StartSession{ID: session, JobID: id, Symptom: "Rattle", Source: "typed"})
+	if err != nil || start.Lease == nil {
+		t.Fatalf("start: %v", err)
+	}
+	card := domain.StepCardPayload{PayloadVersion: domain.PayloadVersion{V: 1}, StepNumber: 1, Card: domain.StepCard{Kind: domain.StepAsk, Title: "Is the panel loose?"}}
+	if won, err := f.sessions.Publish(ctx, f.tech.TenantID, session, *start.Lease, card); err != nil || !won {
+		t.Fatalf("publish: %v", err)
+	}
+	add := func(rawID string, kind domain.EventKind, payload string) (store.SessionChange, error) {
+		t.Helper()
+		eid, err := domain.ParseEventID(rawID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.sessions.Append(ctx, f.tech, session, domain.Event{ID: eid, Kind: kind, Payload: json.RawMessage(payload)})
+	}
+	// A second device contributes a note before the recorded answer reaches the server.
+	note := "01999724-7596-7707-8a20-fd53f31d5d07"
+	answer := "01999724-7596-7707-8a20-fd53f31d5d08"
+	change := "01999724-7596-7707-8a20-fd53f31d5d09"
+	if _, err := add(note, domain.EventNote, `{"v":1,"text":"Additional observation"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := add(answer, domain.EventAnswer, `{"v":1,"for_card_seq":2,"text":"No"}`); err != nil {
+		t.Fatal(err)
+	}
+	correction := func(target string) string {
+		return fmt.Sprintf(`{"v":1,"corrects_event_id":"%s","replacement":{"v":1,"for_card_seq":2,"text":"Yes"}}`, target)
+	}
+	for _, wrong := range []string{note, change} {
+		if _, err := add(change, domain.EventCorrection, correction(wrong)); !errors.Is(err, domain.ErrInvalidTransition) {
+			t.Fatalf("correction against a note or unknown event: %v", err)
+		}
+	}
+	for i := range 2 {
+		updated, err := add(change, domain.EventCorrection, correction(answer))
+		if err != nil || updated.Created != (i == 0) || len(updated.Events) != 5 {
+			t.Fatalf("correction attempt %d: %v", i, err)
+		}
+		var stored domain.CorrectionPayload
+		if err := json.Unmarshal(updated.Events[4].Payload, &stored); err != nil || stored.CorrectsSeq != 4 {
+			t.Fatalf("expected correction of event 4, got %s: %v", updated.Events[4].Payload, err)
+		}
+	}
+}

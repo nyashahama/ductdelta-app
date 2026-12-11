@@ -79,7 +79,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
   const showCard = view?.position === 'card' && card !== null && !waiting;
   const instrument = showCard && card.kind === 'test' && (!!draft?.text || !online);
-  const correctable = view?.lastAnswer && view.position !== 'closed' && Number.isInteger(view.lastAnswer.seq) ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
+  const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
   const editReading = originalAnswer?.kind === 'reading' && (sheet === 'correct' || sheet === 'correctPad');
   const dark = instrument || editReading;
@@ -207,7 +207,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       ? { v: 1 as const, for_card_seq: last.cardSeq, quantity, confirmed_out_of_range: confirmed }
       : { v: 1 as const, for_card_seq: last.cardSeq, text: text ?? '' };
     answer(
-      { id: uuidv7(), kind: 'correction', payload: { v: 1, corrects_seq: last.seq, replacement } },
+      { id: uuidv7(), kind: 'correction', payload: { v: 1, ...last.target, replacement } },
       [],
       (sent) => toast(sent ? 'Correction sent. DuctDelta will rethink from there.' : 'Correction saved on this phone'),
     );

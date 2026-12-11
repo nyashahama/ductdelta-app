@@ -91,11 +91,13 @@ func validateTechPayload(kind domain.EventKind, data json.RawMessage) error {
 		}
 		valid = p.ForCardSeq >= 0 && eventText(string(p.Key), 1, 300) && p.DurationMS > 0 && p.DurationMS <= 120000
 	case domain.EventCorrection:
-		p, err := eventPayload[domain.CorrectionPayload](data)
+		p, err := eventPayload[domain.CorrectionInput](data)
 		if err != nil {
 			return err
 		}
-		if p.CorrectsSeq > 0 {
+		bySeq := p.CorrectsSeq != nil && *p.CorrectsSeq > 0 && p.CorrectsEventID == nil
+		byID := p.CorrectsEventID != nil && validV7(*p.CorrectsEventID) && p.CorrectsSeq == nil
+		if bySeq || byID {
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(p.Replacement, &fields); err != nil {
 				break

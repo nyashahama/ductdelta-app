@@ -6,6 +6,7 @@
 import {
   StoredStepCardSchema,
   type Conclusion,
+  type CorrectionTarget,
   type Hypothesis,
   type Position,
   type Quantity,
@@ -41,7 +42,7 @@ export type SessionView = {
   conclusion: (Conclusion & { cardSeq: number }) | null;
   accepted: boolean;
   steps: StepRecord[];
-  lastAnswer: { seq: number; cardSeq: number; kind: 'reading' | 'answer' } | null;
+  lastAnswer: { seq: number; cardSeq: number; kind: 'reading' | 'answer'; target: CorrectionTarget } | null;
   lastSeq: number;
 };
 
@@ -101,6 +102,12 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
   const steps = new Map<number, StepRecord>();
   const bySeq = new Map<number, SessionEvent>();
   const answered = new Map<number, number>();
+  const byId = new Map<string, number>();
+
+  function target(seq: number): CorrectionTarget {
+    // A provisional ordinal only orders events on this device.
+    return Number.isSafeInteger(seq) ? { corrects_seq: seq } : { corrects_event_id: bySeq.get(seq)!.id };
+  }
 
   const answer = (cardSeq: number, r: Response) => {
     const step = steps.get(cardSeq);
@@ -112,6 +119,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
 
   for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
     bySeq.set(event.seq, event);
+    byId.set(event.id, event.seq);
     const p = event.payload as Payload;
     switch (event.kind) {
       case 'symptom':
@@ -144,7 +152,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         if (r && cardSeq !== null) {
           answer(cardSeq, r);
           if (r.kind === 'reading' || r.kind === 'answer') {
-            lastAnswer = { seq: event.seq, cardSeq, kind: r.kind };
+            lastAnswer = { seq: event.seq, cardSeq, kind: r.kind, target: target(event.seq) };
           }
         }
         awaiting = null;
@@ -171,7 +179,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         break;
       }
       case 'correction': {
-        const corrects = num(p.corrects_seq);
+        const corrects = typeof p.corrects_event_id === 'string' ? byId.get(p.corrects_event_id) ?? null : num(p.corrects_seq);
         const replacement = (p.replacement ?? {}) as Payload;
         const cardSeq = corrects !== null ? answered.get(corrects) : undefined;
         if (cardSeq !== undefined && corrects !== null) {
@@ -185,7 +193,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
             step.correctedBy = r;
           }
           // A further correction still targets the original reading or answer.
-          lastAnswer = { seq: corrects, cardSeq, kind };
+          lastAnswer = { seq: corrects, cardSeq, kind, target: target(corrects) };
         }
         awaiting = null;
         conclusion = null;

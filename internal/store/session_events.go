@@ -39,6 +39,11 @@ func (s *Sessions) Append(ctx context.Context, p auth.Principal, id domain.Sessi
 				return err
 			}
 		}
+		if event.Kind == domain.EventCorrection {
+			if err := resolveCorrection(&event, row.Events); err != nil {
+				return err
+			}
+		}
 		existing, err := duplicateEvent(ctx, tx, row, event)
 		if err != nil {
 			return err
@@ -71,6 +76,31 @@ func techEvent(kind domain.EventKind) bool {
 		return true
 	}
 	return false
+}
+
+// Resolve under the session lock, before matching a retry or running the
+// reducer. An ID from another visit cannot be resolved in this event list.
+func resolveCorrection(event *domain.Event, events []domain.Event) error {
+	var input domain.CorrectionInput
+	if err := json.Unmarshal(event.Payload, &input); err != nil {
+		return domain.ErrBadRequest
+	}
+	if input.CorrectsEventID == nil {
+		return nil
+	}
+	if input.CorrectsSeq != nil {
+		return domain.ErrValidation
+	}
+	for _, original := range events {
+		if original.ID == *input.CorrectsEventID && (original.Kind == domain.EventReading || original.Kind == domain.EventAnswer) {
+			payload, err := json.Marshal(domain.CorrectionPayload{
+				PayloadVersion: input.PayloadVersion, CorrectsSeq: original.Seq, Replacement: input.Replacement,
+			})
+			event.Payload = payload
+			return err
+		}
+	}
+	return domain.ErrInvalidTransition
 }
 
 func conclusionCard(event *domain.Event, row sessionRow) error {
