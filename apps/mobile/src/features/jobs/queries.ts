@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
@@ -139,6 +139,7 @@ export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
   const { user } = useSignedIn();
   const api = useApi();
   const { cache } = useData();
+  const client = useQueryClient();
   const done = useRef(new Set<string>());
   const assets = details
     .map((d) => d?.asset)
@@ -162,6 +163,8 @@ export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
       prefetchLibrary(api, ids)
         .then(async (bundle) => {
           if (await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes)) {
+            void client.invalidateQueries({ queryKey: ['library-saved'] });
+            void client.invalidateQueries({ queryKey: ['page-is-saved'] });
             await savePageImages(cache, bundle.pages);
           }
         })
@@ -169,5 +172,5 @@ export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
     }
     // `key` captures the asset set; `assets` is rebuilt each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, api, cache, user.id]);
+  }, [key, api, cache, client, user.id]);
 }

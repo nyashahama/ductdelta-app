@@ -12,6 +12,8 @@ export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
 export type Cached<T> = T & { readonly _offline?: { savedAt: string } };
 
+export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title' | 'number' | 'kind'>;
+
 /** Cap on cached manual page images; least recently opened pages go first. */
 export const pageImageBudgetBytes = 250 * 1024 * 1024;
 
@@ -201,6 +203,16 @@ export class Cache {
       })),
       pages: pages.map((p) => ({ id: p.id, document_title: p.document_title, number: p.number, snippet: snippet(p.text, term) })),
     };
+  }
+
+  /** Lists the references available on this device, including text-only copies. */
+  async listSavedPages(modelId: string | null = null): Promise<SavedPageSummary[]> {
+    return this.store.all<SavedPageSummary>(
+      `SELECT id, document_id, document_title, number, kind FROM cached_pages
+       WHERE ? IS NULL OR id IN (SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?)
+       ORDER BY document_title, document_id, number`,
+      [modelId, modelId],
+    );
   }
 
   async pageCount(): Promise<number> {

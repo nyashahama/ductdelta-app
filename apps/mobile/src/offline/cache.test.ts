@@ -71,6 +71,20 @@ describe('Cache library', () => {
     expect((await cache.searchOffline('pressure', model)).pages.map(p => p.id)).toEqual([shared.id]);
   });
 
+  it('lists real saved pages, grouped by manual and filtered by model', async () => {
+    const cache = await setup();
+    const secondModel = 'second-model';
+    const shared = page(2);
+    const other = { ...page(3), document_id: 'another-manual', document_title: 'Another manual' };
+    await cache.putLibrary('tech', model, [shared, page(1)], []);
+    await cache.putLibrary('tech', secondModel, [shared, other], []);
+
+    expect((await cache.listSavedPages()).map((p) => p.id)).toEqual([page(1).id, shared.id, other.id]);
+    expect((await cache.listSavedPages(model)).map((p) => p.id)).toEqual([page(1).id, shared.id]);
+    expect((await cache.listSavedPages(secondModel)).map((p) => p.id)).toEqual([shared.id, other.id]);
+    expect(await cache.listSavedPages('unknown-model')).toEqual([]);
+  });
+
   it('upgrades saved code citations and removes their model links on sign-out', async () => {
     const db = nodeDatabase();
     await db.execAsync(migrations[0]!);
