@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
@@ -9,8 +10,7 @@ import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useJobDetails, useJobs, useLibraryPrefetch, useMergedJobs, type JobListItem } from '@/features/jobs/queries';
 import { useOutbox } from '@/offline/useOutbox';
 import { SyncBanner } from '@/features/sync/SyncBanner';
-import { Banner, Button, color, EmptyState, LargeHeader, SectionHeader, SegmentedControl, space } from '@/ui';
-import { tabBarTopInset } from '@/ui/tabBarInset';
+import { Banner, Button, color, EmptyState, palette, radius, SectionHeader, SegmentedControl, space, Text } from '@/ui';
 import { longDate } from '@/ui/format';
 
 type Row = { kind: 'section'; title: string } | { kind: 'job'; job: JobListItem };
@@ -40,11 +40,14 @@ export default function Jobs() {
 
   const header = (
     <View style={styles.header}>
-      <LargeHeader
-        title="Jobs"
-        subtitle={longDate()}
-        trailing={<Button label="New job" icon="plus" onPress={() => router.push('/job/new')} testID="new-job" />}
-      />
+      <View style={styles.masthead}>
+        <Image source={require('../../../assets/rooftop-unit.svg')} contentFit="contain" style={styles.drawing} accessible={false} accessibilityLabel="" />
+        <View style={styles.mastheadCopy}>
+          <Text variant="footnote" style={styles.date}>{longDate()}</Text>
+          <Text variant="display" tone="inverse" accessibilityRole="header">Jobs</Text>
+          <Button label="New job" variant="secondary" icon="plus" onPress={() => router.push('/job/new')} testID="new-job" style={styles.newJob} />
+        </View>
+      </View>
       <SyncBanner />
       {canSeeAll ? (
         <SegmentedControl
@@ -76,14 +79,12 @@ export default function Jobs() {
         data={rows}
         keyExtractor={(row) => (row.kind === 'section' ? `s-${row.title}` : row.job.id)}
         ListHeaderComponent={header}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + tabBarTopInset + space.sm, paddingBottom: insets.bottom + space.huge }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.huge }]}
         renderItem={({ item }) =>
           item.kind === 'section' ? (
             <SectionHeader title={item.title} />
           ) : (
-            <View style={styles.item}>
-              <JobRow job={item.job} detail={detailById.get(item.job.id)} onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.job.id } })} />
-            </View>
+            <JobRow job={item.job} detail={detailById.get(item.job.id)} onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.job.id } })} />
           )
         }
         ListEmptyComponent={
@@ -119,6 +120,10 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
   content: { paddingHorizontal: space.xl, width: '100%', maxWidth: 720, alignSelf: 'center' },
   header: { gap: space.lg, paddingBottom: space.xs },
-  item: { paddingBottom: space.md },
+  masthead: { backgroundColor: palette.green900, borderRadius: radius.card, overflow: 'hidden', padding: space.lg },
+  drawing: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '49%' },
+  mastheadCopy: { width: '55%', alignItems: 'flex-start', gap: space.xs },
+  date: { color: palette.green200 },
+  newJob: { marginTop: space.sm },
   skeletons: { gap: space.md, paddingTop: space.xl },
 });

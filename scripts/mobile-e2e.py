@@ -174,7 +174,7 @@ def field_day(page, context):
     audit(page, "jobs")
 
     step("identify the unknown unit from its nameplate")
-    page.get_by_test_id(f"job-{day['identify_job']}").click()
+    page.get_by_role("button", name=re.compile("^Kitchen unit blowing warm air")).click(timeout=5000)
     expect(page.get_by_test_id("job-primary")).to_contain_text("Scan the nameplate", timeout=WAIT)
     shot(page, "04-job-without-unit")
     audit(page, "job")
@@ -217,7 +217,7 @@ def field_day(page, context):
     expect(page.get_by_text("What it might be")).to_be_visible(timeout=WAIT)
     shot(page, "11b-hypotheses")
     audit(page, "hypotheses sheet")
-    page.get_by_role("button", name="Close").first.click()
+    page.get_by_role("button", name="Close sheet", exact=True).click()
     expect(page.get_by_text("What it might be")).to_have_count(0, timeout=WAIT)
     page.get_by_test_id("enter-reading").click()
     expect(page.get_by_test_id("reading-sheet")).to_be_visible(timeout=WAIT)
@@ -254,6 +254,7 @@ def field_day(page, context):
     code = page.get_by_role("button", name=re.compile("^Fault code E7"))
     expect(code).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("button", name=re.compile("AR-48 Service Manual, page 3"))).to_be_visible()
+    expect(page.get_by_text("Copied. Paste it into the job notes.")).to_have_count(0)
     shot(page, "17-library")
     audit(page, "library")
     code.click()
@@ -264,6 +265,20 @@ def field_day(page, context):
     page.get_by_test_id("zoom-in").click()
     shot(page, "19-manual-page-zoomed")
     page.go_back()
+
+    step("search the same model on this phone without signal")
+    page.get_by_role("button", name="Aurora Comfort AR-48", exact=True).click()
+    expect(code).to_be_visible(timeout=WAIT)
+    context.set_offline(True)
+    expect(page.get_by_text("Saved pages", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Aurora Comfort AR-48", exact=True)).to_be_visible()
+    expect(code).to_be_visible()
+    shot(page, "19b-saved-library")
+    code.click()
+    expect(page.get_by_text("Showing page text offline.")).to_be_visible(timeout=5000)
+    expect(page.get_by_text(re.compile("E4 Low pressure lockout: the low pressure switch"))).to_be_visible()
+    shot(page, "19c-saved-page")
+    context.set_offline(False)
 
     step("read the unit's service history")
     page.goto(f"{base}/asset/{day['asset']}")
@@ -339,7 +354,7 @@ with sync_playwright() as driver:
         args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", f"--use-file-for-fake-video-capture={video}"],
     )
     context = browser.new_context(
-        viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+        viewport={"width": int(os.environ.get("MOBILE_E2E_WIDTH", 390)), "height": int(os.environ.get("MOBILE_E2E_HEIGHT", 844))}, device_scale_factor=2, is_mobile=True, has_touch=True,
         locale="en-US", timezone_id="UTC", permissions=["camera", "clipboard-read", "clipboard-write"],
     )
     page = context.new_page()

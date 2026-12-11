@@ -146,7 +146,7 @@ export function ReadingSheet({ visible, onClose, card, initial, title, onSubmit 
 }
 
 const styles = StyleSheet.create({
-  display: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderBottomWidth: 2, borderBottomColor: color.border.subtle, paddingBottom: space.sm },
+  display: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.action.secondaryBg, borderRadius: radius.button, padding: space.sm },
   value: { flex: 1, textAlign: 'right' },
   unit: { minWidth: 56 },
   compare: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

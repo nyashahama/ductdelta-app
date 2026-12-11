@@ -1,7 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Modal, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
@@ -23,7 +22,7 @@ import { SyncBanner } from '@/features/sync/SyncBanner';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
-import { Banner, Button, color, EmptyState, haptics, Icon, IconButton, Loading, Meter, PressableScale, radius, shadow, space, Text, useToast, type IconName } from '@/ui';
+import { Banner, Button, color, EmptyState, haptics, Icon, IconButton, Loading, Meter, PressableScale, radius, ScreenFooter, space, Text, useToast, type IconName } from '@/ui';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
 
 type SheetName = 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' | 'reject' | 'hypotheses' | 'menu' | 'correct';
@@ -39,7 +38,6 @@ export default function SessionScreen() {
   const job = useJob(live.jobId ?? undefined);
   const online = useOnline();
   const toast = useToast();
-  const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<SheetName | null>(null);
   const [camera, setCamera] = useState(false);
   const [sentFor, setSentFor] = useState<number | null>(null);
@@ -200,7 +198,7 @@ export default function SessionScreen() {
   // Answers sit under the question they answer, so they are read after it, not before.
   const inlineChoices = primary === 'choices' || choices.length > 3;
   const footer = showCard ? (
-    <View style={[styles.footer, { paddingBottom: insets.bottom + space.md }]}>
+    <ScreenFooter>
       {/* The answer gets the full width; with Talk beside it, a phone left it a word or two. */}
       {primary === 'reading' ? (
         <Button label="Enter reading" icon="numeric" size="large" block onPress={() => setSheet('reading')} testID="enter-reading" />
@@ -215,12 +213,12 @@ export default function SessionScreen() {
         {primary !== 'photo' ? <Tool icon="camera-outline" label="Photo" onPress={() => setCamera(true)} /> : null}
         <Tool icon="debug-step-over" label="Skip" onPress={() => setSheet('skip')} testID="tool-skip" />
       </View>
-    </View>
+    </ScreenFooter>
   ) : view.position === 'concluded' && view.conclusion ? (
-    <View style={[styles.footer, { paddingBottom: insets.bottom + space.md }]}>
+    <ScreenFooter>
       <Button label="Accept and close out" icon="check" size="large" block loading={deciding} onPress={accept} testID="accept-conclusion" />
       <Button label="That’s not it" variant="ghost" size="large" block onPress={() => setSheet('reject')} testID="reject-conclusion" />
-    </View>
+    </ScreenFooter>
   ) : null;
 
   return (
@@ -482,15 +480,6 @@ const styles = StyleSheet.create({
   bold: { fontWeight: '700' },
   lead: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.bg.surface, borderRadius: radius.button, paddingHorizontal: space.lg, paddingVertical: space.md },
   choiceList: { gap: space.sm },
-  footer: {
-    gap: space.sm,
-    paddingHorizontal: space.xl,
-    paddingTop: space.md,
-    backgroundColor: color.bg.canvas,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.border.subtle,
-    ...shadow.bar,
-  },
   tools: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', gap: space.sm, width: '100%', maxWidth: 720, alignSelf: 'center' },
   tool: { minWidth: 56, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: space.xs },
   stopped: { gap: space.md },

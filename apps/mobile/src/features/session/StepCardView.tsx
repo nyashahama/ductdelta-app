@@ -69,7 +69,11 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
     return null;
   }
   return (
-    <Banner tone="safety" title="Safety first" testID="safety">
+    <View style={styles.safety} accessibilityRole="alert" testID="safety">
+      <View style={styles.safetyHeading}>
+        <Icon name="shield-alert-outline" size={22} tint={color.safety.text} />
+        <Text variant="headline" tone="safety">Safety first</Text>
+      </View>
       <View style={styles.safetyList}>
         {card.safety.map((line) => {
           // "Electrical hazard: use LOTO…": the hazard is what the eye looks for.
@@ -98,7 +102,7 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
           </Text>
         ) : null}
       </View>
-    </Banner>
+    </View>
   );
 }
 
@@ -153,7 +157,9 @@ export function StepCardView({ card }: { card: StoredStepCard }) {
 
 const styles = StyleSheet.create({
   card: { gap: space.md },
-  safetyList: { gap: space.xs },
+  safety: { backgroundColor: color.safety.bg, borderLeftWidth: 4, borderLeftColor: color.safety.border, borderRadius: radius.sm, padding: space.md, gap: space.sm },
+  safetyHeading: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  safetyList: { gap: space.sm },
   safetyRow: { flexDirection: 'row', gap: space.sm },
   flex: { flex: 1 },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },

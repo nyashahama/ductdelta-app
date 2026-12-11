@@ -38,7 +38,7 @@ export const color = {
 
 export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32, huge: 48 } as const;
 
-export const radius = { sm: 8, button: 14, card: 16, sheet: 24, pill: 999 } as const;
+export const radius = { sm: 8, button: 12, card: 14, sheet: 24, pill: 999 } as const;
 
 export const touch = { min: 48, primary: 56, key: 64, shutter: 76 } as const;
 
@@ -49,8 +49,8 @@ const family = Platform.select({ ios: 'System', android: 'sans-serif', default: 
 const tabular: TextStyle['fontVariant'] = ['tabular-nums'];
 
 export const type = {
-  display: { fontFamily: family, fontSize: 34, lineHeight: 41, fontWeight: '800', letterSpacing: -0.6 },
-  title1: { fontFamily: family, fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.4 },
+  display: { fontFamily: family, fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -1.3 },
+  title1: { fontFamily: family, fontSize: 28, lineHeight: 34, fontWeight: '700', letterSpacing: -0.7 },
   title2: { fontFamily: family, fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -0.2 },
   title3: { fontFamily: family, fontSize: 20, lineHeight: 25, fontWeight: '700' },
   headline: { fontFamily: family, fontSize: 17, lineHeight: 22, fontWeight: '700' },

@@ -282,10 +282,21 @@ Designed for direct outdoor rooftop sunlight and gloved hands (`03-quality.md`, 
 | `info.bg` / `info.text` | `#F2F8F4` / `#0E2A1F` (**14.2:1**) | Informational banners |
 | `touch.min` / `touch.primary` / `touch.key` / `touch.shutter` | `48` / `56` / `64` / `76` dp | Gloved-hand targets: controls, primary actions, keypad keys, camera shutter |
 | `type.body` / `type.reading` / `type.title1` | `17` pt / `28` pt tabular / `28` pt | Respects OS text scaling; fixed chrome stops at `1.5×` (`chromeScale`) |
-| `radius.card` / `radius.button` / `radius.sheet` | `16` / `14` / `24` dp | Clear boundaries with light shadows |
+| `radius.card` / `radius.button` / `radius.sheet` | `14` / `12` / `24` dp | Clear boundaries with light shadows |
 
 `tokens.test.ts` fails the build if any text pair drops below 7:1. Motion uses
 Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
+
+### Field screens
+
+Jobs leads with the reported fault. Equipment, site, job status and pending sync state
+stay on the same tappable row. When a fault is missing, the equipment name leads.
+The masthead uses an original rooftop unit drawing. The sign-in photo is bundled for
+offline display and comes from the [marketing photo sources](../apps/site/src/assets/photos/SOURCES.md).
+Manual results align fault codes and page numbers in the first column. Model filters
+apply to both online and saved results. Opening a page offline uses its local image
+or readable text, including when the online page was recently open. Safety notes use the full text column above
+the step and the conclusion. Primary actions align with the reading column.
 
 ## 7. Web verification build
 
@@ -300,8 +311,7 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - The bearer token is kept in `localStorage` (`src/auth/credentials.web.ts`), page images are
   not saved for offline use, and hold-to-talk is hidden because browsers record WebM,
   which the API does not accept.
-- Tabs render as a floating pill at the top; tab screens start below it
-  (`src/ui/tabBarInset.web.ts`).
+- Expo Router’s JavaScript tabs place Jobs, Library and Me at the bottom of the web viewport. Phone builds use native tabs.
 
 ## 8. How to verify
 
@@ -319,7 +329,8 @@ screens against a real server in Chromium. It is a verification target, not a pr
   under Needs attention; check Me and sign out. Every screen is checked with axe
   (WCAG 2.2 A/AA), and any console or page error fails the run. It needs Chromium
   (`google-chrome` or `CHROME_BIN`), Playwright, Pillow, `AXE_CORE_JS` and `PG_BINDIR`;
-  set `MOBILE_E2E_SHOTS` to keep a screenshot of each step. CI runs it on every pull
+  set `MOBILE_E2E_SHOTS` to keep a screenshot of each step and `MOBILE_E2E_WIDTH` /
+  `MOBILE_E2E_HEIGHT` to choose the viewport. CI runs it on every pull
   request and keeps the screenshots as an artifact.
 - Native builds are checked on devices with `npx expo run:ios` / `run:android`; the
   e2e run does not cover the camera, haptics, secure storage or hold-to-talk on phones.

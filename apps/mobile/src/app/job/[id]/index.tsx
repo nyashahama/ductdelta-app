@@ -132,7 +132,7 @@ export default function JobDetailScreen() {
               Opened {relativeTime(job.opened_at).toLowerCase()}
             </Text>
           </View>
-          <Text variant="title1">{job.reported_fault || 'No fault reported'}</Text>
+          <Text variant="title1" accessibilityRole="header">{job.reported_fault || 'No fault reported'}</Text>
           {view.local ? (
             <Text variant="callout" tone="secondary">
               Saved on this phone. Your team sees it once it sends.
@@ -174,17 +174,15 @@ export default function JobDetailScreen() {
         ) : pendingAsset ? (
           <Card tone="outline">
             <View style={styles.unitRow}>
-              <View style={styles.unitIcon}>
-                <Icon name="hvac" size={28} tint={color.action.primary} />
-              </View>
+              <View style={styles.unitIcon}><Icon name="hvac" size={28} tint={color.action.primary} /></View>
               <View style={styles.unitText}>
-                <Text variant="headline">{equipmentName(pendingAsset)}</Text>
+                <Text variant="headline">{unitName}</Text>
                 <Text variant="subhead" tone="secondary">
                   {pendingAsset.serial ? `S/N ${pendingAsset.serial}` : 'Saved on this phone'}
                 </Text>
               </View>
-              <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" />
             </View>
+            <View style={styles.pendingTag}><Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /></View>
           </Card>
         ) : open ? (
           <Card style={styles.identify}>
@@ -193,7 +191,7 @@ export default function JobDetailScreen() {
             </View>
             <Text variant="headline">Identify the unit</Text>
             <Text variant="callout" tone="secondary">
-              Photograph the nameplate and DuctDelta reads the make, model and serial. Diagnosis starts once the unit is known.
+              Scan the nameplate to read the make, model and serial number.
             </Text>
             <Button label="Choose a unit already on file" variant="ghost" icon="format-list-bulleted" onPress={() => setPicking(true)} testID="choose-asset" />
           </Card>
@@ -280,6 +278,7 @@ const styles = StyleSheet.create({
   unitText: { flex: 1, gap: 2 },
   specs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingVertical: space.md },
   history: { fontWeight: '700', paddingTop: space.md },
-  identify: { gap: space.sm, alignItems: 'flex-start', backgroundColor: color.info.bg, borderWidth: 1.5, borderColor: color.info.border, borderStyle: 'dashed' },
+  pendingTag: { paddingTop: space.md },
+  identify: { gap: space.sm, alignItems: 'flex-start', backgroundColor: color.info.bg, borderWidth: 1, borderColor: color.info.border },
   identifyIcon: { width: 52, height: 52, borderRadius: 14, backgroundColor: color.bg.canvas, alignItems: 'center', justifyContent: 'center', marginBottom: space.xs },
 });

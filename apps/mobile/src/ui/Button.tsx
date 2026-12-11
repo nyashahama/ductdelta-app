@@ -50,7 +50,9 @@ export function Button({
   testID,
   style,
 }: Props) {
-  const look = looks[variant];
+  const look: (typeof looks)[ButtonVariant] = disabled && !loading
+    ? { bg: color.bg.sunken, fg: color.text.muted }
+    : looks[variant];
   const inactive = disabled || loading;
   return (
     <PressableScale
@@ -77,7 +79,6 @@ export function Button({
           borderColor: look.border ?? 'transparent',
           borderWidth: look.border ? 1.5 : 0,
           paddingHorizontal: variant === 'quiet' ? space.sm : space.xl,
-          opacity: disabled && !loading ? 0.45 : 1,
         },
         block && styles.block,
         style,
@@ -89,7 +90,7 @@ export function Button({
         ) : (
           <>
             {icon ? <Icon name={icon} size={22} tint={look.fg} /> : null}
-            <Text chrome variant={size === 'large' ? 'headline' : 'bodyStrong'} style={{ color: look.fg }} numberOfLines={2} align="center">
+            <Text chrome variant={size === 'large' ? 'headline' : 'bodyStrong'} style={{ color: look.fg, flexShrink: 1 }} align="center">
               {label}
             </Text>
             {iconRight ? <Icon name={iconRight} size={22} tint={look.fg} /> : null}
@@ -128,7 +129,7 @@ export function IconButton({
         haptics.tap();
         onPress();
       }}
-      style={[styles.icon, { width: size, height: size, borderRadius: size / 2, backgroundColor: bg }]}
+      style={[styles.icon, { width: Math.max(size, touch.min), height: Math.max(size, touch.min), borderRadius: Math.max(size, touch.min) / 2, backgroundColor: bg }]}
     >
       <Icon name={icon} size={Math.round(size * 0.5)} tint={fg} />
     </PressableScale>

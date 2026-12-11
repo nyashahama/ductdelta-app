@@ -48,7 +48,7 @@ export function Sheet({
                 </Text>
               ) : null}
             </View>
-            <IconButton icon="close" label="Close" onPress={onClose} tone="tinted" size={40} />
+            <IconButton icon="close" label="Close sheet" onPress={onClose} tone="tinted" />
           </View>
           <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} keyboardShouldPersistTaps="handled" bounces={false}>
             {children}

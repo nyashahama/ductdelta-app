@@ -181,7 +181,7 @@ export default function Me() {
   const unsent = sync.pending + sync.needsAttention;
 
   return (
-    <Screen tab>
+    <Screen>
       <LargeHeader title="Me" />
       <View style={styles.profile}>
         <View style={styles.avatar}>
@@ -255,7 +255,7 @@ export default function Me() {
 }
 
 const styles = StyleSheet.create({
-  profile: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: space.lg, backgroundColor: color.bg.surface, padding: space.lg, borderRadius: radius.card },
   avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: color.action.primary, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1, gap: 2 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },

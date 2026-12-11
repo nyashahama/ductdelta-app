@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="250" height="172" viewBox="0 0 250 172" fill="none">
+  <!-- Original isometric illustration. Cabinet axes are shared by the roof,
+       service panels and coil so the louvers follow the enclosure. -->
+  <defs>
+    <pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse">
+      <path d="M14 0H0V14" stroke="#80a990" stroke-width=".6"/>
+    </pattern>
+    <g id="grille" stroke="#c3dcbb" stroke-width="1.25">
+      <circle r="19" fill="#234737"/><circle r="15"/><circle r="11"/><circle r="7"/>
+      <path d="M-18 0h36M0-18v36M-13-13l26 26M-13 13l26-26"/>
+      <circle r="3.6" fill="#e4edb9"/>
+    </g>
+  </defs>
+  <rect x="0" y="0" width="250" height="172" fill="url(#grid)" opacity=".23"/>
+  <g stroke="#c3dcbb" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="matrix(.97 .32 -.67 .49 91 12)">
+      <rect width="135" height="84" rx="2" fill="#3b6048" stroke-width="2"/>
+      <path d="M7 6h121v72H7zM85 6v72" stroke-width="1"/>
+      <use href="#grille" x="30" y="41"/><use href="#grille" x="67" y="41"/>
+      <rect x="94" y="17" width="26" height="48" rx="1.5"/>
+      <path d="M99 24h16m-16 5h16m-16 5h16m-16 5h16m-16 5h16"/>
+    </g>
+    <g transform="matrix(.97 .32 0 1 34.72 53.16)">
+      <path d="M0 0h135v64H0z" fill="#284a38" stroke-width="1.5"/>
+      <path d="M3 5h129M0 58h135M4 65v5h127v-5M8 70v3h7v-3m100 0v3h7v-3"/>
+      <rect x="5" y="10" width="74" height="43" rx="1" fill="#1b372c"/>
+      <path d="M8 14h68m-68 4h68m-68 4h68m-68 4h68m-68 4h68m-68 4h68m-68 4h68m-68 4h68m-68 4h68" stroke-width="1"/>
+      <path d="M83 8h22v47H83zm25 0h22v47h-22zM101 22v8m25-8v8"/>
+      <rect x="86" y="14" width="9" height="4" fill="#d7e6ba" stroke="none"/>
+    </g>
+    <g transform="matrix(.67 -.49 0 1 165.67 96.36)">
+      <path d="M0 0h84v64H0z" fill="#193b2d" stroke-width="1.5"/>
+      <path d="M3 5h77M0 58h84M4 65v5h76v-5M8 10h66v43H8z"/>
+      <path d="M12 14h58m-58 4h58m-58 4h58m-58 4h58m-58 4h58m-58 4h58m-58 4h58m-58 4h58m-58 4h58" stroke-width="1"/>
+    </g>
+  </g>
+</svg>

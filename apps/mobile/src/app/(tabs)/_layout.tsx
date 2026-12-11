@@ -1,11 +1,7 @@
 import { NativeTabs } from 'expo-router/native-tabs';
-import { Platform } from 'react-native';
 
 import { useSyncState } from '@/offline/DataProvider';
-import { color, palette } from '@/ui';
-
-/** The web build draws a floating pill; give it the app's ink instead of the default grey. */
-const web = Platform.OS === 'web' ? { backgroundColor: palette.ink, labelStyle: { color: palette.green200 } } : {};
+import { color } from '@/ui';
 
 /** Platform tab bar: Liquid Glass on iOS, Material 3 on Android. */
 export default function TabsLayout() {
@@ -17,7 +13,6 @@ export default function TabsLayout() {
       indicatorColor={color.action.secondaryBg}
       badgeBackgroundColor={color.danger.solid}
       labelVisibilityMode="labeled"
-      {...web}
     >
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Jobs</NativeTabs.Trigger.Label>

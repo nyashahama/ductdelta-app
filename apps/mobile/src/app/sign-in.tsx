@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, FadeInRight, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,7 +9,7 @@ import { normalizeEmail, useSession } from '@/auth/session';
 import { apiConfigured } from '@/config';
 import { CodeInput, codeLength } from '@/features/auth/CodeInput';
 import { useSyncState } from '@/offline/DataProvider';
-import { Banner, Button, color, haptics, space, Text, TextField } from '@/ui';
+import { Banner, Button, color, haptics, radius, space, Text, TextField } from '@/ui';
 
 const resendSeconds = 30;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -18,6 +18,7 @@ export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
   const sync = useSyncState();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -81,7 +82,7 @@ export default function SignIn() {
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.content, { paddingTop: insets.top + space.xxxl, paddingBottom: insets.bottom + space.xl }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingTop: insets.top + space.xxxl, paddingBottom: insets.bottom + space.xl }]}>
         <Animated.View entering={FadeInDown.duration(380).reduceMotion(ReduceMotion.System)} style={styles.brand}>
           {/* Decorative. expo-image's web <img> takes its alt from accessibilityLabel, not alt. */}
           <Image source={require('../../assets/brand-mark.png')} style={styles.mark} accessibilityLabel="" accessibilityIgnoresInvertColors accessible={false} />
@@ -104,12 +105,13 @@ export default function SignIn() {
 
         {step === 'email' ? (
           <Animated.View key="email" entering={FadeInDown.duration(320).delay(60).reduceMotion(ReduceMotion.System)} style={styles.step}>
+            {height >= 620 ? <Image source={require('../../assets/roof-walk.jpg')} style={styles.photo} contentFit="cover" accessible={false} accessibilityLabel="" /> : null}
             <View style={styles.copy}>
               <Text variant="display" accessibilityRole="header">
                 Sign in
               </Text>
               <Text variant="body" tone="secondary">
-                Use the email your company invited. We will send you a 6-digit code.
+                Enter your work email to receive a 6-digit sign-in code.
               </Text>
             </View>
             <TextField
@@ -128,7 +130,6 @@ export default function SignIn() {
               autoComplete="email"
               autoCapitalize="none"
               autoCorrect={false}
-              autoFocus
               returnKeyType="send"
               error={error}
             />
@@ -178,18 +179,19 @@ export default function SignIn() {
         <Text variant="footnote" tone="muted" align="center">
           Having trouble? Your admin can resend your invite from the DuctDelta workspace.
         </Text>
-      </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
-  content: { flex: 1, paddingHorizontal: space.xxl, gap: space.xl, width: '100%', maxWidth: 520, alignSelf: 'center' },
+  content: { flexGrow: 1, paddingHorizontal: space.xxl, gap: space.xl, width: '100%', maxWidth: 520, alignSelf: 'center' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   mark: { width: 44, height: 44, borderRadius: 12 },
   wordmark: { letterSpacing: -0.3 },
   step: { gap: space.xl },
+  photo: { width: '100%', aspectRatio: 2.35, maxHeight: 190, borderRadius: radius.card },
   copy: { gap: space.sm },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space.sm },
   spacer: { flex: 1 },
