@@ -8,14 +8,17 @@ import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { FixRecordSchema, type FixRecord, type FixRecordInput } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
+import { ReadingSheet } from '@/features/session/ReadingSheet';
+import { readingInputText, unitLabel } from '@/features/session/units';
 import { useOnline } from '@/offline/network';
 import type { MutationOutcome } from '@/offline/sync';
 import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, PressableScale, Screen, shadow, space, Tag, Text, useToast } from '@/ui';
 import { outcomeLook } from '@/ui/format';
 
 import { FixRecordForm } from './FixRecordForm';
-import { fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm } from './fixForm';
+import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm } from './fixForm';
 import { canEditFix, refForParts } from './fixRecord';
+import { encodeRecheck } from './recheck';
 import { RepairEvidence, type Evidence } from './RepairEvidence';
 
 type Done = { kind: 'applied'; record: FixRecord } | { kind: 'queued'; summary: string; form: FixForm };
@@ -36,6 +39,8 @@ type Props = {
 
 export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit }: Props) {
   const [form, setForm] = useState(initial);
+  const [rechecking, setRechecking] = useState(false);
+  const [after, setAfter] = useState<number | null>(null);
   const [errors, setErrors] = useState<FixErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,7 +48,14 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
   const online = useOnline();
 
   async function submit() {
-    const found = validateFix(form, { symptomRequired: symptom === 'required' });
+    const report = evidence && after !== null
+      ? { ...form, notes: encodeRecheck(form.notes, evidence.card.seq, evidence.quantity, after) }
+      : form;
+    if (report.notes.length > fixLimits.notes) {
+      setError('Shorten the service notes to leave room for the repair check.');
+      return;
+    }
+    const found = validateFix(report, { symptomRequired: symptom === 'required' });
     setErrors(found);
     if (Object.keys(found).length > 0) {
       setError('Fill in the highlighted fields.');
@@ -53,7 +65,7 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
     setBusy(true);
     setError(null);
     try {
-      const outcome = await onSubmit(toFixInput(form, { id: uuidv7(), accepted }));
+      const outcome = await onSubmit(toFixInput(report, { id: uuidv7(), accepted }));
       if (outcome.state === 'rejected') {
         setError(outcome.message);
         haptics.error();
@@ -63,7 +75,7 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
       haptics.success();
       setDone(record?.success
         ? { kind: 'applied', record: record.data }
-        : { kind: 'queued', form, summary: fsmPreview(form, unitName) });
+        : { kind: 'queued', form: report, summary: fsmPreview(report, unitName) });
     } catch (e) {
       setError(describeError(e));
     } finally {
@@ -90,6 +102,25 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
       >
         {!guided ? <Text variant="display" accessibilityRole="header">Record the repair</Text> : null}
         {intro}
+        {evidence && <View style={styles.recheck}>
+          <PressableScale accessibilityRole="button" testID="recheck" style={styles.evidence}
+            onPress={() => setRechecking(true)}>
+            <Icon name="gauge" size={22} tint={color.action.onSecondary} />
+            <View style={styles.flex}>
+              <Text variant="headline" style={styles.blue}>{readingInputText(evidence.quantity.value)} {unitLabel(evidence.quantity.unit)} before repair</Text>
+              <Text variant="footnote" style={styles.blue}>
+                {after === null ? 'Add a follow-up reading' : readingInputText(after) + ' ' + unitLabel(evidence.quantity.unit) + ' after repair'}
+              </Text>
+            </View>
+            <Icon name="chevron-right" size={18} tint={color.action.onSecondary} />
+          </PressableScale>
+          {after !== null && <Button variant="quiet" label="Remove follow-up reading" onPress={() => setAfter(null)} />}
+          {rechecking && <ReadingSheet visible card={evidence.card} title="After repair"
+            context={evidence.card.title} fixedUnit={evidence.quantity.unit}
+            initial={after !== null ? { unit: evidence.quantity.unit, value: after } : null}
+            onClose={() => setRechecking(false)}
+            onSubmit={(quantity) => { setAfter(quantity.value); setRechecking(false); }} />}
+        </View>}
         {!online ? <Banner tone="offline">The report will send when you’re back online.</Banner> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
         <FixRecordForm form={form} onChange={setForm} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
@@ -105,6 +136,7 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
   const initial = done.kind === 'applied' ? done.record : undefined;
   const { data: updated } = useQuery({ queryKey: ['fix-record', initial?.id], initialData: initial, enabled: false });
   const fix = done.kind === 'applied' ? updated ?? done.record : null;
+  const notes = done.kind === 'applied' ? (fix ?? done.record).notes : done.form.notes;
   const summary = done.kind === 'applied' ? (fix ?? done.record).fsm_summary : done.summary;
   const { root_cause, action } = done.kind === 'applied' ? (fix ?? done.record) : done.form;
   const parts = fix ? refForParts(fix.parts_used) : '';
@@ -118,7 +150,7 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
   return (
     <>
       <Stack.Screen options={{ title: fix ? 'Visit complete' : 'Report saved', headerRight: () => <IconButton icon="content-copy" label="Copy service summary" onPress={() => void copy()} /> }} />
-      <Screen topInset={false} footer={
+      <Screen topInset={false} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
           <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void copy()} testID="copy-fsm" />
           <Button label="Back to jobs" variant="quiet" block onPress={() => router.dismissAll()} testID="back-to-jobs" />
@@ -133,7 +165,7 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
             <Text variant="title1" accessibilityRole="header">{siteName ?? unitName ?? 'Service report'}</Text>
             {siteName && unitName ? <Text variant="subhead" tone="secondary">{unitName}</Text> : null}
           </View>
-          {evidence ? <RepairEvidence evidence={evidence} /> : null}
+          {evidence ? <RepairEvidence evidence={evidence} notes={notes} /> : null}
           <View style={styles.details}>
             <Text variant="headline">{root_cause.trim()}</Text>
             <Text variant="callout" tone="secondary">{action.trim()}</Text>
@@ -167,6 +199,9 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
 }
 
 const styles = StyleSheet.create({
+  recheck: { gap: 4 },
+  blue: { color: color.action.onSecondary },
+  evidence: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: color.action.secondaryBg, borderRadius: 15, minHeight: 65 },
   receipt: { gap: space.lg, borderRadius: 23, padding: 19, marginTop: space.xs, ...shadow.raised },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
   edit: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: space.sm, paddingHorizontal: space.xs },

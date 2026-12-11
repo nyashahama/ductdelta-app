@@ -22,19 +22,20 @@ type Props = {
   initial?: Quantity | null;
   initialText?: string;
   initialUnit?: Unit;
+  fixedUnit?: Unit;
   title?: string;
   onChange?: (text: string, unit: Unit) => void;
   onSubmit: (quantity: Quantity, confirmedOutOfRange: boolean) => void;
 };
 
 /** The full-screen input keeps large, consistent targets for a gloved hand. */
-export function ReadingSheet({ visible, onClose, card, context, initial, initialText, initialUnit, title, onChange, onSubmit }: Props) {
+export function ReadingSheet({ visible, onClose, card, context, initial, initialText, initialUnit, fixedUnit, title, onChange, onSubmit }: Props) {
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
   const expectedUnit = card.expected?.unit;
   const [text, setText] = useState(() => initialText ?? (initial ? readingInputText(initial.value) : ''));
-  const [unit, setUnit] = useState<Unit>(initialUnit ?? initial?.unit ?? expectedUnit ?? 'VAC');
+  const [unit, setUnit] = useState<Unit>(fixedUnit ?? initialUnit ?? initial?.unit ?? expectedUnit ?? 'VAC');
   const [confirmed, setConfirmed] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [help, setHelp] = useState(false);
@@ -46,7 +47,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
   const incompatible = expectedUnit ? !units.includes(unit) : false;
   const canSubmit = value !== null && check.kind !== 'impossible' && check.kind !== 'invalid' && (check.kind !== 'unusual' || confirmed);
   const compact = height - insets.top - insets.bottom < 760;
-  const maxFont = compact ? 66 : 78;
+  const maxFont = compact ? 60 : 78;
   const fontSize = valueWidth && text ? Math.max(14, Math.min(maxFont, (valueWidth - 65) / (text.length * (2 / 3) * fontScale))) : maxFont;
 
   function change(next: string, nextUnit: Unit) {
@@ -66,12 +67,12 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
       <StatusBar style="dark" />
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: Math.max(16, insets.bottom) }]} accessibilityViewIsModal testID="reading-sheet">
         <View style={styles.screen}>
-          <View style={styles.header}>
-            <IconButton icon="arrow-left" label="Back to diagnosis" onPress={onClose} />
+          <View style={[styles.header, compact && { minHeight: 56 }]}>
+            <IconButton icon="arrow-left" label={fixedUnit ? 'Back to repair' : 'Back to diagnosis'} onPress={onClose} />
             <Text variant="headline" align="center" accessibilityRole="header" numberOfLines={2} style={styles.flex}>{title ?? card.title}</Text>
             <IconButton icon="help-circle-outline" label="Reading help" onPress={() => setHelp((open) => !open)} />
           </View>
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" bounces={false}>
+          <ScrollView contentContainerStyle={[styles.content, compact && styles.compactContent]} keyboardShouldPersistTaps="handled" bounces={false}>
             <View style={[styles.instrument, compact && styles.compactInstrument]}>
               <View style={styles.context}>
                 {context ? <Text style={styles.code} numberOfLines={1}>{context}</Text> : <View />}
@@ -96,7 +97,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                 </View>
               ) : null}
             </View>
-            <View style={styles.segments}>
+            {!fixedUnit && <View style={styles.segments}>
               {units.map((option) => (
                 <PressableScale key={option} onPress={() => { change(text, option); setShowAll(false); }} accessibilityRole="button" accessibilityState={{ selected: option === unit }} style={[styles.unit, option === unit && styles.selected]} testID={`unit-${option}`}>
                   <Text variant="subhead" tone={option === unit ? 'inverse' : 'secondary'} style={styles.strong}>{unitLabel(option)}</Text>
@@ -105,7 +106,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
               <PressableScale onPress={() => setShowAll((open) => !open)} accessibilityRole="button" accessibilityState={{ expanded: showAll }} style={[styles.unit, incompatible && styles.selected]}>
                 <Text variant="subhead" tone={incompatible ? 'inverse' : 'secondary'} style={styles.strong}>{incompatible ? unitLabel(unit) : 'Other unit'}</Text>
               </PressableScale>
-            </View>
+            </View>}
             {showAll ? (
               <View style={styles.units}>
                 {allUnits.filter((option) => !units.includes(option)).map((option) => (
@@ -130,7 +131,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
             ) : null}
             {help ? <Text variant="callout" tone="secondary">{card.instruction}</Text> : null}
 
-            <View style={styles.pad}>
+            <View style={[styles.pad, compact && { paddingTop: 0, gap: 6 }]}>
               {keyRows.map((row) => (
                 <View style={styles.keyRow} key={row[0]}>
                   {row.map((key) => (
@@ -143,7 +144,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
             </View>
             <Citations card={card} compact testIDPrefix="reading-source" />
           </ScrollView>
-          <View style={styles.footer}>
+          <View style={[styles.footer, compact && { paddingHorizontal: 16, paddingTop: 6 }]}>
             <Button
               label={value !== null ? `${title ? 'Save' : 'Record'} ${text} ${unitLabel(unit)}` : 'Record reading'}
               iconRight={canSubmit ? 'arrow-right' : undefined}
@@ -166,7 +167,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 66, paddingHorizontal: 12, gap: 8 },
   content: { paddingHorizontal: 24, paddingTop: 7, paddingBottom: 12, gap: 12 },
   instrument: { gap: 3, minHeight: 198, backgroundColor: color.offline.bg, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 17 },
-  compactInstrument: { minHeight: 153, paddingVertical: 12 },
+  compactContent: { paddingHorizontal: 16, paddingTop: 2, gap: 6 },
+  compactInstrument: { minHeight: 138, paddingVertical: 8 },
   context: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 18 },
   code: { color: '#C6D0E2', fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55, textTransform: 'uppercase', flexShrink: 1 },
   light: { color: '#C6D0E2', flexShrink: 1 },

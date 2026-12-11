@@ -7,6 +7,7 @@ import { describeError } from '@/api/errors';
 import { getFixRecord } from '@/api/endpoints';
 import type { FixRecord } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
+import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
 import { RepairDetails } from '@/features/fix/RepairDetails';
 import { canEditFix, refForParts } from '@/features/fix/fixRecord';
 import { useAsset } from '@/features/jobs/queries';
@@ -58,7 +59,9 @@ export default function FixRecordScreen() {
   const unit = equipmentName(asset.data);
   const header = asset.data?.model_text || unit || 'Repair report';
   const outcome = outcomeLook(fix.outcome);
-  const steps = session.data ? deriveSession(session.data.events, session.data.status).steps : [];
+  const diagnosis = session.data && deriveSession(session.data.events, session.data.status);
+  const steps = diagnosis?.steps ?? [];
+  const evidence = diagnosis && lastRepairReading(diagnosis);
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
 
   async function copy() {
@@ -127,6 +130,7 @@ export default function FixRecordScreen() {
           <Text variant="display" accessibilityRole="header">{fix.root_cause}</Text>
           <Text variant="body" tone="secondary">{fix.symptom}</Text>
         </View>
+        {evidence && <RepairEvidence evidence={evidence} notes={fix.notes} />}
         {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(fix._offline.savedAt).toLowerCase()}.`}</Banner> : null}
         <View>
           <Field label="Work completed" value={fix.action} />

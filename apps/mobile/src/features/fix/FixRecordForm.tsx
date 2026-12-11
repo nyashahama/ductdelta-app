@@ -21,10 +21,12 @@ const layout = LinearTransition.duration(200).reduceMotion(ReduceMotion.System);
 
 export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mode = 'repair' }: Props) {
   const [code, setCode] = useState('');
+  const [gas, setGas] = useState(false);
   const [materials, setMaterials] = useState(false);
   const [codes, setCodes] = useState(false);
   const materialsText = refForParts(form.parts.filter((part) => part.part_number.trim()).map((part) => ({ ...part, quantity: Number(part.quantity) })));
-  const showMaterials = materials || !!errors.parts || !!errors.refrigerant;
+  const showMaterials = materials || !!errors.parts;
+  const showGas = gas || !!errors.refrigerant;
   const set = (patch: Partial<FixForm>) => onChange({ ...form, ...patch });
 
   function addCode() {
@@ -74,8 +76,8 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
 
       <ListRow
         icon="layers-outline"
-        title={mode === 'edit' ? 'Materials' : 'Parts and refrigerant'}
-        subtitle={[materialsText, form.refrigerant.length ? `${form.refrigerant.length} refrigerant entries` : null].filter(Boolean).join(' · ') || 'None used'}
+        title="Parts"
+        subtitle={materialsText || 'None used'}
         onPress={() => setMaterials(!materials)}
         trailing={<Icon name={showMaterials ? 'chevron-up' : 'chevron-right'} size={20} tint={color.text.secondary} />}
       />
@@ -135,7 +137,18 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
             />
           ) : null}
 
-          <SectionHeader title="Refrigerant" />
+        </View>
+      ) : null}
+
+      <ListRow
+        icon="snowflake"
+        title="Refrigerant"
+        subtitle={form.refrigerant.map(entry => entry.refrigerant.trim()).filter(Boolean).join(' · ') || 'None used'}
+        onPress={() => setGas(!gas)}
+        trailing={<Icon name={showGas ? 'chevron-up' : 'chevron-right'} size={20} tint={color.text.secondary} />}
+      />
+      {showGas ? (
+        <View style={styles.root}>
           {form.refrigerant.map((entry, index) => (
             <Animated.View key={entry.key} entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} layout={layout} style={styles.rowCard}>
               <View style={styles.rowHead}>
