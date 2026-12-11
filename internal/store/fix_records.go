@@ -48,83 +48,120 @@ func (f *Field) ListFixes(ctx context.Context, actor auth.Principal, filter doma
 		if err != nil {
 			return err
 		}
-		for _, row := range rows {
-			fix, err := readConfirmedFix(ctx, q, row)
-			if err != nil {
-				return err
-			}
-			fixes = append(fixes, fix)
-		}
-		return nil
+		fixes, err = readConfirmedFixes(ctx, q, rows)
+		return err
 	})
 	return fixes, err
 }
 
 func readConfirmedFix(ctx context.Context, q *db.Queries, row db.FixRecord) (domain.ConfirmedFix, error) {
-	fix := domain.ConfirmedFix{
-		FixInput: domain.FixInput{
-			ID: domain.FixRecordID(row.ID.Bytes), Symptom: row.Symptom, RootCause: row.RootCause,
-			Action: row.Action, Notes: nullableFieldText(row.Notes), FaultCodes: row.FaultCodes,
-			AcceptedBrainConclusion: row.AcceptedBrainConclusion, PartsUsed: []domain.FixPart{}, Refrigerant: []domain.FixRefrigerant{},
-		},
-		JobID: domain.JobID(row.JobID.Bytes), SessionID: fieldID[domain.SessionID](row.SessionID), AssetID: domain.AssetID(row.AssetID.Bytes),
-		ConfirmedBy: domain.UserID(row.ConfirmedBy.Bytes), ConfirmedAt: row.ConfirmedAt.Time.UTC(), EditableUntil: row.EditableUntil.Time.UTC(),
-		ReviewedBy: fieldID[domain.UserID](row.ReviewedBy), ReviewedAt: nullableFieldTime(row.ReviewedAt),
-		Outcome: domain.Outcome(row.Outcome), Version: int(row.Version), Callbacks: []domain.FixCallback{},
-	}
-	if err := json.Unmarshal(row.BrainTopCauses, &fix.BrainTopCauses); err != nil {
-		return fix, err
-	}
-	if row.OutcomeSource.Valid {
-		source := domain.OutcomeSource(row.OutcomeSource.String)
-		fix.OutcomeSource = &source
-	}
-	parts, err := q.ListFixParts(ctx, row.ID)
+	fixes, err := readConfirmedFixes(ctx, q, []db.FixRecord{row})
 	if err != nil {
-		return fix, err
+		return domain.ConfirmedFix{}, err
 	}
-	refrigerant, err := q.ListFixRefrigerant(ctx, row.ID)
+	return fixes[0], nil
+}
+
+// readConfirmedFixes loads the details of a page of fixes in a fixed number of
+// queries, whatever the page size.
+func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord) ([]domain.ConfirmedFix, error) {
+	fixes := make([]domain.ConfirmedFix, 0, len(rows))
+	if len(rows) == 0 {
+		return fixes, nil
+	}
+	ids := make([]pgtype.UUID, len(rows))
+	assetIDs := make([]pgtype.UUID, 0, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+		assetIDs = append(assetIDs, row.AssetID)
+	}
+	parts, err := q.ListFixPartsFor(ctx, ids)
 	if err != nil {
-		return fix, err
+		return nil, err
 	}
-	callbacks, err := q.ListFixCallbacks(ctx, row.ID)
+	refrigerant, err := q.ListFixRefrigerantFor(ctx, ids)
 	if err != nil {
-		return fix, err
+		return nil, err
 	}
-	var logParts []domain.PartUsed
+	callbacks, err := q.ListFixCallbacksFor(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	assetRows, err := q.FixAssetSummaries(ctx, assetIDs)
+	if err != nil {
+		return nil, err
+	}
+	assets := make(map[[16]byte]db.FixAssetSummariesRow, len(assetRows))
+	for _, asset := range assetRows {
+		assets[asset.ID.Bytes] = asset
+	}
+	units, err := q.FixUnitSystem(ctx, rows[0].TenantID)
+	if err != nil {
+		return nil, err
+	}
+	partsBy := map[[16]byte][]db.ListFixPartsForRow{}
 	for _, part := range parts {
-		fix.PartsUsed = append(fix.PartsUsed, domain.FixPart{
-			PartNumber: part.PartNumber, Description: nullableFieldText(part.Description), Quantity: part.Quantity,
-		})
-		logParts = append(logParts, domain.PartUsed{PartNumber: part.PartNumber, Description: part.Description.String, Quantity: part.Quantity})
+		partsBy[part.FixRecordID.Bytes] = append(partsBy[part.FixRecordID.Bytes], part)
 	}
-	var logRefrigerant []domain.RefrigerantEntry
+	refrigerantBy := map[[16]byte][]db.ListFixRefrigerantForRow{}
 	for _, entry := range refrigerant {
-		fix.Refrigerant = append(fix.Refrigerant, domain.FixRefrigerant{
-			Refrigerant: entry.Refrigerant, RecoveredLB: entry.RecoveredLb, ChargedLB: entry.ChargedLb,
-		})
-		logRefrigerant = append(logRefrigerant, domain.RefrigerantEntry{
-			Refrigerant: entry.Refrigerant, RecoveredLB: entry.RecoveredLb, ChargedLB: entry.ChargedLb,
-		})
+		refrigerantBy[entry.FixRecordID.Bytes] = append(refrigerantBy[entry.FixRecordID.Bytes], entry)
 	}
+	callbacksBy := map[[16]byte][]db.ListFixCallbacksForRow{}
 	for _, callback := range callbacks {
-		fix.Callbacks = append(fix.Callbacks, domain.FixCallback{
-			LaterJobID: domain.JobID(callback.LaterJobID.Bytes), DaysAfter: callback.DaysAfter, Related: callback.Related,
-			Rationale: callback.Rationale, DecidedBy: callback.DecidedBy,
-		})
+		callbacksBy[callback.FixRecordID.Bytes] = append(callbacksBy[callback.FixRecordID.Bytes], callback)
 	}
-	asset, err := q.GetFieldAsset(ctx, row.AssetID)
-	if err != nil {
-		return fix, err
+	for _, row := range rows {
+		fix := domain.ConfirmedFix{
+			FixInput: domain.FixInput{
+				ID: domain.FixRecordID(row.ID.Bytes), Symptom: row.Symptom, RootCause: row.RootCause,
+				Action: row.Action, Notes: nullableFieldText(row.Notes), FaultCodes: row.FaultCodes,
+				AcceptedBrainConclusion: row.AcceptedBrainConclusion, PartsUsed: []domain.FixPart{}, Refrigerant: []domain.FixRefrigerant{},
+			},
+			JobID: domain.JobID(row.JobID.Bytes), SessionID: fieldID[domain.SessionID](row.SessionID), AssetID: domain.AssetID(row.AssetID.Bytes),
+			ConfirmedBy: domain.UserID(row.ConfirmedBy.Bytes), ConfirmedAt: row.ConfirmedAt.Time.UTC(), EditableUntil: row.EditableUntil.Time.UTC(),
+			ReviewedBy: fieldID[domain.UserID](row.ReviewedBy), ReviewedAt: nullableFieldTime(row.ReviewedAt),
+			Outcome: domain.Outcome(row.Outcome), Version: int(row.Version), Callbacks: []domain.FixCallback{},
+		}
+		if err := json.Unmarshal(row.BrainTopCauses, &fix.BrainTopCauses); err != nil {
+			return nil, err
+		}
+		if row.OutcomeSource.Valid {
+			source := domain.OutcomeSource(row.OutcomeSource.String)
+			fix.OutcomeSource = &source
+		}
+		var logParts []domain.PartUsed
+		for _, part := range partsBy[row.ID.Bytes] {
+			fix.PartsUsed = append(fix.PartsUsed, domain.FixPart{
+				PartNumber: part.PartNumber, Description: nullableFieldText(part.Description), Quantity: part.Quantity,
+			})
+			logParts = append(logParts, domain.PartUsed{PartNumber: part.PartNumber, Description: part.Description.String, Quantity: part.Quantity})
+		}
+		var logRefrigerant []domain.RefrigerantEntry
+		for _, entry := range refrigerantBy[row.ID.Bytes] {
+			fix.Refrigerant = append(fix.Refrigerant, domain.FixRefrigerant{
+				Refrigerant: entry.Refrigerant, RecoveredLB: entry.RecoveredLb, ChargedLB: entry.ChargedLb,
+			})
+			logRefrigerant = append(logRefrigerant, domain.RefrigerantEntry{
+				Refrigerant: entry.Refrigerant, RecoveredLB: entry.RecoveredLb, ChargedLB: entry.ChargedLb,
+			})
+		}
+		for _, callback := range callbacksBy[row.ID.Bytes] {
+			fix.Callbacks = append(fix.Callbacks, domain.FixCallback{
+				LaterJobID: domain.JobID(callback.LaterJobID.Bytes), DaysAfter: callback.DaysAfter, Related: callback.Related,
+				Rationale: callback.Rationale, DecidedBy: callback.DecidedBy,
+			})
+		}
+		asset, ok := assets[row.AssetID.Bytes]
+		if !ok {
+			return nil, pgx.ErrNoRows
+		}
+		fix.FSMSummary = domain.FormatFSMSummary(
+			domain.FixRecord{Symptom: row.Symptom, RootCause: row.RootCause, Action: row.Action, Notes: row.Notes.String, FaultCodes: row.FaultCodes},
+			domain.Asset{ManufacturerText: asset.ManufacturerText, ModelText: asset.ModelText, Serial: asset.Serial.String},
+			logParts, logRefrigerant, domain.UnitSystem(units),
+		)
+		fixes = append(fixes, fix)
 	}
-	units, err := q.FixUnitSystem(ctx, row.TenantID)
-	if err != nil {
-		return fix, err
-	}
-	fix.FSMSummary = domain.FormatFSMSummary(
-		domain.FixRecord{Symptom: row.Symptom, RootCause: row.RootCause, Action: row.Action, Notes: row.Notes.String, FaultCodes: row.FaultCodes},
-		domain.Asset{ManufacturerText: asset.Asset.ManufacturerText, ModelText: asset.Asset.ModelText, Serial: asset.Asset.Serial.String},
-		logParts, logRefrigerant, domain.UnitSystem(units),
-	)
-	return fix, nil
+	return fixes, nil
 }

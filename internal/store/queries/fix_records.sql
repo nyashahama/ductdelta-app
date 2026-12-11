@@ -45,18 +45,6 @@ INSERT INTO refrigerant_log (tenant_id, fix_record_id, refrigerant, recovered_lb
 VALUES (sqlc.arg(tenant_id), sqlc.arg(fix_id), sqlc.arg(refrigerant), sqlc.arg(recovered_lb)::double precision,
  sqlc.arg(charged_lb)::double precision);
 
--- name: ListFixParts :many
-SELECT part_number, description, quantity::double precision AS quantity
-FROM parts_used WHERE fix_record_id = $1 ORDER BY id;
-
--- name: ListFixRefrigerant :many
-SELECT refrigerant, recovered_lb::double precision AS recovered_lb, charged_lb::double precision AS charged_lb
-FROM refrigerant_log WHERE fix_record_id = $1 ORDER BY id;
-
--- name: ListFixCallbacks :many
-SELECT later_job_id, days_after, related, rationale, decided_by
-FROM callbacks WHERE fix_record_id = $1 ORDER BY days_after, id;
-
 -- name: FixUnitSystem :one
 SELECT unit_system FROM tenants WHERE id = $1;
 
@@ -83,3 +71,18 @@ SET reviewed_by = sqlc.arg(reviewer), reviewed_at = now(),
     outcome_checked_at = CASE WHEN sqlc.narg(outcome)::text IS NOT NULL THEN now() ELSE outcome_checked_at END
 WHERE id = sqlc.arg(id)
 RETURNING *;
+
+-- name: ListFixPartsFor :many
+SELECT fix_record_id, part_number, description, quantity::double precision AS quantity
+FROM parts_used WHERE fix_record_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY fix_record_id, id;
+
+-- name: ListFixRefrigerantFor :many
+SELECT fix_record_id, refrigerant, recovered_lb::double precision AS recovered_lb, charged_lb::double precision AS charged_lb
+FROM refrigerant_log WHERE fix_record_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY fix_record_id, id;
+
+-- name: ListFixCallbacksFor :many
+SELECT fix_record_id, later_job_id, days_after, related, rationale, decided_by
+FROM callbacks WHERE fix_record_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY fix_record_id, days_after, id;
+
+-- name: FixAssetSummaries :many
+SELECT id, manufacturer_text, model_text, serial FROM assets WHERE id = ANY(sqlc.arg(ids)::uuid[]);

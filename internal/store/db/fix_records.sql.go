@@ -57,6 +57,42 @@ func (q *Queries) FieldSessionJobID(ctx context.Context, id pgtype.UUID) (pgtype
 	return job_id, err
 }
 
+const fixAssetSummaries = `-- name: FixAssetSummaries :many
+SELECT id, manufacturer_text, model_text, serial FROM assets WHERE id = ANY($1::uuid[])
+`
+
+type FixAssetSummariesRow struct {
+	ID               pgtype.UUID
+	ManufacturerText string
+	ModelText        string
+	Serial           pgtype.Text
+}
+
+func (q *Queries) FixAssetSummaries(ctx context.Context, ids []pgtype.UUID) ([]FixAssetSummariesRow, error) {
+	rows, err := q.db.Query(ctx, fixAssetSummaries, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FixAssetSummariesRow
+	for rows.Next() {
+		var i FixAssetSummariesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ManufacturerText,
+			&i.ModelText,
+			&i.Serial,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const fixUnitSystem = `-- name: FixUnitSystem :one
 SELECT unit_system FROM tenants WHERE id = $1
 `
@@ -262,29 +298,31 @@ func (q *Queries) ListConfirmedFixes(ctx context.Context, arg ListConfirmedFixes
 	return items, nil
 }
 
-const listFixCallbacks = `-- name: ListFixCallbacks :many
-SELECT later_job_id, days_after, related, rationale, decided_by
-FROM callbacks WHERE fix_record_id = $1 ORDER BY days_after, id
+const listFixCallbacksFor = `-- name: ListFixCallbacksFor :many
+SELECT fix_record_id, later_job_id, days_after, related, rationale, decided_by
+FROM callbacks WHERE fix_record_id = ANY($1::uuid[]) ORDER BY fix_record_id, days_after, id
 `
 
-type ListFixCallbacksRow struct {
-	LaterJobID pgtype.UUID
-	DaysAfter  int32
-	Related    bool
-	Rationale  string
-	DecidedBy  string
+type ListFixCallbacksForRow struct {
+	FixRecordID pgtype.UUID
+	LaterJobID  pgtype.UUID
+	DaysAfter   int32
+	Related     bool
+	Rationale   string
+	DecidedBy   string
 }
 
-func (q *Queries) ListFixCallbacks(ctx context.Context, fixRecordID pgtype.UUID) ([]ListFixCallbacksRow, error) {
-	rows, err := q.db.Query(ctx, listFixCallbacks, fixRecordID)
+func (q *Queries) ListFixCallbacksFor(ctx context.Context, ids []pgtype.UUID) ([]ListFixCallbacksForRow, error) {
+	rows, err := q.db.Query(ctx, listFixCallbacksFor, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListFixCallbacksRow
+	var items []ListFixCallbacksForRow
 	for rows.Next() {
-		var i ListFixCallbacksRow
+		var i ListFixCallbacksForRow
 		if err := rows.Scan(
+			&i.FixRecordID,
 			&i.LaterJobID,
 			&i.DaysAfter,
 			&i.Related,
@@ -301,27 +339,33 @@ func (q *Queries) ListFixCallbacks(ctx context.Context, fixRecordID pgtype.UUID)
 	return items, nil
 }
 
-const listFixParts = `-- name: ListFixParts :many
-SELECT part_number, description, quantity::double precision AS quantity
-FROM parts_used WHERE fix_record_id = $1 ORDER BY id
+const listFixPartsFor = `-- name: ListFixPartsFor :many
+SELECT fix_record_id, part_number, description, quantity::double precision AS quantity
+FROM parts_used WHERE fix_record_id = ANY($1::uuid[]) ORDER BY fix_record_id, id
 `
 
-type ListFixPartsRow struct {
+type ListFixPartsForRow struct {
+	FixRecordID pgtype.UUID
 	PartNumber  string
 	Description pgtype.Text
 	Quantity    float64
 }
 
-func (q *Queries) ListFixParts(ctx context.Context, fixRecordID pgtype.UUID) ([]ListFixPartsRow, error) {
-	rows, err := q.db.Query(ctx, listFixParts, fixRecordID)
+func (q *Queries) ListFixPartsFor(ctx context.Context, ids []pgtype.UUID) ([]ListFixPartsForRow, error) {
+	rows, err := q.db.Query(ctx, listFixPartsFor, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListFixPartsRow
+	var items []ListFixPartsForRow
 	for rows.Next() {
-		var i ListFixPartsRow
-		if err := rows.Scan(&i.PartNumber, &i.Description, &i.Quantity); err != nil {
+		var i ListFixPartsForRow
+		if err := rows.Scan(
+			&i.FixRecordID,
+			&i.PartNumber,
+			&i.Description,
+			&i.Quantity,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -332,27 +376,33 @@ func (q *Queries) ListFixParts(ctx context.Context, fixRecordID pgtype.UUID) ([]
 	return items, nil
 }
 
-const listFixRefrigerant = `-- name: ListFixRefrigerant :many
-SELECT refrigerant, recovered_lb::double precision AS recovered_lb, charged_lb::double precision AS charged_lb
-FROM refrigerant_log WHERE fix_record_id = $1 ORDER BY id
+const listFixRefrigerantFor = `-- name: ListFixRefrigerantFor :many
+SELECT fix_record_id, refrigerant, recovered_lb::double precision AS recovered_lb, charged_lb::double precision AS charged_lb
+FROM refrigerant_log WHERE fix_record_id = ANY($1::uuid[]) ORDER BY fix_record_id, id
 `
 
-type ListFixRefrigerantRow struct {
+type ListFixRefrigerantForRow struct {
+	FixRecordID pgtype.UUID
 	Refrigerant string
 	RecoveredLb float64
 	ChargedLb   float64
 }
 
-func (q *Queries) ListFixRefrigerant(ctx context.Context, fixRecordID pgtype.UUID) ([]ListFixRefrigerantRow, error) {
-	rows, err := q.db.Query(ctx, listFixRefrigerant, fixRecordID)
+func (q *Queries) ListFixRefrigerantFor(ctx context.Context, ids []pgtype.UUID) ([]ListFixRefrigerantForRow, error) {
+	rows, err := q.db.Query(ctx, listFixRefrigerantFor, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListFixRefrigerantRow
+	var items []ListFixRefrigerantForRow
 	for rows.Next() {
-		var i ListFixRefrigerantRow
-		if err := rows.Scan(&i.Refrigerant, &i.RecoveredLb, &i.ChargedLb); err != nil {
+		var i ListFixRefrigerantForRow
+		if err := rows.Scan(
+			&i.FixRecordID,
+			&i.Refrigerant,
+			&i.RecoveredLb,
+			&i.ChargedLb,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
