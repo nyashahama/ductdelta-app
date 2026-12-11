@@ -241,11 +241,14 @@ stateDiagram-v2
    - `2xx`: delete `outbox_mutations` row (cascading `local_attachments`), delete local
      temp file from `documentDirectory/pending/`, update TanStack Query cache with the
      returned authoritative server object.
-   - `4xx` or `424 dependency_failed`: mark `status = 'needs_attention'`, store
+   - Permanent `4xx` or `424 dependency_failed`: mark `status = 'needs_attention'`, store
      `last_status_code`, `last_error`, and `problem.current` (if present); increment badge
      on the sync banner. Never silently drop.
-   - `5xx` or network timeout: reset `status = 'pending'`, increment `attempts`, enter
-     `Backoff` (`min(2^attempts, 60)` seconds with ±20% jitter).
+   - `5xx`, `408`, `429`, incomplete reply or network timeout: reset `status = 'pending'`,
+     increment `attempts` and enter `Backoff` (`min(2^attempts, 60)` seconds with ±20% jitter).
+     A subsequent `424` on that resource waits for the same retry. Retrying a rejected
+     change only requeues dependent changes to that resource. An interrupted local
+     transaction retries with the original IDs without waiting for an app restart.
    - The server records audio before calling the transcription provider. A
      `503` can mean the check is still running or the provider failed. Retry
      with the same event ID. A grouped response can acknowledge the other

@@ -1,4 +1,4 @@
-import { ApiError, NetworkError } from '@/api/errors';
+import { ApiError, ContractError, NetworkError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import type { SyncResult, UploadSlot } from '@/api/schemas';
 
@@ -111,14 +111,14 @@ describe('Outbox', () => {
   it('requeues later dependency failures with a retried mutation', async () => {
     const { outbox } = await setup();
     const first = mutation();
-    const dependent = mutation();
+    const dependent = mutation({ resourceId: first.resourceId });
     const unrelated = mutation();
     for (const m of [first, dependent, unrelated]) {
       await outbox.enqueue(m);
     }
     await outbox.needsAttention(first.id, 422, { code: 'validation' }, 'bad');
     await outbox.needsAttention(dependent.id, 424, { code: 'dependency_failed' }, 'dep');
-    await outbox.needsAttention(unrelated.id, 409, { code: 'conflict' }, 'other');
+    await outbox.needsAttention(unrelated.id, 424, { code: 'dependency_failed' }, 'other');
     await outbox.retry(first.id);
     const statuses = Object.fromEntries((await outbox.all()).map((r) => [r.id, r.status]));
     expect(statuses).toEqual({ [first.id]: 'pending', [dependent.id]: 'pending', [unrelated.id]: 'needs_attention' });
@@ -233,6 +233,82 @@ describe('SyncEngine', () => {
     expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
   });
 
+  it('keeps observations together across an intervening job even when the next row is unrelated', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e } = engine(outbox, t);
+    for (let i = 0; i < 23; i++) await outbox.enqueue(mutation());
+    const path = '/v1/sessions/active/events';
+    const reading = mutation({ path, body: { payload: { for_card_seq: 3 } } });
+    const other = mutation();
+    const photo = mutation({ path, body: { payload: { for_card_seq: 3 } } });
+    const note = mutation();
+    for (const m of [reading, other, note, photo]) await outbox.enqueue(m);
+    await e.trigger('start');
+    expect(t.batches.map(b => b.length)).toEqual([23, 4]);
+    expect(t.batches[1]!.map(m => m.id)).toEqual([reading.id, other.id, note.id, photo.id]);
+  });
+
+  it('keeps a malformed batch reply retryable with the same IDs and releases settled timers', async () => {
+    const { outbox } = await setup();
+    let truncated = true;
+    const t = transport(m => truncated ? new ContractError('/v1/sync', 'body is not JSON') : { id: m.id, status: 200 });
+    const { e, timers } = engine(outbox, t);
+    const job = mutation();
+    await expect(e.submit(job)).resolves.toEqual({ state: 'queued', reason: 'retrying' });
+    expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
+    expect(timers.map(t => t.delay)).toEqual([1000]);
+    truncated = false;
+    await e.trigger('manual');
+    expect(t.batches.map(b => b[0]!.id)).toEqual([job.id, job.id]);
+    expect(timers).toEqual([]);
+  });
+
+  it('does not lose a fast acknowledgement when a foreground sync starts during submit', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e, timers } = engine(outbox, t);
+    const enqueue = outbox.enqueue.bind(outbox);
+    jest.spyOn(outbox, 'enqueue').mockImplementation(async (input) => {
+      await enqueue(input);
+      await e.trigger('foreground');
+    });
+    const outcome = e.submit(mutation());
+    await new Promise(resolve => setTimeout(resolve, 10));
+    for (const timer of [...timers]) timer.task();
+    await expect(outcome).resolves.toMatchObject({ state: 'applied' });
+    expect(t.batches).toHaveLength(1);
+    expect(timers).toEqual([]);
+  });
+
+  it('retries a refused dependency if its earlier change was rate limited', async () => {
+    const { outbox } = await setup();
+    const job = mutation();
+    const change = mutation({ resourceId: job.resourceId });
+    const t = transport(m => m.id === job.id ? { id: m.id, status: 429 } : { id: m.id, status: 424 });
+    const { e } = engine(outbox, t);
+    await outbox.enqueue(job);
+    await outbox.enqueue(change);
+    await e.trigger('start');
+    expect(await outbox.counts()).toEqual({ pending: 2, needsAttention: 0 });
+    expect(e.snapshot().phase).toBe('backoff');
+  });
+
+  it('recovers an interrupted reconciliation without waiting for the phone to restart', async () => {
+    const { outbox } = await setup();
+    const job = mutation();
+    await outbox.enqueue(job);
+    const t = transport();
+    const { e } = engine(outbox, t);
+    jest.spyOn(outbox, 'complete').mockRejectedValueOnce(new Error('database is busy'));
+    await e.trigger('start');
+    expect(e.snapshot().phase).toBe('backoff');
+    await e.trigger('manual');
+    expect(t.batches.map(batch => batch[0]!.id)).toEqual([job.id, job.id]);
+    expect(await outbox.all()).toEqual([]);
+    expect(e.snapshot().phase).toBe('idle');
+  });
+
   it('treats a network failure as transient', async () => {
     const { outbox } = await setup();
     const t = transport(() => new NetworkError('offline'));
@@ -263,12 +339,12 @@ describe('batching', () => {
   it('does not split observations for one card across requests', () => {
     const batch = [row(1, '/v1/jobs'), row(2, '/v1/sessions/s/events', { for_card_seq: 4 }), row(3, '/v1/sessions/s/events', { for_card_seq: 4 })];
     const next = row(4, '/v1/sessions/s/events', { for_card_seq: 4 });
-    expect(trimBatch(batch, next).map((r) => r.seq)).toEqual([1]);
+    expect(trimBatch([...batch, next], batch.length).map((r) => r.seq)).toEqual([1]);
   });
 
   it('sends an oversized group whole when nothing precedes it', () => {
     const batch = [row(1, '/v1/sessions/s/events', { for_card_seq: 4 })];
-    expect(trimBatch(batch, row(2, '/v1/sessions/s/events', { for_card_seq: 4 }))).toHaveLength(1);
+    expect(trimBatch([...batch, row(2, '/v1/sessions/s/events', { for_card_seq: 4 })], batch.length)).toHaveLength(1);
   });
 
   it('computes jittered exponential backoff capped at a minute', () => {

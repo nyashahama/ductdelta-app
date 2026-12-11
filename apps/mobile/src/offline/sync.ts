@@ -5,7 +5,7 @@
  * network or server errors. One run at a time. Every mutation is written to the
  * outbox before it is sent, so nothing a technician enters is lost.
  */
-import { ApiError, describeError, NetworkError } from '@/api/errors';
+import { ApiError, ContractError, describeError, NetworkError } from '@/api/errors';
 import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
 
 import { parseBody, type AttachmentRow, type MutationInput, type Outbox, type OutboxRow } from './outbox';
@@ -86,19 +86,26 @@ export function cardGroup(row: Pick<OutboxRow, 'path' | 'method' | 'body_json'>)
   return typeof payload?.for_card_seq === 'number' ? `${match[1]}:${payload.for_card_seq}` : null;
 }
 
-export function trimBatch(batch: OutboxRow[], next: OutboxRow | undefined): OutboxRow[] {
-  if (!next || batch.length === 0) {
-    return batch;
+/** Pick the latest boundary that doesn't divide a card's observations.
+ * With a limit of 25, a group starting at item 25 could extend to item 49.
+ */
+export function trimBatch(rows: OutboxRow[], limit = batchLimit): OutboxRow[] {
+  if (rows.length <= limit) return rows;
+  const spans = new Map<string, { first: number; last: number }>();
+  rows.forEach((row, index) => {
+    const key = cardGroup(row);
+    if (!key) return;
+    const span = spans.get(key);
+    if (span) span.last = index;
+    else spans.set(key, { first: index, last: index });
+  });
+
+  let cut = limit;
+  for (const { first, last } of [...spans.values()].reverse()) {
+    if (first < cut && last >= cut && last - first < limit) cut = first;
   }
-  const group = cardGroup(next);
-  if (group === null || cardGroup(batch[batch.length - 1]!) !== group) {
-    return batch;
-  }
-  let cut = batch.length;
-  while (cut > 0 && cardGroup(batch[cut - 1]!) === group) {
-    cut--;
-  }
-  return cut === 0 ? batch : batch.slice(0, cut);
+  // Overlapping groups may be impossible to keep together. Always make progress.
+  return rows.slice(0, cut || limit);
 }
 
 function toWire(row: OutboxRow): WireMutation {
@@ -113,7 +120,7 @@ function toWire(row: OutboxRow): WireMutation {
 }
 
 function transient(error: unknown): boolean {
-  if (error instanceof NetworkError) {
+  if (error instanceof NetworkError || error instanceof ContractError) {
     return true;
   }
   if (error instanceof ApiError) {
@@ -132,6 +139,7 @@ export class SyncEngine {
   private rerun = false;
   private failures = 0;
   private paused = false;
+  private interrupted = false;
   private cancelTimer: (() => void) | null = null;
   private readonly now: () => number;
   private readonly random: () => number;
@@ -186,20 +194,32 @@ export class SyncEngine {
    * later. The mutation is never dropped either way.
    */
   async submit(input: MutationInput): Promise<MutationOutcome> {
-    await this.deps.outbox.enqueue(input);
-    await this.refreshCounts();
+    // Foreground sync can see the row as soon as its transaction commits.
+    // Subscribe before enqueue so even that first acknowledgement reaches the form.
+    let cancelDeadline: (() => void) | undefined;
+    const outcome = new Promise<MutationOutcome>((resolve) => {
+      this.waiters.set(input.id, (result) => {
+        cancelDeadline?.();
+        resolve(result);
+      });
+    });
+    try {
+      await this.deps.outbox.enqueue(input);
+      await this.refreshCounts();
+    } catch (error) {
+      this.waiters.delete(input.id);
+      throw error;
+    }
+    if (!this.waiters.has(input.id)) return outcome;
     if (!this.deps.isOnline()) {
       this.set({ phase: 'offline' });
-      return { state: 'queued', reason: 'offline' };
+      this.resolve(input.id, { state: 'queued', reason: 'offline' });
+    } else if (this.paused || this.state.phase === 'backoff' || this.state.phase === 'blocked') {
+      this.resolve(input.id, { state: 'queued', reason: 'retrying' });
+    } else {
+      cancelDeadline = this.schedule(() => this.resolve(input.id, { state: 'queued', reason: 'retrying' }), this.deps.waitMs ?? 25_000);
+      void this.trigger('enqueue');
     }
-    if (this.state.phase === 'backoff' || this.state.phase === 'blocked') {
-      return { state: 'queued', reason: 'retrying' };
-    }
-    const outcome = new Promise<MutationOutcome>((resolve) => {
-      this.waiters.set(input.id, resolve);
-      this.schedule(() => this.resolve(input.id, { state: 'queued', reason: 'retrying' }), this.deps.waitMs ?? 25_000);
-    });
-    this.trigger('enqueue');
     return outcome;
   }
 
@@ -233,10 +253,19 @@ export class SyncEngine {
     this.cancelTimer = null;
     this.running = (async () => {
       try {
+        if (this.interrupted) {
+          await this.deps.outbox.recover();
+          this.interrupted = false;
+        }
         do {
           this.rerun = false;
           await this.run();
         } while (this.rerun && this.state.phase !== 'backoff' && this.state.phase !== 'blocked' && this.state.phase !== 'offline');
+      } catch (error) {
+        // The transaction that records a receipt can fail after the server
+        // committed. Recover those rows and reuse the original IDs on retry.
+        this.interrupted = true;
+        this.backoff(error);
       } finally {
         this.running = null;
         await this.refreshCounts().catch(() => undefined);
@@ -281,12 +310,12 @@ export class SyncEngine {
         this.resolveAllQueued('offline');
         return;
       }
-      const candidates = await outbox.pending(batchLimit + 1);
+      const candidates = await outbox.pending(batchLimit * 2 - 1);
       if (candidates.length === 0) {
         this.set({ phase: 'idle', nextAttemptAt: null, lastError: null });
         return;
       }
-      let batch = trimBatch(candidates.slice(0, batchLimit), candidates[batchLimit]);
+      let batch = trimBatch(candidates);
 
       this.set({ phase: 'uploading' });
       const waiting = (await outbox.attachments(batch.map((r) => r.id))).filter((a) => a.uploaded_key === null);
@@ -362,12 +391,14 @@ export class SyncEngine {
 
       this.set({ phase: 'reconciling' });
       const byId = new Map(results.map((r) => [r.id, r]));
+      const delayed = new Set<string>();
       let retry = false;
       let retryError: ApiError | null = null;
       for (const row of batch) {
         const result = byId.get(row.id);
         if (!result) {
           await outbox.retryLater([row.id], null, 'No result for this change');
+          delayed.add(row.resource_id);
           retry = true;
           continue;
         }
@@ -378,7 +409,9 @@ export class SyncEngine {
           }
           this.deps.onApplied?.(row, result);
           this.resolve(row.id, { state: 'applied', status: result.status, body: result.body });
-        } else if (result.status >= 500 || result.status === 429) {
+        } else if (result.status >= 500 || result.status === 429 || result.status === 408 ||
+          (result.status === 424 && delayed.has(row.resource_id))) {
+          delayed.add(row.resource_id);
           const error = new ApiError(result.status, result.problem ?? null);
           await outbox.retryLater([row.id], result.status, describeError(error));
           this.resolve(row.id, { state: 'queued', reason: 'retrying' });

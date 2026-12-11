@@ -177,15 +177,15 @@ export class Outbox {
   /** Requeues a rejected mutation and the later ones that failed because of it. */
   async retry(id: string): Promise<void> {
     await this.store.transaction(async (db) => {
-      const row = await db.getFirstAsync<{ seq: number }>('SELECT seq FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
+      const row = await db.getFirstAsync<{ seq: number; resource_id: string }>('SELECT seq, resource_id FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
       if (!row) {
         return;
       }
       await db.runAsync(
         `UPDATE outbox_mutations
            SET status = 'pending', attempts = 0, last_status_code = NULL, last_error = NULL, server_current = NULL
-         WHERE user_id = ? AND (id = ? OR (status = 'needs_attention' AND last_status_code = 424 AND seq > ?))`,
-        [this.userId, id, row.seq],
+         WHERE user_id = ? AND resource_id = ? AND (id = ? OR (status = 'needs_attention' AND last_status_code = 424 AND seq > ?))`,
+        [this.userId, row.resource_id, id, row.seq],
       );
     });
   }
