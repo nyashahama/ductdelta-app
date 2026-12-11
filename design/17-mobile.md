@@ -340,6 +340,13 @@ The four images bundled with Studio are illustrative artwork. The API supplies
 the signed-in user, site, equipment and visit data. Only photos selected or
 taken by the technician are submitted as evidence.
 
+The site and unit pickers search the full directory online and can load the
+next 50 results. Offline, label the limited search clearly. Keep the latest
+200 results for each picker, plus equipment from saved job or unit details.
+Site names and addresses are searchable. Units match the site, manufacturer,
+model or serial. Changing the scanned make or model removes the suggested
+catalogue match until the equipment is checked again on save.
+
 Manual results align fault codes and page numbers in the first column. Model filters
 apply to both online and saved results. Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Safety notes use the full text column above

@@ -198,6 +198,7 @@ LEFT JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE ($1::uuid IS NULL OR assets.id < $1)
   AND ($2::uuid IS NULL OR assets.site_id = $2)
   AND ($3::text = '' OR strpos(lower(s.name), lower($3)) > 0
+    OR strpos(lower(assets.manufacturer_text), lower($3)) > 0
     OR strpos(lower(assets.model_text), lower($3)) > 0
     OR strpos(lower(coalesce(assets.serial, '')), lower($3)) > 0)
 ORDER BY assets.id DESC

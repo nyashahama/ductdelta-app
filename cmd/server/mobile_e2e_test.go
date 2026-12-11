@@ -193,6 +193,9 @@ func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant str
 			{"INSERT INTO manufacturers(id,name) VALUES($1,'Aurora Comfort')", []any{manufacturer}},
 			{"INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind) VALUES($1,$2,'AR-48','AR-48','rooftop')", []any{model, manufacturer}},
 			{"INSERT INTO sites(id,tenant_id,name,address) VALUES($1,$2,'Harbor View Dental','1200 Harbor Way'),($3,$2,'Maple Street Bakery','48 Maple Street')", []any{harbor, tenant, maple}},
+			// The target site is outside the first page of an established contractor's directory.
+			{`INSERT INTO sites(id,tenant_id,name)
+			  SELECT uuidv7(),$1,'Synthetic office ' || n FROM generate_series(1,53) AS n`, []any{tenant}},
 			{`INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,voltage,installed_on)
 			  VALUES($1,$2,$3,$4,'Aurora Comfort','AR-48TC','AC2291047','R-454B','208-230/1/60','2021-04-12')`, []any{day.Asset, tenant, harbor, model}},
 			// Two earlier visits give the unit a service history.

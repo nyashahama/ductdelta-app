@@ -171,3 +171,34 @@ describe('Cache library', () => {
     expect(await cache.pageImageBytes()).toBe(100);
   });
 });
+
+it('finds saved sites beyond the first directory page without leaking another account’s results', async () => {
+  const cache = await setup();
+  const sites = Array.from({ length: 50 }, (_, i) => ({ id: String(i), name: 'Office ' + i, version: 1 }));
+  const bakery = { id: 'bakery', name: 'Oak Bakery', address: '23 Maple St', version: 1 };
+  await cache.rememberDirectory('sites', sites);
+  await cache.rememberDirectory('sites', [bakery, { ...sites[0]!, name: 'Renamed' }]);
+  expect((await cache.savedSites(' MAPLE '))?.items).toEqual([bakery]);
+  expect((await cache.savedSites('office'))?.items).toHaveLength(49);
+  await cache.putMeta('owner_user_id', 'another');
+  expect(await cache.savedSites('')).toBeNull();
+  await cache.rememberDirectory('sites', [{ ...bakery, id: 'wrong' }]);
+  await cache.putMeta('owner_user_id', 'tech');
+  expect((await cache.savedSites('oak'))?.items).toEqual([bakery]);
+});
+
+it('finds saved units by site, make, model and serial even if only a job was opened', async () => {
+  const cache = await setup();
+  const unit = { id: 'abc', site_id: 'site', site_name: 'North Depot', model_text: 'AC-42',
+    manufacturer_text: 'Aurora', serial: 'W441', version: 1, has_manuals: true };
+  await cache.put('cached_jobs', 'work', { asset: unit });
+  for (const term of ['depOT', 'auRoRA', 'ac-42', 'w44']) {
+    expect((await cache.savedAssets(term))?.items).toEqual([unit]);
+  }
+  await cache.rememberDirectory('assets', [{ ...unit, version: 2, serial: 'REVISED' }]);
+  await cache.put('cached_assets', unit.id, { ...unit, history: [] });
+  expect((await cache.savedAssets(''))?.items).toMatchObject([{ id: unit.id, serial: 'REVISED' }]);
+  expect((await cache.savedAssets('w44'))?.items).toHaveLength(0);
+  await cache.putMeta('owner_user_id', 'other');
+  expect(await cache.savedAssets('')).toBeNull();
+});

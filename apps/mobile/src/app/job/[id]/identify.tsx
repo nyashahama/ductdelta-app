@@ -10,6 +10,7 @@ import { identifyAsset } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { AssetIdentification, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { matchesScan } from '@/features/assets/identification';
 import { useSiteDraft } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
 import { FramedCamera } from '@/features/capture/FramedCamera';
@@ -159,6 +160,7 @@ function Review({
   const [refrigerant, setRefrigerant] = useState(f?.refrigerant.value ?? '');
   const [voltage, setVoltage] = useState(f?.voltage.value ?? '');
   const [site, setSite] = useState(initialSite);
+  const matched = matchesScan(f, make, model) ? result?.equipment_model : null;
   const [existing, setExisting] = useState(result?.existing_asset ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -228,7 +230,6 @@ function Review({
       let assetId = created.current.assetId;
       if (!assetId) {
         assetId = uuidv7();
-        const sameModel = result?.equipment_model && model.trim() === (f?.model.value ?? '').trim();
         await outbox.enqueue({
           id: uuidv7(),
           resourceId: assetId,
@@ -242,7 +243,7 @@ function Review({
             serial: serial.trim() || null,
             refrigerant: refrigerant.trim() || null,
             voltage: voltage.trim() || null,
-            equipment_model_id: sameModel ? result!.equipment_model!.id : null,
+            equipment_model_id: matched?.id ?? null,
             nameplate_photo_key: photoKey ?? (photo ? photo.localRef : null),
           },
           attachments: photo && !photoKey ? [photo] : [],
@@ -279,7 +280,7 @@ function Review({
         }
       >
         <Text variant="display" accessibilityRole="header">{photo ? 'Check the scan' : 'Enter unit details'}</Text>
-        {result?.equipment_model ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
+        {matched ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
         {photo ? (
           <Image source={{ uri: photo.previewUri }} style={styles.thumb} contentFit="cover" accessibilityLabel="Nameplate photo" />
         ) : null}
@@ -313,10 +314,10 @@ function Review({
               </View>
             </View>
             {result ? (
-              result.equipment_model ? (
-                <Tag label={`Matches ${result.equipment_model.manufacturer} ${result.equipment_model.family} in the library`} tone="verified" icon="book-open-variant" />
+              matched ? (
+                <Tag label={`Matches ${matched.manufacturer} ${matched.family} in the library`} tone="verified" icon="book-open-variant" />
               ) : (
-                <Tag label="Not in the library yet" tone="unverified" icon="book-off-outline" dashed />
+                <Tag label={result.equipment_model ? "Details changed · Match checked on save" : "No library match found"} tone="unverified" icon="book-off-outline" dashed />
               )
             ) : null}
             <SectionHeader title="Site" />

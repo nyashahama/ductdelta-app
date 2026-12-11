@@ -36,9 +36,9 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'GET', path: '/v1/auth/sessions' },
   { method: 'DELETE', path: '/v1/auth/sessions/{id}' },
   { method: 'GET', path: '/v1/me' },
-  { method: 'GET', path: '/v1/sites', query: ['q', 'limit'] },
+  { method: 'GET', path: '/v1/sites', query: ['q', 'cursor', 'limit'] },
   { method: 'POST', path: '/v1/sites' },
-  { method: 'GET', path: '/v1/assets', query: ['site_id', 'q', 'limit'] },
+  { method: 'GET', path: '/v1/assets', query: ['site_id', 'q', 'cursor', 'limit'] },
   { method: 'POST', path: '/v1/assets' },
   { method: 'POST', path: '/v1/assets/identify' },
   { method: 'GET', path: '/v1/assets/{id}' },
@@ -90,8 +90,8 @@ export const listDevices = (api: ApiClient) => api.get('/v1/auth/sessions', z.ob
 export const revokeDevice = (api: ApiClient, id: string) =>
   api.request('DELETE', `/v1/auth/sessions/${id}`, { schema: empty });
 
-export const listSites = (api: ApiClient, q?: string) => api.get('/v1/sites', pageOf(SiteSchema), { query: { q, limit: 50 } });
-export const listAssets = (api: ApiClient, query: { site_id?: string; q?: string }) =>
+export const listSites = (api: ApiClient, q?: string, cursor?: string | null) => api.get('/v1/sites', pageOf(SiteSchema), { query: { q, cursor, limit: 50 } });
+export const listAssets = (api: ApiClient, query: { site_id?: string; q?: string; cursor?: string | null }) =>
   api.get('/v1/assets', pageOf(AssetSchema), { query: { ...query, limit: 50 } });
 export const getAsset = (api: ApiClient, id: string) => api.get(`/v1/assets/${id}`, AssetDetailSchema);
 export const identifyAsset = (api: ApiClient, photoKey: string, siteId?: string) =>

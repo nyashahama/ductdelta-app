@@ -1,62 +1,39 @@
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { describeError } from '@/api/errors';
 import { listAssets } from '@/api/endpoints';
 import type { Asset } from '@/api/schemas';
 import { useApi } from '@/auth/session';
-import { useOnline } from '@/offline/network';
+import { useData } from '@/offline/DataProvider';
 import { Button, color, Icon, PressableScale, radius, Sheet, space, Text, TextField } from '@/ui';
 import { equipmentName } from '@/ui/format';
-import { useDebounced } from '@/ui/useDebounced';
+
+import { DirectoryResults } from './DirectoryResults';
 
 /** Finds a unit already on file by site, make, model or serial. */
 export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boolean; onClose: () => void; onPick: (asset: Asset) => void; onScan: () => void }) {
   const api = useApi();
-  const online = useOnline();
+  const { cache } = useData();
   const [q, setQ] = useState('');
-  const term = useDebounced(q.trim(), 250);
-  const results = useQuery({
-    queryKey: ['assets', term],
-    enabled: visible && online,
-    queryFn: () => listAssets(api, { q: term || undefined }),
-    staleTime: 30_000,
-  });
-
   return (
     <Sheet
       visible={visible}
-      onClose={onClose}
+      onClose={() => { setQ(''); onClose(); }}
       title="Choose a unit"
       subtitle="Search by site, make, model or serial."
       footer={<Button label="Scan the nameplate instead" variant="ghost" icon="camera-outline" size="large" block onPress={onScan} />}
     >
-      <TextField label="Search units" value={q} onChangeText={setQ} placeholder="e.g. Main St or 48TC" autoCorrect={false} returnKeyType="search" testID="asset-search" />
-      {!online ? (
-        <Text variant="callout" tone="secondary">
-          Searching units needs a connection. Scan the nameplate to enter it by hand.
-        </Text>
-      ) : results.isPending ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={color.action.primary} />
-        </View>
-      ) : results.error ? (
-        <Text variant="callout" tone="danger">
-          {describeError(results.error)}
-        </Text>
-      ) : results.data.items.length === 0 ? (
-        <Text variant="callout" tone="secondary">
-          {term ? `No units match “${term}”.` : 'No units on file yet. Scan the nameplate to add one.'}
-        </Text>
-      ) : (
-        results.data.items.map((asset) => (
+      <TextField label="Search units" value={q} onChangeText={setQ} placeholder="e.g. Main St or 48TC" autoCorrect={false} maxLength={200} returnKeyType="search" testID="asset-search" />
+      <DirectoryResults<Asset> name="assets" visible={visible} search={q}
+        fetchPage={(term, cursor) => listAssets(api, { q: term || undefined, cursor })}
+        readSaved={term => cache.savedAssets(term)}
+        remember={items => cache.rememberDirectory('assets', items)}
+        render={asset => (
           <PressableScale
-            key={asset.id}
             depth={0.98}
-            onPress={() => onPick(asset)}
+            onPress={() => { setQ(''); onPick(asset); }}
             accessibilityRole="button"
-            accessibilityLabel={`${equipmentName(asset)}, ${asset.site_name ?? ''}`}
+            accessibilityLabel={[equipmentName(asset), asset.site_name, asset.serial].filter(Boolean).join(', ')}
             style={styles.row}
             testID={`asset-${asset.id}`}
           >
@@ -73,14 +50,13 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
             </View>
             <Icon name="chevron-right" size={20} tint={color.text.muted} />
           </PressableScale>
-        ))
-      )}
+        )}
+      />
     </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { paddingVertical: space.xl, alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
   icon: { width: 40, height: 40, borderRadius: 10, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 2 },

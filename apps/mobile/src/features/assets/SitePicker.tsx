@@ -1,13 +1,13 @@
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { listSites } from '@/api/endpoints';
 import type { Site } from '@/api/schemas';
 import { useApi } from '@/auth/session';
-import { cachedRead } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { Button, Card, color, Icon, PressableScale, radius, Sheet, space, Text, TextField } from '@/ui';
+
+import { DirectoryResults } from './DirectoryResults';
 
 export type SiteChoice = { kind: 'existing'; id: string; name: string; address?: string | null } | { kind: 'new'; name: string; address: string | null };
 
@@ -20,22 +20,9 @@ export function SitePicker({ value, onChange }: { value: SiteChoice | null; onCh
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
-  const sites = useQuery({
-    queryKey: ['sites'],
-    enabled: open,
-    queryFn: () =>
-      cachedRead(
-        () => listSites(api),
-        () => cache.getDoc<{ items: Site[] }>('sites'),
-        (page) => cache.putDoc('sites', page),
-      ),
-    staleTime: 60_000,
-  });
-  const term = q.trim().toLowerCase();
-  const matches = (sites.data?.items ?? []).filter((s) => !term || s.name.toLowerCase().includes(term) || (s.address ?? '').toLowerCase().includes(term));
-
   function close() {
     setOpen(false);
+    setQ('');
     setCreating(false);
   }
 
@@ -94,30 +81,20 @@ export function SitePicker({ value, onChange }: { value: SiteChoice | null; onCh
           </>
         ) : (
           <>
-            <TextField label="Search sites" value={q} onChangeText={setQ} placeholder="Name or address" autoCorrect={false} />
-            {sites.isPending ? (
-              <View style={styles.center}>
-                <ActivityIndicator color={color.action.primary} />
-              </View>
-            ) : sites.error ? (
-              <Text variant="callout" tone="secondary">
-                Sites are not available offline yet. Add a new site instead.
-              </Text>
-            ) : matches.length === 0 ? (
-              <Text variant="callout" tone="secondary">
-                {term ? `No sites match “${q.trim()}”.` : 'No sites yet. Add the first one.'}
-              </Text>
-            ) : (
-              matches.map((site) => (
+            <TextField label="Search sites" value={q} onChangeText={setQ} placeholder="Name or address" maxLength={200} autoCorrect={false} testID="site-search" />
+            <DirectoryResults<Site> name="sites" visible={open} search={q}
+              fetchPage={(term, cursor) => listSites(api, term || undefined, cursor)}
+              readSaved={term => cache.savedSites(term)}
+              remember={items => cache.rememberDirectory('sites', items)}
+              render={site => (
                 <PressableScale
-                  key={site.id}
                   depth={0.98}
                   onPress={() => {
                     onChange({ kind: 'existing', id: site.id, name: site.name, address: site.address });
                     close();
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={site.name}
+                  accessibilityLabel={[site.name, site.address].filter(Boolean).join(', ')}
                   style={styles.option}
                   testID={`site-${site.id}`}
                 >
@@ -134,8 +111,8 @@ export function SitePicker({ value, onChange }: { value: SiteChoice | null; onCh
                   </View>
                   {value?.kind === 'existing' && value.id === site.id ? <Icon name="check" size={22} tint={color.action.primary} /> : null}
                 </PressableScale>
-              ))
-            )}
+              )}
+            />
           </>
         )}
       </Sheet>
@@ -148,6 +125,5 @@ const styles = StyleSheet.create({
   icon: { width: 40, height: 40, borderRadius: 10, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 2 },
   change: { fontWeight: '700' },
-  center: { paddingVertical: space.xl, alignItems: 'center' },
   option: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
 });

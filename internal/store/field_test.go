@@ -166,6 +166,15 @@ func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
 	if _, created, err := f.app.CreateAsset(ctx, f.tech, input); err != nil || created {
 		t.Fatalf("asset retry created = %t, %v", created, err)
 	}
+	for _, query := range []string{"synthetic", "tRaNe", "ysc", "A-74"} {
+		found, err := f.app.Assets(ctx, f.tech, domain.AssetFilter{Query: query, Limit: 50})
+		if err != nil || len(found) != 1 || found[0].ID != first {
+			t.Errorf("find unit by %q: got %d matches, %v", query, len(found), err)
+		}
+	}
+	if found, err := f.app.Assets(ctx, f.other, domain.AssetFilter{Query: "Trane", Limit: 50}); err != nil || len(found) != 0 {
+		t.Fatalf("foreign search returned %d matches, %v", len(found), err)
+	}
 	input.ID = second
 	input.ManufacturerText = "TRANE"
 	var conflict *domain.ConflictError

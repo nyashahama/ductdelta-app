@@ -4,9 +4,10 @@
  * when there is not.
  */
 import { NetworkError } from '@/api/errors';
-import type { FaultCode, Page } from '@/api/schemas';
+import type { Asset, FaultCode, Page, Site } from '@/api/schemas';
 
 import { ownsData, type LocalStore } from './database';
+import { remember, savedAssets, savedSites } from './directory';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
@@ -57,6 +58,20 @@ export class Cache {
   async getMeta<T>(key: string): Promise<T | null> {
     const row = await this.store.first<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
     return row ? (JSON.parse(row.value) as T) : null;
+  }
+
+  async rememberDirectory(name: 'sites' | 'assets', items: Site[] | Asset[]) {
+    await this.store.transaction(async db => {
+      if (await ownsData(db, this.userId)) await remember(db, name, items);
+    });
+  }
+
+  savedSites(term: string) {
+    return this.store.write(async db => await ownsData(db, this.userId) ? savedSites(db, term) : null);
+  }
+
+  savedAssets(term: string) {
+    return this.store.write(async db => await ownsData(db, this.userId) ? savedAssets(db, term) : null);
   }
 
   async putLibrary(userId: string, equipmentModelId: string, pages: Page[], faultCodes: FaultCode[]): Promise<boolean> {
