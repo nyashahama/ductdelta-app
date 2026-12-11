@@ -16,15 +16,17 @@ schema, offline sync state machine, and sunlight ≥ 7:1 design tokens.)
 
 | Screen | Discover | Complete | Recognise success | Recover from a mistake |
 |---|---|---|---|---|
-| Sign in | App launch | Email → code (auto-filled from the email on iOS/Android where possible) | Lands on Jobs | "Send a new code"; change email |
-| Jobs | Home tab, assigned jobs grouped by progress and status | Resume an active diagnosis, open a job record, or tap New job | Job opens | Pull to refresh; jobs created by mistake can be cancelled while empty |
-| Job | From Jobs | "Identify unit" → "Start diagnosis" (primary button changes with state) | Asset card shows model and manuals available | Edit asset; change linked asset |
+| Sign in | App launch | Email → code (auto-filled from the email on iOS/Android where possible) | Lands on Day | "Send a new code"; change email |
+| Day | First tab, current visit or assigned jobs | Continue visit, edit an unfinished reading, open a job or select + | The same visit opens with the saved value | Open the jobs selector and pull to refresh |
+| History | Day → jobs selector → History | Open a past visit | The saved report or job appears | Return to today’s jobs |
+| Job | From Day | "Identify unit" → "Start diagnosis" (primary button changes with state) | Asset card shows model and manuals available | Edit asset; change linked asset |
 | Identify | Job → "Identify unit" | Camera with nameplate frame → review fields → Confirm | "Carrier 48TC · 2 manuals" chip | Retake; edit any field; choose an existing asset |
 | Session | Job → "Start diagnosis" | Answer the card: number pad with a unit selector and a link back to the source for readings, big choice buttons, photo, hold-to-talk, "Skip / can't do this" | Next card slides in; previous card collapses into history with the answer | "Correct last answer" on the latest answered card; "This doesn't look right" sends a `feedback` event (`request_alternative: true`) and asks for another approach |
 | Citation viewer | Tap a source on the step or in the reading editor | Page image with the cited region highlighted when known; pinch zoom | — | Back returns to the same card or unsubmitted reading |
 | Conclusion | `conclude` card | Accept or "I found something else"; then the close-out form | "Saved" with a copyable summary for the FSM | Edit for 24 h or until reviewed |
 | Library | Tab | Search box with model filter; recent pages | — | Clear filters |
-| Me | Tab | Sign out; sync status; app version | — | — |
+| Repair | Conclusion or job | Check the cause, work, materials and optional follow-up reading | The saved report shows the measurements entered | Check the service summary or edit an eligible repair |
+| Profile | Tab | Open sync status, saved pages, devices, app details or sign out | Pending and rejected changes are visible | Resolve rejected work before leaving the device |
 
 ### The step card
 
