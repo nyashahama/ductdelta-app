@@ -15,6 +15,10 @@ import { longDate } from '@/ui/format';
 
 type Row = { kind: 'section'; title: string } | { kind: 'job'; job: JobListItem };
 
+function NewJobIcon({ size, color: tint }: { size: number; color: string }) {
+  return <Icon name="plus" size={size} tint={tint} />;
+}
+
 export default function Jobs() {
   const { user } = useSignedIn();
   const insets = useSafeAreaInsets();
@@ -72,10 +76,11 @@ export default function Jobs() {
   return (
     <View style={styles.root}>
       <FlatList
+        style={styles.list}
         data={rows}
         keyExtractor={(row) => (row.kind === 'section' ? `s-${row.title}` : row.job.id)}
         ListHeaderComponent={header}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + 96 }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg, paddingBottom: space.md }]}
         renderItem={({ item }) =>
           item.kind === 'section' ? (
             <SectionHeader title={item.title} />
@@ -106,9 +111,9 @@ export default function Jobs() {
         initialNumToRender={8}
         removeClippedSubviews
       />
-      <View pointerEvents="box-none" style={[styles.actions, { bottom: space.lg + insets.bottom }]}>
+      <View style={styles.actions}>
         <FAB
-          icon={({ size, color: tint }) => <Icon name="plus" size={size} tint={tint} />}
+          icon={NewJobIcon}
           label="New job"
           accessibilityLabel="New job"
           color={color.action.onPrimary}
@@ -125,7 +130,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
   content: { paddingHorizontal: space.xl, width: '100%', maxWidth: 720, alignSelf: 'center' },
   header: { gap: space.lg, paddingBottom: space.xs },
-  actions: { position: 'absolute', width: '100%', maxWidth: 720, alignSelf: 'center', alignItems: 'flex-end', paddingHorizontal: space.xl },
+  list: { flex: 1 },
+  actions: { paddingVertical: space.sm, width: '100%', maxWidth: 720, alignSelf: 'center', alignItems: 'flex-end', paddingHorizontal: space.xl },
   fab: { backgroundColor: color.action.primary },
   skeletons: { gap: space.md, paddingTop: space.xl },
 });
