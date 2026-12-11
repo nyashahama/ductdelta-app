@@ -1,13 +1,16 @@
-import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, describeError } from '@/api/errors';
 import { normalizeEmail, useSession } from '@/auth/session';
 import { apiConfigured } from '@/config';
 import { useSyncState } from '@/offline/DataProvider';
-import { Banner, Button, color, haptics, space, Text, TextField } from '@/ui';
+import { CodeField } from '@/features/auth/CodeField';
+import { Photo } from '@/ui/Photo';
+import { TopBar } from '@/ui/TopBar';
+import { Wordmark } from '@/ui/Wordmark';
+import { Banner, Button, color, haptics, Icon, ListRow, Text, TextField } from '@/ui';
 
 const resendSeconds = 30;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -16,6 +19,7 @@ export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
   const sync = useSyncState();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const submitting = useRef(false);
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState(process.env.EXPO_PUBLIC_PREVIEW_EMAIL ?? '');
@@ -55,6 +59,7 @@ export default function SignIn() {
       setRetry(false);
       setCooldown(resendSeconds);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) setCooldown(e.retryAfterSeconds);
       setError(describeError(e));
       haptics.error();
     } finally {
@@ -85,91 +90,67 @@ export default function SignIn() {
     }
   }
 
+  function changeEmail() {
+    if (submitting.current) return;
+    setStep('email');
+    setCode('');
+    setError(null);
+    setRetry(false);
+    setCooldown(0);
+  }
+
+  const welcome = step === 'email' && !expired && apiConfigured;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingTop: insets.top + space.xxxl, paddingBottom: insets.bottom + space.xl }]}>
-        <View style={styles.brand}>
-          <Image source={require('../../assets/brand-mark.png')} style={styles.mark} accessible={false} accessibilityLabel="" />
-          <Text variant="headline">DuctDelta</Text>
-        </View>
-        {!apiConfigured ? (
-          <Banner tone="danger" title="No server address">
-            This build was made without EXPO_PUBLIC_API_URL. Ask your admin for a current build.
-          </Banner>
-        ) : null}
-        {expired ? <Banner tone="info" title="Your session ended">Sign in again to keep working.</Banner> : null}
-        {unsent > 0 ? (
-          <Banner tone="offline" title={`${unsent} unsent ${unsent === 1 ? 'change' : 'changes'} saved on this phone`}>
-            Sign in as the same person to send them.
-          </Banner>
-        ) : null}
-
-        {step === 'email' ? (
-          <View key="email" style={styles.step}>
-            <View style={styles.copy}>
-              <Text variant="display" accessibilityRole="header">Sign in</Text>
-              <Text variant="body" tone="secondary">We’ll send a code to your work email.</Text>
-            </View>
-            <TextField
-              label="Work email"
-              testID="email"
-              value={email}
-              onChangeText={(value) => { setEmail(value); setError(null); }}
-              onSubmitEditing={sendCode}
-              placeholder="you@company.com"
-              keyboardType="email-address"
-              inputMode="email"
-              textContentType="emailAddress"
-              autoComplete="email"
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="send"
-              editable={!busy}
-              error={error}
-            />
-            <Button label="Email me a code" size="large" block loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim()} />
-          </View>
-        ) : (
-          <View key="code" style={styles.step}>
-            <View style={styles.copy}>
-              <Text variant="display" accessibilityRole="header">Enter your code</Text>
-              <Text variant="body" tone="secondary">We sent six digits to</Text>
+      {step === 'code' && <TopBar title="Sign in" onBack={changeEmail} />}
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {welcome && <Photo kind="unit" style={{ height: Math.max(174, Math.min(398, height - 476)) }} />}
+        <View style={[styles.panel, { paddingBottom: insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: insets.top + 36 }]}>
+          {step === 'email' ? <>
+            <Wordmark />
+            <Text variant="display" accessibilityRole="header">{!apiConfigured ? 'Setup incomplete' : expired ? 'Sign in again' : 'Welcome back'}</Text>
+            {!apiConfigured ? (
+              <Banner tone="danger" title="No server address">
+                This installation has no server address. Ask your administrator for a current build.
+              </Banner>
+            ) : <>
+              <Text tone="secondary">{expired ? 'Your session ended. Sign in with the same account to send your saved changes.' : 'Enter your work email to receive a sign-in code.'}</Text>
+              {unsent > 0 && <Banner tone="offline" title={unsent + ' unsent ' + (unsent === 1 ? 'change' : 'changes') + ' saved on this phone'}>
+                Sign in as the same person to send them.
+              </Banner>}
+              <TextField label="Work email" testID="email" value={email}
+                onChangeText={(value) => { setEmail(value); setError(null); }}
+                onSubmitEditing={() => { if (!cooldown) void sendCode(); }}
+                placeholder="you@company.com" keyboardType="email-address" inputMode="email"
+                textContentType="emailAddress" autoComplete="email" autoCapitalize="none" autoCorrect={false}
+                returnKeyType="send" editable={!busy} error={error} />
+              <Button label={cooldown ? 'Try again in ' + cooldown + 's' : 'Send code'} size="large" block
+                loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim() || !!cooldown} />
+              <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>
+            </>}
+          </> : <>
+            <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>
+            <Text variant="display" accessibilityRole="header">Check your email</Text>
+            <View style={{ gap: 3 }}>
+              <Text tone="secondary">Enter the six-digit code we sent to</Text>
               <Text variant="bodyStrong" selectable>{normalizeEmail(email)}</Text>
-              <Button label="Change email" variant="quiet" disabled={busy} style={styles.changeEmail} onPress={() => {
-                setStep('email');
-                setCode('');
-                setError(null);
-                setRetry(false);
-              }} />
             </View>
-            <TextField
-              label="Six-digit code"
-              testID="code"
-              value={code}
-              onChangeText={(value) => {
-                const digits = value.replace(/\D/g, '').slice(0, 6);
-                setCode(digits);
-                setError(null);
-                setRetry(false);
-                if (digits.length === 6) void submit(digits);
-              }}
-              autoFocus
-              inputMode="numeric"
-              keyboardType="number-pad"
-              textContentType="oneTimeCode"
-              autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
-              autoCorrect={false}
-              editable={!busy}
-              style={styles.digits}
-              error={error}
-            />
-            {busy ? <Text accessibilityLiveRegion="polite" tone="secondary">Please wait…</Text> : null}
-            {retry ? <Button label="Try sign-in again" onPress={() => void submit(code)} disabled={busy} /> : null}
-            {cooldown ? (
-              <Text variant="footnote" tone="muted">{`You can resend the code in ${cooldown}s.`}</Text>
-            ) : <Button label="Resend code" variant="quiet" disabled={busy} onPress={sendCode} />}
-          </View>
-        )}
+            <CodeField value={code} busy={busy} error={!!error} onChange={digits => {
+              setCode(digits);
+              setError(null);
+              setRetry(false);
+              if (digits.length === 6) void submit(digits);
+            }} />
+            {error ? <Text accessibilityLiveRegion="polite" tone="danger">{error}</Text>
+              : <Text tone="secondary">Your code is valid for 10 minutes.</Text>}
+            <ListRow title="Change email" icon="square-edit-outline" onPress={busy ? undefined : changeEmail} />
+            <View style={{ flex: 1 }} />
+            <Button label={retry ? 'Try sign-in again' : 'Verify & sign in'} size="large" block
+              loading={busy} disabled={code.length !== 6} onPress={() => void submit(code)} />
+            <Button label={cooldown ? 'Send a new code in ' + cooldown + 's' : 'Send a new code'}
+              variant="quiet" disabled={busy || !!cooldown} onPress={sendCode} />
+          </>}
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -177,11 +158,8 @@ export default function SignIn() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
-  content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: space.xxl, gap: space.xxl, width: '100%', maxWidth: 480, alignSelf: 'center' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  mark: { width: 32, height: 32, borderRadius: 8 },
-  step: { gap: space.xxl },
-  copy: { gap: space.xs },
-  changeEmail: { alignSelf: 'flex-start', marginLeft: -space.sm },
-  digits: { fontSize: 28, letterSpacing: 4, fontVariant: ['tabular-nums'] },
+  content: { flexGrow: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
+  panel: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 14, gap: 18, backgroundColor: color.bg.canvas },
+  welcome: { marginTop: -33, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingTop: 26 },
+  mail: { width: 74, height: 74, borderRadius: 23, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
 });

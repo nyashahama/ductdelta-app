@@ -81,17 +81,14 @@ export function Footer({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
-  content: { paddingHorizontal: space.xl, gap: space.lg, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  content: { paddingHorizontal: space.xxl, gap: space.lg, width: '100%', maxWidth: 720, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.md, paddingTop: space.sm, paddingBottom: space.xs },
   headerText: { flex: 1, gap: 2 },
   footer: {
     backgroundColor: color.bg.canvas,
-    paddingHorizontal: space.xl,
+    paddingHorizontal: space.xxl,
     paddingTop: space.md,
     gap: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.border.subtle,
-
   },
   footerContent: { width: '100%', maxWidth: 680, alignSelf: 'center', gap: space.sm },
   footerRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center', width: '100%', maxWidth: 720, alignSelf: 'center' },

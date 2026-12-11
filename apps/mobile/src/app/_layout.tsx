@@ -45,7 +45,13 @@ if (Platform.OS !== 'web') {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts(iconFont);
+  const [fontsLoaded, fontError] = useFonts({
+    ...iconFont,
+    'Geist-400': require('../../assets/fonts/Geist-Regular.ttf'),
+    'Geist-500': require('../../assets/fonts/Geist-Medium.ttf'),
+    'Geist-600': require('../../assets/fonts/Geist-SemiBold.ttf'),
+    'GeistMono-500': require('../../assets/fonts/GeistMono-Medium.ttf'),
+  });
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg.canvas }}>
       <SafeAreaProvider>
@@ -80,7 +86,8 @@ function RootNavigator({ ready }: { ready: boolean }) {
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
-          headerTintColor: color.action.primary,
+          headerTintColor: color.text.primary,
+          headerTitleAlign: 'center',
           headerTitleStyle: { ...type.headline, color: color.text.primary },
           headerShadowVisible: false,
           headerStyle: { backgroundColor: color.bg.canvas },

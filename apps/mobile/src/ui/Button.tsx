@@ -29,7 +29,7 @@ type Props = {
 const looks: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
   primary: { bg: color.action.primary, fg: color.action.onPrimary },
   secondary: { bg: color.action.secondaryBg, fg: color.action.onSecondary },
-  ghost: { bg: 'transparent', fg: color.text.link, border: color.border.strong },
+  ghost: { bg: 'transparent', fg: color.text.link, border: color.border.subtle },
   danger: { bg: color.danger.solid, fg: color.text.inverse },
   quiet: { bg: 'transparent', fg: color.text.link },
 };
@@ -84,7 +84,7 @@ export function Button({
         style,
       ]}
     >
-      <View style={styles.row}>
+      <View style={[styles.row, !!iconRight && block && styles.spread]}>
         {loading ? (
           <ActivityIndicator color={look.fg} />
         ) : (
@@ -139,6 +139,7 @@ export function IconButton({
 const styles = StyleSheet.create({
   base: { borderRadius: radius.button, alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm },
   block: { alignSelf: 'stretch' },
+  spread: { alignSelf: 'stretch', justifyContent: 'space-between' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   icon: { alignItems: 'center', justifyContent: 'center' },
 });

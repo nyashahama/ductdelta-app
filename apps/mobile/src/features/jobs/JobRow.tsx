@@ -92,9 +92,9 @@ export function JobRowSkeleton() {
 }
 
 const styles = StyleSheet.create({
-  visit: { backgroundColor: palette.green900, borderRadius: radius.card, padding: space.lg, marginBottom: space.sm, gap: space.lg },
+  visit: { backgroundColor: palette.blue900, borderRadius: radius.card, padding: space.lg, marginBottom: space.sm, gap: space.lg },
   visitHeading: { gap: space.sm },
-  visitMeta: { color: palette.green200 },
+  visitMeta: { color: palette.blue200 },
   visitActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   details: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.sm },
   row: { paddingVertical: space.lg, paddingRight: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border.subtle },
