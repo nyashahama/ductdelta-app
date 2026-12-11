@@ -170,7 +170,30 @@ stateDiagram-v2
      `local_ref` inside `outbox_mutations.body_json` with `uploaded_key` in a single
      SQLite transaction.
 3. **Batch replay phase:** send up to 25 `pending` mutations in `seq` order to
-   `POST /v1/sync`.
+   `POST /v1/sync`. When a mutation can generate a card and the batch has a later
+   write to the same diagnostic session, the server commits the batch's successful
+   items together before generating the next card. It uses a savepoint for each
+   item. The batch follows the 15-second mutation deadline. If it rolls back,
+   retry with the same IDs. The previous committed card stays available during
+   replay. Other batches commit each successful item as it runs.
+   Keep pending observations for one card in the same request when they and any
+   intervening mutations fit within 25 items. If the limit would split that group,
+   send the preceding items first. The server can publish the next card after an
+   acknowledged request. A later request for an older card follows the usual
+   conflict rules.
+
+   The server allows 14 seconds for replay and upload verification within the
+   mobile mutation deadline. If a mutation needs a photo or audio check, it releases
+   its database transaction before reading the file. The check can finish after
+   the caller disconnects. A successful check stores the original SHA-256 in
+   PostgreSQL. The event or asset references the file only when its own write
+   commits. After a timeout, send the same IDs and upload key.
+
+   Each server can verify two uploads at once for up to 120 seconds each.
+   Concurrent requests from the same technician on that server share a check.
+   The server can keep up to 256 recent results for five minutes. A rejected
+   file returns its validation error, and a dependent item receives 424.
+   If the bytes have yet to arrive, retrying after the PUT checks storage again.
 4. **Per-item result handling:**
    - `2xx`: delete `outbox_mutations` row (cascading `local_attachments`), delete local
      temp file from `documentDirectory/pending/`, update TanStack Query cache with the
@@ -180,6 +203,13 @@ stateDiagram-v2
      on the sync banner. Never silently drop.
    - `5xx` or network timeout: reset `status = 'pending'`, increment `attempts`, enter
      `Backoff` (`min(2^attempts, 60)` seconds with ±20% jitter).
+   - The server records audio before calling the transcription provider. A
+     `503` can mean the check is still running or the provider failed. Retry
+     with the same event ID. A grouped response can acknowledge the other
+     committed items while returning `503` for audio. If that session can
+     no longer transcribe the clip, its receipt includes
+     `transcript_status: unavailable`. A completed transcript stays available
+     for replay after the original audio is purged.
 5. **"Needs attention" actions (`src/app/sync/attention.tsx`):**
    - **Retry:** resets `status = 'pending'` (and for dependent `424` items resets them too)
      and triggers sync immediately.

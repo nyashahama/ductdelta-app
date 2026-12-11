@@ -4,19 +4,31 @@
 package web
 
 import (
+	"context"
 	"io"
 	"net/http"
+	"time"
 )
 
-// NewHandler returns the server's root HTTP handler.
-func NewHandler() http.Handler {
+// NewMux registers the process and database probes.
+func NewMux(ready func(context.Context) error) *http.ServeMux {
 	mux := http.NewServeMux()
+	registerStatic(mux)
 	mux.HandleFunc("GET /healthz", healthz)
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		w.Header().Set("Cache-Control", "no-store")
+		if ready == nil || ready(ctx) != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		healthz(w, r)
+	})
 	return mux
 }
 
-// healthz reports that the process is alive. Readiness (database reachable,
-// migrations current) is a separate /readyz check, added with the store.
+// healthz reports that the process is alive.
 func healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = io.WriteString(w, "ok\n")

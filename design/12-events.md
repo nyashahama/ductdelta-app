@@ -4,7 +4,7 @@ A session is its event log (`session_events`, append-only, ADR-10). This documen
 fixes every event kind, its payload, who may write it, when it is valid, and how
 events fold into the session state. Wire schemas for tech-written payloads are in
 [openapi.yaml](openapi.yaml) (`*Payload`); this document is the authority for the
-rest. Go types live in `internal/domain/session.go`.
+rest. Go types live in `internal/domain/events.go` and `internal/domain/reducer.go`.
 
 ## Envelope
 
@@ -29,14 +29,14 @@ since events are never rewritten).
 | `symptom` | tech | `text`, `source` (`typed`/`voice`), `audio_key?`, `photo_keys[]` | First event of every session (seq 1) | `POST /v1/sessions` |
 | `photo` | tech | `key`, `for_card_seq?`, `caption?` | Session `active` | `POST …/events` |
 | `audio` | tech | `key`, `duration_ms`, `for_card_seq?` | Session `active` | `POST …/events` |
-| `transcript` | system | `audio_seq`, `text`, `confidence`, `provider` | After an `audio` event | Transcription (inline Deepgram call on `audio` append; fallback to typing on failure) |
+| `transcript` | system | `audio_seq`, `text`, `confidence`, `provider` | After an `audio` event | Transcription (Deepgram after the `audio` event commits; fallback to typing on temporary failure) |
 | `reading` | tech | `for_card_seq`, `quantity{value,unit}`, `confirmed_out_of_range` | `for_card_seq` is the awaited card and its kind is `test`; unit compatible with `expected.unit` | `POST …/events` |
 | `answer` | tech | `for_card_seq`, `choice?`, `text?` (one required) | Awaited card of kind `ask` or `inspect`; `choice` must be one of the card's `choices` when it has them | `POST …/events` |
 | `skip` | tech | `for_card_seq`, `reason`, `note?` | Awaited card of any kind except `conclude` | `POST …/events` |
 | `correction` | tech | `corrects_seq`, `replacement` (a reading or answer payload) | `corrects_seq` is a `reading` or `answer` in this session; replacement type matches; session `active` or `concluded` (a correction after conclusion reopens it to `active`) | `POST …/events` |
 | `feedback` | tech | `for_card_seq`, `reason`, `note?`, `request_alternative` | `for_card_seq` is a `step_card` in this session; session `active` or `concluded` (if `request_alternative` is true while `concluded`, reopens to `active`) | `POST …/events` |
 | `note` | tech | `text` | Any status except `closed`, `abandoned` | `POST …/events` |
-| `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
+| `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `source_refs[]?`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
 | `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event or newer attempt | Brain |
 | `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded` | `POST …/conclusion` |
 | `conclusion_rejected` | tech | `card_seq`, `reason` | Same | `POST …/conclusion` |
@@ -59,7 +59,10 @@ subsequent cards until online, because the brain does not run on-device.
 
 ## Session state (the reducer)
 
-`domain.Reduce(events) → State` is a pure function; `sessions.state` caches its
+`domain.Reduce(events) → (State, error)` is a pure function. It expects the log
+in contiguous ascending `seq` order and returns an error for unsupported payload
+versions or an invalid history. The close-out transaction separately applies
+`Session.Close` because no close event is written. The column `sessions.state` caches its
 output, and `sessions.state_version` records its shape so a shape change rebuilds
 every cache from events. Shape v1:
 
@@ -88,8 +91,10 @@ Folding rules, in `seq` order:
    `step_number`, replaces `hypotheses`, unions `sources_seen`; a `conclude` card sets
    `conclusion` and `status = concluded`.
 3. `reading`, `answer`, `skip` append to `findings` and clear `awaiting`.
-4. `correction` marks the corrected finding `corrected_by_seq` and appends the
-   replacement as a new finding; status returns to `active` if it was `concluded`.
+4. `correction` marks the effective finding `corrected_by_seq` and appends the
+   replacement as a new finding. For repeated corrections to the same original
+   answer, only the latest replacement is effective. A correction clears
+   `awaiting` and any `conclusion`, and sets status to `active`.
 5. `feedback` with `request_alternative = true` clears `awaiting` and `conclusion` and
    returns `status = active` if it was `concluded`; with `request_alternative = false`
    it leaves state unchanged (logged for review and metrics).
@@ -99,7 +104,9 @@ Folding rules, in `seq` order:
 8. `error` sets `last_error`; `resumed` clears it.
 9. `abandoned` sets `status = abandoned` (terminal).
 10. `photo`, `audio`, `transcript`, `note` are kept for the model input and the
-   transcript view; they do not change state except as rule 3 for `inspect` answers.
+    transcript view. They change state as in rule 3 when a photo answers the awaited
+    `inspect` card or a transcript answers its audio event's awaited `ask` or
+    `inspect` card.
 
 The effective findings (those without `corrected_by_seq`) are what the brain and
 the fix-record draft treat as true.
@@ -123,12 +130,15 @@ map to messages in `seq` order and are never rewritten:
 | `resumed` | Nothing; the pending turn is simply retried |
 | `superseded_card`, `error`, `abandoned`, `conclusion_accepted` | Not sent |
 
-Consecutive user-side events are merged into one user message so the conversation
-alternates correctly.
+Consecutive technician events share one user message. Their text and photos stay in
+event order. The frozen asset context has its own block before the first observation.
 
 ## Card validation inputs
 
-`domain.ValidateCard(card, state)` (07 §Safety rules) uses `state.sources_seen` plus the
+`domain.ValidateCard(card, context)` (07 §Safety rules) uses `state.sources_seen` plus the
 sources returned by tools during the current generation to decide `verified` on each
-citation. The final `sources_seen` for the generation is stored on the `step_card`
-event, so validation can be re-run later from the log alone (bench and audits).
+citation. A stored `step_card` includes the generation's source IDs in `sources_seen`
+and source-kind pairs in `source_refs`. The next turn resolves each pair against
+the current tenant's library and fix records. Older cards without `source_refs`
+retain their verified citation pairs. Deleted sources are unavailable to future
+turns.

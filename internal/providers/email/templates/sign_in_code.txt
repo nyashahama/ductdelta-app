@@ -1,0 +1,3 @@
+Your DuctDelta sign-in code is {{.Code}}. It expires in 10 minutes.
+
+Ignore this email if you didn't request it.

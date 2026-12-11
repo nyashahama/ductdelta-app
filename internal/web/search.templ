@@ -1,0 +1,32 @@
+package web
+
+import (
+	"fmt"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ searchForm(q string, result domain.SearchResult) {
+	<form action="/app/library" method="get" hx-get="/app/library" hx-target="#library-results" hx-swap="outerHTML" hx-trigger="input changed delay:250ms, submit">
+		<label for="manual-query">Search manuals</label>
+		<input id="manual-query" type="search" name="q" value={ q } maxlength="300" placeholder="Fault code, part number or symptom"/>
+		<button type="submit">Search</button>
+	</form>
+	@searchResults(q,result)
+}
+
+templ searchResults(q string,result domain.SearchResult) {
+	<section id="library-results" aria-live="polite">
+		if q!="" && len(result.Hits)+len(result.FaultCodes)+len(result.Parts)==0 {
+			<p>Nothing found for “{ q }” in your manuals.</p>
+		}
+		for _,f:=range result.FaultCodes{
+			<article><a href={ "/app/library/pages/"+f.PageID.String() }>{ f.Code } · { f.Meaning }</a><p>{ f.Title } · page { fmt.Sprint(f.PageNumber) }</p></article>
+		}
+		for _,p:=range result.Parts{
+			<article><a href={ "/app/library/pages/"+p.PageID.String() }>{ p.PartNumber } · { p.Description }</a><p>{ p.Title } · page { fmt.Sprint(p.PageNumber) }</p></article>
+		}
+		for _,h:=range result.Hits{
+			<article><a href={ "/app/library/pages/"+h.PageID.String() }>{ h.Title } · page { fmt.Sprint(h.PageNumber) }</a><p>{ h.Snippet }</p></article>
+		}
+	</section>
+}

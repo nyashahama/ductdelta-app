@@ -21,17 +21,25 @@ up() {
   if [[ ! -d "$data" ]]; then
     mkdir -p "$sock"
     chmod 700 "$base" "$sock"
-    "$bindir/initdb" -D "$data" -U ductdelta_owner --auth=trust -E UTF8 --locale=C.UTF-8 >/dev/null
+    "$bindir/initdb" -D "$data" -U ductdelta_bootstrap --auth-local=trust --auth-host=reject -E UTF8 --locale=C.UTF-8 >/dev/null
     fresh=1
   fi
   if ! "$bindir/pg_ctl" -D "$data" status >/dev/null; then
+    opts=(-c "listen_addresses=" -c "unix_socket_directories=$sock" -c "unix_socket_permissions=0700")
+    if [[ -n "${PGVECTOR_PREFIX:-}" ]]; then
+      opts+=(-c "extension_control_path=\$system:$PGVECTOR_PREFIX/usr/share/postgresql/18"
+             -c "dynamic_library_path=\$libdir:$PGVECTOR_PREFIX/usr/lib/postgresql/18/lib")
+    fi
     "$bindir/pg_ctl" -D "$data" -l "$base/postgres.log" -w \
-      -o "-c listen_addresses='' -c unix_socket_directories='$sock'" start >/dev/null
+      -o "$(printf "'%s' " "${opts[@]}")" start >/dev/null
   fi
   if [[ -n "${fresh:-}" ]]; then
-    "$bindir/psql" -h "$sock" -U ductdelta_owner -d postgres -q -v ON_ERROR_STOP=1 <<'SQL'
+    "$bindir/psql" -h "$sock" -U ductdelta_bootstrap -d postgres -X -q -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE ductdelta_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 CREATE ROLE ductdelta_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 CREATE DATABASE ductdelta OWNER ductdelta_owner;
+\connect ductdelta
+CREATE EXTENSION vector;
 SQL
   fi
   echo "PostgreSQL 18 running on $sock"

@@ -30,14 +30,17 @@
 
 ## Schema
 
-**The authoritative schema is [schema.sql](schema.sql)**: complete DDL with every
-table, constraint, index, trigger, row-level security policy, privileged function and
-grant. [schema_test.sql](schema_test.sql) asserts its guarantees (tenant isolation,
-append-only tables, cross-tenant references rejected, one open session per job,
-versioning, offboarding) as the runtime role. `design/tools/check-schema.sh` applies
-both to a disposable Unix-socket PostgreSQL 18 cluster; CI runs it on every change
-(`.github/workflows/schema.yml`). In M1 the file is split into goose migrations,
-which then become the source of truth.
+The forward-only [goose migrations](../internal/store/migrations) are the source of
+truth. [schema.sql](schema.sql) is a standalone application schema generated with
+`design/tools/generate-schema.sh`. [schema_test.sql](schema_test.sql) checks tenant
+isolation, append-only tables, cross-tenant references, one open session per job,
+versioning and offboarding as the runtime role. Run `design/tools/check-schema.sh`
+to run those checks on a disposable Unix-socket PostgreSQL 18 cluster. Run
+`DUCTDELTA_REQUIRE_POSTGRES=1 go test ./internal/store/... -count=1` to check the embedded
+migrations, readiness and transaction-scoped tenant access with separate database logins.
+Both checks require PostgreSQL 18 and pgvector. Set `PG_BINDIR` if `pg_config` points
+to a different version. Set `PGVECTOR_PREFIX` to the root of an extracted PostgreSQL 18
+pgvector package when pgvector is unavailable system-wide.
 
 ```mermaid
 erDiagram
@@ -91,11 +94,22 @@ Design points the DDL encodes:
 - **Multi-model manuals:** `fault_codes` and `parts` belong to `(document_id, page_id)`
   and join `document_models` at query time, so linking an existing PDF to another
   equipment model (UC2) exposes its fault codes and parts immediately without duplication.
-- **Multi-tenant vector recall:** `pages_embedding` HNSW queries run with
-  `SET LOCAL hnsw.iterative_scan = relaxed_order` (pgvector 0.8+) so RLS and
-  `document_models` predicates never starve small tenants of results.
-- **Global catalogue:** manufacturers and equipment models are shared, insert-only
-  for the runtime role (no tenant can alter another's view of a model).
+- **Multi-tenant vector recall:** search applies RLS and document-model filters
+  before ranking by exact cosine distance and page ID. The local load harness
+  retains the global `pages_embedding` index for filtered HNSW comparisons.
+- **Catalogue:** manufacturer names are shared. Equipment models are insert-only
+  for the runtime role (no tenant can alter another's view of a model), and each
+  records its contributing tenant in `contributed_by` (`NULL` for operator seeds).
+  Operator entries are global. A tenant's contributions are private to it: RLS
+  hides them from other tenants, a trigger refuses asset and manual links to
+  models the tenant cannot see, and a family the tenant can already see (an
+  operator entry or its own) is reused rather than contributed again. Model
+  matching therefore uses only operator entries and the tenant's own
+  contributions. The tenant export includes its contributions, and deleting the
+  tenant at offboarding deletes them. Models created before `contributed_by` existed
+  (migration 00092) have no recorded contributor, because model creation is not
+  audited, so they count as operator entries. No deployment held tenant data
+  then; an operator who restores an older database must review those rows.
 - **Tenant provisioning** is an operator action under the owner role (a
   `cmd/admin provision-tenant` command, added in M2) until self-service sign-up is
   designed.
@@ -128,25 +142,42 @@ Design points the DDL encodes:
 |---|---|---|
 | Session events, fix records, callbacks | For the life of the tenant | Deleted with the tenant |
 | Audio clips | 90 days | Deleted; transcript kept |
-| Photos | Life of the record they belong to | Deleted with it |
-| Documents and derived pages | Until a lead/admin deletes the document | Cascade delete DB rows + enqueue R2 deletion of PDF and `pages/{document_id}/*`; past step cards show "source deleted" for citations to it |
+| Photos | Life of the record they belong to | Deleted with it after the offboarding archive gate |
+| Documents and derived pages | Until a lead/admin deletes the document | Cascade delete DB rows and queue cleanup. The cleanup waits for a verified original PDF receipt. Past step cards show "source deleted" for citations to it |
 | Tenant export archives | 7 days after `ready` | Archive deleted from R2; `exports.status` set to `expired` |
 | `idempotency_keys` | 30 days | Deleted |
 | `llm_calls` | 13 months | Deleted via `purge_llm_calls()` |
 | Auth codes | 24 hours | Deleted |
 | Auth sessions | 30 days after expiry or revocation | Deleted |
 | Audit log | 2 years | Deleted via `purge_audit_log()` |
-| Backups | 35 days | Expire |
+| Final offboarding receipt | 2 years after finalization | Owner-only receipt with opaque references, retained separately from tenant data |
+| Backups | 35 days from backup creation | Expire |
 
 - **User removed:** deactivated at once (sessions revoked); after 30 days name and
   email are replaced with placeholders; their records keep the user id.
-- **Tenant offboarding:** a full export (JSON + files) is offered; then all rows and
-  objects are hard-deleted within 30 days; backups age out within 35 days.
-- Deletion runs as River jobs and writes an audit entry.
+- **Tenant offboarding:** the operator offers a full export (JSON + files). The
+  finalization command checks the recorded delivery or owner decline before it
+  removes objects and tenant-owned rows. It first commits archive requests for
+  retained original manuals and photos. An object batch starts only after each
+  original has a verified offsite generation less than 120 hours old. An
+  interrupted purge renews an older copy before retrying. After a prior
+  authorization, the archive operator may use the preceding verified copy
+  if the primary original is gone. The offboarding target is 30 days.
+  The owner-only receipt stores opaque request and evidence references,
+  timestamps, the database login and the delivered archive digest
+  when available. It survives deletion for the audit retention period.
+- Routine retention runs as River jobs. The tenant finalization command records
+  its completion on the receipt. The separate backup login can write copy
+  receipts. Tenant app credentials can queue backup work and read the release
+  decision through a scoped function.
 
 ## Database roles
 
-- `ductdelta_owner`: owns the schema; runs migrations.
-- `ductdelta_app`: runtime role for server and worker; not an owner; cannot bypass RLS;
-  no UPDATE/DELETE on `session_events` and `audit_log`.
-- Tests create both roles in each disposable cluster and run as `ductdelta_app`.
+- `ductdelta_owner` owns the application schema and runs migrations. Install the
+  pgvector extension in the target database before running migrations if it requires a
+  database administrator. PostgreSQL 18 supplies `uuidv7()`.
+- `ductdelta_app` runs server and worker queries. It has no ownership, RLS bypass or
+  UPDATE/DELETE grants on `session_events` and `audit_log`. It can read the two
+  migration histories for readiness and run jobs in the dedicated `river` schema.
+- Database integration tests create distinct owner and runtime logins in each private cluster.
+  Tests connect directly as `ductdelta_app` to exercise the runtime path.

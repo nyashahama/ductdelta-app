@@ -1,0 +1,382 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/testkit"
+)
+
+type fieldTest struct {
+	app               *app.Field
+	owner             *pgx.Conn
+	sessions          *store.Sessions
+	tech, lead, other auth.Principal
+}
+
+func openFieldTest(t *testing.T) fieldTest {
+	t.Helper()
+	ctx := t.Context()
+	cluster := testkit.StartPostgres(t)
+	if err := store.MigrateUp(ctx, cluster.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := pgx.Connect(ctx, cluster.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = owner.Close(context.Background()) })
+	pool, err := store.OpenPool(ctx, cluster.AppDSN, 0, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	makeActor := func(email string, role auth.Role, tenantID domain.TenantID) auth.Principal {
+		t.Helper()
+		if tenantID.IsZero() {
+			var rawTenant string
+			if err := owner.QueryRow(ctx, `INSERT INTO tenants (name) VALUES ('Synthetic contractor') RETURNING id::text`).Scan(&rawTenant); err != nil {
+				t.Fatal(err)
+			}
+			tenantID, err = domain.ParseTenantID(rawTenant)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		var userText string
+		err := owner.QueryRow(ctx, `INSERT INTO users (tenant_id, name, email, role)
+			VALUES ($1, 'Synthetic user', $2, $3) RETURNING id::text`, tenantID.String(), email, role).Scan(&userText)
+		if err != nil {
+			t.Fatal(err)
+		}
+		userID, err := domain.ParseUserID(userText)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return auth.Principal{TenantID: tenantID, UserID: userID, Role: role}
+	}
+	tech := makeActor("field-tech@example.test", auth.Tech, domain.TenantID{})
+	lead := makeActor("field-lead@example.test", auth.Lead, tech.TenantID)
+	other := makeActor("field-other@example.test", auth.Tech, domain.TenantID{})
+	return fieldTest{app: app.NewField(store.NewField(pool)), owner: owner, sessions: store.NewSessions(pool), tech: tech, lead: lead, other: other}
+}
+
+func TestFieldJobsScopeAndCreateReplay(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5ca1")
+	fault := "Fan fails to start"
+	input := domain.JobInput{ID: id, ReportedFault: &fault}
+	job, created, err := f.app.CreateJob(ctx, f.tech, input, "create")
+	if err != nil || !created || job.ID != id || job.Status != domain.JobOpen || *job.AssignedTo != f.tech.UserID {
+		t.Fatalf("create job = %+v, %t, %v", job, created, err)
+	}
+	replay, created, err := f.app.CreateJob(ctx, f.tech, input, "retry")
+	if err != nil || created || replay.ID != job.ID {
+		t.Fatalf("replay job = %+v, %t, %v", replay, created, err)
+	}
+	different := "Different fault"
+	input.ReportedFault = &different
+	if _, _, err := f.app.CreateJob(ctx, f.tech, input, "changed"); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("mismatched create = %v", err)
+	}
+	if _, err := f.app.Job(ctx, f.other, id); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign tenant job = %v", err)
+	}
+	if _, err := f.app.Job(ctx, f.lead, id); err != nil {
+		t.Fatalf("lead cannot open tenant job: %v", err)
+	}
+	list, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Limit: 10})
+	if err != nil || len(list) != 1 || list[0].ID != id {
+		t.Fatalf("list jobs = %+v, %v", list, err)
+	}
+	input.ID, _ = domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5ca2")
+	input.AssignedTo = &f.lead.UserID
+	if _, _, err := f.app.CreateJob(ctx, f.tech, input, "forbidden"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tech assigned another user: %v", err)
+	}
+}
+
+func TestFieldJobVersionedActionsReplayAndProtectAssignment(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5cb1")
+	job, _, err := f.app.CreateJob(ctx, f.tech, domain.JobInput{ID: id}, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5cb2")
+	action := domain.JobAction{ID: id, Version: job.Version, Key: key}
+	cancelled, err := f.app.CancelJob(ctx, f.tech, action, "cancel")
+	if err != nil || cancelled.Status != domain.JobCancelled || cancelled.ClosedAt == nil || cancelled.Version != job.Version+1 {
+		t.Fatalf("cancel = %+v, %v", cancelled, err)
+	}
+	retry, err := f.app.CancelJob(ctx, f.tech, action, "retry")
+	if err != nil || retry.Version != cancelled.Version {
+		t.Fatalf("replayed cancel = %+v, %v", retry, err)
+	}
+	action.Key = domain.IdempotencyKey{}
+	if _, err := f.app.CancelJob(ctx, f.tech, action, "stale"); !errors.Is(err, domain.ErrVersionMismatch) {
+		t.Fatalf("stale cancel = %v", err)
+	}
+
+	id, _ = domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5cb3")
+	job, _, err = f.app.CreateJob(ctx, f.tech, domain.JobInput{ID: id}, "reassign")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := domain.JobUpdate{JobAction: domain.JobAction{ID: id, Version: job.Version}, AssignedTo: &f.lead.UserID}
+	if _, err := f.app.UpdateJob(ctx, f.tech, input); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("unauthorized reassign = %v", err)
+	}
+	if _, err := f.app.UpdateJob(ctx, f.lead, input); err != nil {
+		t.Fatalf("lead reassign = %v", err)
+	}
+	if _, err := f.app.Job(ctx, f.tech, id); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("former assignee read after reassign = %v", err)
+	}
+}
+
+func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5cd1")
+	site := domain.SiteInput{ID: siteID, Name: "Synthetic site"}
+	if _, created, err := f.app.CreateSite(ctx, f.tech, site); err != nil || !created {
+		t.Fatalf("site created = %t, %v", created, err)
+	}
+	if _, err := f.app.Site(ctx, f.other, siteID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign tenant site = %v", err)
+	}
+	first, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5cd2")
+	second, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5cd3")
+	serial := "A-741"
+	input := domain.AssetInput{ID: first, SiteID: siteID, ManufacturerText: "Trane", ModelText: "YSC", Serial: &serial}
+	saved, created, err := f.app.CreateAsset(ctx, f.tech, input)
+	if err != nil || !created || saved.SiteName != site.Name || saved.HasManuals {
+		t.Fatalf("new asset = %+v, %t, %v", saved, created, err)
+	}
+	if _, created, err := f.app.CreateAsset(ctx, f.tech, input); err != nil || created {
+		t.Fatalf("asset retry created = %t, %v", created, err)
+	}
+	input.ID = second
+	input.ManufacturerText = "TRANE"
+	var conflict *domain.ConflictError
+	if _, _, err := f.app.CreateAsset(ctx, f.tech, input); !errors.As(err, &conflict) || conflict.Current.(domain.AssetRecord).ID != first {
+		t.Fatalf("duplicate asset = %v", err)
+	}
+	if _, _, err := f.app.CreateAsset(ctx, f.other, input); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("asset linked to foreign site = %v", err)
+	}
+	detail, err := f.app.Asset(ctx, f.tech, first)
+	if err != nil || detail.ID != first || len(detail.History) != 0 {
+		t.Fatalf("asset detail = %+v, %v", detail, err)
+	}
+}
+
+func TestEquipmentCatalogueRolesAndAssetMatching(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	modelID, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d11")
+	model := domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: modelID, Manufacturer: "Trane", Family: "Voyager", Kind: "rooftop"},
+		ModelPattern:   "^YSC",
+	}
+	if _, _, err := f.app.CreateEquipmentModel(ctx, f.tech, model); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tech created global model: %v", err)
+	}
+	if _, created, err := f.app.CreateEquipmentModel(ctx, f.lead, model); err != nil || !created {
+		t.Fatalf("lead created model = %t, %v", created, err)
+	}
+	if _, created, err := f.app.CreateEquipmentModel(ctx, f.lead, model); err != nil || created {
+		t.Fatalf("model retry created = %t, %v", created, err)
+	}
+	model.ModelPattern = "^TS"
+	if _, _, err := f.app.CreateEquipmentModel(ctx, f.lead, model); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("mismatched model retry = %v", err)
+	}
+	if items, err := f.app.EquipmentModels(ctx, f.tech, "voyager"); err != nil || len(items) != 1 || items[0].ID != modelID {
+		t.Fatalf("own catalogue search = %+v, %v", items, err)
+	}
+	// A tenant's contribution is private to that tenant.
+	if items, err := f.app.EquipmentModels(ctx, f.other, "voyager"); err != nil || len(items) != 0 {
+		t.Fatalf("foreign tenant sees contribution = %+v, %v", items, err)
+	}
+	jobID := createFixJob(t, f)
+	job, err := f.app.JobDetail(ctx, f.tech, jobID)
+	if err != nil || job.Asset == nil || job.Asset.EquipmentModelID == nil || *job.Asset.EquipmentModelID != modelID {
+		t.Fatalf("confirmed asset match = %+v, %v", job.Asset, err)
+	}
+}
+
+func TestForeignCatalogueContributionCannotCaptureAssetMatching(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	var foreignLeadID string
+	if err := f.owner.QueryRow(ctx, `INSERT INTO users (tenant_id, name, email, role)
+		VALUES ($1, 'Synthetic lead', 'field-other-lead@example.test', 'lead') RETURNING id::text`,
+		f.other.TenantID.String()).Scan(&foreignLeadID); err != nil {
+		t.Fatal(err)
+	}
+	foreignUser, _ := domain.ParseUserID(foreignLeadID)
+	foreignLead := auth.Principal{TenantID: f.other.TenantID, UserID: foreignUser, Role: auth.Lead}
+
+	ownID, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d31")
+	foreignID, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d32")
+	if _, _, err := f.app.CreateEquipmentModel(ctx, f.lead, domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: ownID, Manufacturer: "Trane", Family: "Voyager", Kind: "rooftop"},
+		ModelPattern:   "^YSC",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The longest matching pattern wins, so a foreign entry must not be able to
+	// redirect this tenant's assets to itself.
+	if _, _, err := f.app.CreateEquipmentModel(ctx, foreignLead, domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: foreignID, Manufacturer: "Trane", Family: "Voyager copy", Kind: "rooftop"},
+		ModelPattern:   "^YSC[A-Z0-9-]*",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	jobID := createFixJob(t, f)
+	job, err := f.app.JobDetail(ctx, f.tech, jobID)
+	if err != nil || job.Asset == nil || job.Asset.EquipmentModelID == nil || *job.Asset.EquipmentModelID != ownID {
+		t.Fatalf("asset matched a foreign contribution: %+v, %v", job.Asset, err)
+	}
+
+	if items, err := f.app.EquipmentModels(ctx, f.lead, "voyager"); err != nil || len(items) != 1 || items[0].ID != ownID {
+		t.Fatalf("catalogue lists a foreign contribution: %+v, %v", items, err)
+	}
+	foreignLink := domain.AssetInput{ID: mustAssetID(t, "01999724-7596-7707-8a20-fd53f31d5d35"),
+		SiteID: mustSiteID(t, "01999724-7596-7707-8a20-fd53f31d5d01"), EquipmentModelID: &foreignID, ManufacturerText: "Trane", ModelText: "YSC"}
+	if _, _, err := f.app.CreateAsset(ctx, f.tech, foreignLink); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("asset linked a foreign model: %v", err)
+	}
+	// The database refuses the link even for writers that skip the visibility check.
+	if _, err := f.owner.Exec(ctx, `INSERT INTO assets (id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text)
+		VALUES (uuidv7(),$1,$2,$3,'Trane','YSC')`, f.tech.TenantID.String(), "01999724-7596-7707-8a20-fd53f31d5d01", foreignID.String()); err == nil {
+		t.Fatal("database accepted a link to a foreign contribution")
+	}
+
+	// The contributing tenant still matches its own, longer entry.
+	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d33")
+	assetID, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5d34")
+	if _, _, err := f.app.CreateSite(ctx, foreignLead, domain.SiteInput{ID: siteID, Name: "Synthetic site"}); err != nil {
+		t.Fatal(err)
+	}
+	asset, _, err := f.app.CreateAsset(ctx, foreignLead, domain.AssetInput{
+		ID: assetID, SiteID: siteID, ManufacturerText: "Trane", ModelText: "YSC",
+	})
+	if err != nil || asset.EquipmentModelID == nil || *asset.EquipmentModelID != foreignID {
+		t.Fatalf("contributor lost its own match: %+v, %v", asset, err)
+	}
+}
+
+func TestAssetConfirmationUsesJobVersionAndRollsBack(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d01")
+	assetID, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5d21")
+	input := domain.AssetInput{ID: assetID, SiteID: siteID, ManufacturerText: "Trane", ModelText: "Synthetic"}
+	action := domain.JobAction{ID: id, Version: job.Version + 1}
+	if _, err := f.app.ConfirmAssetForJob(ctx, f.tech, action, input); !errors.Is(err, domain.ErrVersionMismatch) {
+		t.Fatalf("stale job confirmation = %v", err)
+	}
+	if _, err := f.app.Asset(ctx, f.tech, assetID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("asset was saved despite stale job: %v", err)
+	}
+	action.Version = job.Version
+	confirmed, err := f.app.ConfirmAssetForJob(ctx, f.tech, action, input)
+	if err != nil || confirmed.AssetID == nil || *confirmed.AssetID != assetID || confirmed.Version != job.Version+1 {
+		t.Fatalf("confirmation = %+v, %v", confirmed, err)
+	}
+}
+
+func TestCatalogueContributionsDeferToOperatorEntriesAndLeaveWithTheirTenant(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	var operatorID string
+	if err := f.owner.QueryRow(ctx, `WITH m AS (INSERT INTO manufacturers (name) VALUES ('Carrier') RETURNING id)
+		INSERT INTO equipment_models (manufacturer_id,family,model_pattern,kind) SELECT id,'48TC','^48TC','rooftop' FROM m
+		RETURNING id::text`).Scan(&operatorID); err != nil {
+		t.Fatal(err)
+	}
+	// Contributing an operator family returns the operator entry rather than a private copy.
+	copyID, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d41")
+	model, created, err := f.app.CreateEquipmentModel(ctx, f.lead, domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: copyID, Manufacturer: "Carrier", Family: "48TC", Kind: "rooftop"}, ModelPattern: "^48TC",
+	})
+	if err != nil || created || model.ID.String() != operatorID {
+		t.Fatalf("operator family contribution = %+v, %t, %v", model, created, err)
+	}
+
+	// Offboarding removes the tenant's private contributions.
+	var departing string
+	if err := f.owner.QueryRow(ctx, `INSERT INTO tenants (name) VALUES ('Departing contractor') RETURNING id::text`).Scan(&departing); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.owner.Exec(ctx, `INSERT INTO equipment_models (manufacturer_id,family,model_pattern,kind,contributed_by)
+		SELECT id,'Private','^PV','other',$1 FROM manufacturers WHERE name='Carrier'`, departing); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.owner.Exec(ctx, `DELETE FROM tenants WHERE id=$1`, departing); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := f.owner.QueryRow(ctx, `SELECT count(*) FROM equipment_models WHERE contributed_by=$1`, departing).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("offboarded tenant left %d contributions, %v", left, err)
+	}
+}
+
+func mustAssetID(t *testing.T, raw string) domain.AssetID {
+	t.Helper()
+	id, err := domain.ParseAssetID(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func mustSiteID(t *testing.T, raw string) domain.SiteID {
+	t.Helper()
+	id, err := domain.ParseSiteID(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// Patterns are matched by PostgreSQL, so one its regex engine cannot compile
+// must never be stored, whoever writes it.
+func TestCataloguePatternsMustCompileInPostgres(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	if _, err := f.owner.Exec(ctx, `INSERT INTO manufacturers (name) VALUES ('Pattern maker')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range []string{`^(?P<family>48TC)$`, `^48TC(`} {
+		if _, err := f.owner.Exec(ctx, `INSERT INTO equipment_models (manufacturer_id,family,model_pattern,kind)
+			SELECT id,$1,$1,'other' FROM manufacturers WHERE name='Pattern maker'`, pattern); err == nil {
+			t.Errorf("stored pattern %q that PostgreSQL cannot compile", pattern)
+		}
+	}
+	// Go's POSIX syntax accepts a repeated quantifier; PostgreSQL's engine does not.
+	id, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5d51")
+	_, _, err := f.app.CreateEquipmentModel(ctx, f.lead, domain.EquipmentModelInput{
+		EquipmentModel: domain.EquipmentModel{ID: id, Manufacturer: "Pattern maker", Family: "Engine gap", Kind: "other"}, ModelPattern: "^48TC{1,2}{3}",
+	})
+	if validation, ok := errors.AsType[*domain.ValidationError](err); !ok || validation.Fields[0].Field != "model_pattern" {
+		t.Fatalf("pattern PostgreSQL rejects = %v", err)
+	}
+}

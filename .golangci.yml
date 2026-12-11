@@ -22,15 +22,89 @@ linters-settings:
       # design/repo-layout.md: domain imports nothing internal and does no I/O.
       domain:
         files: ["**/internal/domain/**"]
-        allow: ["$gostd"]
-        deny:
-          - pkg: "net/http"
-            desc: "domain does no I/O"
-          - pkg: "database/sql"
-            desc: "only internal/store runs SQL"
+        list-mode: strict
+        allow:
+          - bytes$
+          - cmp$
+          - encoding/json$
+          - errors$
+          - fmt$
+          - github.com/google/uuid$
+          - maps$
+          - math$
+          - regexp$
+          - slices$
+          - sort$
+          - strconv$
+          - strings$
+          - testing$
+          - time$
+          - unicode$
+          - unicode/utf8$
       # Only internal/store talks to the database driver.
       sql-only-in-store:
-        files: ["$all", "!**/internal/store/**", "!**/internal/testkit/**"]
+        files: ["$all", "!$test", "!**/internal/store/**", "!**/internal/testkit/**"]
         deny:
           - pkg: "github.com/jackc/pgx/v5"
             desc: "only internal/store runs SQL"
+          - pkg: "database/sql"
+            desc: "only internal/store runs SQL"
+      testkit-callers:
+        files: ["$all", "!$test", "!**/cmd/bench/**", "!**/internal/testkit/**"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/testkit"
+            desc: "testkit is for tests and cmd/bench"
+      transport:
+        files: ["**/internal/web/**", "**/internal/jobs/**", "!$test"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/store"
+            desc: "call application services at the transport boundary"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/brain"
+            desc: "invoke the brain through the application service"
+      lower-layers:
+        files: ["**/internal/store/**", "**/internal/library/**", "**/internal/brain/**", "**/internal/auth/**", "**/internal/app/**", "!$test"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/web"
+            desc: "HTTP is an outer layer"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/jobs"
+            desc: "worker registration is an outer layer"
+      leaf-packages:
+        files: ["**/internal/auth/**", "**/internal/llm/**", "**/internal/providers/**", "**/internal/config/**", "**/internal/observe/**", "!$test"]
+        list-mode: lax
+        allow:
+          - "github.com/nyashahama/ductdelta-app/internal/domain$"
+          # The Go internal package rule limits this helper to provider adapters.
+          - "github.com/nyashahama/ductdelta-app/internal/providers/internal/httpcall$"
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/"
+            desc: "leaf packages can depend on the domain"
+      provider-sdks:
+        files: ["$all", "!$test", "!**/internal/providers/**", "!**/internal/llm/**"]
+        deny:
+          - pkg: "github.com/anthropics/anthropic-sdk-go"
+            desc: "model calls belong in internal/llm"
+          - pkg: "github.com/aws/aws-sdk-go-v2"
+            desc: "cloud service calls belong in internal/providers"
+      library:
+        files: ["**/internal/library/**", "!$test"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/app"
+            desc: "the application calls the library"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/brain"
+            desc: "the brain calls the library"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/auth"
+            desc: "authorization belongs at the application boundary"
+      brain:
+        files: ["**/internal/brain/**", "!$test"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/app"
+            desc: "the application calls the brain"
+      persistence:
+        files: ["**/internal/store/**", "!$test"]
+        deny:
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/app"
+            desc: "store implements persistence below the application"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/library"
+            desc: "library calls store"
+          - pkg: "github.com/nyashahama/ductdelta-app/internal/brain"
+            desc: "brain calls store"

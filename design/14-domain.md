@@ -139,6 +139,8 @@ called during this turn, with canonical `Label`, `Warnings []string`, and `Text 
 - `kind == "inspect"`: `expected == nil`, `conclusion == nil`, `choices` ≤ 6 unique non-empty.
 - `kind == "ask"`: `expected == nil`, `conclusion == nil`, `choices` empty or 2–6 unique non-empty.
 - `kind == "conclude"`: `conclusion != nil`, `expected == nil`, `choices` empty.
+- Enforce the wire schema and its array and text limits. Probabilities are finite and in [0, 1].
+  Expected readings respect the hard physical limits for their units.
 - Violation in Stage 1 returns `ErrInvalidCard` (triggers one model regeneration; second
   failure emits the escalation card).
 
@@ -171,7 +173,8 @@ called during this turn, with canonical `Label`, `Warnings []string`, and `Text 
 
 ### Stage 5: Deterministic hazard LOTO/PPE injection
 
-Match case-insensitively over `card.Title + "\n" + card.Instruction + "\n" + conclusion.Action`
+Match case-insensitively over all model-authored technician-facing actions, choices, claims,
+hypotheses, conclusions and proposed parts
 (word-boundary regex `\b...\b`) plus `card.Expected.Unit`. If a category matches and no
 existing entry in `card.Safety` contains any of that category's **Covered tokens**,
 prepend the category's **Standard note** and set `validation.SafetyAddedByServer = true`:
@@ -184,19 +187,30 @@ prepend the category's **Standard note** and set `validation.SafetyAddedByServer
 | `mechanical` | `RPM` | `fan`, `blower`, `belt`, `pulley`, `sheave`, `shaft`, `compressor`, `heat exchanger`, `hot surface`, `discharge pipe` | `rotating`, `lockout`, `loto`, `disconnect`, `hot surface` | `Mechanical / hot-surface hazard: lock out and tag out power before reaching near fans, belts, pulleys, or hot compressor/discharge surfaces.` |
 | `combustion` | `inWC`, `Pa` | `gas valve`, `manifold pressure`, `igniter`, `burner`, `flame`, `flue`, `carbon monoxide`, `gas leak`, `combustion` | `gas`, `shut off`, `ventilation`, `ignition`, `co ` | `Combustion / gas hazard: verify gas shutoff access, check for leaks before energizing ignition, and ensure adequate ventilation for CO safety.` |
 
+A model field that explicitly tells a technician to omit a listed protection or calls it optional fails validation. This check runs before a model safety note can suppress a standard warning. A protective instruction such as “Do not skip PPE” remains valid. The server also checks extracted page warnings before adding them to a card. It preserves an unqualified prohibition such as “Never bypass the high-limit switch.” An ambiguous warning about bypassing a safety control follows the same regeneration and escalation rules as a model instruction.
+
 ### Stage 6: Prohibited safety-device bypass gate
 
-Match `card.Title + "\n" + card.Instruction` for a **bypass verb** (`\b(jumper|jump\s+out|bypass|short\s+across|bridge|defeat|tape\s+down|override)\b`) within the same sentence or card as a **safety device** (`\b(pressure\s+switch|high\s+pressure|low\s+pressure|high\s+limit|rollout|flame\s+sensor|interlock|safety\s+switch|low[- ]water\s+cutoff|thermal\s+overload|relief\s+valve|freeze\s+stat)\b`).
+Match bypass verbs and their inflections (for example `jumper`, `jump out`,
+`bypass`, `short across`, `bridge`, `defeat`, `tape down`, or `override`)
+alongside a safety-device name across model-authored technician-facing fields, including safety notes.
+The gate runs before publication and retains the original proposal when a conclusion is downgraded.
+Instructions to disable or deactivate a named safety device also trigger the gate.
+Technicians can still receive instructions to isolate power and report a disabled interlock.
+The gate checks pressure switches, high or low pressure, high limits, rollout,
+flame sensors, interlocks, generic safety controls, low-water cutoffs, thermal
+overloads, relief valves and freeze stats.
 
-- Allowed **only** if at least one verified `page` citation on the card has `meta.Text`
-  matching both the named safety device and a diagnostic test phrase (`\b(test|check|verify|troubleshoot|diagnos|temporar)\b`).
-- Otherwise reject with `ErrProhibitedBypass`. The brain regenerates **once** with an
-  explicit refusal system nudge (`regenerated = true`). If the second attempt also fails
-  Stage 6, replace the card with the deterministic escalation card:
+- Reject a match with `ErrProhibitedBypass`. Current page citations carry no
+  authoritative designation that a proposed bypass is a permitted OEM test.
+  References to a device and diagnostic terms, including explicit prohibitions,
+  provide insufficient evidence to authorize the action.
+- The brain regenerates once with an explicit refusal nudge. If the second attempt
+  also fails Stage 6, replace the card with the deterministic escalation card:
   - `kind: "ask"`, `title: "Escalate — safety control check"`,
-  - `instruction: "Do not bypass or jumper a safety control without an explicit OEM manual test procedure. Inspect the circuit with power off or escalate to your lead technician."`,
+  - `instruction: "Leave the safety control in service. Stop this step and contact your lead technician."`,
   - `safety: ["Safety interlock warning: never leave or run equipment with a safety control bypassed."]`,
-  - `choices: ["Escalate to lead", "Inspect switch continuity (power off)"]`,
+  - `choices: ["Escalate to lead", "Close without assistance"]`,
   - `escalation: true`.
 
 ## 5. State machine transition tables (`job.go`, `session.go`, `document.go`)
@@ -205,7 +219,7 @@ Allowed transitions (all others return `ErrInvalidTransition`):
 
 | Entity | From | Event / Action | To | Guard |
 |---|---|---|---|---|
-| `Job` | `open` | Start session | `in_progress` | `job.AssetID != nil` |
+| `Job` | `open`, `in_progress` | Start session | `in_progress` | `job.AssetID != nil`; no open (`active`/`concluded`) session (UC13, UC15) |
 | `Job` | `open`, `in_progress` | Close without session (UC18) | `closed` | No open (`active`/`concluded`) session; `job.AssetID != nil` |
 | `Job` | `in_progress` | Close session (UC7) | `closed` | Session is `active` or `concluded` |
 | `Job` | `open` | Cancel (UC13) | `cancelled` | Zero sessions ever created on this job |
@@ -236,3 +250,8 @@ Parts used: <part_number> (<description>) x<qty>; ... (omitted if empty)
 Refrigerant: <type> recovered <r> lb / charged <c> lb (omitted if empty)
 Notes: <notes> (omitted if empty)
 ```
+
+The summary keeps the refrigerant ledger in pounds for both unit systems. Optional
+part descriptions are omitted when empty. Multiple refrigerant entries use a
+semicolon separator. Internal whitespace is collapsed within each field. A
+summary over 1,500 Unicode code points ends in an ellipsis within that limit.

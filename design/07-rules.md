@@ -17,7 +17,8 @@ Handlers parse and authorize; they contain no business rules.
 
 ```
 Job:      open ──start session──▶ in_progress ──close──▶ closed
-          open/in_progress (no session) ──close without session (UC18)──▶ closed
+          in_progress (no open session) ──start another session (UC13, UC15)──▶ in_progress
+          open/in_progress (no open session) ──close without session (UC18)──▶ closed
           open (no session) ──cancel──▶ cancelled
           closed ──lead reopens (audited)──▶ in_progress
 Session:  active ──conclude card accepted──▶ concluded ──fix record confirmed──▶ closed
@@ -26,7 +27,7 @@ Session:  active ──conclude card accepted──▶ concluded ──fix recor
 Document: uploaded ──▶ processing ──▶ ready | ready_with_gaps | failed
           ready_with_gaps/failed ──retry──▶ processing
 Fix outcome: pending ──labeller──▶ held | callback | unknown
-             any ──lead override (audited, outcome_source=lead)──▶ any
+             any ──lead override (audited, outcome_source=lead)──▶ held | callback | unknown
 ```
 
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
@@ -40,9 +41,9 @@ Any other transition is rejected by the domain function with `ErrInvalidTransiti
 | — | Brain generates the card | **No transaction is open** during Claude calls; generator renews `pending_step_lease_until = now() + 60s` every 20 s (`WHERE pending_step_attempt = $attempt`) so multi-tool turns never expire prematurely |
 | T2 | Store the card | Lock session; if `pending_step_for_seq = for_seq AND pending_step_attempt = attempt`: insert `step_card`, clear lease fields, update `state`, emit thin `NOTIFY session_<id> {type:"card", seq}`; otherwise store `superseded_card` (kept for analysis) and do nothing else |
 | T3 | Close-out | Lock job row; verify `open`/`in_progress`; insert fix record, parts, refrigerant; session → `closed` (lease cleared); job → `closed` with `closed_at`; audit entry |
-| T4 | Upload manual | Verify upload row and its R2-enforced `sha256`; if an active (non-`failed`) document has that `(tenant_id, sha256)`, link `document_models` and return `200` (duplicate upload sweeps in 24 h); else mark `uploads.referenced_at`, insert document + `document_models`, enqueue `ingest_document` (River, same tx) |
+| T4 | Upload manual | Verify the upload row and stream the object to match its declared `sha256`; if an active (non-`failed`) document has that `(tenant_id, sha256)`, link `document_models` and return `200` (duplicate upload sweeps in 24 h); else mark `uploads.referenced_at`, insert document + `document_models`, enqueue `ingest_document` (River, same tx) |
 | T5 | Process a page | Update page; delete and re-insert that page's `fault_codes` and `parts` keyed by `(document_id, page_id)`; mark page done; if it was the last pending page, enqueue `finish_document` |
-| T6 | Label an outcome | Insert callback rows; update outcome unless `outcome_source = 'lead'` |
+| T6 | Label an outcome | Store the callback decision under its live claim. Recheck machine outcomes when late evidence arrives. Keep lead overrides authoritative |
 | T7 | Update/deactivate user | Lock tenant's active admin rows (`FOR UPDATE`) when changing role/active so concurrent requests can never leave zero admins; reject reactivating an anonymized user; on deactivate, revoke all auth sessions; audit entry |
 | T8 | Delete document | Delete document row (cascades pages, fault codes, parts, `document_models`); enqueue `delete_document_objects` (removes PDF and `pages/{document_id}/*` in R2); audit entry |
 
@@ -114,10 +115,10 @@ being stored or streamed:
 6. **Prohibited safety-device bypass gate:** any instruction to bypass, jumper, jump
    out, short across, defeat, or tape down a safety control (pressure switch, high
    limit, rollout switch, interlock, flame sensor, low-water cutoff, thermal overload)
-   is allowed **only** when a verified cited page from this session explicitly describes
-   that test. Otherwise the card is rejected and regenerated once with explicit refusal
-   feedback (`regenerated = true`); if the retry still violates, the server replaces it
-   with a deterministic escalation `ask` card (`escalation = true`).
+   is rejected even when the card cites an OEM page. A citation can establish
+   provenance but cannot authorize a proposed bypass. The brain regenerates once
+   with refusal feedback (`regenerated = true`); if the retry still violates, the
+   server emits the deterministic escalation `ask` card (`escalation = true`).
 
 Every rule has table-driven unit tests and bench cases (brain.md §6). The exact
 unit-conversion matrix, physical out-of-range thresholds, verbatim safety notes,

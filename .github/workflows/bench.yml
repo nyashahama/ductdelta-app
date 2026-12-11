@@ -1,0 +1,31 @@
+name: Synthetic diagnosis benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-backend-bench'
+    runs-on: ubuntu-24.04
+    env:
+      PG_BINDIR: /usr/lib/postgresql/18/bin
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install PostgreSQL 18 and certified pgvector (no default cluster)
+        run: scripts/install-postgres-ci.sh
+      - run: ./scripts/bench.sh
+      - name: Save the synthetic benchmark report
+        if: ${{ !cancelled() && hashFiles('evals/results/*-offline-synthetic-*.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evals/results/*-offline-synthetic-*.json
+          if-no-files-found: error

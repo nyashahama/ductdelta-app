@@ -3,11 +3,14 @@ name: Schema
 on:
   pull_request:
     paths:
+      - internal/store/migrations/**
+      - design/tools/generate-schema.sh
       - design/schema.sql
       - design/schema_test.sql
       - design/tools/check-schema.sh
       - design/openapi.yaml
       - .github/workflows/schema.yml
+      - scripts/install-postgres-ci.sh
   push:
     branches: [main, rewrite]
 
@@ -19,12 +22,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Install PostgreSQL 18 and pgvector (no default cluster)
-        run: |
-          sudo mkdir -p /etc/postgresql-common/createcluster.d
-          echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/no-main.conf
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-18 postgresql-18-pgvector
+      - name: Install PostgreSQL 18 and certified pgvector (no default cluster)
+        run: scripts/install-postgres-ci.sh
+      - run: design/tools/generate-schema.sh --check
       - name: Apply and test the schema on a disposable cluster
         run: design/tools/check-schema.sh
         env:

@@ -7,7 +7,13 @@ job ends as a structured fix record, labelled later by whether the unit came bac
 
 ## Status
 
-**Design v2.0: complete and build-ready (M1–M13 implementation contract).**
+**Design v2.4 covers the M1–M13 implementation contract.**
+The export API includes the SHA-256 of the compressed archive. Final offboarding
+requires a verified handoff or the owner’s documented decision to decline.
+Offline diagnostic replay saves the batch before generating the next card.
+Uploaded photos and audio can finish verification after an offline client disconnects.
+An accepted voice transcription can also finish and generate the next diagnostic card after disconnection.
+
 Everything below is the agreed, zero-ambiguity contract that implementation builds on
 without guesswork. Code that disagrees with the design is a bug in one of them; fix
 whichever is wrong, in the same pull request.
@@ -29,7 +35,7 @@ Machine-checked parts:
 
 | Artifact | Check |
 |---|---|
-| [schema.sql](schema.sql) | Applied to a disposable PostgreSQL 18 + pgvector cluster and asserted by [schema_test.sql](schema_test.sql) (`design/tools/check-schema.sh`, CI workflow `schema`) |
+| [schema.sql](schema.sql) | Regenerated from the migrations and applied to disposable PostgreSQL 18 with pgvector. [schema_test.sql](schema_test.sql) checks the resulting database (`design/tools/check-schema.sh`, CI workflow `schema`) |
 | [openapi.yaml](openapi.yaml) | Linted with Redocly (`design/tools/redocly.yaml`, CI workflow `schema`) |
 
 ### Open inputs (need the real world, not more design)
@@ -50,8 +56,8 @@ These do not block implementation of M1–M7; each has an owner and a slot in th
 - Any behaviour change updates the relevant doc (and `schema.sql` / `openapi.yaml` /
   `12-events.md` if affected) in the same pull request as the code.
 - Expensive-to-reverse choices get a new decision record in 05 §Decision records.
-- After M1, migrations replace `schema.sql` as the schema's source of truth and
-  `schema.sql` is regenerated from them; until then `schema.sql` wins.
+- Update `internal/store/migrations` to change the application schema. Run
+  `design/tools/generate-schema.sh` to regenerate `schema.sql`.
 - The design version in this section is bumped on any change to scope (01), use cases
   (02) or the contracts (schema, API, events).
 

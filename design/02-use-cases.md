@@ -127,7 +127,7 @@ Examples
 |---|---|
 | Actor | System (daily) |
 | Inputs | Fix records 30 and 90 days old; later jobs on the same asset |
-| Rules | A later job on the same asset within the window is checked for relatedness (brain.md §5); related → *callback*, none → *held* at 90 days, missing job data → *unknown*. Lead overrides win |
+| Rules | Check same-asset jobs for relatedness through local day 90, inclusive (brain.md §5). A related visit means *callback*. At day 90, an unrelated same-asset visit or proven tenant job coverage means *held*. Missing coverage means *unknown*. New evidence can correct a machine result. Lead overrides win |
 | Result | Outcome and callback rows stored with the rationale |
 
 Examples
@@ -140,7 +140,7 @@ Examples
 |---|---|
 | Actor | Admin |
 | Inputs | Email, name, role; deactivate |
-| Rules | Email unique across the system; an Admin cannot deactivate themself or remove the last Admin (active admin rows locked `FOR UPDATE` in T7); deactivation revokes all sessions immediately; anonymized users (> 30 days deactivated) cannot be reactivated |
+| Rules | Email unique across the system (a rejected invite is audited; 10 rejections in 24 hours pause the tenant's invites); an Admin cannot deactivate themself or remove the last Admin (active admin rows locked `FOR UPDATE` in T7); deactivation revokes all sessions immediately; anonymized users (> 30 days deactivated) cannot be reactivated |
 | Result | Invite email with a sign-in link (or the user can sign in directly via UC1) |
 
 Examples
@@ -201,7 +201,7 @@ Example: given the tech realises the session is on the wrong unit, when they aba
 |---|---|
 | Actor | Admin (export); operator on the owner's instruction (offboarding) |
 | Inputs | None (export); a signed offboarding request (offboarding) |
-| Rules | Export is tracked as an `exports` job (`POST /v1/exports` + `GET /v1/exports/{id}`): produces JSON per table plus files, delivered by an emailed link and short-lived download URL valid 7 days before the archive expires. Offboarding marks the tenant *offboarding* (sign-ins stop), offers a final export, then deletes objects and calls `delete_tenant` within 30 days (06 §Retention) |
+| Rules | Export is tracked as an `exports` job (`POST /v1/exports` + `GET /v1/exports/{id}`): produces JSON per table plus files, delivered by an emailed link and short-lived download URL valid 7 days before the archive expires. Offboarding records the verified signed request reference when it stops sign-ins. The operator offers a final export through an authorized owner handoff and records evidence of delivery or the owner's decline. The operator then deletes objects and calls `delete_tenant` within 30 days (06 §Retention) |
 | Result | Export archive; or the tenant is gone, with backups expiring within 35 days |
 
 Example: given an admin requests an export, then within 1 hour they receive a link to an archive containing every job, session, event, fix record and uploaded file of their tenant, and nothing of any other tenant.

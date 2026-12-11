@@ -1,0 +1,82 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+type jobWebFixture struct {
+	app.FieldRepository
+	job domain.JobRecord
+}
+
+func (f jobWebFixture) ListJobs(context.Context, auth.Principal, domain.JobFilter) ([]domain.JobRecord, error) {
+	return []domain.JobRecord{f.job}, nil
+}
+
+func (f jobWebFixture) ListAssets(_ context.Context, actor auth.Principal, filter domain.AssetFilter) ([]domain.AssetRecord, error) {
+	if actor.Role != auth.Admin || filter.Query != "fixture" {
+		return nil, domain.ErrForbidden
+	}
+	return []domain.AssetRecord{{AssetInput: domain.AssetInput{ID: domain.AssetID{1}, ManufacturerText: "Synthetic", ModelText: "Unit"}, SiteName: "Bench"}}, nil
+}
+
+func TestBackOfficeAssetDiscoveryAndAuthorization(t *testing.T) {
+	creds, _ := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	mux := http.NewServeMux()
+	RegisterField(mux, app.NewField(jobWebFixture{}), creds)
+	for _, tc := range []struct {
+		role         auth.Role
+		method, path string
+		status       int
+	}{
+		{auth.Admin, "GET", "/admin/assets?q=fixture", 200},
+		{auth.Tech, "GET", "/admin/assets", 403},
+		{auth.Tech, "POST", "/admin/assets/00000000-0000-7000-8000-000000000001", 403},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req = req.WithContext(context.WithValue(req.Context(), authenticatedKey{}, auth.Session{Principal: auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: tc.role}}))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != tc.status || w.Code == 200 && !strings.Contains(w.Body.String(), "Synthetic Unit at Bench") {
+			t.Fatalf("%s %s as %s: %d", tc.method, tc.path, tc.role, w.Code)
+		}
+	}
+}
+
+func TestFieldJobListRendersScopedResults(t *testing.T) {
+	tenant, _ := domain.ParseTenantID("01999724-7596-7707-8a20-fd53f31d5ca1")
+	user, _ := domain.ParseUserID("01999724-7596-7707-8a20-fd53f31d5ca2")
+	job, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5ca3")
+	credentials, err := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fault := "Fan fails to start"
+	mux := http.NewServeMux()
+	RegisterField(mux, app.NewField(jobWebFixture{job: domain.JobRecord{
+		ID: job, Status: domain.JobOpen, ReportedFault: &fault, Version: 1,
+	}}), credentials)
+	for _, tc := range []struct{ path, pattern string }{
+		{"/v1/jobs", `"reported_fault":"Fan fails to start"`},
+		{"/app/jobs", "Fan fails to start"},
+		{"/app/jobs?status=closed", "Fan fails to start"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{
+			Principal: auth.Principal{TenantID: tenant, UserID: user, Role: auth.Tech},
+		}))
+		reply := httptest.NewRecorder()
+		mux.ServeHTTP(reply, r)
+		if reply.Code != 200 || !strings.Contains(reply.Body.String(), tc.pattern) {
+			t.Fatalf("%s returned %d, missing %q", tc.path, reply.Code, tc.pattern)
+		}
+	}
+}

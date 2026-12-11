@@ -1,0 +1,109 @@
+package web
+
+import "github.com/nyashahama/ductdelta-app/internal/domain"
+
+templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
+	if csrf != "" {
+		<form id="import-upload">
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="import_id" value={ newID }/>
+			<label for="import-kind">Records to import</label>
+			<select id="import-kind" name="kind"><option value="sites">Sites</option><option value="assets">Assets</option><option value="jobs">Job history</option></select>
+			<label for="import-file">CSV file</label>
+			<input id="import-file" type="file" name="file" accept=".csv,text/csv" required/>
+			<button type="submit">Run dry run</button>
+			<p id="import-upload-status" role="status"></p>
+		</form>
+		<script defer src="/assets/tenant-data.js"></script>
+	}
+	if len(items) == 0 {
+		<p>No imports have been requested.</p>
+	} else {
+		<ul class="records">
+			for _, item := range items {
+				<li><a href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>{ importKindLabel(item.Kind) }</a>
+					<span class="tag">{ dataStatusLabel(item.Status) }</span>
+					<p>{ importModeLabel(item.Mode) }</p>
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ importDetails(item domain.ImportRecord, csrf, newID string) {
+	<a href="/admin/imports">CSV imports</a>
+	<p>{ importKindLabel(item.Kind) }</p>
+	<p role="status">{ dataStatusLabel(item.Status) }</p>
+	<dl>
+		<dt>Mode</dt><dd>{ importModeLabel(item.Mode) }</dd>
+		<dt>Rows</dt><dd>{ dataCount(item.RowsTotal) }</dd>
+		if item.Mode == "dry_run" {
+			<dt>Would create</dt><dd>{ dataCount(item.RowsCreated) }</dd>
+			<dt>Would update</dt><dd>{ dataCount(item.RowsUpdated) }</dd>
+		} else {
+			<dt>Created</dt><dd>{ dataCount(item.RowsCreated) }</dd>
+			<dt>Updated</dt><dd>{ dataCount(item.RowsUpdated) }</dd>
+		}
+		<dt>Rejected</dt><dd>{ dataCount(item.RowsRejected) }</dd>
+	</dl>
+	if item.FailureReason != nil {
+		<p>{ *item.FailureReason }</p>
+	}
+	if item.ErrorReportURL != nil {
+		<a href={ templ.URL(*item.ErrorReportURL) }>Download rejected rows</a>
+	}
+	if item.Status == "done" && item.Mode == "dry_run" && csrf != "" {
+		<form method="post" action={ templ.SafeURL("/admin/imports/" + item.ID.String() + "/apply") }>
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="import_id" value={ newID }/>
+			<button type="submit">Apply valid rows</button>
+		</form>
+	}
+	if item.Status == "queued" || item.Status == "running" {
+		<a href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>Refresh progress</a>
+	}
+}
+
+templ exportsOverview(list domain.ExportList, csrf, newID string) {
+	if csrf != "" {
+		<form method="post" action="/admin/exports">
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="export_id" value={ newID }/>
+			<button type="submit">Request data export</button>
+		</form>
+	}
+	if len(list.Items) == 0 {
+		<p>No exports have been requested.</p>
+	} else {
+		<ul class="records">
+			for _, item := range list.Items {
+				<li><a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>{ item.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC") }</a>
+					<span class="tag">{ dataStatusLabel(item.Status) }</span>
+				</li>
+			}
+		</ul>
+	}
+	if list.NextCursor != nil {
+		<a href={ templ.SafeURL("?cursor=" + *list.NextCursor) }>Older exports</a>
+	}
+}
+
+templ exportDetails(item domain.ExportRecord) {
+	<a href="/admin/exports">Data exports</a>
+	<p role="status">{ dataStatusLabel(item.Status) }</p>
+	if item.FailureReason != nil {
+		<p>{ *item.FailureReason }</p>
+	}
+	if item.ExpiresAt != nil && item.Status == "ready" {
+		<p>Available until { item.ExpiresAt.UTC().Format("2 Jan 2006, 15:04 UTC") }</p>
+	}
+	if item.DownloadURL != nil {
+		<a href={ templ.URL(*item.DownloadURL) }>Download archive</a>
+	}
+	if item.ArchiveSHA256 != nil {
+		<p>Archive SHA-256 <code>{ *item.ArchiveSHA256 }</code></p>
+	}
+	if item.Status == "queued" || item.Status == "running" {
+		<a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>Refresh progress</a>
+	}
+}

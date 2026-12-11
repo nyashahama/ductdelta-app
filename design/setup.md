@@ -34,10 +34,10 @@ Put every variable in `.env.example` with a comment and no value. Real values go
 ## 3. Local tools
 
 - Go 1.26 — `go.mod` pins the toolchain, and `go` downloads it automatically
-- PostgreSQL 18 server binaries (`initdb`, `pg_ctl`, `postgres`) and **pgvector** built for 18 (on Ubuntu: `postgresql-18` and `postgresql-18-pgvector`)
-- `sqlc`, `goose`, `golangci-lint` v1.64.8 now; `templ` and `air` from M2 (`govulncheck` runs via `go tool`, pinned in `go.mod`)
+- PostgreSQL 18 server binaries (`initdb`, `pg_ctl`, `postgres`) and **pgvector** built for 18 (on Ubuntu: `postgresql-18` and `postgresql-18-pgvector`); search projection and its backfill run only on the certified pgvector releases 0.8.1 and 0.8.7, so if the package has moved on (it ships 1.0.0 from December 2026) build 0.8.7 as `scripts/install-postgres-ci.sh` does
+- `sqlc` v1.31.1 and `golangci-lint` v1.64.8. The admin binary embeds goose; `just gen` pins templ v0.3.1118 (`govulncheck` runs via `go tool`, pinned in `go.mod`)
 - `just`
-- PDFium shared library (`libpdfium.so`) on the library path, for go-pdfium
+- The worker embeds the PDFium WebAssembly module from the pinned Go dependency
 - MinIO (local object storage only)
 - k6 (load tests)
 - Node 24 LTS + pnpm 11; Expo Go on your phone (a development build later, for audio)

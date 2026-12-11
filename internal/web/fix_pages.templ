@@ -1,0 +1,189 @@
+package web
+
+import (
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ fixForm(data fixFormData) {
+	if data.Message != "" {
+		<p role="alert">{ data.Message }</p>
+	}
+	<form method="post" action={ templ.SafeURL(data.Target) }>
+		<input type="hidden" name="_csrf" value={ data.CSRF }/>
+		<input type="hidden" name="fix_id" value={ data.Fix.ID.String() }/>
+		<input type="hidden" name="idempotency_key" value={ data.Key }/>
+		if data.Existing {
+			<input type="hidden" name="version" value={ strconv.Itoa(data.Version) }/>
+		} else {
+			<label for="fix-symptom">Symptom</label>
+			<textarea id="fix-symptom" name="symptom" maxlength="4000" required>{ data.Fix.Symptom }</textarea>
+			if data.Fix.AcceptedBrainConclusion {
+				<input type="hidden" name="accepted" value="yes"/>
+			}
+		}
+		<label for="fix-root-cause">Root cause</label>
+		<textarea id="fix-root-cause" name="root_cause" maxlength="2000" required>{ data.Fix.RootCause }</textarea>
+		<label for="fix-action">Action taken</label>
+		<textarea id="fix-action" name="action" maxlength="4000" required>{ data.Fix.Action }</textarea>
+		<label for="fix-fault-codes">Fault codes, separated by commas</label>
+		<input id="fix-fault-codes" name="fault_codes" value={ strings.Join(data.Fix.FaultCodes, ", ") } maxlength="819"/>
+		<label for="fix-notes">Notes</label>
+		<textarea id="fix-notes" name="notes" maxlength="4000">{ textValue(data.Fix.Notes) }</textarea>
+		<details open?={ len(data.Fix.PartsUsed)>0 }>
+			<summary>Parts used</summary>
+			<div data-field-rows data-limit="30">
+				if len(data.Fix.PartsUsed) == 0 {
+					@partLedgerRow(domain.FixPart{})
+				} else {
+					for _, part := range data.Fix.PartsUsed {
+						@partLedgerRow(part)
+					}
+				}
+				<template>@partLedgerRow(domain.FixPart{})</template>
+				<button type="button" class="secondary" data-add-row>Add part</button>
+			</div>
+		</details>
+		<details open?={ len(data.Fix.Refrigerant)>0 }>
+			<summary>Refrigerant</summary>
+			<div data-field-rows data-limit="5">
+				if len(data.Fix.Refrigerant) == 0 {
+					@refrigerantLedgerRow(domain.FixRefrigerant{})
+				} else {
+					for _, entry := range data.Fix.Refrigerant {
+						@refrigerantLedgerRow(entry)
+					}
+				}
+				<template>@refrigerantLedgerRow(domain.FixRefrigerant{})</template>
+				<button type="button" class="secondary" data-add-row>Add refrigerant</button>
+			</div>
+		</details>
+		if data.Existing {
+			<button type="submit">Save changes</button>
+		} else {
+			<button type="submit">Confirm and close job</button>
+		}
+	</form>
+}
+
+templ partLedgerRow(part domain.FixPart) {
+	<fieldset>
+		<legend>Part</legend>
+		<label>Part number <input name="part_number" value={ part.PartNumber } maxlength="60"/></label>
+		<label>Description <input name="part_description" value={ textValue(part.Description) } maxlength="200"/></label>
+		<label>Quantity <input name="part_quantity" type="number" value={ quantityValue(part.Quantity) } min="0.01" step="0.01"/></label>
+	</fieldset>
+}
+
+templ refrigerantLedgerRow(entry domain.FixRefrigerant) {
+	<fieldset>
+		<legend>Refrigerant entry</legend>
+		<label>Type <input name="refrigerant" value={ entry.Refrigerant } maxlength="20" placeholder="R410A"/></label>
+		<label>Recovered (lb) <input name="recovered_lb" type="number" value={ quantityValue(entry.RecoveredLB) } min="0" step="0.01"/></label>
+		<label>Charged (lb) <input name="charged_lb" type="number" value={ quantityValue(entry.ChargedLB) } min="0" step="0.01"/></label>
+	</fieldset>
+}
+
+templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit, admin bool, transcript *fieldSessionData) {
+	<p>Confirmed <time datetime={ fix.ConfirmedAt.Format(time.RFC3339) }>{ fix.ConfirmedAt.Format("2 Jan 2006 15:04 UTC") }</time></p>
+	<p>Outcome { string(fix.Outcome) }</p>
+	<a href={ templ.SafeURL("/app/jobs/" + fix.JobID.String()) }>View job</a>
+	if fix.SessionID != nil {
+		<a href={ templ.SafeURL("/app/sessions/" + fix.SessionID.String()) }>View diagnosis transcript</a>
+	}
+	<h2>Service notes</h2>
+	<pre id="fsm-summary">{ fix.FSMSummary }</pre>
+	<button type="button" data-copy="#fsm-summary">Copy notes</button>
+	<p role="status" data-copy-status></p>
+	if canEdit {
+		<div class="fix-review-layout">
+			<details open?={ admin }>
+				<summary>Edit fix</summary>
+				@fixForm(form)
+			</details>
+			if transcript != nil {
+				@fieldTranscript(*transcript, false)
+			}
+		</div>
+	}
+	if admin {
+		<h2>Review</h2>
+		if fix.ReviewedAt != nil {
+			<p>Reviewed <time datetime={ fix.ReviewedAt.Format(time.RFC3339) }>{ fix.ReviewedAt.Format("2 Jan 2006 15:04 UTC") }</time></p>
+		}
+		<form method="post" action={ templ.SafeURL("/admin/fixes/" + fix.ID.String() + "/review") }>
+			<input type="hidden" name="_csrf" value={ form.CSRF }/>
+			<input type="hidden" name="version" value={ strconv.Itoa(fix.Version) }/>
+			<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+			<label for="review-outcome">Outcome override</label>
+			<select id="review-outcome" name="outcome_override">
+				<option value="">Keep current outcome</option>
+				<option value="held">Held</option>
+				<option value="callback">Callback</option>
+				<option value="unknown">Unknown</option>
+			</select>
+			<label for="review-note">Review note</label>
+			<textarea id="review-note" name="note" maxlength="2000"></textarea>
+			<button type="submit">Mark reviewed</button>
+		</form>
+	}
+}
+
+templ staleFix(submitted fixFormData, current domain.ConfirmedFix) {
+	<p>Someone saved changes before you. Open the current record before editing again.</p>
+	<div class="comparison">
+		<section>
+			<h2>Your changes</h2>
+			<h3>Root cause</h3>
+			<p>{ submitted.Fix.RootCause }</p>
+			<h3>Action taken</h3>
+			<p>{ submitted.Fix.Action }</p>
+		</section>
+		<section>
+			<h2>Current record</h2>
+			<h3>Root cause</h3>
+			<p>{ current.RootCause }</p>
+			<h3>Action taken</h3>
+			<p>{ current.Action }</p>
+		</section>
+	</div>
+	<a href={ templ.SafeURL(submitted.Target) }>Open current record</a>
+}
+
+templ reviewFixList(page fieldItems[domain.ConfirmedFix], query url.Values) {
+	<form method="get" action="/admin/fixes">
+		<label for="review-state">Review status</label>
+		<select id="review-state" name="reviewed">
+			<option value="">All reviews</option>
+			<option value="false" selected?={ query.Get("reviewed") == "false" }>Not reviewed</option>
+			<option value="true" selected?={ query.Get("reviewed") == "true" }>Reviewed</option>
+		</select>
+		<label for="fix-outcome">Outcome</label>
+		<select id="fix-outcome" name="outcome">
+			<option value="">All outcomes</option>
+			for _, value := range []string{"pending", "held", "callback", "unknown"} {
+				<option value={ value } selected?={ query.Get("outcome") == value }>{ value }</option>
+			}
+		</select>
+		<button type="submit">Filter fixes</button>
+	</form>
+	<ul class="records">
+		for _, fix := range page.Items {
+			<li>
+				<a href={ templ.SafeURL("/admin/fixes/" + fix.ID.String()) }>{ fix.RootCause }</a>
+				<p>{ fix.Action }</p>
+				<p>{ string(fix.Outcome) }</p>
+			</li>
+		}
+	</ul>
+	if len(page.Items) == 0 {
+		<p>No matching fixes.</p>
+	}
+	if page.NextCursor != nil {
+		<a href={ templ.SafeURL(nextFixPage(query, *page.NextCursor)) }>More fixes</a>
+	}
+}

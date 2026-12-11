@@ -1,0 +1,67 @@
+-- name: GetFieldJob :one
+SELECT * FROM jobs WHERE id = $1;
+
+-- name: InsertFieldJob :one
+INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint)
+VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(asset_id), sqlc.arg(assigned_to),
+        sqlc.arg(created_by), sqlc.narg(reported_fault), sqlc.arg(create_fingerprint))
+ON CONFLICT (id) DO NOTHING
+RETURNING *;
+
+-- name: FieldAssetExists :one
+SELECT EXISTS (SELECT 1 FROM assets WHERE id = sqlc.arg(id));
+
+-- name: ActiveFieldAssignee :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active);
+
+-- name: ListFieldJobs :many
+WITH ranked AS (
+  SELECT jobs.*,
+    CASE
+      WHEN jobs.status IN ('open', 'in_progress')
+        AND (jobs.opened_at AT TIME ZONE tenants.time_zone)::date = (now() AT TIME ZONE tenants.time_zone)::date THEN 0
+      WHEN jobs.status IN ('open', 'in_progress') THEN 1
+      ELSE 2
+    END::integer AS priority
+  FROM jobs JOIN tenants ON tenants.id = jobs.tenant_id
+  WHERE (sqlc.narg(owner_id)::uuid IS NULL OR coalesce(jobs.assigned_to, jobs.created_by) = sqlc.narg(owner_id))
+    AND (sqlc.narg(asset_filter)::uuid IS NULL OR jobs.asset_id = sqlc.narg(asset_filter))
+    AND (sqlc.arg(status_filter)::text = '' OR jobs.status = sqlc.arg(status_filter))
+    AND (NOT sqlc.arg(active_only)::boolean OR jobs.status IN ('open', 'in_progress'))
+)
+SELECT ranked.*
+FROM ranked
+WHERE sqlc.narg(cursor_id)::uuid IS NULL
+   OR priority > sqlc.arg(cursor_priority)::integer
+   OR (priority = sqlc.arg(cursor_priority) AND (opened_at, id) < (sqlc.narg(cursor_time)::timestamptz, sqlc.narg(cursor_id)))
+ORDER BY priority, opened_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::bigint;
+
+-- name: LockFieldJob :one
+SELECT * FROM jobs WHERE id = $1 FOR UPDATE;
+
+-- name: CountJobSessions :one
+SELECT count(*) FROM sessions WHERE job_id = $1;
+
+-- name: SetJobStatus :one
+UPDATE jobs
+SET status = sqlc.arg(status), closed_at = sqlc.narg(closed_at)
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: PatchFieldJob :one
+UPDATE jobs
+SET asset_id = coalesce(sqlc.narg(asset_id), jobs.asset_id),
+    assigned_to = coalesce(sqlc.narg(assignee), jobs.assigned_to),
+    reported_fault = coalesce(sqlc.narg(reported_fault), jobs.reported_fault)
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: FieldJobSessionHeader :one
+SELECT s.id, s.job_id, s.status, s.created_at,
+  (SELECT count(*) FROM session_events e WHERE e.session_id = s.id AND e.kind = 'step_card') AS step_count
+FROM sessions s WHERE s.job_id = sqlc.arg(job_id)
+ORDER BY (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC LIMIT 1;
+
+-- name: FieldJobFixIDs :many
+SELECT id FROM fix_records WHERE job_id = $1 ORDER BY confirmed_at DESC, id DESC;
