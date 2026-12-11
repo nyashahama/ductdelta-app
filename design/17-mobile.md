@@ -14,10 +14,15 @@ src/app/
 ├── update.tsx                   Blocking 426 screen; links to EXPO_PUBLIC_UPDATE_URL when set
 ├── sign-in.tsx                  Email → 6-digit code (one-time-code autofill)
 ├── (tabs)/
-│   ├── _layout.tsx              NativeTabs: Jobs, Library, Me; Me badge counts Needs attention
-│   ├── index.tsx                Jobs: assigned open jobs first, "+ New job", sync banner
+│   ├── _layout.tsx              Day, Library, Profile and New job. Profile flags rejected changes
+│   ├── index.tsx                Day, current visit, assigned work and recently closed job
 │   ├── library.tsx              Search with model filter; today's models; saved pages offline
-│   └── me.tsx                   User/tenant, sync & "Needs attention", saved pages, devices, version, sign out
+│   └── me.tsx                   Profile, saved manuals, device access and sync status
+├── history.tsx                  Past visits with a shortcut to the saved report
+├── profile/
+│   ├── devices.tsx              Review sessions and revoke access
+│   ├── about.tsx                App version and account details
+│   └── sign-out.tsx             Check pending work and confirm sign-out
 ├── job/
 │   ├── new.tsx                  Modal: reported fault (quick chips) → create, offline too
 │   ├── [id]/index.tsx           Job: unit card, primary action by state, cancel while empty
@@ -34,6 +39,7 @@ src/app/
 ├── page/
 │   └── [id].tsx                 Pinch-zoomable citation/manual page viewer + warnings
 └── sync/
+    ├── index.tsx                Pending changes, last sync and retry
     └── attention.tsx            "Needs attention" rejected offline mutations
 ```
 
@@ -50,6 +56,9 @@ src/app/
 - **426 Upgrade Required:** global interceptor opens a blocking update screen linking to
   the App Store / Play Store listing; local unsynced outbox items are preserved untouched
   across app updates.
+- A read that receives HTTP 429 with a one-second `Retry-After` keeps its
+  current query and retries up to twice, after one and two seconds.
+  Longer limits display the requested wait.
 - **Permissions (`app.json` config plugins):**
   - Camera (`expo-camera`): nameplate & equipment photos.
   - Microphone (`expo-audio`): push-to-talk voice beside equipment.
@@ -146,6 +155,13 @@ CREATE TABLE cached_fault_codes (
   page_number        INTEGER NOT NULL
 );
 CREATE INDEX cached_fc_lookup ON cached_fault_codes (equipment_model_id, code);
+
+-- A saved page or fault-code citation can belong to multiple equipment models.
+CREATE TABLE cached_model_pages (
+  equipment_model_id TEXT NOT NULL,
+  page_id TEXT NOT NULL,
+  PRIMARY KEY (equipment_model_id, page_id)
+);
 
 CREATE TABLE sync_meta (
   key   TEXT PRIMARY KEY,
@@ -260,25 +276,69 @@ stateDiagram-v2
 
 Designed for direct outdoor rooftop sunlight and gloved hands (`03-quality.md`, `09-interaction.md`):
 
-| Token | Value | Purpose & contrast |
+| Token | Value | Use |
 |---|---|---|
-| `bg.canvas` / `bg.surface` / `bg.sunken` | `#FFFFFF` / `#F3F6F4` / `#E9EFEB` | Outdoor surface; cards and rows; the desk behind manual pages |
-| `text.primary` | `#14201A` | Primary text (**16.8:1** on `#FFFFFF`) |
-| `text.secondary` / `text.muted` | `#34453B` / `#3F5147` | Supporting text (**10.2:1**); metadata (**8.5:1**, **7.8:1** on `bg.surface`) |
-| `action.primary` | `#214939` (text `#FFFFFF`, **10.1:1**) | Primary buttons; the workspace green, so field and office read as one product |
-| `action.secondaryBg` / `action.onSecondary` | `#E0EEE5` / `#0E2A1F` (**12.8:1**) | Secondary buttons, chips, the active tab |
-| `safety.bg` / `safety.border` / `safety.text` | `#FFF3CD` / `#B45309` / `#451A03` (**13.5:1**) | Safety LOTO/PPE banner, always top of card (step and conclusion) |
-| `danger.bg` / `danger.text` / `danger.solid` | `#FEE2E2` / `#7F1D1D` (**8.2:1**) / `#9F1D17` (white **7.9:1**) | Errors, Needs attention, destructive buttons, badges |
-| `unverified.bg` / `unverified.border` / `unverified.text` | `#FEF3C7` / `#D97706` / `#78350F` (**8.1:1**) | Unverified citation chip & no-manual warning |
-| `verified.bg` / `verified.text` | `#DCFCE7` / `#14532D` (**8.3:1**) | Verified manual / held-fix citation chip, conclusion card |
-| `offline.bg` / `offline.text` | `#13201A` / `#F8FAFC` (**16.1:1**) | Offline banner, toasts, "Waiting to send" tags |
-| `info.bg` / `info.text` | `#F2F8F4` / `#0E2A1F` (**14.2:1**) | Informational banners |
-| `touch.min` / `touch.primary` / `touch.key` / `touch.shutter` | `48` / `56` / `64` / `76` dp | Gloved-hand targets: controls, primary actions, keypad keys, camera shutter |
-| `type.body` / `type.reading` / `type.title1` | `17` pt / `28` pt tabular / `28` pt | Respects OS text scaling; fixed chrome stops at `1.5×` (`chromeScale`) |
-| `radius.card` / `radius.button` / `radius.sheet` | `16` / `14` / `24` dp | Clear boundaries with light shadows |
+| `bg.canvas` / `bg.surface` / `bg.sunken` | `#FFFFFF` / `#F5F6F8` / `#E9ECF0` | Page, secondary surfaces and manual reader |
+| `text.primary` / `text.secondary` | `#101318` / `#404957` | Body and supporting details |
+| `action.primary` | `#193FCD` | Primary action with white text |
+| `action.secondaryBg` / `action.onSecondary` | `#E7EEFF` / `#173CC9` | Secondary actions and active tabs |
+| `safety.bg` / `safety.text` | `#FFF3CD` / `#451A03` | Mandatory precautions before a step |
+| `danger.bg` / `danger.text` | `#FFE8E6` / `#961D21` | Rejections and destructive actions |
+| `unverified.bg` / `unverified.text` | `#FEF3C7` / `#78350F` | Unconfirmed sources |
+| `verified.bg` / `verified.text` | `#D6F6E7` / `#00533C` | Confirmed status |
+| `offline.bg` / `offline.text` | `#121929` / `#FFFFFF` | Instrument and offline status |
+| `info.bg` / `info.text` | `#F0F3FE` / `#121929` | Information panels |
+| `touch.min` / `touch.primary` / `touch.key` / `touch.shutter` | 48 / 60 / 64 / 76 dp | Controls, primary actions, keypad and camera |
+| `type.body` / `type.reading` / `type.title1` | 17 / 30 / 30 pt | Local Geist faces with Geist Mono for short labels. Fixed controls cap scaling at 1.5× |
+| `radius.card` / `radius.button` / `radius.sheet` | 20 / 16 / 24 dp | Corners |
 
 `tokens.test.ts` fails the build if any text pair drops below 7:1. Motion uses
 Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
+
+### Field screens
+
+See the [Studio screen index](mobile-studio.md) for the design chapters and corresponding app components.
+
+Sign-in uses the system email and one-time-code fields. The address stays visible
+beside Change email. The sixth digit submits the code. A connection failure keeps
+the entered digits available for retry. A local phone review can prefill its synthetic
+address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary API.
+
+[Studio in Figma](https://www.figma.com/design/JlfaTdlhYKdUka7G4tLjZe/DuctDelta?node-id=16-4436)
+uses the same visit across Day, Library and Profile. The jobs selector shows
+the queue. The Day shortcut resumes the current diagnosis or opens its conclusion.
+History lists past visits. Each list can request more jobs in pages of 50.
+The other tabs keep a shortcut to the active visit or today’s latest report.
+New job is always available from the dock. Pending cancellations and closures
+stay in the queue until the server responds. A pending close blocks resuming
+the visit, including when the close was submitted through the session endpoint.
+
+The four images bundled with Studio are illustrative artwork. The API supplies
+the signed-in user, site, equipment and visit data. Only photos selected or
+taken by the technician are submitted as evidence.
+
+Manual results align fault codes and page numbers in the first column. Model filters
+apply to both online and saved results. Opening a page offline uses its local image
+or readable text, including when the online page was recently open. Safety notes use the full text column above
+the step and the conclusion. On the active step, the technician sees what to do before
+the assistant's likely cause. A source row includes the claim and opens its manual page
+or past fix. Unconfirmed sources say so.
+
+The reading editor names the measurement above its blank readout. The unit selector sits below the digits. Twelve
+keys occupy four fixed rows of three, with at least 64 dp per key. The expected
+value and an available range comparison stay beside the reading. Opening a source
+and going back restores the unsubmitted digits, unit and confirmation for that step.
+Drafts are stored in SQLite `sync_meta` under the current user and session.
+The write checks the cache owner and the reader verifies the card sequence.
+The draft can be resumed from Day. A compact phone uses a horizontal scale
+in place of the dial. Only an explicit record action submits the value.
+
+A technician can enter a follow-up measurement in the original unit during
+repair review. The report encodes it as the first line of the service notes
+with the source sequence and original reading. The same notes travel through
+offline sync, edits and export. Reopening the report shows a comparison only
+if the line still matches the source reading. Copying the service summary
+displays the copied text and offers a return to the report or the queue.
 
 ## 7. Web verification build
 
@@ -293,8 +353,7 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - The bearer token is kept in `localStorage` (`src/auth/credentials.web.ts`), page images are
   not saved for offline use, and hold-to-talk is hidden because browsers record WebM,
   which the API does not accept.
-- Tabs render as a floating pill at the top; tab screens start below it
-  (`src/ui/tabBarInset.web.ts`).
+- The same Expo Router tab bar serves Day, Library and Profile on web and phones.
 
 ## 8. How to verify
 
@@ -306,13 +365,14 @@ screens against a real server in Chromium. It is a verification target, not a pr
   real server with a scripted model provider and an in-memory object store, seeds one
   synthetic tenant, then `scripts/mobile-e2e.py` drives Chromium through a field day:
   sign in with an emailed code; identify a unit from a fake-camera nameplate; diagnose
-  with a reading and a question to a conclusion; close out with the drafted fix record
+  with a reading resumed after reload and a question to a conclusion; add a follow-up reading
   and copy the FSM summary; look up a fault code and zoom its page; read the unit's
   history; create a job and cancel another with no signal; settle the resulting conflict
-  under Needs attention; check Me and sign out. Every screen is checked with axe
+  under Needs attention; check Profile and sign out. The scripted checkpoints are checked with axe
   (WCAG 2.2 A/AA), and any console or page error fails the run. It needs Chromium
   (`google-chrome` or `CHROME_BIN`), Playwright, Pillow, `AXE_CORE_JS` and `PG_BINDIR`;
-  set `MOBILE_E2E_SHOTS` to keep a screenshot of each step. CI runs it on every pull
+  set `MOBILE_E2E_SHOTS` to keep a screenshot of each step and `MOBILE_E2E_WIDTH` /
+  `MOBILE_E2E_HEIGHT` to choose the viewport. CI runs it on every pull
   request and keeps the screenshots as an artifact.
 - Native builds are checked on devices with `npx expo run:ios` / `run:android`; the
   e2e run does not cover the camera, haptics, secure storage or hold-to-talk on phones.

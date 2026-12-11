@@ -1,5 +1,5 @@
 import { Image, type ImageSource } from 'expo-image';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -20,7 +20,7 @@ function clamp(value: number, low: number, high: number): number {
  * A manual page you can pinch, drag and double-tap to zoom. Buttons do the
  * same for gloved hands and screen readers.
  */
-export function ZoomableImage({ source, label }: { source: ImageSource; label: string }) {
+export function ZoomableImage({ source, label, expanded = false }: { source: ImageSource; label: string; expanded?: boolean }) {
   const scale = useSharedValue(1);
   const startScale = useSharedValue(1);
   const x = useSharedValue(0);
@@ -32,6 +32,16 @@ export function ZoomableImage({ source, label }: { source: ImageSource; label: s
   const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
   const paper = frame && ratio ? fitPage(frame, ratio, space.md) : null;
+
+  useEffect(() => {
+    const next = expanded ? 1.6 : minScale;
+    scale.set(withTiming(next, { duration: 220 }));
+    startScale.set(next);
+    x.set(0);
+    y.set(0);
+    startX.set(0);
+    startY.set(0);
+  }, [expanded, scale, startScale, startX, startY, x, y]);
 
   function bound(value: number, size: number, s: number): number {
     'worklet';
@@ -111,11 +121,13 @@ export function ZoomableImage({ source, label }: { source: ImageSource; label: s
           </View>
         </Animated.View>
       </GestureDetector>
-      <View style={styles.controls}>
-        <IconButton icon="magnify-minus-outline" label="Zoom out" tone="filled" onPress={() => zoomTo(scale.get() / 1.6)} />
-        <IconButton icon="fit-to-screen-outline" label="Fit page" tone="filled" onPress={() => zoomTo(1)} />
-        <IconButton icon="magnify-plus-outline" label="Zoom in" tone="filled" onPress={() => zoomTo(scale.get() * 1.6)} testID="zoom-in" />
-      </View>
+      {expanded ? (
+        <View style={styles.controls}>
+          <IconButton icon="magnify-minus-outline" label="Zoom out" tone="filled" onPress={() => zoomTo(scale.get() / 1.6)} />
+          <IconButton icon="fit-to-screen-outline" label="Fit page" tone="filled" onPress={() => zoomTo(1)} />
+          <IconButton icon="magnify-plus-outline" label="Zoom in" tone="filled" onPress={() => zoomTo(scale.get() * 1.6)} />
+        </View>
+      ) : null}
     </View>
   );
 }

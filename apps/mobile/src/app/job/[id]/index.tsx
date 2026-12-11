@@ -1,32 +1,39 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
+import { useSiteDraft } from '@/features/assets/siteDraft';
 import { jobView } from '@/features/jobs/jobView';
 import { useJob } from '@/features/jobs/queries';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, color, Divider, EmptyState, Icon, ListRow, Loading, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { Banner, Button, color, Divider, EmptyState, ListRow, Loading, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { Photo } from '@/ui/Photo';
 import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '@/ui/format';
 
 export default function JobDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
+  const siteDraft = useSiteDraft(id);
   const query = useJob(id);
   const { rows, loaded } = useOutboxRows();
   const online = useOnline();
   const submit = useSubmit();
   const toast = useToast();
   const [picking, setPicking] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const view = id ? jobView(id, query.data, query.error, rows) : null;
+  const historicFix = fromHistory === 'true' ? view?.job.fix_record_id : null;
+  useEffect(() => {
+    if (historicFix) router.replace({ pathname: '/fix/[id]', params: { id: historicFix, fromHistory: 'true' } });
+  }, [historicFix]);
   if (!view) {
     if (query.isPending || !loaded) {
       return <Loading label="Loading job" />;
@@ -95,17 +102,33 @@ export default function JobDetailScreen() {
     }
   }
 
+  const visitName = asset?.site_name ?? siteDraft?.name ?? unitName ?? 'Job details';
+  const canManage = open && !activeSession;
+  function identify(mode?: 'manual') {
+    router.push({
+      pathname: '/job/[id]/identify',
+      params: {
+        id: job.id,
+        ...(mode ? { mode } : {}),
+      },
+    });
+  }
+
+  function manualClose() {
+    router.push({ pathname: '/job/[id]/close', params: { id: job.id } });
+  }
+
   let primary: { label: string; icon: 'camera-outline' | 'play' | 'arrow-right' | 'clipboard-check-outline' | 'file-document-outline'; onPress: () => void; disabled?: boolean } | null = null;
   if (open && !hasUnit) {
-    primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => router.push({ pathname: '/job/[id]/identify', params: { id: job.id } }) };
+    primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
   } else if (open && activeSession?.status === 'concluded') {
-    primary = { label: 'Close out job', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id: activeSession.id } }) };
+    primary = { label: 'Review repair', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id: activeSession.id } }) };
   } else if (open && activeSession) {
     primary = { label: 'Resume diagnosis', icon: 'arrow-right', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
   } else if (open && hasUnit) {
     primary = {
       label: online ? 'Start diagnosis' : 'Diagnosis needs a connection',
-      icon: 'play',
+      icon: 'arrow-right',
       disabled: !online || view.local || !!pendingAsset,
       onPress: () => router.push({ pathname: '/job/[id]/start', params: { id: job.id } }),
     };
@@ -116,142 +139,86 @@ export default function JobDetailScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: unitName ?? 'Job' }} />
+      <Stack.Screen options={{ title: visitName }} />
       <Screen
         topInset={false}
         refreshing={query.isRefetching}
         onRefresh={() => void query.refetch()}
-        footer={primary ? <Button label={primary.label} icon={primary.icon} size="large" block disabled={primary.disabled} onPress={primary.onPress} testID="job-primary" /> : undefined}
+        footer={
+          <>
+            {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={primary.disabled} onPress={primary.onPress} testID="job-primary" /> : null}
+            {canManage && hasUnit ? <Button label="Close without diagnosis" variant="quiet" block onPress={manualClose} testID="close-without-session" /> : null}
+          </>
+        }
       >
         <SyncBanner />
-        <Animated.View entering={FadeIn.duration(200)} style={styles.head}>
-          <View style={styles.kicker}>
-            <Tag label={status.label} tone={status.tone} icon={status.icon} />
-            {waiting ? <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /> : null}
-            <Text variant="footnote" tone="muted">
-              Opened {relativeTime(job.opened_at).toLowerCase()}
-            </Text>
-          </View>
-          <Text variant="title1">{job.reported_fault || 'No fault reported'}</Text>
-          {view.local ? (
-            <Text variant="callout" tone="secondary">
-              Saved on this phone. Your team sees it once it sends.
-            </Text>
-          ) : null}
-        </Animated.View>
-
         {view.offlineCopy ? (
           <Banner tone="info" icon="cloud-off-outline">
             {`Showing the copy saved ${relativeTime(view.offlineCopy).toLowerCase()}.`}
           </Banner>
         ) : null}
+        <View style={styles.hero}>
+          <Photo kind={hasUnit ? 'unit' : 'site'} style={StyleSheet.absoluteFill} />
+          <View style={styles.scrim} />
+          <View style={styles.head}>
+            <View style={styles.kicker}>
+              <Tag label={status.label} tone={status.tone} icon={status.icon} />
+              {waiting ? <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /> : null}
+              {job.external_ref ? <Text variant="kicker" tone="inverse">{`WO   /   ${job.external_ref}`}</Text> : null}
+            </View>
+            <Text variant="display" accessibilityRole="header" tone="inverse">{visitName === 'Job details' ? (job.reported_fault || 'Job details') : visitName}</Text>
+            {visitName !== 'Job details' && job.reported_fault ? <Text variant="callout" tone="inverse">{job.reported_fault}</Text> : null}
+            {unitName && unitName !== visitName ? <Text variant="subhead" tone="inverse">{unitName}</Text> : null}
+          </View>
+        </View>
+        {view.local ? <Text variant="callout" tone="secondary">Saved on this phone. Your team sees it once it sends.</Text> : null}
 
-        <SectionHeader title="Unit" />
         {asset ? (
-          <Card tone="outline" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })} accessibilityLabel={`${unitName}. Open service history`}>
-            <View style={styles.unitRow}>
-              <View style={styles.unitIcon}>
-                <Icon name="hvac" size={28} tint={color.action.primary} />
-              </View>
-              <View style={styles.unitText}>
-                <Text variant="headline">{unitName}</Text>
-                <Text variant="subhead" tone="secondary">
-                  {[asset.site_name, asset.serial ? `S/N ${asset.serial}` : null].filter(Boolean).join(' · ') || 'No serial recorded'}
-                </Text>
-              </View>
-              <Icon name="chevron-right" size={22} tint={color.text.muted} />
-            </View>
-            <View style={styles.specs}>
-              {asset.refrigerant ? <Tag label={asset.refrigerant} icon="snowflake" /> : null}
-              {asset.voltage ? <Tag label={asset.voltage} icon="lightning-bolt" /> : null}
-              {asset.has_manuals ? <Tag label="Manual on file" tone="verified" icon="book-open-variant" /> : <Tag label="No manual on file" tone="unverified" icon="alert-outline" dashed />}
-            </View>
+          <>
+            <ListRow icon="layers-outline" title="Equipment" subtitle={unitName} onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })} />
             <Divider />
-            <Text variant="subhead" tone="action" style={styles.history}>
-              Service history
-            </Text>
-          </Card>
+            {asset.serial ? <ListRow title="Serial" trailing={<Text variant="subhead">{asset.serial}</Text>} /> : null}
+            {asset.refrigerant || asset.voltage ? <ListRow title="Nameplate" subtitle={[asset.refrigerant, asset.voltage].filter(Boolean).join(' · ')} /> : null}
+            <ListRow title="Service manual" icon="book-open-variant" subtitle={asset.has_manuals ? 'On file' : 'No matching manual'} onPress={asset.has_manuals ? () => router.push('/(tabs)/library') : undefined} />
+            <ListRow title="Service history" icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history' } })} />
+          </>
         ) : pendingAsset ? (
-          <Card tone="outline">
-            <View style={styles.unitRow}>
-              <View style={styles.unitIcon}>
-                <Icon name="hvac" size={28} tint={color.action.primary} />
-              </View>
-              <View style={styles.unitText}>
-                <Text variant="headline">{equipmentName(pendingAsset)}</Text>
-                <Text variant="subhead" tone="secondary">
-                  {pendingAsset.serial ? `S/N ${pendingAsset.serial}` : 'Saved on this phone'}
-                </Text>
-              </View>
-              <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" />
-            </View>
-          </Card>
+          <ListRow icon="layers-outline" title={unitName || 'Equipment'} subtitle={pendingAsset.serial || 'Saved on this phone'} trailing={<Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" />} />
         ) : open ? (
-          <Card style={styles.identify}>
-            <View style={styles.identifyIcon}>
-              <Icon name="text-recognition" size={30} tint={color.action.primary} />
-            </View>
-            <Text variant="headline">Identify the unit</Text>
-            <Text variant="callout" tone="secondary">
-              Photograph the nameplate and DuctDelta reads the make, model and serial. Diagnosis starts once the unit is known.
-            </Text>
-            <Button label="Choose a unit already on file" variant="ghost" icon="format-list-bulleted" onPress={() => setPicking(true)} testID="choose-asset" />
-          </Card>
+          <>
+            <ListRow icon="text-recognition" title="Identify equipment" subtitle="Scan the plate or select a saved unit" onPress={() => identify()} />
+            <Divider />
+            <ListRow icon="history" title="Choose an existing unit" onPress={() => setPicking(true)} testID="choose-asset" />
+            <ListRow icon="pencil-outline" title="Enter details manually" onPress={() => identify('manual')} />
+          </>
         ) : (
-          <Text variant="callout" tone="secondary">
-            No unit recorded.
-          </Text>
+          <Text variant="callout" tone="secondary">No unit recorded.</Text>
         )}
 
         {session ? (
           <>
             <SectionHeader title="Diagnosis" />
-            <Card
-              tone="outline"
-              onPress={
-                session.status === 'active' || session.status === 'concluded'
-                  ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } })
-                  : undefined
-              }
-              accessibilityLabel={sessionStatusLabel(session.status)}
-            >
-              <View style={styles.unitRow}>
-                <View style={[styles.unitIcon, { backgroundColor: color.bg.sunken }]}>
-                  <Icon name="stethoscope" size={26} tint={color.text.secondary} />
-                </View>
-                <View style={styles.unitText}>
-                  <Text variant="headline">{sessionStatusLabel(session.status)}</Text>
-                  <Text variant="subhead" tone="secondary">
-                    {session.step_count ? `${session.step_count} ${session.step_count === 1 ? 'step' : 'steps'}` : 'Started'} · {relativeTime(session.created_at)}
-                  </Text>
-                </View>
-                {session.status === 'active' || session.status === 'concluded' ? <Icon name="chevron-right" size={22} tint={color.text.muted} /> : null}
-              </View>
-            </Card>
+            <ListRow
+              icon="stethoscope"
+              title={sessionStatusLabel(session.status)}
+              subtitle={session.step_count ? `${session.step_count} ${session.step_count === 1 ? 'step' : 'steps'} · ${relativeTime(session.created_at)}` : relativeTime(session.created_at)}
+              onPress={activeSession ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } }) : undefined}
+            />
           </>
         ) : null}
 
-        {open ? (
+        {canManage && hasUnit ? <ListRow icon="swap-horizontal" title="Change equipment" onPress={() => setPicking(true)} /> : null}
+        {canManage && !session && !view.local ? (
           <>
-            <SectionHeader title="Other actions" />
-            {!activeSession && hasUnit ? (
-              <ListRow
-                icon="clipboard-check-outline"
-                title="Close without a diagnosis"
-                subtitle="Record what you found and did yourself"
-                onPress={() => router.push({ pathname: '/job/[id]/close', params: { id: job.id } })}
-                testID="close-without-session"
-              />
-            ) : null}
-            {hasUnit && !activeSession ? <ListRow icon="swap-horizontal" title="Change unit" onPress={() => setPicking(true)} /> : null}
-            {!session && !view.local ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setConfirmCancel(true)} /> : null}
+            <ListRow icon="dots-horizontal" title="Manage job" onPress={() => setShowActions((current) => !current)} />
+            {showActions ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setConfirmCancel(true)} /> : null}
           </>
         ) : null}
       </Screen>
 
       <AssetPicker visible={picking} onClose={() => setPicking(false)} onPick={(a) => void chooseAsset(a.id)} onScan={() => {
         setPicking(false);
-        router.push({ pathname: '/job/[id]/identify', params: { id: job.id } });
+        identify();
       }} />
 
       <Sheet
@@ -273,13 +240,8 @@ export default function JobDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  head: { gap: space.sm, paddingTop: space.xs },
+  hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(18, 25, 41, 0.54)' },
+  head: { gap: space.sm, padding: space.lg },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  unitRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  unitIcon: { width: 52, height: 52, borderRadius: 14, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
-  unitText: { flex: 1, gap: 2 },
-  specs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingVertical: space.md },
-  history: { fontWeight: '700', paddingTop: space.md },
-  identify: { gap: space.sm, alignItems: 'flex-start', backgroundColor: color.info.bg, borderWidth: 1.5, borderColor: color.info.border, borderStyle: 'dashed' },
-  identifyIcon: { width: 52, height: 52, borderRadius: 14, backgroundColor: color.bg.canvas, alignItems: 'center', justifyContent: 'center', marginBottom: space.xs },
 });

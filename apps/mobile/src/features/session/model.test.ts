@@ -1,6 +1,6 @@
 import type { SessionEvent } from '@/api/schemas';
 
-import { deriveSession, leadingHypothesis } from './model';
+import { answersCurrentCard, deriveSession, leadingHypothesis } from './model';
 import { checkReading, compareToExpected, compatibleUnits, pressKey } from './units';
 
 let seq = 0;
@@ -119,4 +119,14 @@ describe('reading pad', () => {
     expect(compareToExpected(25, 'VAC', expected)).toBe('within');
     expect(compareToExpected(25, 'VDC', expected)).toBeNull();
   });
+});
+
+it('only waits for a new card when the submitted event can advance the current step', () => {
+  const current = { seq: 2, kind: 'test' as const };
+  const photo = { id: 'photo', kind: 'photo' as const, payload: { v: 1 as const, key: 'stored', for_card_seq: 2 } };
+  const feedback = { id: 'feedback', kind: 'feedback' as const, payload: { v: 1 as const, for_card_seq: 2, reason: 'other' as const } };
+  expect(answersCurrentCard(photo, current)).toBe(false);
+  expect(answersCurrentCard(photo, { ...current, kind: 'inspect' })).toBe(true);
+  expect(answersCurrentCard({ ...feedback, payload: { ...feedback.payload, request_alternative: false } }, current)).toBe(false);
+  expect(answersCurrentCard({ ...feedback, payload: { ...feedback.payload, request_alternative: true } }, current)).toBe(true);
 });

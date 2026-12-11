@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 
@@ -15,10 +15,10 @@ import { useJob } from '@/features/jobs/queries';
 import { cardEvent } from '@/features/session/events';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, Chip, color, haptics, Icon, IconButton, Loading, Screen, SectionHeader, space, Text, TextField } from '@/ui';
+import { Banner, Button, color, haptics, Icon, IconButton, ListRow, Loading, PressableScale, Screen, SectionHeader, space, Text, TextField } from '@/ui';
+import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 
-const observations = ['Unit is running', 'Nothing runs', 'Outdoor fan off', 'Compressor not starting', 'Breaker tripped', 'Ice on the coil', 'Fault code on display', 'Thermostat blank'];
 const maxPhotos = 3;
 
 export default function StartDiagnosis() {
@@ -38,12 +38,6 @@ export default function StartDiagnosis() {
     return <Loading label="Loading job" />;
   }
   const text = symptom ?? job.data.reported_fault ?? '';
-
-  function add(observation: string) {
-    haptics.tap();
-    const base = text.trim();
-    setSymptom(base ? `${base.replace(/[.\s]+$/, '')}. ${observation}.` : `${observation}.`);
-  }
 
   async function start() {
     const trimmed = text.trim();
@@ -90,50 +84,41 @@ export default function StartDiagnosis() {
   const asset = job.data.asset;
   return (
     <>
+      <Stack.Screen options={{ title: asset?.site_name ?? 'Start diagnosis' }} />
       <Screen
         topInset={false}
         footer={
-          <Button
-            label={stage === 'photos' ? 'Sending photos…' : stage === 'starting' ? 'Starting…' : online ? 'Start diagnosis' : 'Needs a connection'}
-            icon="play"
-            size="large"
-            block
-            loading={stage !== 'idle'}
-            disabled={!text.trim() || !online}
-            onPress={start}
-            testID="start-session"
-          />
+          <>
+            <Button
+              label={stage === 'photos' ? 'Sending photos' : stage === 'starting' ? 'Finding a check' : 'Find the first check'}
+              iconRight="arrow-right"
+              size="large"
+              block
+              loading={stage !== 'idle'}
+              disabled={!text.trim() || !online}
+              onPress={start}
+              testID="start-session"
+            />
+            {asset ? <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'} onPress={() => router.push({ pathname: '/job/[id]/close', params: { id } })} /> : null}
+          </>
         }
       >
-        {asset ? (
-          <Card style={styles.unit}>
-            <Icon name="hvac" size={26} tint={color.action.primary} />
-            <View style={styles.flex}>
-              <Text variant="headline">{equipmentName(asset)}</Text>
-              <Text variant="footnote" tone="secondary">
-                {[asset.site_name, asset.refrigerant, asset.has_manuals ? 'Manual on file' : 'No manual on file'].filter(Boolean).join(' · ')}
-              </Text>
-            </View>
-          </Card>
-        ) : null}
+        {asset ? <Photo kind="unit" style={styles.hero} /> : null}
         {!online ? (
           <Banner tone="offline" title="You are offline">
-            The assistant needs a connection to start. You can still close the job yourself from the job screen.
+            The assistant needs a connection to start. You can still record the repair yourself.
           </Banner>
         ) : null}
-        <View style={styles.intro}>
-          <Text variant="title2">What’s happening?</Text>
-          <Text variant="callout" tone="secondary">
-            Describe what you see and hear. DuctDelta suggests the first check.
-          </Text>
-        </View>
-        <TextField label="Symptom" value={text} onChangeText={setSymptom} multiline maxLength={4000} placeholder="e.g. Rooftop unit runs but the supply air is warm" testID="symptom" />
-        <View style={styles.chips}>
-          {observations.map((o) => (
-            <Chip key={o} label={o} icon="plus" onPress={() => add(o)} />
-          ))}
-        </View>
-
+        <Text variant="display" accessibilityRole="header">Confirm the issue</Text>
+        <TextField label="Reported symptom" value={text} onChangeText={setSymptom} multiline maxLength={4000} placeholder="Describe what you see and hear" testID="symptom" style={styles.symptom} />
+        {asset ? (
+          <ListRow
+            icon="layers-outline"
+            title={equipmentName(asset) || 'Equipment'}
+            subtitle={[asset.serial, asset.has_manuals ? 'Manual on file' : 'No matching manual'].filter(Boolean).join(' · ')}
+            onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })}
+          />
+        ) : null}
         <SectionHeader title="Photos" action={<Text variant="footnote" tone="muted">Optional</Text>} />
         <View style={styles.photos}>
           {photos.map((photo) => (
@@ -145,7 +130,10 @@ export default function StartDiagnosis() {
             </View>
           ))}
           {photos.length < maxPhotos ? (
-            <Button label="Add photo" variant="secondary" icon="camera-plus-outline" onPress={() => setCamera(true)} style={styles.addPhoto} />
+            <PressableScale onPress={() => setCamera(true)} accessibilityRole="button" accessibilityLabel="Add photo" style={styles.addPhoto}>
+              <Icon name="camera-plus-outline" size={22} tint={color.action.primary} />
+              <Text variant="subhead" tone="action">Add photo</Text>
+            </PressableScale>
           ) : null}
         </View>
         <Text variant="footnote" tone="muted">
@@ -170,13 +158,11 @@ export default function StartDiagnosis() {
 }
 
 const styles = StyleSheet.create({
-  unit: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  flex: { flex: 1, gap: 2 },
-  intro: { gap: space.xs, paddingTop: space.xs },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  hero: { width: '100%', height: 158, borderRadius: 20, overflow: 'hidden' },
+  symptom: { minHeight: 86, backgroundColor: color.bg.surface, borderColor: color.border.subtle },
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, alignItems: 'center' },
   photo: { width: 96, height: 96, borderRadius: 14, overflow: 'hidden' },
   photoImage: { width: '100%', height: '100%' },
   remove: { position: 'absolute', top: 2, right: 2 },
-  addPhoto: { minHeight: 96, minWidth: 96 },
+  addPhoto: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

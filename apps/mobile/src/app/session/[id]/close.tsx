@@ -8,6 +8,7 @@ import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { CloseOut } from '@/features/fix/CloseOut';
+import { lastRepairReading } from '@/features/fix/RepairEvidence';
 import { emptyFix, fixFromDraft, rowKey, type FixForm } from '@/features/fix/fixForm';
 import { useJob } from '@/features/jobs/queries';
 import { queuedEvents } from '@/features/session/events';
@@ -17,10 +18,11 @@ import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, Icon, Loading, space, Text } from '@/ui';
+import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 
 export default function CloseSession() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, manual: manualParam } = useLocalSearchParams<{ id: string; manual?: string }>();
   const api = useApi();
   const { engine } = useData();
   const queryClient = useQueryClient();
@@ -28,7 +30,7 @@ export default function CloseSession() {
   const { rows, loaded } = useOutboxRows();
   const session = useSessionQuery(id);
   const job = useJob(session.data?.job_id);
-  const [manual, setManual] = useState(false);
+  const [manual, setManual] = useState(manualParam === '1');
   const draft = useQuery({
     queryKey: ['fix-draft', id],
     enabled: online && !manual,
@@ -92,27 +94,26 @@ export default function CloseSession() {
       initial={initial}
       symptom="hidden"
       unitName={unitName}
+      siteName={job.data?.asset?.site_name}
+      externalRef={job.data?.external_ref}
+      evidence={lastRepairReading(view)}
       accepted={accepted}
-      submitLabel="Close job"
+      submitLabel="Close & save report"
       onSubmit={submit}
       intro={
         <View style={styles.intro}>
           <View style={styles.unit}>
-            <Icon name="hvac" size={22} tint={color.action.primary} />
-            <Text variant="headline" style={styles.flex}>
-              {unitName ?? 'This job'}
-            </Text>
+            <Photo kind="unit" style={{ width: 52, height: 52, borderRadius: 14 }} />
+            <View style={styles.flex}>
+              <Text variant="title3">{job.data?.asset?.site_name || unitName || 'This job'}</Text>
+              {unitName && job.data?.asset?.site_name && <Text variant="subhead" tone="secondary">{unitName}</Text>}
+            </View>
           </View>
-          {view.symptom ? (
-            <Text variant="callout" tone="secondary">
-              {`Symptom: ${view.symptom}`}
-            </Text>
-          ) : null}
-          {intro === 'draft' ? (
-            <Banner tone="verified" icon="creation" title="Drafted from your diagnosis">
-              Check every line. You confirm what goes on record.
-            </Banner>
-          ) : null}
+          {view.symptom && <Text variant="callout" tone="secondary">{view.symptom}</Text>}
+          {intro === 'draft' && <View style={styles.unit}>
+            <Icon name="creation" size={19} tint={color.action.primary} />
+            <Text variant="smallStrong" tone="action" style={styles.flex}>Drafted from your diagnosis. Check before saving.</Text>
+          </View>}
           {intro === 'fallback' ? (
             <Banner tone="unverified" title="The assistant could not draft this">
               Filled in from the accepted conclusion where possible. Check it carefully.

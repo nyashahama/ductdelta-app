@@ -5,7 +5,7 @@ import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
-import { Button, color, haptics, Icon, IconButton, PressableScale, space, Text, type IconName } from '@/ui';
+import { Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, space, Text, type IconName } from '@/ui';
 
 import { pickPhoto, preparePhoto, type CapturedPhoto } from './photo';
 
@@ -18,11 +18,12 @@ type Props = {
   onCaptured: (photo: CapturedPhoto) => void;
   onManual?: () => void;
   manualLabel?: string;
+  layout?: 'nameplate';
   onClose: () => void;
 };
 
 /** Full-screen capture with a framing guide, torch and library fallback. */
-export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual, manualLabel = 'Type it in', onClose }: Props) {
+export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual, manualLabel = 'Type it in', layout, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
@@ -30,6 +31,8 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const [torch, setTorch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
+  const nameplate = layout === 'nameplate';
   const flash = useSharedValue(0);
   const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
 
@@ -66,12 +69,14 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   }
 
   const topBar = (
-    <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-      <IconButton icon="close" label="Close camera" tone="inverse" onPress={onClose} testID="camera-close" />
+    <View style={[styles.topBar, nameplate && styles.nameplateTopBar, { paddingTop: insets.top + space.sm }]}>
+      <IconButton icon={nameplate ? "arrow-left" : "close"} label="Close camera" tone="inverse" onPress={onClose} testID="camera-close" />
       <Text variant="headline" tone="inverse" chrome>
         {title}
       </Text>
-      {permission?.granted ? (
+      {nameplate ? (
+        <IconButton icon="help-circle-outline" label="Camera help" tone="inverse" onPress={() => setHelp((shown) => !shown)} />
+      ) : permission?.granted ? (
         <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />
       ) : (
         <View style={styles.spacer48} />
@@ -86,6 +91,34 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         <View style={styles.center}>
           <ActivityIndicator color={color.text.inverse} />
         </View>
+      </View>
+    );
+  }
+
+  if (nameplate && !permission.granted) {
+    return (
+      <View style={styles.nameplatePermissionRoot}>
+        <View style={[styles.permissionHeader, { paddingTop: insets.top + space.sm }]}>
+          <IconButton icon="arrow-left" label="Close camera" onPress={onClose} testID="camera-close" />
+          <Text variant="headline" chrome>{title}</Text>
+          <View style={styles.spacer48} />
+        </View>
+        <Screen topInset={false} footer={
+          <>
+            {permission.canAskAgain ? (
+              <Button label="Allow camera" size="large" block onPress={() => void requestPermission()} testID="allow-camera" />
+            ) : (
+              <Button label="Open Settings" size="large" block onPress={() => void Linking.openSettings()} />
+            )}
+            {onManual ? <Button label="Enter manually" variant="quiet" block onPress={onManual} testID="manual-entry" /> : null}
+          </>
+        }>
+          <View style={styles.permissionBadge}><Icon name="camera-outline" size={28} tint={color.action.primary} /></View>
+          <Text variant="display" accessibilityRole="header">Allow camera access</Text>
+          <Text variant="body" tone="secondary">DuctDelta reads equipment labels with your camera. You can choose a photo or enter the details by hand.</Text>
+          <ListRow icon="image-multiple-outline" title="Choose a photo" onPress={() => void library()} />
+          {error ? <Text variant="callout" tone="danger">{error}</Text> : null}
+        </Screen>
       </View>
     );
   }
@@ -118,8 +151,8 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     );
   }
 
-  return (
-    <View style={styles.root}>
+  const preview = (
+    <>
       <CameraView
         ref={camera}
         style={StyleSheet.absoluteFill}
@@ -129,22 +162,70 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         onCameraReady={() => setReady(true)}
         onMountError={(e) => setError(e.message)}
       />
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <View style={styles.mask} />
-        <View style={styles.middle}>
-          <View style={styles.maskSide} />
-          <View style={[styles.frame, { aspectRatio: aspect }]}>
-            <Corner style={styles.tl} />
-            <Corner style={[styles.tr, { transform: [{ rotate: '90deg' }] }]} />
-            <Corner style={[styles.br, { transform: [{ rotate: '180deg' }] }]} />
-            <Corner style={[styles.bl, { transform: [{ rotate: '270deg' }] }]} />
-          </View>
-          <View style={styles.maskSide} />
+      {nameplate ? (
+        <View style={styles.nameplateGuide} pointerEvents="none">
+          <View style={[styles.nameplateFrame, { aspectRatio: aspect }]} />
         </View>
-        <View style={[styles.mask, styles.maskBottom]} />
-      </View>
+      ) : (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <View style={styles.mask} />
+          <View style={styles.middle}>
+            <View style={styles.maskSide} />
+            <View style={[styles.frame, { aspectRatio: aspect }]}>
+              <Corner style={styles.tl} />
+              <Corner style={[styles.tr, { transform: [{ rotate: '90deg' }] }]} />
+              <Corner style={[styles.br, { transform: [{ rotate: '180deg' }] }]} />
+              <Corner style={[styles.bl, { transform: [{ rotate: '270deg' }] }]} />
+            </View>
+            <View style={styles.maskSide} />
+          </View>
+          <View style={[styles.mask, styles.maskBottom]} />
+        </View>
+      )}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.flash, flashStyle]} />
+    </>
+  );
 
+  const shutter = (
+    <PressableScale
+      onPress={capture}
+      disabled={busy || !ready}
+      depth={0.92}
+      accessibilityRole="button"
+      accessibilityLabel="Take photo"
+      accessibilityState={{ disabled: busy || !ready, busy }}
+      style={[styles.shutter, nameplate && styles.nameplateShutterRing]}
+      testID="shutter"
+    >
+      <View style={[styles.shutterInner, nameplate && styles.nameplateShutterButton, (busy || !ready) && styles.shutterBusy]}>{busy ? <ActivityIndicator color={color.action.primary} /> : null}</View>
+    </PressableScale>
+  );
+
+  if (nameplate) {
+    return (
+      <View style={styles.nameplateRoot}>
+        {topBar}
+        <View style={styles.nameplatePreview}>{preview}</View>
+        <View style={[styles.nameplateControls, { paddingBottom: insets.bottom + space.md }]}>
+          <Text variant="subhead" tone="inverse" align="center" chrome>{error ?? (help ? 'Keep the camera close to the label and tilt it to avoid glare.' : hint)}</Text>
+          <View style={styles.nameplateShutter}>
+            <IconButton icon="image-multiple-outline" label="Photos" tone="inverse" onPress={() => void library()} />
+            {shutter}
+            <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />
+          </View>
+          {onManual ? (
+            <PressableScale style={styles.nameplateManual} accessibilityLabel={manualLabel} accessibilityRole="button" testID="manual-entry" onPress={onManual}>
+              <Text variant="bodyStrong" tone="inverse" align="center" chrome>{manualLabel}</Text>
+            </PressableScale>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      {preview}
       {topBar}
       <Animated.View entering={FadeIn.delay(150).reduceMotion(ReduceMotion.System)} style={styles.hint} pointerEvents="none">
         <Text variant="title3" tone="inverse" align="center" chrome>
@@ -157,18 +238,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.lg }]}>
         <DarkAction icon="image-multiple-outline" label="Photos" onPress={library} />
-        <PressableScale
-          onPress={capture}
-          disabled={busy || !ready}
-          depth={0.92}
-          accessibilityRole="button"
-          accessibilityLabel="Take photo"
-          accessibilityState={{ disabled: busy || !ready, busy }}
-          style={styles.shutter}
-          testID="shutter"
-        >
-          <View style={[styles.shutterInner, (busy || !ready) && styles.shutterBusy]}>{busy ? <ActivityIndicator color={color.action.primary} /> : null}</View>
-        </PressableScale>
+        {shutter}
         {onManual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} testID="manual-entry" /> : <View style={styles.spacer72} />}
       </View>
     </View>
@@ -200,6 +270,19 @@ function DarkAction({ icon, label, onPress, testID }: { icon: IconName; label: s
 const veil = 'rgba(8, 14, 11, 0.62)';
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#050806' },
+  nameplateRoot: { flex: 1, backgroundColor: color.offline.bg },
+  nameplatePermissionRoot: { flex: 1, backgroundColor: color.bg.canvas },
+  permissionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.md },
+  permissionBadge: { width: 64, height: 64, backgroundColor: color.info.bg, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
+  nameplateTopBar: { position: 'relative', paddingBottom: space.sm },
+  nameplatePreview: { flex: 1, justifyContent: 'center', overflow: 'hidden' },
+  nameplateGuide: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26 },
+  nameplateFrame: { width: '100%', maxHeight: '84%', borderColor: '#FFFFFF', borderWidth: 1, borderRadius: 18 },
+  nameplateControls: { paddingTop: 24, alignItems: 'center', gap: space.md },
+  nameplateShutter: { width: '100%', maxWidth: 340, flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'center' },
+  nameplateShutterRing: { borderWidth: 1, width: 78, height: 78 },
+  nameplateShutterButton: { width: 66, height: 66, borderRadius: 33 },
+  nameplateManual: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.lg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md },
   spacer48: { width: 48 },

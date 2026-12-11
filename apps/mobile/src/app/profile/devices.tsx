@@ -1,0 +1,99 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { View } from 'react-native';
+
+import { describeError } from '@/api/errors';
+import { listDevices, revokeDevice } from '@/api/endpoints';
+import type { AuthSession } from '@/api/schemas';
+import { useApi } from '@/auth/session';
+import { deviceName } from '@/features/me/deviceName';
+import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
+import { useOnline } from '@/offline/network';
+import { Banner, Button, Divider, haptics, ListRow, Loading, Screen, space, Tag, Text, useToast } from '@/ui';
+import { relativeTime } from '@/ui/format';
+import { TopBar } from '@/ui/TopBar';
+
+export default function Devices() {
+  const api = useApi();
+  const online = useOnline();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [selected, setSelected] = useState<AuthSession | null>(null);
+  const devices = useQuery({ queryKey: ['devices'], queryFn: () => listDevices(api), enabled: online, staleTime: 60_000 });
+  const revoke = useMutation({
+    mutationFn: (id: string) => revokeDevice(api, id),
+    onSuccess: () => {
+      haptics.success();
+      toast('Signed out of that device');
+      void queryClient.invalidateQueries({ queryKey: ['devices'] });
+      setSelected(null);
+    },
+  });
+  const items = [...(devices.data?.items ?? [])].sort((a, b) => Number(b.current) - Number(a.current) || b.last_seen_at.localeCompare(a.last_seen_at));
+
+  function returnToList() {
+    if (revoke.isPending) return;
+    setSelected(null);
+    revoke.reset();
+  }
+
+  return (
+    <>
+      <TopBar title="Devices" onBack={selected ? returnToList : backToProfile} />
+      <Screen
+        topInset={false}
+        contentStyle={{ paddingHorizontal: space.xxl }}
+        footer={selected ? (
+          <>
+            <Button label="Sign it out" variant="danger" size="large" loading={revoke.isPending} disabled={!online} block onPress={() => revoke.mutate(selected.id)} />
+            <Button label="Keep signed in" variant="quiet" size="large" disabled={revoke.isPending} block onPress={returnToList} />
+          </>
+        ) : (
+          <Button label={online ? 'Done' : 'Return to profile'} size="large" block onPress={backToProfile} />
+        )}
+      >
+        {selected ? (
+          <>
+            <DetailIntro
+              icon="logout"
+              tone="danger"
+              title={`Sign out ${deviceName(selected.kind, selected.user_agent)}?`}
+              message="This device will need a new code to sign in. Unsent work stays on that device until someone signs in there again."
+            />
+            {!online ? <Banner tone="offline">Connect to sign out this device.</Banner> : null}
+            {revoke.error ? <Banner tone="danger">{describeError(revoke.error)}</Banner> : null}
+          </>
+        ) : !online ? (
+          <DetailIntro icon="wifi-off" title="Connect to see devices" message="You can manage signed-in devices when you’re online. Your offline work stays on this phone." />
+        ) : (
+          <>
+            <Text variant="display" accessibilityRole="header">Signed-in devices</Text>
+            <Text tone="secondary">Remove a device you no longer use.</Text>
+            {devices.isPending ? <Loading label="Loading devices" /> : null}
+            {devices.error ? (
+              <>
+                <Banner tone="danger">{describeError(devices.error)}</Banner>
+                <Button label="Try again" variant="secondary" onPress={() => void devices.refetch()} />
+              </>
+            ) : null}
+            <View>
+              {items.map((device) => (
+                <View key={device.id}>
+                  <ListRow
+                    icon={device.kind === 'cookie' ? 'monitor' : 'cellphone'}
+                    title={deviceName(device.kind, device.user_agent)}
+                    subtitle={`Active ${relativeTime(device.last_seen_at).toLowerCase()}`}
+                    trailing={device.current ? <Tag label="This phone" tone="brand" /> : undefined}
+                    onPress={device.current ? undefined : () => setSelected(device)}
+                  />
+                  <Divider />
+                </View>
+              ))}
+            </View>
+            {items.length > 1 ? <Banner tone="info">Signing out another device won’t interrupt this visit.</Banner> : null}
+          </>
+        )}
+      </Screen>
+    </>
+  );
+}

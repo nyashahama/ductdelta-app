@@ -4,7 +4,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, Image, Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -22,6 +22,11 @@ const queryClient = new QueryClient({
       networkMode: 'always',
       staleTime: 20_000,
       retry: (failures, error) => {
+        // The API asks for one second when a burst of reads fills its bucket.
+        // Query's default backoff waits one second, then two.
+        if (error instanceof ApiError && error.status === 429) {
+          return failures < 2 && error.retryAfterSeconds !== null && error.retryAfterSeconds <= 1;
+        }
         if (error instanceof ContractError || (error instanceof ApiError && error.status < 500)) {
           return false;
         }
@@ -40,7 +45,13 @@ if (Platform.OS !== 'web') {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts(iconFont);
+  const [fontsLoaded, fontError] = useFonts({
+    ...iconFont,
+    'Geist-400': require('../../assets/fonts/Geist-Regular.ttf'),
+    'Geist-500': require('../../assets/fonts/Geist-Medium.ttf'),
+    'Geist-600': require('../../assets/fonts/Geist-SemiBold.ttf'),
+    'GeistMono-500': require('../../assets/fonts/GeistMono-Medium.ttf'),
+  });
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg.canvas }}>
       <SafeAreaProvider>
@@ -67,7 +78,12 @@ function RootNavigator({ ready }: { ready: boolean }) {
     }
   }, [loaded]);
   if (!loaded) {
-    return null;
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.action.primary }}>
+        <StatusBar style="light" />
+        <Image source={require('../../assets/splash-icon.png')} style={{ width: 210, height: 210 }} accessibilityLabel="DuctDelta Field service" />
+      </View>
+    );
   }
   const signedIn = state.status === 'signedIn';
   return (
@@ -75,7 +91,8 @@ function RootNavigator({ ready }: { ready: boolean }) {
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
-          headerTintColor: color.action.primary,
+          headerTintColor: color.text.primary,
+          headerTitleAlign: 'center',
           headerTitleStyle: { ...type.headline, color: color.text.primary },
           headerShadowVisible: false,
           headerStyle: { backgroundColor: color.bg.canvas },
@@ -100,8 +117,13 @@ function RootNavigator({ ready }: { ready: boolean }) {
           <Stack.Screen name="session/[id]/close" options={{ title: 'Close out' }} />
           <Stack.Screen name="fix/[id]" options={{ title: 'Fix record' }} />
           <Stack.Screen name="asset/[id]" options={{ title: 'Unit' }} />
-          <Stack.Screen name="page/[id]" options={{ title: 'Manual page' }} />
-          <Stack.Screen name="sync/attention" options={{ title: 'Needs attention' }} />
+          <Stack.Screen name="page/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="sync/attention" options={{ headerShown: false }} />
+          <Stack.Screen name="sync/index" options={{ headerShown: false }} />
+          <Stack.Screen name="history" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/devices" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/about" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/sign-out" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
     </>

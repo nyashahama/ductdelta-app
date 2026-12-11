@@ -1,13 +1,15 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
-import { useApi } from '@/auth/session';
+import { useApi, useSignedIn } from '@/auth/session';
 import { cachedRead, pageImageBudgetBytes, type Cache } from '@/offline/cache';
 import { deletePageImages, downloadPageImage } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
+
+import { distinctJobs } from './day';
 
 export type JobListItem = Job & {
   local?: 'waiting' | 'rejected';
@@ -18,15 +20,25 @@ export type JobListItem = Job & {
 export function useJobs(assigned: 'me' | 'anyone') {
   const api = useApi();
   const { cache } = useData();
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['jobs', assigned],
-    queryFn: () =>
-      cachedRead(
-        () => listJobs(api, assigned),
-        () => cache.getDoc<{ items: Job[] }>(`jobs:${assigned}`),
-        (page) => cache.putDoc(`jobs:${assigned}`, page),
-      ),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const key = pageParam ? `jobs:${assigned}:${pageParam}` : `jobs:${assigned}`;
+      return cachedRead(
+        () => listJobs(api, assigned, pageParam),
+        () => cache.getDoc<{ items: Job[]; next_cursor?: string | null }>(key),
+        (page) => cache.putDoc(key, page),
+      );
+    },
+    getNextPageParam: page => page.next_cursor || undefined,
   });
+  const pages = query.data?.pages;
+  const data = useMemo(() => pages && ({
+    items: distinctJobs(pages),
+    _offline: pages.find(page => page._offline)?._offline,
+  }), [pages]);
+  return { ...query, data };
 }
 
 export function useJob(id: string | undefined) {
@@ -136,8 +148,10 @@ export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): Job
  * library works on a roof with no signal. Runs once per set of units.
  */
 export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
+  const { user } = useSignedIn();
   const api = useApi();
   const { cache } = useData();
+  const client = useQueryClient();
   const done = useRef(new Set<string>());
   const assets = details
     .map((d) => d?.asset)
@@ -160,12 +174,15 @@ export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
     for (const [model, ids] of byModel) {
       prefetchLibrary(api, ids)
         .then(async (bundle) => {
-          await cache.putLibrary(model, bundle.pages, bundle.fault_codes);
-          await savePageImages(cache, bundle.pages);
+          if (await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes)) {
+            void client.invalidateQueries({ queryKey: ['library-saved'] });
+            void client.invalidateQueries({ queryKey: ['page-is-saved'] });
+            await savePageImages(cache, bundle.pages);
+          }
         })
         .catch(() => ids.forEach((id) => done.current.delete(id)));
     }
     // `key` captures the asset set; `assets` is rebuilt each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, api, cache]);
+  }, [key, api, cache, client, user.id]);
 }

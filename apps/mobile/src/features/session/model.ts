@@ -13,6 +13,7 @@ import {
   type SessionStatus,
   type StepCard,
   type StoredStepCard,
+  type TechEventInput,
 } from '@/api/schemas';
 
 export type Response =
@@ -255,4 +256,21 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
 /** The leading hypothesis, as "Likely: <cause> 45%". */
 export function leadingHypothesis(hypotheses: Hypothesis[]): Hypothesis | null {
   return [...hypotheses].sort((a, b) => b.likelihood - a.likelihood)[0] ?? null;
+}
+
+/** Whether submitting this event puts the active card into the next-step wait state. */
+export function answersCurrentCard(event: TechEventInput, card: Pick<StoredStepCard, 'seq' | 'kind'>): boolean {
+  if (!('for_card_seq' in event.payload) || event.payload.for_card_seq !== card.seq) {
+    return false;
+  }
+  switch (event.kind) {
+    case 'photo':
+      return card.kind === 'inspect';
+    case 'audio':
+      return card.kind === 'ask' || card.kind === 'inspect';
+    case 'feedback':
+      return event.payload.request_alternative;
+    default:
+      return event.kind === 'reading' || event.kind === 'answer' || event.kind === 'skip';
+  }
 }

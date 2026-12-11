@@ -1,17 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
+import { describeError } from '@/api/errors';
+import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
 import { canRetry, describeMutation, describeProblem, readableFields, serverMessage } from '@/features/sync/describeMutation';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { useOutboxRows } from '@/offline/useOutbox';
-import { Banner, Button, color, EmptyState, haptics, Icon, Loading, radius, Screen, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { Banner, Button, color, haptics, Icon, Loading, radius, Screen, Sheet, space, Text, useToast } from '@/ui';
 import { dateTime, relativeTime } from '@/ui/format';
+import { TopBar } from '@/ui/TopBar';
 
 function Details({ title, fields }: { title: string; fields: [string, string][] }) {
   return (
@@ -33,10 +37,11 @@ function Details({ title, fields }: { title: string; fields: [string, string][] 
   );
 }
 
-function AttentionCard({ row, onRetry, onDiscard }: { row: OutboxRow; onRetry: () => Promise<void>; onDiscard: () => void }) {
-  const [open, setOpen] = useState(false);
+function AttentionCard({ row, selected, onRetry, onDiscard }: { row: OutboxRow; selected: boolean; onRetry: () => Promise<void>; onDiscard: () => void }) {
+  const [open, setOpen] = useState(selected);
   const [busy, setBusy] = useState(false);
   const online = useOnline();
+  const toast = useToast();
   const label = describeMutation(row);
   const dependent = row.last_status_code === 424;
   const retry = canRetry(row);
@@ -47,7 +52,19 @@ function AttentionCard({ row, onRetry, onDiscard }: { row: OutboxRow; onRetry: (
     current = row.server_current;
   }
   const said = serverMessage(row.last_error);
-  const yours = readableFields(parseBody(row), dateTime);
+  const body = parseBody(row);
+  const note = body.kind === 'note' ? label.detail : null;
+  const yours = readableFields(body, dateTime);
+
+  async function copyNote() {
+    if (!note) return;
+    try {
+      const copied = await Clipboard.setStringAsync(note, { android: { isSensitive: true } });
+      toast(copied ? 'Note copied' : 'Could not copy the note');
+    } catch {
+      toast('Could not copy the note');
+    }
+  }
   const theirs = current === null ? [] : readableFields(current, dateTime);
   return (
     <Animated.View layout={LinearTransition.reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(160)} style={styles.card} testID={`attention-${row.id}`}>
@@ -64,7 +81,6 @@ function AttentionCard({ row, onRetry, onDiscard }: { row: OutboxRow; onRetry: (
           ) : null}
           <Text variant="footnote" tone="muted">{`Saved ${relativeTime(row.created_at).toLowerCase()}`}</Text>
         </View>
-        {row.last_status_code ? <Tag label={String(row.last_status_code)} tone={dependent ? 'neutral' : 'danger'} /> : null}
       </View>
       <Text variant="body">{describeProblem(row)}</Text>
       {open ? (
@@ -96,13 +112,14 @@ function AttentionCard({ row, onRetry, onDiscard }: { row: OutboxRow; onRetry: (
             disabled={!online}
             onPress={() => {
               setBusy(true);
-              void onRetry().finally(() => setBusy(false));
+              void onRetry().catch((error: unknown) => toast(describeError(error))).finally(() => setBusy(false));
             }}
             style={styles.flex}
             testID="attention-retry"
           />
         ) : null}
-        <Button label="Drop" icon="delete-outline" variant="ghost" onPress={onDiscard} style={styles.flex} testID="attention-discard" />
+        {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyNote()} style={styles.flex} /> : null}
+        <Button label={note ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" onPress={onDiscard} style={styles.flex} testID="attention-discard" />
       </View>
     </Animated.View>
   );
@@ -110,6 +127,7 @@ function AttentionCard({ row, onRetry, onDiscard }: { row: OutboxRow; onRetry: (
 
 /** design/17-mobile.md §4.5: changes the server refused, for the technician to settle. */
 export default function AttentionScreen() {
+  const { change } = useLocalSearchParams<{ change?: string }>();
   const { outbox, engine } = useData();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -117,10 +135,6 @@ export default function AttentionScreen() {
   const { rows, loaded } = useOutboxRows();
   const [discarding, setDiscarding] = useState<OutboxRow | null>(null);
   const attention = rows.filter((r) => r.status === 'needs_attention');
-
-  if (!loaded) {
-    return <Loading label="Loading changes" />;
-  }
 
   async function retry(row: OutboxRow) {
     await outbox.retry(row.id);
@@ -135,65 +149,71 @@ export default function AttentionScreen() {
     invalidateFor(queryClient, row);
     await engine.refreshCounts();
     haptics.warning();
-    toast('Change dropped');
+    toast('Change discarded');
   }
 
   return (
-    <Screen topInset={false}>
-      {attention.length === 0 ? (
-        <EmptyState icon="check-circle-outline" title="Nothing needs you" message="Every change saved on this phone has been sent or is waiting its turn." actionLabel="Back" onAction={() => router.back()} />
-      ) : (
-        <>
-          <Text variant="body" tone="secondary">
-            The server could not accept these. Nothing is lost until you drop it.
-          </Text>
-          {!online ? <Banner tone="offline">Connect to try these again.</Banner> : null}
-          {attention.map((row) => (
-            <AttentionCard key={row.id} row={row} onRetry={() => retry(row)} onDiscard={() => setDiscarding(row)} />
-          ))}
-        </>
-      )}
-      <Sheet
-        visible={discarding !== null}
-        onClose={() => setDiscarding(null)}
-        title="Drop this change?"
-        subtitle="It is deleted from this phone, with any photo or recording attached. This cannot be undone."
-        footer={
-          <View style={styles.sheetActions}>
-            <Button
-              label="Drop change"
-              variant="danger"
-              size="large"
-              block
-              onPress={() => {
-                const row = discarding;
-                setDiscarding(null);
-                if (row) {
-                  void discard(row);
-                }
-              }}
-              testID="confirm-discard"
-            />
-            <Button label="Keep it" variant="secondary" size="large" block onPress={() => setDiscarding(null)} />
-          </View>
-        }
-      >
-        {discarding ? (
-          <View style={styles.preview}>
-            <Text variant="headline">{describeMutation(discarding).title}</Text>
-            {describeMutation(discarding).detail ? (
-              <Text variant="callout" tone="secondary">
-                {describeMutation(discarding).detail}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-      </Sheet>
-    </Screen>
+    <>
+      <TopBar title="Needs attention" onBack={backToProfile} />
+      <Screen topInset={false} contentStyle={styles.screen} footer={loaded && !attention.length ? (
+        <Button label="View sync status" size="large" block onPress={() => router.replace('/sync')} />
+      ) : undefined}>
+        {!loaded ? <Loading label="Loading changes" /> : attention.length === 0 ? (
+          <DetailIntro icon="check-all" title="Nothing needs you" message="All changes have either been sent or are waiting their turn." tone="verified" />
+        ) : (
+          <>
+            <Text variant="body" tone="secondary">
+              The server could not accept these changes. They are still on this phone.
+            </Text>
+            {!online ? <Banner tone="offline">Connect to try these again.</Banner> : null}
+            {attention.map((row) => (
+              <AttentionCard key={row.id} row={row} selected={row.id === change} onRetry={() => retry(row)} onDiscard={() => setDiscarding(row)} />
+            ))}
+          </>
+        )}
+        <Sheet
+          visible={discarding !== null}
+          onClose={() => setDiscarding(null)}
+          title="Discard this change?"
+          subtitle="It is deleted from this phone, with any photo or recording attached. This cannot be undone."
+          footer={
+            <View style={styles.sheetActions}>
+              <Button
+                label="Discard change"
+                variant="danger"
+                size="large"
+                block
+                onPress={() => {
+                  const row = discarding;
+                  setDiscarding(null);
+                  if (row) {
+                    void discard(row).catch((error: unknown) => toast(describeError(error)));
+                  }
+                }}
+                testID="confirm-discard"
+              />
+              <Button label="Keep it" variant="secondary" size="large" block onPress={() => setDiscarding(null)} />
+            </View>
+          }
+        >
+          {discarding ? (
+            <View style={styles.preview}>
+              <Text variant="headline">{describeMutation(discarding).title}</Text>
+              {describeMutation(discarding).detail ? (
+                <Text variant="callout" tone="secondary">
+                  {describeMutation(discarding).detail}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </Sheet>
+      </Screen>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { paddingHorizontal: space.xxl },
   card: { backgroundColor: color.bg.surface, borderRadius: radius.card, padding: space.lg, gap: space.md },
   top: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
   icon: { width: 44, height: 44, borderRadius: 12, backgroundColor: color.danger.bg, alignItems: 'center', justifyContent: 'center' },

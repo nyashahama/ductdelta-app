@@ -4,7 +4,7 @@ export { EmptyState, Loading, Meter, SegmentedControl, Skeleton, ToastProvider, 
 export { haptics } from './haptics';
 export { Icon, iconFont, type IconName } from './Icon';
 export { PressableScale } from './Pressable';
-export { Footer, LargeHeader, Screen } from './Screen';
+export { Footer, LargeHeader, Screen, ScreenFooter } from './Screen';
 export { Sheet } from './Sheet';
 export { Banner, Card, Divider, ListRow, SectionHeader, type BannerTone } from './Surface';
 export { Text, type Tone } from './Text';

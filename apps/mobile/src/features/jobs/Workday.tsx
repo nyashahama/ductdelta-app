@@ -1,0 +1,53 @@
+import { router } from 'expo-router';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+
+import { useSignedIn } from '@/auth/session';
+import { useOutboxRows } from '@/offline/useOutbox';
+
+import { resumeTarget, workday } from './day';
+import { hasPendingClose } from './jobView';
+import { useJobDetails, useJobs, useLibraryPrefetch, useMergedJobs } from './queries';
+
+function useDayData() {
+  const { user } = useSignedIn();
+  const [scope, setScope] = useState<'me' | 'anyone'>('me');
+  const [overview, setOverview] = useState(false);
+  const canSeeAll = user.role !== 'tech';
+  const jobs = useJobs(canSeeAll ? scope : 'me');
+  const { rows, loaded } = useOutboxRows();
+  const merged = useMergedJobs(jobs.data?.items, rows);
+  const { upcoming: scheduled, history } = workday(merged);
+  const ids = [...scheduled.slice(0, 25), ...history.slice(0, 5)].filter(j => !j.local).map(j => j.id);
+  const queries = useJobDetails(ids);
+  const details = new Map(queries.map((q, i) => [ids[i]!, q.data]));
+  useLibraryPrefetch(queries.map(q => q.data));
+  const upcoming = scheduled.map(job => {
+    const detail = details.get(job.id);
+    return detail && hasPendingClose(detail, rows) ? { ...job, pending: 'close' as const } : job;
+  });
+  const active = loaded && upcoming.find(job => resumeTarget(job, details.get(job.id))?.kind === 'session');
+  const last = history.find(job => job.status === 'closed');
+  const recent = last && last.closed_at && new Date(last.closed_at).toDateString() === new Date().toDateString() ? last : undefined;
+  const current = active || recent;
+  const detail = current && details.get(current.id);
+  const target = current && resumeTarget(current, detail);
+  function resume() {
+    if (target?.kind === 'session') router.push({ pathname: '/session/[id]', params: { id: target.id } });
+    else if (target?.kind === 'report') router.push({ pathname: '/fix/[id]', params: { id: target.id } });
+    else if (current) router.push({ pathname: '/job/[id]', params: { id: current.id } });
+  }
+  return { jobs, upcoming, history, details, current, detail, target, resume, scope, setScope, canSeeAll, overview, setOverview };
+}
+
+const Context = createContext<ReturnType<typeof useDayData> | null>(null);
+
+export function WorkdayProvider({ children }: { children: ReactNode }) {
+  const value = useDayData();
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+
+export function useWorkday() {
+  const day = useContext(Context);
+  if (!day) throw new Error('WorkdayProvider is required');
+  return day;
+}

@@ -80,6 +80,7 @@ export async function wipeTenantData(store: LocalStore): Promise<void> {
       DELETE FROM cached_jobs;
       DELETE FROM cached_assets;
       DELETE FROM cached_sessions;
+      DELETE FROM cached_model_pages;
       DELETE FROM cached_pages;
       DELETE FROM cached_fault_codes;
       DELETE FROM sync_meta;

@@ -1,0 +1,171 @@
+import { router } from 'expo-router';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import type { JobDetail, Quantity, StoredStepCard } from '@/api/schemas';
+import { queuedEvents } from '@/features/session/events';
+import { deriveSession } from '@/features/session/model';
+import { useReadingDraft } from '@/features/session/readingDraft';
+import { draftForCard } from '@/features/session/readingDraftStore';
+import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
+import { useSessionQuery } from '@/features/session/useSessionLive';
+import { SyncBanner } from '@/features/sync/SyncBanner';
+import { useSyncState } from '@/offline/DataProvider';
+import { useOnline } from '@/offline/network';
+import { useOutbox } from '@/offline/useOutbox';
+import { Button, color, Icon, palette, PressableScale, Tag, Text } from '@/ui';
+import { equipmentName } from '@/ui/format';
+import { Photo } from '@/ui/Photo';
+
+import { useWorkday } from './Workday';
+
+function Scale({ expected, reading }: { expected: NonNullable<StoredStepCard['expected']>; reading: Quantity }) {
+  const gauge = readingGauge(expected, reading);
+  if (!gauge || gauge.marker === null) return null;
+  const [start, end] = gauge.expectedBand;
+  const low = formatNumber(expected.value - (expected.tolerance ?? 0));
+  const high = formatNumber(expected.value + (expected.tolerance ?? 0));
+  return (
+    <View style={styles.scale} aria-hidden>
+      <View style={styles.ticks}>
+        {Array.from({ length: 61 }, (_, i) => (
+          <View key={i} style={{ width: 1.5, height: i % 12 === 0 ? 21 : i % 3 === 0 ? 15 : 9,
+            backgroundColor: i / 60 >= start && i / 60 <= end ? color.verified.text : palette.blue200 }} />
+        ))}
+      </View>
+      <View style={[styles.band, { left: `${100 * start}%`, width: `${100 * (end - start)}%` }]} />
+      <View style={[styles.needle, { left: `${100 * gauge.marker}%` }]}><View style={styles.dot} /></View>
+      {[[start, end - start < 0.21 && high !== low ? low + '–' + high : low], [end, high]].map(([at, label], index) => (
+        index === 1 && end - start < 0.21 ? null :
+          <Text key={index} variant="footnote" tone="secondary" align="center" numberOfLines={1}
+            style={[styles.tickLabel, { left: `${100 * Number(at)}%` }]}>{label}</Text>
+      ))}
+    </View>
+  );
+}
+
+export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
+  const { upcoming, setOverview, resume } = useWorkday();
+  const { width, height, fontScale } = useWindowDimensions();
+  const small = width <= 340 || height < 730;
+  const { top, bottom } = useSafeAreaInsets();
+  const { data } = useSessionQuery(sessionId);
+  const { data: saved } = useReadingDraft(sessionId);
+  const rows = useOutbox();
+  const events = data?.events ?? [];
+  const session = deriveSession([...events, ...queuedEvents(rows, sessionId, events)], data?.status);
+  const card = session.awaiting ?? session.card;
+  const draft = draftForCard(saved, session.awaiting?.seq);
+  const value = draft && parseReading(draft.text);
+  const reading = draft && value !== null ? { value, unit: draft.unit } : null;
+  const gauge = readingGauge(card?.expected, reading);
+  const stamp = draft?.savedAt ?? events.at(-1)?.created_at;
+  const online = useOnline();
+  const sync = useSyncState();
+  const synced = online && !sync.pending && !sync.needsAttention;
+  const equipment = equipmentName(job.asset);
+  const name = job.asset?.site_name || equipment || 'Active visit';
+  const number = card?.step_number ?? job.session?.step_count;
+  const pressure = ['Pa', 'kPa', 'psig', 'inWC'].includes(card?.expected?.unit ?? '');
+  const measurement = pressure ? (small ? 'Pressure' : 'Pressure test') : (small ? 'Test' : 'Measurement');
+  const rowStyle = [styles.row, small && { minHeight: 49, gap: 6 }];
+  const concluded = job.session?.status === 'concluded' || !!session.conclusion;
+  const label = concluded ? 'Review conclusion' : 'Continue visit';
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={styles.content} testID={`job-${job.id}`}>
+      <View style={[styles.hero, { minHeight: Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12))), paddingTop: top + 8 }]}>
+        <Photo kind="unit" style={StyleSheet.absoluteFill} />
+        <View style={styles.sky} />
+        <View style={styles.shade} />
+        <View style={styles.tools}>
+          <PressableScale style={styles.jobs} accessibilityRole="button" accessibilityLabel="View all jobs" onPress={() => setOverview(true)}>
+            <Icon name="layers" size={19} /><Text variant="smallStrong" chrome>{upcoming.length} {upcoming.length === 1 ? 'job' : 'jobs'}</Text><Icon name="chevron-down" size={17} />
+          </PressableScale>
+          <PressableScale style={styles.avatar} accessibilityLabel="Profile" accessibilityRole="button" onPress={() => router.navigate('/me')}>
+            <Photo kind="avatar" style={{ width: 43, height: 43, borderRadius: 22 }} />
+          </PressableScale>
+        </View>
+        <PressableScale style={styles.site} onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })}
+          accessibilityRole="button" accessibilityLabel={'Job details for ' + name}>
+          <View style={styles.meta}>
+            <View style={styles.online} />
+            <Text variant="kicker" tone="inverse" style={styles.shrink}>{online ? 'On site' : 'Offline'}{job.external_ref ? '    /    ' + job.external_ref : ''}</Text>
+          </View>
+          <Text variant={small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero'} tone="inverse" accessibilityRole="header">{name}</Text>
+          <View style={styles.meta}>
+            <Icon name="map-marker-outline" size={17} tint={palette.white} />
+            <Text variant="smallStrong" tone="inverse" style={styles.shrink}>{equipment && equipment !== name ? equipment : job.reported_fault || 'Job details'}</Text>
+          </View>
+        </PressableScale>
+      </View>
+      <View style={[styles.panel, (small || width < 375) && styles.compact]}>
+        <SyncBanner />
+        <PressableScale style={[styles.task, small && { padding: 14, gap: 4 }]} onPress={draft
+          ? () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: 'resume' } }) : resume}
+          accessibilityRole="button" accessibilityLabel={draft ? 'Edit draft reading' : 'Open current step'}>
+          <View style={styles.line}>
+            <Text tone="action" variant="kicker" style={styles.shrink}>
+              {number ? String(number).padStart(2, '0') + '    /    ' : ''}{card?.kind === 'test' ? measurement : card?.kind ?? 'Diagnosis'}
+            </Text>
+            {draft ? <View style={styles.badge}><Icon name="pencil-outline" size={14} tint={color.action.primary} /><Text tone="action" variant="footnote">Draft</Text></View>
+              : <Tag tone="brand" label={concluded ? 'Ready' : 'In progress'} />}
+          </View>
+          <Text variant={small ? 'title3' : 'title2'}>{card?.title || job.reported_fault || 'Diagnosis'}</Text>
+          {draft && reading ? <>
+            <View style={[styles.reading, small && { minHeight: 50 }]}>
+              <Text variant="display" numberOfLines={1} adjustsFontSizeToFit style={styles.shrink}>{draft.text}</Text>
+              <Text variant="smallStrong" tone="secondary">{unitLabel(draft.unit)}</Text>
+              {card?.expected && fontScale < 1.4 && draft.text.length <= 6 && <Scale expected={card.expected} reading={reading} />}
+            </View>
+            <Text variant="smallStrong" tone="secondary">{gauge?.status?.replace(/ high$/, ' above the expected range').replace(/ low$/, ' below the expected range') ?? 'Saved on this phone'}</Text>
+          </> : <Text tone="secondary">{concluded ? 'Check the findings before closing the job.' : card?.instruction || 'Your visit is in progress.'}</Text>}
+        </PressableScale>
+        <Button block size="large" label={label} iconRight="arrow-right" testID={`resume-${job.id}`} onPress={resume} />
+        <View>
+          <PressableScale style={rowStyle} accessibilityRole="button" onPress={() => router.push({ pathname: '/session/[id]', params: { id: sessionId, history: 'show' } })}>
+            <Icon name="history" size={21} tint={color.text.secondary} />
+            <Text variant="smallStrong" style={styles.grow}>Visit log</Text>
+            {stamp && <Text variant="subhead" tone="secondary" style={styles.shrink}>{small ? 'Saved' : 'Last saved'} {new Date(stamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</Text>}
+            <Icon name="chevron-right" size={18} tint={color.text.secondary} />
+          </PressableScale>
+          <PressableScale style={[rowStyle, styles.divider]} accessibilityRole="button" onPress={() => router.push('/sync')}>
+            <Icon name="layers" size={18} tint={color.text.secondary} />
+            <Text variant="smallStrong" style={styles.grow}>{equipment || 'Visit status'}</Text>
+            <Icon name={synced ? 'check-all' : 'cloud-outline'} size={19} tint={synced ? color.verified.text : color.text.secondary} />
+            <Text variant="smallStrong" tone={synced ? 'verified' : 'secondary'}>{synced ? 'Synced' : 'View sync'}</Text>
+          </PressableScale>
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: palette.white },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', flexGrow: 1 },
+  hero: { backgroundColor: palette.blue900, justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 50, gap: 24 },
+  sky: { position: 'absolute', left: 0, right: 0, top: 0, height: 84, backgroundImage: 'linear-gradient(to bottom, rgba(255,255,255,.93), rgba(255,255,255,.71) 42%, rgba(255,255,255,0))' },
+  shade: { ...StyleSheet.absoluteFill, backgroundImage: 'linear-gradient(to bottom, rgba(18,25,41,0) 26%, rgba(18,25,41,.7) 56%, rgba(18,25,41,.91) 72%, #121929)' },
+  tools: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  jobs: { minHeight: 48, backgroundColor: palette.white, paddingHorizontal: 14, gap: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 25 },
+  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center' },
+  site: { paddingHorizontal: 4, gap: 5 },
+  online: { width: 8, height: 8, borderRadius: 4, backgroundColor: palette.aqua },
+  meta: { minHeight: 25, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  panel: { backgroundColor: palette.white, flexGrow: 1, borderTopLeftRadius: 30, borderTopRightRadius: 30, marginTop: -37, paddingHorizontal: 24, paddingTop: 22, gap: 14 },
+  compact: { paddingHorizontal: 16, paddingTop: 14, gap: 10 },
+  task: { padding: 17, borderRadius: 22, backgroundColor: color.info.bg, gap: 8 },
+  badge: { flexDirection: 'row', gap: 5, backgroundColor: palette.white, borderRadius: 9, minHeight: 28, paddingHorizontal: 10, alignItems: 'center' },
+  reading: { flexDirection: 'row', gap: 7, alignItems: 'center', minHeight: 58 },
+  scale: { flex: 1, minWidth: 96, maxWidth: 178, marginLeft: 26, marginRight: 12, height: 54 },
+  ticks: { flexDirection: 'row', height: 28, alignItems: 'flex-end', justifyContent: 'space-between' },
+  band: { position: 'absolute', height: 6, top: 22, backgroundColor: color.verified.text },
+  needle: { position: 'absolute', width: 4, height: 24, marginLeft: -2, top: 5, backgroundColor: color.action.primary },
+  dot: { width: 10, height: 10, borderRadius: 5, marginLeft: -3, marginTop: -4, backgroundColor: color.action.primary },
+  tickLabel: { position: 'absolute', width: 76, top: 32, marginLeft: -38 },
+  line: { flexDirection: 'row', gap: 8, justifyContent: 'space-between', alignItems: 'center' },
+  row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  grow: { flex: 1 },
+  shrink: { flexShrink: 1 },
+  divider: { borderTopWidth: 1, borderColor: color.bg.sunken },
+});

@@ -162,20 +162,39 @@ def field_day(page, context):
     step("sign in with an emailed code")
     page.goto(base + "/")
     expect(page.get_by_test_id("email")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("heading", name="Welcome back")).to_be_visible()
     shot(page, "01-sign-in")
     audit(page, "sign-in")
     page.get_by_test_id("email").fill(day["tech_email"])
     page.get_by_test_id("send-code").click()
     expect(page.get_by_test_id("code")).to_be_attached(timeout=WAIT)
+    # An address correction keeps the original input and requests a fresh code.
+    page.get_by_role("button", name="Change email", exact=True).click(timeout=2500)
+    expect(page.get_by_test_id("email")).to_have_value(day["tech_email"])
+    page.get_by_test_id("send-code").click()
+    expect(page.get_by_test_id("code")).to_be_editable()
     shot(page, "02-code")
-    page.get_by_test_id("code").fill(sign_in_code(day["tech_email"]), force=True)
+    newest_code = sign_in_code(day["tech_email"])
+    wrong_code = "000000" if newest_code != "000000" else "111111"
+    page.get_by_test_id("code").fill(wrong_code)
+    expect(page.get_by_text("Enter the newest code sent to the address above.")).to_be_visible()
+    expect(page.get_by_text(day["tech_email"], exact=True)).to_be_visible()
+    page.get_by_test_id("code").fill(newest_code)
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+    closed_job = page.get_by_text("Weak cooling in the afternoon", exact=True)
+    expect(closed_job).to_have_count(0)
+    page.get_by_test_id("finished-jobs").click()
+    expect(closed_job).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Today’s jobs").click()
+    expect(closed_job).to_have_count(0)
     shot(page, "03-jobs")
     audit(page, "jobs")
 
     step("identify the unknown unit from its nameplate")
-    page.get_by_test_id(f"job-{day['identify_job']}").click()
+    page.get_by_role("button", name=re.compile("^Kitchen unit blowing warm air")).click(timeout=5000)
     expect(page.get_by_test_id("job-primary")).to_contain_text("Scan the nameplate", timeout=WAIT)
+    expect(page.get_by_text("Cancel job", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name="Manage job")).to_be_visible()
     shot(page, "04-job-without-unit")
     audit(page, "job")
     page.get_by_test_id("job-primary").click()
@@ -196,6 +215,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("site-chosen")).to_be_visible()
     page.get_by_test_id("save-unit").click()
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
+    expect(page.get_by_test_id("job-primary")).to_be_enabled(timeout=WAIT)
     shot(page, "07-job-with-unit")
     page.go_back()
 
@@ -211,20 +231,69 @@ def field_day(page, context):
     page.wait_for_timeout(500)
     shot(page, "10-thinking")
     expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
+    session_url = page.url
+    page.goto(base + "/")
+    resume = page.get_by_test_id(f"resume-{day['diagnose_job']}")
+    expect(resume).to_be_visible(timeout=WAIT)
+    shot(page, "10b-active-visit")
+    resume.click()
+    expect(page).to_have_url(session_url)
+    expect(page.get_by_test_id("step-title")).to_be_visible(timeout=WAIT)
     shot(page, "11-step-test")
     audit(page, "test step")
     page.get_by_test_id("hypothesis-pill").click()
     expect(page.get_by_text("What it might be")).to_be_visible(timeout=WAIT)
     shot(page, "11b-hypotheses")
     audit(page, "hypotheses sheet")
-    page.get_by_role("button", name="Close").first.click()
+    page.get_by_role("button", name="Close sheet", exact=True).click()
     expect(page.get_by_text("What it might be")).to_have_count(0, timeout=WAIT)
     page.get_by_test_id("enter-reading").click()
     expect(page.get_by_test_id("reading-sheet")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("reading-sheet")).to_contain_text("Measure the fan side of the run capacitor")
+    expect(page.get_by_test_id("reading-value")).to_have_text("—")
+    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    # Sample all keys in one frame, even while the sheet animates into view.
+    keys = page.get_by_test_id(re.compile(r"^key-([0-9.]|sign)$")).evaluate_all(
+        "(keys) => keys.map(key => key.getBoundingClientRect().toJSON())"
+    )
+    assert len(keys) == 12
+    for start in (0, 3, 6, 9):
+        a, b, c = keys[start:start + 3]
+        assert abs(a["y"] - b["y"]) < 1 and abs(a["y"] - c["y"]) < 1, (a, b, c)
+        assert a["x"] < b["x"] < c["x"] and min(a["height"], b["height"], c["height"]) >= 64
+    # Exercise all nine digits, a sign and a decimal point on the narrow phone.
+    for key in ("sign", ".", *"00001234"):
+        page.get_by_test_id(f"key-{key}").click()
+    readout = page.get_by_test_id("reading-value")
+    expect(readout).to_have_text("-0.00001234")
+    assert readout.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "reading clipped"
+    expect(page.get_by_test_id("record-reading")).to_contain_text("-0.00001234")
+    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    for _ in "-0.00001234":
+        page.get_by_test_id("key-back").click()
     for key in ("2", ".", "1"):
         page.get_by_test_id(f"key-{key}").click()
+    page.get_by_test_id("reading-source-0").click()
+    expect(page.get_by_test_id("page-tab")).to_be_visible(timeout=WAIT)
+    manual = next(p for p in day["pages"] if p["number"] == 4)
+    expect(page).to_have_url(base + "/page/" + manual["id"])
+    page.go_back()
+    expect(page.get_by_test_id("reading-value")).to_have_text("2.1", timeout=WAIT)
+    # Going back from the source must restore the whole readout, even on a short phone.
+    expect(page.get_by_test_id("reading-value")).to_be_in_viewport(ratio=1)
+    expect(page.get_by_test_id("record-reading")).to_contain_text("2.1 µF")
     shot(page, "12-reading")
     audit(page, "reading sheet")
+    page.get_by_role("button", name="Back to diagnosis", exact=True).click()
+    expect(page.get_by_test_id("instrument-value")).to_have_text("2.1", timeout=WAIT)
+    expect(page.get_by_text("Draft saved", exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "12b-instrument")
+    page.goto(base + "/")
+    draft = page.get_by_role("button", name="Edit draft reading")
+    expect(draft).to_contain_text("2.1", timeout=WAIT)
+    shot(page, "12c-draft-day")
+    draft.click()
+    expect(page.get_by_test_id("reading-value")).to_have_text("2.1", timeout=WAIT)
     page.get_by_test_id("record-reading").click()
     expect(page.get_by_test_id("step-title")).to_contain_text("spin freely", timeout=WAIT)
     shot(page, "13-step-ask")
@@ -239,21 +308,37 @@ def field_day(page, context):
     expect(page.get_by_test_id("fix-root-cause")).to_have_value(re.compile("capacitor"), timeout=WAIT)
     shot(page, "15-fix-record")
     audit(page, "fix record")
+    page.get_by_test_id("recheck").click()
+    page.get_by_test_id("key-5").click()
+    page.get_by_test_id("record-reading").click()
+    expect(page.get_by_test_id("recheck")).to_contain_text("5 µF after repair")
     page.get_by_test_id("submit-fix").click()
     expect(page.get_by_test_id("fsm-summary")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range")
     shot(page, "16-job-closed")
     page.get_by_test_id("copy-fsm").click()
+    expect(page.get_by_text("Summary copied", exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "16b-summary")
+    audit(page, "service summary")
     summary = page.evaluate("navigator.clipboard.readText()")
     assert "CAP-4505" in summary, summary
-    page.get_by_test_id("back-to-jobs").click()
+    assert "2.1 µF before, 5 µF after" in summary, summary
+    expect(page.get_by_test_id("copied-summary")).to_have_text(summary)
+    page.get_by_test_id("summary-jobs").click()
     expect(page.get_by_test_id(f"job-{day['cancel_job']}")).to_be_visible(timeout=WAIT)
 
     step("look up a fault code and zoom into its page")
     page.get_by_role("tab", name="Library").click()
+    # The API can briefly throttle a read after a busy visit. Keep the search
+    # in place and get the real results when the server's wait has elapsed.
+    page.route("**/v1/library/search?*", lambda route: route.fulfill(
+        status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
+    ), times=1)
     page.get_by_test_id("library-search").fill("E7")
     code = page.get_by_role("button", name=re.compile("^Fault code E7"))
     expect(code).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("button", name=re.compile("AR-48 Service Manual, page 3"))).to_be_visible()
+    expect(page.get_by_text("Copied. Paste it into the job notes.")).to_have_count(0)
     shot(page, "17-library")
     audit(page, "library")
     code.click()
@@ -265,6 +350,20 @@ def field_day(page, context):
     shot(page, "19-manual-page-zoomed")
     page.go_back()
 
+    step("search the same model on this phone without signal")
+    page.get_by_role("button", name="Aurora Comfort AR-48", exact=True).click()
+    expect(code).to_be_visible(timeout=WAIT)
+    context.set_offline(True)
+    expect(page.get_by_text("Saved pages", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Aurora Comfort AR-48", exact=True)).to_be_visible()
+    expect(code).to_be_visible()
+    shot(page, "19b-saved-library")
+    code.click()
+    expect(page.get_by_text("Showing page text offline.")).to_be_visible(timeout=5000)
+    expect(page.get_by_text(re.compile("E4 Low pressure lockout: the low pressure switch"))).to_be_visible()
+    shot(page, "19c-saved-page")
+    context.set_offline(False)
+
     step("read the unit's service history")
     page.goto(f"{base}/asset/{day['asset']}")
     expect(page.get_by_text("Service history")).to_be_visible(timeout=WAIT)
@@ -275,6 +374,7 @@ def field_day(page, context):
     page.get_by_test_id("job-primary").click()
     expect(page.get_by_test_id("copy-fsm")).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("CAP-4505").first).to_be_visible()
+    expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
     shot(page, "20b-fix-record")
     audit(page, "fix record view")
 
@@ -292,6 +392,7 @@ def field_day(page, context):
 
     step("cancel a job offline after dispatch changed it")
     page.get_by_test_id(f"job-{day['cancel_job']}").click()
+    page.get_by_role("button", name="Manage job").click()
     page.get_by_text("Cancel job", exact=True).click()
     page.get_by_test_id("confirm-cancel").click()
     cancelled = page.get_by_test_id(f"job-{day['cancel_job']}")
@@ -320,11 +421,14 @@ def field_day(page, context):
     page.go_back()
 
     step("check sync state and devices, then sign out")
-    page.get_by_role("tab", name="Me").click()
-    expect(page.get_by_text("Everything is sent")).to_be_visible(timeout=WAIT)
-    expect(page.get_by_text("This phone", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_role("tab", name="Profile").click()
+    expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
     shot(page, "26-me")
     audit(page, "me")
+    page.get_by_role("button", name="Signed-in devices").click()
+    expect(page.get_by_text("This phone", exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "26b-devices")
+    page.get_by_role("button", name="Done", exact=True).click()
     page.get_by_test_id("sign-out").click()
     expect(page.get_by_test_id("confirm-sign-out")).to_be_visible(timeout=WAIT)
     shot(page, "27-sign-out")
@@ -339,7 +443,7 @@ with sync_playwright() as driver:
         args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", f"--use-file-for-fake-video-capture={video}"],
     )
     context = browser.new_context(
-        viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+        viewport={"width": int(os.environ.get("MOBILE_E2E_WIDTH", 390)), "height": int(os.environ.get("MOBILE_E2E_HEIGHT", 844))}, device_scale_factor=2, is_mobile=True, has_touch=True,
         locale="en-US", timezone_id="UTC", permissions=["camera", "clipboard-read", "clipboard-write"],
     )
     page = context.new_page()

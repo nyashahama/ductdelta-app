@@ -14,11 +14,11 @@ type Props = TextInputProps & {
 
 export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, hint, error, flag, multiline, style, onFocus, onBlur, ...rest }, ref) {
   const [focused, setFocused] = useState(false);
-  const border = error ? color.danger.border : flag ? color.unverified.border : focused ? color.border.focus : color.border.strong;
+  const border = error ? color.danger.border : flag ? color.unverified.border : focused ? color.border.focus : color.border.subtle;
   return (
     <View style={styles.wrap}>
       <View style={styles.labelRow}>
-        <Text variant="subhead" tone="secondary" style={styles.label} nativeID={`${label}-label`}>
+        <Text variant="smallStrong" tone="secondary" style={styles.label} nativeID={`${label}-label`}>
           {label}
         </Text>
         {flag ? (
@@ -45,7 +45,7 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
         style={[
           styles.input,
           multiline && styles.multiline,
-          { borderColor: border, borderWidth: focused || error || flag ? 2 : 1.5, backgroundColor: flag ? color.unverified.bg : color.bg.canvas },
+          { borderColor: border, borderWidth: focused || error || flag ? 2 : 1, backgroundColor: flag ? color.unverified.bg : color.bg.surface },
           style,
         ]}
         {...rest}
@@ -66,12 +66,12 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
 const styles = StyleSheet.create({
   wrap: { gap: space.xs + 2 },
   labelRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.sm },
-  label: { fontWeight: '600' },
+  label: { flexShrink: 1 },
   flag: { fontWeight: '700' },
   input: {
     ...type.body,
     color: color.text.primary,
-    minHeight: touch.primary,
+    minHeight: touch.min + space.sm,
     borderRadius: radius.button,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,

@@ -9,6 +9,7 @@ import {
   EquipmentModelSchema,
   FixRecordDraftSchema,
   FixRecordSchema,
+  type FixRecordInput,
   JobDetailSchema,
   JobSchema,
   LibrarySearchSchema,
@@ -57,6 +58,7 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'POST', path: '/v1/sessions/{id}/close' },
   { method: 'GET', path: '/v1/sessions/{id}/fix-draft' },
   { method: 'GET', path: '/v1/fix-records/{id}' },
+  { method: 'PATCH', path: '/v1/fix-records/{id}' },
   { method: 'GET', path: '/v1/library/search', query: ['q', 'equipment_model_id'] },
   { method: 'GET', path: '/v1/library/pages/{id}' },
   { method: 'GET', path: '/v1/library/prefetch', query: ['asset_ids'] },
@@ -116,6 +118,8 @@ export async function getFixDraft(api: ApiClient, sessionId: string): Promise<{ 
 }
 
 export const getFixRecord = (api: ApiClient, id: string) => api.get(`/v1/fix-records/${id}`, FixRecordSchema);
+export const updateFixRecord = (api: ApiClient, id: string, version: number, idempotencyKey: string, body: Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>) =>
+  api.request('PATCH', `/v1/fix-records/${id}`, { body, ifMatch: version, idempotencyKey, schema: FixRecordSchema }).then(({ data }) => data);
 
 export const searchLibrary = (api: ApiClient, q: string, equipmentModelId?: string | null, signal?: AbortSignal) =>
   api.get('/v1/library/search', LibrarySearchSchema, { query: { q, equipment_model_id: equipmentModelId }, signal });

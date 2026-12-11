@@ -1,7 +1,8 @@
 import type { FaultCode, Page } from '@/api/schemas';
 
 import { Cache } from './cache';
-import { LocalStore, migrate } from './database';
+import { LocalStore, migrate, wipeTenantData } from './database';
+import { migrations } from './migrations';
 import { nodeDatabase } from './nodeDatabase.testutil';
 
 const model = '0190a6e4-0000-7000-8000-00000000d001';
@@ -33,13 +34,15 @@ const code: FaultCode = {
 async function setup() {
   const db = nodeDatabase();
   await migrate(db);
-  return Object.assign(new Cache(new LocalStore(db)), { db });
+  const cache = Object.assign(new Cache(new LocalStore(db)), { db });
+  await cache.putMeta('owner_user_id', 'tech');
+  return cache;
 }
 
 describe('Cache library', () => {
   it('finds fault codes and page text offline, escaping LIKE wildcards', async () => {
     const cache = await setup();
-    await cache.putLibrary(model, [page(1, 'Check the low pressure switch'), page(2, 'Fan motor wiring 50% speed')], [code]);
+    await cache.putLibrary('tech', model, [page(1, 'Check the low pressure switch'), page(2, 'Fan motor wiring 50% speed')], [code]);
     const found = await cache.searchOffline('e4');
     expect(found.faultCodes.map((c) => c.code)).toEqual(['E4']);
     const pages = await cache.searchOffline('pressure switch');
@@ -48,9 +51,74 @@ describe('Cache library', () => {
     expect((await cache.searchOffline('5_%')).pages).toEqual([]);
   });
 
+  it('filters offline results by model and keeps pages shared by two models', async () => {
+    const cache = await setup();
+    const secondModel = '0190a6e4-0000-7000-8000-00000000d002';
+    const shared = page(1, 'Pressure switch');
+    const other = { ...page(2, 'Pressure sensor'), document_id: 'second-manual' };
+    await cache.putLibrary('tech', model, [shared], [code]);
+    await cache.putLibrary('tech', secondModel, [shared, other], [code, { ...code, id: 'other-code', document_id: other.document_id, page_id: other.id }]);
+
+    const first = await cache.searchOffline('pressure', model);
+    expect(first.pages.map((p) => p.id)).toEqual([shared.id]);
+    expect(first.faultCodes.map((c) => c.id)).toEqual([code.id]);
+    const second = await cache.searchOffline('pressure', secondModel);
+    expect(second.pages).toHaveLength(2);
+    expect(second.faultCodes).toHaveLength(2);
+    expect((await cache.searchOffline('pressure')).pages).toHaveLength(2);
+    await cache.putLibrary('tech', secondModel, [other], []);
+    expect((await cache.searchOffline('pressure', secondModel)).pages.map(p => p.id)).toEqual([other.id]);
+    expect((await cache.searchOffline('pressure', model)).pages.map(p => p.id)).toEqual([shared.id]);
+  });
+
+  it('lists real saved pages, grouped by manual and filtered by model', async () => {
+    const cache = await setup();
+    const secondModel = 'second-model';
+    const shared = page(2);
+    const other = { ...page(3), document_id: 'another-manual', document_title: 'Another manual' };
+    await cache.putLibrary('tech', model, [shared, page(1)], []);
+    await cache.putLibrary('tech', secondModel, [shared, other], []);
+
+    expect((await cache.listSavedPages()).map((p) => p.id)).toEqual([page(1).id, shared.id, other.id]);
+    expect((await cache.listSavedPages(model)).map((p) => p.id)).toEqual([page(1).id, shared.id]);
+    expect((await cache.listSavedPages(secondModel)).map((p) => p.id)).toEqual([shared.id, other.id]);
+    expect(await cache.listSavedPages('unknown-model')).toEqual([]);
+  });
+
+  it('upgrades saved code citations and removes their model links on sign-out', async () => {
+    const db = nodeDatabase();
+    await db.execAsync(migrations[0]!);
+    await db.execAsync('PRAGMA user_version = 1');
+    await db.runAsync(
+      'INSERT INTO cached_fault_codes VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [code.id, model, code.code, code.meaning, '[]', code.page_id, code.document_title, code.page_number],
+    );
+    for (const n of [1, 2]) {
+      await db.runAsync(
+        'INSERT INTO cached_pages VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)',
+        [page(n).id, code.document_id, 'first-model', code.document_title, n, 'spec', 'compressor', '[]', '2026-01-01'],
+      );
+    }
+    await migrate(db);
+    const store = new LocalStore(db);
+    const cache = new Cache(store);
+    expect((await cache.searchOffline(code.code, model)).faultCodes).toHaveLength(1);
+    expect((await cache.searchOffline('compressor', model)).pages).toHaveLength(2);
+    await wipeTenantData(store);
+    expect(await store.all('SELECT * FROM cached_model_pages')).toEqual([]);
+  });
+
+  it('discards a library response that arrives after the account changes', async () => {
+    const cache = await setup();
+    await cache.putMeta('owner_user_id', 'next-tech');
+    expect(await cache.putLibrary('tech', model, [page(1)], [code])).toBe(false);
+    expect(await cache.pageCount()).toBe(0);
+    expect((await cache.searchOffline(code.code)).faultCodes).toEqual([]);
+  });
+
   it('serves a saved page with its warnings and saved image', async () => {
     const cache = await setup();
-    await cache.putLibrary(model, [page(1)], []);
+    await cache.putLibrary('tech', model, [page(1)], []);
     expect(await cache.page(page(1).id)).toMatchObject({ number: 1, warnings: ['Disconnect power'], image_url: null });
     await cache.setPageImage(page(1).id, 'file:///cache/pages/1.png', 1000);
     expect((await cache.page(page(1).id))?.image_url).toBe('file:///cache/pages/1.png');
@@ -58,14 +126,14 @@ describe('Cache library', () => {
 
   it('lists pages that still need their image', async () => {
     const cache = await setup();
-    await cache.putLibrary(model, [page(1), page(2)], []);
+    await cache.putLibrary('tech', model, [page(1), page(2)], []);
     await cache.setPageImage(page(1).id, 'file:///cache/pages/1.png', 1000);
     expect(await cache.pagesWithoutImages([page(1).id, page(2).id, 'missing'])).toEqual([page(2).id]);
   });
 
   it('evicts least recently used images until under budget, sparing pages in use', async () => {
     const cache = await setup();
-    await cache.putLibrary(model, [page(1), page(2), page(3)], []);
+    await cache.putLibrary('tech', model, [page(1), page(2), page(3)], []);
     for (const n of [1, 2, 3]) {
       await cache.setPageImage(page(n).id, `file:///cache/pages/${n}.png`, 100);
       await cache.db.runAsync('UPDATE cached_pages SET last_accessed_at = ? WHERE id = ?', [`2026-12-0${4 - n}T00:00:00Z`, page(n).id]);

@@ -1,11 +1,10 @@
+import type { ReactNode } from 'react';
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
 
 import type { Citation, StoredStepCard } from '@/api/schemas';
-import { Banner, Chip, color, Icon, radius, space, Text, type IconName } from '@/ui';
-
-import { formatNumber, unitLabel } from './units';
+import { Banner, color, Icon, PressableScale, radius, space, Text, touch, type IconName } from '@/ui';
 
 export const stepKindLook: Record<StoredStepCard['kind'], { label: string; icon: IconName }> = {
   test: { label: 'Measure', icon: 'gauge' },
@@ -13,11 +12,6 @@ export const stepKindLook: Record<StoredStepCard['kind'], { label: string; icon:
   ask: { label: 'Question', icon: 'comment-question-outline' },
   conclude: { label: 'Conclusion', icon: 'flag-checkered' },
 };
-
-export function expectedText(expected: NonNullable<StoredStepCard['expected']>): string {
-  const tolerance = expected.tolerance !== undefined ? ` ± ${formatNumber(expected.tolerance)}` : '';
-  return `${formatNumber(expected.value)}${tolerance} ${unitLabel(expected.unit)}`;
-}
 
 function citationLabel(citation: Citation): string {
   return citation.label ?? (citation.source === 'page' ? 'Manual page' : 'Past fix');
@@ -31,32 +25,38 @@ export function openCitation(citation: Citation) {
   }
 }
 
-/** Where the step came from; unverified sources are dashed and say so. */
-export function Citations({ card }: { card: StoredStepCard }) {
+/** A citation opens the actual page or fix, including when viewed from a draft. */
+export function Citations({ card, compact = false, testIDPrefix }: { card: StoredStepCard; compact?: boolean; testIDPrefix?: string }) {
   if (card.citations.length === 0) {
-    return (
-      <View style={styles.citations}>
+    return compact ? null : (
+      <View style={styles.sourceRow}>
         <Icon name="book-off-outline" size={18} tint={color.unverified.text} />
-        <Text variant="footnote" tone="unverified">
-          No manual page backs this step.
-        </Text>
+        <Text variant="footnote" tone="unverified" style={styles.flex}>No manual page backs this step.</Text>
       </View>
     );
   }
   return (
-    <View style={styles.citations}>
+    <View>
       {card.citations.map((citation, index) => {
         const verified = citation.verified !== false && !card.unverified_claims;
+        const label = citationLabel(citation) + (verified ? '' : ' · not confirmed');
         return (
-          <Chip
+          <PressableScale
             key={`${citation.id}-${index}`}
-            label={verified ? citationLabel(citation) : `${citationLabel(citation)} · not confirmed`}
-            icon={verified ? (citation.source === 'page' ? 'book-check-outline' : 'clipboard-check-outline') : 'alert-outline'}
-            tone={verified ? 'verified' : 'unverified'}
-            dashed={!verified}
-            onPress={() => openCitation(citation)}
+            accessibilityRole="button"
+            accessibilityLabel={label}
             accessibilityHint={citation.claim}
-          />
+            onPress={() => openCitation(citation)}
+            style={styles.sourceRow}
+            testID={testIDPrefix ? `${testIDPrefix}-${index}` : undefined}
+          >
+            <Icon name={citation.source === 'page' ? 'book-open-page-variant-outline' : 'clipboard-text-outline'} size={20} tint={verified ? color.action.primary : color.unverified.text} />
+            <View style={styles.sourceText}>
+              <Text variant="subhead" tone={verified ? 'action' : 'unverified'}>{label}</Text>
+              {!compact && citation.claim ? <Text variant="callout" tone="secondary">{citation.claim}</Text> : null}
+            </View>
+            <Icon name="arrow-top-right" size={17} tint={color.action.primary} />
+          </PressableScale>
         );
       })}
     </View>
@@ -69,7 +69,11 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
     return null;
   }
   return (
-    <Banner tone="safety" title="Safety first" testID="safety">
+    <View style={styles.safety} accessibilityRole="alert" testID="safety">
+      <View style={styles.safetyHeading}>
+        <Icon name="shield-alert-outline" size={22} tint={color.safety.text} />
+        <Text variant="headline" tone="safety">Safety first</Text>
+      </View>
       <View style={styles.safetyList}>
         {card.safety.map((line) => {
           // "Electrical hazard: use LOTO…": the hazard is what the eye looks for.
@@ -98,77 +102,76 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
           </Text>
         ) : null}
       </View>
-    </Banner>
+    </View>
   );
 }
 
-export function StepCardView({ card }: { card: StoredStepCard }) {
+export function CardNotices({ card, includeSafety = true }: { card: StoredStepCard; includeSafety?: boolean }) {
+  return (
+    <>
+      {includeSafety ? <SafetyNote card={card} /> : null}
+      {card.unverified_claims ? (
+        <Banner tone="unverified" title="Check before you act">Part of this step is not confirmed by the manuals on file.</Banner>
+      ) : null}
+      {card.escalation ? (
+        <Banner tone="info" icon="account-hard-hat-outline" title="Consider escalating">This may need a senior technician or the manufacturer’s support line.</Banner>
+      ) : null}
+    </>
+  );
+}
+
+function ExampleDisplay() {
+  return (
+    <View style={styles.displayExample}>
+      <View style={styles.controller}>
+        <View style={styles.display}>
+          <Text style={styles.displayCaption}>CONTROLLER ALERT</Text>
+          <View style={styles.displayAlert}><Icon name="alert-outline" size={17} tint="#91F5D0" /><Text style={styles.displayMessage}>CHECK FILTER</Text></View>
+        </View>
+        <View style={styles.keys}>
+          {Array.from({ length: 5 }, (_, index) => <View key={index} style={styles.key} />)}
+        </View>
+      </View>
+      <Text variant="footnote" tone="secondary">Example display</Text>
+    </View>
+  );
+}
+
+export function StepCardView({ card, expected }: { card: StoredStepCard; expected?: ReactNode }) {
   const look = stepKindLook[card.kind];
   return (
     <Animated.View key={card.seq} entering={FadeInDown.duration(320).springify().damping(18).reduceMotion(ReduceMotion.System)} style={styles.card} testID="step-card">
-      <SafetyNote card={card} />
+      <CardNotices card={card} />
 
-      <View style={styles.kicker}>
-        <View style={styles.kickerIcon}>
-          <Icon name={look.icon} size={16} tint={color.action.onSecondary} />
-        </View>
-        <Text variant="kicker" tone="action" accessibilityRole="header">
-          {`Step ${card.step_number} · ${look.label}`}
-        </Text>
-      </View>
-      <Text variant="title1" testID="step-title">
-        {card.title}
+      <Text variant="kicker" tone="action" accessibilityRole="header" style={styles.kicker}>
+        {`${String(card.step_number).padStart(2, '0')}    /    ${look.label.toUpperCase()}`}
       </Text>
-      <Text variant="body" style={styles.instruction}>
-        {card.instruction}
-      </Text>
-
-      {card.expected ? (
-        <View style={styles.expected} accessibilityLabel={`Expected ${expectedText(card.expected)}`}>
-          <Icon name="target" size={22} tint={color.action.primary} />
-          <Text variant="callout" tone="secondary">
-            Expected
-          </Text>
-          <Text variant="headline" style={styles.tabular}>
-            {expectedText(card.expected)}
-          </Text>
-        </View>
-      ) : null}
-
-      {card.unverified_claims ? (
-        <Banner tone="unverified" title="Check before you act">
-          Part of this step is not confirmed by the manuals on file.
-        </Banner>
-      ) : null}
-      {card.escalation ? (
-        <Banner tone="info" icon="account-hard-hat-outline" title="Consider escalating">
-          This may need a senior technician or the manufacturer’s support line.
-        </Banner>
-      ) : null}
-
+      <Text variant="title1" testID="step-title" style={styles.title}>{card.title}</Text>
+      <Text variant="body" tone="secondary">{card.instruction}</Text>
+      {expected}
+      {card.kind === 'inspect' && /alert|display|controller/i.test(card.title) && /filter/i.test(card.title) ? <ExampleDisplay /> : null}
       <Citations card={card} />
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: space.md },
-  safetyList: { gap: space.xs },
+  card: { gap: 10 },
+  safety: { backgroundColor: color.safety.bg, borderLeftWidth: 4, borderLeftColor: color.safety.border, borderRadius: radius.sm, padding: space.md, gap: space.sm },
+  safetyHeading: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  safetyList: { gap: space.sm },
   safetyRow: { flexDirection: 'row', gap: space.sm },
   flex: { flex: 1 },
-  kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
-  kickerIcon: { width: 28, height: 28, borderRadius: 8, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
-  instruction: { fontSize: 19, lineHeight: 28 },
-  expected: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    alignSelf: 'flex-start',
-    backgroundColor: color.bg.surface,
-    borderRadius: radius.button,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  tabular: { fontVariant: ['tabular-nums'] },
-  citations: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
+  kicker: { fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55 },
+  title: { fontSize: 30, lineHeight: 35, letterSpacing: -1.25 },
+  displayExample: { alignItems: 'center', backgroundColor: '#F0F3FE', paddingVertical: 18, paddingHorizontal: 16, borderRadius: 22, gap: 9 },
+  controller: { width: '80%', maxWidth: 250, backgroundColor: color.bg.canvas, borderRadius: 16, padding: 12, gap: 9 },
+  display: { backgroundColor: color.offline.bg, borderRadius: 8, padding: 10, gap: 6 },
+  displayAlert: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  displayCaption: { color: '#C6D0E2', fontFamily: 'GeistMono-500', fontSize: 12, lineHeight: 16 },
+  displayMessage: { color: '#91F5D0', fontFamily: 'GeistMono-500', fontSize: 14, lineHeight: 18, flexShrink: 1 },
+  keys: { flexDirection: 'row', gap: 7 },
+  key: { flex: 1, height: 13, borderRadius: 4, backgroundColor: color.bg.sunken },
+  sourceRow: { flexDirection: 'row', gap: space.md, alignItems: 'center', minHeight: touch.min, paddingVertical: space.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border.subtle },
+  sourceText: { flex: 1, gap: space.xs },
 });
