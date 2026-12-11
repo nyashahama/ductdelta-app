@@ -3,7 +3,7 @@ import type { JobDetail } from '@/api/schemas';
 import { workday, resumeTarget, distinctJobs } from './day';
 
 const visit: JobDetail = {
-  id: 'visit', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
+  id: 'visit', assigned_to: 'me', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
   session: { id: 'step', job_id: 'visit', status: 'active', created_at: '2026-12-11T06:01:00Z' },
 };
 const closed: JobDetail = { ...visit, id: 'done', status: 'closed', closed_at: '2026-12-11T08:00:00Z', fix_record_id: 'report' };
@@ -16,15 +16,22 @@ it('keeps the active assignment first and shows completed work newest first', ()
 });
 
 it('never resumes a job after local close, cancellation, or stale session details', () => {
-  expect(resumeTarget(visit, visit)).toEqual({ kind: 'session', id: 'step' });
-  expect(resumeTarget({ ...visit, pending: 'close' }, visit)).toBeNull();
-  expect(resumeTarget({ ...visit, pending: 'cancel' }, visit)).toBeNull();
-  expect(resumeTarget(closed, visit)).toBeNull();
-  expect(resumeTarget(closed, closed)).toEqual({ kind: 'report', id: 'report' });
-  expect(resumeTarget({ ...closed, status: 'cancelled' }, closed)).toBeNull();
+  expect(resumeTarget(visit, visit, 'me')).toEqual({ kind: 'session', id: 'step' });
+  expect(resumeTarget({ ...visit, pending: 'close' }, visit, 'me')).toBeNull();
+  expect(resumeTarget({ ...visit, pending: 'cancel' }, visit, 'me')).toBeNull();
+  expect(resumeTarget(closed, visit, 'me')).toBeNull();
+  expect(resumeTarget(closed, closed, 'me')).toEqual({ kind: 'report', id: 'report' });
+  expect(resumeTarget({ ...closed, status: 'cancelled' }, closed, 'me')).toBeNull();
 });
 
 it('shows each job once when the server order changes between pages', () => {
   expect(distinctJobs([{ items: [closed, visit] }, { items: [visit, { ...closed, id: 'past' }] }])
     .map(job => job.id)).toEqual(['done', 'visit', 'past']);
+});
+
+it('only offers to resume an assigned diagnosis in the team list', () => {
+  const teamVisit = { ...visit, assigned_to: 'other' };
+  expect(resumeTarget(teamVisit, teamVisit, 'me')).toBeNull();
+  expect(resumeTarget(teamVisit, { ...teamVisit, assigned_to: 'me' }, 'me')).toBeNull();
+  expect(resumeTarget(teamVisit, teamVisit, 'other')).toEqual({ kind: 'session', id: 'step' });
 });

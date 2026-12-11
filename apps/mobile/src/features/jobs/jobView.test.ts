@@ -1,8 +1,7 @@
-import { ApiError } from '@/api/errors';
 import type { JobDetail } from '@/api/schemas';
 import type { OutboxRow } from '@/offline/outbox';
 
-import { jobView } from './jobView';
+import { jobActions, jobView } from './jobView';
 import { localJobs, mergeJobs } from './queries';
 
 const jobId = '0190a6e4-0000-7000-8000-000000000001';
@@ -40,13 +39,13 @@ const server: JobDetail = {
 describe('jobView', () => {
   it('shows a job created on this phone before the server knows it', () => {
     const rows = [row(1, 'POST', '/v1/jobs', { id: jobId, reported_fault: 'No heat' })];
-    const view = jobView(jobId, undefined, new ApiError(404, { code: 'not_found' }), rows);
+    const view = jobView(jobId, undefined, rows);
     expect(view?.local).toBe(true);
     expect(view?.job).toMatchObject({ id: jobId, status: 'open', reported_fault: 'No heat', version: 1 });
   });
 
   it('returns nothing for an unknown job', () => {
-    expect(jobView(jobId, undefined, new ApiError(404, { code: 'not_found' }), [])).toBeNull();
+    expect(jobView(jobId, undefined, [])).toBeNull();
   });
 
   it('lays a queued unit over the server copy', () => {
@@ -54,19 +53,19 @@ describe('jobView', () => {
       row(1, 'POST', '/v1/assets', { id: assetId, manufacturer_text: 'Carrier', model_text: '48TC', serial: 'X1' }, assetId),
       row(2, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId }),
     ];
-    const view = jobView(jobId, server, null, rows);
+    const view = jobView(jobId, server, rows);
     expect(view?.local).toBe(false);
     expect(view?.pendingAsset).toMatchObject({ id: assetId, manufacturer_text: 'Carrier', model_text: '48TC', serial: 'X1', pending: true });
   });
 
   it('drops the overlay once the server has the unit', () => {
     const rows = [row(2, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId })];
-    const view = jobView(jobId, { ...server, asset_id: assetId }, null, rows);
+    const view = jobView(jobId, { ...server, asset_id: assetId }, rows);
     expect(view?.pendingAsset).toBeNull();
   });
 
   it('notices a queued close-out', () => {
-    const view = jobView(jobId, server, null, [row(1, 'POST', `/v1/jobs/${jobId}/close`, { fix_record: {} })]);
+    const view = jobView(jobId, server, [row(1, 'POST', `/v1/jobs/${jobId}/close`, { fix_record: {} })]);
     expect(view?.pendingClose).toBe(true);
   });
 
@@ -74,20 +73,20 @@ describe('jobView', () => {
     const job: JobDetail = { ...server, status: 'in_progress',
       session: { id: 's1', job_id: jobId, created_at: server.opened_at, status: 'active' } };
     const close = row(1, 'POST', '/v1/sessions/s1/close', {}, 's1');
-    expect(jobView(jobId, job, null, [close])?.pendingClose).toBe(true);
-    expect(jobView(jobId, server, null, [close])?.pendingClose).toBe(false);
-    expect(jobView(jobId, job, null, [{ ...close, status: 'needs_attention' }])?.pendingClose).toBe(false);
+    expect(jobView(jobId, job, [close])?.pendingClose).toBe(true);
+    expect(jobView(jobId, server, [close])?.pendingClose).toBe(false);
+    expect(jobView(jobId, job, [{ ...close, status: 'needs_attention' }])?.pendingClose).toBe(false);
   });
 
   it('notices a queued cancellation until the server refuses it', () => {
     const cancel = (status: OutboxRow['status']) => [row(1, 'POST', `/v1/jobs/${jobId}/cancel`, {}, jobId, status)];
-    expect(jobView(jobId, server, null, cancel('pending'))?.pendingCancel).toBe(true);
-    expect(jobView(jobId, server, null, cancel('needs_attention'))?.pendingCancel).toBe(false);
-    expect(jobView(jobId, server, null, [])?.pendingCancel).toBe(false);
+    expect(jobView(jobId, server, cancel('pending'))?.pendingCancel).toBe(true);
+    expect(jobView(jobId, server, cancel('needs_attention'))?.pendingCancel).toBe(false);
+    expect(jobView(jobId, server, [])?.pendingCancel).toBe(false);
   });
 
   it('flags the saved copy it is showing', () => {
-    const view = jobView(jobId, { ...server, _offline: { savedAt: '2026-12-11T07:00:00Z' } } as JobDetail, null, []);
+    const view = jobView(jobId, { ...server, _offline: { savedAt: '2026-12-11T07:00:00Z' } } as JobDetail, []);
     expect(view?.offlineCopy).toBe('2026-12-11T07:00:00Z');
   });
 });
@@ -124,5 +123,47 @@ describe('mergeJobs', () => {
   it('leaves a refused cancellation to Needs attention', () => {
     const rows = [row(1, 'POST', `/v1/jobs/${jobId}/cancel`, {}, jobId, 'needs_attention')];
     expect(mergeJobs([server], rows)[0]?.pending).toBeUndefined();
+  });
+});
+
+it('keeps the last confirmed unit usable when an offline reassignment was rejected', () => {
+  const old = { ...server, asset_id: 'confirmed' };
+  const rejected = row(1, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId }, jobId, 'needs_attention');
+  expect(jobView(jobId, old, [rejected])?.pendingAsset).toBeNull();
+});
+
+it('shows a local job as closing until replay confirms it', () => {
+  const create = row(1, 'POST', '/v1/jobs', { id: jobId });
+  const close = row(2, 'POST', `/v1/jobs/${jobId}/close`, { fix_record: {} });
+  expect(mergeJobs([], [create, close])).toMatchObject([{ id: jobId, pending: 'close', local: 'waiting' }]);
+});
+
+it('never offers a rejected job as an ordinary local job', () => {
+  const create = row(1, 'POST', '/v1/jobs', { id: jobId }, jobId, 'needs_attention');
+  expect(jobView(jobId, undefined, [create])).toMatchObject({ rejectedChange: create.id, local: true });
+});
+
+describe('jobActions', () => {
+  const self = { id: 'me', role: 'lead' as const };
+  const assigned = { ...server, status: 'in_progress' as const, assigned_to: self.id, asset_id: assetId };
+  const session = { id: 's1', job_id: jobId, status: 'active' as const, created_at: server.opened_at };
+  const actionsFor = (job: JobDetail, rows: OutboxRow[] = []) => jobActions(jobView(jobId, job, rows)!, self);
+
+  it('keeps another technician’s diagnosis and close-out out of the team viewer', () => {
+    expect(actionsFor({ ...assigned, assigned_to: 'other', session })).toMatchObject({ mine: false, open: false, start: false, close: false, identify: false });
+    expect(actionsFor({ ...assigned, session })).toMatchObject({ mine: true, open: true, start: false, close: false, identify: false });
+  });
+
+  it('allows linking after abandonment, but protects confirmed repairs when reopened', () => {
+    expect(actionsFor({ ...assigned, session: { ...session, status: 'abandoned' } })).toMatchObject({ start: true, identify: true, cancel: false, close: true });
+    expect(actionsFor({ ...assigned, fix_record_id: 'fix' })).toMatchObject({ start: true, identify: false, cancel: false });
+  });
+
+  it('prevents conflicting changes while linking, closing or cancelling', () => {
+    const patch = row(1, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: 'new' });
+    expect(actionsFor(assigned, [patch])).toMatchObject({ start: false, identify: false, cancel: false, close: false });
+    for (const action of ['close', 'cancel']) {
+      expect(actionsFor(assigned, [row(1, 'POST', `/v1/jobs/${jobId}/${action}`, {})])).toMatchObject({ open: false, start: false, identify: false, close: false, cancel: false });
+    }
   });
 });

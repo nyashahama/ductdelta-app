@@ -25,12 +25,12 @@ function useDayData() {
     const detail = details.get(job.id);
     return detail && hasPendingClose(detail, rows) ? { ...job, pending: 'close' as const } : job;
   });
-  const active = loaded && upcoming.find(job => resumeTarget(job, details.get(job.id))?.kind === 'session');
-  const last = history.find(job => job.status === 'closed');
+  const active = loaded && upcoming.find(job => resumeTarget(job, details.get(job.id), user.id)?.kind === 'session');
+  const last = history.find(job => job.status === 'closed' && job.assigned_to === user.id);
   const recent = last && last.closed_at && new Date(last.closed_at).toDateString() === new Date().toDateString() ? last : undefined;
   const current = active || recent;
   const detail = current && details.get(current.id);
-  const target = current && resumeTarget(current, detail);
+  const target = current && resumeTarget(current, detail, user.id);
   function resume() {
     if (target?.kind === 'session') router.push({ pathname: '/session/[id]', params: { id: target.id } });
     else if (target?.kind === 'report') router.push({ pathname: '/fix/[id]', params: { id: target.id } });

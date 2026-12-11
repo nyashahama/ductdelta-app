@@ -13,8 +13,9 @@ export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Ca
   const fault = job.reported_fault?.trim();
   const title = site || fault || equipmentName(detail?.asset) || 'New job';
   const subtitle = (site && fault) || equipmentName(detail?.asset) || 'Unit not identified';
-  const state = job.local === 'rejected' ? 'Not accepted' : job.local ? 'Waiting to send' :
-    job.pending === 'cancel' ? 'Cancelling · Waiting to send' : job.pending ? 'Closing · Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
+  const state = job.local === 'rejected' ? 'Not accepted' :
+    job.pending === 'cancel' ? 'Cancelling · Waiting to send' : job.pending ? 'Closing · Waiting to send' :
+    job.local ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
   return (
     <PressableScale testID={`job-${job.id}`} onPress={onPress} accessibilityRole="button"
       accessibilityLabel={[fault, site, subtitle, state].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}

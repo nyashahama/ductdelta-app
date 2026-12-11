@@ -4,9 +4,10 @@ import { StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
+import { useSignedIn } from '@/auth/session';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDraft } from '@/features/assets/siteDraft';
-import { jobView } from '@/features/jobs/jobView';
+import { jobActions, jobView } from '@/features/jobs/jobView';
 import { useJob } from '@/features/jobs/queries';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { useSubmit } from '@/features/jobs/useSubmit';
@@ -18,6 +19,7 @@ import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '
 
 export default function JobDetailScreen() {
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
+  const { user } = useSignedIn();
   const siteDraft = useSiteDraft(id);
   const query = useJob(id);
   const { rows, loaded } = useOutboxRows();
@@ -29,12 +31,12 @@ export default function JobDetailScreen() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const view = id ? jobView(id, query.data, query.error, rows) : null;
+  const view = id ? jobView(id, query.data, rows) : null;
   const historicFix = fromHistory === 'true' ? view?.job.fix_record_id : null;
   useEffect(() => {
     if (historicFix) router.replace({ pathname: '/fix/[id]', params: { id: historicFix, fromHistory: 'true' } });
   }, [historicFix]);
-  if (!view) {
+  if (!view || !loaded) {
     if (query.isPending || !loaded) {
       return <Loading label="Loading job" />;
     }
@@ -46,15 +48,18 @@ export default function JobDetailScreen() {
   }
 
   const { job, pendingAsset } = view;
-  const asset = job.asset ?? null;
+  const actions = jobActions(view, user);
+  const { open } = actions;
+  const asset = pendingAsset ? null : job.asset ?? null;
   const session = job.session ?? null;
-  const status = view.pendingCancel
-    ? ({ label: 'Cancelling', tone: 'neutral', icon: 'close-circle-outline' } as const)
-    : jobStatusLook(view.pendingClose ? 'closed' : job.status);
-  const open = (job.status === 'open' || job.status === 'in_progress') && !view.pendingClose && !view.pendingCancel;
-  const waiting = view.local || view.pendingClose || view.pendingCancel;
-  const unitName = equipmentName(asset) ?? (pendingAsset ? equipmentName(pendingAsset) : null);
-  const hasUnit = !!asset || !!pendingAsset;
+  const status = view.rejectedChange
+    ? ({ label: 'Not accepted', tone: 'danger', icon: 'alert-circle-outline' } as const)
+    : view.pendingCancel || view.pendingClose
+      ? ({ label: view.pendingCancel ? 'Cancelling' : 'Closing', tone: 'neutral', icon: 'clock-outline' } as const)
+      : jobStatusLook(job.status);
+  const waiting = !view.rejectedChange && (view.local || view.pendingClose || view.pendingCancel || !!pendingAsset);
+  const unitName = equipmentName(pendingAsset ?? asset);
+  const hasUnit = !!job.asset_id || !!pendingAsset;
   const activeSession = session && (session.status === 'active' || session.status === 'concluded') ? session : null;
 
   async function chooseAsset(assetId: string) {
@@ -103,7 +108,6 @@ export default function JobDetailScreen() {
   }
 
   const visitName = asset?.site_name ?? siteDraft?.name ?? unitName ?? 'Job details';
-  const canManage = open && !activeSession;
   function identify(mode?: 'manual') {
     router.push({
       pathname: '/job/[id]/identify',
@@ -119,7 +123,12 @@ export default function JobDetailScreen() {
   }
 
   let primary: { label: string; icon: 'camera-outline' | 'play' | 'arrow-right' | 'clipboard-check-outline' | 'file-document-outline'; onPress: () => void; disabled?: boolean } | null = null;
-  if (open && !hasUnit) {
+  if (view.rejectedChange) {
+    const change = view.rejectedChange;
+    primary = { label: 'Review unsent job', icon: 'arrow-right', onPress: () => router.push({ pathname: '/sync/attention', params: { change } }) };
+  } else if (view.pendingClose || view.pendingCancel || pendingAsset) {
+    primary = { label: 'View sync status', icon: 'arrow-right', onPress: () => router.push('/sync') };
+  } else if (actions.identify && !hasUnit) {
     primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
   } else if (open && activeSession?.status === 'concluded') {
     primary = { label: 'Review repair', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id: activeSession.id } }) };
@@ -129,7 +138,7 @@ export default function JobDetailScreen() {
     primary = {
       label: online ? 'Start diagnosis' : 'Diagnosis needs a connection',
       icon: 'arrow-right',
-      disabled: !online || view.local || !!pendingAsset,
+      disabled: !online || !actions.start,
       onPress: () => router.push({ pathname: '/job/[id]/start', params: { id: job.id } }),
     };
   } else if (job.fix_record_id) {
@@ -147,7 +156,7 @@ export default function JobDetailScreen() {
         footer={
           <>
             {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={primary.disabled} onPress={primary.onPress} testID="job-primary" /> : null}
-            {canManage && hasUnit ? <Button label="Close without diagnosis" variant="quiet" block onPress={manualClose} testID="close-without-session" /> : null}
+            {actions.close ? <Button label="Close without diagnosis" variant="quiet" block onPress={manualClose} testID="close-without-session" /> : null}
           </>
         }
       >
@@ -171,7 +180,10 @@ export default function JobDetailScreen() {
             {unitName && unitName !== visitName ? <Text variant="subhead" tone="inverse">{unitName}</Text> : null}
           </View>
         </View>
-        {view.local ? <Text variant="callout" tone="secondary">Saved on this phone. Your team sees it once it sends.</Text> : null}
+        {!actions.mine && (job.status === 'open' || job.status === 'in_progress') ? (
+          <Banner tone="info" icon="account-outline">This visit is assigned to another technician. They can work on the diagnosis and close the job.</Banner>
+        ) : null}
+        {view.rejectedChange ? <Text tone="danger">The server could not accept this job. Review the details before continuing.</Text> : view.local ? <Text variant="callout" tone="secondary">Saved on this phone. Your team sees it once it sends.</Text> : null}
 
         {asset ? (
           <>
@@ -184,7 +196,9 @@ export default function JobDetailScreen() {
           </>
         ) : pendingAsset ? (
           <ListRow icon="layers-outline" title={unitName || 'Equipment'} subtitle={pendingAsset.serial || 'Saved on this phone'} trailing={<Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" />} />
-        ) : open ? (
+        ) : job.asset_id ? (
+          <ListRow icon="layers-outline" title="Equipment linked" subtitle="Reconnect to load the unit details." />
+        ) : actions.identify ? (
           <>
             <ListRow icon="text-recognition" title="Identify equipment" subtitle="Scan the plate or select a saved unit" onPress={() => identify()} />
             <Divider />
@@ -202,13 +216,13 @@ export default function JobDetailScreen() {
               icon="stethoscope"
               title={sessionStatusLabel(session.status)}
               subtitle={session.step_count ? `${session.step_count} ${session.step_count === 1 ? 'step' : 'steps'} · ${relativeTime(session.created_at)}` : relativeTime(session.created_at)}
-              onPress={activeSession ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } }) : undefined}
+              onPress={open && activeSession ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } }) : undefined}
             />
           </>
         ) : null}
 
-        {canManage && hasUnit ? <ListRow icon="swap-horizontal" title="Change equipment" onPress={() => setPicking(true)} /> : null}
-        {canManage && !session && !view.local ? (
+        {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title="Change equipment" onPress={() => setPicking(true)} /> : null}
+        {actions.cancel ? (
           <>
             <ListRow icon="dots-horizontal" title="Manage job" onPress={() => setShowActions((current) => !current)} />
             {showActions ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setConfirmCancel(true)} /> : null}

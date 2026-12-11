@@ -38,7 +38,7 @@ export default function Identify() {
   const online = useOnline();
   const query = useJob(id);
   const rows = useOutbox();
-  const view = id ? jobView(id, query.data, query.error, rows) : null;
+  const view = id ? jobView(id, query.data, rows) : null;
   const [phase, setPhase] = useState<Phase>(() => mode === 'manual'
     ? { step: 'review', photo: null, photoKey: null, result: null, note: null, attempt: 0 }
     : { step: 'camera' });

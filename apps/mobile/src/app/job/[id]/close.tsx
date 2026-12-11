@@ -19,7 +19,7 @@ export default function CloseJob() {
   const queryClient = useQueryClient();
   const query = useJob(id);
   const { rows, loaded } = useOutboxRows();
-  const view = id && loaded ? jobView(id, query.data, query.error, rows) : null;
+  const view = id && loaded ? jobView(id, query.data, rows) : null;
 
   if (!view) {
     return <Loading label="Loading job" />;

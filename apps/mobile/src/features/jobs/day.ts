@@ -26,11 +26,12 @@ export function workday(jobs: JobListItem[]) {
 }
 
 /** Never offer an earlier session from cached details once the job has ended. */
-export function resumeTarget(job: JobListItem, detail?: JobDetail) {
+export function resumeTarget(job: JobListItem, detail: JobDetail | undefined, userId: string) {
   if (job.pending || !detail || job.id !== detail.id || job.status !== detail.status) return null;
   if (job.status === 'closed' && detail.fix_record_id) {
     return { kind: 'report', id: detail.fix_record_id } as const;
   }
+  if (job.assigned_to !== userId || detail.assigned_to !== userId) return null;
   const session = detail.session;
   if (job.status === 'in_progress' && session?.job_id === job.id && (session.status === 'active' || session.status === 'concluded')) {
     return { kind: 'session', id: session.id } as const;

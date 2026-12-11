@@ -136,7 +136,8 @@ export function mergeJobs(server: Job[] | undefined, rows: OutboxRow[]): JobList
       pending.set(ending[1] ?? '', ending[2] as 'cancel' | 'close');
     }
   }
-  return [...localJobs(rows).filter((j) => !known.has(j.id)), ...(server ?? []).map((j) => (pending.has(j.id) ? { ...j, pending: pending.get(j.id) } : j))];
+  return [...localJobs(rows).filter((j) => !known.has(j.id)), ...(server ?? [])]
+    .map((j) => (pending.has(j.id) ? { ...j, pending: pending.get(j.id) } : j));
 }
 
 export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): JobListItem[] {

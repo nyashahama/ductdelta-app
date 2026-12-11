@@ -325,6 +325,12 @@ The other tabs keep a shortcut to the active visit or today’s latest report.
 New job is always available from the dock. Pending cancellations and closures
 stay in the queue until the server responds. A pending close blocks resuming
 the visit, including when the close was submitted through the session endpoint.
+A lead or admin can see team jobs. Only the assignee gets a shortcut to
+continue a diagnosis or close the job. A refused job opens the change that
+needs review. A rejected unit change leaves the confirmed unit in place.
+While replacing a unit, show the new selection and wait for confirmation
+before starting a diagnosis or closing against it. A previous repair locks
+the unit. An abandoned diagnosis by itself does not.
 
 The four images bundled with Studio are illustrative artwork. The API supplies
 the signed-in user, site, equipment and visit data. Only photos selected or
