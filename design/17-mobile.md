@@ -289,6 +289,11 @@ Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
 
 ### Field screens
 
+Sign-in uses the system email and one-time-code fields. The address stays visible
+beside Change email. The sixth digit submits the code. A connection failure keeps
+the entered digits available for retry. A local phone review can prefill its synthetic
+address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary API.
+
 Jobs groups work by In progress, Open and Finished. Each job is one Material 3
 list item. The reported fault leads, followed by the site and equipment when known.
 The fault wraps. Finished jobs show Closed or Cancelled, and the timestamp describes
