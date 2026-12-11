@@ -1,0 +1,31 @@
+package app
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+func TestValidateTechEventBoundary(t *testing.T) {
+	valid := domain.EventID{0: 1, 6: 0x70, 8: 0x80}
+	for _, tc := range []struct {
+		kind domain.EventKind
+		data string
+		want error
+	}{
+		{domain.EventAnswer, `{"v":1,"for_card_seq":1,"text":"Observed"}`, nil},
+		{domain.EventStepCard, `{"v":1,"card":{}}`, domain.ErrInvalidTransition},
+		{domain.EventNote, `{"v":2,"text":"Observed"}`, domain.ErrValidation},
+		{domain.EventNote, `{"v":1,"text":" "}`, domain.ErrValidation},
+		{domain.EventReading, `{"v":1,"for_card_seq":1,"quantity":{"value":700,"unit":"VAC"}}`, domain.ErrValidation},
+		{domain.EventReading, `{"v":1,"for_card_seq":1,"quantity":{"value":700,"unit":"VAC"},"confirmed_out_of_range":true}`, nil},
+		{domain.EventAbandoned, `{"v":1,"reason":"idle_timeout"}`, domain.ErrValidation},
+	} {
+		err := validateTechEvent(domain.Event{ID: valid, Kind: tc.kind, Payload: json.RawMessage(tc.data)})
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s %s = %v, want %v", tc.kind, tc.data, err, tc.want)
+		}
+	}
+}

@@ -1,0 +1,222 @@
+package web
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ fieldAssetHistory(asset domain.AssetDetail) {
+	<h2>{ asset.ManufacturerText + " " + asset.ModelText }</h2>
+	<p>{ asset.SiteName }</p>
+	if asset.Serial != nil {
+		<p>Serial { *asset.Serial }</p>
+	}
+	if !asset.HasManuals {
+		<p>No manuals for this model yet.</p>
+	}
+	<h2>Service history</h2>
+	if len(asset.History) == 0 {
+		<p>No service records for this asset.</p>
+	}
+	<ul class="records">
+		for _, visit := range asset.History {
+			<li>
+				<strong>
+					if visit.ReportedFault != nil {
+						{ *visit.ReportedFault }
+					} else {
+						Unspecified reported fault
+					}
+				</strong>
+				<p>
+					{ jobStatusText(visit.Status) }
+					<span aria-hidden="true"> · </span>
+					<time datetime={ visit.OpenedAt.Format(time.RFC3339) }>{ visit.OpenedAt.Format("2 Jan 2006") }</time>
+				</p>
+				if visit.RootCause != nil {
+					<p>{ *visit.RootCause }</p>
+				}
+				if visit.Outcome != nil {
+					<p>Outcome { string(*visit.Outcome) }</p>
+				}
+				if visit.FixRecordID != nil {
+					<a href={ templ.SafeURL("/app/fix-records/" + visit.FixRecordID.String()) }>View repair details</a>
+				}
+				if visit.SessionID != nil {
+					<a href={ templ.SafeURL("/app/sessions/" + visit.SessionID.String()) }>View diagnosis</a>
+				}
+			</li>
+		}
+	</ul>
+}
+
+templ fieldAssetForm(data assetFormData) {
+	if data.Duplicate != nil {
+		<p role="status">
+			This serial number is already registered at { data.Duplicate.SiteName }.
+		</p>
+		<form method="post" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/asset") }>
+			@assetActionFields(data)
+			<input type="hidden" name="asset_id" value={ data.Duplicate.ID.String() }/>
+			<button type="submit">Link existing asset</button>
+		</form>
+	}
+	<h2>Use an existing asset</h2>
+	<form method="get" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/identify") }>
+		<label for="asset-search">Search by model, serial, or site</label>
+		<input id="asset-search" name="q" type="search" maxlength="200"/>
+		<button type="submit">Search assets</button>
+	</form>
+	if len(data.Assets) == 0 {
+		<p>No matching assets.</p>
+	} else {
+		<form method="post" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/asset") }>
+			@assetActionFields(data)
+			<label for="existing-asset">Asset</label>
+			<select id="existing-asset" name="asset_id" required>
+				<option value="">Select an asset</option>
+				for _, asset := range data.Assets {
+					<option value={ asset.ID.String() }>{ assetOption(asset) }</option>
+				}
+			</select>
+			<button type="submit">Link selected asset</button>
+		</form>
+	}
+	<h2>Enter asset details</h2>
+	if len(data.Sites) > 0 {
+		if data.PhotoEnabled {
+			<form data-nameplate-reader>
+				<label for="nameplate-photo">Read a nameplate photo</label>
+				<input id="nameplate-photo" type="file" accept="image/jpeg,image/png,image/heic" capture="environment" required/>
+				<button type="submit">Read nameplate</button>
+				<p role="status" data-nameplate-status></p>
+			</form>
+			<form data-nameplate-match hidden method="post" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/asset") }>
+				@assetActionFields(data)
+				<input type="hidden" name="asset_id"/>
+				<button type="submit">Link matching asset</button>
+			</form>
+		} else {
+			<p>Photo recognition is unavailable. Enter the nameplate details below.</p>
+		}
+		<form data-asset-manual method="post" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/asset") }>
+			@assetActionFields(data)
+			<input type="hidden" name="new_asset_id" value={ data.AssetID }/>
+			<input type="hidden" name="nameplate_photo_key"/>
+			<input type="hidden" name="equipment_model_id"/>
+			<label for="asset-site">Site</label>
+			<select id="asset-site" name="site_id" required>
+				<option value="">Select a site</option>
+				for _, site := range data.Sites {
+					<option value={ site.ID.String() }>{ site.Name }</option>
+				}
+			</select>
+			<label for="manufacturer">Manufacturer</label>
+			<input id="manufacturer" name="manufacturer_text" required maxlength="100"/>
+			<label for="model">Model</label>
+			<input id="model" name="model_text" required maxlength="100"/>
+			<label for="serial">Serial number</label>
+			<input id="serial" name="serial" maxlength="100"/>
+			<label for="refrigerant">Refrigerant</label>
+			<input id="refrigerant" name="refrigerant" maxlength="20"/>
+			<label for="voltage">Voltage</label>
+			<input id="voltage" name="voltage" maxlength="40"/>
+			<button type="submit">Save and link asset</button>
+		</form>
+	}
+	<details open?={ len(data.Sites) == 0 }>
+		<summary>Add a site</summary>
+		<form method="post" action={ templ.SafeURL("/app/jobs/" + data.Job.ID.String() + "/identify/site") }>
+			<input type="hidden" name="_csrf" value={ data.CSRF }/>
+			<input type="hidden" name="site_id" value={ newFieldKey() }/>
+			<label for="new-site-name">Site name</label>
+			<input id="new-site-name" name="name" maxlength="200" required/>
+			<label for="new-site-address">Address</label>
+			<textarea id="new-site-address" name="address" maxlength="500"></textarea>
+			<button type="submit">Save site</button>
+		</form>
+	</details>
+}
+
+templ assetActionFields(data assetFormData) {
+	<input type="hidden" name="_csrf" value={ data.CSRF }/>
+	<input type="hidden" name="version" value={ strconv.Itoa(data.Job.Version) }/>
+	<input type="hidden" name="idempotency_key" value={ data.MutationKey }/>
+}
+
+templ adminAssetList(assets []domain.AssetRecord, query, next string) {
+	<form method="get" action="/admin/assets">
+		<label for="find-asset">Model, serial, or site</label>
+		<input id="find-asset" name="q" type="search" value={ query } maxlength="200"/>
+		<button type="submit">Search assets</button>
+	</form>
+	if len(assets) == 0 {
+		<p>No matching assets.</p>
+	} else {
+		<ul class="records">
+			for _, asset := range assets {
+				<li><a href={ templ.SafeURL("/admin/assets/" + asset.ID.String()) }>{ assetOption(asset) }</a></li>
+			}
+		</ul>
+	}
+	if next != "" {
+		<a href={ templ.SafeURL(next) }>More assets</a>
+	}
+}
+
+templ adminAssetEditor(asset domain.AssetDetail, csrf string) {
+	<a href="/admin/assets">All assets</a>
+	@fieldAssetHistory(asset)
+	<h2>Edit nameplate details</h2>
+	<form method="post" action={ templ.SafeURL("/admin/assets/" + asset.ID.String()) }>
+		<input type="hidden" name="_csrf" value={ csrf }/>
+		<input type="hidden" name="version" value={ strconv.Itoa(asset.Version) }/>
+		<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+		<label for="manufacturer">Manufacturer</label>
+		<input id="manufacturer" name="manufacturer_text" value={ asset.ManufacturerText } maxlength="100" required/>
+		<label for="model">Model</label>
+		<input id="model" name="model_text" value={ asset.ModelText } maxlength="100" required/>
+		<label for="serial">Serial number</label>
+		<input id="serial" name="serial" value={ textValue(asset.Serial) } maxlength="100"/>
+		<label for="refrigerant">Refrigerant</label>
+		<input id="refrigerant" name="refrigerant" value={ textValue(asset.Refrigerant) } maxlength="20"/>
+		<label for="voltage">Voltage</label>
+		<input id="voltage" name="voltage" value={ textValue(asset.Voltage) } maxlength="40"/>
+		<label for="installed-on">Installation date</label>
+		<input id="installed-on" type="date" name="installed_on" value={ textValue(asset.InstalledOn) }/>
+		<button type="submit">Save asset</button>
+	</form>
+}
+
+templ fieldAdminSites(sites fieldItems[domain.SiteRecord], query, csrf string) {
+	<form method="get" action="/admin/sites">
+		<label for="site-search">Find a site</label>
+		<input id="site-search" name="q" value={ query } maxlength="200"/>
+		<button type="submit">Search sites</button>
+	</form>
+	<ul class="records">
+		for _, site := range sites.Items {
+			<li>
+				<h2>{ site.Name }</h2>
+				<form method="post" action={ templ.SafeURL("/admin/sites/" + site.ID.String()) }>
+					<input type="hidden" name="_csrf" value={ csrf }/>
+					<input type="hidden" name="version" value={ strconv.Itoa(site.Version) }/>
+					<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+					<label for={ "site-name-" + site.ID.String() }>Name</label>
+					<input id={ "site-name-" + site.ID.String() } name="name" value={ site.Name } maxlength="200" required/>
+					<label for={ "site-address-" + site.ID.String() }>Address</label>
+					<textarea id={ "site-address-" + site.ID.String() } name="address" maxlength="500">{ textValue(site.Address) }</textarea>
+					<button type="submit">Save site</button>
+				</form>
+			</li>
+		}
+	</ul>
+	if len(sites.Items) == 0 {
+		<p>No matching sites.</p>
+	}
+	if sites.NextCursor != nil {
+		<a href={ templ.SafeURL(nextSitePage(query, *sites.NextCursor)) }>More sites</a>
+	}
+}

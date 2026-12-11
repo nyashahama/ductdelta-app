@@ -1,0 +1,96 @@
+import { checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey } from './units';
+
+describe('reading checks mirror internal/domain/reading.go', () => {
+  it.each([
+    ['', 'VAC', 'empty'],
+    ['-', 'VAC', 'empty'],
+    ['1.2.3', 'VAC', 'invalid'],
+    ['24.6', 'VAC', 'ok'],
+    ['660', 'VAC', 'ok'],
+    ['661', 'VAC', 'unusual'],
+    ['15000', 'VAC', 'unusual'],
+    ['15001', 'VAC', 'impossible'],
+    ['-1', 'VAC', 'impossible'],
+    ['-14.7', 'psig', 'ok'],
+    ['-14.8', 'psig', 'impossible'],
+    ['-460', 'degF', 'impossible'],
+    ['-100', 'degF', 'unusual'],
+    ['120', 'percent', 'unusual'],
+    ['151', 'percent', 'impossible'],
+  ] as const)('%s %s is %s', (text, unit, kind) => {
+    expect(checkReading(text, unit).kind).toBe(kind);
+  });
+
+  it('reports the range a reading falls outside', () => {
+    expect(checkReading('700', 'VAC')).toEqual({ kind: 'unusual', range: [0, 660] });
+    expect(checkReading('20000', 'VAC')).toEqual({ kind: 'impossible', range: [0, 15000] });
+  });
+
+  it('parses only plain decimals', () => {
+    expect(parseReading('.5')).toBe(0.5);
+    expect(parseReading('-0.25')).toBe(-0.25);
+    expect(parseReading('3.')).toBe(3);
+    expect(parseReading('1e3')).toBeNull();
+    expect(parseReading('0x10')).toBeNull();
+    expect(parseReading(' 4')).toBeNull();
+  });
+});
+
+describe('compatible units share a dimension', () => {
+  it('offers the other pressure and temperature scales', () => {
+    expect(compatibleUnits('psig')).toEqual(['psig', 'kPa']);
+    expect(compatibleUnits('degF')).toEqual(['degF', 'degC']);
+    expect(compatibleUnits('inWC')).toEqual(['inWC', 'Pa']);
+    expect(compatibleUnits('uF')).toEqual(['uF']);
+  });
+});
+
+describe('expected value comparison', () => {
+  const expected = { value: 24, unit: 'VAC' as const, tolerance: 2 };
+
+  it('places a reading against the tolerance band', () => {
+    expect(compareToExpected(21.9, 'VAC', expected)).toBe('below');
+    expect(compareToExpected(22, 'VAC', expected)).toBe('within');
+    expect(compareToExpected(26, 'VAC', expected)).toBe('within');
+    expect(compareToExpected(26.1, 'VAC', expected)).toBe('above');
+  });
+
+  it('says nothing without a tolerance or for another unit', () => {
+    expect(compareToExpected(24, 'VAC', { value: 24, unit: 'VAC' })).toBeNull();
+    expect(compareToExpected(24, 'VDC', expected)).toBeNull();
+    expect(compareToExpected(24, 'VAC', null)).toBeNull();
+  });
+});
+
+describe('reading pad keys', () => {
+  const type = (keys: string[]) => keys.reduce(pressKey, '');
+
+  it('builds decimals and signs', () => {
+    expect(type(['2', '4', '.', '6'])).toBe('24.6');
+    expect(type(['.', '5'])).toBe('0.5');
+    expect(type(['sign', '.', '5'])).toBe('-0.5');
+    expect(type(['3', 'sign'])).toBe('-3');
+    expect(type(['3', 'sign', 'sign'])).toBe('3');
+  });
+
+  it('ignores a second decimal point and leading zeros', () => {
+    expect(type(['1', '.', '.', '2'])).toBe('1.2');
+    expect(type(['0', '7'])).toBe('7');
+    expect(type(['sign', '0', '7'])).toBe('-7');
+  });
+
+  it('deletes and caps at nine digits', () => {
+    expect(type(['1', '2', 'back'])).toBe('1');
+    expect(type(['back'])).toBe('');
+    expect(type(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'])).toBe('123456789');
+    expect(type(['x'])).toBe('');
+  });
+});
+
+describe('formatNumber', () => {
+  it('trims to three decimals', () => {
+    expect(formatNumber(24)).toBe('24');
+    expect(formatNumber(24.6)).toBe('24.6');
+    expect(formatNumber(1 / 3)).toBe('0.333');
+  });
+});

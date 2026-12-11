@@ -1,0 +1,109 @@
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useFonts } from 'expo-font';
+import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { ApiError, ContractError } from '@/api/errors';
+import { SessionProvider, useSession } from '@/auth/session';
+import { DataProvider } from '@/offline/DataProvider';
+import { color, iconFont, ToastProvider, type } from '@/ui';
+
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Query functions fall back to the on-device cache themselves.
+      networkMode: 'always',
+      staleTime: 20_000,
+      retry: (failures, error) => {
+        if (error instanceof ContractError || (error instanceof ApiError && error.status < 500)) {
+          return false;
+        }
+        return failures < 2;
+      },
+    },
+    mutations: { networkMode: 'always' },
+  },
+});
+
+if (Platform.OS !== 'web') {
+  focusManager.setEventListener((handleFocus) => {
+    const subscription = AppState.addEventListener('change', (state) => handleFocus(state === 'active'));
+    return () => subscription.remove();
+  });
+}
+
+export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts(iconFont);
+  return (
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg.canvas }}>
+      <SafeAreaProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionProvider>
+            <DataProvider>
+              <ToastProvider>
+                <RootNavigator ready={fontsLoaded || !!fontError} />
+              </ToastProvider>
+            </DataProvider>
+          </SessionProvider>
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+function RootNavigator({ ready }: { ready: boolean }) {
+  const { state, upgradeRequired } = useSession();
+  const loaded = ready && state.status !== 'loading';
+  useEffect(() => {
+    if (loaded) {
+      void SplashScreen.hideAsync().catch(() => undefined);
+    }
+  }, [loaded]);
+  if (!loaded) {
+    return null;
+  }
+  const signedIn = state.status === 'signedIn';
+  return (
+    <>
+      <StatusBar style="dark" />
+      <Stack
+        screenOptions={{
+          headerTintColor: color.action.primary,
+          headerTitleStyle: { ...type.headline, color: color.text.primary },
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: color.bg.canvas },
+          headerBackButtonDisplayMode: 'minimal',
+          contentStyle: { backgroundColor: color.bg.canvas },
+        }}
+      >
+        <Stack.Protected guard={upgradeRequired}>
+          <Stack.Screen name="update" options={{ headerShown: false, gestureEnabled: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!upgradeRequired && !signedIn}>
+          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!upgradeRequired && signedIn}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Jobs' }} />
+          <Stack.Screen name="job/new" options={{ presentation: 'modal', title: 'New job' }} />
+          <Stack.Screen name="job/[id]/index" options={{ title: '' }} />
+          <Stack.Screen name="job/[id]/identify" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+          <Stack.Screen name="job/[id]/start" options={{ presentation: 'modal', title: 'Start diagnosis' }} />
+          <Stack.Screen name="job/[id]/close" options={{ title: 'Close job' }} />
+          <Stack.Screen name="session/[id]/index" options={{ title: '' }} />
+          <Stack.Screen name="session/[id]/close" options={{ title: 'Close out' }} />
+          <Stack.Screen name="fix/[id]" options={{ title: 'Fix record' }} />
+          <Stack.Screen name="asset/[id]" options={{ title: 'Unit' }} />
+          <Stack.Screen name="page/[id]" options={{ title: 'Manual page' }} />
+          <Stack.Screen name="sync/attention" options={{ title: 'Needs attention' }} />
+        </Stack.Protected>
+      </Stack>
+    </>
+  );
+}

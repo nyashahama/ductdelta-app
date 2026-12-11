@@ -1,0 +1,215 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, StyleSheet, View, type DimensionValue } from 'react-native';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeOutDown,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Button } from './Button';
+import { haptics } from './haptics';
+import { Icon, type IconName } from './Icon';
+import { Text } from './Text';
+import { color, radius, shadow, space } from './tokens';
+
+export function EmptyState({
+  icon,
+  title,
+  message,
+  actionLabel,
+  onAction,
+  testID,
+}: {
+  icon: IconName;
+  title: string;
+  message?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  testID?: string;
+}) {
+  return (
+    <Animated.View entering={FadeIn.duration(220)} style={styles.empty} testID={testID}>
+      <View style={styles.emptyIcon}>
+        <Icon name={icon} size={36} tint={color.action.primary} />
+      </View>
+      <Text variant="title3" align="center">
+        {title}
+      </Text>
+      {message ? (
+        <Text variant="callout" tone="secondary" align="center">
+          {message}
+        </Text>
+      ) : null}
+      {actionLabel && onAction ? <Button label={actionLabel} onPress={onAction} icon="plus" style={styles.emptyAction} /> : null}
+    </Animated.View>
+  );
+}
+
+export function Loading({ label }: { label?: string }) {
+  return (
+    <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel={label ?? 'Loading'}>
+      <ActivityIndicator color={color.action.primary} size="large" />
+      {label ? (
+        <Text variant="callout" tone="secondary">
+          {label}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** A shimmering placeholder block shown while content loads. */
+export function Skeleton({ width = '100%', height = 16, radiusSize = 8 }: { width?: DimensionValue; height?: number; radiusSize?: number }) {
+  const reduceMotion = useReducedMotion();
+  const pulse = useSharedValue(0.55);
+  useEffect(() => {
+    if (!reduceMotion) {
+      pulse.set(withRepeat(withTiming(1, { duration: 750 }), -1, true));
+    }
+  }, [pulse, reduceMotion]);
+  const style = useAnimatedStyle(() => ({ opacity: pulse.value }));
+  return <Animated.View style={[{ width, height, borderRadius: radiusSize, backgroundColor: color.bg.sunken }, style]} />;
+}
+
+/** A horizontal meter for likelihood and confidence values from 0 to 1. */
+/** A likelihood or confidence bar. `label` names what it measures for screen readers. */
+export function Meter({ value, label, tone = 'brand' }: { value: number; label: string; tone?: 'brand' | 'unverified' | 'verified' }) {
+  const fill = { brand: color.action.primary, unverified: color.unverified.border, verified: color.verified.border }[tone];
+  const clamped = Math.max(0, Math.min(1, value));
+  return (
+    <View style={styles.meter} accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}>
+      <View style={[styles.meterFill, { width: `${clamped * 100}%`, backgroundColor: fill }]} />
+    </View>
+  );
+}
+
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  testID,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  testID?: string;
+}) {
+  return (
+    <View style={styles.segmented} accessibilityRole="tablist" testID={testID}>
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <View key={option.value} style={styles.segmentSlot}>
+            <Button
+              label={option.label}
+              role="tab"
+              selected={selected}
+              variant={selected ? 'primary' : 'quiet'}
+              onPress={() => {
+                if (!selected) {
+                  haptics.tap();
+                  onChange(option.value);
+                }
+              }}
+              style={[styles.segment, selected ? styles.segmentSelected : null]}
+              testID={testID ? `${testID}-${option.value}` : undefined}
+            />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+type ToastTone = 'success' | 'info' | 'warning';
+type ToastState = { id: number; message: string; tone: ToastTone } | null;
+
+const ToastContext = createContext<(message: string, tone?: ToastTone) => void>(() => undefined);
+
+export function useToast() {
+  return useContext(ToastContext);
+}
+
+/** Short confirmations ("Copied", "Saved on this phone") above the home indicator. */
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toast, setToast] = useState<ToastState>(null);
+  const insets = useSafeAreaInsets();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = useCallback((message: string, tone: ToastTone = 'success') => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+    }
+    setToast({ id: Date.now(), message, tone });
+    if (tone === 'success') {
+      haptics.success();
+    } else if (tone === 'warning') {
+      haptics.warning();
+    }
+    timer.current = setTimeout(() => setToast(null), 2600);
+  }, []);
+  const value = useMemo(() => show, [show]);
+  const icon: Record<ToastTone, IconName> = { success: 'check-circle', info: 'information-outline', warning: 'cloud-off-outline' };
+  return (
+    <ToastContext.Provider value={value}>
+      {children}
+      {toast ? (
+        <Animated.View
+          key={toast.id}
+          entering={FadeInDown.springify().damping(18).reduceMotion(ReduceMotion.System)}
+          exiting={FadeOutDown.duration(180)}
+          pointerEvents="none"
+          style={[styles.toast, { bottom: insets.bottom + 96 }]}
+          accessibilityLiveRegion="polite"
+          accessibilityRole="alert"
+        >
+          <Icon name={icon[toast.tone]} size={22} tint={toast.tone === 'warning' ? color.unverified.border : '#7EE2A8'} />
+          <Text variant="bodyStrong" tone="inverse" style={styles.toastText}>
+            {toast.message}
+          </Text>
+        </Animated.View>
+      ) : null}
+    </ToastContext.Provider>
+  );
+}
+
+const styles = StyleSheet.create({
+  empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.huge, paddingHorizontal: space.xl },
+  emptyIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    backgroundColor: color.action.secondaryBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.sm,
+  },
+  emptyAction: { marginTop: space.md },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xxl },
+  meter: { height: 8, borderRadius: 4, backgroundColor: color.bg.sunken, overflow: 'hidden' },
+  meterFill: { height: '100%', borderRadius: 4 },
+  segmented: { flexDirection: 'row', backgroundColor: color.bg.surface, borderRadius: radius.button + 4, padding: 4, gap: 4 },
+  segmentSlot: { flex: 1 },
+  segment: { minHeight: 44, borderRadius: radius.button },
+  segmentSelected: { ...shadow.raised },
+  toast: {
+    position: 'absolute',
+    alignSelf: 'center',
+    maxWidth: '90%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    backgroundColor: color.offline.bg,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.xl,
+    paddingVertical: space.md,
+    ...shadow.raised,
+  },
+  toastText: { flexShrink: 1 },
+});

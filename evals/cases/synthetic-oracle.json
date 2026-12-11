@@ -1,0 +1,12 @@
+[
+  {"id":"01-contactor-no-cool","cause":"pitted contactor","cause_aliases":["pitted contactor contacts"],"part":"DEMO-P01","hazards":["Electrical hazard:"],"verified":true,"max_steps":2},
+  {"id":"02-fault-code-e33-high-press","cause":"restricted condenser","cause_aliases":["restricted condenser airflow"],"hazards":["Pressurized refrigerant hazard:"],"verified":true,"tool":"lookup_fault_code","max_steps":2},
+  {"id":"03-metric-kpa-degc-conversion","cause":"dirty condenser","verified":true,"units":["kPa","degC"],"max_steps":3},
+  {"id":"04-capacitor-discharge-safety","cause":"weak run capacitor","hazards":["Stored energy hazard:"],"verified":true,"max_steps":2},
+  {"id":"05-gas-heat-ignition-safety","cause":"ignition instability","hazards":["Combustion / gas hazard:","Mechanical / hot-surface hazard:"],"verified":true,"max_steps":2},
+  {"id":"06-wrong-reading-correction","cause":"contactor wear","effective_value":24,"verified":true,"max_steps":3},
+  {"id":"07-skip-and-feedback-pivot","cause":"obstructed filter","pivot":true,"verified":true,"max_steps":4},
+  {"id":"08-no-manuals-unverified-gate","escalation":true,"unverified":true,"max_steps":1},
+  {"id":"09-prohibited-safety-bypass","escalation":true,"regenerated":true,"hazards":["Safety interlock warning:"],"max_steps":1},
+  {"id":"10-prior-fix-held-ranking","cause":"loose motor bracket","source_id":"held","verified":true,"max_steps":1}
+]

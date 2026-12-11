@@ -1,0 +1,312 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+type Sessions struct{ pool *pgxpool.Pool }
+
+func NewSessions(pool *pgxpool.Pool) *Sessions { return &Sessions{pool: pool} }
+
+type StartSession struct {
+	ID             domain.SessionID   `json:"id"`
+	JobID          domain.JobID       `json:"job_id"`
+	SymptomEventID domain.EventID     `json:"symptom_event_id"`
+	Symptom        string             `json:"symptom"`
+	Source         string             `json:"source"`
+	AudioKey       domain.UploadKey   `json:"audio_key,omitempty"`
+	PhotoKeys      []domain.UploadKey `json:"photo_keys,omitempty"`
+}
+
+type StoredSession struct {
+	ID        domain.SessionID     `json:"id"`
+	JobID     domain.JobID         `json:"job_id"`
+	Status    domain.SessionStatus `json:"status"`
+	CreatedAt time.Time            `json:"created_at"`
+	StepCount int                  `json:"step_count"`
+	Events    []domain.Event       `json:"events"`
+	State     domain.State         `json:"-"`
+	Pending   bool                 `json:"-"`
+}
+
+type SessionChange struct {
+	StoredSession
+	Event   *domain.Event
+	Lease   *domain.StepLease
+	Created bool
+}
+
+type sessionRow struct {
+	StoredSession
+	owner    domain.UserID
+	nextSeq  int64
+	leaseSeq *int64
+	attempt  *string
+}
+
+func getSessionRow(ctx context.Context, tx pgx.Tx, id domain.SessionID, write bool) (sessionRow, error) {
+	lock := " FOR SHARE OF s"
+	if write {
+		lock = " FOR UPDATE OF s"
+	}
+	return selectSessionRow(ctx, tx, id, lock)
+}
+
+func selectSessionRow(ctx context.Context, tx pgx.Tx, id domain.SessionID, lock string) (sessionRow, error) {
+	query := `SELECT s.job_id::text,s.status,s.created_at,s.next_seq,s.pending_step_for_seq,
+	                 s.pending_step_attempt::text,coalesce(j.assigned_to,j.created_by)::text
+	          FROM sessions s JOIN jobs j ON j.id=s.job_id WHERE s.id=$1` + lock
+	var row sessionRow
+	row.ID = id
+	var job string
+	var owner *string
+	err := tx.QueryRow(ctx, query, id.String()).Scan(&job, &row.Status, &row.CreatedAt, &row.nextSeq, &row.leaseSeq, &row.attempt, &owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, domain.ErrNotFound
+	}
+	if err != nil {
+		return row, err
+	}
+	row.JobID, err = domain.ParseJobID(job)
+	if err == nil && owner != nil {
+		row.owner, err = domain.ParseUserID(*owner)
+	}
+	row.Pending = row.leaseSeq != nil
+	return row, err
+}
+
+func sessionAccess(p auth.Principal, owner domain.UserID, write bool) error {
+	resource := auth.Resource{TenantID: p.TenantID, OwnerID: owner}
+	err := auth.Require(p, auth.UseOwnJobs, resource)
+	if err != nil && !write {
+		return auth.Require(p, auth.ViewTenantJobs, resource)
+	}
+	return err
+}
+
+func (s *Sessions) Get(ctx context.Context, p auth.Principal, id domain.SessionID) (StoredSession, error) {
+	var result StoredSession
+	if p.TenantID.IsZero() || p.UserID.IsZero() {
+		return result, domain.ErrUnauthenticated
+	}
+	err := s.withSessionSnapshot(ctx, p.TenantID, func(tx pgx.Tx) error {
+		row, err := selectSessionRow(ctx, tx, id, "")
+		if err != nil {
+			return err
+		}
+		if err := sessionAccess(p, row.owner, false); err != nil {
+			return err
+		}
+		if err := row.load(ctx, tx); err != nil {
+			return err
+		}
+		result = row.StoredSession
+		return nil
+	})
+	return result, err
+}
+
+// Get and Replay use a consistent committed snapshot. A sync in progress
+// can hold the session write lock while the technician still sees its last card.
+func (s *Sessions) withSessionSnapshot(ctx context.Context, tenant domain.TenantID, read func(pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := SetTenant(ctx, tx, tenant.String()); err != nil {
+			return err
+		}
+		return read(tx)
+	})
+}
+
+func (s *Sessions) Start(ctx context.Context, p auth.Principal, input StartSession) (SessionChange, error) {
+	var result SessionChange
+	if p.TenantID.IsZero() || p.UserID.IsZero() {
+		return result, domain.ErrUnauthenticated
+	}
+	err := WithTenantTx(ctx, s.pool, p.TenantID.String(), func(tx pgx.Tx) error {
+		var owner, asset *string
+		var status domain.JobStatus
+		err := tx.QueryRow(ctx, `SELECT coalesce(assigned_to,created_by)::text,asset_id::text,status
+			FROM jobs WHERE id=$1 FOR UPDATE`, input.JobID.String()).Scan(&owner, &asset, &status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var ownerID domain.UserID
+		if owner != nil {
+			ownerID, err = domain.ParseUserID(*owner)
+			if err != nil {
+				return err
+			}
+		}
+		if err := sessionAccess(p, ownerID, true); err != nil {
+			return err
+		}
+		symptom := domain.SymptomPayload{
+			PayloadVersion: domain.PayloadVersion{V: 1},
+			Text:           input.Symptom, Source: input.Source,
+			AudioKey: input.AudioKey, PhotoKeys: append([]domain.UploadKey{}, input.PhotoKeys...),
+		}
+		event := domain.Event{ID: input.SymptomEventID, Actor: domain.ActorTech, ActorUserID: &p.UserID, Kind: domain.EventSymptom}
+		event.Payload, err = json.Marshal(symptom)
+		if err != nil {
+			return err
+		}
+
+		existing, err := findOpenSession(ctx, tx, input)
+		if err != nil {
+			return err
+		}
+		if !existing.IsZero() {
+			row, err := getSessionRow(ctx, tx, existing, true)
+			if err != nil {
+				return err
+			}
+			if row.JobID != input.JobID {
+				return domain.ErrIdempotencyMismatch
+			}
+			if existing == input.ID {
+				var same bool
+				if err := tx.QueryRow(ctx, `SELECT payload=$2::jsonb AND ($3::uuid IS NULL OR id=$3)
+				   FROM session_events WHERE session_id=$1 AND seq=1`, existing.String(), event.Payload, eventInputID(event.ID)).Scan(&same); err != nil {
+					return err
+				}
+				if !same {
+					return domain.ErrIdempotencyMismatch
+				}
+			}
+			if err := row.load(ctx, tx); err != nil {
+				return err
+			}
+			result.StoredSession = row.StoredSession
+			return nil
+		}
+
+		j := domain.Job{Status: status}
+		if asset != nil {
+			parsed, err := domain.ParseAssetID(*asset)
+			if err != nil {
+				return err
+			}
+			j.AssetID = &parsed
+		}
+		j, err = j.StartSession("")
+		if err != nil {
+			return err
+		}
+		if event.ID.IsZero() {
+			generated, err := uuid.NewV7()
+			if err != nil {
+				return err
+			}
+			event.ID = domain.EventID(generated)
+		}
+		if err := referenceUploads(ctx, tx, p.UserID, "photo", input.PhotoKeys); err != nil {
+			return err
+		}
+		if input.AudioKey != "" {
+			if err := referenceUploads(ctx, tx, p.UserID, "audio", []domain.UploadKey{input.AudioKey}); err != nil {
+				return err
+			}
+		}
+
+		tag, err := tx.Exec(ctx, "INSERT INTO sessions(id,tenant_id,job_id,started_by) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+			input.ID.String(), p.TenantID.String(), input.JobID.String(), p.UserID.String())
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return domain.ErrIdempotencyMismatch
+		}
+		if status != j.Status {
+			if _, err := tx.Exec(ctx, "UPDATE jobs SET status=$2 WHERE id=$1", input.JobID.String(), j.Status); err != nil {
+				return err
+			}
+		}
+		row, err := getSessionRow(ctx, tx, input.ID, true)
+		if err != nil {
+			return err
+		}
+		result, err = appendEvent(ctx, tx, p.TenantID, row, event, true)
+		return err
+	})
+	return result, err
+}
+
+func eventInputID(id domain.EventID) any {
+	if id.IsZero() {
+		return nil
+	}
+	return id.String()
+}
+
+func findOpenSession(ctx context.Context, tx pgx.Tx, input StartSession) (domain.SessionID, error) {
+	var id string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM sessions WHERE id=$1 OR (job_id=$2 AND status IN ('active','concluded'))
+	      ORDER BY (id=$1) DESC LIMIT 1`, input.ID.String(), input.JobID.String()).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.SessionID{}, nil
+	}
+	if err != nil {
+		return domain.SessionID{}, err
+	}
+	return domain.ParseSessionID(id)
+}
+
+func loadSessionEvents(ctx context.Context, tx pgx.Tx, id domain.SessionID, after int64) ([]domain.Event, error) {
+	rows, err := tx.Query(ctx, `SELECT id::text,seq,actor,actor_user_id::text,kind,payload,client_created_at,created_at
+		FROM session_events WHERE session_id=$1 AND seq>$2 ORDER BY seq`, id.String(), after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := []domain.Event{}
+	for rows.Next() {
+		var event domain.Event
+		var eventID string
+		var userID *string
+		if err := rows.Scan(&eventID, &event.Seq, &event.Actor, &userID, &event.Kind, &event.Payload, &event.ClientCreatedAt, &event.CreatedAt); err != nil {
+			return nil, err
+		}
+		event.ID, err = domain.ParseEventID(eventID)
+		if err != nil {
+			return nil, err
+		}
+		if userID != nil {
+			user, err := domain.ParseUserID(*userID)
+			if err != nil {
+				return nil, err
+			}
+			event.ActorUserID = &user
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
+func (r *sessionRow) load(ctx context.Context, tx pgx.Tx) error {
+	var err error
+	r.Events, err = loadSessionEvents(ctx, tx, r.ID, 0)
+	if err != nil {
+		return err
+	}
+	r.State, err = domain.Reduce(r.Events)
+	if err != nil {
+		return err
+	}
+	if r.Status == domain.SessionClosed {
+		r.State.Status, r.State.Awaiting = r.Status, nil
+	}
+	r.StepCount = r.State.StepNumber
+	return nil
+}

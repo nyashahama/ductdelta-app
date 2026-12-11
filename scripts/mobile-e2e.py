@@ -1,0 +1,363 @@
+"""Drive the mobile web build through a technician's field day in Chromium.
+
+Run by TestMobileFieldFlow (cmd/server/mobile_e2e_test.go), which passes the
+front origin as the argument and the synthetic fixture on stdin. Set
+MOBILE_E2E_SHOTS to a directory to keep a screenshot of every step, and
+AXE_CORE_JS to check each screen with axe-core.
+"""
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import textwrap
+import time
+import urllib.request
+
+from PIL import Image, ImageDraw, ImageFont
+from playwright.sync_api import expect, sync_playwright
+
+base = sys.argv[1]
+day = json.load(sys.stdin)
+shots = os.environ.get("MOBILE_E2E_SHOTS")
+if shots:
+    os.makedirs(shots, exist_ok=True)
+axe = os.environ.get("AXE_CORE_JS")
+issues = []
+errors = []
+WAIT = 30_000
+
+
+def font(size, bold=False):
+    names = ["DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"] if bold else ["DejaVuSans.ttf", "LiberationSans-Regular.ttf"]
+    for name in names:
+        for folder in ("/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/truetype/liberation", ""):
+            try:
+                return ImageFont.truetype(os.path.join(folder, name) if folder else name, size)
+            except OSError:
+                continue
+    return ImageFont.load_default(size)
+
+
+def render_page(page):
+    """A synthetic manual page: title, wrapped text, warnings and a diagram."""
+    image = Image.new("RGB", (1275, 1650), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 1275, 110), fill="#1f2937")
+    draw.text((70, 34), f"{day['document_title']}  ·  Page {page['number']}", font=font(36, True), fill="white")
+    draw.text((70, 170), page["title"], font=font(54, True), fill="#111827")
+    y = 270
+    for warning in page["warnings"]:
+        draw.rectangle((70, y, 1205, y + 120), outline="#b45309", width=5, fill="#fef3c7")
+        draw.text((100, y + 22), "WARNING", font=font(30, True), fill="#78350f")
+        draw.text((100, y + 66), warning[:70], font=font(26), fill="#78350f")
+        y += 160
+    for line in textwrap.wrap(page["text"], 52):
+        draw.text((70, y), line, font=font(34), fill="#1f2937")
+        y += 52
+    if page["kind"] == "wiring":
+        top = y + 60
+        for i, label in enumerate(["CONTACTOR", "CAPACITOR", "FAN MOTOR"]):
+            x = 90 + i * 390
+            draw.rectangle((x, top, x + 300, top + 160), outline="#111827", width=6)
+            draw.text((x + 30, top + 60), label, font=font(30, True), fill="#111827")
+            if i:
+                draw.line((x - 90, top + 80, x, top + 80), fill="#111827", width=6)
+    draw.text((70, 1570), "Synthetic test manual. Not for field use.", font=font(24), fill="#6b7280")
+    return image
+
+
+def nameplate_video(path):
+    """A still nameplate as a Y4M file for Chromium's fake camera."""
+    width, height = 1280, 720
+    image = Image.new("RGB", (width, height), "#2b3138")
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((250, 110, 1030, 610), radius=28, fill="#c9ced4", outline="#8a9099", width=8)
+    for x, y in ((285, 145), (995, 145), (285, 575), (995, 575)):
+        draw.ellipse((x - 14, y - 14, x + 14, y + 14), fill="#80868f")
+    draw.text((320, 160), "AURORA COMFORT", font=font(58, True), fill="#1b1f24")
+    rows = [("MODEL", "AR-48TC"), ("SERIAL", "AC2304418"), ("REFRIGERANT", "R-454B  7.2 LB"), ("VOLTS / PH / HZ", "208-230 / 1 / 60"), ("MCA / MOCP", "18.4 A / 25 A")]
+    for i, (label, value) in enumerate(rows):
+        draw.text((320, 260 + i * 66), label, font=font(30, True), fill="#3b4148")
+        draw.text((660, 256 + i * 66), value, font=font(36, True), fill="#111418")
+    ycc = image.convert("YCbCr")
+    y_plane, cb, cr = ycc.split()
+    half = (width // 2, height // 2)
+    frame = y_plane.tobytes() + cb.resize(half).tobytes() + cr.resize(half).tobytes()
+    with open(path, "wb") as out:
+        out.write(f"YUV4MPEG2 W{width} H{height} F10:1 Ip A1:1 C420jpeg\n".encode())
+        for _ in range(10):
+            out.write(b"FRAME\n" + frame)
+
+
+def put_object(key, data, content_type):
+    request = urllib.request.Request(f"{base}/fixture/{key}", data=data, method="PUT", headers={"Content-Type": content_type})
+    with urllib.request.urlopen(request, timeout=10) as reply:
+        assert reply.status == 200, key
+
+
+def api(method, path, token, body=None, headers=None):
+    request = urllib.request.Request(
+        base + path,
+        data=None if body is None else json.dumps(body).encode(),
+        method=method,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "X-App-Version": "1.0.0", **(headers or {})},
+    )
+    with urllib.request.urlopen(request, timeout=10) as reply:
+        return reply.headers, json.loads(reply.read() or b"null")
+
+
+def sign_in_code(email):
+    for _ in range(50):
+        try:
+            with urllib.request.urlopen(f"{base}/__e2e/code?email={email}", timeout=5) as reply:
+                return reply.read().decode()
+        except urllib.error.HTTPError:
+            time.sleep(0.2)
+    raise AssertionError("no sign-in code was queued")
+
+
+def shot(page, name):
+    if shots:
+        page.wait_for_timeout(350)  # let entering animations settle
+        page.screenshot(path=os.path.join(shots, f"{name}.png"))
+
+
+def audit(page, name):
+    if not axe:
+        return
+    # Measure settled screens: a half-faded toast or card is not what people read.
+    page.wait_for_function("document.getAnimations().every(a => a.playState !== 'running')", timeout=5_000)
+    page.add_script_tag(path=axe)
+    found = page.evaluate("""async () => {
+      const {violations} = await axe.run(document, {
+        runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},
+      });
+      return violations.map(v => [v.id, v.impact, v.nodes.slice(0, 3).map(n =>
+        [n.target.join(' '), n.html.slice(0, 160), (n.any[0] || n.all[0] || {}).message || ''])]);
+    }""")
+    if found:
+        issues.append((name, found))
+
+
+def step(name):
+    print(f"· {name}", flush=True)
+
+
+for page_fixture in day["pages"]:
+    image = render_page(page_fixture)
+    with tempfile.SpooledTemporaryFile() as buffer:
+        image.save(buffer, "PNG")
+        buffer.seek(0)
+        put_object(page_fixture["key"], buffer.read(), "image/png")
+
+video = os.path.join(tempfile.mkdtemp(prefix="ductdelta-camera-"), "nameplate.y4m")
+nameplate_video(video)
+if shots:
+    os.makedirs(shots, exist_ok=True)
+
+def field_day(page, context):
+    """The technician's day, screen by screen."""
+    step("sign in with an emailed code")
+    page.goto(base + "/")
+    expect(page.get_by_test_id("email")).to_be_visible(timeout=WAIT)
+    shot(page, "01-sign-in")
+    audit(page, "sign-in")
+    page.get_by_test_id("email").fill(day["tech_email"])
+    page.get_by_test_id("send-code").click()
+    expect(page.get_by_test_id("code")).to_be_attached(timeout=WAIT)
+    shot(page, "02-code")
+    page.get_by_test_id("code").fill(sign_in_code(day["tech_email"]), force=True)
+    expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+    shot(page, "03-jobs")
+    audit(page, "jobs")
+
+    step("identify the unknown unit from its nameplate")
+    page.get_by_test_id(f"job-{day['identify_job']}").click()
+    expect(page.get_by_test_id("job-primary")).to_contain_text("Scan the nameplate", timeout=WAIT)
+    shot(page, "04-job-without-unit")
+    audit(page, "job")
+    page.get_by_test_id("job-primary").click()
+    allow = page.get_by_test_id("allow-camera")
+    shutter = page.get_by_test_id("shutter")
+    expect(allow.or_(shutter)).to_be_visible(timeout=WAIT)
+    if allow.is_visible():
+        allow.click()
+    expect(shutter).to_be_enabled(timeout=WAIT)
+    page.wait_for_timeout(1500)  # the fake camera delivers frames
+    shot(page, "05-camera")
+    shutter.click()
+    expect(page.get_by_test_id("make")).to_have_value("Aurora Comfort", timeout=WAIT)
+    shot(page, "06-nameplate-review")
+    audit(page, "nameplate review")
+    page.get_by_test_id("choose-site").click()
+    page.get_by_role("button", name="Maple Street Bakery").click()
+    expect(page.get_by_test_id("site-chosen")).to_be_visible()
+    page.get_by_test_id("save-unit").click()
+    expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
+    shot(page, "07-job-with-unit")
+    page.go_back()
+
+    step("diagnose the fan that will not spin")
+    page.get_by_test_id(f"job-{day['diagnose_job']}").click()
+    expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
+    shot(page, "08-job-ready")
+    page.get_by_test_id("job-primary").click()
+    expect(page.get_by_test_id("symptom")).to_have_value(re.compile("fan does not spin"), timeout=WAIT)
+    shot(page, "09-start")
+    audit(page, "start diagnosis")
+    page.get_by_test_id("start-session").click()
+    page.wait_for_timeout(500)
+    shot(page, "10-thinking")
+    expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
+    shot(page, "11-step-test")
+    audit(page, "test step")
+    page.get_by_test_id("hypothesis-pill").click()
+    expect(page.get_by_text("What it might be")).to_be_visible(timeout=WAIT)
+    shot(page, "11b-hypotheses")
+    audit(page, "hypotheses sheet")
+    page.get_by_role("button", name="Close").first.click()
+    expect(page.get_by_text("What it might be")).to_have_count(0, timeout=WAIT)
+    page.get_by_test_id("enter-reading").click()
+    expect(page.get_by_test_id("reading-sheet")).to_be_visible(timeout=WAIT)
+    for key in ("2", ".", "1"):
+        page.get_by_test_id(f"key-{key}").click()
+    shot(page, "12-reading")
+    audit(page, "reading sheet")
+    page.get_by_test_id("record-reading").click()
+    expect(page.get_by_test_id("step-title")).to_contain_text("spin freely", timeout=WAIT)
+    shot(page, "13-step-ask")
+    page.get_by_test_id("choice-Spins freely").click()
+    expect(page.get_by_test_id("conclusion")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("conclusion-cause")).to_contain_text("2.1")
+    shot(page, "14-conclusion")
+    audit(page, "conclusion")
+
+    step("close out with the drafted fix record")
+    page.get_by_test_id("accept-conclusion").click()
+    expect(page.get_by_test_id("fix-root-cause")).to_have_value(re.compile("capacitor"), timeout=WAIT)
+    shot(page, "15-fix-record")
+    audit(page, "fix record")
+    page.get_by_test_id("submit-fix").click()
+    expect(page.get_by_test_id("fsm-summary")).to_be_visible(timeout=WAIT)
+    shot(page, "16-job-closed")
+    page.get_by_test_id("copy-fsm").click()
+    summary = page.evaluate("navigator.clipboard.readText()")
+    assert "CAP-4505" in summary, summary
+    page.get_by_test_id("back-to-jobs").click()
+    expect(page.get_by_test_id(f"job-{day['cancel_job']}")).to_be_visible(timeout=WAIT)
+
+    step("look up a fault code and zoom into its page")
+    page.get_by_role("tab", name="Library").click()
+    page.get_by_test_id("library-search").fill("E7")
+    code = page.get_by_role("button", name=re.compile("^Fault code E7"))
+    expect(code).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("button", name=re.compile("AR-48 Service Manual, page 3"))).to_be_visible()
+    shot(page, "17-library")
+    audit(page, "library")
+    code.click()
+    expect(page.get_by_test_id("page-tab")).to_be_visible(timeout=WAIT)
+    page.wait_for_timeout(800)
+    shot(page, "18-manual-page")
+    audit(page, "manual page")
+    page.get_by_test_id("zoom-in").click()
+    shot(page, "19-manual-page-zoomed")
+    page.go_back()
+
+    step("read the unit's service history")
+    page.goto(f"{base}/asset/{day['asset']}")
+    expect(page.get_by_text("Service history")).to_be_visible(timeout=WAIT)
+    shot(page, "20-unit-history")
+    audit(page, "unit history")
+    page.get_by_role("button", name=re.compile("Failed fan run capacitor")).click()
+    expect(page.get_by_test_id("job-primary")).to_contain_text("View fix record", timeout=WAIT)
+    page.get_by_test_id("job-primary").click()
+    expect(page.get_by_test_id("copy-fsm")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("CAP-4505").first).to_be_visible()
+    shot(page, "20b-fix-record")
+    audit(page, "fix record view")
+
+    step("create a job with no signal")
+    page.goto(base + "/")
+    expect(page.get_by_test_id("new-job")).to_be_visible(timeout=WAIT)
+    context.set_offline(True)
+    page.get_by_test_id("new-job").click()
+    page.get_by_test_id("reported-fault").fill("Walk-in cooler alarm at the bakery")
+    shot(page, "21-new-job-offline")
+    page.get_by_test_id("create-job").click()
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    shot(page, "22-offline-job")
+    page.go_back()
+
+    step("cancel a job offline after dispatch changed it")
+    page.get_by_test_id(f"job-{day['cancel_job']}").click()
+    page.get_by_text("Cancel job", exact=True).click()
+    page.get_by_test_id("confirm-cancel").click()
+    cancelled = page.get_by_test_id(f"job-{day['cancel_job']}")
+    expect(cancelled).to_contain_text("Cancelling", timeout=WAIT)
+    expect(cancelled).to_contain_text("Waiting to send")
+    shot(page, "23-jobs-offline")
+    audit(page, "jobs offline")
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    _, job = api("GET", f"/v1/jobs/{day['cancel_job']}", token)
+    api("PATCH", f"/v1/jobs/{day['cancel_job']}", token, {"reported_fault": "Front desk thermostat: customer called back"}, {"If-Match": f'"{job["version"]}"'})
+    context.set_offline(False)
+    attention = page.get_by_role("button", name=re.compile("need.*attention", re.I))
+    expect(attention.first).to_be_visible(timeout=WAIT)
+    shot(page, "24-needs-attention-banner")
+    attention.first.click()
+    expect(page.get_by_test_id("attention-discard")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("attention-retry")).to_have_count(0)  # a conflict would come back again
+    page.get_by_test_id("attention-details").click()
+    card = page.get_by_test_id(re.compile(r"^attention-[0-9a-f]{8}-"))
+    expect(card.get_by_text("Front desk thermostat: customer called back")).to_be_visible()
+    shot(page, "25-needs-attention")
+    audit(page, "needs attention")
+    page.get_by_test_id("attention-discard").click()
+    page.get_by_test_id("confirm-discard").click()
+    expect(page.get_by_text("Nothing needs you")).to_be_visible(timeout=WAIT)
+    page.go_back()
+
+    step("check sync state and devices, then sign out")
+    page.get_by_role("tab", name="Me").click()
+    expect(page.get_by_text("Everything is sent")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("This phone", exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "26-me")
+    audit(page, "me")
+    page.get_by_test_id("sign-out").click()
+    expect(page.get_by_test_id("confirm-sign-out")).to_be_visible(timeout=WAIT)
+    shot(page, "27-sign-out")
+    audit(page, "sign-out sheet")
+    page.get_by_test_id("confirm-sign-out").click()
+    expect(page.get_by_test_id("email")).to_be_visible(timeout=WAIT)
+
+
+with sync_playwright() as driver:
+    browser = driver.chromium.launch(
+        executable_path=os.environ.get("CHROME_BIN") or shutil.which("google-chrome"),
+        args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", f"--use-file-for-fake-video-capture={video}"],
+    )
+    context = browser.new_context(
+        viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+        locale="en-US", timezone_id="UTC", permissions=["camera", "clipboard-read", "clipboard-write"],
+    )
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(f"page error: {error}"))
+    page.on("console", lambda message: errors.append(f"console: {message.text}") if message.type == "error" else None)
+    try:
+        field_day(page, context)
+    except Exception:
+        shot(page, "failure")
+        raise
+    finally:
+        browser.close()
+
+for name, found in issues:
+    print(f"axe {name}: {found}")
+noise = [e for e in errors if "Failed to load resource" not in e]
+for error in noise:
+    print(error)
+if issues or any(e.startswith("page error") for e in noise):
+    sys.exit(1)
+print("mobile field flow passed")

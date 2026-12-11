@@ -1,0 +1,92 @@
+package web
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/auth"
+)
+
+templ identityPage(title, csrf string, content templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			if csrf != "" {
+				<meta name="csrf-token" content={csrf}/>
+			}
+			<title>{title} | DuctDelta</title>
+			<link rel="stylesheet" href="/static/auth.css"/>
+			<script src="/static/htmx.min.js" defer></script>
+			<script src="/static/auth.js" defer></script>
+		</head>
+		<body>
+			<main>
+				<header>DuctDelta</header>
+				<h1>{title}</h1>
+				@content
+			</main>
+		</body>
+	</html>
+}
+
+templ signInForm(input signInPageInput) {
+	<section id="sign-in-form" aria-label="Email sign-in">
+		if input.Message != "" {
+			<p role="status">{input.Message}</p>
+		}
+		if input.Confirm {
+			<form method="post" action="/app/sign-in/verify" hx-post="/app/sign-in/verify" hx-target="#sign-in-form" hx-swap="outerHTML">
+				<input type="hidden" name="email" value={input.Email}/>
+				<input type="hidden" name="next" value={input.Next}/>
+				<label for="code">Six-digit code</label>
+				<input name="code" id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required/>
+				<button type="submit">Sign in</button>
+			</form>
+			<form method="post" action="/app/sign-in/start" hx-post="/app/sign-in/start" hx-target="#sign-in-form" hx-swap="outerHTML">
+				<input type="hidden" name="email" value={input.Email}/>
+				<input type="hidden" name="next" value={input.Next}/>
+				<button type="submit" class="secondary">Send a new code</button>
+			</form>
+			<a href={templ.SafeURL("/app/sign-in" + signInNextQuery(input.Next))}>Use a different email</a>
+		} else {
+			<form method="post" action="/app/sign-in/start" hx-post="/app/sign-in/start" hx-target="#sign-in-form" hx-swap="outerHTML">
+				<input type="hidden" name="next" value={input.Next}/>
+				<label for="email">Email address</label>
+				<input name="email" id="email" type="email" value={input.Email} maxlength="254" autocomplete="email" required/>
+				<button type="submit">Send code</button>
+			</form>
+		}
+	</section>
+}
+
+templ deviceList(devices []auth.Device, csrf string) {
+	<ul aria-label="Devices">
+		for _, device := range devices {
+			<li>
+				if device.Current {
+					<strong>This device</strong>
+				} else if device.Kind == auth.Cookie {
+					<strong>Web browser</strong>
+				} else {
+					<strong>Mobile app</strong>
+				}
+				if device.UserAgent != nil {
+					<p class="agent">{*device.UserAgent}</p>
+				}
+				<p>Last active <time datetime={device.LastSeenAt.Format(time.RFC3339)}>{device.LastSeenAt.Format("2 Jan 2006 15:04 UTC")}</time></p>
+				if !device.Current {
+					<form method="post" action={templ.SafeURL(fmt.Sprintf("/app/me/sessions/%s/revoke", device.ID.String()))} hx-post={fmt.Sprintf("/app/me/sessions/%s/revoke", device.ID.String())} hx-target="closest li" hx-swap="outerHTML">
+						<input type="hidden" name="_csrf" value={csrf}/>
+						<button class="secondary" type="submit">Sign out device</button>
+					</form>
+				}
+			</li>
+		}
+	</ul>
+	<form method="post" action="/app/sign-out">
+		<input type="hidden" name="_csrf" value={csrf}/>
+		<button type="submit">Sign out</button>
+	</form>
+}

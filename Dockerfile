@@ -1,24 +1,22 @@
-FROM node:24.15.0-bookworm-slim AS frontend
-WORKDIR /build
-RUN corepack enable
-COPY frontend/ ./
-RUN pnpm install --frozen-lockfile && pnpm run build
+FROM golang:1.26.12-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ductdelta-server ./cmd/server && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ductdelta-worker ./cmd/worker && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ductdelta-admin ./cmd/admin
 
-FROM rust:1.94.1-bookworm AS backend
-WORKDIR /build
-COPY Cargo.toml Cargo.lock ./
-COPY frontend/app/assets/css/public-sans.css frontend/app/assets/css/
-COPY src/ src/
-RUN cargo build --release --locked
-
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=frontend /build/.output/public /opt/ductdelta/public
-COPY --from=backend /build/target/release/ductdelta /usr/local/bin/ductdelta
-ENV DUCTDELTA_RAILWAY=1 \
-    DUCTDELTA_WEB_DIST=/opt/ductdelta/public \
-    PORT=8080
-USER 65532:65532
+FROM debian:bookworm-slim AS runtime
+RUN apt-get -o APT::Update::Error-Mode=any update && \
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --with-new-pkgs upgrade && \
+    apt-get install -y --no-install-recommends ca-certificates tzdata && \
+    rm -rf /var/lib/apt/lists/* && \
+    useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin ductdelta
+COPY --from=build /out/ /usr/local/bin/
+WORKDIR /opt/ductdelta
+COPY scripts/seed-catalogue.json scripts/seed-catalogue.json
+USER 10001:10001
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/ductdelta", "serve"]
+CMD ["/usr/local/bin/ductdelta-server"]

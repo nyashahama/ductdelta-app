@@ -1,0 +1,41 @@
+name: Schema
+
+on:
+  pull_request:
+    paths:
+      - internal/store/migrations/**
+      - design/tools/generate-schema.sh
+      - design/schema.sql
+      - design/schema_test.sql
+      - design/tools/check-schema.sh
+      - design/openapi.yaml
+      - .github/workflows/schema.yml
+      - scripts/install-postgres-ci.sh
+  push:
+    branches: [main, rewrite]
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install PostgreSQL 18 and certified pgvector (no default cluster)
+        run: scripts/install-postgres-ci.sh
+      - run: design/tools/generate-schema.sh --check
+      - name: Apply and test the schema on a disposable cluster
+        run: design/tools/check-schema.sh
+        env:
+          PG_BINDIR: /usr/lib/postgresql/18/bin
+
+  openapi:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Lint the API contract
+        run: npx --yes @redocly/cli@2 lint design/openapi.yaml --config design/tools/redocly.yaml

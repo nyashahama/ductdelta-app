@@ -1,0 +1,122 @@
+import type { SessionEvent } from '@/api/schemas';
+
+import { deriveSession, leadingHypothesis } from './model';
+import { checkReading, compareToExpected, compatibleUnits, pressKey } from './units';
+
+let seq = 0;
+function event(kind: SessionEvent['kind'], payload: Record<string, unknown>, actor: SessionEvent['actor'] = 'tech'): SessionEvent {
+  seq++;
+  return { id: `e${seq}`, seq, actor, kind, payload: { v: 1, ...payload }, created_at: '2026-12-11T10:00:00Z' };
+}
+
+const testCard = {
+  kind: 'test',
+  title: 'Measure control voltage',
+  instruction: 'Measure across C and R at the contactor coil.',
+  expected: { value: 24, unit: 'VAC', tolerance: 3 },
+  safety: ['Lock out the disconnect before touching high-voltage terminals.'],
+  citations: [{ source: 'page', id: 'p1', claim: '24 VAC control', verified: true, label: 'Service p.12' }],
+  hypotheses: [
+    { cause: 'Failed transformer', likelihood: 0.3 },
+    { cause: 'Pitted contactor', likelihood: 0.45 },
+  ],
+};
+
+function card(forSeq: number, step: number, overrides: Record<string, unknown> = {}) {
+  return event('step_card', { card: { ...testCard, ...overrides }, for_seq: forSeq, step_number: step, validation: { unverified_claims: false } }, 'brain');
+}
+
+beforeEach(() => {
+  seq = 0;
+});
+
+describe('deriveSession', () => {
+  it('is pending after the symptom until the first card arrives', () => {
+    const symptom = event('symptom', { text: 'No cooling', source: 'typed', photo_keys: [] });
+    expect(deriveSession([symptom])).toMatchObject({ position: 'pending', symptom: 'No cooling', awaiting: null });
+    const view = deriveSession([symptom, card(1, 1)]);
+    expect(view.position).toBe('card');
+    expect(view.awaiting).toMatchObject({ seq: 2, step_number: 1, kind: 'test', unverified_claims: false });
+  });
+
+  it('records the answer to each card and waits for the next one', () => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1)];
+    events.push(event('reading', { for_card_seq: 2, quantity: { value: 0, unit: 'VAC' }, confirmed_out_of_range: false }));
+    const view = deriveSession(events);
+    expect(view.position).toBe('pending');
+    expect(view.steps[0]!.response).toEqual({ kind: 'reading', seq: 3, quantity: { value: 0, unit: 'VAC' } });
+    expect(view.lastAnswer).toEqual({ seq: 3, cardSeq: 2, kind: 'reading' });
+  });
+
+  it('shows the error and becomes pending again when resumed', () => {
+    const events = [event('symptom', { text: 'x' }), event('error', { code: 'brain_unavailable', message: 'down' }, 'system')];
+    expect(deriveSession(events)).toMatchObject({ position: 'unavailable', lastError: { code: 'brain_unavailable' } });
+    events.push(event('resumed', {}));
+    expect(deriveSession(events)).toMatchObject({ position: 'pending', lastError: null });
+  });
+
+  it('concludes on a conclude card and reopens on rejection', () => {
+    const symptom = event('symptom', { text: 'x' });
+    const conclude = card(1, 1, { kind: 'conclude', conclusion: { cause: 'Pitted contactor', confidence: 0.8, action: 'Replace contactor' } });
+    const events = [symptom, conclude];
+    expect(deriveSession(events)).toMatchObject({ position: 'concluded', conclusion: { cause: 'Pitted contactor', cardSeq: 2 } });
+    events.push(event('conclusion_rejected', { card_seq: 2, reason: 'Contactor is new' }));
+    expect(deriveSession(events)).toMatchObject({ position: 'pending', conclusion: null, status: 'active' });
+  });
+
+  it('marks a corrected answer and asks for a new card', () => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1)];
+    events.push(event('reading', { for_card_seq: 2, quantity: { value: 2, unit: 'VAC' } }));
+    events.push(card(3, 2, { kind: 'ask', title: 'Is the fan running?', expected: null, choices: ['Yes', 'No'] }));
+    events.push(event('correction', { corrects_seq: 3, replacement: { v: 1, for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } } }));
+    const view = deriveSession(events);
+    expect(view.steps[0]!.correctedBy).toMatchObject({ kind: 'reading', quantity: { value: 24 } });
+    expect(view.position).toBe('pending');
+  });
+
+  it('treats a transcript for the awaited ask card as its answer', () => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1, { kind: 'ask', expected: null })];
+    events.push(event('audio', { key: 'k', duration_ms: 1000, for_card_seq: 2 }));
+    expect(deriveSession(events).position).toBe('card');
+    events.push(event('transcript', { audio_seq: 3, text: 'Fan is stopped', confidence: 0.9, provider: 'x' }, 'system'));
+    const view = deriveSession(events);
+    expect(view.position).toBe('pending');
+    expect(view.steps[0]!.response).toEqual({ kind: 'voice', seq: 4, text: 'Fan is stopped' });
+  });
+
+  it('ignores superseded cards and follows the server for closed sessions', () => {
+    const events = [event('symptom', { text: 'x' }), event('superseded_card', { card: testCard, for_seq: 1, step_number: 1 }, 'brain')];
+    expect(deriveSession(events).card).toBeNull();
+    expect(deriveSession(events, 'closed').position).toBe('closed');
+  });
+
+  it('names the leading hypothesis', () => {
+    expect(leadingHypothesis(testCard.hypotheses)).toEqual({ cause: 'Pitted contactor', likelihood: 0.45 });
+  });
+});
+
+describe('reading pad', () => {
+  it('builds numbers key by key', () => {
+    const typed = ['2', '4', '.', '.', '6', 'sign'].reduce(pressKey, '');
+    expect(typed).toBe('-24.6');
+    expect(['0', '7'].reduce(pressKey, '')).toBe('7');
+    expect(['.', '5'].reduce(pressKey, '')).toBe('0.5');
+    expect(pressKey('24', 'back')).toBe('2');
+  });
+
+  it('checks readings against the server limits', () => {
+    expect(checkReading('', 'VAC')).toEqual({ kind: 'empty' });
+    expect(checkReading('24.6', 'VAC')).toEqual({ kind: 'ok' });
+    expect(checkReading('700', 'VAC')).toEqual({ kind: 'unusual', range: [0, 660] });
+    expect(checkReading('-5', 'VAC')).toEqual({ kind: 'impossible', range: [0, 15000] });
+  });
+
+  it('offers only convertible units and compares with the expected range', () => {
+    expect(compatibleUnits('psig')).toEqual(['psig', 'kPa']);
+    expect(compatibleUnits('A')).toEqual(['A']);
+    const expected = { value: 24, unit: 'VAC' as const, tolerance: 3 };
+    expect(compareToExpected(20, 'VAC', expected)).toBe('below');
+    expect(compareToExpected(25, 'VAC', expected)).toBe('within');
+    expect(compareToExpected(25, 'VDC', expected)).toBeNull();
+  });
+});

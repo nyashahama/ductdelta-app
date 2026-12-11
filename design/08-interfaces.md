@@ -1,0 +1,182 @@
+# 08 Interfaces
+
+## API conventions (`/v1`)
+
+- JSON, `snake_case`, UTF-8; timestamps RFC 3339 UTC; IDs are UUID strings.
+- Auth: `Authorization: Bearer <token>` (mobile) or session cookie (web, with CSRF token).
+- Every request carries `X-Request-ID` (generated if absent, echoed, logged).
+- Non-entity state-changing actions (`cancel`, `reopen`, `close`, `review`, `retry`,
+  `PATCH` edits) accept `Idempotency-Key: <uuidv7>` (stored 30 days) so retries after
+  a lost response return the original result instead of failing with `412`. Mobile
+  always sends `Idempotency-Key`.
+- Pagination: list endpoints use opaque base64url keyset cursors (`cursor`, `limit`
+  1–100 default 50) over a deterministic sort order (newest first by UUIDv7 `id`, or
+  explicit priority order for Jobs); `next_cursor: null` marks the end.
+- Mobile sends `X-App-Version`. Below the minimum supported version the server returns
+  **426** with an upgrade message.
+- Validation: request bodies are decoded strictly (unknown fields rejected), then
+  validated; all field errors are returned together.
+- Errors use RFC 9457 problem details:
+
+```json
+{ "type": "/errors/validation", "title": "Invalid input", "status": 422,
+  "code": "validation", "errors": [{ "field": "reading.unit", "message": "must be a voltage unit" }],
+  "request_id": "…" }
+```
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `bad_request` | Malformed JSON or parameters |
+| 401 | `unauthenticated`, `invalid_code` | Missing/expired token, or invalid/expired sign-in code |
+| 403 | `forbidden` | Role not allowed |
+| 404 | `not_found` | Missing, or in another tenant (never revealed) |
+| 409 | `conflict`, `invalid_transition`, `idempotency_mismatch` | State does not allow it |
+| 412 | `version_mismatch` | `If-Match` failed |
+| 413 | `too_large` | Upload limits |
+| 422 | `validation` | Field errors |
+| 424 | `dependency_failed` | In `/v1/sync`, skipped because an earlier item for the same `resource_id` failed with 4xx |
+| 426 | `upgrade_required` | App too old |
+| 429 | `rate_limited` | With `Retry-After` |
+| 503 | `degraded` | A dependency is down; body says which features still work |
+| 503 | `storage_pressure` | New uploads, manuals and CSV imports pause when measured database volume usage reaches 90%. `Retry-After` gives the retry interval in seconds. |
+
+**Versioning:** only additive changes within `/v1` (new fields, new endpoints, new
+enum values that clients must tolerate as "unknown"). Breaking changes mean `/v2`,
+with `/v1` kept for at least 90 days and the app's minimum version raised.
+
+## Endpoints
+
+**The complete contract is [openapi.yaml](openapi.yaml)** (OpenAPI 3.1, linted in CI):
+every path, parameter, request and response body, status code and schema, including
+the step card, event payloads and SSE message shapes. Server handlers and the mobile
+client's types are generated from or tested against it.
+
+| Area | Paths |
+|---|---|
+| Health | `/healthz`, `/readyz` |
+| Auth | `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/sign-out`, `/v1/auth/sessions[/{id}]`, `/v1/me` |
+| Users (admin) | `/v1/users[/{id}]` |
+| Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/equipment-models` |
+| Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close` |
+| Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
+| Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
+| Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
+| Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
+
+Back office and I1 pages are HTML under `/admin` and `/app`, built on the same `app`
+services, so they share the API's validation and authorization (full route map,
+middleware order, CSP, rate limiting, and HTMX/SSE contracts in [16-web.md](16-web.md);
+CSV import, export archive, and email templates in [15-jobs.md](15-jobs.md)).
+
+## SSE events (`/v1/sessions/{id}/stream`)
+
+| Event | Data |
+|---|---|
+| `progress` | `{stage: "waiting" | "looking_up_fault_code" | "searching_manual" | "reading_pages" | "checking_prior_fixes" | "checking_asset_history" | "writing", detail}` |
+| `card` | The full `StoredStepCard` (brain.md §3) |
+| `superseded` | `{for_seq}`: a newer answer replaced this generation |
+| `error` | `{code: "brain_unavailable" | "budget_exceeded" | "invalid_card" | "internal", message, retryable}` |
+| `heartbeat` | every 15 s |
+
+Every event has an `id` (the event `seq`, or a progress cursor) for resumption.
+
+**Stream ordering and `NOTIFY` safety:** when a client connects (or reconnects with
+`Last-Event-ID`), the handler executes `LISTEN session_<id>` **before** querying
+`session_events WHERE seq > last_event_id`, replays any missed `step_card` or `error`
+events, and deduplicates by `seq` while forwarding live notifications. PostgreSQL
+`NOTIFY` carries only a thin envelope (never the full card JSON, avoiding Postgres's
+8 KB `NOTIFY` payload limit); for `card` and `error` notices, the stream handler
+loads the full row from `session_events` by `seq`.
+
+## Timeouts: what each side may safely do
+
+| Call | Timeout | After a timeout the caller may |
+|---|---|---|
+| Any mobile mutation | 15 s | Retry with the same ID indefinitely (idempotent) |
+| `POST /events` | 15 s | Retry same ID; then open the stream to get the card |
+| Stream | Heartbeat gap > 45 s | Reconnect with `Last-Event-ID` |
+| Upload PUT | 120 s | Request a new URL and re-upload with the same key |
+| Server → Claude diagnosis | 30 s without stream progress per attempt, within the 120 s generation window | Up to two transient retries across a generation, each with a separate model budget reservation |
+| Server or worker → Voyage | 500 ms total for an interactive query. 10 s total for a document | Up to 3 retries within the overall window. Query failures fall back to text search |
+| Server → Deepgram | 30 s total per submission, independent of the mobile request | Up to 2 transient retries within this window. The technician can replay the same audio event or type. |
+| Worker → email provider | 12 s | River retries explicit throttles. Unknown submissions follow the provider-specific handling in [15 §Transactional email](15-jobs.md#6-transactional-email-contract-internalprovidersemail). |
+| Server → object store | 30 s | Retry (PUT by key is idempotent) |
+| Offline sync verification of an owned photo or audio upload | 120 s across the metadata lookup, download and validation | The caller can retry after its 15 s deadline. The server stores the accepted digest before committing a reference. |
+
+Voyage and Deepgram use exponential backoff for transient transport errors and HTTP
+408, 429, 500, 502, 503 and 504. They honor a valid `Retry-After` within the
+overall deadline and return the provider status when a retry cannot fit.
+The provider caller's cancellation or an earlier deadline takes precedence. Redirects stop
+at the original response. A retry may repeat paid work at the provider.
+
+The server records the audio event before asking Deepgram for a transcript.
+The direct event endpoint and sync allow 14 seconds for this work in the mobile
+request. A retryable 503 can arrive while the server continues transcribing.
+Retry with the original event ID to receive the same stored event. When the
+transcript answers the current card, the server schedules the next card even
+if the technician has disconnected.
+
+Each server admits two transcriptions at a time. It reads the authorized audio
+before acquiring a 60-second database claim for the provider call and commit.
+A replacement server can acquire an expired claim. A process killed after
+submission can leave the provider's billing outcome unknown. PostgreSQL admits
+one transcript per audio event.
+
+The Claude watchdog starts before opening the request. Content blocks, model
+content deltas (including thinking and tool arguments) and a terminal message
+delta count as progress. Pings do not extend the deadline. A stream ends at
+`message_stop`. Final usage requires confirmed input and output token counts.
+The SDK performs one attempt and stops at redirects. The engine waits 250 ms
+before the first retry and 500 ms before the second, or longer if a valid
+`Retry-After` fits within the remaining caller window. Eligible failures
+include interrupted or stalled streams, transient network errors, HTTP 408,
+429, 500, 502, 503, 504 and 529, and transient streamed provider errors. A
+provider refusal, a definitive error or caller cancellation stops automatic
+retries. Unconfirmed usage keeps that attempt's full reservation. Confirmed
+usage settles only that attempt, including when Claude refuses. A denied
+retry admission publishes `budget_exceeded`. An exhausted transport attempt
+publishes `brain_unavailable` while the generation context remains active.
+
+The interactive embedding deadline is provisional. It gives Voyage up to
+500 ms of the 800 ms search target and leaves 300 ms for the application and
+PostgreSQL. Text-only fallback uses the original search context. Measure live
+embedding latency, fallback frequency and retrieval accuracy on staging
+before using the budget as a production performance claim.
+
+## Files
+
+| File | Limits | Validation |
+|---|---|---|
+| Manual PDF | ≤ 200 MB, ≤ 2,000 pages | Client supplies `sha256` on `POST /v1/uploads`. The presigned PUT signs the digest as `x-amz-checksum-sha256` on compatible S3 endpoints or `x-amz-meta-sha256` on R2. The API verifies the actual digest before registration. The worker checks PDF magic bytes, page count and encryption |
+| Photo | JPEG/HEIC/PNG ≤ 15 MB | Magic bytes; EXIF location stripped on ingest |
+| Audio | AAC/M4A/WAV ≤ 2 minutes | Magic bytes; duration |
+| CSV import | UTF-8, header row, ≤ 50,000 rows | Per-row validation with an error report |
+
+For photos and audio, the client may supply `sha256` on `POST /v1/uploads`.
+After successful validation, the server records the SHA-256 of the original
+uploaded bytes, including when the client omits it. Each later verification must
+match the recorded digest.
+
+CSV formats (R1):
+
+```
+sites.csv:  external_ref,name,address
+assets.csv: external_ref,site_external_ref,manufacturer,model,serial,refrigerant,installed_on
+jobs.csv:   external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes
+```
+
+## External integrations
+
+| Service | We send | We get | Contract notes |
+|---|---|---|---|
+| Claude (`claude-opus-5-5`, `claude-haiku-5-5`) | System prompt, session messages, page text and images, photos | Streamed content, tool calls, structured step cards | Official Go SDK; server-side refusal fallbacks on; adaptive thinking; costs logged in `llm_calls` |
+| Voyage | Page text, query text | 1024-dim vectors | Model version pinned; changing it means re-embedding (a River backfill) |
+| Deepgram | Audio clip, keyword list (manufacturer and part terms) | Transcript with confidence | Pre-recorded API. Every request sets `mip_opt_out=true` and `redact_usage=true` |
+| Email provider | Sign-in codes, invites | Delivery status | Templates in repo |
+| FSM (later) | Fix-record summaries | Jobs, assets, history | Adapter per platform behind one interface |
+
+Deepgram's per-request model improvement opt-out controls retention of audio
+and transcripts. The usage redaction flag independently suppresses sensitive
+query parameter values in usage logs. Confirm commercial data-use,
+retention, processing region and billing terms for the selected provider
+accounts before the pilot. [Deepgram data handling](https://developers.deepgram.com/trust-security/your-data) · [Deepgram usage redaction](https://developers.deepgram.com/docs/redact-usage)

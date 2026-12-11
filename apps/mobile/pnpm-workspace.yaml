@@ -1,0 +1,5 @@
+# pnpm 11 asks for an explicit decision on dependency build scripts.
+# @parcel/watcher (via Jest) ships prebuilt binaries for each platform, so its
+# fallback source build stays disabled.
+allowBuilds:
+  '@parcel/watcher': false

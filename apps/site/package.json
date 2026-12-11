@@ -1,0 +1,22 @@
+{
+  "name": "ductdelta-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "start": "node server.mjs",
+    "test": "node --test src/lib/*.test.ts",
+    "images": "node scripts/make-images.mjs"
+  },
+  "dependencies": {
+    "@astrojs/node": "11.1.14",
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource/dm-mono": "5.3.0",
+    "astro": "7.4.14",
+    "sharp": "0.35.6"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
