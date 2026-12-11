@@ -47,10 +47,12 @@ type Props = {
   queued: number;
   online: boolean;
   lastAnswer: string | null;
+  /** The technician stopped waiting: the stream is closed until they refresh. */
+  detached: boolean;
   onStopWaiting: () => void;
 };
 
-export function ProgressFeed({ progress, stream, queued, online, lastAnswer, onStopWaiting }: Props) {
+export function ProgressFeed({ progress, stream, queued, online, lastAnswer, detached, onStopWaiting }: Props) {
   const now = useNow(true);
   const [since] = useState(now);
   const slow = now - since > patienceMs;
@@ -72,6 +74,22 @@ export function ProgressFeed({ progress, stream, queued, online, lastAnswer, onS
             {`You recorded: ${lastAnswer}`}
           </Text>
         ) : null}
+      </Animated.View>
+    );
+  }
+
+  if (detached) {
+    return (
+      <Animated.View entering={FadeIn.duration(200)} style={styles.root} testID="detached">
+        <View style={[styles.core, styles.offlineCore]}>
+          <Icon name="timer-sand" size={30} tint={color.text.inverse} />
+        </View>
+        <Text variant="title2" align="center">
+          Still working in the background
+        </Text>
+        <Text variant="body" tone="secondary" align="center">
+          Pull down to refresh, or add a note or photo from the menu.
+        </Text>
       </Animated.View>
     );
   }
@@ -116,7 +134,7 @@ export function ProgressFeed({ progress, stream, queued, online, lastAnswer, onS
       {slow ? (
         <Animated.View entering={FadeIn.duration(300)} style={styles.slow}>
           <Text variant="callout" tone="secondary" align="center">
-            Taking longer than usual. DuctDelta keeps working if you leave this screen.
+            Taking longer than usual. DuctDelta keeps working even if you stop waiting.
           </Text>
           <Button label="Stop waiting" variant="quiet" onPress={onStopWaiting} testID="stop-waiting" />
         </Animated.View>

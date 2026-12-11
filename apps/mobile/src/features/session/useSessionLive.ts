@@ -123,7 +123,7 @@ export function useSessionQuery(id: string | undefined) {
  * A session as the step screen sees it: the server's events, cards from the
  * live stream, and answers still waiting in the outbox, folded together.
  */
-export function useSessionLive(id: string) {
+export function useSessionLive(id: string, { detached = false }: { detached?: boolean } = {}) {
   const api = useApi();
   const { cache, engine } = useData();
   const queryClient = useQueryClient();
@@ -164,7 +164,7 @@ export function useSessionLive(id: string) {
     [learn],
   );
 
-  const wantStream = focused && foreground && online && !!view?.pending;
+  const wantStream = focused && foreground && online && !detached && !!view?.pending;
   useEffect(() => {
     if (!wantStream) {
       return;

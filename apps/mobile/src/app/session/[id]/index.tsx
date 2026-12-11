@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
@@ -18,7 +18,7 @@ import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
-import { useSessionLive } from '@/features/session/useSessionLive';
+import { useSessionLive, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -30,7 +30,11 @@ type SheetName = 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' |
 
 export default function SessionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const live = useSessionLive(id);
+  // "Stop waiting" detaches the stream until the session moves on.
+  const [detachedAt, setDetachedAt] = useState<number | null>(null);
+  const cachedLastSeq = useSessionQuery(id).data?.events.reduce((max, e) => Math.max(max, e.seq), 0) ?? null;
+  const detached = detachedAt !== null && detachedAt === cachedLastSeq;
+  const live = useSessionLive(id, { detached });
   const { view, query } = live;
   const job = useJob(live.jobId ?? undefined);
   const online = useOnline();
@@ -228,7 +232,15 @@ export default function SessionScreen() {
     <>
       {header}
       <View style={styles.root}>
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: space.huge }]} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingBottom: space.huge }]}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => {
+                setDetachedAt(null);
+                void query.refetch();
+              }}
+              tintColor={color.action.primary} colors={[color.action.primary]} />}
+        >
           <SyncBanner />
           {lead && view.status === 'active' ? (
             <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button" accessibilityLabel={`Likely: ${lead.cause}, ${percent(lead.likelihood)}. Show all`} style={styles.lead} testID="hypothesis-pill">
@@ -275,10 +287,8 @@ export default function SessionScreen() {
               queued={live.queuedCount}
               online={online}
               lastAnswer={lastAnswerText}
-              onStopWaiting={() => {
-                toast('DuctDelta keeps working. Come back to this job any time.');
-                router.back();
-              }}
+              detached={detached}
+              onStopWaiting={() => setDetachedAt(cachedLastSeq)}
             />
           ) : null}
 
