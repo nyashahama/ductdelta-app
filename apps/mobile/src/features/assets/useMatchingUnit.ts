@@ -30,8 +30,10 @@ export function useMatchingUnit(make: string, serial: string, scan: AssetIdentif
       const page = online ? await cachedRead<{ items: Asset[] }>(
         () => findUnit(api, manufacturer, number, signal), saved,
         ({ items }) => items.length ? cache.rememberDirectory('assets', items) : Promise.resolve(),
+        'directory',
       ) : await saved();
-      return page?.items.find(unit => sameUnit(unit, manufacturer, number)) ?? null;
+      const asset = page?.items.find(unit => sameUnit(unit, manufacturer, number));
+      return asset ? { asset, saved: !!page?._offline } : null;
     },
   });
 
@@ -39,6 +41,8 @@ export function useMatchingUnit(make: string, serial: string, scan: AssetIdentif
   // visit. The server rechecks uniqueness when it receives the queued change.
   return {
     checking: lookup && (!settled || query.isPending),
-    match: scanned ? scan.existing_asset : lookup && settled ? query.data : null,
+    match: scanned
+      ? scan.existing_asset && { asset: scan.existing_asset, saved: false }
+      : lookup && settled && !query.isError ? query.data : null,
   };
 }

@@ -3,7 +3,7 @@
  * `cachedRead`: the network answer when there is one, the last saved copy
  * when there is not.
  */
-import { NetworkError } from '@/api/errors';
+import { ApiError, NetworkError, retryableRead } from '@/api/errors';
 import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDetail, type FaultCode, type JobDetail, type Page, type Site } from '@/api/schemas';
 
 import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
@@ -441,16 +441,20 @@ export function snippet(text: string, term: string, radius = 70): string {
 }
 
 /**
- * Network first, cache second. Saves fresh answers; when the network fails,
- * returns the saved copy marked with when it was saved.
+ * Use a dated saved copy if the phone cannot connect. A directory is also
+ * useful during a temporary outage. Visit and report queries handle HTTP
+ * errors themselves, including the server's refusal of a saved record.
  */
-export async function cachedRead<T extends object>(fetcher: () => Promise<T>, read: () => Promise<Cached<T> | null>, save: (value: T) => Promise<void>): Promise<Cached<T>> {
+export async function cachedRead<T extends object>(
+  fetcher: () => Promise<T>, read: () => Promise<Cached<T> | null>, save: (value: T) => Promise<void>,
+  fallback: 'offline' | 'directory' = 'offline',
+): Promise<Cached<T>> {
   try {
     const value: T = await fetcher();
     await save(value).catch(() => undefined);
     return value as Cached<T>;
   } catch (error) {
-    if (error instanceof NetworkError) {
+    if (error instanceof NetworkError || (fallback === 'directory' && error instanceof ApiError && retryableRead(error))) {
       const saved = await read();
       if (saved) {
         return saved;

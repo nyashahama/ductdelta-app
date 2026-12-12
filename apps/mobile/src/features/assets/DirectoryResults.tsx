@@ -2,7 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Fragment, type ReactNode } from 'react';
 import { ActivityIndicator } from 'react-native';
 
-import { describeError, NetworkError } from '@/api/errors';
+import { describeError, NetworkError, retryableRead } from '@/api/errors';
 import { cachedRead, type Cached } from '@/offline/cache';
 import { useOnline } from '@/offline/network';
 import { Button, color, Text } from '@/ui';
@@ -34,6 +34,7 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
         () => fetchPage(term, pageParam),
         () => pageParam ? Promise.resolve(null) : readSaved(term),
         page => remember(page.items),
+        'directory',
       );
     },
     getNextPageParam: page => page.next_cursor || undefined,
@@ -44,12 +45,12 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
   if (term !== search.trim() || query.isPending) {
     return <ActivityIndicator color={color.action.primary} accessibilityLabel={`Finding ${label}`} />;
   }
-  const pages = query.data?.pages ?? [];
+  const pages = query.isError && !retryableRead(query.error) ? [] : query.data?.pages ?? [];
   const saved = !online || !!pages[0]?._offline;
   const items = new Map(pages.flatMap(page => page.items.map(item => [item.id, item] as const)));
   return (
     <>
-      {saved && <Text variant="callout" tone="secondary">{`Showing ${label} saved on this phone. Reconnect for the full list.`}</Text>}
+      {saved && <Text variant="callout" tone="secondary">{`Showing ${label} saved on this phone. ${online ? 'The full list is unavailable.' : 'Reconnect for the full list.'}`}</Text>}
       {!query.error && !items.size && (
         <Text variant="callout" tone="secondary">
           {term ? `No ${saved ? 'saved ' : ''}${label} match “${term}”.` : `No ${saved ? 'saved ' : ''}${label} yet.`}
@@ -63,6 +64,8 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
           </Text>
           <Button label="Try again" variant="ghost" icon="refresh" onPress={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} />
         </>
+      ) : saved && online ? (
+        <Button label="Retry full list" variant="ghost" icon="refresh" loading={query.isRefetching} onPress={() => void query.refetch()} />
       ) : query.hasNextPage ? (
         <Button label={`More ${label}`} variant="ghost" block loading={query.isFetchingNextPage}
           onPress={() => void query.fetchNextPage()} testID={`more-${name}`} />

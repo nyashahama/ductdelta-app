@@ -1,12 +1,33 @@
+import { ApiError, ContractError } from '@/api/errors';
 import type { FaultCode, Page } from '@/api/schemas';
 
-import { Cache } from './cache';
+import { Cache, cachedRead } from './cache';
 import { LocalStore, migrate, wipeTenantData } from './database';
 import { migrations } from './migrations';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
 const model = '0190a6e4-0000-7000-8000-00000000d001';
+
+it.each([408, 429, 503])('checks the saved directory when a lookup returns %d', async status => {
+  const saved = { items: [{ serial: 'AR-1' }], _offline: { savedAt: '2026-12-12T01:00:00Z' } };
+  const read = jest.fn(async () => saved);
+  const save = jest.fn();
+  const fetch = async () => { throw new ApiError(status, null); };
+  await expect(cachedRead(fetch, read, save, 'directory')).resolves.toEqual(saved);
+  expect(save).not.toHaveBeenCalled();
+  await expect(cachedRead(fetch, async () => null, save, 'directory')).rejects.toMatchObject({ status });
+});
+
+it('does not substitute saved units after an access, version or contract error', async () => {
+  const saved = { items: [{ serial: 'AR-1' }] };
+  const read = jest.fn(async () => saved);
+  const errors = [401, 403, 404, 426].map(code => new ApiError(code, null));
+  for (const error of [...errors, new ContractError('unit', 'missing')]) {
+    await expect(cachedRead<typeof saved>(async () => { throw error; }, read, jest.fn(), 'directory')).rejects.toBe(error);
+  }
+  expect(read).not.toHaveBeenCalled();
+});
 
 function page(n: number, text = `Page ${n} text`): Page {
   return {

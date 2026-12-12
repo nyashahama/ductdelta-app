@@ -549,6 +549,11 @@ next 50 results. Offline, label the limited search clearly. Keep the latest
 Site names and addresses are searchable. Units match the site, manufacturer,
 model or serial. Changing the scanned make or model removes the suggested
 catalogue match until the equipment is checked again on save.
+If a directory lookup times out, is limited or returns a server error,
+offer locally saved matches. Label their origin, use a neutral card for
+saved details and keep the selection controls within thumb reach.
+Let technicians retry the full list online. A denied request must never
+use that fallback.
 
 Check a typed or corrected manufacturer and serial against units on file,
 including units saved on the phone when offline. Use the whole manufacturer

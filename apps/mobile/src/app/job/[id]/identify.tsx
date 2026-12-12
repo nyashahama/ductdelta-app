@@ -181,7 +181,8 @@ function Review({
   const [site, setSite] = useState(initialSite);
   const matched = matchesScan(f, make, model) ? result?.equipment_model : null;
   const { checking, match } = useMatchingUnit(make, serial, result);
-  const [existing, setExisting] = useState(result?.existing_asset ?? null);
+  const [reviewedMatch, setReviewedMatch] = useState(() => result?.existing_asset ? { asset: result.existing_asset, saved: false } : null);
+  const existing = reviewedMatch?.asset;
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
 
@@ -250,7 +251,7 @@ function Review({
   const action = checking ? (
     <Button label="Checking serial number" loading size="large" block onPress={save} />
   ) : match ? (
-    <Button label="Review matching unit" size="large" block onPress={() => { Keyboard.dismiss(); setExisting(match); }} />
+    <Button label="Review matching unit" size="large" block onPress={() => { Keyboard.dismiss(); setReviewedMatch(match); }} />
   ) : missing ? (
     <Button label={missing === 'manufacturer' ? 'Enter manufacturer' : 'Enter model'} icon="keyboard-outline"
       size="large" block onPress={() => (missing === 'manufacturer' ? makeInput : modelInput).current?.focus()} />
@@ -268,8 +269,14 @@ function Review({
       </View>
       <Screen
         topInset={false}
+        scrollLabel={existing ? 'Matching unit details' : undefined}
         footer={
-          existing ? undefined : (
+          existing ? (
+            <>
+              <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
+              <Button label="It is a different unit" variant="ghost" block disabled={saving} onPress={() => setReviewedMatch(null)} />
+            </>
+          ) : (
             <>
               {action}
               <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={onRetake} disabled={saving} />
@@ -286,8 +293,10 @@ function Review({
 
         {existing ? (
           <Animated.View entering={FadeInDown.duration(260).reduceMotion(ReduceMotion.System)}>
-            <Card style={styles.existing}>
-              <Tag label="Already on file" tone="verified" icon="check-decagram" />
+            <Card style={[styles.existing, reviewedMatch.saved && styles.saved]}>
+              {reviewedMatch.saved
+                ? <Tag label="Saved on this phone" tone="unverified" icon="cloud-off-outline" />
+                : <Tag label="Already on file" tone="verified" icon="check-decagram" />}
               <Text variant="title3">{equipmentName(existing)}</Text>
               <Text variant="callout" tone="secondary">
                 {[existing.site_name, existing.serial ? `S/N ${existing.serial}` : null].filter(Boolean).join(' · ')}
@@ -295,8 +304,6 @@ function Review({
               {site && (site.kind === 'new' || site.id !== existing.site_id) ? (
                 <Text variant="callout">This job will use the site on file instead of {site.name}.</Text>
               ) : null}
-              <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
-              <Button label="It is a different unit" variant="ghost" block disabled={saving} onPress={() => setExisting(null)} />
             </Card>
           </Animated.View>
         ) : (
@@ -304,7 +311,9 @@ function Review({
             <TextField ref={makeInput} label="Manufacturer" returnKeyType="next" onSubmitEditing={() => modelInput.current?.focus()} value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
             <TextField ref={modelInput} label="Model" value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
             <TextField label="Serial number" value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="serial" />
-            {match ? <Text variant="callout" tone="secondary">This manufacturer and serial number are on file. Review the unit or correct the details.</Text> : null}
+            {match ? <Text variant="callout" tone="secondary">
+              {match.saved ? 'These details match a unit saved on this phone. Check its site before continuing.' : 'This manufacturer and serial number are on file. Review the unit or correct the details.'}
+            </Text> : null}
             <View style={styles.pair}>
               <View style={styles.flex}>
                 <TextField label="Refrigerant" value={refrigerant} onChangeText={setRefrigerant} flag={flag('refrigerant', refrigerant)} maxLength={20} autoCapitalize="characters" autoCorrect={false} placeholder="R-410A" />
@@ -353,6 +362,7 @@ const styles = StyleSheet.create({
   reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.sm, paddingBottom: space.xs },
   spacer48: { width: 48 },
   existing: { gap: space.sm, backgroundColor: color.verified.bg },
+  saved: { backgroundColor: color.bg.surface },
   pair: { flexDirection: 'row', gap: space.md },
   flex: { flex: 1 },
 });
