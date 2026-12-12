@@ -2337,6 +2337,21 @@ def field_day(page, context):
     assert [c["replacement"]["quantity"]["value"] for c in corrections] == [3.1, 2.1, 4.1, 3.1], corrections
     check_stale_conclusion(token, session_id, 2)
 
+    step("check the saved job against the latest conclusion and return offline")
+    context.set_offline(True)
+    expect(page.get_by_test_id("visit-connection")).to_contain_text("Offline", timeout=WAIT)
+    page.get_by_test_id("session-menu").click()
+    page.get_by_role("button", name="View job", exact=True).click()
+    review = page.get_by_test_id("job-primary").filter(visible=True)
+    expect(review).to_have_accessible_name("Review conclusion", timeout=WAIT)
+    expect(page.get_by_text("Ready to close out", exact=True).filter(visible=True)).to_be_visible()
+    steps = sum(e["kind"] == "step_card" for e in diagnosis["events"])
+    expect(page.get_by_text(f"{steps} steps ·", exact=False).filter(visible=True)).to_be_visible()
+    shot(page, "14a-saved-job")
+    page.go_back()
+    expect(conclusion).to_be_visible(timeout=WAIT)
+    context.set_offline(False)
+
     step("resume a manual draft without accepting the suggested cause")
     page.get_by_test_id("other-finding").click()
     page.get_by_role("button", name="Write what I found", exact=True).click()

@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { recordUnavailable } from '@/api/errors';
 import type { Asset } from '@/api/schemas';
 import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
@@ -9,9 +10,11 @@ import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SiteAddress } from '@/features/assets/SiteAddress';
 import { issuePreview } from '@/features/jobs/day';
+import { jobDiagnosis } from '@/features/jobs/jobView';
 import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
+import { useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
@@ -25,7 +28,12 @@ export default function JobDetailScreen() {
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
   const siteDraft = useSiteDrafts().data?.[id];
   const repairs = useRepairIndex();
-  const { query, view, actions, blocked } = useJobScreen(id);
+  const { query, view, actions, blocked, rows } = useJobScreen(id);
+  const linked = view?.job.session;
+  const visitId = actions?.open && !view.pendingAsset && linked?.job_id === id &&
+    (linked.status === 'active' || linked.status === 'concluded') ? linked.id : undefined;
+  const visit = useSessionQuery(visitId);
+  const unavailable = !!visitId && recordUnavailable(visit.error);
   const online = useOnline();
   const saved = !online || !!view?.offlineCopy;
   const savedReports = useSavedReports(saved && !!view?.job.fix_record_id);
@@ -48,7 +56,7 @@ export default function JobDetailScreen() {
   const { job, pendingAsset } = view;
   const { open } = actions;
   const asset = pendingAsset ? null : job.asset ?? null;
-  const session = job.session ?? null;
+  const session = jobDiagnosis(job, unavailable ? undefined : visit.data, rows);
   const status = view.rejectedChange
     ? ({ label: 'Not accepted', tone: 'danger', icon: 'alert-circle-outline' } as const)
     : view.pendingCancel || view.pendingAbandon || view.pendingClose
@@ -59,7 +67,7 @@ export default function JobDetailScreen() {
   const unitName = equipmentName(pendingAsset ?? asset);
   const hasUnit = !!job.asset_id || !!pendingAsset;
   const address = hasUnit ? (pendingAsset ?? asset)?.site_address : siteDraft?.address;
-  const activeSession = session && (session.status === 'active' || session.status === 'concluded') ? session : null;
+  const activeSession = !unavailable && session && (session.status === 'active' || session.status === 'concluded') ? session : null;
 
   async function chooseAsset(selected: Asset) {
     if (saving.current) return;
@@ -155,6 +163,10 @@ export default function JobDetailScreen() {
     primary = { label: 'View sync status', icon: 'arrow-right', onPress: () => router.push('/sync') };
   } else if (actions.identify && !hasUnit) {
     primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
+  } else if (unavailable || (visitId && !activeSession)) {
+    primary = { label: 'Refresh job', icon: 'arrow-right', onPress: refreshJob };
+  } else if (open && activeSession?.accepted && !report) {
+    primary = { label: 'Review repair', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id: activeSession.id } }) };
   } else if (open && activeSession?.status === 'concluded') {
     primary = { label: 'Review conclusion', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
   } else if (open && activeSession) {
@@ -176,6 +188,11 @@ export default function JobDetailScreen() {
     };
   }
 
+  function refreshJob() {
+    void query.refetch();
+    if (visitId) void visit.refetch();
+  }
+
   function pressPrimary() {
     if (!saving.current && primary && !primary.disabled) primary.onPress();
   }
@@ -186,8 +203,8 @@ export default function JobDetailScreen() {
       <Screen
         topInset={false}
         scrollLabel="Job information"
-        refreshing={query.isRefetching}
-        onRefresh={() => void query.refetch()}
+        refreshing={query.isRefetching || visit.isRefetching}
+        onRefresh={refreshJob}
         footer={
           <>
             {resume ? (
@@ -269,7 +286,7 @@ export default function JobDetailScreen() {
             <SectionHeader title="Diagnosis" />
             <ListRow
               icon="stethoscope"
-              title={view.pendingAbandon ? 'Ending diagnosis' : sessionStatusLabel(session.status)}
+              title={unavailable ? 'Diagnosis unavailable' : view.pendingAbandon ? 'Ending diagnosis' : sessionStatusLabel(session.status)}
               subtitle={session.step_count ? `${session.step_count} ${session.step_count === 1 ? 'step' : 'steps'} · ${relativeTime(session.created_at)}` : relativeTime(session.created_at)}
               onPress={open && activeSession ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } }) : undefined}
             />

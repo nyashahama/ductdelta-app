@@ -580,6 +580,10 @@ address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary
 [Studio in Figma](https://www.figma.com/design/JlfaTdlhYKdUka7G4tLjZe/DuctDelta?node-id=16-4436)
 uses the same visit across Day, Library and Profile. The jobs selector shows
 the queue. The Day shortcut resumes the current diagnosis or opens its conclusion.
+Use the same saved check history and queued decisions for the action and
+step count on the job. A streamed conclusion can arrive ahead of both
+saved summaries. Never reopen a finished visit or carry a suggestion
+across to a different diagnosis. Keep an existing repair draft first.
 Check saved changes before offering a shortcut to a visit or an earlier report.
 Keep the list available on a read failure, with a retry and no shortcut.
 On the active visit, show offline storage and the count waiting once in the

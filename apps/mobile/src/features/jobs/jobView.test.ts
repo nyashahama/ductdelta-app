@@ -2,7 +2,7 @@ import { ApiError } from '@/api/errors';
 import type { JobDetail } from '@/api/schemas';
 import type { OutboxRow } from '@/offline/outbox';
 
-import { jobActions, jobView, sessionRestriction } from './jobView';
+import { jobActions, jobDiagnosis, jobView, sessionRestriction } from './jobView';
 import { localJobs, mergeJobs } from './queuedJobs';
 
 const jobId = '0190a6e4-0000-7000-8000-000000000001';
@@ -36,6 +36,48 @@ const server: JobDetail = {
   asset: null,
   session: null,
 };
+
+describe('jobDiagnosis', () => {
+  const session = { id: 's', job_id: jobId, status: 'active' as const, step_count: 2, created_at: server.opened_at };
+  const job = { id: jobId, session };
+  const event = { id: 'e6', seq: 6, kind: 'step_card' as const, actor: 'brain' as const, created_at: server.opened_at, payload: {
+    v: 1, for_seq: 5, step_number: 3, validation: {},
+    card: { kind: 'conclude', title: 'Inspect filter', instruction: 'Check filter', safety: [], citations: [], hypotheses: [],
+      conclusion: { cause: 'Blocked filter', action: 'Replace filter', confidence: 0.8 } },
+  } };
+  const detail = { ...session, events: [event] };
+
+  it('counts and opens a streamed conclusion even when both saved summaries predate it', () => {
+    expect(jobDiagnosis(job, detail, [])).toMatchObject({ status: 'concluded', step_count: 3 });
+    expect(session).toMatchObject({ status: 'active', step_count: 2 });
+  });
+
+  it('honors a local decision for this conclusion until it is refused', () => {
+    const decision = row(1, 'POST', '/v1/sessions/s/conclusion', { event_id: 'decision', card_seq: 6, decision: 'accept' }, 's');
+    expect(jobDiagnosis(job, detail, [decision])?.accepted).toBe(true);
+    expect(jobDiagnosis(job, detail, [{ ...decision, status: 'needs_attention' }])?.accepted).toBe(false);
+  });
+
+  it('reopens a corrected diagnosis and ignores a refused edit', () => {
+    const change = row(2, 'POST', '/v1/sessions/s/events', { id: 'change', kind: 'correction',
+      payload: { v: 1, corrects_seq: 5, replacement: { text: 'Filter clear' } } }, 's');
+    const concluded = { ...job, session: { ...session, status: 'concluded' as const, step_count: 3 } };
+    expect(jobDiagnosis(concluded, detail, [change])?.status).toBe('active');
+    expect(jobDiagnosis(concluded, detail, [{ ...change, status: 'needs_attention' }])?.status).toBe('concluded');
+  });
+
+  it('leaves a later step, another visit and a closed session alone', () => {
+    const later = { ...session, step_count: 4 };
+    const closed = { ...session, status: 'closed' as const };
+    expect(jobDiagnosis(job, undefined, [])).toEqual(session);
+    expect(jobDiagnosis(job, { ...detail, id: 'replaced' }, [])).toEqual(session);
+    expect(jobDiagnosis(job, { ...detail, job_id: 'another' }, [])).toEqual(session);
+    expect(jobDiagnosis({ ...job, session: later }, detail, [])).toEqual(later);
+    expect(jobDiagnosis({ ...job, session: closed }, detail, [])).toEqual(closed);
+    expect(jobDiagnosis(job, { ...detail, status: 'abandoned' }, [])?.status).toBe('abandoned');
+    expect(jobDiagnosis({ id: 'another', session }, detail, [])).toBeNull();
+  });
+});
 
 describe('jobView', () => {
   it('shows a job created on this phone before the server knows it', () => {

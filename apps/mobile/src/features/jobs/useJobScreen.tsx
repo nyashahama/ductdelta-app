@@ -29,5 +29,5 @@ export function useJobScreen(id: string, action?: 'start' | 'close' | 'identify'
         : 'Open the job to see its current status and available actions.';
     return { query, blocked: <RecordUnavailable title="Check this job" message={message} jobId={id} topInset={topInset} /> };
   }
-  return { query, view, actions };
+  return { query, view, actions, rows: outbox.rows };
 }

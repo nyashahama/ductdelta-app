@@ -1,8 +1,25 @@
 import { ApiError, recordUnavailable } from '@/api/errors';
-import type { JobDetail, Session, User } from '@/api/schemas';
+import type { JobDetail, Session, SessionWithEvents, User } from '@/api/schemas';
+import { queuedEvents } from '@/features/session/events';
+import { deriveSession } from '@/features/session/model';
 import { parseBody, UnitPreviewSchema, type OutboxRow, type UnitPreview } from '@/offline/outbox';
 
 type Visit = Pick<JobDetail, 'id' | 'session'>;
+
+// The event stream can reach the phone before either saved summary updates.
+// This projection changes the displayed action only. Job permissions still use the server record.
+export function jobDiagnosis(job: Visit, detail: SessionWithEvents | undefined, rows: OutboxRow[]): (Session & { accepted?: boolean }) | null {
+  const summary = job.session;
+  if (!summary || summary.job_id !== job.id) return null;
+  if (!detail || detail.id !== summary.id || detail.job_id !== job.id ||
+      summary.status === 'closed' || summary.status === 'abandoned') return summary;
+  const { events } = detail;
+  const view = deriveSession([...events, ...queuedEvents(rows, summary.id, events)], detail.status);
+  const steps = Math.max(summary.step_count ?? 0, detail.step_count ?? 0);
+  const latest = view.card?.step_number ?? 0;
+  if (view.position !== 'closed' && (!latest || latest < steps)) return summary;
+  return { ...summary, status: view.status, accepted: view.accepted, step_count: Math.max(steps, latest) };
+}
 
 function closesVisit(job: Visit, row: OutboxRow) {
   return row.method === 'POST' && (row.path === `/v1/jobs/${job.id}/close` ||
