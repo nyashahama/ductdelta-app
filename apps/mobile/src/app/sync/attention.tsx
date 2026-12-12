@@ -182,7 +182,9 @@ export default function AttentionScreen() {
         <Button label="View sync status" size="large" block onPress={() => router.replace('/sync')} />
       ) : undefined}>
         {!loaded ? <Loading label="Loading changes" /> : attention.length === 0 ? (
-          <DetailIntro icon="check-all" title="Nothing needs you" message="All changes have either been sent or are waiting their turn." tone="verified" />
+          <DetailIntro title="Nothing to review" icon={rows.length ? 'cloud-upload-outline' : 'check-all'}
+            tone={rows.length ? 'brand' : 'verified'} message={rows.length === 0 ? 'Nothing is waiting to send.'
+              : rows.length === 1 ? '1 change hasn’t synced yet.' : `${rows.length} changes haven’t synced yet.`} />
         ) : (
           <>
             <Text variant="body" tone="secondary">

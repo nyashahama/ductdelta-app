@@ -231,9 +231,21 @@ it('offers a queue review instead of an early retry while the server is busy', a
 it.each([SyncStatus, Attention])('offers recovery if the queue cannot be read on %p', async (Page) => {
   await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><Page /></QueryClientProvider>);
   expect(screen.queryByText('All caught up')).toBeNull();
-  expect(screen.queryByText('Nothing needs you')).toBeNull();
+  expect(screen.queryByText('Nothing to review')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
   expect(mockRetry).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [[], 'Nothing is waiting to send.'],
+  [[{ status: 'pending' }], '1 change hasn’t synced yet.'],
+  [[{ status: 'pending' }, { status: 'syncing' }], '2 changes haven’t synced yet.'],
+] as const)('distinguishes an empty review list from a finished sync with %j', async (rows, message) => {
+  mockRows.mockReturnValue({ rows, loaded: true, failed: false });
+  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  expect(screen.getByRole('header', { name: 'Nothing to review' })).toBeVisible();
+  expect(screen.getByText(message)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'View sync status' })).toBeEnabled();
 });
 
 it.each([0, 2])('distinguishes an empty queue with %i drafts when offline', async count => {

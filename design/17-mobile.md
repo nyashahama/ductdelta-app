@@ -468,6 +468,8 @@ stateDiagram-v2
      offer to retry the stale write.
    - Use warning feedback on failed copy, retry, discard or sign-out.
      If copying fails, the technician can select the text in the details.
+   - When nothing needs review, give the number of changes still waiting
+     for confirmation. Never imply that an empty review list proves sync.
 
 Record the time of the last accepted change with its local receipt. Show
 the company time zone and, for earlier days, the date. A refused change or
