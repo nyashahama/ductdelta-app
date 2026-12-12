@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 
+import Me from '@/app/(tabs)/me';
 import SignOut from '@/app/profile/sign-out';
 import Attention from '@/app/sync/attention';
 import SyncStatus from '@/app/sync/index';
@@ -20,13 +21,14 @@ const mockRetry = jest.fn();
 const mockRows = jest.fn();
 const mockDraftCount = jest.fn();
 jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
-jest.mock('@/offline/network', () => ({ useOnline: () => true }));
+const mockOnline = jest.fn();
+jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/offline/DataProvider', () => ({
   useData: () => ({ cache: { pageCount: async () => 2, draftCount: () => mockDraftCount() } }),
   useSyncState: () => mockSync(),
 }));
 jest.mock('@/auth/session', () => ({
-  useSignedIn: () => ({ user: { id: 'tech', name: 'Tech' } }), useSession: () => ({ signOut: mockLeave }),
+  useSignedIn: () => ({ user: { id: 'tech', name: 'Tech', role: 'tech' }, tenant: { name: 'Field service' } }), useSession: () => ({ signOut: mockLeave }),
 }));
 const mockDismissTo = jest.fn();
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), router: { push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
@@ -46,6 +48,7 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 beforeEach(() => {
+  mockOnline.mockReturnValue(true);
   mockRetry.mockReset();
   mockDraftCount.mockReset().mockResolvedValue(0);
   mockLeave.mockReset();
@@ -55,6 +58,16 @@ beforeEach(() => {
   mockDismissTo.mockReset();
   mockToast.mockReset();
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
+});
+
+it('announces both counts on the Profile action and opens the saved work offline', async () => {
+  mockOnline.mockReturnValue(false);
+  mockSync.mockReturnValue({ pending: 3, needsAttention: 1, phase: 'offline' });
+  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><Me /></QueryClientProvider>);
+  const status = await screen.findByRole('button', { name: /Sync status: .*Waiting, 3.*Needs attention, 1/ });
+  await fireEvent.press(status);
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+  expect(screen.getByTestId('needs-attention')).toBeVisible();
 });
 
 it('shows a saved job time once with offline status and keeps refused work actionable', async () => {

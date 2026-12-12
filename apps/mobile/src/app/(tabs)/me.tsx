@@ -22,15 +22,18 @@ export default function Me() {
   const attention = sync.needsAttention;
   const queued = sync.pending;
   const busy = sync.phase === 'uploading' || sync.phase === 'replaying' || sync.phase === 'reconciling';
-  const title = !online ? 'Saved on this phone' : busy ? 'Sending changes' : attention ? 'Needs attention' : queued ? 'Waiting to send' : 'Everything synced';
+  const title = !online ? (compact ? 'Offline' : 'Saved on this phone') : busy ? 'Sending changes' : attention ? 'Needs attention' : queued ? 'Waiting to send' : 'Everything synced';
   const statusColor = !online ? color.safety.text : color.text.inverse;
   const detailColor = !online ? color.safety.text : '#C6D0E2';
-  const details = !online || attention || queued
+  const showCounts = !online || attention > 0 || queued > 0;
+  const details = showCounts
     ? [{ title: busy && online ? 'Pending' : 'Waiting', value: String(queued) }, { title: 'Needs attention', value: String(attention) }]
     : [
       sync.lastSyncedAt ? { title: 'Last sync', value: syncTime(sync.lastSyncedAt) } : { title: 'Waiting', value: 'None' },
       { title: 'Available offline', value: savedPages.data === undefined ? '—' : `${savedPages.data} ${savedPages.data === 1 ? 'page' : 'pages'}` },
     ];
+
+  const summary = showCounts ? '. ' + details.map(detail => `${detail.title}, ${detail.value}`).join('. ') : '';
 
   return (
     <Screen contentStyle={styles.content}>
@@ -52,18 +55,18 @@ export default function Me() {
       </View>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`Sync status: ${title}`}
+        accessibilityLabel={`Sync status: ${title}${summary}`}
         onPress={() => router.push('/sync')}
-        style={[styles.syncCard, !online && styles.offline]}
+        style={[styles.syncCard, compact && styles.compactCard, !online && styles.offline]}
       >
         <View style={styles.syncTop}>
           <Icon name={!online ? 'wifi-off' : busy || queued ? 'cloud-sync-outline' : attention ? 'alert-circle-outline' : 'check-all'} size={25} tint={!online ? statusColor : '#91F5D0'} />
           <Text variant={compact ? 'headline' : 'title3'} style={[styles.flex, { color: statusColor }]}>{title}</Text>
           <Icon name="arrow-top-right" size={19} tint={statusColor} />
         </View>
-        <View style={[styles.syncDetails, { borderTopColor: !online ? color.safety.border : '#343E50' }]}>
+        <View style={[styles.syncDetails, compact && styles.stacked, { borderTopColor: !online ? color.safety.border : '#343E50' }]}>
           {details.map((detail) => (
-            <View key={detail.title} style={styles.flex}>
+            <View key={detail.title} style={compact ? styles.detailRow : styles.flex}>
               <Text variant="footnote" style={{ color: detailColor }}>{detail.title}</Text>
               <Text variant="subhead" style={{ color: statusColor }}>{detail.value}</Text>
             </View>
@@ -101,6 +104,9 @@ const styles = StyleSheet.create({
   compactProfile: { gap: space.sm, marginBottom: 0 },
   flex: { flex: 1, gap: space.xs },
   syncCard: { minHeight: 126, paddingHorizontal: 17, paddingVertical: 15, backgroundColor: color.offline.bg, borderRadius: 20, gap: space.sm },
+  compactCard: { paddingVertical: 10, paddingHorizontal: space.md, gap: space.xs },
+  stacked: { flexDirection: 'column', gap: space.xs, paddingTop: space.xs },
+  detailRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: space.sm },
   offline: { backgroundColor: color.safety.bg },
   syncTop: { flexDirection: 'row', alignItems: 'center', minHeight: 35, gap: 10 },
   syncDetails: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md, gap: space.lg },
