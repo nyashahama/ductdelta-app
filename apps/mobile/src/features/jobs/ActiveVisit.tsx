@@ -73,7 +73,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const sync = useSyncState();
   const offline = !online || sync.phase === 'offline';
   const synced = !offline && !sync.pending && !sync.needsAttention;
-  const offlineDetail = sync.pending ? `${sync.pending} waiting` : 'Saved on phone';
+  const offlineDetail = sync.pending ? `${sync.pending} waiting` : 'Saved here';
   const attention = sync.needsAttention > 0 || !!current?.refusedReport;
   const equipment = equipmentName(job.asset);
   const name = job.asset?.site_name || equipment || 'Active visit';

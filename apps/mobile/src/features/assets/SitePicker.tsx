@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import { listSites } from '@/api/endpoints';
 import type { Site } from '@/api/schemas';
@@ -33,6 +33,11 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
+  function choose() {
+    // Release the previous Android text field before the dialog takes focus.
+    Keyboard.dismiss();
+    setOpen(true);
+  }
   function close() {
     setOpen(false);
     setQ('');
@@ -56,7 +61,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
   return (
     <>
       {value ? (
-        <Card tone="outline" onPress={disabled ? undefined : () => setOpen(true)} accessibilityLabel={`Site: ${[value.name, value.address].filter(Boolean).join(', ')}. Change`} testID="site-chosen">
+        <Card tone="outline" onPress={disabled ? undefined : choose} accessibilityLabel={`Site: ${[value.name, value.address].filter(Boolean).join(', ')}. Change`} testID="site-chosen">
           <View style={styles.row}>
             {!tight ? (
               <View style={styles.icon}>
@@ -76,7 +81,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
           </View>
         </Card>
       ) : (
-        <Button label="Choose site" disabled={disabled} icon="map-marker-plus-outline" variant={primary ? 'primary' : 'secondary'} size="large" block onPress={() => setOpen(true)} testID="choose-site" />
+        <Button label="Choose site" disabled={disabled} icon="map-marker-plus-outline" variant={primary ? 'primary' : 'secondary'} size="large" block onPress={choose} testID="choose-site" />
       )}
 
       <Sheet
@@ -84,7 +89,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
         fillHeight={!creating}
         onClose={close}
         title={creating ? 'New site' : 'Choose site'}
-        subtitle={keyboardOpen ? undefined : creating ? 'Saved with the unit, even offline.' : 'Where is this unit installed?'}
+        subtitle={creating && !keyboardOpen ? 'Saved with the unit, even offline.' : undefined}
         footer={
           creating ? (
             <Button

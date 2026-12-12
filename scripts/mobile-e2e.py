@@ -1132,6 +1132,13 @@ def field_day(page, context):
     shutter.click()
     expect(page.get_by_test_id("make")).to_have_value("Aurora Comfort", timeout=WAIT)
     shot(page, "06-nameplate-review")
+    library_match = page.get_by_text(re.compile("^Matches Aurora Comfort.*in the library"))
+    expect(library_match).to_be_visible()
+    assert library_match.evaluate("""el => {
+        const box = el.getBoundingClientRect()
+        return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+          box.left >= 0 && box.right <= window.innerWidth
+    }"""), "the unit match runs off the phone"
     audit(page, "nameplate review")
     expect(page.get_by_test_id("choose-site")).to_be_in_viewport(ratio=1)
     step("check a serial number against the whole nameplate without losing an edit")
@@ -1449,7 +1456,7 @@ def field_day(page, context):
     shot(page, "10b-active-visit")
     audit(page, "active visit")
     context.set_offline(True)
-    saved = page.get_by_text("Saved on phone", exact=True)
+    saved = page.get_by_text("Saved here", exact=True)
     expect(saved).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("Offline", exact=True).filter(visible=True)).to_have_count(1)
     expect(page.get_by_text("Safety first", exact=True).filter(visible=True)).to_be_in_viewport(ratio=0.99)

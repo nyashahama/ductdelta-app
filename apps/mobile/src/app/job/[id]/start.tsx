@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Keyboard, Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { startSession } from '@/api/endpoints';
@@ -142,6 +142,7 @@ export default function StartDiagnosis() {
 
   async function manualReport() {
     if (!asset || active.current) return;
+    Keyboard.dismiss();
     if (!handoff && (photos.length || audioKey)) {
       setHandoff('media');
       return;
@@ -220,7 +221,7 @@ export default function StartDiagnosis() {
             </View>
           ))}
           {photos.length < maxPhotos ? (
-            <PressableScale disabled={stage !== 'idle'} onPress={() => { setConfirmed(job.asset_id ?? null); setCamera(true); }} accessibilityRole="button" accessibilityLabel="Add photo" style={styles.addPhoto}>
+            <PressableScale disabled={stage !== 'idle'} onPress={() => { Keyboard.dismiss(); setConfirmed(job.asset_id ?? null); setCamera(true); }} accessibilityRole="button" accessibilityLabel="Add photo" style={styles.addPhoto}>
               <Icon name="camera-plus-outline" size={22} tint={color.action.primary} />
               <Text variant="subhead" tone="action">Add photo</Text>
             </PressableScale>

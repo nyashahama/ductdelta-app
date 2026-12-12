@@ -337,9 +337,11 @@ function Review({
             </View>
             {result ? (
               matched ? (
-                <Tag label={`Matches ${matched.manufacturer} ${matched.family} in the library`} tone="verified" icon="book-open-variant" />
+                <Banner tone="verified" icon="book-open-variant">{`Matches ${matched.manufacturer} ${matched.family} in the library`}</Banner>
               ) : (
-                <Tag label={result.equipment_model ? "Details changed · Match checked on save" : "No library match found"} tone="unverified" icon="book-off-outline" dashed />
+                <Banner tone="unverified" icon="book-off-outline">
+                  {result.equipment_model ? "Details changed. We’ll check the model when you save." : "No library match found"}
+                </Banner>
               )
             ) : null}
             {!chooseSite && <>

@@ -710,6 +710,10 @@ saved details and keep the selection controls within thumb reach.
 Let technicians retry the full list online. A denied request must never
 use that fallback.
 
+Keep the search box still when the keyboard opens. Dismiss the previous
+input before choosing a site, taking a fault photo or reviewing a handoff.
+Show the full library match or recheck notice even at larger text sizes.
+
 On short screens, put the reported symptom ahead of decoration. If the
 technician edits it and then chooses Close without diagnosis, carry the
 edited text into the manual repair draft for that job and unit, including
