@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
+import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
@@ -10,8 +10,9 @@ import { useApi } from '@/auth/session';
 import { useJobDetails, useJobs } from '@/features/jobs/queries';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField, type } from '@/ui';
+import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField } from '@/ui';
 import { Photo } from '@/ui/Photo';
+import { SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 
 type Model = { id: string; label: string };
@@ -170,26 +171,9 @@ function LibraryContent({ savedOnly }: { savedOnly: boolean }) {
           ) : undefined}
         />
       )}
-      <View style={styles.search}>
-        <Icon name="magnify" size={22} tint={color.text.secondary} />
-        <TextInput
-          ref={input}
-          style={styles.searchInput}
-          accessibilityLabel="Search"
-          value={q}
-          onChangeText={(value) => {
-            setQ(value);
-            setSearchingView(true);
-          }}
-          onFocus={() => setSearchingView(true)}
-          placeholder={savedOnly ? 'Search saved pages and fault codes' : 'Search codes, parts or a symptom'}
-          placeholderTextColor={color.text.secondary}
-          returnKeyType="search"
-          autoCorrect={false}
-          testID="library-search"
-        />
-        {q ? <IconButton icon="close" label="Clear search" onPress={() => { setQ(''); input.current?.focus(); }} /> : null}
-      </View>
+      <SearchField input={input} label="Search" testID="library-search" value={q}
+        placeholder={savedOnly ? 'Search saved pages and fault codes' : 'Search codes, parts or a symptom'}
+        onFocus={() => setSearchingView(true)} onChange={value => { setQ(value); setSearchingView(true); }} />
       {model || quickModels.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} keyboardShouldPersistTaps="handled">
           {model ? <Chip label={model.label} icon="close" selected onPress={() => setModel(null)} /> : null}
@@ -311,8 +295,6 @@ const styles = StyleSheet.create({
   filterCircle: { borderRadius: 24, backgroundColor: color.bg.surface, alignSelf: 'center' },
   searchHeader: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -space.md },
   trailing: { width: 48 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 15, backgroundColor: color.bg.surface, borderRadius: 16 },
-  searchInput: { ...type.body, flex: 1, minHeight: 56, paddingVertical: space.sm, color: color.text.primary },
   filters: { gap: space.sm },
   results: { gap: space.md, paddingVertical: space.md },
   browse: { paddingTop: space.md },

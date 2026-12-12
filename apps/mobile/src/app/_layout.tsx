@@ -110,6 +110,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
         </Stack.Protected>
         <Stack.Protected guard={!upgradeRequired && signedIn}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Jobs' }} />
+          <Stack.Screen name="find-job" options={{ headerShown: false }} />
           <Stack.Screen name="job/new" options={{ presentation: 'modal', title: 'New job' }} />
           <Stack.Screen name="job/[id]/index" options={{ title: '' }} />
           <Stack.Screen name="job/[id]/identify" options={{ headerShown: false, presentation: 'fullScreenModal' }} />

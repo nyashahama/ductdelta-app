@@ -10,7 +10,7 @@ import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useWorkday } from '@/features/jobs/Workday';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Icon, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
+import { Banner, Button, color, Icon, IconButton, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { Wordmark } from '@/ui/Wordmark';
 
@@ -109,7 +109,11 @@ export default function Jobs() {
         {jobs.data && !upcoming.length && !history.length && <FirstVisit />}
         {!!(upcoming.length || history.length) && <View style={styles.between}>
           <Text accessibilityRole="header" variant="title3">{online ? (items.length ? 'Up next' : 'No more visits') : 'Saved jobs'}</Text>
-          <Button label={online ? 'History' : 'Offline log'} variant="quiet" testID="finished-jobs" onPress={online ? openHistory : () => router.push('/sync')} />
+          <View style={styles.find}>
+            <IconButton icon="magnify" label="Search jobs" testID="find-job"
+              onPress={() => router.push({ pathname: '/find-job', params: { scope } })} />
+            <Button label="History" variant="quiet" testID="finished-jobs" onPress={openHistory} />
+          </View>
         </View>}
         {next && label && <PressableScale style={[styles.next, compact && { gap: 18, minHeight: 147, padding: 10 }]} testID={`job-${next.id}`}
           onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
@@ -143,6 +147,7 @@ const styles = StyleSheet.create({
   tools: { minHeight: 59, flexDirection: 'row', gap: 6, alignItems: 'center' },
   flex: { flex: 1 },
   header: { gap: 13 },
+  find: { flexDirection: 'row', alignItems: 'center' },
   between: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   person: { height: 48, width: 48, alignItems: 'center', justifyContent: 'center' },
   status: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.surface },

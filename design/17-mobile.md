@@ -18,6 +18,7 @@ src/app/
 │   ├── index.tsx                Day, current visit, assigned work and recently closed job
 │   ├── library.tsx              Search with model filter; today's models; saved pages offline
 │   └── me.tsx                   Profile, saved manuals, device access and sync status
+├── find-job.tsx                 Search current and past visits, including saved jobs offline
 ├── history.tsx                  Past visits with a shortcut to the saved report
 ├── profile/
 │   ├── devices.tsx              Review sessions and revoke access
@@ -332,7 +333,11 @@ address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary
 [Studio in Figma](https://www.figma.com/design/JlfaTdlhYKdUka7G4tLjZe/DuctDelta?node-id=16-4436)
 uses the same visit across Day, Library and Profile. The jobs selector shows
 the queue. The Day shortcut resumes the current diagnosis or opens its conclusion.
-History lists past visits. Each list can request more jobs in pages of 50.
+History lists past visits online and offline. Search jobs from Day or History
+by site, work order, fault, make, model or serial. Keep the current assignment
+scope. Include matching unsent work on this phone. When disconnected, clearly
+label results from saved job details and previously opened list pages. Back
+from the job restores the search. Each list can request more jobs in pages of 50.
 The other tabs keep a shortcut to the active visit or today’s latest report.
 New job is always available from the dock. Online or offline, a site
 choice is a local draft until equipment is linked. Save the choice with

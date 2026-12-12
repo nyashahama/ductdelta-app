@@ -101,8 +101,8 @@ export const identifyAsset = (api: ApiClient, photoKey: string, siteId?: string)
 export const searchModels = (api: ApiClient, q: string) =>
   api.get('/v1/equipment-models', pageOf(EquipmentModelSchema), { query: { q } });
 
-export const listJobs = (api: ApiClient, assigned: 'me' | 'anyone', cursor?: string | null) =>
-  api.get('/v1/jobs', pageOf(JobSchema), { query: { assigned, cursor, limit: 50 } });
+export const listJobs = (api: ApiClient, assigned: 'me' | 'anyone', cursor?: string | null, q?: string, signal?: AbortSignal) =>
+  api.get('/v1/jobs', pageOf(JobSchema), { query: { assigned, cursor, q, limit: 50 }, signal });
 export const getJob = (api: ApiClient, id: string) => api.get(`/v1/jobs/${id}`, JobDetailSchema);
 
 export const getSession = (api: ApiClient, id: string, signal?: AbortSignal) =>

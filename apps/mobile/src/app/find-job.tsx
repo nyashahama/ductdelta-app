@@ -1,0 +1,98 @@
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+import { FlatList, StyleSheet, View, type TextInputInstance } from 'react-native';
+
+import { listJobs } from '@/api/endpoints';
+import { describeError, isOffline, recordUnavailable } from '@/api/errors';
+import { useApi, useSignedIn } from '@/auth/session';
+import { useSiteDrafts } from '@/features/assets/siteDraft';
+import { distinctJobs, workday } from '@/features/jobs/day';
+import { JobRow } from '@/features/jobs/JobRow';
+import { savedVisits, visitResults } from '@/features/jobs/jobSearch';
+import { useJob, type JobListItem } from '@/features/jobs/queries';
+import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { useData } from '@/offline/DataProvider';
+import { useOnline } from '@/offline/network';
+import { useOutboxRows } from '@/offline/useOutbox';
+import { Banner, Button, color, EmptyState, Loading, space, Text } from '@/ui';
+import { TopBar } from '@/ui/TopBar';
+import { SearchField } from '@/ui/SearchField';
+import { useDebounced } from '@/ui/useDebounced';
+
+function Match({ job }: { job: JobListItem }) {
+  const detail = useJob(job.local ? undefined : job.id);
+  if (recordUnavailable(detail.error)) return null;
+  const unit = job.pendingAsset ?? detail.data?.asset;
+  const date = new Date(job.closed_at ?? job.opened_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const reference = [date, job.external_ref, unit?.serial].filter(Boolean).join(' · ');
+  return <JobRow job={job} detail={detail.data} reference={reference}
+    onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} />;
+}
+
+export default function FindJob() {
+  const params = useLocalSearchParams<{ scope?: string }>();
+  const { user } = useSignedIn();
+  const scope = params.scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me';
+  const { store } = useData();
+  const api = useApi();
+  const online = useOnline();
+  const [search, setSearch] = useState('');
+  const input = useRef<TextInputInstance>(null);
+  const term = useDebounced(search.trim(), 250);
+  const local = useOutboxRows();
+  const sites = useSiteDrafts();
+  const saved = useQuery({
+    queryKey: ['saved-visits', user.id, scope], queryFn: () => savedVisits(store, user, scope),
+    staleTime: 0, gcTime: 0, retry: false,
+  });
+  const lookup = useInfiniteQuery({
+    queryKey: ['job-search', user.id, scope, term],
+    enabled: !!term && online,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => listJobs(api, scope, pageParam, term, signal),
+    getNextPageParam: page => page.next_cursor || undefined,
+    retry: false,
+  });
+  const offline = !online || isOffline(lookup.error);
+  const loading = search.trim() !== term || !local.loaded || (offline ? saved.isPending : !!term && lookup.isPending);
+  const remote = offline ? undefined : distinctJobs(lookup.data?.pages ?? []);
+  const matches = visitResults(term, remote, saved.data ?? [], local.rows, sites.data ?? {});
+  const { upcoming, history } = workday(matches);
+  if (local.failed) return <StorageUnavailable retry={local.retry} />;
+  if (offline && saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
+
+  const failed = !offline && lookup.isError && !lookup.isFetchNextPageError;
+  return (
+    <View style={styles.root}>
+      <TopBar title={scope === 'anyone' ? 'Search team jobs' : 'Search jobs'} />
+      <View style={styles.content}>
+        <SearchField input={input} label="Search jobs" placeholder="Site, work order or fault" testID="job-search"
+          autoFocus value={search} maxLength={200} onChange={setSearch} />
+        <FlatList data={loading || failed ? [] : [...upcoming, ...history]} keyExtractor={item => item.id}
+          keyboardShouldPersistTaps="handled" initialNumToRender={6} contentContainerStyle={styles.list}
+          ListHeaderComponent={<>
+            {offline && <Banner tone="offline" title="Searching saved jobs"
+              action={online ? <Button label="Try again" variant="secondary" onPress={() => void lookup.refetch()} /> : undefined}>
+              Only visits saved on this phone are available.
+            </Banner>}
+            {failed && <Banner tone="danger" title="Could not search jobs"
+              action={<Button label="Try again" variant="ghost" onPress={() => void lookup.refetch()} />}>{describeError(lookup.error)}</Banner>}
+          </>}
+          ListEmptyComponent={failed ? undefined : loading ? <Loading label="Searching jobs" /> : !term ?
+            <Text tone="secondary">Find current and past visits by site, work order, fault, make, model or serial number.</Text> :
+            <EmptyState icon="magnify" title="No matching jobs" message={offline ? 'Try another search or reconnect to search all jobs.' : 'Try a shorter name or part of the serial number.'} />}
+          ListFooterComponent={!offline && !loading && lookup.hasNextPage ?
+            <Button label={lookup.isFetchNextPageError ? 'Retry loading more jobs' : 'Load more jobs'} variant="quiet"
+              loading={lookup.isFetchingNextPage} onPress={() => void lookup.fetchNextPage()} /> : undefined}
+          renderItem={({ item }) => <Match job={item} />} />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: color.bg.canvas },
+  content: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: space.xl, paddingTop: space.xs },
+  list: { paddingTop: space.lg, paddingBottom: space.xxxl, gap: space.sm },
+});

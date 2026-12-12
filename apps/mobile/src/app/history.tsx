@@ -5,7 +5,7 @@ import { describeError } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
 import { workday } from '@/features/jobs/day';
 import { useJob, useJobs, type JobListItem } from '@/features/jobs/queries';
-import { Button, color, EmptyState, Icon, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
+import { Button, color, EmptyState, Icon, IconButton, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
@@ -65,7 +65,10 @@ export default function History() {
   const back = () => router.canGoBack() ? router.back() : router.replace('/');
   return (
     <View style={styles.root}>
-      <TopBar title="Workday" onBack={back} />
+      <TopBar title="Workday" onBack={back} trailing={
+        <IconButton icon="magnify" label="Search jobs" testID="find-job"
+          onPress={() => router.push({ pathname: '/find-job', params: { scope } })} />
+      } />
       <FlatList data={history} keyExtractor={item => item.id} contentContainerStyle={styles.content}
         initialNumToRender={6} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
         ListHeaderComponent={<Text accessibilityRole="header" variant="display" style={styles.title}>Past visits</Text>}

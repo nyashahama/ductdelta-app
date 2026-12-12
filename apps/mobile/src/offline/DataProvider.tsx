@@ -54,7 +54,7 @@ function transport(api: ApiClient): SyncTransport {
 /** Refreshes the screens a replayed mutation affects. */
 export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' | 'resource_id'>): void {
   const [, , resource, id] = row.path.split('/');
-  const keys: unknown[][] = [];
+  const keys: unknown[][] = [['job-search'], ['saved-visits']];
   switch (resource) {
     case 'jobs':
       keys.push(['jobs'], ['job', id ?? row.resource_id], ['site-drafts']);
