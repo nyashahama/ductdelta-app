@@ -138,7 +138,7 @@ function Accounts({ children, onFailure }: LayerProps) {
 
 function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalStore }) {
   const queryClient = useQueryClient();
-  const { api, state, refreshProfile } = useSession();
+  const { api, state, refreshProfile, upgradeRequired } = useSession();
   // A new sign-in by the same person must also wait for queue recovery.
   const [readyFor, setReadyFor] = useState<Outbox | null>(null);
   const userId = state.status === 'signedIn' ? state.user.id : null;
@@ -173,19 +173,25 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
       await data.cache.putMeta(cacheOwnerKey, userId);
       await data.outbox.recover();
       await data.engine.refreshCounts();
-      if (!cancelled) {
-        data.engine.unblock();
-        setReadyFor(data.outbox);
-        void data.engine.trigger('start');
-      }
+      if (!cancelled) setReadyFor(data.outbox);
     })().catch(() => {
       if (!cancelled) onFailure();
     });
     return () => {
       cancelled = true;
-      data.engine.pause();
     };
   }, [userId, data, onFailure]);
+
+  useEffect(() => {
+    if (!userId || readyFor !== data.outbox) return;
+    if (upgradeRequired) {
+      data.engine.pause();
+      return;
+    }
+    data.engine.unblock();
+    void data.engine.trigger('start');
+    return () => data.engine.pause();
+  }, [data, readyFor, userId, upgradeRequired]);
 
   useEffect(() => {
     watchNetwork();

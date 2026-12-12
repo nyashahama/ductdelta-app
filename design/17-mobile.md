@@ -101,7 +101,13 @@ src/app/
   `close`, `review`, `PATCH`).
 - **426 Upgrade Required:** global interceptor opens a blocking update screen linking to
   the App Store / Play Store listing; local unsynced outbox items are preserved untouched
-  across app updates. Show the unsent change count from storage and the
+  across app updates. When the API explicitly returns `upgrade_required`, remember
+  the retired version with that server's saved login. Keep the update screen
+  through an offline restart. Freeze replay, including media uploads. Resume on
+  a different app version or if a fresh profile check confirms restored support.
+  An earlier, delayed response cannot undo the refusal. If the login expires,
+  return to sign-in and keep the original user's unsent work.
+  Show the unsent change count from storage and the
   most recent local save when available. Warn that uninstalling or clearing
   app data deletes unsent work. Never verify stale counts after a read error.
 - A read that receives HTTP 429 with a one-second `Retry-After` keeps its

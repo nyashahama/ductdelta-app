@@ -24,7 +24,7 @@ export type ApiResponse<T> = { status: number; data: T; headers: Headers };
 export type ClientHooks = {
   getToken: () => string | null;
   onUnauthorized: () => void;
-  onUpgradeRequired: () => void;
+  onUpgradeRequired: (retired: boolean) => void | Promise<void>;
 };
 
 export type ClientConfig = ClientHooks & {
@@ -156,7 +156,7 @@ export class ApiClient {
         this.config.onUnauthorized();
       }
       if (response.status === 426) {
-        this.config.onUpgradeRequired();
+        await this.config.onUpgradeRequired(parsed.success && parsed.data.code === 'upgrade_required');
       }
       throw error;
     }

@@ -72,7 +72,7 @@ without losing the edit.
 | Edit a report on the phone and change it as a lead before saving | Keep the follow-up reading while revising service notes. Remove and restore it. Copy the unsaved edits after the conflict. Only the lead’s version should be on the server. |
 | Revoke the phone from another session while a change waits | The next authenticated request expires access. A different technician cannot view or send the first user's work. Sign the first user back in and verify one accepted change. |
 | Stop the app during sign-out and restart offline | The previous account stays locked. After cleanup, sign in as a different technician and check that records, queued work and media do not cross accounts. |
-| Retire a test app version with unsent work and install the update over it | The old build blocks further use after HTTP 426. The updated build recovers the queue. Never uninstall or clear app storage during this test. |
+| Retire a test app version with unsent work and install the update over it | The old build stays on the update screen after HTTP 426 and an offline restart. The unsent count stays visible. The updated build recovers the queue. Repeat with restored server support and an expired session. Only the original technician can send the change. Never uninstall or clear app storage during this test. |
 
 ## Recovery and timing
 

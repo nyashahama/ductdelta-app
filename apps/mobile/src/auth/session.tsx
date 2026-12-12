@@ -80,7 +80,7 @@ function issuedHere(value: unknown): value is Record<string, unknown> {
   return 'apiOrigin' in value ? value.apiOrigin === apiBaseUrl : apiBaseUrl === '';
 }
 
-function forThisServer(value: Profile | { email: string; proof: string }): string {
+function forThisServer(value: (Profile & { retiredVersion?: string }) | { email: string; proof: string }): string {
   return JSON.stringify({ ...value, apiOrigin: apiBaseUrl });
 }
 
@@ -102,6 +102,7 @@ class AuthCore {
   private active: Login | null = null;
   private checking: { login: Login; result: Promise<void> } | null = null;
   private writingProfile: Promise<void> | null = null;
+  private retirement: symbol | null = null;
   readonly api: ApiClient;
   private discardFor: string | null = null;
   private ending = false;
@@ -112,7 +113,7 @@ class AuthCore {
     cleaning: () => void;
     cleanupFailed: () => void;
     clearPhone: ClearPhone;
-    upgradeRequired: () => void;
+    upgradeRequired: (required: boolean) => void;
   }) {
     this.api = new ApiClient({
       baseUrl: apiBaseUrl,
@@ -123,13 +124,34 @@ class AuthCore {
           void this.end(null);
         }
       },
-      onUpgradeRequired: () => this.events.upgradeRequired(),
+      onUpgradeRequired: retired => this.requireUpdate(retired),
     });
   }
 
-  begin(token: string, profile: Profile): void {
+  begin(token: string, profile: Profile, retired = false): void {
     this.active = { token, profile };
+    this.retirement = retired ? Symbol() : null;
+    this.events.upgradeRequired(retired);
     this.events.ready(profile);
+  }
+
+  private async requireUpdate(retired: boolean): Promise<void> {
+    this.events.upgradeRequired(true);
+    const current = this.active;
+    if (!retired || !current) return;
+    // Ignore a successful profile check started before this refusal. Wait
+    // for any older keystore write before marking the existing login.
+    const refusal = Symbol();
+    this.retirement = refusal;
+    await this.writingProfile?.catch(() => undefined);
+    if (this.ending || this.active !== current || this.retirement !== refusal) return;
+    this.writingProfile = credentialStore.set(profileKey, forThisServer({ ...current.profile, retiredVersion: appVersion }));
+    try {
+      // A full keystore must not turn a refusal into a network retry.
+      await this.writingProfile.catch(() => undefined);
+    } finally {
+      this.writingProfile = null;
+    }
   }
 
   async refreshProfile(): Promise<void> {
@@ -148,6 +170,7 @@ class AuthCore {
   }
 
   private async checkAccess(current: Login): Promise<void> {
+    const retirement = this.retirement;
     const { user, tenant, expiresAt } = current.profile;
     const me = await retryShortLimit(async () => this.active === current && !this.ending ? getMe(this.api) : null);
     if (!me || this.active !== current || this.ending) return;
@@ -158,11 +181,12 @@ class AuthCore {
     }
     const fresh = profileSchema.parse({ user: me.user, tenant: me.tenant, expiresAt: me.expires_at ?? expiresAt });
     if (fresh.expiresAt && Date.parse(fresh.expiresAt) <= Date.now()) return this.end(null);
-    if (this.writingProfile || JSON.stringify(fresh) === JSON.stringify(current.profile)) return;
+    if (this.writingProfile || retirement !== this.retirement) return;
+    if (!retirement && JSON.stringify(fresh) === JSON.stringify(current.profile)) return;
     this.writingProfile = credentialStore.set(profileKey, forThisServer(fresh));
     try {
       await this.writingProfile;
-      if (!this.ending && this.active === current) this.begin(current.token, fresh);
+      if (!this.ending && this.active === current && retirement === this.retirement) this.begin(current.token, fresh);
     } finally {
       this.writingProfile = null;
     }
@@ -200,6 +224,8 @@ class AuthCore {
       await credentialStore.remove(exitKey);
       const confirmed = await revoke;
       this.discardFor = null;
+      this.retirement = null;
+      this.events.upgradeRequired(false);
       this.events.ended(!discardFor ? 'expired' : confirmed ? 'signedOut' : 'unconfirmed');
     } catch {
       this.events.cleanupFailed();
@@ -220,7 +246,7 @@ export function SessionProvider({ children, clearPhone }: { children: ReactNode;
       cleanupFailed: () => setState({ status: 'cleanupFailed' }),
       ready: profile => setState({ status: 'signedIn', ...profile }),
       ended: reason => setState({ status: 'signedOut', reason }),
-      upgradeRequired: () => setUpgradeRequired(true),
+      upgradeRequired: setUpgradeRequired,
     }),
   );
   const api = core.api;
@@ -245,7 +271,7 @@ export function SessionProvider({ children, clearPhone }: { children: ReactNode;
       if (!issuedHere(record) || !profile.success || (profile.data.expiresAt && Date.parse(profile.data.expiresAt) <= Date.now())) {
         return core.end(null);
       }
-      core.begin(storedToken, profile.data);
+      core.begin(storedToken, profile.data, record.retiredVersion === appVersion);
     })().catch(() => {
       if (!cancelled) setState({ status: 'restoreFailed' });
     });

@@ -12,6 +12,7 @@ const mockFullOnce = new Set<string>();
 const mockDenied = new Set<string>();
 const clearPhone = jest.fn();
 let mockServer = 'https://service.test';
+let mockVersion = '1.0.0';
 let mockConfigured = true;
 const mockStart = jest.fn();
 const mockVerify = jest.fn();
@@ -37,7 +38,7 @@ jest.mock('./credentials', () => ({
 jest.mock('@/config', () => ({
   get apiBaseUrl() { return mockServer; },
   get apiConfigured() { return mockConfigured; },
-  appVersion: '1.0.0',
+  get appVersion() { return mockVersion; },
 }));
 jest.mock('@/api/endpoints', () => ({
   getMe: () => mockMe(),
@@ -56,6 +57,7 @@ const profile = {
 
 beforeEach(() => {
   mockServer = 'https://service.test';
+  mockVersion = '1.0.0';
   mockConfigured = true;
   mockStart.mockReset().mockResolvedValue(undefined);
   clearPhone.mockReset().mockResolvedValue(undefined);
@@ -76,6 +78,105 @@ async function openPhone() {
   await waitFor(() => expect(session.result.current.state.status).not.toMatch(/^(loading|cleaningUp)$/));
   return session;
 }
+
+async function retireVersion(code = 'upgrade_required') {
+  const phone = await openPhone();
+  await act(() => phone.result.current.verifyCode('tech@example.test', '000000'));
+  const network = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ code }), { status: 426 }),
+  );
+  try {
+    await act(async () => {
+      await expect(phone.result.current.api.request('GET', '/v1/jobs')).rejects.toMatchObject({ status: 426 });
+    });
+    expect(phone.result.current.upgradeRequired).toBe(true);
+  } finally {
+    network.mockRestore();
+    await phone.unmount();
+  }
+}
+
+it('keeps a retired version blocked after an offline restart and restores work on the new version', async () => {
+  await retireVersion();
+  const offline = await openPhone();
+  expect(offline.result.current.upgradeRequired).toBe(true);
+  expect(offline.result.current.state.status).toBe('signedIn');
+  await offline.unmount();
+  mockVersion = '1.0.1';
+  const updated = await openPhone();
+  expect(updated.result.current.upgradeRequired).toBe(false);
+  expect(updated.result.current.state.status).toBe('signedIn');
+  expect(clearPhone).not.toHaveBeenCalled();
+});
+
+it('keeps the upgrade notice through an outage and removes it if the server restores support', async () => {
+  await retireVersion();
+  const phone = await openPhone();
+  mockMe.mockRejectedValueOnce(new Error('No connection'));
+  await act(async () => {
+    await expect(phone.result.current.refreshProfile()).rejects.toThrow('No connection');
+  });
+  expect(phone.result.current.upgradeRequired).toBe(true);
+  await act(() => phone.result.current.refreshProfile());
+  expect(phone.result.current.upgradeRequired).toBe(false);
+  await phone.unmount();
+  expect((await openPhone()).result.current.upgradeRequired).toBe(false);
+  expect(clearPhone).not.toHaveBeenCalled();
+});
+
+it('does not carry a retired build over to another server', async () => {
+  await retireVersion();
+  mockServer = 'https://other.test';
+  const other = await openPhone();
+  expect(other.result.current.upgradeRequired).toBe(false);
+  expect(other.result.current.state.status).toBe('signedOut');
+});
+
+it('returns to sign in if the saved session has expired when support resumes', async () => {
+  await retireVersion();
+  const phone = await openPhone();
+  const network = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ code: 'unauthenticated' }), { status: 401 }),
+  );
+  try {
+    await act(async () => {
+      await expect(phone.result.current.api.request('GET', '/v1/me')).rejects.toMatchObject({ status: 401 });
+    });
+    await waitFor(() => expect(phone.result.current.state.status).toBe('signedOut'));
+    expect(phone.result.current.upgradeRequired).toBe(false);
+    expect(clearPhone).toHaveBeenCalledWith(null);
+  } finally {
+    network.mockRestore();
+  }
+});
+
+it('does not treat a late profile reply from before the retirement as restored support', async () => {
+  const phone = await openPhone();
+  await act(() => phone.result.current.verifyCode('tech@example.test', '000000'));
+  let finish!: (me: typeof profile) => void;
+  mockMe.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const check = phone.result.current.refreshProfile();
+  const network = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ code: 'upgrade_required' }), { status: 426 }),
+  );
+  try {
+    await act(async () => {
+      await expect(phone.result.current.api.request('GET', '/v1/jobs')).rejects.toMatchObject({ status: 426 });
+      finish({ ...profile, user: { ...profile.user, name: 'Updated' } });
+      await check;
+    });
+    expect(phone.result.current.upgradeRequired).toBe(true);
+    await phone.unmount();
+    expect((await openPhone()).result.current.upgradeRequired).toBe(true);
+  } finally {
+    network.mockRestore();
+  }
+});
+
+it('does not persist an unrecognized 426 from a network intermediary', async () => {
+  await retireVersion('upgrade_transport');
+  expect((await openPhone()).result.current.upgradeRequired).toBe(false);
+});
 
 it.each([
   ['missing account details', { user: {}, tenant: {} }],

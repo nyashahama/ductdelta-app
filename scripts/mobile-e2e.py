@@ -803,6 +803,36 @@ def resume_live_day(page, session_url):
     assert stream.value.headers.get("last-event-id") == "1"
 
 
+def retire_with_unsent_work(page, context):
+    step("restart a retired build with one unsent job and no connection to the API")
+    api_routes = "**/v1/**"
+    page.route(api_routes, lambda route: route.fulfill(status=426, json={"code": "upgrade_required"}))
+    context.set_offline(False)
+    update = page.get_by_text("Update required", exact=True)
+    unsent = page.get_by_text("1 unsent change", exact=True)
+    expect(update).to_be_visible(timeout=WAIT)
+    expect(unsent).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Do not uninstall", exact=False)).to_be_visible()
+    shot(page, "26b-update")
+    audit(page, "retired build")
+    page.unroute(api_routes)
+    # Serve the local app bundle as a phone would. Only the API is offline.
+    attempted = []
+
+    def disconnected(route):
+        attempted.append(route.request.url)
+        route.abort("internetdisconnected")
+
+    page.route(api_routes, disconnected)
+    page.goto(base + "/")
+    expect(update).to_be_visible(timeout=WAIT)
+    expect(unsent).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("new-job")).to_have_count(0)
+    assert base + "/v1/sync" not in attempted, "replayed work from a retired build"
+    context.set_offline(True)
+    page.unroute(api_routes)
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -1985,8 +2015,10 @@ def field_day(page, context):
     page.get_by_test_id("create-job").click()
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
     pending_id = page.url.split("/job/")[-1].split("?")[0]
+    retire_with_unsent_work(page, context)
     api("POST", "/v1/auth/sign-out", token)
-    context.set_offline(False)
+    with page.expect_response(lambda res: res.url == base + "/v1/me" and res.status == 401, timeout=WAIT):
+        context.set_offline(False)
     expect(page.get_by_role("heading", name="Sign in again")).to_be_visible(timeout=WAIT)
     shot(page, "26c-expired")
     replayed = []

@@ -10,6 +10,7 @@ import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
 const mockAuth = {
+  upgradeRequired: false,
   api: { post: jest.fn() }, refreshProfile: jest.fn(async () => undefined), state: { status: 'signedIn', user: { id: 'tech' } },
 };
 let mockReachable: (online: boolean) => void;
@@ -144,6 +145,29 @@ it('checks the signed-in profile as soon as the phone reconnects', async () => {
   mockAuth.refreshProfile.mockClear();
   await act(async () => { mockReachable(true); });
   await waitFor(() => expect(mockAuth.refreshProfile).toHaveBeenCalledTimes(1));
+});
+
+it('only checks access after restarting a retired version, without replaying saved jobs', async () => {
+  mockDb = nodeDatabase();
+  const store = await prepare(mockDb);
+  await new Cache(store, 'tech').putMeta(cacheOwnerKey, 'tech');
+  const outbox = new Outbox(store, 'tech');
+  await outbox.enqueue({ id: 'queued', resourceId: 'job', method: 'POST', path: '/v1/jobs', body: {} });
+  mockAuth.api.post.mockClear();
+  mockAuth.refreshProfile.mockClear();
+  mockAuth.upgradeRequired = true;
+  mockOnline = true;
+  try {
+    await start();
+    await screen.findByText('Jobs ready');
+    await act(async () => { mockReachable(true); });
+    expect(mockAuth.refreshProfile).toHaveBeenCalled();
+    expect(mockAuth.api.post).not.toHaveBeenCalled();
+    expect((await outbox.get('queued'))?.status).toBe('pending');
+  } finally {
+    mockAuth.upgradeRequired = false;
+    mockOnline = false;
+  }
 });
 
 it('lets the technician retry opening local storage before rendering any visits', async () => {
