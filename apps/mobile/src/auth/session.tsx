@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { z } from 'zod';
 
 import { ApiClient } from '@/api/client';
 import { getMe, signOut as revokeSession, startSignIn, verifySignIn } from '@/api/endpoints';
-import type { Tenant, User } from '@/api/schemas';
+import { MeSchema, type Tenant, type User } from '@/api/schemas';
 import { apiBaseUrl, appVersion } from '@/config';
 
 import { credentialStore } from './credentials';
@@ -11,7 +12,9 @@ const tokenKey = 'dd.token';
 const profileKey = 'dd.profile';
 const deviceKey = 'dd.device';
 
-type Profile = { user: User; tenant: Tenant; expiresAt: string | null };
+const profileSchema = MeSchema.extend({ expiresAt: z.iso.datetime({ offset: true }).nullable() })
+  .refine(({ user, tenant }) => user.active && user.id.trim() !== '' && tenant.id.trim() !== '');
+type Profile = z.infer<typeof profileSchema>;
 
 export type SignOutReason = 'expired' | 'signedOut';
 export type SignOutCleanup = (reason: SignOutReason) => Promise<void> | void;
@@ -66,7 +69,7 @@ async function readDeviceProof(email: string): Promise<string | null> {
   }
   try {
     const stored = JSON.parse(raw) as { email?: string; proof?: string };
-    return stored.email === email && stored.proof ? stored.proof : null;
+    return stored.email === email && typeof stored.proof === 'string' && stored.proof ? stored.proof : null;
   } catch {
     return null;
   }
@@ -143,12 +146,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (cancelled) {
         return;
       }
-      if (!storedToken || !storedProfile) {
+      if (!storedToken) {
         setState({ status: 'signedOut', reason: null });
         return;
       }
       try {
-        const profile = JSON.parse(storedProfile) as Profile;
+        const profile = profileSchema.parse(storedProfile && JSON.parse(storedProfile));
         if (profile.expiresAt && Date.parse(profile.expiresAt) <= Date.now()) {
           await core.end('expired');
           return;
@@ -176,12 +179,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     async (email: string, code: string) => {
       const address = normalizeEmail(email);
       const result = await verifySignIn(api, address, code, await readDeviceProof(address));
-      const profile: Profile = { user: result.user, tenant: result.tenant, expiresAt: result.expires_at ?? null };
-      await credentialStore.set(tokenKey, result.token);
+      const profile = profileSchema.parse({ user: result.user, tenant: result.tenant, expiresAt: result.expires_at ?? null });
+      // The token commits the sign-in. An interrupted write must never pair a
+      // new token with an older technician's profile, or the reverse.
+      await credentialStore.remove(tokenKey);
       await credentialStore.set(profileKey, JSON.stringify(profile));
       if (result.device_proof) {
         await credentialStore.set(deviceKey, JSON.stringify({ email: address, proof: result.device_proof }));
       }
+      await credentialStore.set(tokenKey, result.token);
       core.begin(result.token);
       setState({ status: 'signedIn', user: result.user, tenant: result.tenant });
     },

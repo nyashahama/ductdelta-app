@@ -57,6 +57,9 @@ src/app/
   removes that account's remaining work after confirmation. Switching accounts never
   transfers or deletes someone else's queue. When upgrading, bind the previous queue
   to its recorded owner. Do not replay legacy rows without an owner.
+  Validate the stored profile and its expiry before restoring a sign-in.
+  Only store the token after its matching profile and device proof are safe.
+  An incomplete sign-in requires a new code and never opens an old account.
 - **Standard headers on every API call:** `Authorization: Bearer <token>`,
   `X-App-Version: <semver from expo-constants>`, `X-Request-ID: <uuidv7>`, and
   `Idempotency-Key: <uuidv7>` on all non-entity mutating actions (`cancel`, `reopen`,
