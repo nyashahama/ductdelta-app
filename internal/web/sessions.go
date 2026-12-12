@@ -38,6 +38,7 @@ func RegisterSessions(mux *http.ServeMux, diagnosis *app.Diagnosis, hub SessionN
 			}
 		}
 	}
+	mux.HandleFunc("POST /v1/jobs/{id}/symptom-transcript", protect(s.transcribeSymptom))
 	mux.HandleFunc("POST /v1/sessions", protect(s.start))
 	mux.HandleFunc("GET /v1/sessions/{id}", protect(s.get))
 	mux.HandleFunc("POST /v1/sessions/{id}/events", protect(s.append))
@@ -130,6 +131,22 @@ func writePositionWithTranscript(w http.ResponseWriter, result app.DiagnosisChan
 		status = http.StatusCreated
 	}
 	return writeSessionJSON(w, status, pos)
+}
+
+func (s sessionRoutes) transcribeSymptom(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	id, err := domain.ParseJobID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	input, err := readSessionBody[app.SymptomRecording](w, r)
+	if err != nil {
+		return err
+	}
+	preview, err := s.diagnosis.TranscribeSymptom(r.Context(), p, id, input)
+	if err != nil {
+		return err
+	}
+	return writeSessionJSON(w, http.StatusOK, preview)
 }
 
 func (s sessionRoutes) start(w http.ResponseWriter, r *http.Request, p auth.Principal) error {

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store/db"
 )
 
 type Sessions struct{ pool *pgxpool.Pool }
@@ -124,6 +125,41 @@ func (s *Sessions) withSessionSnapshot(ctx context.Context, tenant domain.Tenant
 			return err
 		}
 		return read(tx)
+	})
+}
+
+// CheckSymptomJob checks the assignment before sending an initial symptom to
+// speech. It holds no lock through the provider call. Start checks again.
+func (s *Sessions) CheckSymptomJob(ctx context.Context, p auth.Principal, id domain.JobID, asset domain.AssetID) error {
+	if p.TenantID.IsZero() || p.UserID.IsZero() {
+		return domain.ErrUnauthenticated
+	}
+	return s.withSessionSnapshot(ctx, p.TenantID, func(tx pgx.Tx) error {
+		row, err := db.New(tx).GetFieldJob(ctx, pgUUID(id))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := sessionAccess(p, jobOwner(row), true); err != nil {
+			return err
+		}
+		job := domain.Job{Status: domain.JobStatus(row.Status), AssetID: fieldID[domain.AssetID](row.AssetID)}
+		if job.AssetID == nil || *job.AssetID != asset {
+			return domain.ErrConflict
+		}
+		if _, err := job.StartSession(""); err != nil {
+			return domain.ErrConflict
+		}
+		open, err := findOpenSession(ctx, tx, StartSession{JobID: id})
+		if err != nil {
+			return err
+		}
+		if !open.IsZero() {
+			return domain.ErrConflict
+		}
+		return nil
 	})
 }
 

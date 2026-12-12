@@ -658,6 +658,41 @@ paths:
         '409': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
 
+  /v1/jobs/{id}/symptom-transcript:
+    post:
+      tags: [sessions]
+      operationId: transcribeSymptom
+      summary: Preview a recorded issue before starting a diagnosis (UC5)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_asset_id, audio_key]
+              properties:
+                expected_asset_id: { $ref: '#/components/schemas/Id' }
+                audio_key: { $ref: '#/components/schemas/UploadKey' }
+      responses:
+        '200':
+          description: Editable transcript. No session is started and the upload is not yet attached.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text, confidence]
+                properties:
+                  text: { type: string, minLength: 1, maxLength: 4000 }
+                  confidence: { type: number, minimum: 0, maximum: 1 }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
   /v1/sessions:
     post:
       tags: [sessions]

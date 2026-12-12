@@ -130,7 +130,15 @@ overall deadline and return the provider status when a retry cannot fit.
 The provider caller's cancellation or an earlier deadline takes precedence. Redirects stop
 at the original response. A retry may repeat paid work at the provider.
 
-The server records the audio event before asking Deepgram for a transcript.
+Before a session starts, `POST /v1/jobs/{id}/symptom-transcript` previews
+the assigned technician’s verified audio for the selected unit. It shares
+the two transcription slots with saved answers. For this draft, cancel work
+on disconnect or after 14 seconds. Reject concurrent previews of the same
+clip. An explicit retry may repeat provider work. Only `POST /v1/sessions`
+with the reviewed symptom, `source: voice` and `audio_key` attaches the clip.
+If speech is unavailable, return 503 and keep typed entry available.
+
+For a step answer, the server records the audio event before requesting a transcript.
 The direct event endpoint and sync allow 14 seconds for this work in the mobile
 request. A retryable 503 can arrive while the server continues transcribing.
 Retry with the original event ID to receive the same stored event. When the
