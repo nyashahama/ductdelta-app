@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { usePathname } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, {
   FadeIn,
@@ -128,9 +129,10 @@ export function SegmentedControl<T extends string>({
 }
 
 type ToastTone = 'success' | 'info' | 'warning';
-type ToastState = { message: string; tone: ToastTone } | null;
+type Destination = 'current' | 'next';
+type ToastState = { message: string; tone: ToastTone; destination: Destination } | null;
 
-const ToastContext = createContext<(message: string, tone?: ToastTone) => void>(() => undefined);
+const ToastContext = createContext<(message: string, tone?: ToastTone, destination?: Destination) => void>(() => undefined);
 
 export function useToast() {
   return useContext(ToastContext);
@@ -140,15 +142,21 @@ export function useToast() {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState>(null);
   const insets = useSafeAreaInsets();
+  const path = usePathname();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A confirmation must not cover the next screen's controls. Only carry
+  // it across a route change when the action itself leaves the screen.
+  useLayoutEffect(() => {
+    setToast(current => current?.destination === 'next' ? { ...current, destination: 'current' } : null);
+  }, [path]);
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
-  const show = useCallback((message: string, tone: ToastTone = 'success') => {
+  const show = useCallback((message: string, tone: ToastTone = 'success', destination: Destination = 'current') => {
     if (timer.current) {
       clearTimeout(timer.current);
     }
-    setToast({ message, tone });
+    setToast({ message, tone, destination });
     if (tone === 'success') {
       haptics.success();
     } else if (tone === 'warning') {
@@ -156,10 +164,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
     timer.current = setTimeout(() => setToast(null), 2600);
   }, []);
-  const value = useMemo(() => show, [show]);
   const icon: Record<ToastTone, IconName> = { success: 'check-circle', info: 'information-outline', warning: 'alert-outline' };
   return (
-    <ToastContext.Provider value={value}>
+    <ToastContext.Provider value={show}>
       {children}
       {toast ? (
         <View

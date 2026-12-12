@@ -119,13 +119,13 @@ export default function JobDetailScreen() {
         ifMatch: `"${job.version}"`,
         idempotencyKey: mutation,
         body: {},
-      });
+      }, { replyWithinMs: 1500 });
       setPanel(null);
       if (!outcome) return;
       if (outcome.state === 'rejected') {
         toast(outcome.message, 'warning');
       } else {
-        if (outcome.state === 'applied') toast('Job cancelled');
+        if (outcome.state === 'applied') toast('Job cancelled', 'success', 'next');
         if (router.canGoBack()) router.back();
         else router.replace('/');
       }

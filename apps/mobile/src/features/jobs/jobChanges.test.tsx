@@ -232,6 +232,18 @@ it('keeps a failed cancellation on screen and returns to Day after a successful 
   await fireEvent.press(screen.getByTestId('confirm-cancel'));
   expect(mockSubmit).toHaveBeenCalledTimes(2);
   expect(mockReplace).toHaveBeenCalledWith('/');
+  expect(mockToast).not.toHaveBeenCalled();
+});
+
+it('confirms cancellation on Day only after a quick server receipt', async () => {
+  mockSubmit.mockResolvedValueOnce({ state: 'applied' });
+  await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByText('Manage job'));
+  await fireEvent.press(screen.getByText('Cancel job'));
+  await fireEvent.press(screen.getByTestId('confirm-cancel'));
+  expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ path: '/v1/jobs/job/cancel' }), { replyWithinMs: 1500 });
+  expect(mockToast).toHaveBeenCalledWith('Job cancelled', 'success', 'next');
+  expect(mockReplace).toHaveBeenCalledWith('/');
 });
 
 it('never leaves the next visit when an earlier cancellation finishes writing', async () => {
@@ -246,5 +258,5 @@ it('never leaves the next visit when an earlier cancellation finishes writing', 
   expect(mockBack).not.toHaveBeenCalled();
   expect(mockReplace).not.toHaveBeenCalled();
   expect(mockToast).not.toHaveBeenCalled();
-  expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ path: '/v1/jobs/job/cancel' }), 'local');
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
 });

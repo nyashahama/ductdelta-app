@@ -302,8 +302,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         setError(outcome.message);
         return;
       }
-      if (outcome.state === 'applied') toast('Diagnosis ended');
-      else if (outcome.reason !== 'sending') toast('End of diagnosis saved on this phone');
+      if (outcome.state === 'applied') toast('Diagnosis ended', 'success', 'next');
+      else if (outcome.reason !== 'sending') toast('End of diagnosis saved on this phone', 'success', 'next');
       if (live.jobId) router.dismissTo({ pathname: '/job/[id]', params: { id: live.jobId } });
       else leave();
     } catch (failure) {

@@ -594,6 +594,9 @@ use the header to change the address. Show manual verification when all six
 digits are present, while rate limited or with the keyboard closed.
 Short confirmations stay clear of the action footer. Keep the background
 opaque throughout so the next screen cannot wash out the message.
+Dismiss the message when leaving its screen. When cancelling a job or
+ending a diagnosis takes the technician back, confirm that action on
+the destination screen and clear it on the next move.
 Use the same confirmation for all addresses. Count elapsed time while
 the technician reads email in another app. Respect the server's retry
 time for requesting and verifying separately. A wait for one address
@@ -769,7 +772,10 @@ if the assignment outlives the cached directory. Only the ID is sent in
 the job update. While replacing a unit, wait for confirmation
 before starting a diagnosis or closing against it. A single selection or
 cancellation creates one change, even on a repeated tap. Return to the job
-after saving a selection or to Day after saving a cancellation on the phone.
+after saving a selection. After saving a cancellation on the phone, return
+to Day immediately offline. Online, allow up to 1.5 seconds for a reply.
+Confirm cancellation only on acceptance. Otherwise show Cancelling while
+it sends or offer the refusal for review.
 Keep any later response from navigating away from another visit. Use the
 visible sync status for queued changes without covering the header with
 a second warning. While online, name the pending operation on the job

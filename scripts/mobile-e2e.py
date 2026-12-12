@@ -2884,11 +2884,11 @@ def field_day(page, context):
     step("check sync state and devices, then sign out")
     page.get_by_role("tab", name="Profile").click()
     expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
+    assert discarded.count() == 0, "A discarded change still covers the Profile header"
     check_status_bar(page, page.get_by_test_id("sign-out"))
     shot(page, "26-me")
     audit(page, "me")
     review_devices(page, context)
-    expect(discarded).to_have_count(0)
     step("recover an unsent job after a revoked session and a different technician signing in")
     page.goto(base + "/")
     expect(page.get_by_test_id("new-job")).to_be_visible(timeout=WAIT)
