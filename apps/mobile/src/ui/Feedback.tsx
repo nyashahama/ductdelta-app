@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, {
   FadeIn,
