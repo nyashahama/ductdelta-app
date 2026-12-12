@@ -18,7 +18,7 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { height, fontScale } = useWindowDimensions();
   const submitting = useRef(false);
   const keyboardOpen = useKeyboardOpen();
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -108,13 +108,14 @@ export default function SignIn() {
     return () => back.remove();
   }, [step, changeEmail]);
 
+  const compactCode = step === 'code' && (keyboardOpen || height < 700 || height / fontScale < 640);
   const welcome = step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {step === 'code' && <TopBar title="Sign in" onBack={changeEmail} />}
       <ScrollView style={[styles.root, step === 'email' && !welcome && { marginTop: insets.top }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {welcome && <Photo kind="unit" style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
-        <View style={[styles.panel, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : 36 }]}>
+        <View style={[styles.panel, compactCode && styles.compact, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : 36 }]}>
           {step === 'email' ? <>
             {!keyboardOpen && <Wordmark />}
             <Text variant="display" accessibilityRole="header">{!apiConfigured ? 'Setup incomplete' : expired ? 'Sign in again' : 'Welcome back'}</Text>
@@ -139,8 +140,8 @@ export default function SignIn() {
               {!keyboardOpen && <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>}
             </>}
           </> : <>
-            {!keyboardOpen && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
-            <Text variant="display" accessibilityRole="header">Check your email</Text>
+            {!compactCode && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
+            <Text variant={compactCode ? 'title1' : 'display'} accessibilityRole="header">Check your email</Text>
             <View style={{ gap: 3 }}>
               <Text tone="secondary">Enter the six-digit code we sent to</Text>
               <Text variant="bodyStrong" selectable>{normalizeEmail(email)}</Text>
@@ -171,5 +172,6 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
   panel: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 14, gap: 18, backgroundColor: color.bg.canvas },
   welcome: { marginTop: -33, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingTop: 26 },
+  compact: { gap: 8, paddingTop: 8 },
   mail: { width: 74, height: 74, borderRadius: 23, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
 });

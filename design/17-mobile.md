@@ -489,7 +489,9 @@ Sign-in uses the system email and one-time-code fields. The address stays visibl
 beside Change email. With the keyboard open, make room for the field and
 the primary action by hiding the illustration, logo and footer hint. Keep
 the form below the system status bar. Back from the code returns to
-the entered address. Short confirmations stay clear of the action footer.
+the entered address. Keep the code, the reason for a failed attempt
+and the resend action together on short screens. Short confirmations
+stay clear of the action footer.
 The sixth digit submits the code. A connection failure keeps
 the entered digits available for retry. A local phone review can prefill its synthetic
 address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary API.
