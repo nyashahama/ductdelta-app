@@ -134,6 +134,8 @@ src/app/
   - Network state (`@react-native-community/netinfo` or `expo-network`): offline banner & sync trigger.
   - The Android system photo picker grants access to the chosen image.
     Do not request broad read or write access to shared device storage.
+  - Sign-in uses an email code. Storing the bearer in the keystore does
+    not require fingerprint, face or other biometric access.
   - **Explicitly NOT requested:** location/GPS (`NSLocation*`, `ACCESS_FINE_LOCATION` omitted; `10-security.md`).
 - **Build-time configuration (`src/config.ts`):** `EXPO_PUBLIC_API_URL` is the API origin
   for phone builds; the web build uses relative URLs, so it is served from the API's

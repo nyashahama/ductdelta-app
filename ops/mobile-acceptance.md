@@ -24,8 +24,10 @@ revision, device, OS, network conditions and result of each run.
 3. From `apps/mobile`, with the intended origin exported, run
    `DUCTDELTA_RELEASE=1 pnpm exec expo config --type public` and
    `pnpm exec expo install --check`. Check the app ID, version and permission
-   descriptions. Review the permissions and entitlements in the signed
-   artifacts before distribution. Use an in-place upgrade to keep local data.
+   descriptions. Inspect the final merged Android manifest and iOS permissions.
+   Check for camera and microphone access. Verify that the app does not ask
+   for location, biometric access or broad device storage. Native libraries
+   can add permissions during packaging. Use an in-place upgrade to keep local data.
 4. From the repository root, run `just check`, `just mobile-check` and
    `just mobile-e2e`. The [CI job](../.github/workflows/ci.yml) lists the
    PostgreSQL 18, pgvector, Playwright, Pillow, Chromium and axe requirements.
