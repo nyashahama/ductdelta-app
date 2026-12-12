@@ -1765,7 +1765,31 @@ def field_day(page, context):
     shot(page, "18-manual-page")
     audit(page, "manual page")
     page.get_by_test_id("zoom-in").click()
+    picture = page.get_by_role("img", name="AR-48 Service Manual, page 3")
+    zoom = page.get_by_role("button", name="Zoom in", exact=True)
+    fit = page.get_by_role("button", name="Fit page", exact=True)
+    expect(fit).to_be_in_viewport(ratio=0.99)
+    expect(picture).to_be_visible()
+    page.wait_for_timeout(350)
+    original = picture.bounding_box()
+    zoom.click()
+    page.wait_for_timeout(350)
+    enlarged = picture.bounding_box()
+    assert enlarged["width"] > original["width"] * 1.4
+    assert abs(enlarged["x"] - original["x"]) < 2 and enlarged["y"] <= original["y"] + 1
     shot(page, "19-manual-page-zoomed")
+    fit.click()
+    page.wait_for_timeout(350)
+    bounds = picture.bounding_box()
+    assert bounds["y"] + bounds["height"] < fit.bounding_box()["y"], "the controls cover the page"
+    # Keep the text under the finger when enlarging a section off-centre.
+    x, y = bounds["x"] + 0.35 * bounds["width"], bounds["y"] + 0.26 * bounds["height"]
+    page.mouse.dblclick(x, y, delay=40)
+    page.wait_for_timeout(380)
+    after = picture.bounding_box()
+    assert after["width"] > bounds["width"] * 2
+    assert abs((after["x"] + 0.35 * after["width"]) - x) < 3
+    assert abs((after["y"] + 0.26 * after["height"]) - y) < 3
     page.go_back()
 
     step("search the same model on this phone without signal")
