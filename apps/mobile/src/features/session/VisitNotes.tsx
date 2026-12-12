@@ -11,7 +11,6 @@ import { VisitPhoto } from './VisitPhoto';
 export function VisitIssue({ text, equipment, serial }: { text: string; equipment?: string | null; serial?: string | null }) {
   const [expanded, setExpanded] = useState(false);
   const preview = issuePreview(text);
-  const unit = [equipment, serial && `S/N ${serial}`].filter(Boolean).join(' · ');
   return (
     <View style={styles.entry} testID="visit-issue">
       <Text variant="kicker" tone="secondary" accessibilityRole="header">Reported symptom</Text>
@@ -19,7 +18,13 @@ export function VisitIssue({ text, equipment, serial }: { text: string; equipmen
       {text !== preview ? (
         <Button label={expanded ? 'Show less' : 'Show full symptom'} variant="quiet" onPress={() => setExpanded(!expanded)} />
       ) : null}
-      {unit ? <Text variant="footnote" tone="secondary" selectable>{unit}</Text> : null}
+      {equipment ? <Text variant="footnote" tone="secondary" selectable>{equipment}</Text> : null}
+      {serial ? (
+        <View style={styles.serial}>
+          <Text variant="footnote" tone="secondary">Serial</Text>
+          <Text variant="footnote" selectable>{serial}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -48,4 +53,5 @@ export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
 const styles = StyleSheet.create({
   list: { gap: space.md, paddingVertical: space.md },
   entry: { gap: space.xs },
+  serial: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.sm },
 });

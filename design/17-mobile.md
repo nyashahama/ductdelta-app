@@ -438,8 +438,9 @@ extra photo entries, spoken observations, feedback and reasons for skipping
 or declining a check. Show the latest first, use the company clock and mark
 pending entries until sync confirms them. Keep answers with their checks.
 Show the symptom that actually started the diagnosis, including the
-technician’s edits, with the unit and serial in the visit log. Long symptoms
-can expand in place. Keep this available before the first answer.
+technician’s edits, with the unit and serial in the visit log. Display the
+serial on its own line and let technicians select the number separately.
+Long symptoms can expand in place. Keep this available before the first answer.
 Open the log at the latest checks, including on a phone with a long list of
 selectable notes. Let the technician scroll back through the rest.
 Open a fault, visit or step photo from its own entry. Let technicians zoom
