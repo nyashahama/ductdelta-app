@@ -753,8 +753,10 @@ Restore the text, parts, refrigerant, codes and follow-up when they return to
 the job or diagnosis, even after restart. A changed unit or proposed repair
 must be reviewed separately before discarding the old draft. A corrected
 reading clears its follow-up, retaining the rest of the report. Transfer the
-draft to the outbox atomically with the close. A failed local save leaves the
-previous draft available. Cancelling a job or abandoning a diagnosis retires
+draft to the outbox atomically with the close. Label the offline action
+Save report offline and make clear that a draft alone will not send.
+Keep the report separate from confirmation that the job closed.
+A failed local save leaves the previous draft available. Cancelling a job or abandoning a diagnosis retires
 the matching draft once confirmed. A confirmed session close also retires
 that technician's site and manual repair drafts for the closed job, even
 when expiry cleared the job cache before replay. Never apply a close
