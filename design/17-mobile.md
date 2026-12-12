@@ -266,11 +266,19 @@ CREATE TABLE sync_meta (
   missing references and remove abandoned scans in the app's page folder.
   A failed or empty download must never mark a page as saved in full.
   The unit manual offers a retry and warns about stale saved pages.
+- Browse one saved manual at a time. Keep the selected title, page count
+  and download status together. When several manuals are available, offer
+  a manual picker and include the title when announcing a page. Render
+  nearby rows as the technician scrolls. Let the technician jump to an
+  exact saved page in longer manuals. A gap in numbering must not open
+  a substitute from another manual.
   If live search fails temporarily, keep the model and search text, identify
   results from this phone and allow the technician to retry online.
 - Lists that can grow without bound (jobs, unit service history) use `FlatList` with
   `windowSize` 7 for low-RAM devices. Library search (the API returns at most 20 hits)
-  and a session's step history, which stays short in practice, render in a `ScrollView`.
+  sits above the saved page list. Use a three-screen window for manual
+  pages and keep the search field mounted. The visit log shows recent
+  entries first, with older entries available on demand.
 - Photos compressed on capture to max 2048 px long edge (JPEG quality 0.85, ≤ 3 MB typical)
   before saving to `documentDirectory/pending/`. Resolve pending photos
   and voice clips relative to the current document folder, including older

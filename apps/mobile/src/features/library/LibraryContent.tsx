@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import { describeError, retryableRead } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
@@ -15,6 +15,7 @@ import { Photo } from '@/ui/Photo';
 import { SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 
+import { groupManuals, ManualTools } from './ManualTools';
 import { FaultCodeRow, openPage, ReferenceRow, useCompactReferences } from './ReferenceRows';
 
 type Model = { id: string; label: string };
@@ -48,6 +49,9 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const client = useQueryClient();
   const input = useRef<TextInputInstance>(null);
   const compact = useCompactReferences();
+  const { width, fontScale } = useWindowDimensions();
+  const narrow = width / fontScale < 370;
+  const [book, setBook] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [selection, setModel] = useState<Model | null>(null);
   const model = fixedModel ?? selection;
@@ -68,8 +72,12 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
     queryFn: () => cache.listSavedPages(browseModel?.id),
   });
   const pages = references.data ?? [];
-  const first = pages[0];
-  const manualPages = first ? pages.filter((page) => page.document_id === first.document_id) : [];
+  const manuals = useMemo(() => groupManuals(references.data ?? []), [references.data]);
+  const current = manuals.find(item => item.id === book) ?? manuals[0];
+  const manualPages = current?.pages ?? [];
+  const first = manualPages[0];
+  const preview = !savedOnly && !searchingView && !model;
+  const showCover = !savedOnly && !searchingView;
 
   const textOnly = manualPages.some(page => !page.has_scan);
   const full = download?.data === 'full';
@@ -104,8 +112,8 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
     setQ('');
   }
 
-  return (
-    <Screen contentStyle={styles.content} topInset={!fixedModel}>
+  const header = (
+    <View style={styles.content}>
       {fixedModel ? (
         <Text variant="title2" accessibilityRole="header" testID="manual-model">{fixedModel.label}</Text>
       ) : searchingView || savedOnly ? (
@@ -127,7 +135,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         />
       )}
       <SearchField input={input} label="Search" testID="library-search" value={q}
-        placeholder={compact ? (fixedModel ? 'Search manual' : 'Search') : savedOnly ? 'Search saved pages and fault codes' : 'Search codes, parts or a symptom'}
+        placeholder={narrow ? (compact ? 'Search' : 'Search manuals') : savedOnly ? 'Search saved pages' : 'Search codes, parts or symptoms'}
         onFocus={() => setSearchingView(true)} onChange={value => { setQ(value); setSearchingView(true); }} />
       {!fixedModel && (model || quickModels.length > 0) ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} keyboardShouldPersistTaps="handled">
@@ -190,9 +198,10 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {online && !fixedModel ? <Button label="Change model" variant="secondary" block onPress={() => setPicking(true)} /> : null}
           <Button label="Clear search" variant="quiet" block onPress={leaveSearch} />
         </View>
-      ) : first ? (
+      ) : first && current ? (
         <View style={styles.browse}>
-          {!savedOnly && !searchingView ? (
+          <ManualTools manuals={manuals} current={current} onChoose={setBook} />
+          {showCover ? (
             <>
               <View style={styles.eyebrow}>
                 <Text variant="footnote" tone="secondary" style={[styles.mono, styles.modelLabel]}>{fixedModel ? (compact ? 'MANUAL' : 'SERVICE MANUAL') : browseModel?.label.toUpperCase() ?? 'MANUALS'}</Text>
@@ -202,30 +211,18 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
               <PressableScale accessibilityRole="button" accessibilityLabel={`Open ${first.document_title}`} depth={0.985} onPress={() => openPage(first.id)} style={styles.cover}>
                 <View style={styles.coverCopy}>
                   <Text variant="footnote" style={[styles.mono, styles.onDark]}>{`${manualPages.length} ${manualPages.length === 1 ? 'PAGE' : 'PAGES'}`}</Text>
-                  <Text variant="title2" tone="inverse" numberOfLines={2} adjustsFontSizeToFit>{first.document_title}</Text>
+                  <Text variant="title2" tone="inverse">{first.document_title}</Text>
                   <View style={styles.coverLink}>
                     <Text variant="subhead" tone="inverse" style={styles.openLabel}>Open manual</Text>
                     <Icon name="arrow-top-right" size={17} tint="#91F5D0" />
                   </View>
                 </View>
-                <Photo kind="unit" style={compact ? styles.compactPhoto : styles.coverPhoto} />
+                <Photo kind="unit" style={narrow ? styles.compactPhoto : styles.coverPhoto} />
               </PressableScale>
             </>
           ) : null}
-          <Text variant="title3" accessibilityRole="header">{!savedOnly && !searchingView && !model && visitModel ? 'For this visit' : 'Available offline'}</Text>
-          {(savedOnly || searchingView || model ? pages : pages.slice(0, 3)).map((page) => {
-            const label = pageLabels[page.kind] ?? page.document_title;
-            const noScan = Platform.OS !== 'web' && !page.has_scan;
-            return (
-              <ReferenceRow compact={compact} key={page.id} id={page.id} label={label} number={page.number} icon={referenceIcon(page.kind)}
-                source={page.document_id === first.document_id && !savedOnly ? undefined : page.document_title}
-                accessibilityLabel={noScan ? `${label}, page ${page.number}, text only offline` : undefined}
-                detail={noScan ? 'Text only offline' : undefined} />
-            );
-          })}
-          {!savedOnly && !searchingView && !model && pages.length > 3 ? (
-            <Button label="View saved pages" variant="quiet" block onPress={() => router.setParams({ saved: '1' })} />
-          ) : null}
+          <Text variant="title3" accessibilityRole="header">{preview && visitModel ? 'For this visit' : 'Available offline'}</Text>
+          {!showCover ? <Text variant="subhead" tone="secondary">{current.title}</Text> : null}
         </View>
       ) : references.isPending || (online && download?.isFetching) ? (
         <ActivityIndicator color={color.action.primary} />
@@ -238,6 +235,35 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           message={!online ? 'Reconnect to download pages for this equipment.' : savedOnly ? 'Pages from the units on your jobs appear here when saved to this phone.' : 'Try a fault code, a part number or a symptom.'}
         />
       )}
+    </View>
+  );
+
+  return (
+    <Screen scroll={false} contentStyle={styles.frame} topInset={!fixedModel}>
+      <FlatList
+        data={q.trim() ? [] : preview ? manualPages.slice(0, 3) : manualPages}
+        keyExtractor={item => item.id}
+        initialNumToRender={8}
+        windowSize={3}
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
+        ListHeaderComponent={header}
+        renderItem={({ item }) => {
+          const label = pageLabels[item.kind] ?? item.document_title;
+          const noScan = Platform.OS !== 'web' && !item.has_scan;
+          const document = manuals.length > 1 && label !== item.document_title ? `, ${item.document_title}` : '';
+          return (
+            <ReferenceRow compact={compact} id={item.id} label={label} number={item.number} icon={referenceIcon(item.kind)}
+              accessibilityLabel={`${label}, page ${item.number}${document}${noScan ? ', text only offline' : ''}`}
+              detail={noScan ? 'Text only offline' : undefined} />
+          );
+        }}
+        ListFooterComponent={!q.trim() && preview && pages.length > 3 ? (
+          <Button label="View saved pages" variant="quiet" block onPress={() => router.setParams({ saved: '1' })} />
+        ) : undefined}
+      />
       <ModelSheet visible={picking} onClose={() => setPicking(false)} onPick={(item) => setModel({ id: item.id, label: `${item.manufacturer} ${item.family}` })} />
     </Screen>
   );
@@ -277,7 +303,9 @@ function ModelSheet({ visible, onClose, onPick }: { visible: boolean; onClose: (
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.xxl, gap: space.md },
+  frame: { paddingHorizontal: 0, gap: 0 },
+  list: { paddingHorizontal: space.xxl, paddingBottom: space.xxxl },
+  content: { gap: space.md },
   flex: { flex: 1 },
   filterCircle: { borderRadius: 24, backgroundColor: color.bg.surface, alignSelf: 'center' },
   searchHeader: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -space.md },

@@ -1,0 +1,121 @@
+import { useRef, useState } from 'react';
+import { Keyboard, StyleSheet, View, type TextInputInstance } from 'react-native';
+
+import type { SavedPageSummary } from '@/offline/cache';
+import { Button, color, Icon, PressableScale, Sheet, space, Text, TextField } from '@/ui';
+import { SearchField } from '@/ui/SearchField';
+
+import { openPage } from './ReferenceRows';
+
+type Manual = { id: string; title: string; pages: SavedPageSummary[] };
+
+/** The cache returns pages in document and page order. Titles need not be unique. */
+export function groupManuals(pages: SavedPageSummary[]): Manual[] {
+  const manuals = new Map<string, Manual>();
+  for (const page of pages) {
+    let manual = manuals.get(page.document_id);
+    if (!manual) {
+      manual = { id: page.document_id, title: page.document_title, pages: [] };
+      manuals.set(manual.id, manual);
+    }
+    manual.pages.push(page);
+  }
+  return Array.from(manuals.values());
+}
+
+export function ManualTools({ manuals, current, onChoose }: {
+  manuals: Manual[];
+  current: Manual;
+  onChoose: (documentId: string) => void;
+}) {
+  const [tool, setTool] = useState<'manual' | 'page' | null>(null);
+  const many = manuals.length > 1;
+  const long = current.pages.length > 5;
+  if (!many && !long) return null;
+  function show(next: typeof tool) {
+    Keyboard.dismiss();
+    setTool(next);
+  }
+
+  return (
+    <View style={styles.actions}>
+      {many ? <Button label={`${manuals.length} manuals`} variant="quiet" iconRight="chevron-down" onPress={() => show('manual')} /> : null}
+      {long ? <Button label="Go to page" variant="quiet" onPress={() => show('page')} /> : null}
+      {tool === 'manual' ? (
+        <ManualPicker manuals={manuals} current={current} onClose={() => show(null)}
+          onChoose={id => { show(null); onChoose(id); }} />
+      ) : null}
+      {tool === 'page' ? <JumpToPage key={current.id} manual={current} onClose={() => show(null)} /> : null}
+    </View>
+  );
+}
+
+function ManualPicker({ manuals, current, onChoose, onClose }: {
+  manuals: Manual[];
+  current: Manual;
+  onChoose: (id: string) => void;
+  onClose: () => void;
+}) {
+  const input = useRef<TextInputInstance>(null);
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(12);
+  const matches = manuals.filter(item => item.title.toLowerCase().includes(query.trim().toLowerCase()));
+
+  return (
+    <Sheet visible title="Choose a manual" onClose={onClose} fillHeight={manuals.length > 12}>
+      {manuals.length > 12 ? (
+        <SearchField input={input} label="Search manuals" testID="manual-filter" placeholder="Search manuals"
+          value={query} onChange={value => { setQuery(value); setLimit(12); }} />
+      ) : null}
+      {matches.slice(0, limit).map(({ id, title, pages }) => {
+        const count = `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
+        return (
+          <PressableScale key={id} onPress={() => onChoose(id)} accessibilityRole="button" style={styles.choice}
+            accessibilityLabel={`${title}, ${count}`} accessibilityState={{ selected: id === current.id }}>
+            <View style={styles.name}>
+              <Text variant="bodyStrong">{title}</Text>
+              <Text variant="footnote" tone="secondary">{count}</Text>
+            </View>
+            {id === current.id ? <Icon name="check" size={22} tint={color.action.primary} /> : null}
+          </PressableScale>
+        );
+      })}
+      {!matches.length ? <Text tone="secondary">No matching manuals.</Text> : null}
+      {matches.length > limit ? <Button label="More manuals" variant="quiet" onPress={() => setLimit(limit + 12)} /> : null}
+    </Sheet>
+  );
+}
+
+function JumpToPage({ manual, onClose }: { manual: Manual; onClose: () => void }) {
+  const input = useRef<TextInputInstance>(null);
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  function submit() {
+    const digits = value.trim();
+    if (!/^\d+$/.test(digits) || !Number.isSafeInteger(Number(digits)) || Number(digits) < 1) {
+      setError('Enter a whole page number.');
+      return;
+    }
+    const page = manual.pages.find(item => item.number === Number(digits));
+    if (!page) {
+      setError(`Page ${digits} is not saved in this manual.`);
+      return;
+    }
+    onClose();
+    openPage(page.id);
+  }
+  return (
+    <Sheet visible title="Go to page" focusOnShow={input} onClose={onClose}>
+      <TextField ref={input} label="Page number" value={value} inputMode="numeric" returnKeyType="go"
+        error={error} onChangeText={next => { setValue(next); setError(null); }} onSubmitEditing={submit} />
+      <Button label="Open page" disabled={!value.trim()} block onPress={submit} />
+      <Text variant="subhead" tone="secondary">{manual.title}</Text>
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
+  choice: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
+  name: { flex: 1, gap: space.xs },
+});
