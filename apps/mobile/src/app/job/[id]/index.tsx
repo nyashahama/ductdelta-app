@@ -6,6 +6,7 @@ import type { Asset } from '@/api/schemas';
 import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
+import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
@@ -17,6 +18,7 @@ import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '
 export default function JobDetailScreen() {
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
   const siteDraft = useSiteDrafts().data?.[id];
+  const repairs = useRepairIndex();
   const { query, view, actions, blocked } = useJobScreen(id);
   const online = useOnline();
   const submit = useSubmit();
@@ -107,6 +109,8 @@ export default function JobDetailScreen() {
     router.push({ pathname: '/job/[id]/close', params: { id: job.id } });
   }
 
+  const report = activeSession && open ? sessionDraftRoute(repairs, activeSession.id) : null;
+  const resume = report ? () => router.push(report) : actions.close && repairs?.job[id] ? manualClose : null;
   let primary: { label: string; icon: 'camera-outline' | 'play' | 'arrow-right' | 'clipboard-check-outline' | 'file-document-outline'; onPress: () => void; disabled?: boolean } | null = null;
   if (view.rejectedChange) {
     const change = view.rejectedChange;
@@ -140,8 +144,17 @@ export default function JobDetailScreen() {
         onRefresh={() => void query.refetch()}
         footer={
           <>
-            {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={primary.disabled} onPress={primary.onPress} testID="job-primary" /> : null}
-            {actions.close ? <Button label="Close without diagnosis" variant="quiet" block onPress={manualClose} testID="close-without-session" /> : null}
+            {resume ? (
+              <>
+                <Button label="Resume repair draft" iconRight="file-document-outline" size="large" block onPress={resume} testID="job-primary" />
+                {primary && !primary.disabled && <Button label={primary.label} variant="quiet" block onPress={primary.onPress} />}
+              </>
+            ) : (
+              <>
+                {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={primary.disabled} onPress={primary.onPress} testID="job-primary" /> : null}
+                {actions.close ? <Button label="Close without diagnosis" variant="quiet" block onPress={manualClose} testID="close-without-session" /> : null}
+              </>
+            )}
           </>
         }
       >

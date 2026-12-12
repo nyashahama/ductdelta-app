@@ -29,6 +29,28 @@ const stored = z.object({
   }),
 });
 
+export type RepairIndex = Record<RepairContext['kind'], Record<string, 'manual' | 'guided'>>;
+
+/** Keep repair text out of the schedule. Only the local destination is needed. */
+export async function readRepairIndex(store: LocalStore, userId: string): Promise<RepairIndex> {
+  return store.write(async db => {
+    const index: RepairIndex = { job: {}, session: {} };
+    if (!await ownsData(db, userId)) return index;
+    const prefix = `draft:${userId}:repair:`;
+    const rows = await db.getAllAsync<{ key: string; proposal: number | null }>(
+      `SELECT key, CASE WHEN json_valid(value) THEN json_extract(value, '$.proposal') END AS proposal
+       FROM sync_meta WHERE key GLOB ?`, [`${prefix}*`],
+    );
+    for (const row of rows) {
+      const [kind, id] = row.key.slice(prefix.length).split(':');
+      if (id && (kind === 'session' || kind === 'job')) {
+        index[kind][id] = row.proposal === null ? 'manual' : 'guided';
+      }
+    }
+    return index;
+  });
+}
+
 export async function readRepairDraft(store: LocalStore, userId: string, context: RepairContext): Promise<SavedRepair | null> {
   return store.write(async db => {
     if (!await ownsData(db, userId)) return null;

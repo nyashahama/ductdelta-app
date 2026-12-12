@@ -24,6 +24,13 @@ it('never resumes a job after local close, cancellation, or stale session detail
   expect(resumeTarget({ ...closed, status: 'cancelled' }, closed, 'me')).toBeNull();
 });
 
+it('identifies unfinished repairs until a pending or refused close takes priority', () => {
+  const draft = { ...visit, hasRepairDraft: true };
+  expect(jobLabel(draft).state).toBe('Repair draft');
+  expect(jobLabel({ ...draft, pending: 'close' }).state).toBe('Closing · Waiting to send');
+  expect(jobLabel({ ...draft, local: 'rejected' }).state).toBe('Not accepted');
+});
+
 it('shows each job once when the server order changes between pages', () => {
   expect(distinctJobs([{ items: [closed, visit] }, { items: [visit, { ...closed, id: 'past' }] }])
     .map(job => job.id)).toEqual(['done', 'visit', 'past']);

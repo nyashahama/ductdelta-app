@@ -375,6 +375,9 @@ before starting a diagnosis or closing against it. A previous repair locks
 the unit. An abandoned diagnosis by itself does not.
 
 Keep an unfinished repair in the signed-in technician's SQLite drafts.
+Mark the visit on Day and offer Resume repair draft on the job and the
+active visit. Return to the same manual or guided form. Refused changes
+and pending close, cancellation or abandonment take priority.
 Restore the text, parts, refrigerant, codes and follow-up when they return to
 the job or diagnosis, even after restart. A changed unit or proposed repair
 must be reviewed separately before discarding the old draft. A corrected

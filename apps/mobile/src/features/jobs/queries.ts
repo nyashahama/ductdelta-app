@@ -17,6 +17,7 @@ export type JobListItem = Job & {
   local?: 'waiting' | 'rejected';
   pendingAsset?: PendingAsset;
   draftSite?: string;
+  hasRepairDraft?: boolean;
   /** A cancellation or close-out saved on this phone, still waiting to send. */
   pending?: 'cancel' | 'close' | 'abandon';
 };

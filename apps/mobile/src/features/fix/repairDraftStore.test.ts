@@ -4,7 +4,7 @@ import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 import { Outbox } from '@/offline/outbox';
 
 import { emptyFix, rowKey } from './fixForm';
-import { readRepairDraft, writeRepairDraft, type RepairContext } from './repairDraftStore';
+import { readRepairDraft, readRepairIndex, writeRepairDraft, type RepairContext } from './repairDraftStore';
 
 const visit: RepairContext = { kind: 'session', id: 's', assetId: 'unit', proposal: 12, evidence: 'step-3-reading' };
 const repair = {
@@ -21,6 +21,19 @@ async function setup() {
   await writeRepairDraft(store, 'me', visit, repair);
   return { store, cache, outbox: new Outbox(store, 'me') };
 }
+
+it('lists manual and guided reports without including any repair text or another technician’s drafts', async () => {
+  const { store, cache, outbox } = await setup();
+  await writeRepairDraft(store, 'me', { ...visit, kind: 'job', id: 'job', proposal: null }, repair);
+  await writeRepairDraft(store, 'me', { ...visit, id: 'other', proposal: null }, repair);
+  expect(await readRepairIndex(store, 'me')).toEqual({ job: { job: 'manual' }, session: { s: 'guided', other: 'manual' } });
+  await outbox.enqueue({ id: 'close', resourceId: 's', method: 'POST', path: '/v1/sessions/s/close', body: {} });
+  expect((await readRepairIndex(store, 'me')).session).toEqual({ other: 'manual' });
+  await cache.putMeta(cacheOwnerKey, 'other');
+  for (const id of ['me', 'other']) {
+    expect(await readRepairIndex(store, id)).toEqual({ job: {}, session: {} });
+  }
+});
 
 it('restores notes, parts, refrigerant, pending codes and the exact follow-up after restart', async () => {
   const { store, cache } = await setup();

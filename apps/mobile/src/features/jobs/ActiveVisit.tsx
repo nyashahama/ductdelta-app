@@ -6,6 +6,7 @@ import type { JobDetail, Quantity, StoredStepCard } from '@/api/schemas';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession, visitPreview } from '@/features/session/model';
+import { sessionDraftRoute } from '@/features/fix/repairIndex';
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { draftForCard } from '@/features/session/readingDraftStore';
 import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
@@ -46,7 +47,7 @@ function Scale({ expected, reading }: { expected: NonNullable<StoredStepCard['ex
 }
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
-  const { upcoming, rows, setOverview, resume } = useWorkday();
+  const { upcoming, repairs, rows, setOverview, resume } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
@@ -74,6 +75,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const measurement = pressure ? (small ? 'Pressure' : 'Pressure test') : (small ? 'Test' : 'Measurement');
   const rowStyle = [styles.row, small && { minHeight: 49, gap: 6 }];
   const concluded = session.position === 'concluded';
+  const report = session.position !== 'closed' && sessionDraftRoute(repairs, sessionId);
   const proceed = session.position === 'closed'
     ? () => router.push({ pathname: '/job/[id]', params: { id: job.id } })
     : session.accepted ? () => router.push({ pathname: '/session/[id]/close', params: { id: sessionId } }) : resume;
@@ -150,7 +152,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     <View style={styles.root}>
       {content}
       <View style={[styles.action, small && { paddingHorizontal: 16 }]}>
-        <Button block size="large" label={preview.action} iconRight="arrow-right" testID={`resume-${job.id}`} onPress={proceed} />
+        <Button block size="large" label={report ? 'Resume repair draft' : preview.action} iconRight="arrow-right"
+          testID={`resume-${job.id}`} onPress={report ? () => router.push(report) : proceed} />
       </View>
     </View>
   );
