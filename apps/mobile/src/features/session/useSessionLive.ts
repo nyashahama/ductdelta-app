@@ -9,7 +9,8 @@ import { uuidv7 } from '@/api/ids';
 import type { AbandonReason, ProgressStage, SessionEvent, SessionWithEvents, TechEventInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { useAppActive } from '@/offline/appState';
-import { cachedRead, type Cache, type Cached } from '@/offline/cache';
+import type { Cache, Cached } from '@/offline/cache';
+import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import type { AttachmentInput, OutboxRow } from '@/offline/outbox';
@@ -103,12 +104,8 @@ export function useSessionQuery(id: string | undefined) {
   return useQuery({
     queryKey: ['session', id ?? ''] as SessionKey,
     enabled: !!id,
-    queryFn: () =>
-      cachedRead<SessionWithEvents>(
-        () => getSession(api, id!),
-        () => cache.get<SessionWithEvents>('cached_sessions', id!),
-        (session) => cache.put('cached_sessions', session.id, session),
-      ),
+    queryFn: ({ client, signal }) =>
+      readVisit<SessionWithEvents>(cache, client, ['session', id!], () => getSession(api, id!, signal), signal),
     // Events only append: keep any the stream delivered that a fetch missed.
     structuralSharing: (old: unknown, next: unknown) => {
       const previous = old as SessionData | undefined;

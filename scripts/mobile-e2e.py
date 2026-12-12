@@ -606,6 +606,22 @@ def field_day(page, context):
     page.get_by_role("button", name="Return to workday", exact=True).click(timeout=5000)
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
+    step("keep a visit private offline after the server withdraws access")
+    visit = day['diagnose_job']
+    url = f"{base}/job/{visit}"
+    path = f"{base}/v1/jobs/{visit}"
+    page.route(path, lambda route: route.fulfill(status=404, json={"code":"not_found"}))
+    page.goto(url)
+    expect(page.get_by_test_id("record-unavailable")).to_be_visible(timeout=WAIT)
+    page.unroute(path)
+    page.route(path, lambda route: route.abort("internetdisconnected"))
+    page.reload()
+    expect(page.get_by_test_id("record-unavailable")).to_be_visible(timeout=10000)
+    expect(page.get_by_test_id("job-primary")).to_have_count(0)
+    page.unroute(path)
+    page.get_by_test_id("retry-record").click()
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+
     step("recover from missing records and blocked job reads without navigation history")
     missing = "01999724-7596-7707-8a20-fd53f31d5999"
     for route in ("job/{}/start", "job/{}/close", "job/{}/identify", "job/{}", "session/{}", "session/{}/close", "fix/{}", "asset/{}"):

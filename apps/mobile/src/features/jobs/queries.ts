@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryFunctionContext } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import type { ApiClient } from '@/api/client';
@@ -10,6 +10,7 @@ import { deletePageImages, downloadPageImage, localPageImages } from '@/offline/
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
+import { readVisit } from '@/offline/visitRead';
 
 import { distinctJobs } from './day';
 import { saveJobPage } from './jobPage';
@@ -47,12 +48,8 @@ function jobQuery(api: ApiClient, cache: Cache, id: string | undefined, listed?:
     // A page already contains each visit. Watch for local receipts, but
     // refresh these rows together on foreground, reconnect and pull-to-refresh.
     enabled: !!id && !listed?.local && listed?.fix_record_ids === undefined,
-    queryFn: ({ signal }: { signal: AbortSignal }) =>
-      cachedRead<JobDetail>(
-        () => getJob(api, id!, signal),
-        () => cache.get<JobDetail>('cached_jobs', id!),
-        (job) => cache.put('cached_jobs', job.id, job),
-      ),
+    queryFn: ({ client, signal }: QueryFunctionContext) =>
+      readVisit<JobDetail>(cache, client, ['job', id!], () => getJob(api, id!, signal), signal),
   };
 }
 

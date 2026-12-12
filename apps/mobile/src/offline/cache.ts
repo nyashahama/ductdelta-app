@@ -17,6 +17,7 @@ export type Cached<T> = T & { readonly _offline?: { savedAt: string; partial?: b
 export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title' | 'number' | 'kind'>;
 
 export type JobPage = { items: JobDetail[]; next_cursor?: string | null };
+export type VisitKey = readonly ['job' | 'session' | 'fix-record', string];
 
 /** Cap on cached manual page images; least recently opened pages go first. */
 export const pageImageBudgetBytes = 250 * 1024 * 1024;
@@ -49,6 +50,38 @@ export class Cache {
       return null;
     }
     return { ...(JSON.parse(row.payload_json) as T), _offline: { savedAt: row.updated_at } };
+  }
+
+  /** A refused visit must not reappear from an older copy on the next
+   * network failure. Keep unsent changes and any newer server receipt. */
+  async forgetVisit([kind, id]: VisitKey, startedAt: number): Promise<boolean> {
+    const cutoff = new Date(startedAt).toISOString();
+    return this.store.transaction(async db => {
+      if (!await ownsData(db, this.userId)) return false;
+      if (kind === 'fix-record') {
+        const key = `doc:fix:${id}`;
+        const newer = await db.getFirstAsync("SELECT 1 FROM sync_meta WHERE key = ? AND json_extract(value, '$.savedAt') > ?", [key, cutoff]);
+        if (newer) return false;
+        await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [key]);
+        return true;
+      }
+      const table = kind === 'job' ? 'cached_jobs' : 'cached_sessions';
+      if (await db.getFirstAsync(`SELECT 1 FROM ${table} WHERE id = ? AND updated_at > ?`, [id, cutoff])) return false;
+      await db.runAsync(`DELETE FROM ${table} WHERE id = ?`, [id]);
+      if (kind !== 'job') return true;
+      await db.runAsync("DELETE FROM cached_sessions WHERE json_extract(payload_json, '$.job_id') = ?", [id]);
+      await db.runAsync("DELETE FROM sync_meta WHERE key GLOB 'doc:fix:*' AND json_extract(value, '$.payload.job_id') = ?", [id]);
+      const pages = await db.getAllAsync<{ key: string; value: string }>(`
+        SELECT key, value FROM sync_meta AS page WHERE key GLOB 'doc:jobs:*'
+        AND EXISTS (SELECT 1 FROM json_each(page.value, '$.payload.items') AS item WHERE json_extract(item.value, '$.id') = ?)
+      `, [id]);
+      for (const page of pages) {
+        const saved = JSON.parse(page.value) as { payload: JobPage };
+        saved.payload.items = saved.payload.items.filter(job => job.id !== id);
+        await db.runAsync('UPDATE sync_meta SET value = ? WHERE key = ?', [JSON.stringify(saved), page.key]);
+      }
+      return true;
+    });
   }
 
   /** A job carries enough information to identify the unit even if its

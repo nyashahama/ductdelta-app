@@ -15,7 +15,7 @@ import { useAsset } from '@/features/jobs/queries';
 import { deriveSession } from '@/features/session/model';
 import { responseText } from '@/features/session/StepHistory';
 import { useSessionQuery } from '@/features/session/useSessionLive';
-import { cachedRead } from '@/offline/cache';
+import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, EmptyState, ListRow, Loading, Screen, SectionHeader, space, Tag, Text } from '@/ui';
@@ -42,11 +42,8 @@ export default function FixRecordScreen() {
   const handoff = useServiceSummary();
   const record = useQuery({
     queryKey: ['fix-record', id],
-    queryFn: () => cachedRead<FixRecord>(
-      () => getFixRecord(api, id),
-      () => cache.getDoc<FixRecord>(`fix:${id}`),
-      (fix) => cache.putDoc(`fix:${id}`, fix),
-    ),
+    queryFn: ({ client, signal }) =>
+      readVisit<FixRecord>(cache, client, ['fix-record', id], () => getFixRecord(api, id, signal), signal),
   });
   const asset = useAsset(record.data?.asset_id);
   const session = useSessionQuery(record.data?.session_id ?? undefined);

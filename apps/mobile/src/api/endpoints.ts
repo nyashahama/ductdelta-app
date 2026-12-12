@@ -118,7 +118,7 @@ export async function getFixDraft(api: ApiClient, sessionId: string): Promise<{ 
   return { draft: response.data, fallback: response.headers.get('X-DuctDelta-Draft') === 'fallback' };
 }
 
-export const getFixRecord = (api: ApiClient, id: string) => api.get(`/v1/fix-records/${id}`, FixRecordSchema);
+export const getFixRecord = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/fix-records/${id}`, FixRecordSchema, { signal });
 export const updateFixRecord = (api: ApiClient, id: string, version: number, idempotencyKey: string, body: Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>) =>
   api.request('PATCH', `/v1/fix-records/${id}`, { body, ifMatch: version, idempotencyKey, schema: FixRecordSchema }).then(({ data }) => data);
 
