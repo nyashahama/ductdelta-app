@@ -367,18 +367,21 @@ export class Cache {
 
   /** Only automatic downloads may reuse a recent complete bundle. A null
    * file list denotes the text-only browser build. */
-  async recentLibrary(model: string, images: ReadonlySet<string> | null, now = Date.now()): Promise<boolean> {
-    return this.store.write(async db => {
-      if (!this.userId || !await ownsData(db, this.userId)) return false;
+  async recentLibrary(model: string, listScans: () => ReadonlySet<string> | null, now = Date.now()): Promise<boolean> {
+    const recent = await this.store.write(async db => {
+      if (!this.userId || !await ownsData(db, this.userId)) return null;
       const meta = await db.getFirstAsync<{ refreshed: number; count: number }>(
         `SELECT json_extract(value, '$.refreshed') AS refreshed, json_extract(value, '$.count') AS count
          FROM sync_meta WHERE key = ? AND json_valid(value)`, [`manual:${this.userId}:${model}`]);
-      if (!meta || !meta.count || !(now >= meta.refreshed && now - meta.refreshed < 300_000)) return false;
+      if (!meta || !meta.count || !(now >= meta.refreshed && now - meta.refreshed < 300_000)) return null;
       const pages = await db.getAllAsync<{ local_image_uri: string | null }>(
         `SELECT p.local_image_uri FROM cached_model_pages m JOIN cached_pages p ON m.page_id = p.id
          WHERE m.equipment_model_id = ?`, [model]);
-      return pages.length === meta.count && (!images || pages.every(p => p.local_image_uri && images.has(p.local_image_uri)));
+      return pages.length === meta.count ? pages : null;
     });
+    if (!recent) return false;
+    const images = listScans();
+    return !images || recent.every(p => p.local_image_uri && images.has(p.local_image_uri));
   }
 
   /** Of `ids`, the cached pages that have no image on the device yet. */

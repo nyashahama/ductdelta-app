@@ -240,12 +240,22 @@ export function useDayManuals(assets: (Asset | null | undefined)[]) {
     enabled: online && plan.length > 0,
     retry: false,
     staleTime: query => query.state.data ? 300_000 : 0,
-    queryFn: ({ client, signal }) => loadDayManuals(plan, signal,
-      model => cache.recentLibrary(model, localPageImages()),
-      async (model, id) => {
-        const result = await client.fetchQuery({ ...manualQuery(api, cache, user.id, model, id), staleTime: 0 });
-        return result === 'saved';
-      },
-    ),
+    queryFn: ({ client, signal }) => {
+      // Listing the folder creates a native object for every scan. Share the
+      // result within one check, until a download can add or evict files.
+      let scans: ReadonlySet<string> | null | undefined;
+      const listScans = () => {
+        if (scans === undefined) scans = localPageImages();
+        return scans;
+      };
+      return loadDayManuals(plan, signal,
+        model => cache.recentLibrary(model, listScans),
+        async (model, id) => {
+          scans = undefined;
+          const result = await client.fetchQuery({ ...manualQuery(api, cache, user.id, model, id), staleTime: 0 });
+          return result === 'saved';
+        },
+      );
+    },
   });
 }

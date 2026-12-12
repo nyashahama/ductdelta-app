@@ -275,7 +275,9 @@ CREATE TABLE sync_meta (
   The web build keeps page text only.
   After restarting, Day can reuse a complete model download from the last
   five minutes for this technician. Check that all scans still exist on the
-  phone. Opening a manual can revalidate that saved copy immediately.
+  phone. Check the scan folder once for consecutive complete models in
+  the same pass. Check again after any download attempt or when the list
+  changes. Opening a manual can revalidate that saved copy immediately.
   Day downloads one model at a time, starting at most one background
   bundle per second. Share an in-progress download with the unit manual.
   Opening another unit's manual starts it directly. Stop scheduling the

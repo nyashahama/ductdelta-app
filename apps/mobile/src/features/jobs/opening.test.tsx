@@ -9,8 +9,10 @@ import { Cache, cacheOwnerKey, type JobPage } from '@/offline/cache';
 import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
-import { useJob, useJobDetails, useJobs, usePastVisits } from './queries';
+import { useDayManuals, useJob, useJobDetails, useJobs, usePastVisits } from './queries';
 
+const mockScans = jest.fn();
+const mockPrefetch = jest.fn();
 const mockPage = jest.fn();
 const mockVisit = jest.fn();
 const mockSession = jest.fn();
@@ -19,14 +21,14 @@ let mockCache: Cache;
 let mockStore: Awaited<ReturnType<typeof prepare>>;
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/api/endpoints', () => ({
-  listJobs: () => mockPage(), getJob: () => mockVisit(),
+  prefetchLibrary: () => mockPrefetch(), listJobs: () => mockPage(), getJob: () => mockVisit(),
   getSession: () => mockSession(), getFixRecord: () => mockReport(),
 }));
 jest.mock('@/auth/session', () => ({
   useApi: () => ({}), useSignedIn: () => ({ user: { id: 'tech', role: 'tech' } }),
 }));
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache, store: mockStore }) }));
-jest.mock('@/offline/pageImages', () => ({}));
+jest.mock('@/offline/pageImages', () => ({ localPageImages: () => mockScans(), deletePageImages: () => undefined }));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
 
 const job = {
@@ -35,6 +37,8 @@ const job = {
 };
 
 async function setup() {
+  mockScans.mockReset();
+  mockPrefetch.mockReset();
   mockPage.mockReset();
   mockVisit.mockReset();
   mockSession.mockReset();
@@ -49,6 +53,51 @@ async function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   return { client, wrapper };
 }
+
+it('checks a full day of intact manuals with one listing of the page folder', async () => {
+  const { client, wrapper } = await setup();
+  const assets = Array.from({ length: 25 }, (_, n) => ({
+    id: 'unit-' + n, equipment_model_id: 'model-' + n, has_manuals: true, site_id: 'site',
+    version: 1, manufacturer_text: 'Test', model_text: String(n),
+  }));
+  const scans = new Set(Array.from({ length: 1446 }, (_, i) => 'file:///scan-' + i));
+  mockScans.mockReturnValue(scans);
+  for (const [i, asset] of assets.entries()) {
+    const page = { id: 'p' + i, document_id: 'doc' + i, number: 1, kind: 'wiring' as const,
+      document_title: 'Wiring', text: 'Diagram', warnings: [], image_url: 'https://example.test/1' };
+    await mockCache.putLibrary('tech', asset.equipment_model_id, [page], []);
+    await mockCache.setPageImage(page.id, 'file:///scan-' + i, 100);
+  }
+  await renderHook(() => useDayManuals(assets), { wrapper });
+  await waitFor(() => expect(client.getQueriesData({ queryKey: ['day-manuals'] })[0]?.[1]).toBe(true));
+  expect(mockPrefetch).not.toHaveBeenCalled();
+  expect(mockScans).toHaveBeenCalledTimes(1);
+});
+
+it('checks files again after a download and skips listing files for an uncached model', async () => {
+  const { client, wrapper } = await setup();
+  const page = { id: 'one', document_id: 'doc', number: 1, kind: 'wiring' as const,
+    document_title: 'Wiring', text: 'Diagram', warnings: [], image_url: 'https://example.test/1' };
+  const assets = ['first', 'new', 'last'].map(id => ({
+    id, equipment_model_id: id, has_manuals: true, site_id: 'site',
+    version: 1, manufacturer_text: 'Test', model_text: id,
+  }));
+  for (const id of ['first', 'last']) {
+    await mockCache.putLibrary('tech', id, [{ ...page, id, document_id: id }], []);
+    await mockCache.setPageImage(id, 'file:///' + id, 100);
+  }
+  let available = new Set(['file:///first', 'file:///last']);
+  mockScans.mockImplementation(() => available);
+  mockPrefetch.mockImplementation(async () => {
+    // The OS reclaims a cached file while the second unit is downloading.
+    available = new Set(['file:///first']);
+    throw new Error('Connection interrupted');
+  });
+  await renderHook(() => useDayManuals(assets), { wrapper });
+  await waitFor(() => expect(client.getQueriesData({ queryKey: ['day-manuals'] })[0]?.[1]).toBe(false), { timeout: 3000 });
+  expect(mockPrefetch).toHaveBeenCalledTimes(2);
+  expect(mockScans).toHaveBeenCalledTimes(2);
+});
 
 it('keeps the newer visit visible when a late list arrives after closing a saved job', async () => {
   const { client, wrapper } = await setup();
