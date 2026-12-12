@@ -86,6 +86,40 @@ describe('Cache library', () => {
     expect(await cache.searchOffline('fan', model, 'parts')).toEqual({ pages: [], faultCodes: [] });
   });
 
+  it('continues into later saved manuals and codes without repeating the first twenty', async () => {
+    const cache = await setup();
+    const pages = Array.from({ length: 22 }, (_, n) => page(n + 1, 'Fan terminals'));
+    const last = { ...page(23, 'Fan diagram'), document_id: 'z', document_title: 'Wiring supplement' };
+    const codes = [...pages, last].map(p => ({
+      ...code, id: 'f' + p.number, code: 'F' + (100 + p.number), meaning: 'Fan',
+      page_id: p.id, page_number: p.number, document_id: p.document_id, document_title: p.document_title,
+    }));
+    await cache.putLibrary('tech', model, [...pages, last], codes);
+    const first = await cache.searchOffline('fan', model);
+    expect(first.next).toBe(20);
+    const more = await cache.searchOffline('fan', model, null, { offset: first.next });
+    expect(more.next).toBeUndefined();
+    expect([...first.pages, ...more.pages].map(p => p.number)).toEqual([...pages, last].map(p => p.number));
+    expect([...first.faultCodes, ...more.faultCodes]).toEqual(codes);
+    const specific = await cache.searchOffline('fan', model, 'procedure', { documentId: 'z' });
+    expect(specific.pages.map(p => p.id)).toEqual([last.id]);
+    expect(specific.faultCodes).toEqual([codes.at(-1)]);
+    expect((await cache.searchOffline('fan', 'wrong', null, { documentId: 'z' })).pages).toEqual([]);
+    await cache.putMeta('owner_user_id', 'another tech');
+    expect(await cache.searchOffline('fan', model, null, { offset: first.next })).toEqual({ pages: [], faultCodes: [] });
+  });
+
+  it('offers further results if only the code list continues, but stops at an exact boundary', async () => {
+    const cache = await setup();
+    const codes = Array.from({ length: 40 }, (_, n) => ({ ...code, id: 'f' + n, code: 'F' + (100 + n) }));
+    await cache.putLibrary('tech', model, [page(1)], codes);
+    const first = await cache.searchOffline('pressure');
+    expect(first.next).toBe(20);
+    const more = await cache.searchOffline('pressure', null, null, { offset: first.next });
+    expect(more.faultCodes).toEqual(codes.slice(20));
+    expect(more.next).toBeUndefined();
+  });
+
   it('saves a long manual without holding the phone queue for one native write per row', async () => {
     const cache = await setup();
     const pages = Array.from({ length: 480 }, (_, i) => page(i + 1, `Fan ${i + 1}: 5 µF at 25°C`));

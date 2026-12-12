@@ -19,6 +19,11 @@ export type Cached<T> = T & { readonly _offline?: { savedAt: string; partial?: b
 
 export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title' | 'number' | 'kind'> & { has_scan: 0 | 1 };
 
+export type SavedHit = Pick<Page, 'id' | 'document_title' | 'number'> & { snippet: string };
+type SavedMatches = { faultCodes: FaultCode[]; pages: SavedHit[]; next?: number };
+type SearchWindow = { documentId?: string | null; offset?: number };
+const matchLimit = 20;
+
 export type JobPage = { items: JobDetail[]; next_cursor?: string | null };
 export type VisitKey = readonly ['job' | 'session' | 'fix-record', string];
 
@@ -493,7 +498,10 @@ export class Cache {
     return this.readFaultCodes(modelId, null);
   }
 
-  private async readFaultCodes(modelId: string | null, term: string | null, kind: Page['kind'] | null = null): Promise<FaultCode[]> {
+  private async readFaultCodes(
+    modelId: string | null, term: string | null, kind: Page['kind'] | null = null,
+    { documentId = null, offset = 0 }: SearchWindow = {},
+  ): Promise<FaultCode[]> {
     const like = term === null ? null : containsText(term);
     const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
     const codes = await this.all<{
@@ -509,8 +517,9 @@ export class Cache {
       `SELECT c.*, p.document_id FROM cached_fault_codes c LEFT JOIN cached_pages p ON p.id = c.page_id
        WHERE (? IS NULL OR c.code LIKE ? ESCAPE '\\' OR c.meaning LIKE ? ESCAPE '\\')
        AND (? IS NULL OR c.page_id IN (${modelPages})) AND (? IS NULL OR p.kind = ?)
-       ORDER BY (c.code = ? COLLATE NOCASE) DESC, c.code COLLATE NOCASE, c.page_number, c.id LIMIT ?`,
-      [like, like, like, modelId, modelId, kind, kind, term, term === null ? -1 : 20],
+       AND (? IS NULL OR p.document_id = ?)
+       ORDER BY (c.code = ? COLLATE NOCASE) DESC, c.code COLLATE NOCASE, c.page_number, c.id LIMIT ? OFFSET ?`,
+      [like, like, like, modelId, modelId, kind, kind, documentId, documentId, term, term === null ? -1 : matchLimit + 1, offset],
     );
     return codes.map((c) => ({
       id: c.id,
@@ -524,22 +533,29 @@ export class Cache {
     }));
   }
 
-  async searchOffline(q: string, modelId: string | null = null, kind: Page['kind'] | null = null): Promise<{ faultCodes: FaultCode[]; pages: { id: string; document_title: string; number: number; snippet: string }[] }> {
+  /** Page codes and text separately so a long list of similar codes never
+   * hides the first page match. One extra row tells us whether to continue. */
+  async searchOffline(
+    q: string, modelId: string | null = null, kind: Page['kind'] | null = null, window: SearchWindow = {},
+  ): Promise<SavedMatches> {
+    const { documentId = null, offset = 0 } = window;
     const term = q.trim();
     if (!term) {
       return { faultCodes: [], pages: [] };
     }
     const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
-    const codes = await this.readFaultCodes(modelId, term, kind);
+    const codes = await this.readFaultCodes(modelId, term, kind, window);
     const pages = await this.all<{ id: string; document_title: string; number: number; text: string }>(
       `SELECT id, document_title, number, text FROM cached_pages WHERE text LIKE ? ESCAPE '\\'
        AND (? IS NULL OR id IN (${modelPages})) AND (? IS NULL OR kind = ?)
-       ORDER BY document_title, document_id, number, id LIMIT 20`,
-      [containsText(term), modelId, modelId, kind, kind],
+       AND (? IS NULL OR document_id = ?)
+       ORDER BY document_title, document_id, number, id LIMIT ? OFFSET ?`,
+      [containsText(term), modelId, modelId, kind, kind, documentId, documentId, matchLimit + 1, offset],
     );
     return {
-      faultCodes: codes,
-      pages: pages.map((p) => ({ id: p.id, document_title: p.document_title, number: p.number, snippet: snippet(p.text, term) })),
+      next: codes.length > matchLimit || pages.length > matchLimit ? offset + matchLimit : undefined,
+      faultCodes: codes.slice(0, matchLimit),
+      pages: pages.slice(0, matchLimit).map((p) => ({ id: p.id, document_title: p.document_title, number: p.number, snippet: snippet(p.text, term) })),
     };
   }
 

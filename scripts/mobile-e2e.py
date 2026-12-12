@@ -991,6 +991,61 @@ def check_old_links(page):
         expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
 
+def with_saved_supplement(route):
+    # Extend one successful download. These extra text pages exist only
+    # on the phone, so a live fetch cannot make the offline test pass.
+    bundle = route.fetch().json()
+    for n in range(1, 24):
+        book = 1 if n <= 21 else 2
+        bundle["pages"].append({
+            "id": f"01900000-0000-7000-8003-{n:012d}",
+            "document_id": f"01900000-0000-7000-8004-{book:012d}",
+            "document_title": "Service guide" if book == 1 else "Wiring supplement",
+            "kind": "wiring", "number": n, "text": f"Training example {n}. Relay diagrams.",
+            "warnings": [], "image_url": "",
+        })
+    route.fulfill(json=bundle)
+
+
+def check_saved_results(page, context):
+    step("read a later saved match and return to it in the list")
+    field = page.get_by_test_id("library-search")
+    field.fill("Training")
+    expect(page.get_by_text("20+ saved matches", exact=True)).to_be_visible(timeout=WAIT)
+    more = page.get_by_role("button", name="More saved matches", exact=True)
+    more.scroll_into_view_if_needed()
+    shot(page, "03d-more-matches")
+    more.scroll_into_view_if_needed()
+    previous = page.get_by_role("button", name="Service guide, page 20", exact=True)
+    before = previous.bounding_box()["y"]
+    more.click()
+    expect(page.get_by_text("23 saved matches", exact=True)).to_be_attached(timeout=WAIT)
+    assert abs(previous.bounding_box()["y"] - before) <= 1, "loading more moved the previous result"
+    hit = page.get_by_role("button", name="Wiring supplement, page 22", exact=True)
+    hit.click()
+    reader = page.get_by_label("Manual page", exact=True)
+    expect(reader.get_by_text("Training example 22. Relay diagrams.", exact=True)).to_be_visible(timeout=WAIT)
+    page.go_back()
+    # Check the visible row, not just the input in the hidden list header.
+    expect(hit).to_be_in_viewport(timeout=5000)
+    shot(page, "03d-return-to-match")
+    expect(hit).to_be_in_viewport(timeout=3000)
+    expect(field).to_have_value("Training")
+    page.get_by_role("button", name="Manual", exact=True).click()
+    page.get_by_role("button", name="Wiring supplement, 2 pages", exact=True).click()
+    saved = page.get_by_text("2 saved matches", exact=True)
+    expect(saved).to_be_visible(timeout=WAIT)
+    shot(page, "03d-one-manual")
+    audit(page, "search one saved manual")
+    context.set_offline(False)
+    expect(hit).to_be_in_viewport(timeout=WAIT)
+    expect(saved).to_be_visible()
+    context.set_offline(True)
+    page.get_by_role("button", name="Clear manual filter", exact=True).click()
+    expect(page.get_by_role("button", name="Service guide, page 1", exact=True)).to_be_visible(timeout=WAIT)
+    expect(field).to_have_value("Training")
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -1090,6 +1145,7 @@ def field_day(page, context):
     expect(verify_unit).to_be_visible(timeout=9000)
     expect(page.get_by_text("Other model", exact=True)).to_have_count(0)
     page.unroute(prefetch)
+    page.route(prefetch, with_saved_supplement, times=1)
     with page.expect_response(prefetch) as saved:
         verify_unit.click()
     assert saved.value.ok
@@ -1185,8 +1241,9 @@ def field_day(page, context):
     expect(page.get_by_text("Showing page text offline.")).to_be_visible(timeout=WAIT)
     page.go_back()
     expect(page.get_by_test_id("library-search")).to_have_value("E7")
+    check_saved_results(page, context)
     page.get_by_test_id("library-search").fill("")
-    page.get_by_role("button", name="Specifications, page 1", exact=True).click()
+    page.get_by_role("button", name="Specifications, page 1, AR-48 Service Manual", exact=True).click()
     expect(page.get_by_text("Warnings on this page", exact=True)).to_be_visible()
     page_text = page.get_by_text(re.compile("^Specifications. AR-48"))
     page_text.scroll_into_view_if_needed()

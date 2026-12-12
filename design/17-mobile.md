@@ -875,8 +875,15 @@ procedures, specifications or other pages. Use the same model and page
 type for online results, saved pages and temporary outages. Filter by the
 source page before limiting results. Put an exact saved fault code ahead
 of partial matches, ignoring case. Let the technician clear the page
-type without losing the search. Clearing the search resets the page type.
-Keep the first result in reach while typing.
+type without losing the search. From saved results, load up to 20 fault
+codes and 20 matching pages per batch. Indicate when more are available.
+Append the next batch on request. Keep earlier matches usable after a
+failed read and allow a retry. If several manuals are saved, allow search
+within one of them, including manuals outside today's assignments when no
+model is selected. Match the document ID, model and page type together.
+Keep the manual filter on reconnect. Clear it on a model change, or
+clear both filters when the search is cleared. Keep the first result in
+reach while typing.
 Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Keep the
 warnings and text readable when a scan fails. Offer to retry the scan online,

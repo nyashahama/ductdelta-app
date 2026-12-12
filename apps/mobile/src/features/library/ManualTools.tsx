@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import type { SavedPageSummary } from '@/offline/cache';
-import { Button, color, Icon, PressableScale, Sheet, space, Text, TextField } from '@/ui';
+import { Button, Chip, color, Icon, IconButton, PressableScale, Sheet, space, Text, TextField } from '@/ui';
 import { SearchField } from '@/ui/SearchField';
 
 import { openPage } from './ReferenceRows';
@@ -50,9 +50,39 @@ export function ManualTools({ manuals, current, onChoose }: {
   );
 }
 
+export type ManualChoice = Pick<Manual, 'id' | 'title'>;
+
+export function SavedManualFilter({ manuals, selected, onChange }: {
+  manuals: Manual[];
+  selected: ManualChoice | null;
+  onChange: (manual: ManualChoice | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (selected) {
+    return (
+      <View style={styles.filter}>
+        <Text variant="subhead" style={{ flexShrink: 1 }} numberOfLines={2}>{selected.title}</Text>
+        <IconButton label="Clear manual filter" icon="close" onPress={() => onChange(null)} />
+      </View>
+    );
+  }
+  if (manuals.length < 2) return null;
+  return (
+    <>
+      <Chip label="Manual" icon="chevron-down" onPress={() => setOpen(true)}
+        accessibilityHint="Search one manual saved on this phone" />
+      {open && <ManualPicker manuals={manuals} onClose={() => setOpen(false)} onChoose={id => {
+        setOpen(false);
+        const item = manuals.find(m => m.id === id);
+        if (item) onChange({ id, title: item.title });
+      }} />}
+    </>
+  );
+}
+
 function ManualPicker({ manuals, current, onChoose, onClose }: {
   manuals: Manual[];
-  current: Manual;
+  current?: Manual;
   onChoose: (id: string) => void;
   onClose: () => void;
 }) {
@@ -62,7 +92,7 @@ function ManualPicker({ manuals, current, onChoose, onClose }: {
   const matches = manuals.filter(item => item.title.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
-    <Sheet visible title="Choose a manual" onClose={onClose} fillHeight={manuals.length > 12}>
+    <Sheet visible title={current ? "Choose a manual" : "Search a saved manual"} onClose={onClose} fillHeight={manuals.length > 12}>
       {manuals.length > 12 ? (
         <SearchField input={input} label="Search manuals" testID="manual-filter" placeholder="Search manuals"
           value={query} onChange={value => { setQuery(value); setLimit(12); }} />
@@ -71,12 +101,12 @@ function ManualPicker({ manuals, current, onChoose, onClose }: {
         const count = `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
         return (
           <PressableScale key={id} onPress={() => onChoose(id)} accessibilityRole="button" style={styles.choice}
-            accessibilityLabel={`${title}, ${count}`} accessibilityState={{ selected: id === current.id }}>
+            accessibilityLabel={`${title}, ${count}`} accessibilityState={{ selected: id === current?.id }}>
             <View style={styles.name}>
               <Text variant="bodyStrong">{title}</Text>
               <Text variant="footnote" tone="secondary">{count}</Text>
             </View>
-            {id === current.id ? <Icon name="check" size={22} tint={color.action.primary} /> : null}
+            {id === current?.id ? <Icon name="check" size={22} tint={color.action.primary} /> : null}
           </PressableScale>
         );
       })}
@@ -115,6 +145,8 @@ function JumpToPage({ manual, onClose }: { manual: Manual; onClose: () => void }
 }
 
 const styles = StyleSheet.create({
+  filter: { flexDirection: 'row', maxWidth: '100%', alignItems: 'center', backgroundColor: color.bg.surface,
+    borderRadius: 16, paddingLeft: space.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
   choice: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   name: { flex: 1, gap: space.xs },

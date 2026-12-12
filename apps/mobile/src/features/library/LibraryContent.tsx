@@ -1,13 +1,14 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native';
 
 import { describeError, retryableRead } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
 import type { EquipmentModel, Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import type { useLibraryPrefetch } from '@/features/jobs/queries';
+import type { SavedPageSummary } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField, type } from '@/ui';
@@ -16,9 +17,10 @@ import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
-import { groupManuals, ManualTools } from './ManualTools';
+import { groupManuals, ManualTools, SavedManualFilter, type ManualChoice } from './ManualTools';
 import { PageTypeFilter, pageTypeLabels } from './PageTypeFilter';
 import { FaultCodeRow, openPage, ReferenceRow, useCompactReferences } from './ReferenceRows';
+import { savedMatches, type SavedMatch } from './savedMatches';
 
 type Model = { id: string; label: string };
 
@@ -28,6 +30,15 @@ function referenceIcon(kind: string): IconName {
   if (kind === 'parts') return 'layers-outline';
   return 'book-open-outline';
 }
+
+// On web, hiding the stack screen during a scroll can leave FlatList at
+// row zero while the browser retains the real offset. Remeasure there when
+// the list becomes visible again, without moving it or mounting every row.
+const restoreList = Platform.OS === 'web' ? ({ nativeEvent }: LayoutChangeEvent) => {
+  if (!nativeEvent.layout.height || !('target' in nativeEvent)) return;
+  const node = nativeEvent.target;
+  if (node instanceof HTMLElement && node.scrollTop) node.dispatchEvent(new Event('scroll'));
+} : undefined;
 
 type LibraryProps = {
   savedOnly?: boolean;
@@ -48,7 +59,12 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const [book, setBook] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<Page['kind'] | null>(null);
-  const [selection, setModel] = useState<Model | null>(null);
+  const [manual, setManual] = useState<ManualChoice | null>(null);
+  const [selection, setSelection] = useState<Model | null>(null);
+  function setModel(value: Model | null) {
+    setManual(null);
+    setSelection(value);
+  }
   const model = fixedModel ?? selection;
   const [picking, setPicking] = useState(false);
   const [searchingView, setSearchingView] = useState(false);
@@ -56,7 +72,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const brief = typing || compact;
   const heading = brief ? 'footnote' : narrow ? 'bodyStrong' : 'title3';
   const term = useDebounced(q.trim(), 300);
-  const liveSearch = online && !savedOnly;
+  const liveSearch = online && !savedOnly && !manual;
 
   useFocusEffect(useCallback(() => {
     void client.invalidateQueries({ queryKey: ['library-saved'] });
@@ -64,7 +80,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
 
   const visitModel = todaysModels[0];
   const quickModels = !typing && (!online || searchingView) ? todaysModels : [];
-  const browseModel = model ?? (savedOnly ? undefined : visitModel);
+  const browseModel = model ?? (savedOnly || q.trim() ? undefined : visitModel);
   const references = useQuery({
     queryKey: ['library-saved', browseModel?.id ?? null],
     queryFn: () => cache.listSavedPages(browseModel?.id),
@@ -91,26 +107,34 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const fallback = liveSearch && term.length >= 2 && onlineResults.isError && retryableRead(onlineResults.error);
   const delayedTerm = useDebounced(term, 400);
   const checking = liveSearch && term.length >= 2 && term === delayedTerm && onlineResults.isPending;
-  const savedResults = useQuery({
-    queryKey: ['library-offline', term, model?.id ?? null, kind],
+  const savedResults = useInfiniteQuery({
+    queryKey: ['library-offline', term, model?.id ?? null, kind, manual?.id ?? null],
     enabled: (!liveSearch || fallback || checking) && term.length >= 1,
-    queryFn: () => cache.searchOffline(term, model?.id, kind),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => cache.searchOffline(term, model?.id, kind, {
+      documentId: manual?.id, offset: pageParam,
+    }),
+    getNextPageParam: batch => batch.next,
+    select: savedMatches,
   });
 
   // A saved match is useful while the request runs. A local miss cannot
   // rule out an online result, so keep searching until the server replies.
-  const searchSaved = !liveSearch || fallback || (checking && !!(savedResults.data?.pages.length || savedResults.data?.faultCodes.length));
+  const searchSaved = !liveSearch || fallback || (checking && !!savedResults.data?.length);
   const settled = q.trim() === term;
   const onlineMatches = settled && !searchSaved && onlineResults.isSuccess && term.length >= 2 ? onlineResults.data : undefined;
   const offlineMatches = settled && searchSaved && term ? savedResults.data : undefined;
   const resultCount = onlineMatches
     ? onlineMatches.fault_codes.length + onlineMatches.parts.length + onlineMatches.hits.length
-    : offlineMatches ? offlineMatches.faultCodes.length + offlineMatches.pages.length : undefined;
+    : offlineMatches?.length;
+  const more = !!offlineMatches && savedResults.hasNextPage;
   const activeSearch = searchSaved ? savedResults : onlineResults;
+  const showManualFilter = !!manual || manuals.length > 1;
 
   function leaveSearch() {
     input.current?.blur();
     setSearchingView(false);
+    setManual(null);
     setKind(null);
     setQ('');
   }
@@ -141,11 +165,11 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         placeholder={narrow ? (compact ? 'Search' : 'Search manuals') : savedOnly ? 'Search saved pages' : 'Search codes, parts or symptoms'}
         onFocus={() => setSearchingView(true)} onChange={value => {
           setQ(value);
-          if (!value.trim()) setKind(null);
+          if (!value.trim()) { setKind(null); setManual(null); }
           setSearchingView(true);
         }} />
-      {typing && (model || kind) ? (
-        <Text variant="footnote" tone="secondary">{[model?.label, kind && pageTypeLabels[kind]].filter(Boolean).join(' · ')}</Text>
+      {typing && (model || kind || manual) ? (
+        <Text variant="footnote" tone="secondary" numberOfLines={2}>{[model?.label, manual?.title, kind && pageTypeLabels[kind]].filter(Boolean).join(' · ')}</Text>
       ) : !fixedModel && (model || quickModels.length > 0) ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} keyboardShouldPersistTaps="handled">
           {model ? <Chip label={model.label} icon="close" selected onPress={() => setModel(null)} /> : null}
@@ -184,18 +208,22 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
               <Button label="Retry online search" variant="quiet" icon="refresh" loading={onlineResults.isFetching} onPress={() => void onlineResults.refetch()} />
             </View>
           ) : null}
-          {activeSearch.isFetching || q.trim() !== term ? <ActivityIndicator color={color.action.primary} /> : null}
-          {!activeSearch.isFetching && liveSearch && term.length === 1 ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
-          {activeSearch.error ? <Banner tone="danger">{describeError(activeSearch.error)}</Banner> : null}
-          {resultCount || (kind && !typing) ? (
+          {(activeSearch.isFetching && !savedResults.isFetchingNextPage) || q.trim() !== term ? <ActivityIndicator color={color.action.primary} /> : null}
+          {!activeSearch.isFetching && liveSearch && term.length === 1 && settled ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
+          {activeSearch.error && !(searchSaved && savedResults.isFetchNextPageError) ? <Banner tone="danger">{describeError(activeSearch.error)}</Banner> : null}
+          {resultCount || ((kind || showManualFilter) && !typing) ? (
             <View style={styles.resultsHeader}>
               {/* Reserve a second line for the saved count and spinner. The
                   first hit must stay put when the live response arrives. */}
-              <View style={[styles.count, !typing && { flexBasis: 116 * fontScale, minHeight: 2 * type[heading].lineHeight * fontScale }]}>
+              <View style={[styles.count, !typing && {
+                flexBasis: showManualFilter ? '100%' : 116 * fontScale,
+                minHeight: (showManualFilter && !compact ? 1 : 2) * type[heading].lineHeight * fontScale,
+              }]}>
                 {resultCount ? <ResultsHeading variant={heading} checking={checking}
-                  title={`${resultCount} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`} /> : null}
+                  title={`${resultCount}${more ? '+' : ''} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`} /> : null}
               </View>
               {!typing && <PageTypeFilter kind={kind} onChange={setKind} />}
+              {!typing && showManualFilter && <SavedManualFilter manuals={manuals} selected={manual} onChange={setManual} />}
             </View>
           ) : null}
           {resultCount === 0 ? (
@@ -204,19 +232,13 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
                 `No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`}
               actionLabel={kind ? 'Show all page types' : undefined} onAction={() => setKind(null)} />
           ) : null}
-          {(onlineMatches?.fault_codes ?? offlineMatches?.faultCodes ?? []).map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
+          {onlineMatches?.fault_codes.map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
           {onlineMatches?.parts.map((part) => (
             <ReferenceRow compact={compact} key={part.id} id={part.page_id} label={part.part_number} number={part.page_number} source={part.document_title} detail={part.description} icon="layers-outline" />
           ))}
           {onlineMatches?.hits.map((page) => (
             <ReferenceRow compact={compact} key={page.page_id} id={page.page_id} label={page.document_title} number={page.number} detail={page.snippet} icon={referenceIcon(page.kind)} />
           ))}
-          {offlineMatches?.faultCodes.length && offlineMatches.pages.length ? <Text variant="title3">Saved pages</Text> : null}
-          {offlineMatches?.pages.map((page) => (
-            <ReferenceRow compact={compact} key={page.id} id={page.id} label={page.document_title} number={page.number} detail={page.snippet} icon="book-open-outline" />
-          ))}
-          {online && !fixedModel ? <Button label="Change model" variant="secondary" block onPress={() => setPicking(true)} /> : null}
-          <Button label="Clear search" variant="quiet" block onPress={leaveSearch} />
         </View>
       ) : first && current ? (
         <View style={styles.browse}>
@@ -260,9 +282,10 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
 
   return (
     <Screen scroll={false} contentStyle={styles.frame} topInset={!fixedModel}>
-      <FlatList
-        data={q.trim() ? [] : preview ? manualPages.slice(0, 3) : manualPages}
+      <FlatList<SavedPageSummary | SavedMatch>
+        data={q.trim() ? offlineMatches ?? [] : preview ? manualPages.slice(0, 3) : manualPages}
         keyExtractor={item => item.id}
+        onLayout={restoreList}
         initialNumToRender={8}
         windowSize={3}
         contentContainerStyle={styles.list}
@@ -271,6 +294,14 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
         ListHeaderComponent={header}
         renderItem={({ item }) => {
+          if ('code' in item) return <FaultCodeRow compact={compact} brief={typing} code={item.code} />;
+          if ('hit' in item) return (
+            <>
+              {item.heading && <Text variant="title3" style={styles.pagesHeading}>Saved pages</Text>}
+              <ReferenceRow compact={compact} id={item.id} label={item.hit.document_title} number={item.hit.number}
+                detail={item.hit.snippet} icon="book-open-outline" />
+            </>
+          );
           const label = item.kind === 'other' ? item.document_title : pageTypeLabels[item.kind];
           const noScan = Platform.OS !== 'web' && !item.has_scan;
           const document = manuals.length > 1 && label !== item.document_title ? `, ${item.document_title}` : '';
@@ -280,7 +311,17 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
               detail={noScan ? 'Text only offline' : undefined} />
           );
         }}
-        ListFooterComponent={!q.trim() && preview && pages.length > 3 ? (
+        ListFooterComponent={q.trim() ? (
+          <View style={styles.results}>
+            {more && (
+              <Button label={savedResults.isFetchNextPageError ? 'Retry more matches' : 'More saved matches'} variant="secondary"
+                block disabled={savedResults.isFetching} loading={savedResults.isFetchingNextPage}
+                onPress={() => void savedResults.fetchNextPage({ cancelRefetch: false })} />
+            )}
+            {online && !fixedModel ? <Button label="Change model" variant="secondary" block onPress={() => setPicking(true)} /> : null}
+            <Button label="Clear search" variant="quiet" block onPress={leaveSearch} />
+          </View>
+        ) : preview && pages.length > 3 ? (
           <Button label="View saved pages" variant="quiet" block onPress={() => router.setParams({ saved: '1' })} />
         ) : undefined}
       />
@@ -331,9 +372,10 @@ const styles = StyleSheet.create({
   searchHeader: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -space.md },
   trailing: { width: 48 },
   filters: { gap: space.sm },
-  resultsHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: space.sm },
+  resultsHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
+  pagesHeading: { marginTop: space.md, marginBottom: space.xs },
   count: { flexGrow: 1, justifyContent: 'center' },
-  briefResults: { gap: space.xs },
+  briefResults: { gap: space.xs, paddingBottom: space.xs },
   results: { gap: space.md, paddingVertical: space.md },
   browse: { paddingTop: space.md },
   eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: space.md, minHeight: 26 },

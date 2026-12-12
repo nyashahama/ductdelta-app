@@ -160,3 +160,60 @@ it('narrows the selected model to wiring and offers a way out of an empty filter
   expect(await screen.findByText('2 saved matches')).toBeVisible();
   expect(screen.getByTestId('library-search')).toHaveDisplayValue('fan');
 });
+
+async function searchLongLibrary() {
+  mockOnline = false;
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const page = { kind: 'wiring' as const, text: 'Fan wiring', warnings: [], image_url: '' };
+  const first = Array.from({ length: 21 }, (_, i) => ({
+    ...page, document_id: 'a', document_title: 'Service manual', id: 'page' + i, number: i + 1,
+  }));
+  await mockCache.putLibrary('tech', 'unit', first, []);
+  await mockCache.putLibrary('tech', 'other', [
+    { ...page, document_id: 'b', document_title: 'Wiring supplement', id: 'extra', number: 5 },
+  ], []);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always', retry: false } } });
+  const library = () => (
+    <QueryClientProvider client={client}>
+      <LibraryContent todaysModels={[{ id: 'unit', label: 'Outdoor unit' }]} />
+    </QueryClientProvider>
+  );
+  const view = await render(library());
+  await fireEvent.changeText(screen.getByTestId('library-search'), 'fan');
+  return () => view.rerender(library());
+}
+
+it('lets the technician retry later results without losing the first twenty or the search', async () => {
+  await searchLongLibrary();
+  expect(await screen.findByText('20+ saved matches')).toBeVisible();
+  jest.spyOn(mockCache, 'searchOffline').mockRejectedValueOnce(new Error('Temporary problem'));
+  await fireEvent.press(screen.getByRole('button', { name: 'More saved matches' }));
+  const retry = await screen.findByRole('button', { name: 'Retry more matches' });
+  expect(screen.getByRole('button', { name: 'Service manual, page 1' })).toBeVisible();
+  await fireEvent.press(retry);
+  expect(await screen.findByText('22 saved matches')).toBeVisible();
+  expect(screen.queryByText('More saved matches')).toBeNull();
+  expect(screen.getByTestId('library-search')).toHaveDisplayValue('fan');
+});
+
+it('finds a later manual outside the latest job and keeps it selected across reconnect', async () => {
+  const refresh = await searchLongLibrary();
+  expect(await screen.findByText('20+ saved matches')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Manual' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Wiring supplement, 1 page' }));
+  expect(await screen.findByText('1 saved match')).toBeVisible();
+  mockOnline = true;
+  await refresh();
+  expect(screen.getByText('1 saved match')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Wiring supplement, page 5' }));
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'extra' } });
+  mockOnline = false;
+  await refresh();
+  await fireEvent.press(screen.getByRole('button', { name: 'Clear manual filter' }));
+  expect(await screen.findByText('20+ saved matches')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Outdoor unit' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'More saved matches' }));
+  expect(await screen.findByText('21 saved matches')).toBeVisible();
+  expect(screen.queryByText('Manual')).toBeNull();
+});
