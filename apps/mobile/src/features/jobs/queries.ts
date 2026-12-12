@@ -16,6 +16,7 @@ import { readVisit } from '@/offline/visitRead';
 import { distinctJobs } from './day';
 import { saveJobPage } from './jobPage';
 import { savedVisits, type Scope } from './jobSearch';
+import { dayManuals, loadDayManuals } from './manualDownloads';
 import { mergeJobs, type JobListItem } from './queuedJobs';
 
 export function useJobs(assigned: 'me' | 'anyone') {
@@ -136,15 +137,16 @@ export function useAsset(id: string | null | undefined) {
  * Downloads page images while their signed URLs are fresh, then trims the
  * oldest images beyond the budget, keeping this bundle's pages.
  */
-async function savePageImages(cache: Cache, pages: Page[]): Promise<boolean> {
+async function savePageImages(cache: Cache, pages: Page[], signal: AbortSignal): Promise<boolean> {
   const available = localPageImages();
   if (!available) return true;
   const missing = new Set(await cache.pagesWithoutImages(pages.map((p) => p.id), uri => available.has(uri)));
   for (const page of pages) {
+    if (signal.aborted) return false;
     if (!missing.has(page.id) || !page.image_url) {
       continue;
     }
-    const saved = await downloadPageImage(page.id, page.image_url).catch(() => null);
+    const saved = await downloadPageImage(page.id, page.image_url, signal).catch(() => null);
     if (saved && await cache.setPageImage(page.id, saved.uri, saved.bytes)) {
       missing.delete(page.id);
     } else if (saved) {
@@ -159,40 +161,56 @@ export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): Job
   return useMemo(() => mergeJobs(server, rows), [server, rows]);
 }
 
-// The bundle has no per-page model IDs. Use one representative asset per
-// model and share the request between Day and the unit's manual screen.
-export function useLibraryPrefetch(assets: (Asset | null | undefined)[], automatic = false) {
+function manualQuery(api: ApiClient, cache: Cache, userId: string, model: string, id: string) {
+  return {
+    queryKey: ['library-download', userId, model],
+    queryFn: async ({ signal, client }: QueryFunctionContext): Promise<'changed' | 'saved' | 'partial' | null> => {
+      const bundle = await prefetchLibrary(api, [id], signal);
+      // The unit may have been corrected since this phone saved the job.
+      if (bundle.equipment_model_id !== model) return 'changed';
+      const retired = await cache.putLibrary(userId, model, bundle.pages, bundle.fault_codes);
+      if (!retired) return null;
+      deletePageImages(retired);
+      for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
+        void client.invalidateQueries({ queryKey: [key] });
+      }
+      return await savePageImages(cache, bundle.pages, signal) ? 'saved' : 'partial';
+    },
+  };
+}
+
+// Opening a unit starts its download immediately or joins one already running.
+export function useLibraryPrefetch(assets: (Asset | null | undefined)[]) {
   const { user } = useSignedIn();
   const api = useApi();
   const { cache } = useData();
   const online = useOnline();
-  const client = useQueryClient();
-  const models = new Map<string, string>();
-  for (const asset of assets) {
-    if (asset?.equipment_model_id && asset.has_manuals && !models.has(asset.equipment_model_id)) {
-      models.set(asset.equipment_model_id, asset.id);
-    }
-  }
   return useQueries({
-    queries: [...models].map(([model, id]) => ({
-      queryKey: ['library-download', user.id, model],
+    queries: dayManuals(assets).map(([model, id]) => ({
+      ...manualQuery(api, cache, user.id, model, id),
       enabled: online,
-      // Incomplete downloads retry on reconnect. Opening a manual explicitly
-      // can always revalidate a bundle restored after a restart.
       staleTime: (query: { state: { data: unknown } }) => query.state.data === 'saved' ? 300_000 : 0,
-      queryFn: async (): Promise<'changed' | 'saved' | 'partial' | 'recent' | null> => {
-        if (automatic && await cache.recentLibrary(model, localPageImages())) return 'recent';
-        const bundle = await prefetchLibrary(api, [id]);
-        // The unit may have been corrected since this phone saved the job.
-        if (bundle.equipment_model_id !== model) return 'changed';
-        const retired = await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes);
-        if (!retired) return null;
-        deletePageImages(retired);
-        for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
-          void client.invalidateQueries({ queryKey: [key] });
-        }
-        return await savePageImages(cache, bundle.pages) ? 'saved' : 'partial';
-      },
     })),
+  });
+}
+
+export function useDayManuals(assets: (Asset | null | undefined)[]) {
+  const { user } = useSignedIn();
+  const api = useApi();
+  const { cache } = useData();
+  const online = useOnline();
+  const plan = dayManuals(assets);
+  useQuery({
+    queryKey: ['day-manuals', user.id, online, plan],
+    enabled: online && plan.length > 0,
+    retry: false,
+    staleTime: query => query.state.data ? 300_000 : 0,
+    queryFn: ({ client, signal }) => loadDayManuals(plan, signal,
+      model => cache.recentLibrary(model, localPageImages()),
+      async (model, id) => {
+        const result = await client.fetchQuery({ ...manualQuery(api, cache, user.id, model, id), staleTime: 0 });
+        return result === 'saved';
+      },
+    ),
   });
 }

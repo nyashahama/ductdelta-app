@@ -1,0 +1,39 @@
+import type { Asset } from '@/api/schemas';
+
+type Unit = Pick<Asset, 'id' | 'equipment_model_id' | 'has_manuals'>;
+type Manual = [model: string, asset: string];
+
+/** A bundle names its model, but individual pages can belong to several
+ * models. Request a single representative unit for each manual. */
+export function dayManuals(units: readonly (Unit | null | undefined)[]): Manual[] {
+  const models = new Map<string, string>();
+  for (const unit of units) {
+    if (unit?.equipment_model_id && unit.has_manuals && !models.has(unit.equipment_model_id)) {
+      models.set(unit.equipment_model_id, unit.id);
+    }
+  }
+  return Array.from(models);
+}
+
+/** The API allows two requests per second. Leave capacity for interactive
+ * work. At most one background bundle (including its scans) runs at a time. */
+export async function loadDayManuals(
+  plan: Manual[],
+  signal: AbortSignal,
+  saved: (model: string) => Promise<boolean>,
+  load: (model: string, asset: string) => Promise<boolean>,
+): Promise<boolean> {
+  let complete = true;
+  let next = 0;
+  for (const [model, asset] of plan) {
+    if (signal.aborted) return false;
+    const delay = Math.min(1000, next - Date.now());
+    if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+    if (signal.aborted) return false;
+    if (await saved(model)) continue;
+    if (signal.aborted) return false;
+    next = Date.now() + 1000;
+    if (!await load(model, asset).catch(() => false)) complete = false;
+  }
+  return complete && !signal.aborted;
+}

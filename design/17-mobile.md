@@ -245,6 +245,10 @@ CREATE TABLE sync_meta (
   After restarting, Day can reuse a complete model download from the last
   five minutes for this technician. Check that all scans still exist on the
   phone. Opening a manual can revalidate that saved copy immediately.
+  Day downloads one model at a time, starting at most one background
+  bundle per second. Share an in-progress download with the unit manual.
+  Opening another unit's manual starts it directly. Stop scheduling the
+  old list when assignments, account or connectivity change.
   Each model refresh replaces its fault codes and pages. Remove scans and text
   only when no other saved model references them. Retry failed downloads on
   reconnect. The unit manual offers a retry and warns about stale saved pages.
