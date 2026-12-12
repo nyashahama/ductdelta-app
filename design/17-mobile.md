@@ -649,7 +649,10 @@ On a short screen with enlarged text, use compact profile initials and
 headings so sync status stays in reach. Show the Waiting and Needs
 attention counts with their labels. Announce both counts on the
 sync status button. Keep the fault and equipment
-near the top of a job. Keep the full site name readable.
+near the top of a job. Allow long site names to wrap at a smaller heading
+size so the job still identifies the equipment and Day shows the first
+warning. Keep the full site name readable in the job. Reserve space for
+Back on both sides of a centred web title.
 
 Keep Search and History within reach on an empty Day or when the list
 is temporarily unavailable. Leave room to create a job on a small phone.

@@ -6,7 +6,7 @@ import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, Image, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { AppState, Image, KeyboardAvoidingView, Platform, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -14,7 +14,7 @@ import { ApiError, ContractError, shortRateLimit } from '@/api/errors';
 import { useSession } from '@/auth/session';
 import { DataProvider } from '@/offline/DataProvider';
 import { onlineNow, subscribeNetwork } from '@/offline/network';
-import { color, EmptyState, IconButton, iconFont, Loading, Screen, ToastProvider, type } from '@/ui';
+import { color, EmptyState, IconButton, iconFont, Loading, Screen, Text, ToastProvider, touch, type } from '@/ui';
 import { useWorkCalendar, WorkTimeContext } from '@/ui/useWorkTime';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -78,6 +78,17 @@ export default function RootLayout() {
   );
 }
 
+// On web, the default centred title can cover part of the Back button.
+function WebHeaderTitle({ children }: { children: string }) {
+  const { width } = useWindowDimensions();
+  const maxWidth = Math.max(0, width - 2 * (touch.min + 12));
+  return (
+    <Text variant="headline" chrome accessibilityRole="header" align="center" numberOfLines={1} style={{ maxWidth }}>
+      {children}
+    </Text>
+  );
+}
+
 function RootNavigator({ ready }: { ready: boolean }) {
   const { state, upgradeRequired, retryStorage } = useSession();
   const calendar = useWorkCalendar(state.status === 'signedIn' ? state.tenant.time_zone : 'UTC');
@@ -122,6 +133,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
               onPress={() => canGoBack && router.canGoBack() ? router.back() : router.replace('/')} />
           ) : undefined,
           headerTintColor: color.text.primary,
+          headerTitle: Platform.OS === 'web' ? WebHeaderTitle : undefined,
           headerTitleAlign: 'center',
           headerTitleStyle: { ...type.headline, color: color.text.primary },
           headerShadowVisible: false,

@@ -13,7 +13,7 @@ import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Button, color, Icon, palette, PressableScale, Tag, Text } from '@/ui';
-import { equipmentName } from '@/ui/format';
+import { equipmentName, visitHeading } from '@/ui/format';
 import { captionShade, Photo } from '@/ui/Photo';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -87,8 +87,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
       : () => router.push({ pathname: '/session/[id]', params: { id: sessionId } });
   const heroHeight = card?.safety.length ? (small ? 210 : 252)
     : Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12)));
-  const titleSize = width / fontScale < 250 ? 'title3' : small ? 'title1'
-    : width < 390 || name.length > 17 ? 'display' : 'hero';
+  const titleSize = visitHeading(name, (Math.min(width, 720) - 48) / fontScale,
+    small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero');
   const content = (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} testID={`job-${job.id}`}>
       <View style={[styles.hero, small && styles.smallHero, { minHeight: heroHeight - top, paddingTop: 8 }]}>

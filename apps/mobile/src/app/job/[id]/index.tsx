@@ -19,7 +19,7 @@ import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
-import { equipmentName, jobStatusLook, sessionStatusLabel } from '@/ui/format';
+import { equipmentName, jobStatusLook, sessionStatusLabel, visitHeading } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function JobDetailScreen() {
@@ -145,6 +145,8 @@ export default function JobDetailScreen() {
   const issue = job.reported_fault?.trim();
   const preview = issuePreview(issue);
   const longIssue = !!issue && issue !== preview && (issue.length > 96 || issue.split('\n').length > 3);
+  const heading = place || (longIssue ? 'Reported issue' : issue) || visitName;
+  const headingSize = tight ? 'headline' : visitHeading(heading, (width - 80) / fontScale, compact ? 'title1' : 'display');
   function identify(mode?: 'manual') {
     router.push({
       pathname: '/job/[id]/identify',
@@ -239,8 +241,8 @@ export default function JobDetailScreen() {
               {showSaved ? <Tag label={online ? 'Saved on this phone' : 'Waiting to send'} tone="dark" icon="cloud-upload-outline" /> : null}
               {job.external_ref ? <Text variant="kicker" tone="inverse">{`WO   /   ${job.external_ref}`}</Text> : null}
             </View>
-            <Text variant={tight ? 'headline' : compact ? 'title1' : 'display'} accessibilityRole="header" tone="inverse">
-              {place || (longIssue ? 'Reported issue' : issue) || visitName}
+            <Text variant={headingSize} accessibilityRole="header" tone="inverse">
+              {heading}
             </Text>
             {place && issue && !longIssue ? <Text variant={tight ? 'subhead' : 'callout'} tone="inverse">{issue}</Text> : null}
             {unitName && unitName !== visitName ? <Text variant="subhead" tone="inverse">{unitName}</Text> : null}

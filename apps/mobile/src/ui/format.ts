@@ -51,6 +51,15 @@ export function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
+// Estimate two lines of mixed-case text. Always let a longer name wrap,
+// including at large type sizes, so similar sites stay distinguishable.
+export function visitHeading(name: string, lineWidth: number, preferred: 'hero' | 'display' | 'title1') {
+  if (lineWidth < 165) return 'headline';
+  if (lineWidth < 205 || name.length > lineWidth / 6) return 'title3';
+  if (name.length > lineWidth / 9) return 'title2';
+  return preferred;
+}
+
 export function equipmentName(asset: { manufacturer_text: string; model_text: string } | null | undefined): string | null {
   if (!asset) {
     return null;
