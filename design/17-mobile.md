@@ -98,6 +98,11 @@ src/app/
   Read the queue before declaring work synced or offering sign-out.
   On a read failure show a retry and warn about unsent work on sign-out.
   Include the draft and unsent change counts in the confirmation heading.
+  The draft list reads the same owner and API namespace as that count.
+  Show a saved site or work order only for a matching assignment, a new
+  job or a job still being created on the phone. Use the latest saved site
+  name. Leave readings, addresses, faults and notes inside their forms.
+  A damaged draft must not hide other work or produce a navigation link.
   On short screens, put the warning before any decorative artwork. Keep
   Stay signed in above the destructive action even if sync finishes.
 - **Devices:** refresh the list when opened, after reconnect and on pull.

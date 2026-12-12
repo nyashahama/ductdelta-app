@@ -1,0 +1,85 @@
+import { emptyFix } from '@/features/fix/fixForm';
+import { writeRepairDraft } from '@/features/fix/repairDraftStore';
+import { writeReadingDraft } from '@/features/session/readingDraftStore';
+
+import { Cache } from './cache';
+import { cacheOwnerKey, prepare, wipeTenantData } from './database';
+import { readDraftIndex } from './draftIndex';
+import { nodeDatabase } from './nodeDatabase.testutil';
+import { Outbox } from './outbox';
+import { siteDraftKey } from './siteDrafts';
+import { draftPrefix } from './workOwner';
+
+const job = '0190a6e4-0000-7000-8000-000000000001';
+const session = '0190a6e4-0000-7000-8000-000000000002';
+const nextJob = '0190a6e4-0000-7000-8000-000000000003';
+const other = '0190a6e4-0000-7000-8000-000000000004';
+
+async function setup() {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'me');
+  await cache.putMeta(cacheOwnerKey, 'me');
+  await cache.put('cached_jobs', job, {
+    id: job, assigned_to: 'me', status: 'in_progress', external_ref: 'WO-110', asset_id: 'unit',
+    session: { id: session, job_id: job }, asset: {
+      id: 'unit', site_id: 'site', version: 1, site_name: 'Depot', site_version: 1, site_address: 'Private address',
+    },
+  });
+  await writeReadingDraft(store, 'me', session, { cardSeq: 7, stepNumber: 3, text: '128.5', unit: 'Pa' });
+  return { store, cache };
+}
+
+it('lists the owner’s unfinished forms after restart without exposing readings, faults or repair notes', async () => {
+  const { store, cache } = await setup();
+  const repair = { form: { ...emptyFix(null), notes: 'Private notes' }, after: null };
+  const context = { assetId: 'unit', proposal: null, evidence: null };
+  await writeRepairDraft(store, 'me', { ...context, kind: 'session', id: session }, repair);
+  await writeRepairDraft(store, 'me', { ...context, kind: 'session', id: other, proposal: 23 }, repair);
+  await writeRepairDraft(store, 'me', { ...context, kind: 'job', id: nextJob }, repair);
+  await cache.saveNewJobDraft({ id: nextJob, fault: 'Private issue', site: { kind: 'new', name: 'Clinic', address: null } });
+  const site = { kind: 'existing' as const, id: 'site', name: 'Depot', version: 1 };
+  await new Outbox(store, 'me').enqueue({
+    id: 'new', method: 'POST', path: '/v1/jobs', resourceId: other, body: {}, siteDraft: site,
+  });
+  await cache.putDoc('sites', { items: [{ id: 'site', name: 'West depot', version: 2 }] });
+  const drafts = await readDraftIndex(await prepare(store.db), 'me');
+  expect(drafts).toHaveLength(await cache.draftCount());
+  expect(drafts.map(d => [d.target, d.site])).toEqual(expect.arrayContaining([
+    [{ kind: 'new' }, 'Clinic'], [{ kind: 'site', id: other }, 'West depot'],
+    [{ kind: 'reading', id: session }, 'West depot'], [{ kind: 'job-repair', id: nextJob }, null],
+    [{ kind: 'session-repair', id: session, manual: true }, 'West depot'],
+    [{ kind: 'session-repair', id: other, manual: false }, null],
+  ]));
+  expect(drafts.find(d => d.target?.kind === 'reading')).toMatchObject({ reference: 'WO-110', step: 3 });
+  expect(JSON.stringify(drafts)).not.toMatch(/128\.5|Private/);
+  await new Outbox(store, 'me').enqueue({ method: 'POST', id: 'close', path: `/v1/sessions/${session}/close`, resourceId: session, body: {} });
+  expect((await readDraftIndex(store, 'me')).some(d => d.target?.kind === 'session-repair' && d.target.id === session)).toBe(false);
+});
+
+it('drops old site and work order labels after reassignment or expiry and never reads another account’s drafts', async () => {
+  const { cache, store } = await setup();
+  await cache.putMeta(siteDraftKey('me', job), { kind: 'new', name: 'Former site' });
+  await cache.put('cached_jobs', job, { id: job, session: { id: session, job_id: job }, external_ref: 'WO-110', assigned_to: 'other', status: 'in_progress' });
+  const index = await readDraftIndex(store, 'me');
+  expect(index).toHaveLength(2);
+  for (const item of index) expect(item).toMatchObject({ site: null, reference: null });
+  await wipeTenantData(store, null);
+  await cache.putMeta(cacheOwnerKey, 'other');
+  expect(await readDraftIndex(store, 'me')).toEqual([]);
+  expect(await readDraftIndex(store, 'other')).toEqual([]);
+  await wipeTenantData(store, null);
+  await cache.putMeta(cacheOwnerKey, 'me');
+  const restored = await readDraftIndex(store, 'me');
+  expect(restored[0]).toMatchObject({ site: null, reference: null, target: { kind: 'reading', id: session } });
+  expect(restored[1]).toMatchObject({ site: null, reference: null, target: { kind: 'site', id: job } });
+});
+
+it('keeps valid work reachable next to damaged or unknown entries without making unsafe routes', async () => {
+  const { cache, store } = await setup();
+  await cache.putMeta(draftPrefix('me') + 'repair:session:../../job', { proposal: null });
+  await store.write(db => db.runAsync('INSERT INTO sync_meta (key, value) VALUES (?, ?)', [siteDraftKey('me', job), '{']));
+  const drafts = await readDraftIndex(store, 'me');
+  expect(drafts).toHaveLength(3);
+  expect(drafts.filter(d => d.target === null)).toHaveLength(2);
+  expect(drafts.find(d => d.target)?.site).toBe('Depot');
+});
