@@ -466,7 +466,8 @@ stateDiagram-v2
      order and fault when supplied, including in the screen reader label.
      Use server details only for the same job. View job uses the saved
      request's job and leaves it in review. Do not offer a link on an
-     access refusal.
+     access refusal. Offer to reconnect for retry only if a retry is
+     possible for at least one item in the list.
    - For a stale correction, show the technician's value and unit or
      answer. Allow copying it and returning to the same diagnosis for
      review. Keep the refused edit until explicitly discarded. Do not
@@ -786,6 +787,9 @@ it sends or offer the refusal for review.
 Keep a refused cancellation visible on its job. Explain a conflicting
 change in the review link and open the matching request first, even if
 other requests also need attention. Keep Back and the link unobstructed.
+Keep the job available to work on. Require clearing the previous refusal
+before making another cancellation for this job, so that a later success
+does not leave a conflicting request on the phone.
 Keep any later response from navigating away from another visit. Use the
 visible sync status for queued changes without covering the header with
 a second warning. While online, name the pending operation on the job

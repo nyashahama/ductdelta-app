@@ -187,7 +187,8 @@ export default function AttentionScreen() {
             <Text variant="body" tone="secondary">
               The server could not accept these changes. They are still on this phone.
             </Text>
-            {!online ? <Banner tone="offline">Connect to try these again.</Banner> : null}
+            {!online && attention.some(row => canRetry(row, attention))
+              ? <Banner tone="offline">Connect to try again where available.</Banner> : null}
             {attention.map((row) => (
               <AttentionCard key={row.id} row={row} retry={canRetry(row, attention)} selected={row.id === change} onRetry={() => retry(row)} onDiscard={() => setDiscarding(row)} />
             ))}

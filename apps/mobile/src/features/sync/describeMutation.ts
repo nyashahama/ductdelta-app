@@ -123,7 +123,7 @@ export function describeProblem(row: OutboxRow): string {
     case 409:
     case 412:
       if (cancellationJob(row)) {
-        return 'The job changed before your cancellation arrived. Discarding this request won’t change the job.';
+        return 'The job changed before your cancellation arrived. Discard this request before cancelling again. The job stays unchanged.';
       }
       if (row.path === '/v1/assets' && row.last_status_code === 409 && row.server_current) {
         return 'A unit with this manufacturer and serial number is already on file. Check the site below. Copy any pending report before dropping changes, then choose the existing unit on the job.';

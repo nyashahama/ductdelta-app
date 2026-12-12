@@ -377,6 +377,20 @@ it.each([{ last_status_code: 403 }, { resource_id: 'different' }])('keeps inacce
   expect(screen.queryByRole('button', { name: 'View job' })).toBeNull();
 });
 
+it('only suggests reconnecting to retry when a request can be retried', async () => {
+  mockOnline.mockReturnValue(false);
+  mockRows.mockReturnValue({ rows: [refusedCancel], loaded: true, failed: false });
+  const client = new QueryClient();
+  const review = () => <QueryClientProvider client={client}><Attention /></QueryClientProvider>;
+  const view = await render(review());
+  expect(screen.queryByText(/Connect to try/)).toBeNull();
+  expect(screen.getByText(/discard.*before cancelling again/i)).toBeVisible();
+  mockRows.mockReturnValue({ rows: [refusedCancel, { ...refusedCancel, id: 'other', last_status_code: 422 }], loaded: true, failed: false });
+  await view.rerender(review());
+  expect(screen.getByTestId('attention-retry')).toBeDisabled();
+  expect(screen.getByText(/Connect to try/)).toBeVisible();
+});
+
 it('recovers the refused correction and opens that diagnosis without replaying stale input', async () => {
   const change = {
     id: 'edit', status: 'needs_attention', last_status_code: 409, created_at: '2026-12-02T12:30:00Z',

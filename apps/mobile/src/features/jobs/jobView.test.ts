@@ -224,6 +224,14 @@ describe('jobActions', () => {
   const session = { id: 's1', job_id: jobId, status: 'active' as const, created_at: server.opened_at };
   const actionsFor = (job: JobDetail, rows: OutboxRow[] = []) => jobActions(jobView(jobId, job, rows)!, self);
 
+  it('keeps work open but requires review before another cancellation for the same job', () => {
+    const job = { ...server, assigned_to: self.id, version: 2 };
+    const refused = row(1, 'POST', `/v1/jobs/${jobId}/cancel`, {}, jobId, 'needs_attention');
+    expect(actionsFor(job, [refused])).toMatchObject({ open: true, identify: true, cancel: false });
+    expect(actionsFor(job, [{ ...refused, path: '/v1/jobs/other/cancel', resource_id: 'other' }]).cancel).toBe(true);
+    expect(actionsFor(job).cancel).toBe(true);
+  });
+
   it('can queue one cancellation for a new unsent visit, including while its first receipt is on the way', () => {
     const created = row(1, 'POST', '/v1/jobs', { id: jobId });
     const queued = row(2, 'POST', `/v1/jobs/${jobId}/cancel`, {});
