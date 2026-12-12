@@ -11,7 +11,7 @@ import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
 import { useOutboxRows } from '@/offline/useOutbox';
-import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, Loading, PressableScale, Screen, shadow, space, Tag, Text } from '@/ui';
+import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRow, Loading, Screen, shadow, space, Tag, Text } from '@/ui';
 import { outcomeLook } from '@/ui/format';
 
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
@@ -201,16 +201,12 @@ function FixDone({ id, record, form, summary: preview, unitName, siteName, exter
           <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
         {fix && online && canEdit ? (
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Edit report"
+          <ListRow
+            icon="pencil-outline"
+            title="Edit report"
+            subtitle={!fix.reviewed_at && user.role === 'tech' ? '24h or until reviewed' : undefined}
             onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id, view: 'edit' } })}
-            style={styles.edit}
-          >
-            <Icon name="pencil-outline" tint={color.action.primary} size={19} />
-            <Text variant="subhead" tone="action" style={styles.flex}>Edit report</Text>
-            {!fix.reviewed_at && user.role === 'tech' ? <Text variant="footnote" tone="secondary">24h or until reviewed</Text> : null}
-          </PressableScale>
+          />
         ) : null}
         {fix ? <Button label="View fix record" variant="quiet" icon="file-document-outline" onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id } })} /> : null}
         <Text variant="callout" selectable testID="fsm-summary" style={styles.preview}>{summary}</Text>
@@ -222,7 +218,6 @@ function FixDone({ id, record, form, summary: preview, unitName, siteName, exter
 const styles = StyleSheet.create({
   receipt: { gap: space.lg, borderRadius: 23, padding: 19, marginTop: space.xs, ...shadow.raised },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
-  edit: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: space.sm, paddingHorizontal: space.xs },
   details: { gap: space.xs },
   detailsRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   flex: { flex: 1 },

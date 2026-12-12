@@ -10,6 +10,7 @@ import { useApi, useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
 import { ServiceSummary, useServiceSummary } from '@/features/fix/ServiceSummary';
 import { RepairDetails } from '@/features/fix/RepairDetails';
+import { splitRecheck } from '@/features/fix/recheck';
 import { RepairFields } from '@/features/fix/RepairFields';
 import { useCanEditFix } from '@/features/fix/useCanEditFix';
 import { useAsset } from '@/features/jobs/queries';
@@ -70,6 +71,7 @@ export default function FixRecordScreen() {
   const steps = diagnosis?.steps ?? [];
   const entries = transcript ? visitEvidence(transcript.events) : [];
   const evidence = diagnosis && lastRepairReading(diagnosis);
+  const notes = evidence ? splitRecheck(fix.notes, evidence.card.seq, evidence.quantity).notes : fix.notes;
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
 
   if (view === 'edit') {
@@ -142,7 +144,7 @@ export default function FixRecordScreen() {
         </View>
         {evidence && <RepairEvidence evidence={evidence} notes={fix.notes} />}
         {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(fix._offline.savedAt).toLowerCase()}.`}</Banner> : null}
-        <RepairFields fix={fix} />
+        <RepairFields fix={{ ...fix, notes }} />
         {fix.session_id ? (
           <ListRow icon="message-text-outline" title="Session transcript" subtitle={transcript ? `${steps.length + entries.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}` : undefined} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
         ) : null}

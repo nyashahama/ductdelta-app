@@ -49,6 +49,12 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
     ? { ...form, notes: encodeRecheck(form.notes, initial.evidence.card.seq, initial.evidence.quantity, after, initial.original) }
     : form;
   const tooLong = report.notes.length > fixLimits.notes;
+  const patch = toFixPatch(report);
+  const fingerprint = JSON.stringify(patch);
+  const [opened] = useState(fingerprint);
+  // Allow validation of partial quantities even if their numeric fallback
+  // happens to match the saved value.
+  const unchanged = fingerprint === opened && !Object.keys(validateFix(form, { symptomRequired: false })).length;
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<FixErrors>({});
   const [busy, setBusy] = useState(false);
@@ -74,15 +80,13 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
   }
 
   async function save() {
-    if (sending.current || changed || tooLong || !online || !canEditFix(fix, user)) return;
+    if (sending.current || changed || unchanged || tooLong || !online || !canEditFix(fix, user)) return;
     const errors = validateFix(form, { symptomRequired: false });
     setErrors(errors);
     if (Object.keys(errors).length) return;
     sending.current = true;
     setBusy(true);
     setError(null);
-    const patch = toFixPatch(report);
-    const fingerprint = JSON.stringify(patch);
     if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: uuidv7() };
     try {
       const response = await updateFixRecord(api, fix.id, version, request.current.key, patch);
@@ -116,7 +120,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
         secondaryAction={<Button label={hasNewer ? 'View updated report' : changed || !allowed ? 'Back to report' : 'Cancel'} variant="quiet" block onPress={onDismiss} disabled={busy} />}
         footer={changed || !allowed
           ? <Button label="Copy my edits" size="large" icon="content-copy" block onPress={() => void copyEdits()} />
-          : <Button label="Save changes" size="large" block loading={busy} disabled={!online || tooLong} onPress={() => void save()} testID="save-report" />}
+          : <Button label="Save changes" size="large" block loading={busy} disabled={!online || tooLong || unchanged} onPress={() => void save()} testID="save-report" />}
       >
         <Text variant="display" accessibilityRole="header">Repair details</Text>
         {changed || !allowed ? (

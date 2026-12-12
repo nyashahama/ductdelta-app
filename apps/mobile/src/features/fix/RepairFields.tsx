@@ -9,8 +9,8 @@ function Field({ label, value }: { label: string; value: string }) {
   return (
     <>
       <View style={styles.field}>
-        <Text variant="subhead" tone="secondary" style={styles.label}>{label}</Text>
-        <Text variant="subhead" selectable style={styles.value}>{value}</Text>
+        <Text variant="footnote" tone="secondary">{label}</Text>
+        <Text variant="bodyStrong" selectable>{value}</Text>
       </View>
       <Divider />
     </>
@@ -33,7 +33,5 @@ export function RepairFields({ fix, includeCause = false }: { fix: FixRecord; in
 }
 
 const styles = StyleSheet.create({
-  field: { flexDirection: 'row', alignItems: 'baseline', gap: space.lg, minHeight: 54, paddingVertical: space.lg },
-  label: { flex: 2 },
-  value: { flex: 3, fontFamily: 'Geist-600', textAlign: 'right' },
+  field: { gap: space.xs, paddingVertical: space.lg },
 });

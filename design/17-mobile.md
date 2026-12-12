@@ -756,10 +756,14 @@ with the source sequence and original reading. The same notes travel through
 offline sync, edits and export. Reopening the report shows a comparison only
 if the line still matches the source reading. In the editor, show the matched
 measurement separately from the text field. Let the technician change it,
-remove it or undo removal before saving. A change to the text alone keeps
+remove it or undo removal before saving. Save changes only when the report
+would differ from the opened version. A change to the text alone keeps
 the original check. A conflict preserves the technician's own reading in
 their copy and the updated report shows only the new version's evidence.
-If the source cannot be verified, leave the complete text available.
+Give both bars the same scale, width and origin, even with enlarged text.
+Keep the matched comparison out of the free-text notes on the report.
+Allow the full width for each service detail and its value. If the source
+cannot be verified, leave the complete text available.
 
 Copying the service summary
 displays the copied text and offers a return to the report or the queue.

@@ -205,6 +205,9 @@ def review_report(page, context, job_id, token):
     save = page.get_by_test_id("save-report")
     action = page.get_by_test_id("fix-action")
     expect(action).to_have_value(original["action"], timeout=WAIT)
+    expect(save).to_be_disabled()
+    action.fill(original["action"] + " ")
+    expect(save).to_be_disabled()
     changed = original["action"] + ". Confirmed with the site manager."
     action.fill(changed)
     check = page.get_by_test_id("recheck")
@@ -251,6 +254,13 @@ def review_report(page, context, job_id, token):
     assert edited["version"] == original["version"] + 1 and edited["action"] == changed
     assert edited["notes"] == original["notes"] + "\n" + added
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
+    expect(save).to_have_count(0, timeout=WAIT)
+    expect(page.get_by_text(added, exact=True)).to_be_visible()
+    before_track = page.get_by_test_id("reading-track-before").bounding_box()
+    after_track = page.get_by_test_id("reading-track-after").bounding_box()
+    assert before_track and after_track
+    for edge in ("x", "width"):
+        assert abs(before_track[edge] - after_track[edge]) < 1, (before_track, after_track)
     shot(page, "16e-report")
     audit(page, "edited repair")
 
