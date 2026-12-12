@@ -6,7 +6,7 @@ import type { ApiClient } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { getSession } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
-import type { AbandonReason, ProgressStage, SessionEvent, SessionWithEvents, TechEventInput } from '@/api/schemas';
+import type { AbandonReason, ProgressStage, Session, SessionEvent, SessionWithEvents, TechEventInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { useAppActive } from '@/offline/appState';
@@ -19,7 +19,7 @@ import type { AttachmentInput, OutboxRow } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
 
 import { cardEvent, errorEvent, mergeEvents, queuedEvents } from './events';
-import { deriveSession } from './model';
+import { deriveSession, storedCard } from './model';
 import { followStream, type StreamFrame } from './stream';
 
 export type ProgressStep = { stage: ProgressStage; detail?: string; at: number };
@@ -121,6 +121,32 @@ export function useSessionQuery(id: string | undefined) {
   const opening = useOpeningCopy(queryKey, query, () => cache.get<SessionWithEvents>('cached_sessions', id!), !!id);
   const last = useLastVisit(query);
   return { ...query, data: last ?? opening, opening: !!opening };
+}
+
+/** A workday refresh may advance the step before this phone receives its
+ * instructions. A streamed card may also arrive before either summary. */
+export function useMissingStep(visit: ReturnType<typeof useSessionQuery>, summary: Session | null | undefined) {
+  const { data, refetch, opening } = visit;
+  const online = useOnline();
+  const required = data && summary?.id === data.id && summary.job_id === data.job_id &&
+    data.status !== 'closed' && data.status !== 'abandoned' && summary.status !== 'closed' && summary.status !== 'abandoned'
+    ? Math.max(summary.step_count ?? 0, data.step_count ?? 0) : 0;
+  const missing = useMemo(() => {
+    if (!data || required < 1) return false;
+    for (let i = data.events.length - 1; i >= 0; i--) {
+      const event = data.events[i]!;
+      if (event.kind === 'step_card') return (storedCard(event)?.step_number ?? 0) < required;
+    }
+    return true;
+  }, [data, required]);
+
+  // A recently loaded session normally gets no new request for 20 s.
+  // Share any request already running. Reconnect handles offline copies.
+  const refresh = missing && !opening && online ? data?.id : undefined;
+  useEffect(() => {
+    if (refresh) void refetch({ cancelRefetch: false });
+  }, [refresh, required, refetch]);
+  return missing;
 }
 
 // Day and the open visit both need a card that arrives after the last

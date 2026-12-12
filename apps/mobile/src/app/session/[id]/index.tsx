@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -28,6 +28,7 @@ import { VisitGallery } from '@/features/session/VisitPhoto';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
 import { useSessionLive } from '@/features/session/useSessionLive';
+import { useSessionTools } from '@/features/session/useSessionTools';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
 import { VisitConnection } from '@/features/sync/SyncBanner';
 import { deleteUnusedCaptures } from '@/offline/captures';
@@ -39,8 +40,6 @@ import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, Press
 import { chromeScale, type } from '@/ui/tokens';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
-
-type SheetName = 'differentFinding' | 'correctPad' | 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' | 'reject' | 'hypotheses' | 'menu' | 'correct';
 
 export default function SessionScreen() {
   const params = useLocalSearchParams<{ id: string; history?: string; reading?: string }>();
@@ -62,12 +61,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const { engine, store } = useData();
   const sync = useSyncState();
   const toast = useToast();
-  const [sheet, setSheet] = useState<SheetName | null>(null);
   const [editing, setEditing] = useState<{ resultId: string; stepSeq: number; draft: string } | null>(null);
   const [correctionValue, setCorrectionValue] = useState<Quantity | null>(null);
-  const [camera, setCamera] = useState<'answer' | 'evidence' | null>(null);
   const [showHistory, setShowHistory] = useState(history === 'show');
-  const resumeOpened = useRef(false);
   const draftQuery = useReadingDraft(id);
   const repairs = useRepairIndex();
   const [recentInput, setRecentInput] = useState<{ cardSeq: number; text: string; unit: Quantity['unit'] } | null>(null);
@@ -94,6 +90,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const instrument = showCard && card.kind === 'test' && !!draft?.text;
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
+  const { sheet, setSheet, dismiss: dismissCorrection, camera, setCamera } = useSessionTools(card, reading === 'resume', draft?.cardSeq);
   const correcting = sheet === 'correct' || sheet === 'correctPad';
   const conflict = correcting && editing && (!correctable || view?.lastAnswer?.target.expected_result_id !== editing.resultId)
     ? editing : null;
@@ -102,7 +99,6 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const dark = !conflict && (instrument || editReading);
   const editedQuantity = editReading ? correctionValue ?? originalAnswer.quantity : null;
 
-  const dismissCorrection = useCallback(() => setSheet(null), []);
   const inCorrection = !!conflict || (editReading && sheet === 'correct');
   useDismissOnBack(inCorrection && !blocked, dismissCorrection);
 
@@ -113,13 +109,6 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     setSheet('correct');
   }
   const header = <Stack.Screen options={{ headerShown: false }} />;
-
-  useEffect(() => {
-    if (reading === 'resume' && showCard && card?.kind === 'test' && (!draftQuery.isPending || draftQuery.isError) && !resumeOpened.current) {
-      resumeOpened.current = true;
-      setSheet('reading');
-    }
-  }, [reading, showCard, card?.kind, draftQuery.isPending, draftQuery.isError]);
 
   function leave() {
     if (router.canGoBack()) router.back();
@@ -567,7 +556,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         </ScrollView>}
       </View>
 
-      {card && sheet === 'reading' ? (
+      {card?.kind === 'test' && sheet === 'reading' ? (
         <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName} initialText={draft?.text} initialUnit={draft?.unit} onChange={saveDraft} onSubmit={recordReading} />
       ) : null}
       {card && card.kind !== 'test' ? (

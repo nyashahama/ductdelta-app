@@ -604,12 +604,21 @@ Use the same saved check history and queued decisions for the action and
 step count on the job. A streamed conclusion can arrive ahead of both
 saved summaries. Never reopen a finished visit or carry a suggestion
 across to a different diagnosis. Keep an existing repair draft first.
+When the matched job or diagnosis counts more checks than the saved steps
+contain, fetch the latest check even if the last visit read was recent.
+Withhold the old instructions, answers and proposed repair until the gap
+closes. Offer Update visit on Day and a retry from the visit. A newer
+streamed check is sufficient. Do not wait for the summary to catch up.
 Check saved changes before offering a shortcut to a visit or an earlier report.
 Keep the list available on a read failure, with a retry and no shortcut.
 On the active visit, show offline storage and the count waiting once in the
 header. Keep safety warnings above the step and within view on small phones.
 Start each new card or conclusion at the top, even if the previous answer
 was at the bottom. Keep the technician’s place when refreshing the same card.
+If another phone advances the visit, close answer controls for the earlier
+step. Keep unsent readings tied to their own check and never apply a value,
+inspection photo, skip or reason to a different one. Notes and evidence
+belong to the visit. A correction has a separate comparison on conflict.
 A rejected change still gets a separate, actionable alert.
 Request `view=day` to keep earlier unfinished diagnoses ahead of newer
 open visits. When another page exists, show All jobs in the selector so

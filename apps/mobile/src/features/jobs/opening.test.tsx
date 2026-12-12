@@ -380,3 +380,33 @@ it('gets a changed assignment on reconnect even when the jobs list is recent and
   expect(mockPage).toHaveBeenCalledTimes(2);
   expect(mockVisit).not.toHaveBeenCalled();
 });
+
+it('withholds an older answer and loads a newer check even while the session query is fresh', async () => {
+  const { client, wrapper: Queries } = await setup();
+  const session = { id: 's', job_id: job.id, status: 'active', created_at: job.opened_at };
+  const latest = { ...session, step_count: 2 };
+  const active = { ...job, status: 'in_progress', session: latest };
+  const step = (n: number) => ({
+    id: 'e' + n, seq: 2 * n, actor: 'brain', kind: 'step_card', created_at: job.opened_at,
+    payload: { v: 1, step_number: n, for_seq: 2 * n - 1, validation: {},
+      card: { kind: 'ask', title: 'Check ' + n, instruction: 'Inspect the unit', safety: [], citations: [], hypotheses: [] } },
+  });
+  mockOutbox.all.mockResolvedValue([]);
+  mockPage.mockResolvedValue({ items: [active] });
+  const first = { ...session, step_count: 1, events: [step(1)] };
+  client.setQueryData(['session', 's'], first);
+  let allow!: () => void;
+  mockSession.mockReturnValue(new Promise(resolve => {
+    allow = () => resolve({ ...latest, events: [step(1), step(2)] });
+  }));
+  const wrapper = ({ children }: { children: ReactNode }) => <Queries><WorkdayProvider>{children}</WorkdayProvider></Queries>;
+  const { result } = await renderHook(useWorkday, { wrapper });
+  await waitFor(() => expect(result.current.target).toEqual({ kind: 'session', id: 's' }));
+  expect(result.current.session.awaiting).toBeNull();
+  expect(result.current.review).toBe('Update visit');
+  expect(mockSession).toHaveBeenCalledTimes(1);
+  await act(async () => { allow(); });
+  await waitFor(() => expect(result.current.session.awaiting?.title).toBe('Check 2'));
+  expect(result.current.review).toBeNull();
+  expect(mockSession).toHaveBeenCalledTimes(1);
+});

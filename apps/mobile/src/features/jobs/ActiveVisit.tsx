@@ -47,7 +47,7 @@ function Scale({ gauge }: { gauge: ReturnType<typeof readingGauge> }) {
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
   const { time } = useWorkTime();
-  const { upcoming, jobs, current, repair, visit, session, setOverview } = useWorkday();
+  const { upcoming, jobs, current, repair, visit, session, missingStep, setOverview } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
   const queueLabel = jobs.hasNextPage ? 'All jobs' : `${upcoming.length} ${upcoming.length === 1 ? 'job' : 'jobs'}`;
   const small = width <= 340 || height < 730;
@@ -57,7 +57,9 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const online = useOnline();
   const events = data?.events ?? [];
   usePendingStep(sessionId, !opening && session.pending);
-  const preview = data ? visitPreview(session, online) : {
+  const preview = missingStep ? {
+    card: null, title: 'Newer check available', detail: 'Update this visit to see the latest instructions.', action: 'Update visit',
+  } : data ? visitPreview(session, online) : {
     card: null, title: isPending ? 'Checking visit…' : 'Visit details unavailable',
     detail: isPending ? '' : 'Open the visit to retry.', action: 'Open visit',
   };
@@ -70,7 +72,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const sync = useSyncState();
   const offline = !online || sync.phase === 'offline';
   const savedVisit = !!(jobs.data?._offline || data?._offline || (isError && data) || (jobs.isError && !jobs.isFetchNextPageError));
-  const synced = !!data && online && !savedVisit && sync.phase === 'idle' && !sync.pending && !sync.needsAttention;
+  const synced = !missingStep && !!data && online && !savedVisit && sync.phase === 'idle' && !sync.pending && !sync.needsAttention;
   const offlineDetail = sync.pending ? `${sync.pending} waiting` : 'Saved here';
   const attention = sync.needsAttention > 0 || !!current?.refusedReport;
   const equipment = equipmentName(job.asset);

@@ -14,7 +14,7 @@ import { jobDiagnosis } from '@/features/jobs/jobView';
 import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
-import { useSessionQuery } from '@/features/session/useSessionLive';
+import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
@@ -35,6 +35,7 @@ export default function JobDetailScreen() {
   const visitId = actions?.open && !view.pendingAsset && linked?.job_id === id &&
     (linked.status === 'active' || linked.status === 'concluded') ? linked.id : undefined;
   const visit = useSessionQuery(visitId);
+  const missingStep = useMissingStep(visit, linked);
   const unavailable = !!visitId && recordUnavailable(visit.error);
   const online = useOnline();
   const saved = !online || !!view?.offlineCopy;
@@ -158,7 +159,7 @@ export default function JobDetailScreen() {
     router.push({ pathname: '/job/[id]/close', params: { id: job.id } });
   }
 
-  const report = activeSession && open ? sessionDraftRoute(repairs, activeSession.id) : null;
+  const report = activeSession && open && !missingStep ? sessionDraftRoute(repairs, activeSession.id) : null;
   const resume = report ? () => router.push(report) : actions.close && repairs?.job[id] ? manualClose : null;
   let primary: { label: string; icon: 'camera-outline' | 'play' | 'arrow-right' | 'clipboard-check-outline' | 'file-document-outline'; onPress: () => void; disabled?: boolean } | null = null;
   if (view.rejectedChange) {
@@ -170,6 +171,8 @@ export default function JobDetailScreen() {
     primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
   } else if (unavailable || (visitId && !activeSession)) {
     primary = { label: 'Refresh job', icon: 'arrow-right', onPress: refreshJob };
+  } else if (open && activeSession && missingStep) {
+    primary = { label: 'Update visit', icon: 'arrow-right', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
   } else if (open && activeSession?.accepted && !report) {
     primary = { label: 'Review repair', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id: activeSession.id } }) };
   } else if (open && activeSession?.status === 'concluded') {
