@@ -10,7 +10,7 @@ import { equipmentName } from '@/ui/format';
 
 import { DirectoryResults } from './DirectoryResults';
 
-/** Finds a unit already on file by site, make, model or serial. */
+/** Finds a unit already on file by site, address, make, model or serial. */
 export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boolean; onClose: () => void; onPick: (asset: Asset) => void; onScan: () => void }) {
   const api = useApi();
   const { cache } = useData();
@@ -20,7 +20,7 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
       visible={visible}
       onClose={() => { setQ(''); onClose(); }}
       title="Choose a unit"
-      subtitle="Search by site, make, model or serial."
+      subtitle="Search by site, address, make, model or serial."
       footer={<Button label="Scan the nameplate instead" variant="ghost" icon="camera-outline" size="large" block onPress={onScan} />}
     >
       <TextField label="Search units" value={q} onChangeText={setQ} placeholder="e.g. Main St or 48TC" autoCorrect={false} maxLength={200} returnKeyType="search" testID="asset-search" />
@@ -33,7 +33,7 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
             depth={0.98}
             onPress={() => { setQ(''); onPick(asset); }}
             accessibilityRole="button"
-            accessibilityLabel={[equipmentName(asset), asset.site_name, asset.serial].filter(Boolean).join(', ')}
+            accessibilityLabel={[equipmentName(asset), asset.site_name, asset.site_address, asset.serial].filter(Boolean).join(', ')}
             style={styles.row}
             testID={`asset-${asset.id}`}
           >
@@ -41,12 +41,10 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
               <Icon name="hvac" size={22} tint={color.action.primary} />
             </View>
             <View style={styles.text}>
-              <Text variant="bodyStrong" numberOfLines={1}>
-                {equipmentName(asset)}
-              </Text>
-              <Text variant="footnote" tone="secondary" numberOfLines={1}>
-                {[asset.site_name, asset.serial ? `S/N ${asset.serial}` : null].filter(Boolean).join(' · ')}
-              </Text>
+              <Text variant="bodyStrong">{equipmentName(asset)}</Text>
+              {asset.serial ? <Text variant="footnote">{`S/N ${asset.serial}`}</Text> : null}
+              {asset.site_name ? <Text variant="footnote" tone="secondary">{asset.site_name}</Text> : null}
+              {asset.site_address ? <Text variant="footnote" tone="secondary">{asset.site_address}</Text> : null}
             </View>
             <Icon name="chevron-right" size={20} tint={color.text.muted} />
           </PressableScale>
@@ -57,7 +55,7 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingVertical: space.md, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
   icon: { width: 40, height: 40, borderRadius: 10, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 2 },
 });

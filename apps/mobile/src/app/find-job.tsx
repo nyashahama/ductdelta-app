@@ -27,9 +27,9 @@ function Match({ job }: { job: JobListItem }) {
   const { shortDate } = useWorkTime();
   const detail = useListedJob(job);
   if (recordUnavailable(detail.error)) return null;
-  const unit = job.pendingAsset ?? detail.data?.asset;
+  const unit = job.pendingAsset ?? detail.data?.asset ?? job.asset;
   const date = shortDate(job.closed_at ?? job.opened_at);
-  const reference = [date, job.external_ref, unit?.serial].filter(Boolean).join(' · ');
+  const reference = [unit?.site_address || job.draftAddress, date, job.external_ref, unit?.serial].filter(Boolean).join(' · ');
   return <JobRow job={job} detail={detail.data} reference={reference}
     onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} />;
 }
@@ -90,7 +90,7 @@ export default function FindJob() {
               action={<Button label="Try again" variant="ghost" onPress={() => void lookup.refetch()} />}>{describeError(lookup.error)}</Banner>}
           </>}
           ListEmptyComponent={failed ? undefined : loading ? <Loading label="Searching jobs" /> : !term ?
-            <Text tone="secondary">Find current and past visits by site, work order, fault, make, model or serial number.</Text> :
+            <Text tone="secondary">Find current and past visits by site, address, work order, fault, make, model or serial number.</Text> :
             <EmptyState icon="magnify" title="No matching jobs" message={offline ? 'Try another search or reconnect to search all jobs.' : 'Try a shorter name or part of the serial number.'} />}
           ListFooterComponent={!offline && !loading && lookup.hasNextPage ?
             <Button label={lookup.isFetchNextPageError ? 'Retry loading more jobs' : 'Load more jobs'} variant="quiet"

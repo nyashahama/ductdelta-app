@@ -38,6 +38,7 @@ export function MatchingUnit({ unit, saved, site, model, photo, checkLabel }: Pr
         <Text variant="callout" tone="secondary" selectable>
           {[unit.site_name, unit.serial ? `S/N ${unit.serial}` : null].filter(Boolean).join(' · ')}
         </Text>
+        {unit.site_address ? <Text variant="callout" tone="secondary" selectable>{unit.site_address}</Text> : null}
         {specs ? <Text variant="callout" tone="secondary">{specs}</Text> : null}
         {site && (site.kind === 'new' || site.id !== unit.site_id) ? (
           <Text variant="callout">This job will use the site on file instead of {site.name}.</Text>

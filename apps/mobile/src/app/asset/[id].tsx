@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AssetDetail } from '@/api/schemas';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { recordUnavailable } from '@/api/errors';
+import { SiteAddress } from '@/features/assets/SiteAddress';
 import { issuePreview } from '@/features/jobs/day';
 import { useAsset } from '@/features/jobs/queries';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
@@ -83,6 +84,7 @@ export default function AssetScreen() {
         {!full ? (
           <>
             {unit.site_name ? <Spec label="Location" value={unit.site_name} /> : null}
+            <SiteAddress address={unit.site_address} />
             {unit.refrigerant ? <Spec label="Refrigerant" value={unit.refrigerant} /> : null}
             {unit.voltage ? <Spec label="Power supply" value={unit.voltage} /> : null}
             <Spec label="Service manual" value={unit.has_manuals ? 'On file' : 'Unavailable'} onPress={unit.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: unit.id } }) : undefined} />

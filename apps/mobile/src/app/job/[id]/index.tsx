@@ -7,6 +7,7 @@ import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
+import { SiteAddress } from '@/features/assets/SiteAddress';
 import { issuePreview } from '@/features/jobs/day';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
@@ -53,6 +54,7 @@ export default function JobDetailScreen() {
   const waiting = !view.rejectedChange && (view.local || view.pendingClose || view.pendingAbandon || view.pendingCancel || !!pendingAsset);
   const unitName = equipmentName(pendingAsset ?? asset);
   const hasUnit = !!job.asset_id || !!pendingAsset;
+  const address = hasUnit ? (pendingAsset ?? asset)?.site_address : siteDraft?.address;
   const activeSession = session && (session.status === 'active' || session.status === 'concluded') ? session : null;
 
   async function chooseAsset(selected: Asset) {
@@ -215,6 +217,7 @@ export default function JobDetailScreen() {
             {unitName && unitName !== visitName ? <Text variant="subhead" tone="inverse">{unitName}</Text> : null}
           </View>
         </View>
+        <SiteAddress address={address} />
         {longIssue ? (
           <View style={styles.issue}>
             {place ? <Text variant="headline">Reported issue</Text> : null}

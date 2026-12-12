@@ -8,7 +8,8 @@ revision, device, OS, network conditions and result of each run.
 ## Build and server
 
 1. Release the matching API first. In particular the phone uses the detailed
-   jobs list and search, manufacturer and serial lookup, manual model IDs,
+   jobs list and search, site addresses and revisions, unit lookup by make
+   and serial, manual model IDs,
    voice symptom preview, equipment checks at start and close, and references
    to earlier answers and proposals during replay. Keep supporting the prior
    app while its users update. See [08 Interfaces](../design/08-interfaces.md).
@@ -41,7 +42,8 @@ text, VoiceOver or TalkBack and the keyboard open.
 | Technician action | What to verify |
 |---|---|
 | Sign in, change the email, use an older code, then use the newest code | Only the newest valid code opens Day. The correct technician, company and local workday appear. |
-| Find a work order from Day and a completed visit in History | Search by site, serial and fault. An unassigned viewer cannot use the assigned technician's diagnostic tools. |
+| Find a work order from Day and a completed visit in History | Search by site name, street, serial and fault, online and offline. An unassigned viewer cannot use the assigned technician's diagnostic tools. |
+| Choose between two sites with the same name | Confirm the street and full serial. Check that a changed or removed address reaches the offline job. Open Maps, return to the same job and copy the address. Repeat with no map app. No location permission is needed. |
 | Deny camera and microphone access, then allow each from Settings | Manual identification and typing remain available. Check the whole label, correct a serial, check the matching site and use the existing unit. |
 | Open a service manual and a fault code, then disconnect | Saved text, warnings and downloaded scans remain available. An interrupted scan download can be retried. |
 | Start a diagnosis with a photo and a spoken issue | Check and revise the transcript before starting. Confirm actual speech and upload providers work in staging. Test discard, background interruption and a typed answer. |
@@ -51,6 +53,7 @@ text, VoiceOver or TalkBack and the keyboard open.
 | Change the assigned unit before a queued repair sends | No repair attaches to the replacement unit. Review and copy the refused report in Needs attention. Check retry and discard separately. |
 | Edit a report on the phone and change it as a lead before saving | Both versions remain readable. Copy the unsaved edits. The other version remains intact. |
 | Revoke the phone from another session while a change waits | The next authenticated request expires access. A different technician cannot view or send the first user's work. Sign the first user back in and verify one accepted change. |
+| Stop the app during sign-out and restart offline | The previous account stays locked. After cleanup, sign in as a different technician and check that records, queued work and media do not cross accounts. |
 | Retire a test app version with unsent work and install the update over it | The old build blocks further use after HTTP 426. The updated build recovers the queue. Never uninstall or clear app storage during this test. |
 
 ## Recovery and timing

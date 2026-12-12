@@ -586,6 +586,11 @@ version for an unfinished choice of an existing site. Keep the selected
 unit on the job when the server confirms its ID and the next read fails.
 A pending selection replaces the previous unit and its destination.
 
+Show the full address on the job and unit when one is known. Only an
+explicit tap sends the address to Maps. Never request the phone’s location.
+Keep the address selectable, offer Copy address, and explain how to use it
+if the phone can’t open Maps. Mark clipboard content as sensitive on Android.
+
 Changing the scanned make or model removes the suggested
 catalogue match until the equipment is checked again on save.
 If a directory lookup times out, is limited or returns a server error,

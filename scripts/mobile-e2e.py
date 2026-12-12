@@ -290,6 +290,18 @@ def review_report(page, context, job_id, token):
     expect(page.get_by_text("Past visits", exact=True).or_(page.get_by_test_id("job-primary")).first).to_be_visible(timeout=WAIT)
 
 
+def check_unit_picker(page):
+    page.get_by_test_id("choose-asset").click(timeout=WAIT)
+    page.get_by_test_id("asset-search").fill("1200 Harbor")
+    unit = page.get_by_test_id("asset-" + day["asset"])
+    expect(unit).to_contain_text("1200 Harbor Way", timeout=WAIT)
+    serial = unit.get_by_text("S/N AC2291047", exact=True)
+    expect(serial).to_be_visible()
+    assert serial.evaluate("el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1")
+    shot(page, "04a-unit-picker")
+    page.get_by_role("button", name="Close sheet", exact=True).click()
+
+
 def manual_visit(page, context):
     step("keep a site through a restart and link equipment without signal")
     page.goto(base + "/")
@@ -306,7 +318,9 @@ def manual_visit(page, context):
     job_id = page.url.rsplit("/", 1)[-1]
     page.reload()
     expect(page.get_by_role("heading", name=site, exact=True).first).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("2 Orchard Lane", exact=True)).to_be_visible()
     context.set_offline(True)
+    check_unit_picker(page)
     page.get_by_role("button", name="Enter details manually").click()
     expect(page.get_by_test_id("site-chosen")).to_contain_text(site, timeout=WAIT)
     step("check a typed serial against units saved on this phone")
@@ -753,6 +767,8 @@ def field_day(page, context):
     page.get_by_test_id("find-job").click()
     lookup = page.get_by_test_id("job-search")
     target = page.get_by_test_id(f"job-{day['diagnose_job']}").filter(visible=True)
+    lookup.fill("1200 Harbor")
+    expect(target).to_contain_text("1200 Harbor Way", timeout=WAIT)
     lookup.fill("AC2291047")
     expect(target).to_be_visible(timeout=WAIT)
     expect(target).to_contain_text("Harbor View Dental", timeout=WAIT)
@@ -761,6 +777,12 @@ def field_day(page, context):
     audit(page, "find job")
     target.click()
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
+    destination = page.get_by_role("button", name="Open in Maps, 1200 Harbor Way", exact=True)
+    expect(destination).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Copy address", exact=True).click()
+    expect(page.get_by_text("Address copied", exact=True)).to_be_visible(timeout=WAIT)
+    assert page.evaluate("navigator.clipboard.readText()") == "1200 Harbor Way"
+    shot(page, "03b-address")
     back = page.get_by_role("button", name="Back", exact=True)
     expect(back).to_be_in_viewport(ratio=0.99)
     back.click()
@@ -774,9 +796,9 @@ def field_day(page, context):
     lookup.fill("no-such-site")
     expect(page.get_by_text("No matching jobs", exact=True)).to_be_visible(timeout=WAIT)
     context.set_offline(True)
-    lookup.fill("harbor")
+    lookup.fill("1200 harbor")
     expect(page.get_by_text("Searching saved jobs", exact=True)).to_be_visible(timeout=WAIT)
-    expect(target).to_be_visible(timeout=WAIT)
+    expect(target).to_contain_text("1200 Harbor Way", timeout=WAIT)
     lookup.fill("Weak cooling")
     expect(page.get_by_text("Weak cooling in the afternoon", exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "03a-saved-jobs")
@@ -880,6 +902,7 @@ def field_day(page, context):
     expect(page.get_by_role("button", name="Enter details manually")).to_be_in_viewport(ratio=1)
     shot(page, "04-job-without-unit")
     audit(page, "job")
+    check_unit_picker(page)
     page.get_by_test_id("job-primary").click()
     allow = page.get_by_test_id("allow-camera")
     shutter = page.get_by_test_id("shutter")
@@ -977,10 +1000,12 @@ def field_day(page, context):
         page.get_by_test_id("save-unit").click()
     expect(page.get_by_test_id("job-primary")).to_contain_text("View sync status", timeout=8000)
     expect(page.get_by_text("Maple Street Bakery", exact=True).filter(visible=True).first).to_be_visible()
+    expect(page.get_by_text("48 Maple Street", exact=True).filter(visible=True)).to_be_visible()
     assert len(held) == 1
     held.pop().continue_()
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
     expect(page.get_by_test_id("job-primary")).to_be_enabled(timeout=WAIT)
+    expect(page.get_by_role("button", name="Open in Maps, 48 Maple Street")).to_be_visible()
     shot(page, "07-job-with-unit")
     page.go_back()
 

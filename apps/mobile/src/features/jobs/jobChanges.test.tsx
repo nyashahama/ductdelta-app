@@ -1,9 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
+import { Linking, Platform } from 'react-native';
 
 import JobDetailScreen from '@/app/job/[id]/index';
 
 const mockSubmit = jest.fn();
+const mockCopy = jest.fn();
+const mockSiteDrafts = jest.fn();
+const mockVisit = jest.fn();
+jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mockCopy(...args) }));
 const mockToast = jest.fn();
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
@@ -16,7 +21,7 @@ jest.mock('@/api/ids', () => ({ uuidv7: () => 'mutation' }));
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit: mockSubmit } }) }));
 jest.mock('@/features/jobs/useJobScreen', () => ({
   useJobScreen: () => ({
-    view: { job: { id: 'job', version: 2, status: 'open', reported_fault: 'No cooling' } },
+    view: mockVisit(),
     actions: { mine: true, open: true, identify: true, cancel: true },
     query: { refetch: mockRefetch, isRefetching: false },
   }),
@@ -26,7 +31,7 @@ jest.mock('@/features/assets/AssetPicker', () => {
   return { AssetPicker: ({ visible, onPick }: { visible: boolean; onPick: (asset: { id: string }) => void }) =>
     visible ? <Button title="Select unit" onPress={() => { onPick({ id: 'unit' }); onPick({ id: 'unit' }); }} /> : null };
 });
-jest.mock('@/features/assets/siteDraft', () => ({ useSiteDrafts: () => ({}) }));
+jest.mock('@/features/assets/siteDraft', () => ({ useSiteDrafts: () => mockSiteDrafts() }));
 jest.mock('@/features/fix/repairIndex', () => ({ useRepairIndex: () => null }));
 jest.mock('@/features/sync/SyncBanner', () => ({ SyncBanner: () => null }));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
@@ -48,6 +53,57 @@ jest.mock('react-native-reanimated', () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockSubmit.mockReset();
+  mockSiteDrafts.mockReturnValue({});
+  mockVisit.mockReturnValue({ job: { id: 'job', version: 2, status: 'open', reported_fault: 'No cooling' } });
+});
+
+afterEach(() => { jest.restoreAllMocks(); });
+
+it.each([
+  ['android', 'geo:0,0?q='],
+  ['ios', 'https://maps.apple.com/?q='],
+] as const)('opens only the confirmed site on an explicit %s Maps tap', async (os, prefix) => {
+  jest.replaceProperty(Platform, 'OS', os);
+  const launch = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  const address = '21 Long & Main #3';
+  mockSiteDrafts.mockReturnValue({ data: { job: { name: 'Previous site', address: '31 Old St' } } });
+  mockVisit.mockReturnValue({ job: {
+    id: 'job', status: 'open', asset_id: 'unit', asset: { id: 'unit', site_address: address, site_name: 'Shop' },
+  } });
+  await render(<JobDetailScreen />);
+  expect(screen.getByText(address)).toBeTruthy();
+  expect(launch).not.toHaveBeenCalled();
+  expect(mockCopy).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Open in Maps, ' + address }));
+  expect(launch).toHaveBeenCalledWith(prefix + '21%20Long%20%26%20Main%20%233');
+  expect(launch).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the unsent address usable without a map app and handles a blocked clipboard', async () => {
+  jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no handler'));
+  const address = '19 Mill Street';
+  mockSiteDrafts.mockReturnValue({ data: { job: { name: 'Bakery', address } } });
+  mockCopy.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: /Open in Maps/ }));
+  expect(mockToast).toHaveBeenCalledWith(expect.stringMatching(/copy the address/i), 'warning');
+  const copy = screen.getByRole('button', { name: 'Copy address' });
+  await fireEvent.press(copy);
+  expect(mockToast).toHaveBeenCalledWith(expect.stringMatching(/couldn’t copy/i), 'warning');
+  await fireEvent.press(copy);
+  expect(mockCopy).toHaveBeenLastCalledWith(address, { android: { isSensitive: true } });
+  expect(mockToast).toHaveBeenLastCalledWith('Address copied');
+});
+
+it('never directs a technician to the last unit when the new selection has no address', async () => {
+  mockSiteDrafts.mockReturnValue({ data: { job: { name: 'Depot', address: '17 Old St' } } });
+  mockVisit.mockReturnValue({
+    job: { id: 'job', status: 'open', asset_id: 'old', asset: { id: 'old', site_address: '18 Old St' } },
+    pendingAsset: { id: 'new', manufacturer_text: 'Example', model_text: 'AT-5', site_address: '   ' },
+  });
+  await render(<JobDetailScreen />);
+  expect(screen.queryByRole('button', { name: /Open in Maps|Copy address/ })).toBeNull();
+  expect(screen.queryByText(/Old St/)).toBeNull();
 });
 
 it('accepts one unit per selection even when the picker fires twice before it closes', async () => {
