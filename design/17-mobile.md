@@ -584,6 +584,8 @@ Check saved changes before offering a shortcut to a visit or an earlier report.
 Keep the list available on a read failure, with a retry and no shortcut.
 On the active visit, show offline storage and the count waiting once in the
 header. Keep safety warnings above the step and within view on small phones.
+Start each new card or conclusion at the top, even if the previous answer
+was at the bottom. Keep the technician’s place when refreshing the same card.
 A rejected change still gets a separate, actionable alert.
 Request `view=day` to keep earlier unfinished diagnoses ahead of newer
 open visits. When another page exists, show All jobs in the selector so

@@ -412,6 +412,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
             </View>
           </ScrollView>
         ) : <ScrollView
+          // A new step must start at its warnings, even after answering at the bottom.
+          key={waiting ? 'pending' : view.card?.seq ?? view.position}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => {
