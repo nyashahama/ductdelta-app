@@ -57,6 +57,7 @@ export function Screen({
           tabIndex={Platform.OS === 'web' && scrollLabel ? 0 : undefined}
           accessibilityLabel={scrollLabel}
           contentContainerStyle={[padding, { paddingBottom: footer ? space.xxl : insets.bottom + space.xxxl }]}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           keyboardShouldPersistTaps="handled"
           // On web even scrolling a programmatically focused input into view dismisses it.
           keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}

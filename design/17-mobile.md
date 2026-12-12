@@ -499,7 +499,9 @@ end or a refused job remains in the list for review. Use the signed-in
 technician’s initials on Day and Profile. If a control’s artwork cannot load,
 show the matching glyph from the bundled icon font. Manual Page and Text tabs
 keep the 48 dp minimum. Let keyboard users scroll the job information even
-when the only available actions are in its footer. Behind white visit text,
+when the only available actions are in its footer. Keep the last field of a
+long form reachable while typing. The shared form scroller adjusts to the
+iOS keyboard. Android resizes the activity. Behind white visit text,
 keep a dark surface while a photo loads or is unavailable.
 
 The images bundled with Studio are illustrative artwork. The API supplies
