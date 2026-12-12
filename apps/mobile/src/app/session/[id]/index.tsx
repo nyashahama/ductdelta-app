@@ -27,6 +27,7 @@ import { VisitIssue, VisitNotes } from '@/features/session/VisitNotes';
 import { VisitGallery } from '@/features/session/VisitPhoto';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
+import { useReadingInput } from '@/features/session/useReadingInput';
 import { useSessionLive } from '@/features/session/useSessionLive';
 import { useSessionTools } from '@/features/session/useSessionTools';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
@@ -36,7 +37,7 @@ import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
-import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
+import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, Sheet, space, Text, useToast, type IconName } from '@/ui';
 import { chromeScale, type } from '@/ui/tokens';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
@@ -65,9 +66,6 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [correctionValue, setCorrectionValue] = useState<Quantity | null>(null);
   const [showHistory, setShowHistory] = useState(history === 'show');
   const repairs = useRepairIndex();
-  const [recentInput, setRecentInput] = useState<{ cardSeq: number; text: string; unit: Quantity['unit'] } | null>(null);
-  const [draftError, setDraftError] = useState(false);
-  const draftWrite = useRef(0);
   const [sentFor, setSentFor] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [alternative, setAlternative] = useState(true);
@@ -84,11 +82,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const requested = Number(reading);
   const reviewSeq = Number.isSafeInteger(requested) && requested > 0 && requested !== card?.seq ? requested : undefined;
   const review = useReadingDraft(id, reviewSeq);
-  const draft = recentInput && recentInput.cardSeq === card?.seq ? recentInput : savedDraft;
-  const readingValue = draft ? parseReading(draft.text) : null;
-  const quantity = draft && readingValue !== null ? { value: readingValue, unit: draft.unit } : null;
   const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
   const showCard = view?.position === 'card' && card !== null && !waiting;
+  const input = useReadingInput(card, draftQuery.save, showCard && !blocked);
+  const draft = input.draft ?? savedDraft;
+  const readingValue = draft ? parseReading(draft.text) : null;
+  const quantity = draft && readingValue !== null ? { value: readingValue, unit: draft.unit } : null;
   const savedVisit = online && sync.phase !== 'offline' && !!(query.data?._offline || job.data?._offline || query.isError || job.isError);
   const checkingDraft = showCard && card.kind === 'test' && draftQuery.status !== 'success';
   const instrument = showCard && card.kind === 'test' && !!draft?.text;
@@ -144,19 +143,6 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       </View>
     </View>
   );
-
-  function saveDraft(text: string, unit: Quantity['unit']) {
-    if (!card) return;
-    const input = { cardSeq: card.seq, text, unit };
-    const write = ++draftWrite.current;
-    setRecentInput(input);
-    setDraftError(false);
-    void draftQuery.save({ ...input, expected: card.expected, cardTitle: card.title, stepNumber: card.step_number }).then((saved) => {
-      if (!saved && draftWrite.current === write) setDraftError(true);
-    }).catch(() => {
-      if (draftWrite.current === write) setDraftError(true);
-    });
-  }
 
   if (blocked || !view) return blocked ?? <Loading label="Loading diagnosis" />;
 
@@ -367,7 +353,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       return;
     }
     const next = adjustReading(quantity, delta);
-    if (next !== null) saveDraft(next, quantity.unit);
+    if (next !== null) input.change(next, quantity.unit);
   }
 
   return (
@@ -423,10 +409,13 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
         >
           {instrument && card.safety.length > 0 ? <View style={styles.instrumentSafety}><SafetyNote card={card} /></View> : null}
-          {instrument ? <ReadingInstrument card={card} reading={quantity} draft={draft} saved={!!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
+          {instrument ? <ReadingInstrument card={card} reading={quantity} draft={draft} saved={!input.retry && !!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
           <View style={[styles.content, compact && styles.compact, instrument && styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
             {error ? <Banner tone="danger" title="That answer was not accepted">{error}</Banner> : null}
-            {draftError ? <Banner tone="danger" title="Couldn’t save the reading draft">Keep this screen open until you record the reading.</Banner> : null}
+            {input.retry && sheet !== 'reading' && <>
+              <Banner tone="danger" title="Couldn’t save the reading draft">Check your phone’s storage. Keep this visit open until the reading is saved or recorded.</Banner>
+              <Button label="Retry saving draft" icon="refresh" variant="secondary" block onPress={input.retry} />
+            </>}
 
             {showCard && card ? (
               <>
@@ -570,12 +559,20 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         </ScrollView>}
       </View>
 
+      {input.leaving && <Sheet visible title={input.leaving === 'saving' ? 'Saving reading' : 'Leave without saving?'} onClose={input.keep}
+        footer={<>
+          <Button label="Keep editing" block size="large" onPress={input.keep} />
+          {input.leaving === 'failed' && <Button label="Leave without saving" block variant="danger" onPress={input.discard} />}
+        </>}>
+        <Text>{input.leaving === 'saving' ? 'Waiting for this phone to save your reading.'
+          : 'Your latest changes will be lost. Any earlier draft saved on this phone will stay as it was.'}</Text>
+      </Sheet>}
       {previous && earlier && (!previous.response || Number.isSafeInteger(previous.response.seq)) && (
         <EarlierReading key={earlier.savedAt} step={previous} draft={earlier}
           onClose={() => setSheet(null)} discard={review.discard} />
       )}
       {card?.kind === 'test' && sheet === 'reading' ? (
-        <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName} initialText={draft?.text} initialUnit={draft?.unit} onChange={saveDraft} onSubmit={recordReading} />
+        <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName} initialText={draft?.text} initialUnit={draft?.unit} onChange={input.change} retrySave={input.retry} onSubmit={recordReading} />
       ) : null}
       {card && card.kind !== 'test' ? (
         <TextSheet

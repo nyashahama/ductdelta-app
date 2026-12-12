@@ -131,6 +131,21 @@ it('keeps the typed precision and unit visible on an unfinished instrument', asy
   expect(screen.getByTestId('instrument-value')).toHaveTextContent('2.00');
 });
 
+it('retries a failed draft without submitting it or resetting the open keypad', async () => {
+  const submit = jest.fn();
+  const props = { visible: true, card, onSubmit: submit, onClose: jest.fn() };
+  const view = await render(<ReadingSheet {...props} initialText="3.56" />);
+  await fireEvent.press(screen.getByTestId('key-7'));
+  const retry = jest.fn();
+  await view.rerender(<ReadingSheet {...props} initialText="3.56" retrySave={retry} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry saving draft' }));
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(submit).not.toHaveBeenCalled();
+  await view.rerender(<ReadingSheet {...props} />);
+  expect(screen.getByRole('header', { name: card.title })).toBeVisible();
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('3.567');
+});
+
 it('blocks an overlong entry until the technician corrects it', async () => {
   const submit = jest.fn();
   await render(<ReadingSheet visible card={card} initialText="0.12345678901234" onClose={jest.fn()} onSubmit={submit} />);

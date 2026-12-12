@@ -1097,6 +1097,12 @@ status, retry a delayed send or review a rejected change. Losing a signal
 must not move a choice or swap the measurement screen for a blank dial.
 Show the instrument when the technician has entered a value. Show
 “Draft saved” only after the value and unit reach local storage.
+If saving the latest digits or unit fails, keep them on screen. Offer retry
+on the keypad without moving its keys and on the step without submitting
+a reading. Back from a visit waits for a pending write. If it fails, let
+the technician keep editing or explicitly leave the unsaved change behind.
+Keep any previous saved value. A failed write cannot block a later check
+or prevent the removal of a visit the technician may no longer see.
 Keep the step number and test label together. Move a long previous
 value to its own line before breaking the step label.
 

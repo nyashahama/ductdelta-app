@@ -43,12 +43,13 @@ type Props = {
   initialUnit?: Unit;
   fixedUnit?: Unit;
   title?: string;
+  retrySave?: () => void;
   onChange?: (text: string, unit: Unit) => void;
   onSubmit: (quantity: Quantity, confirmedOutOfRange: boolean) => void;
 };
 
 /** The full-screen input keeps large, consistent targets for a gloved hand. */
-export function ReadingSheet({ visible, onClose, card, context, initial, previous, initialText, initialUnit, fixedUnit, title, onChange, onSubmit }: Props) {
+export function ReadingSheet({ visible, onClose, card, context, initial, previous, initialText, initialUnit, fixedUnit, title, retrySave, onChange, onSubmit }: Props) {
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { height, width, fontScale } = useWindowDimensions();
@@ -183,10 +184,18 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
         <View style={styles.screen}>
           <View style={[styles.header, compact && { minHeight: tight ? 48 : 56 }]}>
             <IconButton icon="arrow-left" label={backLabel} onPress={back} />
-            <Text variant={largeText ? 'smallStrong' : 'headline'} align="center" accessibilityRole="header" numberOfLines={largeText && available >= 525 ? 3 : 2} style={styles.flex}
-              accessibilityLabel={help ? 'Reading help' : title ?? card.title}>
-              {help ? 'Reading help' : title ?? (largeText && available < 510 ? `Step ${card.step_number}` : card.title)}
-            </Text>
+            <View style={styles.heading}>
+              <Text variant={largeText ? 'smallStrong' : 'headline'} align="center" accessibilityRole="header" numberOfLines={largeText && available >= 525 ? 3 : 2}
+                aria-hidden={!!retrySave && !help} style={retrySave && !help ? { opacity: 0 } : undefined}
+                accessibilityLabel={help ? 'Reading help' : title ?? card.title}>
+                {help ? 'Reading help' : title ?? (largeText && available < 510 ? `Step ${card.step_number}` : card.title)}
+              </Text>
+              {retrySave && !help && <PressableScale accessibilityRole="button" accessibilityLabel="Retry saving draft"
+                accessibilityLiveRegion="assertive" accessibilityHint="The latest reading is not saved."
+                onPress={() => { if (latest.current === entry) retrySave(); }} style={[StyleSheet.absoluteFill, styles.retry]}>
+                <Text variant="smallStrong" tone="danger" chrome align="center">Not saved · Retry</Text>
+              </PressableScale>}
+            </View>
             {help ? <View style={styles.spacer} /> :
               <IconButton icon="help-circle-outline" label="Reading help" onPress={() => setHelp(true)} />}
           </View>
@@ -275,6 +284,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F3F4F6' },
   screen: { flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 66, paddingHorizontal: 12, gap: 8 },
+  heading: { flex: 1, minHeight: 48, justifyContent: 'center' },
+  retry: { justifyContent: 'center', paddingHorizontal: 4, backgroundColor: color.danger.bg, borderRadius: 12 },
   spacer: { width: 48 },
   guidance: { gap: 12, paddingVertical: 8 },
   pinned: { paddingHorizontal: 24, paddingTop: 7 },
