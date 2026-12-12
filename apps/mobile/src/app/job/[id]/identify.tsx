@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, View, type TextInputInstance } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 import Animated, { Easing, FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -170,6 +170,8 @@ function Review({
   const insets = useSafeAreaInsets();
   const submit = useSubmit();
   const toast = useToast();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 348;
   const f = result?.fields;
   const [make, setMake] = useState(f?.manufacturer.value ?? '');
   const [model, setModel] = useState(f?.model.value ?? '');
@@ -304,11 +306,11 @@ function Review({
             {match ? <Text variant="callout" tone="secondary">
               {match.saved ? 'These details match a unit saved on this phone. Check its site before continuing.' : 'This manufacturer and serial number are on file. Review the unit or correct the details.'}
             </Text> : null}
-            <View style={styles.pair}>
-              <View style={styles.flex}>
+            <View style={stacked ? styles.stacked : styles.pair}>
+              <View style={!stacked && styles.flex}>
                 <TextField label="Refrigerant" value={refrigerant} onChangeText={setRefrigerant} flag={flag('refrigerant', refrigerant)} maxLength={20} autoCapitalize="characters" autoCorrect={false} placeholder="R-410A" />
               </View>
-              <View style={styles.flex}>
+              <View style={!stacked && styles.flex}>
                 <TextField label="Power supply" value={voltage} onChangeText={setVoltage} flag={flag('voltage', voltage)} maxLength={40} autoCorrect={false} placeholder="208-230/1/60" />
               </View>
             </View>
@@ -352,5 +354,6 @@ const styles = StyleSheet.create({
   reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.sm, paddingBottom: space.xs },
   spacer48: { width: 48 },
   pair: { flexDirection: 'row', gap: space.md },
+  stacked: { gap: space.lg },
   flex: { flex: 1 },
 });

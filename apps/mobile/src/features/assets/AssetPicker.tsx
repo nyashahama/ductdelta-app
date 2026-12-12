@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { listAssets } from '@/api/endpoints';
 import type { Asset } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
-import { Button, color, Icon, PressableScale, radius, Sheet, space, Text, TextField } from '@/ui';
+import { Button, color, Icon, PressableScale, radius, Sheet, space, Text } from '@/ui';
+import { SearchField } from '@/ui/SearchField';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 import { equipmentName } from '@/ui/format';
 
 import { DirectoryResults } from './DirectoryResults';
@@ -15,15 +17,19 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
   const api = useApi();
   const { cache } = useData();
   const [q, setQ] = useState('');
+  const field = useRef<TextInputInstance>(null);
+  const keyboardOpen = useKeyboardOpen();
+  const scan = <Button label="Scan the nameplate instead" variant="ghost" icon="camera-outline" size="large" block onPress={onScan} />;
   return (
     <Sheet
       visible={visible}
+      fillHeight
       onClose={() => { setQ(''); onClose(); }}
       title="Choose a unit"
-      subtitle="Search by site, address, make, model or serial."
-      footer={<Button label="Scan the nameplate instead" variant="ghost" icon="camera-outline" size="large" block onPress={onScan} />}
+      subtitle={keyboardOpen ? undefined : 'Search by site, address, make, model or serial.'}
+      footer={keyboardOpen ? null : scan}
     >
-      <TextField label="Search units" value={q} onChangeText={setQ} placeholder="e.g. Main St or 48TC" autoCorrect={false} maxLength={200} returnKeyType="search" testID="asset-search" />
+      <SearchField input={field} label="Search units" value={q} onChange={setQ} placeholder="Site or serial" maxLength={200} testID="asset-search" />
       <DirectoryResults<Asset> name="assets" visible={visible} search={q}
         fetchPage={(term, cursor) => listAssets(api, { q: term || undefined, cursor })}
         readSaved={term => cache.savedAssets(term)}
@@ -50,6 +56,7 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
           </PressableScale>
         )}
       />
+      {keyboardOpen && scan}
     </Sheet>
   );
 }

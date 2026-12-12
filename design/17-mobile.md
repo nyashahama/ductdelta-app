@@ -701,9 +701,12 @@ offline. Ask before replacing different text in a saved draft. Retain the
 rest of the report and keep the symptom out of navigation URLs. Explain
 that the photos and recording need a diagnosis before continuing without them.
 
-When searching for a site with the keyboard up, keep matches and their
-addresses directly under the search field. Move New site after the matches
-until the keyboard closes.
+Keep site and unit search fields stationary while the directory loads
+or filters. A result must not replace the search target under a finger.
+When the keyboard is up, keep matches and their addresses directly under
+the search field. Move New site or Scan the nameplate after the matches
+until the keyboard closes. Give the site name and electrical details a
+full row when large type or a narrow screen leaves too little space.
 
 For a job without equipment, keep one nameplate action and put the
 existing unit and manual entry options together. On short screens, reduce

@@ -1179,13 +1179,28 @@ def field_day(page, context):
     expect(matched).to_have_count(0)
     page.get_by_test_id("make").fill("Aurora Comfort")
     expect(matched).to_be_visible()
-    page.get_by_test_id("choose-site").click()
+    # The search box must not be replaced under a finger by an unrelated
+    # site when the directory arrives on a slow connection.
+    lookup = "**/v1/sites?*"
+    delayed = []
+    page.route(lookup, lambda route: delayed.append(route), times=1)
+    with page.expect_request(lookup, timeout=WAIT):
+        page.get_by_test_id("choose-site").click()
+    site_search = page.get_by_test_id("site-search")
+    expect(site_search).to_be_visible()
+    site_search.click(trial=True)
+    shot(page, "06a-site-loading")
+    before = site_search.bounding_box()
+    delayed[0].continue_()
     bakery = page.get_by_role("button", name=re.compile("^Maple Street Bakery"))
     expect(page.get_by_test_id("more-sites")).to_be_visible(timeout=WAIT)
+    after = site_search.bounding_box()
+    assert abs(before["y"] - after["y"]) <= 1, (before, after)
+    page.mouse.click(before["x"] + 25, before["y"] + before["height"] / 2)
+    expect(site_search).to_be_focused()
     expect(bakery).to_have_count(0)
     page.get_by_test_id("more-sites").click()
     expect(bakery).to_be_visible(timeout=WAIT)
-    site_search = page.get_by_test_id("site-search")
     site_search.fill("Not in the directory")
     page.get_by_role("button", name="Clear search", exact=True).click()
     expect(site_search).to_be_focused()

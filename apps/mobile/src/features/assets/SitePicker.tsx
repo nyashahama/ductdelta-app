@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import { listSites } from '@/api/endpoints';
 import type { Site } from '@/api/schemas';
@@ -23,6 +23,8 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
   disabled?: boolean;
 }) {
   const api = useApi();
+  const { width, fontScale } = useWindowDimensions();
+  const tight = width / fontScale < 344;
   const { cache } = useData();
   const keyboardOpen = useKeyboardOpen();
   const input = useRef<TextInputInstance>(null);
@@ -56,9 +58,11 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
       {value ? (
         <Card tone="outline" onPress={disabled ? undefined : () => setOpen(true)} accessibilityLabel={`Site: ${[value.name, value.address].filter(Boolean).join(', ')}. Change`} testID="site-chosen">
           <View style={styles.row}>
-            <View style={styles.icon}>
-              <Icon name="map-marker-outline" size={22} tint={color.action.primary} />
-            </View>
+            {!tight ? (
+              <View style={styles.icon}>
+                <Icon name="map-marker-outline" size={22} tint={color.action.primary} />
+              </View>
+            ) : null}
             <View style={styles.text}>
               <Text variant="bodyStrong">{value.name}</Text>
               {value.address ? (
@@ -66,10 +70,9 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
                   {value.address}
                 </Text>
               ) : null}
+              {tight ? <Text variant="subhead" tone="action" style={styles.change}>Change</Text> : null}
             </View>
-            <Text variant="subhead" tone="action" style={styles.change}>
-              Change
-            </Text>
+            {!tight ? <Text variant="subhead" tone="action" style={styles.change}>Change</Text> : null}
           </View>
         </Card>
       ) : (
@@ -78,6 +81,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
 
       <Sheet
         visible={open}
+        fillHeight={!creating}
         onClose={close}
         title={creating ? 'New site' : 'Choose site'}
         subtitle={keyboardOpen ? undefined : creating ? 'Saved with the unit, even offline.' : 'Where is this unit installed?'}

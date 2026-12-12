@@ -15,6 +15,7 @@ export function Sheet({
   title,
   subtitle,
   expanded,
+  fillHeight,
   children,
   footer,
   detail,
@@ -26,6 +27,8 @@ export function Sheet({
   title: string;
   subtitle?: string;
   expanded?: boolean;
+  /** Keep search and actions stationary as the number of results changes. */
+  fillHeight?: boolean;
   children?: ReactNode;
   footer?: ReactNode;
   /** Keep the sheet mounted behind a full-screen detail in this same dialog. */
@@ -75,6 +78,7 @@ export function Sheet({
             entering={SlideInDown.springify().damping(20).stiffness(220).reduceMotion(ReduceMotion.System)}
             style={[
               styles.sheet,
+              fillHeight && styles.stretch,
               expanded && styles.expandedSheet,
               short && styles.shortSheet,
               { paddingBottom: bottom },
@@ -93,7 +97,7 @@ export function Sheet({
             </View>
             <ScrollView
               ref={body}
-              style={styles.body}
+              style={fillHeight ? styles.stretch : styles.body}
               tabIndex={Platform.OS === 'web' ? 0 : undefined}
               accessibilityLabel={Platform.OS === 'web' ? title : undefined}
               contentContainerStyle={[styles.bodyContent, expanded && styles.expandedBody]}
@@ -134,6 +138,7 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: color.border.subtle, marginTop: space.sm, marginBottom: space.md },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.md },
   headerText: { flex: 1, gap: space.xs },
+  stretch: { flex: 1 },
   body: { flexGrow: 0 },
   bodyContent: { gap: space.sm, paddingBottom: space.md },
   footer: { paddingTop: space.md, gap: space.sm },
