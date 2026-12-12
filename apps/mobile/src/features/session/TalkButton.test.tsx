@@ -6,6 +6,7 @@ import { TalkButton } from './TalkButton';
 const mockClip = { uri: 'file:///clip.m4a', durationMs: 1400 };
 const mockRecord = jest.fn();
 const mockStop = jest.fn(async () => undefined);
+const mockCheck = jest.fn();
 const mockPermission = jest.fn();
 const mockMode = jest.fn();
 const mockToast = jest.fn();
@@ -18,6 +19,7 @@ const mockRecorder = {
 let mockEvent: ((event: { isFinished: boolean; hasError: boolean }) => void) | undefined;
 jest.mock('expo-audio', () => ({
   RecordingPresets: { HIGH_QUALITY: {} },
+  getRecordingPermissionsAsync: () => mockCheck(),
   requestRecordingPermissionsAsync: () => mockPermission(),
   setAudioModeAsync: (mode: unknown) => mockMode(mode),
   useAudioRecorder: (_: unknown, onEvent: typeof mockEvent) => { mockEvent = onEvent; return mockRecorder; },
@@ -39,6 +41,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 beforeEach(() => {
+  mockCheck.mockResolvedValue({ granted: true, canAskAgain: true });
   mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
   mockMode.mockResolvedValue(undefined);
 });
@@ -82,8 +85,47 @@ it('sends a held answer once on release and recovers from a failed stop', async 
   expect(mockSend).toHaveBeenCalledWith(mockClip);
 });
 
+it('uses an existing grant without reopening the system permission activity', async () => {
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  expect(mockPermission).not.toHaveBeenCalled();
+});
+
+it('waits for the permission activity to return, then requires an explicit send', async () => {
+  const subscriptions = jest.spyOn(AppState, 'addEventListener');
+  mockCheck.mockResolvedValueOnce({ granted: false, canAskAgain: true });
+  let allow!: () => void;
+  mockPermission.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve({ granted: true }); }));
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  const change = subscriptions.mock.calls.find(([name]) => name === 'change')?.[1];
+  await act(async () => { change?.('background'); });
+  expect(mockRecord).not.toHaveBeenCalled();
+  await act(async () => { change?.('active'); allow(); });
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Send recording')).toBeTruthy();
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+it('does not open the microphone if permission resolves in the background', async () => {
+  const subscriptions = jest.spyOn(AppState, 'addEventListener');
+  mockCheck.mockResolvedValueOnce({ granted: false, canAskAgain: true });
+  let allow!: () => void;
+  mockPermission.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve({ granted: true }); }));
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  const change = subscriptions.mock.calls.find(([name]) => name === 'change')?.[1];
+  await act(async () => { change?.('background'); allow(); });
+  await act(async () => { change?.('active'); });
+  expect(mockRecord).not.toHaveBeenCalled();
+  await tapVoice();
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+});
+
 it('never starts a recording when permission resolves after leaving', async () => {
   let allow!: () => void;
+  mockCheck.mockResolvedValueOnce({ granted: false, canAskAgain: true });
   mockPermission.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve({ granted: true }); }));
   const view = await render(<TalkButton onRecorded={mockSend} />);
   await fireEvent(screen.getByTestId('talk'), 'pressIn');
@@ -107,7 +149,7 @@ it('stops the microphone on background and does not submit interrupted audio', a
 
 it('offers the system settings for a blocked microphone and works after permission changes', async () => {
   const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
-  mockPermission.mockResolvedValueOnce({ granted: false, canAskAgain: false });
+  mockCheck.mockResolvedValueOnce({ granted: false, canAskAgain: false });
   await render(<TalkButton onRecorded={mockSend} />);
   await tapVoice();
   expect(mockRecord).not.toHaveBeenCalled();

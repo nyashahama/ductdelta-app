@@ -102,6 +102,8 @@ src/app/
     choice to send or discard. Leaving the step, backgrounding the app or
     an interruption stops recording without sending. Denied access offers
     Settings and an exit. A technician can always continue without voice.
+    Reuse an existing grant. After a new grant, start hands-free only
+    if the app is active and the technician is still on the same step.
     Before starting a diagnosis, let the technician review and correct
     a recording’s transcript, append it to the reported issue or replace it.
     Never start from a recording alone. Show that audio will be attached

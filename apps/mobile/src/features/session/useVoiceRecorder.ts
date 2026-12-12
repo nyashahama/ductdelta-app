@@ -1,4 +1,4 @@
-import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import { getRecordingPermissionsAsync, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -20,6 +20,7 @@ type Take = {
   deliver: (clip: VoiceClip) => void;
   interrupt: () => void;
   pressedAt: number;
+  asking: boolean;
   recording: boolean;
   handsFree: boolean;
   discarded: boolean;
@@ -34,6 +35,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
   const [phase, setPhase] = useState<Phase>('idle');
   const current = useRef<Take | null>(null);
   const focused = useRef(true);
+  const active = useRef(AppState.currentState !== 'background');
   const recorder = useAudioRecorder(voicePreset, event => {
     const take = current.current;
     if (take?.recording && !take.stopping && (event.hasError || event.isFinished || event.mediaServicesDidReset)) {
@@ -102,8 +104,12 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
   useFocusEffect(useCallback(() => {
     focused.current = true;
     if (!current.current) setPhase('idle');
+    active.current = AppState.currentState !== 'background';
     const sub = AppState.addEventListener('change', state => {
-      if (state === 'background' || (state === 'inactive' && current.current?.recording)) discard();
+      active.current = state === 'active';
+      // Android opens a temporary activity for the permission prompt.
+      // No audio is live yet. Check the app state again when it returns.
+      if (!active.current && !current.current?.asking) discard();
     });
     return () => {
       focused.current = false;
@@ -119,13 +125,22 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
   async function begin(take: Take) {
     let enabled = false;
     try {
-      const permission = await requestRecordingPermissionsAsync();
+      let permission = await getRecordingPermissionsAsync();
       if (take.discarded) return;
+      if (!permission.granted && permission.canAskAgain) {
+        take.asking = true;
+        // A system prompt can swallow the release of a long press.
+        take.handsFree = true;
+        permission = await requestRecordingPermissionsAsync();
+        take.asking = false;
+        if (take.discarded) return;
+      }
       if (!permission.granted) {
         if (!permission.canAskAgain) done(take, 'blocked');
         else toast('Allow microphone access to answer by voice.', 'warning');
         return;
       }
+      if (!active.current) return;
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       enabled = true;
       if (take.discarded) return;
@@ -152,7 +167,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
   function start(handsFree = false) {
     if (current.current || !focused.current || disabled) return;
     const take: Take = {
-      deliver: onRecorded, pressedAt: Date.now(), recording: false, discarded: false, stopping: false, handsFree,
+      deliver: onRecorded, pressedAt: Date.now(), asking: false, recording: false, discarded: false, stopping: false, handsFree,
       interrupt: () => {
         void finish(take, 'discard');
         toast('Recording interrupted. Try again or type your answer.', 'warning');
