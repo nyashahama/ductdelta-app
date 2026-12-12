@@ -1,6 +1,6 @@
 import '@/features/capture/preview.css';
 
-import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -13,6 +13,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError, ContractError, shortRateLimit } from '@/api/errors';
 import { useSession } from '@/auth/session';
 import { DataProvider } from '@/offline/DataProvider';
+import { onlineNow, subscribeNetwork } from '@/offline/network';
 import { color, EmptyState, IconButton, iconFont, Loading, Screen, ToastProvider, type } from '@/ui';
 import { useWorkCalendar, WorkTimeContext } from '@/ui/useWorkTime';
 
@@ -39,6 +40,11 @@ const queryClient = new QueryClient({
 });
 
 if (Platform.OS !== 'web') {
+  onlineManager.setEventListener((setOnline) => {
+    const unsubscribe = subscribeNetwork(setOnline);
+    setOnline(onlineNow());
+    return unsubscribe;
+  });
   focusManager.setEventListener((handleFocus) => {
     const subscription = AppState.addEventListener('change', (state) => handleFocus(state === 'active'));
     return () => subscription.remove();

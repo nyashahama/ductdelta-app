@@ -101,13 +101,15 @@ export default function Jobs() {
         {canSeeAll && <SegmentedControl testID="assigned" value={scope} onChange={setScope}
           options={[{ value: 'me', label: 'Mine' }, { value: 'anyone', label: 'Everyone' }]} />}
         <SyncBanner />
-        {jobs.data?._offline && online && <Banner title="Showing the saved list" tone="info">Pull down to refresh.</Banner>}
+        {jobs.data?._offline && online && <Banner title="Showing the saved list" tone="info">
+          {jobs.isFetching ? 'Checking for updates…' : jobs.error ? describeError(jobs.error) : 'Pull down to refresh.'}
+        </Banner>}
         {jobs.error && !jobs.data && <Banner title="Could not load jobs" tone="danger"
           action={<Button label="Try again" variant="ghost" onPress={() => void jobs.refetch()} />}>{describeError(jobs.error)}</Banner>}
         {failed && <Banner tone="danger" title="Could not read saved changes"
           action={<Button label="Try again" variant="ghost" onPress={retry} />}>Check the free space on this phone.</Banner>}
         <VisitSummary />
-        {jobs.isPending && <><JobRowSkeleton /><JobRowSkeleton /></>}
+        {jobs.isPending && !jobs.data && <><JobRowSkeleton /><JobRowSkeleton /></>}
         {jobs.data && !upcoming.length && !history.length && <FirstVisit />}
         {!!(upcoming.length || history.length) && <View style={styles.between}>
           <Text accessibilityRole="header" variant="title3">{online ? (items.length ? 'Up next' : 'No more visits') : 'Saved jobs'}</Text>

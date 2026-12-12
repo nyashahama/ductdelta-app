@@ -22,10 +22,16 @@ export function watchNetwork(): void {
     return;
   }
   started = true;
+  let eventSeen = false;
+  Network.addNetworkStateListener((state) => {
+    eventSeen = true;
+    publish(isOnline(state));
+  });
   Network.getNetworkStateAsync()
-    .then((state) => publish(isOnline(state)))
+    .then((state) => {
+      if (!eventSeen) publish(isOnline(state));
+    })
     .catch(() => undefined);
-  Network.addNetworkStateListener((state) => publish(isOnline(state)));
 }
 
 export function onlineNow(): boolean {

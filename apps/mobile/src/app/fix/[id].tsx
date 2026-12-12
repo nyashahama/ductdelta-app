@@ -39,6 +39,7 @@ export default function FixRecordScreen() {
   const handoff = useServiceSummary();
   const record = useQuery({
     queryKey: ['fix-record', id],
+    refetchOnReconnect: 'always',
     queryFn: ({ client, signal }) =>
       readVisit<FixRecord>(cache, client, ['fix-record', id], () => getFixRecord(api, id, signal), signal),
   });

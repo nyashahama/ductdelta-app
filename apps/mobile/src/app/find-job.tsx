@@ -58,8 +58,7 @@ export default function FindJob() {
     queryFn: async ({ pageParam, signal }) => {
       const startedAt = Date.now();
       const page = await listJobs(api, { assigned: scope, cursor: pageParam, q: term }, signal);
-      await saveJobPage(cache, client, null, page, startedAt, signal).catch(() => undefined);
-      return page;
+      return saveJobPage(cache, client, null, page, startedAt, signal);
     },
     getNextPageParam: page => page.next_cursor || undefined,
     retry: false,

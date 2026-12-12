@@ -535,9 +535,17 @@ Request job details with each page. Save every linked unit, session header
 and repair reference on that page, even for visits below the visible list.
 Keep a newer receipt or detail when a delayed page arrives. On older servers
 fetch missing job details individually. Searching and opening History use
-the same scoped records. Loading Day must not spend the API request allowance
-on a separate read of every row. On return from the background, refresh
-the workday as a list and keep the currently open visit up to date.
+the same scoped records. During a slow first load, show the signed-in
+technician's saved workday and job details while the requests continue.
+Label the saved copy, keep it readable through a temporary service outage
+and replace it when the server responds, even with an empty list. A denied
+visit must stay hidden during a retry.
+
+Loading Day must not spend the API request allowance on a separate read
+of every row. On return from the background or reconnection, refresh the
+workday as a list and keep the currently open visit up to date. Do this
+even when there is nothing to send. A network event takes precedence
+over an older connection check that finishes later.
 The other tabs keep a shortcut to the active visit or today’s latest report.
 New job is always available from the dock. Online and offline, add or remove
 each common report on its own line without replacing the customer's words.

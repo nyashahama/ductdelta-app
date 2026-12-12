@@ -1,12 +1,12 @@
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryFunctionContext } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryFunctionContext, type QueryKey } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import type { ApiClient } from '@/api/client';
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { Asset, AssetDetail, Job, JobDetail } from '@/api/schemas';
-import { isOffline } from '@/api/errors';
+import { ApiError, isOffline, recordUnavailable, retryableRead } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
-import { cachedRead, type Cache, type JobPage } from '@/offline/cache';
+import { cachedRead, type Cache, type Cached, type JobPage } from '@/offline/cache';
 import { savePageImages, type ManualDownload } from '@/offline/manualImages';
 import { deletePageImages, localPageImages } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
@@ -20,25 +20,64 @@ import { savedVisits, type Scope } from './jobSearch';
 import { dayManuals, loadDayManuals } from './manualDownloads';
 import { mergeJobs, type JobListItem } from './queuedJobs';
 
+type ReadState = { status: 'pending' | 'error' | 'success'; error: unknown; data: unknown };
+
+function canShowCopy(live?: ReadState) {
+  return !!live && !live.data && (live.status === 'pending' ||
+    (live.error instanceof ApiError && retryableRead(live.error)));
+}
+
+/** Fill a slow first load or an outage without satisfying the live request.
+ * An authoritative response always takes precedence. */
+function useOpeningCopy<T>(key: QueryKey, live: ReadState, read: () => Promise<T | null>) {
+  const { user } = useSignedIn();
+  const online = useOnline();
+  const enabled = canShowCopy(live);
+  const copy = useQuery({
+    queryKey: [...key, 'opening', user.id],
+    enabled,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      // Avoid flashing a saved list or reading every job twice on a fast link.
+      if (online && live.status === 'pending') await new Promise(resolve => setTimeout(resolve, 400));
+      if (signal.aborted || !canShowCopy(client.getQueryState(key))) return null;
+      return read();
+    },
+  });
+  return enabled ? copy.data ?? undefined : undefined;
+}
+
 export function useJobs(assigned: 'me' | 'anyone') {
   const api = useApi();
   const { cache } = useData();
   const client = useQueryClient();
+  const queryKey = ['jobs', assigned];
   const query = useInfiniteQuery({
-    queryKey: ['jobs', assigned],
+    queryKey,
+    refetchOnReconnect: 'always',
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => {
+    queryFn: async ({ pageParam, signal }): Promise<Cached<JobPage>> => {
       const startedAt = Date.now();
       const key = pageParam ? `jobs:${assigned}:${pageParam}` : `jobs:${assigned}`;
-      return cachedRead(
-        () => listJobs(api, { assigned, cursor: pageParam, view: 'day' }, signal),
-        () => cache.savedJobPage(key),
-        (page) => saveJobPage(cache, client, key, page, startedAt, signal),
-      );
+      try {
+        const page = await listJobs(api, { assigned, cursor: pageParam, view: 'day' }, signal);
+        return saveJobPage(cache, client, key, page, startedAt, signal);
+      } catch (error) {
+        if (!isOffline(error)) throw error;
+        const saved = await cache.savedJobPage(key);
+        if (!saved) throw error;
+        return saved;
+      }
     },
     getNextPageParam: page => page.next_cursor || undefined,
   });
-  const pages = query.data?.pages;
+  const opening = useOpeningCopy(queryKey, query, async () => {
+    const saved = await cache.savedJobPage(`jobs:${assigned}`);
+    return saved?.items.length ? { pages: [saved], pageParams: [null] } : null;
+  });
+  const pages = recordUnavailable(query.error) && !query.isFetchNextPageError
+    ? undefined : query.data?.pages ?? opening?.pages;
   const data = useMemo(() => pages && ({
     items: distinctJobs(pages),
     _offline: pages.find(page => page._offline)?._offline,
@@ -60,8 +99,7 @@ export function usePastVisits(scope: Scope) {
         try {
           const startedAt = Date.now();
           const page = await listJobs(api, { assigned: scope, cursor: pageParam, view: 'history' }, signal);
-          await saveJobPage(cache, client, null, page, startedAt, signal).catch(() => undefined);
-          return page;
+          return saveJobPage(cache, client, null, page, startedAt, signal);
         } catch (error) {
           if (pageParam || !isOffline(error)) throw error;
         }
@@ -102,13 +140,18 @@ function jobQuery(api: ApiClient, cache: Cache, id: string | undefined, listed?:
     // A page already contains each visit. Watch for local receipts, but
     // refresh these rows together on foreground, reconnect and pull-to-refresh.
     enabled: !!id && !listed?.local && listed?.fix_record_ids === undefined,
+    refetchOnReconnect: listed ? false : 'always' as const,
     queryFn: ({ client, signal }: QueryFunctionContext) =>
       readVisit<JobDetail>(cache, client, ['job', id!], () => getJob(api, id!, signal), signal),
   };
 }
 
 export function useJob(id: string | undefined) {
-  return useQuery(jobQuery(useApi(), useData().cache, id));
+  const { cache } = useData();
+  const options = jobQuery(useApi(), cache, id);
+  const query = useQuery(options);
+  const opening = useOpeningCopy(options.queryKey, query, async () => id ? cache.get<JobDetail>('cached_jobs', id) : null);
+  return { ...query, data: query.data ?? opening };
 }
 
 /** Also supports compact responses from servers without expanded lists. */

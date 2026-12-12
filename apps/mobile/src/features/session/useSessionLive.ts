@@ -106,6 +106,7 @@ export function useSessionQuery(id: string | undefined) {
   return useQuery({
     queryKey: ['session', id ?? ''] as SessionKey,
     enabled: !!id,
+    refetchOnReconnect: 'always',
     queryFn: ({ client, signal }) =>
       readVisit<SessionWithEvents>(cache, client, ['session', id!], () => getSession(api, id!, signal), signal),
     // Events only append: keep any the stream delivered that a fetch missed.

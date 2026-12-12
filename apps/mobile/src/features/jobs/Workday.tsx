@@ -26,7 +26,7 @@ function useDayData() {
   const preview = [...scheduled.slice(0, 25), ...history.slice(0, 5)].filter(j => !j.local);
   const queries = useJobDetails(preview);
   const details = new Map(queries.map((q, i) => [preview[i]!.id, q.data]));
-  useDayManuals(queries.map(q => q.data?.asset));
+  useDayManuals(jobs.isPending ? [] : queries.map(q => q.data?.asset));
   // A detailed page can resume a visit beyond the prefetch window without
   // mounting a separate query for every job on the phone.
   for (const job of merged) {

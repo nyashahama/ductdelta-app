@@ -20,6 +20,7 @@ function removeFromScreens(client: QueryClient, key: VisitKey) {
   // needs to show. Clear the old value and let the refusal reach the screen.
   if (client.getQueryData(key)) client.setQueryData(key, null);
   if (kind !== 'job') return;
+  client.setQueriesData({ queryKey: ['job', id, 'opening'] }, null);
   client.setQueriesData({ predicate: query => {
     const type = query.queryKey[0];
     const record = query.state.data as { job_id?: string } | undefined;

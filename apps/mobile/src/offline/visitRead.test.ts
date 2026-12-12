@@ -67,9 +67,9 @@ it.each(['jobs', 'job-search'])('does not restore a refused job from a late %s r
   client.setQueryData(key, { pages: [page], pageParams: [null] });
   let release!: () => void;
   const delayed = new Promise<void>(resolve => { release = resolve; });
-  let applied!: Promise<void>;
+  let applied!: Promise<unknown>;
   const request = client.fetchInfiniteQuery({
-    queryKey: key, initialPageParam: null,
+    queryKey: key, initialPageParam: null, getNextPageParam: () => undefined,
     queryFn: async ({ signal }) => {
       const startedAt = Date.now();
       await delayed;

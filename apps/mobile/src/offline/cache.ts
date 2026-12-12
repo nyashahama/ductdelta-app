@@ -135,7 +135,7 @@ export class Cache {
    * results have no page key but still give the phone usable visits. */
   async putJobPage(key: string | null, page: JobPage, startedAt: number, signal: AbortSignal) {
     return this.store.transaction(async db => {
-      if (signal.aborted || !await ownsData(db, this.userId)) return [];
+      if (signal.aborted || !await ownsData(db, this.userId)) return null;
       const savedAt = new Date().toISOString();
       // A slow list must not roll back a newer job or a receipt that arrived
       // while this request was in flight, including one at the same version.
@@ -150,12 +150,13 @@ export class Cache {
         await db.runAsync(`INSERT OR REPLACE INTO cached_jobs (id, payload_json, updated_at)
           SELECT json_extract(value, '$.id'), value, ? FROM json_each(?)`, [savedAt, JSON.stringify(fresh)]);
       }
+      const current = keep.size ? page.items.map(job => keep.get(job.id) ?? job) : page.items;
       if (key) {
-        const items = page.items.map(job => JobSchema.parse(keep.get(job.id) ?? job));
+        const items = current.map(job => JobSchema.parse(job));
         await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)',
           [`doc:${key}`, JSON.stringify({ payload: { ...page, items }, savedAt })]);
       }
-      return fresh;
+      return { fresh, current };
     });
   }
 

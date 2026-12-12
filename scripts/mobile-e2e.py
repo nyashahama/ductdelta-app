@@ -803,6 +803,39 @@ def resume_live_day(page, session_url):
     assert stream.value.headers.get("last-event-id") == "1"
 
 
+def open_slow_day(page):
+    step("open a saved job before the workday and visit requests finish")
+    job_id = day["diagnose_job"]
+    row = page.get_by_test_id(f"job-{job_id}")
+    lists = re.compile(r"/v1/jobs\?.*view=day")
+    visit = base + "/v1/jobs/" + job_id
+    pending = []
+    page.route(lists, lambda route: pending.append(route))
+    page.route(visit, lambda route: pending.append(route))
+    with page.expect_request(lists, timeout=WAIT):
+        page.goto(base + "/")
+    expect(row).to_be_visible(timeout=3000)
+    saved = page.get_by_text("Showing the saved list", exact=True)
+    expect(saved).to_be_visible()
+    shot(page, "03a-checking")
+    audit(page, "checking for newer jobs")
+    with page.expect_request(visit, timeout=WAIT):
+        row.click()
+    copy = page.get_by_text(re.compile("^Showing the copy saved"))
+    expect(copy).to_be_visible(timeout=3000)
+    expect(page.get_by_test_id("job-primary")).to_be_visible()
+    shot(page, "03b-opening")
+    page.unroute(lists)
+    page.unroute(visit)
+    with page.expect_response(lambda res: res.url == visit and res.ok, timeout=WAIT):
+        for route in pending:
+            route.continue_()
+    expect(copy).to_have_count(0, timeout=WAIT)
+    page.go_back()
+    expect(row).to_be_visible(timeout=WAIT)
+    expect(saved).to_have_count(0, timeout=WAIT)
+
+
 def retire_with_unsent_work(page, context):
     step("restart a retired build with one unsent job and no connection to the API")
     api_routes = "**/v1/**"
@@ -895,6 +928,7 @@ def field_day(page, context):
     expect(page.get_by_text(company_today, exact=True).first).to_be_visible(timeout=6000)
     shot(page, "03-jobs")
     audit(page, "jobs")
+    open_slow_day(page)
 
     step("open the exact model manual and a saved unit from a job")
     check_saved_history(page)
