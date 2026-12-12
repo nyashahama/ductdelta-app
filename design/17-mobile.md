@@ -564,8 +564,9 @@ including for codes and search fields. Keep the text and leave a visible
 keyboard alone. Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
 and the resend action together on short screens. When space is limited,
 move Check your email into the header and leave out the extra explanation.
-While entering digits, use
-the header to change the address. Show manual verification when all six
+With a short window or large text and the keypad open, use Email code,
+a short expiry hint and a resend countdown. While entering digits,
+use the header to change the address. Show manual verification when all six
 digits are present, while rate limited or with the keyboard closed.
 Short confirmations
 stay clear of the action footer.
@@ -918,8 +919,10 @@ Keep the search box still when the keyboard opens. Dismiss the previous
 input before choosing a site, taking a fault photo or reviewing a handoff.
 Show the full library match or recheck notice even at larger text sizes.
 
-On short screens, put the reported symptom ahead of decoration. If the
-technician edits it and then chooses Close without diagnosis, carry the
+On short screens, put the reported symptom ahead of decoration. When the
+full site name would be cut off by the navigation bar at large text sizes,
+show it above the symptom and use the header for the confirmation prompt.
+If the technician edits the symptom and then chooses Close without diagnosis, carry the
 edited text into the manual repair draft for that job and unit, including
 offline. Ask before replacing different text in a saved draft. Retain the
 rest of the report and keep the symptom out of navigation URLs. Explain

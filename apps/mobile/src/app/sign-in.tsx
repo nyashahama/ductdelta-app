@@ -19,9 +19,11 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
   const insets = useSafeAreaInsets();
-  const { height, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const submitting = useRef(false);
   const keyboardOpen = useKeyboardOpen();
+  const available = (height - insets.top - insets.bottom) / fontScale;
+  const shortCode = keyboardOpen && (available < 420 || width / fontScale < 292);
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState(process.env.EXPO_PUBLIC_PREVIEW_EMAIL ?? '');
   const [code, setCode] = useState('');
@@ -80,7 +82,9 @@ export default function SignIn() {
       if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) {
         setVerifyWait(e.retryAfterSeconds);
         setError('Too many attempts.');
-      } else setError(rejected ? 'Enter the newest code sent to the address above.' : describeError(e));
+      } else if (rejected) {
+        setError(shortCode ? 'Try the latest code.' : 'Enter the newest code sent to the address above.');
+      } else setError(describeError(e));
       setRetry(!rejected);
       if (rejected) setCode('');
       haptics.error();
@@ -109,15 +113,15 @@ export default function SignIn() {
   }, [step, changeEmail]);
 
   const verifyLabel = verifyWait ? 'Try again in ' + waitLabel(verifyWait) : retry ? 'Try sign-in again' : 'Verify & sign in';
-  const available = (height - insets.top - insets.bottom) / fontScale;
   const codeInHeader = keyboardOpen || available < 540;
   const compactCode = step === 'code' && (codeInHeader || height < 700 || available < 640);
   const compactEmail = step === 'email' && available < (keyboardOpen ? 640 : 510);
   const fieldOnly = compactEmail && keyboardOpen && apiConfigured;
+  const resendLabel = !cooldown ? 'Send a new code' : (shortCode ? 'Resend in ' : 'Send a new code in ') + waitLabel(cooldown);
   const welcome = step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen && !compactEmail;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      {step === 'code' && <TopBar title={codeInHeader ? 'Check your email' : 'Sign in'} backLabel={keyboardOpen ? 'Change email' : 'Back'} onBack={changeEmail} />}
+      {step === 'code' && <TopBar title={shortCode ? 'Email code' : codeInHeader ? 'Check your email' : 'Sign in'} backLabel={keyboardOpen ? 'Change email' : 'Back'} onBack={changeEmail} />}
       <ScrollView style={[styles.root, step === 'email' && !welcome && { marginTop: insets.top }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {welcome && <Photo kind="unit" style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
         <View style={[styles.panel, (compactCode || compactEmail) && styles.compact, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : compactEmail ? 20 : 36 }]}>
@@ -160,14 +164,14 @@ export default function SignIn() {
               if (digits.length === 6) void submit(digits);
             }} />
             {error ? <Text accessibilityLiveRegion="polite" tone="danger">{error}</Text>
-              : <Text tone="secondary">Enter the six digits within 10 minutes.</Text>}
+              : <Text tone="secondary">{shortCode ? 'Use within 10 min' : 'Enter the six digits within 10 minutes.'}</Text>}
             {!keyboardOpen && <ListRow title="Change email" icon="square-edit-outline" onPress={busy ? undefined : changeEmail} />}
             {!keyboardOpen && <View style={{ flex: 1 }} />}
             {(!keyboardOpen || code.length === 6 || !!verifyWait) && (
               <Button label={verifyLabel} size="large" block
                 loading={busy} disabled={code.length !== 6 || !!verifyWait} onPress={() => void submit(code)} />
             )}
-            <Button label={cooldown ? 'Send a new code in ' + waitLabel(cooldown) : 'Send a new code'}
+            <Button label={resendLabel}
               variant="quiet" disabled={busy || !!cooldown} onPress={sendCode} />
           </>}
         </View>

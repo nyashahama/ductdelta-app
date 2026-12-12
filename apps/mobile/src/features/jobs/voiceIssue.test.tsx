@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { Dimensions } from 'react-native';
+
 import { ApiError } from '@/api/errors';
 import StartDiagnosis from '@/app/job/[id]/start';
 
@@ -12,7 +14,7 @@ const mockRemove = jest.fn();
 const mockReplace = jest.fn();
 const mockApi = {};
 const mockClip = { uri: 'file:///issue.m4a', durationMs: 2000 };
-const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', has_manuals: true, model_text: '48TC', manufacturer_text: 'Aurora' } };
+const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', site_name: 'Harbor View Dental', has_manuals: true, model_text: '48TC', manufacturer_text: 'Aurora' } };
 
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
@@ -59,6 +61,17 @@ beforeEach(() => {
   mockCarry.mockResolvedValue({ kind: 'ready' });
   mockTranscript.mockResolvedValue({ text: 'A faint click', confidence: 0.97 });
   mockStart.mockResolvedValue({ session: { id: 'started' } });
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+it('keeps the full site beside the symptom when large text limits the navigation title', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
+  await render(<StartDiagnosis />);
+  expect(screen.getByRole('header', { name: 'Harbor View Dental' })).toBeVisible();
+  expect(screen.getByTestId('symptom')).toHaveDisplayValue('Warm air');
+  await fireEvent.press(screen.getByRole('button', { name: 'Find first check' }));
+  expect(mockStart).toHaveBeenCalledWith(mockApi, expect.objectContaining({ symptom: 'Warm air' }), expect.anything());
 });
 
 it('reviews a voice symptom and starts only after the technician confirms the combined text', async () => {

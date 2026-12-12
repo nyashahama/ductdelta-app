@@ -31,7 +31,8 @@ export default function StartDiagnosis() {
   const api = useApi();
   const { user } = useSignedIn();
   const { cache, store } = useData();
-  const { height, fontScale } = useWindowDimensions();
+  const { height, width, fontScale } = useWindowDimensions();
+  const narrow = width / fontScale < 300;
   const [handoff, setHandoff] = useState<'media' | 'changed' | 'failed' | { previous: string } | null>(null);
   const queryClient = useQueryClient();
   const online = useOnline();
@@ -169,13 +170,13 @@ export default function StartDiagnosis() {
 
   return (
     <>
-      <Stack.Screen options={{ title: asset?.site_name ?? 'Start diagnosis' }} />
+      <Stack.Screen options={{ title: narrow && asset?.site_name ? 'Confirm issue' : asset?.site_name ?? 'Start diagnosis' }} />
       <Screen
         topInset={false}
         secondaryAction={asset ? <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'} loading={stage === 'opening'} onPress={() => void manualReport()} /> : null}
         footer={
           <Button
-            label={stage === 'photos' ? 'Sending photos' : stage === 'starting' ? 'Finding a check' : 'Find the first check'}
+            label={stage === 'photos' ? 'Sending photos' : stage === 'starting' ? 'Finding a check' : narrow ? 'Find first check' : 'Find the first check'}
             iconRight="arrow-right"
             size="large"
             block
@@ -193,7 +194,9 @@ export default function StartDiagnosis() {
           </Banner>
         ) : null}
         {online && asset && !asset.has_manuals && <ManualHelp warning disabled={stage !== 'idle'} />}
-        <Text variant="display" accessibilityRole="header">Confirm the issue</Text>
+        <Text variant={narrow ? 'headline' : height < 640 ? 'title2' : 'display'} accessibilityRole="header">
+          {narrow && asset?.site_name ? asset.site_name : 'Confirm the issue'}
+        </Text>
         <TextField label="Reported symptom" value={text} editable={stage === 'idle'}
           onChangeText={value => { setConfirmed(job.asset_id ?? null); setSymptom(value); }} multiline maxLength={4000} placeholder="Describe what you see and hear" testID="symptom" style={styles.symptom} />
         {audioKey ? (

@@ -108,6 +108,23 @@ it('keeps one code heading and a route back to the entered address on a short sc
   expect(screen.getByTestId('email')).toHaveDisplayValue('Alex@example.test');
 });
 
+it('keeps a short expiry hint, resend timer and rejected code recovery with a large keypad', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
+  jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  mockVerify.mockRejectedValueOnce(new ApiError(401, { code: 'unauthorized' }));
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), 'Alex@example.test');
+  await fireEvent.press(screen.getByTestId('send-code'));
+  expect(screen.getByRole('header', { name: 'Email code' })).toBeVisible();
+  expect(screen.getByText('Use within 10 min')).toBeVisible();
+  expect(screen.getByRole('button', { name: /^Resend in [0-9]+s$/ })).toBeDisabled();
+  await fireEvent.changeText(screen.getByTestId('code'), '123456');
+  expect(screen.getByText('Try the latest code.')).toBeVisible();
+  expect(screen.getByTestId('code')).toHaveDisplayValue('');
+  await fireEvent.press(screen.getByRole('button', { name: 'Change email' }));
+  expect(screen.getByTestId('email')).toHaveDisplayValue('Alex@example.test');
+});
+
 it('keeps the rejection beside the digits and resend while the keypad is open', async () => {
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1 });
   jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
