@@ -53,9 +53,9 @@ export function Screen({
   banner?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
-  const padding = [styles.content, { paddingTop: topInset ? insets.top + space.lg : space.lg }, contentStyle];
+  const padding = [styles.content, contentStyle];
   return (
-    <View style={styles.root} testID={testID}>
+    <View style={[styles.root, topInset && { paddingTop: insets.top }]} testID={testID}>
       {banner}
       {scroll ? (
         <ScrollView
@@ -101,7 +101,7 @@ export function Footer({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
-  content: { paddingHorizontal: space.xxl, gap: space.lg, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  content: { paddingTop: space.lg, paddingHorizontal: space.xxl, gap: space.lg, width: '100%', maxWidth: 720, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.md, paddingTop: space.sm, paddingBottom: space.xs },
   headerText: { flex: 1, gap: 2 },
   footer: {

@@ -589,6 +589,11 @@ in reach. When offline, include past visits saved from other pages and
 accepted changes. Label that list. When the job but not its report is
 available, open the saved job and explain that the report needs a connection.
 
+Keep the scrolling region below the phone’s status bar, including on
+Day, the active visit and Profile. Leave space between Today and the
+date at large text sizes. Use a smaller heading style on narrow screens
+to make room for the visit warnings without shrinking their text.
+
 Keep Search and History within reach on an empty Day or when the list
 is temporarily unavailable. Leave room to create a job on a small phone.
 Distinguish no saved visits from an empty live schedule.

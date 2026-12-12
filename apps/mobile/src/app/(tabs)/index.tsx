@@ -72,7 +72,7 @@ export default function Jobs() {
   const { data: draft } = useNewJobDraft('day');
   const { jobs, failed, retry, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
   const { top } = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const compact = height < 700 || width < 360;
   const online = useOnline();
   if (!overview && target?.kind === 'session' && detail) {
@@ -84,9 +84,9 @@ export default function Jobs() {
   const hasVisits = upcoming.length > 0 || history.length > 0;
   const canBrowse = hasVisits || !!jobs.data || (!!jobs.error && retryableRead(jobs.error));
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
-  return (
+  const list = (
     <FlatList style={styles.root} windowSize={7} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}
-      contentContainerStyle={[styles.content, { paddingTop: top + 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
+      contentContainerStyle={[styles.content, { paddingTop: 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
       refreshControl={<RefreshControl refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()} tintColor={color.action.primary} />}
       ListHeaderComponent={<View style={[styles.header, compact && { gap: 9 }]}>
         <View style={styles.tools}>
@@ -99,7 +99,7 @@ export default function Jobs() {
           </PressableScale>
         </View>
         <View style={styles.between}>
-          <Text variant="hero" accessibilityRole="header">Today</Text>
+          <Text variant={width / fontScale < 250 ? 'display' : 'hero'} accessibilityRole="header">Today</Text>
           <Text variant="smallStrong" tone="secondary">{today}</Text>
         </View>
         {canSeeAll && <SegmentedControl testID="assigned" value={scope} onChange={setScope}
@@ -149,6 +149,8 @@ export default function Jobs() {
       </View>}
     />
   );
+  // The web refresh control inherits the list style. Inset their parent once.
+  return <View style={[styles.root, { paddingTop: top }]}>{list}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -158,7 +160,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { gap: 13 },
   find: { flexDirection: 'row', alignItems: 'center' },
-  between: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
+  between: { minHeight: 48, flexDirection: 'row', columnGap: 12, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   person: { height: 48, width: 48, alignItems: 'center', justifyContent: 'center' },
   status: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.surface },
   copy: { flex: 1, gap: 4 },

@@ -89,9 +89,11 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     : session.accepted ? () => router.push({ pathname: '/session/[id]/close', params: { id: sessionId } }) : resume;
   const heroHeight = card?.safety.length ? (small ? 210 : 252)
     : Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12)));
+  const titleSize = width / fontScale < 250 ? 'title3' : small ? 'title1'
+    : width < 390 || name.length > 17 ? 'display' : 'hero';
   const content = (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} testID={`job-${job.id}`}>
-      <View style={[styles.hero, small && styles.smallHero, { minHeight: heroHeight, paddingTop: top + 8 }]}>
+      <View style={[styles.hero, small && styles.smallHero, { minHeight: heroHeight - top, paddingTop: 8 }]}>
         <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.sky} />
         <View style={styles.shade} />
@@ -121,7 +123,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
             )}
           </View>
           {job.external_ref ? <Text variant="kicker" tone="inverse">{job.external_ref}</Text> : null}
-          <Text variant={small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero'} tone="inverse" accessibilityRole="header">{name}</Text>
+          <Text variant={titleSize} tone="inverse" accessibilityRole="header">{name}</Text>
           <View style={styles.meta}>
             <Icon name="map-marker-outline" size={17} tint={palette.white} />
             <Text variant="smallStrong" tone="inverse" numberOfLines={2} style={styles.shrink}>{equipment && equipment !== name ? equipment : job.reported_fault || 'Job details'}</Text>
@@ -169,7 +171,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     </ScrollView>
   );
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { paddingTop: top }]}>
       {content}
       <View style={[styles.action, small && { paddingHorizontal: 16 }]}>
         <Button block size="large" label={report ? 'Resume repair draft' : preview.action} iconRight="arrow-right"

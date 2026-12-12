@@ -1274,6 +1274,27 @@ def check_saved_results(page, context):
     shot(page, "03d-ready-to-search")
 
 
+def check_status_bar(page, item):
+    """A scrolled list must keep text and controls below the system icons."""
+    scroller = item.evaluate_handle("""node => {
+        while (node && !['scroll', 'auto'].includes(getComputedStyle(node).overflowY)) {
+            node = node.parentElement;
+        }
+        return node;
+    }""")
+    initial = scroller.evaluate("node => node.getBoundingClientRect().top")
+    chrome = page.context.new_cdp_session(page)
+    try:
+        chrome.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"top": 44}})
+        page.wait_for_function("([node, top]) => Math.abs(node.getBoundingClientRect().top - top - 44) <= 1",
+                               arg=[scroller, initial], timeout=3000)
+    finally:
+        chrome.send("Emulation.setSafeAreaInsetsOverride", {"insets": {}})
+        chrome.detach()
+    page.wait_for_function("([node, top]) => Math.abs(node.getBoundingClientRect().top - top) <= 1",
+                           arg=[scroller, initial], timeout=3000)
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -1346,6 +1367,7 @@ def field_day(page, context):
         timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short',
     }).format(new Date())""")
     expect(page.get_by_text(company_today, exact=True).first).to_be_visible(timeout=6000)
+    check_status_bar(page, page.get_by_role("heading", name="Today", exact=True))
     shot(page, "03-jobs")
     audit(page, "jobs")
     open_slow_day(page)
@@ -2610,6 +2632,7 @@ def field_day(page, context):
     step("check sync state and devices, then sign out")
     page.get_by_role("tab", name="Profile").click()
     expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
+    check_status_bar(page, page.get_by_test_id("sign-out"))
     shot(page, "26-me")
     audit(page, "me")
     review_devices(page, context)
