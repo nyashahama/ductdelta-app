@@ -54,7 +54,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const queueLabel = jobs.hasNextPage ? 'All jobs' : `${upcoming.length} ${upcoming.length === 1 ? 'job' : 'jobs'}`;
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
-  const { data, isPending, opening } = useSessionQuery(sessionId);
+  const { data, isPending, opening, isError } = useSessionQuery(sessionId);
   const { data: saved } = useReadingDraft(sessionId);
   const online = useOnline();
   const events = data?.events ?? [];
@@ -72,7 +72,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const stamp = draft?.savedAt ?? events.at(-1)?.created_at;
   const sync = useSyncState();
   const offline = !online || sync.phase === 'offline';
-  const synced = !offline && !sync.pending && !sync.needsAttention;
+  const savedVisit = !!(jobs.data?._offline || data?._offline || (isError && data) || (jobs.isError && !jobs.isFetchNextPageError));
+  const synced = !!data && online && !savedVisit && sync.phase === 'idle' && !sync.pending && !sync.needsAttention;
   const offlineDetail = sync.pending ? `${sync.pending} waiting` : 'Saved here';
   const attention = sync.needsAttention > 0 || !!current?.refusedReport;
   const equipment = equipmentName(job.asset);
@@ -104,7 +105,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
         </View>
         <PressableScale style={styles.site} onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })}
           accessibilityRole="button" accessibilityLabel={[`Job details for ${name}`, equipment !== name && equipment,
-            job.external_ref, offline && `Offline. ${offlineDetail}`].filter(Boolean).join('. ')}>
+            job.external_ref, offline ? `Offline. ${offlineDetail}` : savedVisit && 'Saved visit'].filter(Boolean).join('. ')}>
           <View style={[styles.meta, styles.status]} accessibilityLiveRegion="polite">
             {offline ? (
               <>
@@ -114,8 +115,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
               </>
             ) : (
               <>
-                <View style={styles.online} />
-                <Text variant="kicker" tone="inverse" chrome style={styles.shrink}>Visit in progress</Text>
+                {savedVisit ? <Icon name="history" size={16} tint={palette.white} /> : <View style={styles.online} />}
+                <Text variant="kicker" tone="inverse" chrome style={styles.shrink}>{savedVisit ? 'Saved visit' : 'Visit in progress'}</Text>
               </>
             )}
           </View>

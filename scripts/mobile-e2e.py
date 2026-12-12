@@ -812,10 +812,27 @@ def resume_live_day(page, session_url):
         data["events"] = data["events"][:1]
         route.fulfill(response=result, json=data)
 
-    page.route(path, before_card, times=1)
-    with page.expect_request(path + "/stream", timeout=WAIT) as stream:
+    pending = []
+    page.route(path, lambda route: pending.append(route), times=1)
+    with page.expect_request(path, timeout=WAIT):
         page.goto(base + "/")
+    saved = page.get_by_text("Saved visit", exact=True)
+    expect(page.get_by_test_id("visit-preview")).to_contain_text("Measure the fan side", timeout=3500)
+    shot(page, "10a-checking-visit")
+    expect(saved).to_be_visible()
+    expect(page.get_by_text("Synced", exact=True)).to_have_count(0)
+    expect(page.get_by_test_id("safety")).to_be_visible()
+    page.get_by_test_id(f"resume-{day['diagnose_job']}").click()
+    expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
+    expect(page.get_by_text("Showing the saved visit.", exact=True)).to_be_visible()
+    expect(page.get_by_text("Safety first", exact=True).filter(visible=True)).to_be_in_viewport()
+    shot(page, "10a-opening-visit")
+    page.go_back()
+    expect(saved).to_be_visible(timeout=WAIT)
+    with page.expect_request(path + "/stream", timeout=WAIT) as stream:
+        before_card(pending[0])
     assert stream.value.headers.get("last-event-id") == "1"
+    expect(saved).to_have_count(0, timeout=WAIT)
 
 
 def open_slow_day(page):

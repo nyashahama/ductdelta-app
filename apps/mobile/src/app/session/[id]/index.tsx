@@ -85,6 +85,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const quantity = draft && readingValue !== null ? { value: readingValue, unit: draft.unit } : null;
   const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
   const showCard = view?.position === 'card' && card !== null && !waiting;
+  const savedVisit = online && sync.phase !== 'offline' && !!(query.data?._offline || job.data?._offline || query.isError || job.isError);
   const instrument = showCard && card.kind === 'test' && (!!draft?.text || !online);
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
@@ -127,6 +128,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         <RoundAction icon="dots-horizontal" label="More actions" onPress={() => setSheet('menu')} dark={dark} testID="session-menu" />
       </View>
       {splitBar && unitLabelText}
+      {savedVisit && <Text variant="footnote" align="center" tone={dark ? 'inverse' : 'secondary'} accessibilityLiveRegion="polite">
+        Showing the saved visit.
+      </Text>}
     </View>
   );
 
@@ -379,6 +383,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => {
                 setDetachedAt(null);
                 void query.refetch();
+                if (job.data?._offline || job.isError) void job.refetch();
               }}
               tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
         >
@@ -654,6 +659,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       <HypothesesSheet visible={sheet === 'hypotheses'} onClose={() => setSheet(null)} hypotheses={view.hypotheses} />
       <MenuSheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title="Diagnosis" items={menu} />
       <VisitGallery sessionId={id} log={{ visible: showHistory, onClose: () => setShowHistory(false), subtitle: site ?? unitName }}>
+        {savedVisit && <Banner tone="info">Showing the saved visit log.</Banner>}
         <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); openCorrection(); }} />
         {view.symptom ? (
           <VisitIssue text={view.symptom} equipment={equipmentName(job.data?.asset)} serial={job.data?.asset?.serial} />

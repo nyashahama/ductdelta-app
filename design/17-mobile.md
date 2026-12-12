@@ -541,7 +541,9 @@ continue. Wait for the live session snapshot before opening the event
 stream so that its cursor matches the server response. Show a saved
 report and transcript during a slow read. Keep the edit action off that
 copy until the current report arrives and the technician can edit it.
-Label the saved copy, keep it readable through a temporary service outage
+Label the saved copy on Day and on the step itself. Keep the safety notes
+in view. Only show Synced when the live visit is available and the queue
+is clear. Keep the copy readable through a temporary service outage
 and replace it when the server responds, even with an empty list. A denied
 visit must stay hidden during a retry. If the server refuses the workday,
 forget the list and all its saved pages for that assignment filter. Keep
