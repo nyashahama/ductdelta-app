@@ -48,7 +48,7 @@ export default function SyncStatus() {
   } else if (drafts.isPending || drafts.isFetching) {
     status = { title: 'Checking saved work', message: 'Looking for drafts on this phone.', icon: 'clock-outline' };
   } else if (unfinished) {
-    status = { title: 'Drafts on this phone', message: 'No changes are waiting to send. Open a draft to finish it.', icon: 'pencil-outline' };
+    status = { title: 'Saved drafts', message: 'Nothing is waiting to send. Open a draft to finish it.', icon: 'pencil-outline' };
   } else if (!online) {
     status = { title: 'Offline', message: 'Nothing is waiting to send. Reconnect to check for updates.', icon: 'wifi-off' };
   } else {

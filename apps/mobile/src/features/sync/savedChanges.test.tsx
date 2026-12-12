@@ -226,7 +226,7 @@ it.each([0, 2])('distinguishes an empty queue with %i drafts when offline', asyn
   mockDraftCount.mockResolvedValue(count);
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
   await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
-  expect(await screen.findByRole('header', { name: count ? 'Drafts on this phone' : 'Offline' })).toBeVisible();
+  expect(await screen.findByRole('header', { name: count ? 'Saved drafts' : 'Offline' })).toBeVisible();
   expect(screen.getByText(count ? /Open a draft to finish it/ : /Nothing is waiting to send/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
   expect(screen.queryByText(/server confirms|All caught up/)).toBeNull();
