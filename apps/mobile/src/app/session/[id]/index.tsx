@@ -28,13 +28,14 @@ import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/ses
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
 import { useSessionLive } from '@/features/session/useSessionLive';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
-import { SyncBanner } from '@/features/sync/SyncBanner';
+import { VisitConnection } from '@/features/sync/SyncBanner';
 import { deleteUnusedCaptures } from '@/offline/captures';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
 import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
+import { chromeScale, type } from '@/ui/tokens';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
 
@@ -78,8 +79,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [deciding, setDeciding] = useState(false);
   const submitting = useRef(false);
 
-  const unitName = equipmentName(job.data?.asset) ?? 'Diagnosis';
-  const site = job.data?.asset?.site_name;
+  const unitName = equipmentName(job.data?.asset) || 'Diagnosis';
+  const site = job.data?.asset?.site_name?.trim() || undefined;
   const card = view?.awaiting ?? null;
   const savedDraft = draftForCard(draftQuery.data, card?.seq);
   const draft = recentInput && recentInput.cardSeq === card?.seq ? recentInput : savedDraft;
@@ -88,7 +89,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
   const showCard = view?.position === 'card' && card !== null && !waiting;
   const savedVisit = online && sync.phase !== 'offline' && !!(query.data?._offline || job.data?._offline || query.isError || job.isError);
-  const instrument = showCard && card.kind === 'test' && (!!draft?.text || !online);
+  const instrument = showCard && card.kind === 'test' && !!draft?.text;
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
   const correcting = sheet === 'correct' || sheet === 'correctPad';
@@ -124,25 +125,25 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     else router.replace('/(tabs)');
   }
 
-  const splitBar = !!site && site !== unitName && (compact || (width < 455 && fontScale > 1.25));
-  const unitLabelText = site && site !== unitName ? (
-    <Text variant="footnote" chrome style={[dark && styles.barDetail, splitBar && styles.unitRow]} tone="secondary" numberOfLines={2}>{unitName}</Text>
-  ) : null;
+  // Allow two lines at every text size, including while syncing offline work.
+  const connectionHeight = Math.max(48, 2 * type.footnote.lineHeight * Math.min(fontScale, chromeScale) + 10);
+  const narrowTitle = compact || (width < 455 && fontScale > 1.25);
   const bar = (
-    <View style={[styles.bar, { paddingTop: insets.top + 7 }, splitBar && styles.splitBar, dark && styles.barDark]}>
-      <View style={[styles.actionRow, splitBar && styles.tightRow]}>
+    <View style={[styles.bar, { paddingTop: insets.top + 7 }, narrowTitle && styles.narrowBar, dark && styles.barDark]}>
+      <View style={[styles.actionRow, narrowTitle && styles.tightRow]}>
         <RoundAction icon="chevron-down" label={inCorrection ? 'Back to check' : 'Back to visit'} onPress={inCorrection ? dismissCorrection : leave} dark={dark} />
         <View style={styles.barText}>
-          <Text variant={splitBar ? 'smallStrong' : 'headline'} chrome accessibilityRole="header" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
-          {!splitBar && unitLabelText}
+          <Text variant={narrowTitle ? 'smallStrong' : 'headline'} chrome accessibilityRole="header" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
         </View>
         <RoundAction icon="history" label="Visit log" onPress={() => setShowHistory(true)} dark={dark} testID="session-history" />
         <RoundAction icon="dots-horizontal" label="More actions" onPress={() => setSheet('menu')} dark={dark} testID="session-menu" />
       </View>
-      {splitBar && unitLabelText}
-      {savedVisit && <Text variant="footnote" align="center" tone={dark ? 'inverse' : 'secondary'} accessibilityLiveRegion="polite">
-        Showing the saved visit.
-      </Text>}
+      <View style={[styles.visitRow, { minHeight: connectionHeight }]}>
+        <Text variant="footnote" chrome style={[styles.flex, dark && styles.barDetail]} tone="secondary" numberOfLines={2}>
+          {site && site !== unitName ? unitName : 'Current visit'}
+        </Text>
+        <VisitConnection savedVisit={savedVisit} />
+      </View>
     </View>
   );
 
@@ -387,7 +388,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           </ScrollView>
         ) : editReading && correctable && editedQuantity ? (
           <ScrollView contentContainerStyle={styles.scroll}>
-            <ReadingInstrument card={correctable.card} reading={editedQuantity} online={online} saved={false} previous={responseText(originalAnswer)} />
+            <ReadingInstrument card={correctable.card} reading={editedQuantity} saved={false} previous={responseText(originalAnswer)} />
             <View style={[styles.content, compact && styles.compact, styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
               <Text variant="bodyStrong">{`The original ${responseText(correctable.response)} stays in the log. Check the new value before saving.`}</Text>
               <Citations card={correctable.card} compact />
@@ -416,9 +417,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
         >
           {instrument && card.safety.length > 0 ? <View style={styles.instrumentSafety}><SafetyNote card={card} /></View> : null}
-          {instrument ? <ReadingInstrument card={card} reading={quantity} online={online} saved={!!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
+          {instrument ? <ReadingInstrument card={card} reading={quantity} saved={!!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
           <View style={[styles.content, compact && styles.compact, instrument && styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
-            {(!waiting && (online || !instrument)) || sync.needsAttention > 0 ? <SyncBanner /> : null}
             {error ? <Banner tone="danger" title="That answer was not accepted">{error}</Banner> : null}
             {draftError ? <Banner tone="danger" title="Couldn’t save the reading draft">Keep this screen open until you record the reading.</Banner> : null}
 
@@ -759,11 +759,11 @@ function RoundAction({ icon, label, onPress, dark, testID }: { icon: IconName; l
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
   dark: { backgroundColor: color.offline.bg },
-  bar: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 11, backgroundColor: color.bg.canvas },
+  bar: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 16, backgroundColor: color.bg.canvas },
   actionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  splitBar: { paddingHorizontal: 12, gap: 3 },
+  narrowBar: { paddingHorizontal: 12 },
   tightRow: { gap: 5 },
-  unitRow: { paddingLeft: 53 },
+  visitRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, gap: 6 },
   barDark: { backgroundColor: color.offline.bg },
   barText: { flex: 1, minHeight: 48, justifyContent: 'center', gap: 2 },
   barDetail: { color: '#C6D0E2' },

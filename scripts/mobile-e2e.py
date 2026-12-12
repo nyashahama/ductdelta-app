@@ -215,6 +215,22 @@ nameplate_video(video)
 if shots:
     os.makedirs(shots, exist_ok=True)
 
+def check_coverage_change(page, context, name, *targets):
+    status = page.get_by_test_id("visit-connection")
+    targets[0].scroll_into_view_if_needed()
+    expect(status).to_contain_text("Synced", timeout=WAIT)
+    positions = [target.bounding_box() for target in targets]
+    for offline, label in [(True, "Offline"), (False, "Synced")]:
+        context.set_offline(offline)
+        expect(status).to_contain_text(label, timeout=WAIT)
+        expect(status).to_be_in_viewport(ratio=1)
+        for target, before in zip(targets, positions):
+            after = target.bounding_box()
+            assert all(abs(after[key] - before[key]) < 1 for key in before), (label, before, after)
+        if offline:
+            shot(page, name)
+
+
 def resume_after_idle(page):
     page.evaluate("""async () => {
         const now = Date.now;
@@ -921,7 +937,7 @@ def resume_live_day(page, session_url):
     expect(page.get_by_test_id("safety")).to_be_visible()
     page.get_by_test_id(f"resume-{day['diagnose_job']}").click()
     expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
-    expect(page.get_by_text("Showing the saved visit.", exact=True)).to_be_visible()
+    expect(page.get_by_test_id("visit-connection")).to_contain_text("Saved visit")
     expect(page.get_by_text("Safety first", exact=True).filter(visible=True)).to_be_in_viewport()
     shot(page, "10a-opening-visit")
     page.go_back()
@@ -1974,7 +1990,9 @@ def field_day(page, context):
     audit(page, "hypotheses sheet")
     page.get_by_role("button", name="Close sheet", exact=True).click()
     expect(page.get_by_text("What it might be")).to_have_count(0, timeout=WAIT)
-    page.get_by_test_id("enter-reading").click()
+    enter_reading = page.get_by_test_id("enter-reading")
+    check_coverage_change(page, context, "11c-connection", enter_reading)
+    enter_reading.click()
     expect(page.get_by_test_id("reading-sheet")).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("reading-sheet")).to_contain_text("Measure the fan side of the run capacitor")
     expect(page.get_by_test_id("reading-value")).to_have_text("—")
@@ -2116,6 +2134,10 @@ def field_day(page, context):
     expect(warning).to_be_in_viewport()
     expect(warning.get_by_text("Safety first", exact=True)).to_be_visible()
     shot(page, "13-step-ask")
+    step("keep answer targets in place when coverage changes")
+    correct = page.get_by_test_id("correct-last")
+    answer = page.get_by_test_id("choice-Spins freely")
+    check_coverage_change(page, context, "13a-connection", correct, answer)
     step("review a newer result from another phone before sending a correction")
     page.get_by_test_id("correct-last").click()
     page.get_by_role("button", name="Increase corrected reading").click()

@@ -6,8 +6,12 @@ import Attention from '@/app/sync/attention';
 import SyncStatus from '@/app/sync/index';
 import UpdateRequired from '@/app/update';
 
+import { VisitConnection } from './SyncBanner';
+
 const mockToast = jest.fn();
 const mockCopy = jest.fn();
+const mockOpen = jest.fn();
+const mockSync = jest.fn();
 const mockLeave = jest.fn();
 jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => mockToast }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: (message: string) => mockCopy(message) }));
@@ -18,13 +22,13 @@ jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
 jest.mock('@/offline/DataProvider', () => ({
   useData: () => ({ cache: { pageCount: async () => 2, draftCount: async () => 0 } }),
-  useSyncState: () => ({ pending: 0, needsAttention: 0, phase: 'idle' }),
+  useSyncState: () => mockSync(),
 }));
 jest.mock('@/auth/session', () => ({
   useSignedIn: () => ({ user: { id: 'tech', name: 'Tech' } }), useSession: () => ({ signOut: mockLeave }),
 }));
 const mockDismissTo = jest.fn();
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), router: { dismissTo: (target: unknown) => mockDismissTo(target) } }));
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), router: { push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
 jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
@@ -43,9 +47,31 @@ jest.mock('react-native-reanimated', () => ({
 beforeEach(() => {
   mockRetry.mockReset();
   mockCopy.mockReset();
+  mockOpen.mockReset();
+  mockSync.mockReturnValue({ pending: 0, needsAttention: 0, phase: 'idle' });
   mockDismissTo.mockReset();
   mockToast.mockReset();
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
+});
+
+it('keeps the saved visit distinct from confirmed, waiting and refused work', async () => {
+  const view = await render(<VisitConnection savedVisit />);
+  const chip = () => screen.getByTestId('visit-connection');
+  expect(chip()).toHaveTextContent('Saved visit');
+  expect(screen.queryByText('Synced')).toBeNull();
+  mockSync.mockReturnValue({ pending: 3, needsAttention: 0, phase: 'offline' });
+  await view.rerender(<VisitConnection savedVisit={false} />);
+  expect(screen.getByText('Offline')).toBeVisible();
+  expect(screen.getByText('3 waiting')).toBeVisible();
+  await fireEvent.press(chip());
+  expect(mockOpen).toHaveBeenLastCalledWith('/sync');
+  mockSync.mockReturnValue({ pending: 0, needsAttention: 1, phase: 'idle' });
+  await view.rerender(<VisitConnection savedVisit={false} />);
+  await fireEvent.press(screen.getByRole('button', { name: /1 change needs attention/ }));
+  expect(mockOpen).toHaveBeenLastCalledWith('/sync/attention');
+  mockSync.mockReturnValue({ pending: 0, needsAttention: 0, phase: 'idle' });
+  await view.rerender(<VisitConnection savedVisit={false} />);
+  expect(chip()).toHaveTextContent('Synced');
 });
 
 it.each([SyncStatus, Attention])('offers recovery if the queue cannot be read on %p', async (Page) => {

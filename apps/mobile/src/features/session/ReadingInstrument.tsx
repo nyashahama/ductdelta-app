@@ -46,10 +46,9 @@ function CompactScale({ gauge }: { gauge: NonNullable<ReturnType<typeof readingG
   );
 }
 
-export function ReadingInstrument({ card, reading, online, saved, previous }: {
+export function ReadingInstrument({ card, reading, saved, previous }: {
   card: StoredStepCard;
   reading: Quantity | null;
-  online: boolean;
   saved: boolean;
   previous?: string;
 }) {
@@ -66,12 +65,12 @@ export function ReadingInstrument({ card, reading, online, saved, previous }: {
   };
   const marker = gauge && gauge.marker !== null ? point(gauge.marker, 173) : null;
   const value = reading ? readingInputText(reading.value) : '—';
-  const status = previous ? `Was ${previous}` : !online ? 'On phone' : saved ? 'Draft saved' : null;
+  const status = previous ? `Was ${previous}` : saved ? 'Draft saved' : null;
 
   return (
     <View style={[styles.root, compact && styles.compact]} testID="step-card">
       <View style={styles.meta}>
-        <Text style={styles.code} chrome>{`${String(card.step_number).padStart(2, '0')}    /    ${online ? 'TEST' : 'OFFLINE'}`}</Text>
+        <Text style={styles.code} chrome>{`${String(card.step_number).padStart(2, '0')}    /    TEST`}</Text>
         {status ? <View style={styles.inline}><Icon name="check-all" tint={dial.aqua} size={18} /><Text variant="subhead" style={styles.status}>{status}</Text></View> : null}
       </View>
       <Text variant="title1" align="center" tone="inverse" accessibilityRole="header" testID="step-title" style={[styles.title, compact && { fontSize: 24, lineHeight: 29 }]}>{card.title}</Text>

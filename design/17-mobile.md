@@ -949,6 +949,14 @@ On the active step, the technician sees what to do before
 the assistant's likely cause. A source row includes the claim and opens its manual page
 or past fix. Unconfirmed sources say so.
 
+On a diagnosis, put the connection and queue status in the visit header.
+Keep it in view while scrolling the check. Reserve the same space for a
+saved visit, live data, offline work and sync trouble. Tap to see sync
+status, retry a delayed send or review a rejected change. Losing a signal
+must not move a choice or swap the measurement screen for a blank dial.
+Show the instrument when the technician has entered a value. Show
+“Draft saved” only after the value and unit reach local storage.
+
 The reading editor names the measurement above its blank readout. The unit selector sits below the digits. Twelve
 keys occupy four fixed rows of three, with at least 64 dp per key. Process
 even rapid sequences of digits in order. A tap on Record while a new value

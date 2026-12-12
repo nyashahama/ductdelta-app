@@ -14,7 +14,7 @@ function plural(n: number, word: string): string {
  * Persistent connection and outbox status (design/09-interaction.md): calm
  * while things send, loud only when a change needs a person.
  */
-export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
+function useSyncNotice(refusedReport?: string) {
   const online = useOnline();
   const sync = useSyncState();
   const { engine } = useData();
@@ -31,7 +31,7 @@ export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
     tone = 'sending';
   }
   if (!tone) {
-    return null;
+    return { sync, notice: null };
   }
 
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
@@ -72,6 +72,42 @@ export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
     },
   }[tone];
 
+  return { sync, notice: { tone, content } };
+}
+
+/** Keep the link in the header so a signal change cannot move an answer under a tap. */
+export function VisitConnection({ savedVisit }: { savedVisit: boolean }) {
+  const { sync, notice } = useSyncNotice();
+  const checking = savedVisit || sync.phase !== 'idle';
+  const content = notice?.content ?? (checking
+    ? { icon: 'cloud-outline' as const, title: savedVisit ? 'Saved visit' : 'Checking', detail: undefined, bg: color.info.bg, fg: color.info.text }
+    : { icon: 'check-all' as const, title: 'Synced', detail: undefined, bg: color.verified.bg, fg: color.verified.text });
+  const label = notice?.tone === 'attention' ? `${sync.needsAttention} to review`
+    : notice?.tone === 'retry' ? `Retry ${sync.pending}`
+    : notice?.tone === 'sending' ? `Sending ${sync.pending}`
+    : content.title;
+  const hint = notice?.tone === 'offline' && sync.pending ? `${sync.pending} waiting`
+    : notice && savedVisit ? 'Saved visit' : null;
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLiveRegion="polite"
+      accessibilityLabel={[content.title, content.detail, notice && savedVisit && 'Saved visit'].filter(Boolean).join('. ')}
+      onPress={notice?.content.onPress ?? (() => router.push('/sync'))}
+      testID="visit-connection" style={styles.link}>
+      <View style={[styles.badge, { backgroundColor: content.bg }]}>
+        <Icon name={content.icon} size={16} tint={content.fg} />
+        <View style={styles.label}>
+          <Text chrome variant="footnote" style={{ color: content.fg }} numberOfLines={hint ? 1 : 2}>{label}</Text>
+          {hint && <Text chrome variant="footnote" style={{ color: content.fg }} numberOfLines={1}>{hint}</Text>}
+        </View>
+      </View>
+    </PressableScale>
+  );
+}
+
+export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
+  const { notice } = useSyncNotice(refusedReport);
+  if (!notice) return null;
+  const { tone, content } = notice;
   const body = (
     <View style={[styles.bar, { backgroundColor: content.bg }]}>
       {tone === 'sending' ? <ActivityIndicator size="small" color={content.fg} /> : <Icon name={content.icon} size={22} tint={content.fg} />}
@@ -105,6 +141,9 @@ export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
 }
 
 const styles = StyleSheet.create({
+  link: { width: '43%', minHeight: 48, alignItems: 'flex-end', justifyContent: 'center' },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.button },
+  label: { flexShrink: 1 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.card, paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 56 },
   text: { flex: 1, gap: 1 },
 });
