@@ -2,7 +2,7 @@ import type { FixRecord, FixRecordInput, User } from '@/api/schemas';
 
 import { fixFromDraft, rowKey, toFixInput, type FixForm } from './fixForm';
 
-type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
+export type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
 export type FixPatch = Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>;
 
 export function canEditFix(record: EditAccess, user: Pick<User, 'id' | 'role'>, now = Date.now()): boolean {
@@ -26,6 +26,22 @@ export function fixFromRecord(record: Pick<FixRecord, 'root_cause' | 'action' | 
 export function toFixPatch(form: FixForm): FixPatch {
   const { root_cause, action, notes, fault_codes, parts_used, refrigerant } = toFixInput(form, { id: '', accepted: false });
   return { root_cause, action, notes, fault_codes, parts_used, refrigerant };
+}
+
+/** Preserve text as entered, including incomplete quantities that cannot
+ * be converted into a valid PATCH when another editor has already saved. */
+export function editSummary(form: FixForm): string {
+  const codes = [...form.fault_codes, form.pendingCode].filter(Boolean);
+  const fields = [
+    ['Confirmed cause', form.root_cause],
+    ['Work completed', form.action],
+    ['Service notes', form.notes],
+    ['Fault codes', codes.join(', ')],
+    ...form.parts.map(part => ['Part', [part.part_number, part.description, part.quantity && `Qty ${part.quantity}`].filter(Boolean).join(' · ')]),
+    ...form.refrigerant.map(row => ['Refrigerant', [row.refrigerant, row.recovered && `Recovered ${row.recovered} lb`,
+      row.charged && `Charged ${row.charged} lb`].filter(Boolean).join(' · ')]),
+  ];
+  return ['Unsaved repair edits', ...fields.filter(([, value]) => value).map(field => field.join('\n'))].join('\n\n');
 }
 
 export function refForParts(parts: FixRecord['parts_used']): string {

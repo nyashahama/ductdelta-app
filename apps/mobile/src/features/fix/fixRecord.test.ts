@@ -1,6 +1,6 @@
 import type { FixRecord } from '@/api/schemas';
 
-import { canEditFix, fixFromRecord, toFixPatch } from './fixRecord';
+import { canEditFix, editSummary, fixFromRecord, toFixPatch } from './fixRecord';
 
 const record = {
   id: 'record',
@@ -22,6 +22,17 @@ test('the author can edit before the deadline and before review', () => {
   const reviewed = { ...record, reviewed_at: record.editable_until };
   expect(canEditFix(reviewed, { id: 'technician', role: 'tech' }, 0)).toBe(false);
   expect(canEditFix(reviewed, { id: 'lead', role: 'lead' }, Date.parse('2026-12-13'))).toBe(true);
+});
+
+test('copies unsaved text exactly, including an unfinished part and a code not yet added', () => {
+  const original = fixFromRecord(record, null);
+  const text = editSummary({ ...original, action: 'My work', pendingCode: 'E4',
+    parts: [{ ...original.parts[0]!, quantity: '2,' }] });
+  for (const part of ['My work', record.root_cause, record.notes, 'FILTER', '2,', 'R-410A', 'F12', 'E4']) {
+    expect(text).toContain(part);
+  }
+  expect(text).not.toContain(record.action);
+  expect(text).not.toContain(original.parts[0]!.key);
 });
 
 test('editing a report preserves the parts and refrigerant and leaves immutable fields out of PATCH', () => {

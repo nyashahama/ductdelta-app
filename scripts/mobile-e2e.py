@@ -170,6 +170,17 @@ nameplate_video(video)
 if shots:
     os.makedirs(shots, exist_ok=True)
 
+def resume_after_idle(page):
+    page.evaluate("""async () => {
+        const now = Date.now;
+        Date.now = () => now() + 91000;
+        try {
+            window.dispatchEvent(new Event("visibilitychange"));
+            await new Promise(requestAnimationFrame);
+        } finally { Date.now = now; }
+    }""")
+
+
 def review_report(page, context, job_id, token):
     step("read a transcript link, edit the completed report and recover a lost save reply")
     _, job = api("GET", f"/v1/jobs/{job_id}", token)
@@ -222,6 +233,26 @@ def review_report(page, context, job_id, token):
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
     shot(page, "16e-report")
     audit(page, "edited repair")
+
+    step("spot a newer service report when returning to an unfinished edit")
+    page.get_by_role("button", name="Edit report").click()
+    expect(action).to_have_value(changed, timeout=WAIT)
+    draft = "Notes entered on this phone"
+    action.fill(draft)
+    latest = changed + " Filter inspected."
+    api("PATCH", path, token, {"action": latest}, {"If-Match": f'"{edited["version"]}"'})
+    with page.expect_response(base + path, timeout=WAIT):
+        resume_after_idle(page)
+    expect(save).to_have_count(0, timeout=WAIT)
+    expect(action).to_have_value(draft)
+    expect(page.get_by_text("This report changed while you were editing.", exact=False)).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Copy my edits").click()
+    copied = page.evaluate("navigator.clipboard.readText()")
+    assert draft in copied and latest not in copied and original["root_cause"] in copied
+    shot(page, "16f-newer-report")
+    page.get_by_role("button", name="View updated report", exact=True).click()
+    expect(page.get_by_text(latest, exact=True)).to_be_visible(timeout=WAIT)
+
     page.get_by_role("button", name=re.compile("^Back to (history|job)")).click()
     expect(page.get_by_text("Past visits", exact=True).or_(page.get_by_test_id("job-primary")).first).to_be_visible(timeout=WAIT)
 
@@ -437,14 +468,7 @@ def field_day(page, context):
     # needs an automatic refresh. Keep the clock advanced until the query
     # client finishes resuming paused mutations and checks its observers.
     with page.expect_response(lambda response: response.url.startswith(base + "/v1/jobs?"), timeout=WAIT):
-        page.evaluate("""async () => {
-            const now = Date.now;
-            Date.now = () => now() + 91000;
-            try {
-                window.dispatchEvent(new Event("visibilitychange"));
-                await new Promise(requestAnimationFrame);
-            } finally { Date.now = now; }
-        }""")
+        resume_after_idle(page)
     page.remove_listener("request", count_job_reads)
     assert not individual_reads, f"fetched {len(individual_reads)} individual jobs while loading Day and History"
     shot(page, "03-jobs")

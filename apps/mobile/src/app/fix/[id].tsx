@@ -10,7 +10,8 @@ import { useApi, useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
 import { ServiceSummary, useServiceSummary } from '@/features/fix/ServiceSummary';
 import { RepairDetails } from '@/features/fix/RepairDetails';
-import { canEditFix, refForParts } from '@/features/fix/fixRecord';
+import { refForParts } from '@/features/fix/fixRecord';
+import { useCanEditFix } from '@/features/fix/useCanEditFix';
 import { useAsset } from '@/features/jobs/queries';
 import { deriveSession } from '@/features/session/model';
 import { responseText } from '@/features/session/StepHistory';
@@ -45,6 +46,7 @@ export default function FixRecordScreen() {
     queryFn: ({ client, signal }) =>
       readVisit<FixRecord>(cache, client, ['fix-record', id], () => getFixRecord(api, id, signal), signal),
   });
+  const canEdit = useCanEditFix(record.data, user);
   const asset = useAsset(record.data?.asset_id);
   const session = useSessionQuery(record.data?.session_id ?? undefined);
 
@@ -152,7 +154,7 @@ export default function FixRecordScreen() {
         {fix.session_id ? (
           <ListRow icon="message-text-outline" title="Session transcript" subtitle={transcript ? `${steps.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}` : undefined} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
         ) : null}
-        {online && !fix._offline && canEditFix(fix, user) ? <ListRow icon="pencil-outline" title="Edit report" onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
+        {online && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title="Edit report" onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
         <SectionHeader title="Service summary" />
         <Text variant="callout" selectable>{fix.fsm_summary}</Text>
       </Screen>

@@ -19,7 +19,8 @@ import { outcomeLook } from '@/ui/format';
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
 import { FixRecordForm } from './FixRecordForm';
 import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm } from './fixForm';
-import { canEditFix, refForParts } from './fixRecord';
+import { refForParts } from './fixRecord';
+import { useCanEditFix } from './useCanEditFix';
 import { encodeRecheck } from './recheck';
 import { RepairDraftGate, useRepairDraft, type Restored } from './RepairDraft';
 import type { RepairContext } from './repairDraftStore';
@@ -166,6 +167,7 @@ function FixDone({ id, record, form, summary: preview, unitName, siteName, exter
   const online = useOnline();
   const { data: fix } = useQuery<FixRecord>({ queryKey: ['fix-record', id], initialData: record, enabled: false });
   const { rows, loaded, failed } = useOutboxRows();
+  const canEdit = useCanEditFix(fix, user);
   const waiting = !fix && rows.find(row => {
     if (!row.path.endsWith('/close')) return false;
     const report = parseBody(row).fix_record;
@@ -218,7 +220,7 @@ function FixDone({ id, record, form, summary: preview, unitName, siteName, exter
           <Divider />
           <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
-        {fix && online && canEditFix(fix, user) ? (
+        {fix && online && canEdit ? (
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Edit report"

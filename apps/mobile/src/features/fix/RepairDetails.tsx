@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import * as Clipboard from 'expo-clipboard';
 import { Stack } from 'expo-router';
 import { useRef, useState } from 'react';
 
@@ -13,7 +14,8 @@ import { Banner, Button, Screen, Text, useToast } from '@/ui';
 
 import { FixRecordForm } from './FixRecordForm';
 import { validateFix, type FixErrors } from './fixForm';
-import { canEditFix, fixFromRecord, toFixPatch } from './fixRecord';
+import { canEditFix, editSummary, fixFromRecord, toFixPatch } from './fixRecord';
+import { useCanEditFix } from './useCanEditFix';
 
 export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { fix: FixRecord; siteName?: string; unitRefrigerant: string | null; onDismiss: () => void }) {
   const api = useApi();
@@ -28,13 +30,22 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { f
   const [errors, setErrors] = useState<FixErrors>({});
   const [busy, setBusy] = useState(false);
   const request = useRef<{ key: string; fingerprint: string } | null>(null);
-  const allowed = canEditFix(fix, user);
+  const sending = useRef(false);
+  const [conflict, setConflict] = useState(false);
+  const changed = conflict || version !== fix.version;
+  const allowed = useCanEditFix(fix, user);
+
+  async function copyEdits() {
+    const copied = await Clipboard.setStringAsync(editSummary(form), { android: { isSensitive: true } }).catch(() => false);
+    toast(copied ? 'Edits copied' : 'Could not copy the edits. Select the text in each field.', copied ? 'success' : 'warning');
+  }
 
   async function save() {
+    if (sending.current || changed || !online || !canEditFix(fix, user)) return;
     const errors = validateFix(form, { symptomRequired: false });
     setErrors(errors);
     if (Object.keys(errors).length) return;
-    if (busy || !online || !canEditFix(fix, user)) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     const patch = toFixPatch(form);
@@ -52,11 +63,12 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { f
     } catch (err) {
       if (err instanceof ApiError && err.status === 412) {
         void queries.invalidateQueries({ queryKey: ['fix-record', fix.id] });
-        setError('This report changed while you were editing. Go back and reopen it before saving.');
+        setConflict(true);
       } else {
         setError(describeError(err));
       }
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -66,16 +78,21 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { f
       <Stack.Screen options={{ title: siteName ?? 'Repair report' }} />
       <Screen topInset={false} footer={
         <>
-          <Button label="Save changes" size="large" block loading={busy} disabled={!online || !allowed || version !== fix.version} onPress={() => void save()} testID="save-report" />
-          <Button label="Cancel" variant="quiet" block onPress={onDismiss} disabled={busy} />
+          {changed || !allowed ?
+            <Button label="Copy my edits" size="large" icon="content-copy" block onPress={() => void copyEdits()} /> :
+            <Button label="Save changes" size="large" block loading={busy} disabled={!online} onPress={() => void save()} testID="save-report" />}
+          <Button label={changed ? 'View updated report' : allowed ? 'Cancel' : 'Back to report'} variant="quiet" block onPress={onDismiss} disabled={busy} />
         </>
       }>
         <Text variant="display" accessibilityRole="header">Repair details</Text>
-        {!online ? <Banner tone="offline">Reconnect to edit the report.</Banner> : null}
-        {!allowed ? <Banner tone="unverified">The editing window has closed.</Banner> : null}
-        {error ? <Banner tone="danger">{error}</Banner> : null}
-        <FixRecordForm form={form} onChange={setForm} errors={errors} symptom="hidden" mode="edit" />
-        {user.role === 'tech' && allowed ? (
+        {changed || !allowed ? (
+          <Banner tone="danger" title={changed ? 'This report changed while you were editing.' : 'The editing window has closed.'}>
+            Copy your edits before leaving this screen. They won’t replace the saved report.
+          </Banner>
+        ) : !online ? <Banner tone="offline">Reconnect to edit the report.</Banner> : null}
+        {error && !changed && allowed ? <Banner tone="danger">{error}</Banner> : null}
+        <FixRecordForm form={form} onChange={next => { if (!sending.current) setForm(next); }} errors={errors} symptom="hidden" mode="edit" />
+        {user.role === 'tech' && allowed && !changed ? (
           <Banner tone="info">You can edit for 24 hours or until a lead reviews the report.</Banner>
         ) : null}
       </Screen>
