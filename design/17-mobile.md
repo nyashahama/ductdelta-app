@@ -609,6 +609,8 @@ contain, fetch the latest check even if the last visit read was recent.
 Withhold the old instructions, answers and proposed repair until the gap
 closes. Offer Update visit on Day and a retry from the visit. A newer
 streamed check is sufficient. Do not wait for the summary to catch up.
+While the last submitted answer is waiting for a check, keep listening
+from the last saved event, including when starting the diagnosis.
 Check saved changes before offering a shortcut to a visit or an earlier report.
 Keep the list available on a read failure, with a retry and no shortcut.
 On the active visit, show offline storage and the count waiting once in the

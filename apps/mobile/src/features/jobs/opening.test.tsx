@@ -410,3 +410,20 @@ it('withholds an older answer and loads a newer check even while the session que
   expect(result.current.review).toBeNull();
   expect(mockSession).toHaveBeenCalledTimes(1);
 });
+
+it('keeps the stream active for a pending answer even when the job already counts the next step', async () => {
+  const { client, wrapper: Queries } = await setup();
+  const session = { id: 's', job_id: job.id, status: 'active', step_count: 1, created_at: job.opened_at };
+  const active = { ...job, status: 'in_progress', session };
+  mockOutbox.all.mockResolvedValue([]);
+  mockPage.mockResolvedValue({ items: [active] });
+  client.setQueryData(['session', 's'], { ...session, events: [
+    { id: 'e', seq: 1, actor: 'tech', kind: 'symptom', created_at: job.opened_at, payload: { v: 1, text: 'Fan stopped' } },
+  ] });
+  const wrapper = ({ children }: { children: ReactNode }) => <Queries><WorkdayProvider>{children}</WorkdayProvider></Queries>;
+  const { result } = await renderHook(useWorkday, { wrapper });
+  await waitFor(() => expect(result.current.target?.id).toBe('s'));
+  expect(result.current.session.pending).toBe(true);
+  expect(result.current.missingStep).toBe(false);
+  expect(mockSession).not.toHaveBeenCalled();
+});

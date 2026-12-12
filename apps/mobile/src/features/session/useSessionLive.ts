@@ -19,7 +19,7 @@ import type { AttachmentInput, OutboxRow } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
 
 import { cardEvent, errorEvent, mergeEvents, queuedEvents } from './events';
-import { deriveSession, storedCard } from './model';
+import { deriveSession } from './model';
 import { followStream, type StreamFrame } from './stream';
 
 export type ProgressStep = { stage: ProgressStage; detail?: string; at: number };
@@ -133,11 +133,10 @@ export function useMissingStep(visit: ReturnType<typeof useSessionQuery>, summar
     ? Math.max(summary.step_count ?? 0, data.step_count ?? 0) : 0;
   const missing = useMemo(() => {
     if (!data || required < 1) return false;
-    for (let i = data.events.length - 1; i >= 0; i--) {
-      const event = data.events[i]!;
-      if (event.kind === 'step_card') return (storedCard(event)?.step_number ?? 0) < required;
-    }
-    return true;
+    // A waiting visit has no question to withdraw. It must keep listening
+    // from the last saved event, even if the job already counts the answer.
+    const view = deriveSession(data.events, data.status);
+    return !view.pending && (view.card?.step_number ?? 0) < required;
   }, [data, required]);
 
   // A recently loaded session normally gets no new request for 20 s.
