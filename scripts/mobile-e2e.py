@@ -603,6 +603,10 @@ def review_devices(page, context):
     def drop_reply(route):
         reply = route.fetch()
         assert reply.status == 204
+        # The first read to reconcile the lost acknowledgement is throttled.
+        page.route(base + "/v1/auth/sessions", lambda read: read.fulfill(
+            status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
+        ), times=1)
         route.abort("connectionreset")
 
     page.route(base + "/v1/auth/sessions/" + device_id, drop_reply, times=1)

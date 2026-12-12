@@ -87,7 +87,8 @@ export function verifySignIn(api: ApiClient, email: string, code: string, device
 
 export const signOut = (api: ApiClient) => api.request('POST', '/v1/auth/sign-out', { schema: empty, timeoutMs: 5_000, signingOut: true });
 export const getMe = (api: ApiClient) => api.get('/v1/me', MeSchema);
-export const listDevices = (api: ApiClient) => api.get('/v1/auth/sessions', z.object({ items: z.array(AuthSessionSchema) }));
+export const listDevices = (api: ApiClient, signal?: AbortSignal) =>
+  api.get('/v1/auth/sessions', z.object({ items: z.array(AuthSessionSchema) }), { signal });
 export const revokeDevice = (api: ApiClient, id: string) =>
   api.request('DELETE', `/v1/auth/sessions/${id}`, { schema: empty });
 

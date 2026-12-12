@@ -20,25 +20,31 @@ export default function Devices() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<AuthSession | null>(null);
-  const devices = useQuery({ queryKey: ['devices'], queryFn: () => listDevices(api), enabled: online, staleTime: 0 });
+  const devices = useQuery({ queryKey: ['devices'], queryFn: ({ signal }) => listDevices(api, signal), enabled: online, staleTime: 0 });
   const revoke = useMutation({
     mutationFn: async (id: string) => {
       try {
         await revokeDevice(api, id);
+        return 'removed';
       } catch (error) {
         // The phone can lose the reply after the server has signed it out.
         if (!(error instanceof NetworkError || (error instanceof ApiError && error.status === 404))) throw error;
-        const active = await listDevices(api);
-        if (active.items.some(session => session.id === id)) throw error;
+        // Replace any pre-revocation read. Only this fresh query can
+        // confirm the result, including after a short Retry-After.
+        const active = await devices.refetch({ cancelRefetch: true, throwOnError: true });
+        if (!active.isSuccess || active.data.items.some(session => session.id === id)) throw error;
+        return 'verified';
       }
     },
-    onSuccess: (_, id) => {
-      void queryClient.cancelQueries({ queryKey: ['devices'] });
-      queryClient.setQueryData<{ items: AuthSession[] }>(['devices'], current =>
-        current && { items: current.items.filter(session => session.id !== id) });
+    onSuccess: (result, id) => {
+      if (result === 'removed') {
+        void queryClient.cancelQueries({ queryKey: ['devices'] });
+        queryClient.setQueryData<{ items: AuthSession[] }>(['devices'], current =>
+          current && { items: current.items.filter(session => session.id !== id) });
+        void queryClient.invalidateQueries({ queryKey: ['devices'] });
+      }
       haptics.success();
       toast('Signed out of that device');
-      void queryClient.invalidateQueries({ queryKey: ['devices'] });
       setSelected(null);
     },
   });
@@ -70,6 +76,7 @@ export default function Devices() {
       >
         {selected ? (
           <>
+            {revoke.error ? <Banner tone="danger">{describeError(revoke.error)}</Banner> : null}
             <DetailIntro
               icon="logout"
               tone="danger"
@@ -78,7 +85,6 @@ export default function Devices() {
                 ? 'This device will need a new code. Unsent work stays there until you sign back in.'
                 : 'Reconnect to sign out this device. Your unsent work stays there.'}
             />
-            {revoke.error ? <Banner tone="danger">{describeError(revoke.error)}</Banner> : null}
           </>
         ) : !online ? (
           <DetailIntro icon="wifi-off" title="Connect to see devices" message="You can manage signed-in devices when you’re online. Your offline work stays on this phone." />
