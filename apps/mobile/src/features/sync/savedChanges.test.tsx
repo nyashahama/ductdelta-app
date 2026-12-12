@@ -341,6 +341,42 @@ it('warns about unsent work without confirming a stale queue during an update', 
   expect(screen.queryByText(/1 unsent change/)).toBeNull();
 });
 
+const refusedCancel = {
+  id: 'cancel', status: 'needs_attention', last_status_code: 412, created_at: '2026-12-02T12:30:00Z',
+  path: '/v1/jobs/office/cancel', resource_id: 'office', method: 'POST', body_json: '{}',
+  server_current: JSON.stringify({ id: 'office', reported_fault: 'Front desk called' }),
+};
+
+it('names each refused cancellation in the list and selects the matching one', async () => {
+  const second = {
+    ...refusedCancel, id: 'second', path: '/v1/jobs/kitchen/cancel', resource_id: 'kitchen',
+    server_current: JSON.stringify({ id: 'kitchen', reported_fault: 'Freezer leak' }),
+  };
+  mockRows.mockReturnValue({ rows: [refusedCancel, second], loaded: true, failed: false });
+  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SyncStatus /></QueryClientProvider>);
+  expect(screen.getByRole('button', { name: /Cancel a job.*Front desk called/ })).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: /Cancel a job.*Freezer leak/ }));
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'second' } });
+});
+
+it.each([409, 412])('opens the original job after a %i cancellation conflict without retrying', async last_status_code => {
+  mockRows.mockReturnValue({ rows: [{ ...refusedCancel, last_status_code }], loaded: true, failed: false });
+  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  expect(screen.getByText(/cancellation.*discard/i)).toBeVisible();
+  expect(screen.queryByTestId('attention-retry')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'View job' }));
+  expect(mockDismissTo).toHaveBeenCalledWith({ pathname: '/job/[id]', params: { id: 'office' } });
+  expect(mockRetry).not.toHaveBeenCalled();
+});
+
+it.each([{ last_status_code: 403 }, { resource_id: 'different' }])('keeps inaccessible or mismatched jobs out of review %j', async change => {
+  mockRows.mockReturnValue({ rows: [{ ...refusedCancel, ...change }], loaded: true, failed: false });
+  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  await fireEvent.press(screen.getByTestId('attention-details'));
+  expect(screen.queryByText(/Front desk called/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'View job' })).toBeNull();
+});
+
 it('recovers the refused correction and opens that diagnosis without replaying stale input', async () => {
   const change = {
     id: 'edit', status: 'needs_attention', last_status_code: 409, created_at: '2026-12-02T12:30:00Z',

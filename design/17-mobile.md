@@ -462,6 +462,11 @@ stateDiagram-v2
      with their original unit and preserve free text and part numbers exactly.
      Keep the details control in place when opening the card. Place the full
      value below its label so a lead can read it on a narrow phone.
+   - For a cancellation conflict, identify the job by the updated work
+     order and fault when supplied, including in the screen reader label.
+     Use server details only for the same job. View job uses the saved
+     request's job and leaves it in review. Do not offer a link on an
+     access refusal.
    - For a stale correction, show the technician's value and unit or
      answer. Allow copying it and returning to the same diagnosis for
      review. Keep the refused edit until explicitly discarded. Do not

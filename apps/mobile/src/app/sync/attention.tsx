@@ -8,7 +8,7 @@ import Animated, { FadeOut } from 'react-native-reanimated';
 import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
-import { canRetry, describeMutation, describeProblem, readableFields, reportFields, serverMessage } from '@/features/sync/describeMutation';
+import { cancellationJob, canRetry, describeMutation, describeProblem, readableFields, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -46,12 +46,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
   const toast = useToast();
   const label = describeMutation(row);
   const dependent = row.last_status_code === 424;
-  let current: unknown = null;
-  try {
-    current = row.server_current ? JSON.parse(row.server_current) : null;
-  } catch {
-    current = row.server_current;
-  }
+  const job = cancellationJob(row);
   const said = serverMessage(row.last_error);
   const body = parseBody(row);
   const note = body.kind === 'note' ? label.detail : null;
@@ -71,7 +66,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
       toast(failed, 'warning');
     }
   }
-  const theirs = !open || current === null ? [] : readableFields(current, dateTime);
+  const theirs = open ? readableFields(serverCopy(row), dateTime) : [];
   return (
     <Animated.View exiting={FadeOut.duration(160)} style={styles.card} testID={`attention-${row.id}`}>
       <View style={styles.top}>
@@ -126,6 +121,8 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
             testID="attention-retry"
           />
         ) : null}
+        {job ? <Button label="View job" iconRight="arrow-right" block
+          onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: job } })} /> : null}
         {!retry && correction ? <>
           {row.last_status_code === 409 && <Button label="Open diagnosis" iconRight="arrow-right" block
             onPress={() => router.dismissTo({ pathname: '/session/[id]', params: { id: row.resource_id } })} />}

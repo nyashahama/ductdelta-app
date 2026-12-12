@@ -45,8 +45,35 @@ function eventLabel(body: Record<string, unknown>): MutationLabel {
   return { title: eventTitles[kind] ?? 'Diagnosis step', detail };
 }
 
+/** A conflict can only take the technician back to the job saved on this phone. */
+export function cancellationJob(row: OutboxRow): string | null {
+  return row.status === 'needs_attention' && row.method === 'POST' &&
+    (row.last_status_code === 409 || row.last_status_code === 412) &&
+    row.resource_id && row.path === `/v1/jobs/${row.resource_id}/cancel` ? row.resource_id : null;
+}
+
+export function serverCopy(row: OutboxRow): unknown {
+  if (!row.server_current) return null;
+  const cancel = row.path.endsWith('/cancel');
+  try {
+    const current: unknown = JSON.parse(row.server_current);
+    if (cancel && (!cancellationJob(row) || record(current).id !== row.resource_id)) return null;
+    return current;
+  } catch {
+    return cancel ? null : row.server_current;
+  }
+}
+
+function cancellationDetail(row: OutboxRow): string | null {
+  const current = record(serverCopy(row));
+  const order = text(current.external_ref);
+  const fault = text(current.reported_fault);
+  if (!order && !fault) return null;
+  return [order ? `Work order ${order}` : 'Updated job', fault].filter(Boolean).join(' · ');
+}
+
 /** What a queued change was, in the words the technician used. */
-export function describeMutation(row: Pick<OutboxRow, 'method' | 'path' | 'body_json'>): MutationLabel {
+export function describeMutation(row: OutboxRow): MutationLabel {
   const body = parseBody(row);
   // /v1/<resource>[/<id>[/<action>]]
   const [, resource, id, action] = row.path.split('/').filter(Boolean);
@@ -58,7 +85,7 @@ export function describeMutation(row: Pick<OutboxRow, 'method' | 'path' | 'body_
         return { title: 'New job', detail: text(body.reported_fault) };
       }
       if (action === 'cancel') {
-        return { title: 'Cancel a job', detail: null };
+        return { title: 'Cancel a job', detail: cancellationDetail(row) };
       }
       if (action === 'close') {
         return { title: 'Fix record', detail: fixCause };
@@ -88,13 +115,16 @@ export function describeMutation(row: Pick<OutboxRow, 'method' | 'path' | 'body_
 }
 
 /** Why the server refused it, and what that means for the technician. */
-export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_error'> & Partial<Pick<OutboxRow, 'path' | 'server_current' | 'body_json'>>): string {
+export function describeProblem(row: OutboxRow): string {
   if (row.last_error?.startsWith('file_missing:')) {
     return 'The photo or recording is missing from this phone. Add it again from the visit.';
   }
   switch (row.last_status_code) {
     case 409:
     case 412:
+      if (cancellationJob(row)) {
+        return 'The job changed before your cancellation arrived. Discarding this request won’t change the job.';
+      }
       if (row.path === '/v1/assets' && row.last_status_code === 409 && row.server_current) {
         return 'A unit with this manufacturer and serial number is already on file. Check the site below. Copy any pending report before dropping changes, then choose the existing unit on the job.';
       }

@@ -97,6 +97,7 @@ export default function SyncStatus() {
                   icon="alert-circle-outline"
                   title={item.title}
                   subtitle={item.detail ?? undefined}
+                  accessibilityLabel={item.detail ? `${item.title}, ${item.detail}` : item.title}
                   danger
                   onPress={() => router.push({ pathname: '/sync/attention', params: { change: row.id } })}
                 />

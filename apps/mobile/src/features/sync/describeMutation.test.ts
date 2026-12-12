@@ -45,6 +45,26 @@ describe('describeMutation', () => {
   });
 });
 
+describe('refused cancellations', () => {
+  const cancel = row({ path: '/v1/jobs/r1/cancel', last_status_code: 412 });
+
+  it('identifies the updated job by its work order and fault, including when one is missing', () => {
+    const label = (values: object) => describeMutation({ ...cancel, server_current: JSON.stringify({ id: 'r1', ...values }) }).detail;
+    expect(label({ external_ref: 'D-48', reported_fault: 'Pump stopped' })).toBe('Work order D-48 · Pump stopped');
+    expect(label({ external_ref: 'D-49' })).toBe('Work order D-49');
+    expect(label({ reported_fault: '  Loud fan ' })).toBe('Updated job · Loud fan');
+    expect(label({})).toBeNull();
+  });
+
+  it('never labels one request with another job, an unreadable record or a permission denial', () => {
+    const other = JSON.stringify({ id: 'r2', reported_fault: 'Other visit' });
+    for (const server_current of [other, 'not json', null]) {
+      expect(describeMutation({ ...cancel, server_current }).detail).toBeNull();
+    }
+    expect(describeMutation({ ...cancel, last_status_code: 403, resource_id: 'r2', path: '/v1/jobs/r2/cancel', server_current: other }).detail).toBeNull();
+  });
+});
+
 describe('describeProblem', () => {
   it('distinguishes a duplicate serial from another unit creation conflict', () => {
     const duplicate = row({ path: '/v1/assets', last_status_code: 409, server_current: '{"serial":"AC23"}' });
