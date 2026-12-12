@@ -1873,17 +1873,19 @@ components:
         note: { type: string, maxLength: 1000 }
     CorrectionPayload:
       type: object
-      additionalProperties: false
+      unevaluatedProperties: false
       required: [v, replacement]
       oneOf:
         - required: [corrects_seq]
+          properties:
+            corrects_seq: { type: integer, minimum: 1 }
         - required: [corrects_event_id]
+          properties:
+            corrects_event_id:
+              $ref: '#/components/schemas/Id'
+              description: Original reading or answer ID when its server sequence is not yet known.
       properties:
         v: { const: 1 }
-        corrects_seq: { type: integer, minimum: 1 }
-        corrects_event_id:
-          $ref: '#/components/schemas/Id'
-          description: Original reading or answer ID when its server sequence is not yet known.
         replacement:
           oneOf:
             - { $ref: '#/components/schemas/ReadingPayload' }
