@@ -12,7 +12,7 @@ import type { SavedPageSummary } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { useListAccess } from '@/offline/useListAccess';
-import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, Loading, PressableScale, Screen, Sheet, space, Text, TextField, type } from '@/ui';
+import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, Loading, PressableScale, Screen, Sheet, space, Tag, Text, TextField, type } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
@@ -175,7 +175,11 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             <View style={styles.filterCircle}>
               <IconButton icon="tune-variant" label="Filter by model" onPress={() => setPicking(true)} testID="model-filter" />
             </View>
-          ) : undefined}
+          ) : (
+            <View style={styles.offline}>
+              <Tag tone="dark" label="Offline" icon={compact ? undefined : 'cloud-off-outline'} />
+            </View>
+          )}
         />
       )}
       <SearchField input={input} label="Search" testID="library-search" value={q}
@@ -195,7 +199,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           ))}
         </ScrollView>
       ) : null}
-      {!online && !q.trim() && first ? (
+      {!online && !savedOnly && (fixedModel || searchingView) && !q.trim() && first ? (
         <Banner tone="offline" icon="cloud-off-outline">Saved pages only</Banner>
       ) : null}
 
@@ -270,11 +274,10 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           ))}
         </View>
       ) : first && current ? (
-        <View style={styles.browse}>
-          <ManualTools manuals={manuals} current={current} onChoose={setBook} />
+        <View style={!narrow && styles.browse}>
           {showCover ? (
             <>
-              <View style={styles.eyebrow}>
+              <View style={[styles.eyebrow, narrow && styles.tightEyebrow]}>
                 <Text variant="footnote" tone="secondary" style={[styles.mono, styles.modelLabel]}>{fixedModel ? (compact ? 'MANUAL' : 'SERVICE MANUAL') : browseModel?.label.toUpperCase() ?? 'MANUALS'}</Text>
                 <Icon name={textOnly ? 'text-box-outline' : 'check-all'} size={17} tint={textOnly ? color.text.secondary : color.verified.text} />
                 <Text variant="footnote" tone={textOnly ? 'secondary' : 'verified'}>{textOnly ? 'Text saved' : 'Saved'}</Text>
@@ -292,6 +295,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
               </PressableScale>
             </>
           ) : null}
+          <ManualTools manuals={manuals} current={current} onChoose={setBook} />
           <Text variant="title3" accessibilityRole="header">{preview && visitModel ? 'For this visit' : 'Available offline'}</Text>
           {!showCover ? <Text variant="subhead" tone="secondary">{current.title}</Text> : null}
         </View>
@@ -406,6 +410,7 @@ const styles = StyleSheet.create({
   list: { paddingHorizontal: space.xxl, paddingBottom: space.xxxl },
   content: { gap: space.md },
   flex: { flex: 1 },
+  offline: { alignSelf: 'center' },
   filterCircle: { borderRadius: 24, backgroundColor: color.bg.surface, alignSelf: 'center' },
   searchHeader: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -space.md },
   trailing: { width: 48 },
@@ -417,6 +422,7 @@ const styles = StyleSheet.create({
   results: { gap: space.md, paddingVertical: space.md },
   browse: { paddingTop: space.md },
   eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: space.md, minHeight: 26 },
+  tightEyebrow: { minHeight: 22, marginBottom: space.sm },
   modelLabel: { flex: 1 },
   mono: { fontFamily: 'GeistMono-500', fontWeight: 'normal', letterSpacing: 0.45 },
   cover: { flexDirection: 'row', minHeight: 143, backgroundColor: color.offline.bg, borderRadius: 19, overflow: 'hidden', marginBottom: 18 },
