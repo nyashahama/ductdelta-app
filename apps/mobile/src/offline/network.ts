@@ -16,22 +16,35 @@ function publish(online: boolean) {
   }
 }
 
+let pending: Promise<boolean | null> | undefined;
+
+/** Read the radio again after a missed event. A live event always wins. */
+export function refreshNetwork(): Promise<boolean | null> {
+  if (pending) return pending;
+  const read: Promise<boolean | null> = Network.getNetworkStateAsync().then(
+    (state) => {
+      if (pending === read) publish(isOnline(state));
+      return current;
+    },
+    () => pending === read ? null : current,
+  ).finally(() => {
+    if (pending === read) pending = undefined;
+  });
+  pending = read;
+  return read;
+}
+
 let started = false;
 export function watchNetwork(): void {
   if (started) {
     return;
   }
   started = true;
-  let eventSeen = false;
   Network.addNetworkStateListener((state) => {
-    eventSeen = true;
+    pending = undefined;
     publish(isOnline(state));
   });
-  Network.getNetworkStateAsync()
-    .then((state) => {
-      if (!eventSeen) publish(isOnline(state));
-    })
-    .catch(() => undefined);
+  void refreshNetwork();
 }
 
 export function onlineNow(): boolean {

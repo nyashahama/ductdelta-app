@@ -14,7 +14,7 @@ import { Cache, cacheOwnerKey } from './cache';
 import { deleteUnusedCaptures } from './captures';
 import { bindLegacyWork, LocalStore, migrate, wipeTenantData } from './database';
 import { captureFiles, deleteFiles, uploadFile } from './files';
-import { onlineNow, subscribeNetwork, watchNetwork } from './network';
+import { onlineNow, refreshNetwork, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
 import { deletePageImages, reconcilePageImages } from './pageImages';
 import { saveReceipt } from './receipts';
@@ -210,6 +210,7 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
     });
     const appState = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
+        if (!onlineNow()) void refreshNetwork();
         checkAccess();
         void data.engine.trigger('foreground');
       }

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
-import { Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 
 import { Cache, cacheOwnerKey } from './cache';
 import { type SqlDatabase, prepare } from './database';
@@ -17,12 +17,14 @@ let mockReachable: (online: boolean) => void;
 let mockDb: SqlDatabase;
 let mockOpenFailure = false;
 let mockOnline = false;
+const mockRefreshNetwork = jest.fn(async () => mockOnline);
 
 jest.mock('@/auth/session', () => ({
   useSession: () => mockAuth,
   SessionProvider: ({ children }: { children: ReactNode }) => children,
 }));
 jest.mock('./network', () => ({
+  refreshNetwork: () => mockRefreshNetwork(),
   watchNetwork: () => undefined, onlineNow: () => mockOnline, subscribeNetwork: (listener: (online: boolean) => void) => {
     mockReachable = listener;
     return () => undefined;
@@ -134,6 +136,21 @@ it('does not refresh unrelated units or jobs for a unit waiting to be linked', (
   expect(client.getQueryState(['assets', 'list'])?.isInvalidated).toBe(true);
   expect(client.getQueryState(['asset', 'other'])?.isInvalidated).toBe(false);
   expect(client.getQueryState(['job', 'other'])?.isInvalidated).toBe(false);
+});
+
+it('rechecks offline status on return, even if no change arrived in the background', async () => {
+  mockDb = nodeDatabase();
+  await prepare(mockDb);
+  const events = jest.mocked(AppState.addEventListener).mockClear();
+  await start();
+  expect(await screen.findByText('Jobs ready')).toBeTruthy();
+  mockRefreshNetwork.mockClear();
+  const change = events.mock.calls.find(([event]) => event === 'change')?.[1];
+  expect(change).toBeDefined();
+  await act(async () => { change?.('background'); });
+  expect(mockRefreshNetwork).not.toHaveBeenCalled();
+  await act(async () => { change?.('active'); });
+  expect(mockRefreshNetwork).toHaveBeenCalledTimes(1);
 });
 
 it('checks the signed-in profile as soon as the phone reconnects', async () => {

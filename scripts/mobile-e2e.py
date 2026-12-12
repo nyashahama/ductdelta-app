@@ -2124,6 +2124,9 @@ def field_day(page, context):
     page.get_by_test_id("record-reading").click()
     queued = page.get_by_test_id("queued-answer")
     expect(queued).to_contain_text("2.1", timeout=WAIT)
+    queued.get_by_role("button", name="Check connection", exact=True).click()
+    expect(page.get_by_text("Still offline. Check Wi-Fi or mobile data.", exact=True)).to_be_visible()
+    expect(queued).to_contain_text("2.1")
     for direction, corrected in [("Increase", "3.1"), ("Decrease", "2.1")]:
         page.get_by_test_id("session-history").click()
         page.get_by_test_id("step-history").get_by_test_id("correct-last").click()

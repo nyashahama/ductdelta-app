@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import type { ProgressStage, StoredStepCard } from '@/api/schemas';
+import { CheckConnection } from '@/features/sync/CheckConnection';
 import { Button, color, Icon, Text, type IconName } from '@/ui';
 import { useNow } from '@/ui/clock';
 
@@ -64,7 +65,9 @@ export function ProgressFeed({ progress, stream, waitingToSend, retrying, retryA
         {lastAnswer ? <SavedAnswer answer={lastAnswer} /> : null}
         {lastCard ? <Citations card={lastCard} compact /> : null}
         <View style={styles.actions}>
-          {!delayed && <Button label={online ? 'Send and continue' : 'Check connection'} iconRight="arrow-right" size="large" block onPress={onSync} />}
+          {!online ? <CheckConnection /> : !delayed && (
+            <Button label="Send and continue" iconRight="arrow-right" size="large" block onPress={onSync} />
+          )}
           <Button label="View saved work" size="large" block variant={delayed ? 'primary' : 'quiet'} onPress={onViewQueue} />
         </View>
       </View>

@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro, DetailLine, openSavedPages, useSavedPageCount } from '@/features/me/ProfileDetails';
+import { CheckConnection } from '@/features/sync/CheckConnection';
 import { describeMutation } from '@/features/sync/describeMutation';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -54,11 +55,11 @@ export default function SyncStatus() {
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={
           <>
-            {online && queued.length > 0 ? (
+            {!online ? <CheckConnection /> : queued.length > 0 ? (
               <Button label={delayed ? 'Waiting to retry' : sync.phase === 'backoff' ? 'Retry now' : 'Send waiting changes'}
                 size="large" block loading={busy} disabled={delayed} onPress={send} testID="sync-now" />
             ) : null}
-            <Button label="Done" variant={online && queued.length > 0 ? 'quiet' : 'primary'} size="large" block onPress={backToProfile} />
+            <Button label="Done" variant={!online || queued.length > 0 ? 'quiet' : 'primary'} size="large" block onPress={backToProfile} />
           </>
         }
       >

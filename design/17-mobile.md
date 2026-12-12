@@ -352,6 +352,11 @@ stateDiagram-v2
    work. Show the countdown and give access to saved work during the wait.
    A technician can still interrupt the local retry delay for a network error
    that carried no server wait.
+   If the phone was offline, check its connection again on return to the app.
+   Offer **Check connection** from the waiting visit and **On this phone**.
+   Read the current connection, keep newer network events, and explain when
+   the phone is still offline or the check failed. A restored connection uses
+   normal replay and its retry limits. Only a server receipt confirms delivery.
 2. **Attachment phase:** for each `local_attachments` row where `uploaded_key IS NULL`
    belonging to the next batch of up to 25 `pending` mutations:
    - `POST /v1/uploads {kind, content_type, bytes}` → `PUT` file directly to R2 with
