@@ -750,6 +750,9 @@ When the acceptance is queued, use the accepted conclusion on this phone
 for the repair report. Request a server draft only after the server records
 acceptance for that same proposal. A blank draft cannot remove the accepted
 cause. Later sync must not replace an open form or the technician's edits.
+Keep a short proposed cause and repair readable without scrolling inside
+the fields. In a browser, grow each field with the text up to six lines.
+Let long entries scroll within it so the other fields remain in reach.
 
 Starting diagnosis sends `expected_asset_id`. Under the job lock, refuse a new
 start if the linked unit has changed or disappeared. Prompt the technician to

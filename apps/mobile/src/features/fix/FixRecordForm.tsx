@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
-import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch } from '@/ui';
+import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch, type } from '@/ui';
 
 import { RepairSection, useNewEntry, type useRepairScroll } from './RepairSection';
 import { enteredCodes, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm } from './fixForm';
@@ -99,6 +99,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
       <TextField
         editable={!busy}
         label="Confirmed cause"
+        numberOfLines={previewLines}
         value={form.root_cause}
         onChangeText={(text) => set({ root_cause: text })}
         multiline
@@ -112,6 +113,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
       <TextField
         editable={!busy}
         label="Work completed"
+        numberOfLines={previewLines}
         value={form.action}
         onChangeText={(text) => set({ action: text })}
         multiline
@@ -309,10 +311,19 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
   );
 }
 
+// Web text areas otherwise hide the third line of a suggested repair.
+// Older browsers use the row count. Native inputs already size to their text.
+const previewLines = Platform.OS === 'web' ? 3 : undefined;
+const reportInput = {
+  backgroundColor: color.bg.surface,
+  borderColor: color.border.subtle,
+  ...(Platform.OS === 'web' && { fieldSizing: 'content', maxHeight: 6 * type.body.lineHeight + 2 * space.md + 4 }),
+};
+
 const styles = StyleSheet.create({
   root: { gap: space.lg },
-  causeInput: { minHeight: 56, backgroundColor: color.bg.surface, borderColor: color.border.subtle },
-  actionInput: { minHeight: 86, backgroundColor: color.bg.surface, borderColor: color.border.subtle },
+  causeInput: { ...reportInput, minHeight: 56 },
+  actionInput: { ...reportInput, minHeight: 86 },
   codes: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   code: {
     flexDirection: 'row',

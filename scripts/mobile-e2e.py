@@ -2362,9 +2362,16 @@ def field_day(page, context):
     assert not any(e["kind"] == "conclusion_accepted" for e in server_visit["events"])
     assert not drafts, "requested a server draft before the server had the accepted conclusion"
     expect(cause).to_have_value(re.compile("capacitor"))
-    shot(page, "14b-pending-conclusion")
     work = page.get_by_test_id("fix-action")
+    expect(work).to_have_value(re.compile("capacitor"))
+    for field in (cause, work):
+        assert field.evaluate("el => el.clientHeight + 1 >= el.scrollHeight"), "suggested repair text is clipped"
+    shot(page, "14b-pending-conclusion")
+    work.fill("Checked the fan and wiring. " * 60)
+    expect(work).to_be_focused()
+    assert work.evaluate("el => el.scrollHeight > el.clientHeight && el.clientHeight <= 180")
     work.fill("Inspected the terminals before replacing CAP-4505")
+    assert work.evaluate("el => el.clientHeight + 1 >= el.scrollHeight"), "shorter repair still needs scrolling"
     expect(page.get_by_test_id("repair-draft-status")).to_contain_text("Draft saved")
     assert len(held) == 1
     with page.expect_response(lambda r: r.url == base + "/v1/sync" and r.ok, timeout=WAIT):
