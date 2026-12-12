@@ -426,8 +426,14 @@ address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary
 [Studio in Figma](https://www.figma.com/design/JlfaTdlhYKdUka7G4tLjZe/DuctDelta?node-id=16-4436)
 uses the same visit across Day, Library and Profile. The jobs selector shows
 the queue. The Day shortcut resumes the current diagnosis or opens its conclusion.
-History lists past visits online and offline. Search jobs from Day or History
-by site name, address, work order, fault, make, model or serial. Keep the current assignment
+History shows completed and cancelled jobs by completion date. Request
+`view=history` so even a full day of open work leaves the latest report
+in reach. When offline, include past visits saved from other pages and
+accepted changes. Label that list. When the job but not its report is
+available, open the saved job and explain that the report needs a connection.
+
+Search jobs from Day or History by site name, address, work order, fault,
+make, model or serial. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly
 label results from saved job details and previously opened list pages. Back
 from the job restores the search. Each list can request more jobs in pages of 50.

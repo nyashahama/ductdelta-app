@@ -290,6 +290,22 @@ def review_report(page, context, job_id, token):
     expect(page.get_by_text("Past visits", exact=True).or_(page.get_by_test_id("job-primary")).first).to_be_visible(timeout=WAIT)
 
 
+def check_saved_history(page):
+    step("open the saved visit when its report has not been downloaded")
+    page.route("**/v1/jobs**", lambda route: route.abort("internetdisconnected"))
+    page.goto(base + "/history")
+    expect(page.get_by_text("Saved visits", exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "03-saved-visits")
+    audit(page, "saved visits")
+    page.get_by_text("Weak cooling in the afternoon", exact=True).click()
+    expect(page.get_by_test_id("job-primary")).to_contain_text("Reconnect for fix record", timeout=WAIT)
+    expect(page.get_by_test_id("job-primary")).to_be_disabled()
+    expect(page.get_by_text("1200 Harbor Way", exact=True)).to_be_visible()
+    page.unroute("**/v1/jobs**")
+    page.goto(base + "/")
+    expect(page.get_by_test_id("finished-jobs")).to_be_visible(timeout=WAIT)
+
+
 def check_unit_picker(page):
     page.get_by_test_id("choose-asset").click(timeout=WAIT)
     page.get_by_test_id("asset-search").fill("1200 Harbor")
@@ -653,7 +669,10 @@ def field_day(page, context):
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
     closed_job = page.get_by_text("Weak cooling in the afternoon", exact=True)
     expect(closed_job).to_have_count(0)
-    page.get_by_test_id("finished-jobs").click()
+    with page.expect_response(lambda reply: reply.url.startswith(base + "/v1/jobs?") and "view=history" in reply.url, timeout=WAIT) as past:
+        page.get_by_test_id("finished-jobs").click()
+    visits = past.value.json()["items"]
+    assert visits and all(v["status"] in ("closed", "cancelled") for v in visits)
     expect(closed_job).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="Today’s jobs").click()
     expect(closed_job).to_have_count(0)
@@ -673,6 +692,7 @@ def field_day(page, context):
     audit(page, "jobs")
 
     step("open the exact model manual and a saved unit from a job")
+    check_saved_history(page)
     page.get_by_test_id(f"job-{day['diagnose_job']}").click()
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="Service manual", exact=True).click()

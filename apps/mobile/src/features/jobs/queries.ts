@@ -4,8 +4,9 @@ import { useMemo } from 'react';
 import type { ApiClient } from '@/api/client';
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { Asset, AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
+import { isOffline } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
-import { cachedRead, pageImageBudgetBytes, type Cache } from '@/offline/cache';
+import { cachedRead, pageImageBudgetBytes, type Cache, type JobPage } from '@/offline/cache';
 import { deletePageImages, downloadPageImage, localPageImages } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -14,6 +15,7 @@ import { readVisit } from '@/offline/visitRead';
 
 import { distinctJobs } from './day';
 import { saveJobPage } from './jobPage';
+import { savedVisits, type Scope } from './jobSearch';
 import { mergeJobs, type JobListItem } from './queuedJobs';
 
 export function useJobs(assigned: 'me' | 'anyone') {
@@ -27,7 +29,7 @@ export function useJobs(assigned: 'me' | 'anyone') {
       const startedAt = Date.now();
       const key = pageParam ? `jobs:${assigned}:${pageParam}` : `jobs:${assigned}`;
       return cachedRead(
-        () => listJobs(api, assigned, pageParam, undefined, signal),
+        () => listJobs(api, { assigned, cursor: pageParam }, signal),
         () => cache.savedJobPage(key),
         (page) => saveJobPage(cache, client, key, page, startedAt, signal),
       );
@@ -40,6 +42,46 @@ export function useJobs(assigned: 'me' | 'anyone') {
     _offline: pages.find(page => page._offline)?._offline,
   }), [pages]);
   return { ...query, data };
+}
+
+export function usePastVisits(scope: Scope) {
+  const { user } = useSignedIn();
+  const { cache, store } = useData();
+  const api = useApi();
+  const online = useOnline();
+  const query = useInfiniteQuery({
+    queryKey: ['jobs', scope, 'history', user.id, online],
+    initialPageParam: null as string | null,
+    staleTime: 0,
+    queryFn: async ({ client, pageParam, signal }): Promise<JobPage & { saved?: boolean }> => {
+      if (online) {
+        try {
+          const startedAt = Date.now();
+          const page = await listJobs(api, { assigned: scope, cursor: pageParam, view: 'history' }, signal);
+          await saveJobPage(cache, client, null, page, startedAt, signal).catch(() => undefined);
+          return page;
+        } catch (error) {
+          if (pageParam || !isOffline(error)) throw error;
+        }
+      }
+      // Include a just-accepted closure even if History has never been opened.
+      return { items: await savedVisits(store, user, scope), saved: true };
+    },
+    getNextPageParam: page => page.next_cursor || undefined,
+  });
+  const pages = query.data?.pages;
+  const visits = useMemo(() => distinctJobs(pages ?? []), [pages]);
+  return { ...query, visits, saved: !online || !!pages?.[0]?.saved };
+}
+
+export function useSavedReports(enabled: boolean) {
+  const { cache } = useData();
+  const { user } = useSignedIn();
+  return useQuery({
+    queryKey: ['saved-reports', user.id],
+    queryFn: () => cache.savedReports(),
+    enabled, staleTime: 0, gcTime: 0, retry: false,
+  });
 }
 
 function jobQuery(api: ApiClient, cache: Cache, id: string | undefined, listed?: JobListItem) {

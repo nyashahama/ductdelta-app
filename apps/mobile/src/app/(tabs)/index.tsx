@@ -81,7 +81,7 @@ export default function Jobs() {
   const label = next && jobLabel(next, details.get(next.id));
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
   return (
-    <FlatList style={styles.root} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}
+    <FlatList style={styles.root} windowSize={7} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}
       contentContainerStyle={[styles.content, { paddingTop: top + 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
       refreshControl={<RefreshControl refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()} tintColor={color.action.primary} />}
       ListHeaderComponent={<View style={[styles.header, compact && { gap: 9 }]}>

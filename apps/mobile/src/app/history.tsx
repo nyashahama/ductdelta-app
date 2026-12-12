@@ -1,25 +1,30 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { FlatList, StyleSheet, View } from 'react-native';
 
-import { describeError } from '@/api/errors';
+import { describeError, recordUnavailable } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
 import { issuePreview, workday } from '@/features/jobs/day';
-import { useJobs, useListedJob } from '@/features/jobs/queries';
+import { useListedJob, usePastVisits, useSavedReports } from '@/features/jobs/queries';
 import type { JobListItem } from '@/features/jobs/queuedJobs';
-import { Button, color, EmptyState, Icon, IconButton, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
+import { useOnline } from '@/offline/network';
+import { Banner, Button, color, EmptyState, Icon, IconButton, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
 
-function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
+function PastVisit({ job, first, reports }: {
+  job: JobListItem; first: boolean; reports?: ReadonlyMap<string, string>;
+}) {
   const { visitDay, isToday } = useWorkTime();
-  const { data } = useListedJob(job);
+  const detail = useListedJob(job);
+  if (recordUnavailable(detail.error)) return null;
+  const data = detail.data ?? job;
   const when = job.closed_at ?? job.opened_at;
   const { day, month, year } = visitDay(when);
-  const site = data?.asset?.site_name;
-  const report = data?.fix_record_id;
-  const title = site || equipmentName(data?.asset) || 'Visit';
+  const site = data.asset?.site_name;
+  const report = data.fix_record_id && (!reports || reports.get(data.fix_record_id) === job.id) ? data.fix_record_id : null;
+  const title = site || equipmentName(data.asset) || job.external_ref || 'Visit';
   const status = job.status === 'cancelled' ? 'Cancelled' : 'Closed';
   function open() {
     if (report) router.push({ pathname: '/fix/[id]', params: { id: report, fromHistory: 'true' } });
@@ -34,7 +39,7 @@ function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
             <Photo kind="unit" style={styles.thumb} />
             <View style={styles.copy}>
               <Text variant="title3" tone="inverse">{title}</Text>
-              <Text variant="footnote" style={styles.secondary}>{job.external_ref || equipmentName(data?.asset) || status}</Text>
+              <Text variant="footnote" style={styles.secondary}>{job.external_ref || equipmentName(data.asset) || status}</Text>
             </View>
             <Icon name="arrow-top-right" size={22} tint={palette.white} />
           </View>
@@ -64,8 +69,13 @@ function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
 export default function History() {
   const { scope } = useLocalSearchParams<{ scope?: string }>();
   const { user } = useSignedIn();
-  const jobs = useJobs(scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me');
-  const { history } = workday(jobs.data?.items ?? []);
+  const online = useOnline();
+  const jobs = usePastVisits(scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me');
+  const reports = useSavedReports(jobs.saved);
+  const failed = jobs.isError && !jobs.isFetchNextPageError;
+  const { history } = workday(failed ? [] : jobs.visits);
+  const available = jobs.saved ? reports.data ?? new Map<string, string>() : undefined;
+  const retry = <Button label="Try again" variant="secondary" onPress={() => void jobs.refetch()} />;
   const back = () => router.canGoBack() ? router.back() : router.replace('/');
   return (
     <View style={styles.root}>
@@ -74,14 +84,23 @@ export default function History() {
           onPress={() => router.push({ pathname: '/find-job', params: { scope } })} />
       } />
       <FlatList data={history} keyExtractor={item => item.id} contentContainerStyle={styles.content}
-        initialNumToRender={6} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
-        ListHeaderComponent={<Text accessibilityRole="header" variant="display" style={styles.title}>Past visits</Text>}
-        renderItem={({ item, index }) => <PastVisit job={item} first={index === 0} />}
-        ListFooterComponent={jobs.hasNextPage ? <Button label={jobs.isFetchNextPageError ? 'Retry loading visits' : 'Load earlier visits'}
+        initialNumToRender={6} windowSize={7} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
+        ListHeaderComponent={<View style={styles.heading}>
+          <Text accessibilityRole="header" variant="display">Past visits</Text>
+          {failed ? <Banner tone="danger" title="History unavailable" action={retry}>
+            {describeError(jobs.error)}
+          </Banner> : jobs.saved && history.length > 0 ? (
+            <Banner title="Saved visits" tone="offline" action={online ? retry : undefined}>
+              Only visits on this phone are shown. Reconnect for the full history.
+            </Banner>
+          ) : null}
+        </View>}
+        renderItem={({ item, index }) => <PastVisit job={item} first={index === 0} reports={available} />}
+        ListFooterComponent={!failed && jobs.hasNextPage ? <Button label={jobs.isFetchNextPageError ? 'Retry loading visits' : 'Load earlier visits'}
           variant="quiet" loading={jobs.isFetchingNextPage} onPress={() => void jobs.fetchNextPage()} /> : undefined}
-        ListEmptyComponent={jobs.hasNextPage ? undefined : jobs.isPending ? <Loading label="Loading visits" /> :
-          <EmptyState icon="history" title={jobs.error ? 'History unavailable' : 'No past visits'}
-            message={jobs.error ? describeError(jobs.error) : 'Closed and cancelled jobs will appear here.'} />} />
+        ListEmptyComponent={failed || jobs.hasNextPage ? undefined : jobs.isPending ? <Loading label="Loading visits" /> :
+          <EmptyState icon="history" title={jobs.saved ? 'No saved visits' : 'No past visits'}
+            message={jobs.saved ? 'Reconnect to load earlier visits.' : 'Closed and cancelled jobs will appear here.'} />} />
       <ScreenFooter><Button size="large" testID="today-jobs" label="Today’s jobs" variant="secondary" icon="layers" onPress={back} /></ScreenFooter>
     </View>
   );
@@ -90,7 +109,7 @@ export default function History() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.white },
   content: { paddingHorizontal: 24, paddingVertical: 12, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  title: { marginBottom: 21 },
+  heading: { gap: 12, marginBottom: 21 },
   latest: { borderRadius: 22, backgroundColor: color.offline.bg, padding: 17, gap: 12 },
   thumb: { height: 54, width: 54, borderRadius: 14 },
   site: { flexDirection: 'row', alignItems: 'center', gap: 12 },

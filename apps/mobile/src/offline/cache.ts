@@ -195,6 +195,15 @@ export class Cache {
     return stored ? { ...stored.payload, _offline: { savedAt: stored.savedAt } } : null;
   }
 
+  /** Resolve report availability in one read, without loading every repair. */
+  async savedReports(): Promise<Map<string, string>> {
+    const rows = await this.all<{ id: string; job_id: string }>(`
+      SELECT json_extract(value, '$.payload.id') AS id, json_extract(value, '$.payload.job_id') AS job_id
+      FROM sync_meta WHERE key GLOB 'doc:fix:*' AND key = 'doc:fix:' || json_extract(value, '$.payload.id')
+        AND json_type(value, '$.payload.job_id') = 'text'`);
+    return new Map(rows.map(row => [row.id, row.job_id]));
+  }
+
   async putMeta(key: string, value: unknown): Promise<void> {
     await this.store.write((db) => db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(value)]));
   }

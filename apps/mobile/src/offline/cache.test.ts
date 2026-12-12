@@ -298,6 +298,16 @@ it('uses a corrected site address in saved visits and equipment without changing
   expect((await cache.savedJobPage('jobs:me'))?.items[0]).toMatchObject({ asset: { site_address: null } });
 });
 
+it('offers only stored reports with the correct ID to the signed-in technician', async () => {
+  const cache = await setup();
+  await cache.putDoc('fix:r1', { id: 'r1', job_id: 'first' });
+  await cache.putDoc('fix:r2', { id: 'r3', job_id: 'second' });
+  await cache.putDoc('fix:r4', { id: 'r4' });
+  expect(await cache.savedReports()).toEqual(new Map([['r1', 'first']]));
+  await cache.putMeta('owner_user_id', 'another');
+  expect(await cache.savedReports()).toEqual(new Map());
+});
+
 it('follows a unit to its new site without losing the last downloaded service history', async () => {
   const cache = await setup();
   const unit = { id: 'u', manufacturer_text: 'Example', model_text: 'AR-48', has_manuals: true,

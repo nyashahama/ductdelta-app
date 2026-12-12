@@ -57,7 +57,7 @@ export default function FindJob() {
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       const startedAt = Date.now();
-      const page = await listJobs(api, scope, pageParam, term, signal);
+      const page = await listJobs(api, { assigned: scope, cursor: pageParam, q: term }, signal);
       await saveJobPage(cache, client, null, page, startedAt, signal).catch(() => undefined);
       return page;
     },
@@ -80,7 +80,7 @@ export default function FindJob() {
         <SearchField input={input} label="Search jobs" placeholder="Site, work order or fault" testID="job-search"
           autoFocus value={search} maxLength={200} onChange={setSearch} />
         <FlatList data={loading || failed ? [] : [...upcoming, ...history]} keyExtractor={item => item.id}
-          keyboardShouldPersistTaps="handled" initialNumToRender={6} contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={styles.list}
           ListHeaderComponent={<>
             {offline && <Banner tone="offline" title="Searching saved jobs"
               action={online ? <Button label="Try again" variant="secondary" onPress={() => void lookup.refetch()} /> : undefined}>

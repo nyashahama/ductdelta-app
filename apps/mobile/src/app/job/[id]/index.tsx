@@ -9,6 +9,7 @@ import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SiteAddress } from '@/features/assets/SiteAddress';
 import { issuePreview } from '@/features/jobs/day';
+import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
@@ -26,6 +27,8 @@ export default function JobDetailScreen() {
   const repairs = useRepairIndex();
   const { query, view, actions, blocked } = useJobScreen(id);
   const online = useOnline();
+  const saved = !online || !!view?.offlineCopy;
+  const savedReports = useSavedReports(saved && !!view?.job.fix_record_id);
   const submit = useSubmit();
   const toast = useToast();
   const [picking, setPicking] = useState(false);
@@ -164,7 +167,12 @@ export default function JobDetailScreen() {
     };
   } else if (job.fix_record_id) {
     const fixId = job.fix_record_id;
-    primary = { label: 'View fix record', icon: 'file-document-outline', onPress: () => router.push({ pathname: '/fix/[id]', params: { id: fixId } }) };
+    const available = !saved || savedReports.data?.get(fixId) === job.id;
+    primary = {
+      label: available ? 'View fix record' : 'Reconnect for fix record',
+      disabled: !available, icon: 'file-document-outline',
+      onPress: () => router.push({ pathname: '/fix/[id]', params: { id: fixId } }),
+    };
   }
 
   function pressPrimary() {

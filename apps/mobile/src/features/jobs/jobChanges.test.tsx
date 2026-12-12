@@ -8,6 +8,9 @@ const mockSubmit = jest.fn();
 const mockCopy = jest.fn();
 const mockSiteDrafts = jest.fn();
 const mockVisit = jest.fn();
+const mockReports = jest.fn();
+const mockOnline = jest.fn();
+jest.mock('@/features/jobs/queries', () => ({ useSavedReports: () => mockReports() }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mockCopy(...args) }));
 const mockToast = jest.fn();
 const mockBack = jest.fn();
@@ -22,7 +25,9 @@ jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit:
 jest.mock('@/features/jobs/useJobScreen', () => ({
   useJobScreen: () => ({
     view: mockVisit(),
-    actions: { mine: true, open: true, identify: true, cancel: true },
+    actions: mockVisit().job.status === 'closed'
+      ? { mine: true, open: false, identify: false, cancel: false }
+      : { mine: true, open: true, identify: true, cancel: true },
     query: { refetch: mockRefetch, isRefetching: false },
   }),
 }));
@@ -34,7 +39,7 @@ jest.mock('@/features/assets/AssetPicker', () => {
 jest.mock('@/features/assets/siteDraft', () => ({ useSiteDrafts: () => mockSiteDrafts() }));
 jest.mock('@/features/fix/repairIndex', () => ({ useRepairIndex: () => null }));
 jest.mock('@/features/sync/SyncBanner', () => ({ SyncBanner: () => null }));
-jest.mock('@/offline/network', () => ({ useOnline: () => true }));
+jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/ui/Feedback', () => ({ useToast: () => mockToast }));
 jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
 jest.mock('@/ui/Sheet', () => ({
@@ -53,6 +58,8 @@ jest.mock('react-native-reanimated', () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockSubmit.mockReset();
+  mockOnline.mockReturnValue(true);
+  mockReports.mockReturnValue({ data: new Map() });
   mockSiteDrafts.mockReturnValue({});
   mockVisit.mockReturnValue({ job: { id: 'job', version: 2, status: 'open', reported_fault: 'No cooling' } });
 });
@@ -104,6 +111,23 @@ it('never directs a technician to the last unit when the new selection has no ad
   await render(<JobDetailScreen />);
   expect(screen.queryByRole('button', { name: /Open in Maps|Copy address/ })).toBeNull();
   expect(screen.queryByText(/Old St/)).toBeNull();
+});
+
+it('keeps a closed job readable when only its report is missing offline', async () => {
+  mockOnline.mockReturnValue(false);
+  mockVisit.mockReturnValue({ job: {
+    id: 'job', status: 'closed', reported_fault: 'Freezer too warm', fix_record_id: 'r1',
+    asset_id: 'unit', asset: { id: 'unit', manufacturer_text: 'Example', model_text: 'AR-2' },
+  } });
+  mockReports.mockReturnValue({ data: new Map([['r1', 'different-job']]) });
+  const view = await render(<JobDetailScreen />);
+  expect(screen.getByText('Freezer too warm')).toBeTruthy();
+  expect(screen.getByTestId('job-primary')).toBeDisabled();
+  expect(screen.getByTestId('job-primary')).toHaveTextContent('Reconnect for fix record');
+  mockReports.mockReturnValue({ data: new Map([['r1', 'job']]) });
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.getByTestId('job-primary')).toBeEnabled();
+  expect(screen.getByTestId('job-primary')).toHaveTextContent('View fix record');
 });
 
 it('accepts one unit per selection even when the picker fires twice before it closes', async () => {

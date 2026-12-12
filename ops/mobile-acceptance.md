@@ -8,7 +8,8 @@ revision, device, OS, network conditions and result of each run.
 ## Build and server
 
 1. Release the matching API first. In particular the phone uses the detailed
-   jobs list and search, site addresses and revisions, unit lookup by make
+   jobs list and search, history by completion date, site addresses and
+   revisions, unit lookup by make
    and serial, manual model IDs,
    voice symptom preview, equipment checks at start and close, and references
    to earlier answers and proposals during replay. Keep supporting the prior
@@ -43,6 +44,7 @@ text, VoiceOver or TalkBack and the keyboard open.
 |---|---|
 | Sign in, change the email, use an older code, then use the newest code | Only the newest valid code opens Day. The correct technician, company and local workday appear. |
 | Find a work order from Day and a completed visit in History | Search by site name, street, serial and fault, online and offline. An unassigned viewer cannot use the assigned technician's diagnostic tools. |
+| Open History with over 50 open jobs | The latest completed visits appear immediately, including older jobs closed today. Offline, a saved visit stays readable when its report has never been downloaded. |
 | Choose between two sites with the same name | Confirm the street and full serial. Check that a changed or removed address reaches the offline job. Open Maps, return to the same job and copy the address. Repeat with no map app. No location permission is needed. |
 | Deny camera and microphone access, then allow each from Settings | Manual identification and typing remain available. Check the whole label, correct a serial, check the matching site and use the existing unit. |
 | Open a service manual and a fault code, then disconnect | Saved text, warnings and downloaded scans remain available. An interrupted scan download can be retried. |

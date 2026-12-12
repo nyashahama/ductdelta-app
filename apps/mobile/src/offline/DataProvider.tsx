@@ -65,6 +65,7 @@ function transport(api: ApiClient): SyncTransport {
 export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' | 'resource_id'>, receipt?: unknown): void {
   const [, , resource, id, action] = row.path.split('/');
   const keys: unknown[][] = [];
+  if (action === 'close' || resource === 'fix-records') keys.push(['saved-reports']);
   if (action === 'abandon' || action === 'cancel' || action === 'close') keys.push(['repair-index']);
   switch (resource) {
     case 'jobs':
