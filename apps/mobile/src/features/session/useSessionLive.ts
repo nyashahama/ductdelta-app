@@ -11,6 +11,7 @@ import { useApi } from '@/auth/session';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { useAppActive } from '@/offline/appState';
 import type { Cache, Cached } from '@/offline/cache';
+import { useOpeningCopy } from '@/offline/useOpeningCopy';
 import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -103,8 +104,9 @@ async function streamLoop({ api, queryClient, key, signal, onStatus, onFrame }: 
 export function useSessionQuery(id: string | undefined) {
   const api = useApi();
   const { cache } = useData();
-  return useQuery({
-    queryKey: ['session', id ?? ''] as SessionKey,
+  const queryKey: SessionKey = ['session', id ?? ''];
+  const query = useQuery({
+    queryKey,
     enabled: !!id,
     refetchOnReconnect: 'always',
     queryFn: ({ client, signal }) =>
@@ -116,6 +118,8 @@ export function useSessionQuery(id: string | undefined) {
       return previous && fresh && previous.id === fresh.id ? { ...fresh, events: mergeEvents(fresh.events, previous.events) } : fresh;
     },
   });
+  const opening = useOpeningCopy(queryKey, query, () => cache.get<SessionWithEvents>('cached_sessions', id!), !!id);
+  return { ...query, data: query.data ?? opening, opening: !!opening };
 }
 
 // Day and the open visit both need a card that arrives after the last
@@ -179,7 +183,7 @@ export function useSessionLive(id: string, { detached, rows, query }: {
   const serverEvents = query.data?.events;
   const queued = useMemo(() => queuedEvents(rows, id, serverEvents ?? []), [rows, id, serverEvents]);
   const view = useMemo(() => (query.data ? deriveSession([...query.data.events, ...queued], query.data.status) : null), [query.data, queued]);
-  const { progress, stream } = usePendingStep(id, !detached && !!view?.pending);
+  const { progress, stream } = usePendingStep(id, !query.opening && !detached && !!view?.pending);
 
   const send = useCallback(
     async (event: TechEventInput, attachments: AttachmentInput[] = []): Promise<MutationOutcome> => {

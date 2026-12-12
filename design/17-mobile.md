@@ -536,7 +536,9 @@ and repair reference on that page, even for visits below the visible list.
 Keep a newer receipt or detail when a delayed page arrives. On older servers
 fetch missing job details individually. Searching and opening History use
 the same scoped records. During a slow first load, show the signed-in
-technician's saved workday and job details while the requests continue.
+technician's saved workday, job details and diagnosis while the requests
+continue. Wait for the live session snapshot before opening the event
+stream so that its cursor matches the server response.
 Label the saved copy, keep it readable through a temporary service outage
 and replace it when the server responds, even with an empty list. A denied
 visit must stay hidden during a retry. If the server refuses the workday,

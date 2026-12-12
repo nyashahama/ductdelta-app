@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 import { ApiError, NetworkError } from '@/api/errors';
+import { useSessionQuery } from '@/features/session/useSessionLive';
 import { Cache, cacheOwnerKey, type JobPage } from '@/offline/cache';
 import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
@@ -11,9 +12,11 @@ import { useJob, useJobDetails, useJobs } from './queries';
 
 const mockPage = jest.fn();
 const mockVisit = jest.fn();
+const mockSession = jest.fn();
 let mockCache: Cache;
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/api/endpoints', () => ({
-  listJobs: () => mockPage(), getJob: () => mockVisit(),
+  listJobs: () => mockPage(), getSession: () => mockSession(), getJob: () => mockVisit(),
 }));
 jest.mock('@/auth/session', () => ({
   useApi: () => ({}), useSignedIn: () => ({ user: { id: 'tech' } }),
@@ -30,6 +33,7 @@ const job = {
 async function setup() {
   mockPage.mockReset();
   mockVisit.mockReset();
+  mockSession.mockReset();
   mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
   await mockCache.putMeta(cacheOwnerKey, 'tech');
   await mockCache.putJobPage('jobs:me', { items: [job] }, Date.now(), new AbortController().signal);
@@ -119,6 +123,37 @@ it('keeps a refused workday hidden on retry, including a later offline launch', 
   expect(await mockCache.savedJobPage('jobs:me')).toBeNull();
   expect(await mockCache.savedJobPage('jobs:me:next')).toBeNull();
   expect(await mockCache.savedJobPage('jobs:anyone')).toMatchObject(saved);
+});
+
+it('restores a saved diagnosis through a slow read, then switches to the server events', async () => {
+  const { wrapper } = await setup();
+  const snapshot = { id: 's', job_id: job.id, status: 'active', events: [{ seq: 1, kind: 'symptom' }] };
+  await mockCache.put('cached_sessions', 's', snapshot);
+  let finish!: () => void;
+  const next = { ...snapshot, events: [...snapshot.events, { seq: 2, kind: 'step_card' }] };
+  mockSession.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve(next); }));
+  const { result } = await renderHook(() => useSessionQuery('s'), { wrapper });
+  await waitFor(() => expect(result.current.data?._offline).toBeTruthy(), { timeout: 2500 });
+  expect(result.current.data?.events).toEqual(snapshot.events);
+  expect(result.current.isFetching).toBe(true);
+  await act(async () => { finish(); });
+  await waitFor(() => expect(result.current.data).toEqual(next));
+});
+
+it('withdraws a saved diagnosis and its preview when a later request refuses access', async () => {
+  const { wrapper } = await setup();
+  const snapshot = { id: 's', job_id: job.id, status: 'active', events: [] };
+  await mockCache.put('cached_sessions', 's', snapshot);
+  mockSession.mockRejectedValueOnce(new ApiError(503, null)).mockRejectedValueOnce(new ApiError(403, null));
+  const { result } = await renderHook(() => useSessionQuery('s'), { wrapper });
+  await waitFor(() => expect(result.current.data?._offline).toBeTruthy(), { timeout: 2500 });
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.data).toBeUndefined());
+  expect(await mockCache.get('cached_sessions', 's')).toBeNull();
+  mockSession.mockReturnValueOnce(new Promise(() => {}));
+  await act(async () => { void result.current.refetch(); });
+  await waitFor(() => expect(result.current.isFetching).toBe(true));
+  expect(result.current.data).toBeUndefined();
 });
 
 it('gets a changed assignment on reconnect even when the jobs list is recent and there is nothing to send', async () => {

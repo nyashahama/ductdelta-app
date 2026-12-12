@@ -1,10 +1,10 @@
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryFunctionContext, type QueryKey } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryFunctionContext } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import type { ApiClient } from '@/api/client';
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { Asset, AssetDetail, Job, JobDetail } from '@/api/schemas';
-import { ApiError, isOffline, recordUnavailable, retryableRead } from '@/api/errors';
+import { isOffline, recordUnavailable } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
 import { cachedRead, type Cache, type Cached, type JobPage } from '@/offline/cache';
 import { savePageImages, type ManualDownload } from '@/offline/manualImages';
@@ -12,6 +12,7 @@ import { deletePageImages, localPageImages } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
+import { useOpeningCopy } from '@/offline/useOpeningCopy';
 import { readVisit } from '@/offline/visitRead';
 
 import { distinctJobs } from './day';
@@ -19,34 +20,6 @@ import { saveJobPage } from './jobPage';
 import { savedVisits, type Scope } from './jobSearch';
 import { dayManuals, loadDayManuals } from './manualDownloads';
 import { mergeJobs, type JobListItem } from './queuedJobs';
-
-type ReadState = { status: 'pending' | 'error' | 'success'; error: unknown; data: unknown };
-
-function canShowCopy(live?: ReadState) {
-  return !!live && !live.data && (live.status === 'pending' ||
-    (live.error instanceof ApiError && retryableRead(live.error)));
-}
-
-/** Fill a slow first load or an outage without satisfying the live request.
- * An authoritative response always takes precedence. */
-function useOpeningCopy<T>(key: QueryKey, live: ReadState, read: () => Promise<T | null>) {
-  const { user } = useSignedIn();
-  const online = useOnline();
-  const enabled = canShowCopy(live);
-  const copy = useQuery({
-    queryKey: [...key, 'opening', user.id],
-    enabled,
-    gcTime: 0,
-    retry: false,
-    queryFn: async ({ client, signal }) => {
-      // Avoid flashing a saved list or reading every job twice on a fast link.
-      if (online && live.status === 'pending') await new Promise(resolve => setTimeout(resolve, 400));
-      if (signal.aborted || !canShowCopy(client.getQueryState(key))) return null;
-      return read();
-    },
-  });
-  return enabled ? copy.data ?? undefined : undefined;
-}
 
 export function useJobs(assigned: 'me' | 'anyone') {
   const api = useApi();
@@ -157,7 +130,7 @@ export function useJob(id: string | undefined) {
   const { cache } = useData();
   const options = jobQuery(useApi(), cache, id);
   const query = useQuery(options);
-  const opening = useOpeningCopy(options.queryKey, query, async () => id ? cache.get<JobDetail>('cached_jobs', id) : null);
+  const opening = useOpeningCopy(options.queryKey, query, () => cache.get<JobDetail>('cached_jobs', id!), !!id);
   return { ...query, data: query.data ?? opening };
 }
 

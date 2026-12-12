@@ -54,12 +54,12 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const queueLabel = jobs.hasNextPage ? 'All jobs' : `${upcoming.length} ${upcoming.length === 1 ? 'job' : 'jobs'}`;
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
-  const { data, isPending } = useSessionQuery(sessionId);
+  const { data, isPending, opening } = useSessionQuery(sessionId);
   const { data: saved } = useReadingDraft(sessionId);
   const online = useOnline();
   const events = data?.events ?? [];
   const session = deriveSession([...events, ...queuedEvents(rows, sessionId, events)], data?.status);
-  usePendingStep(sessionId, session.pending);
+  usePendingStep(sessionId, !opening && session.pending);
   const preview = data ? visitPreview(session, online) : {
     card: null, title: isPending ? 'Checking visit…' : 'Visit details unavailable',
     detail: isPending ? '' : 'Open the visit to retry.', action: 'Open visit',
