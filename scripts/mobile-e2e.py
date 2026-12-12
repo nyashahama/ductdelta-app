@@ -571,6 +571,21 @@ def field_day(page, context):
     shot(page, "03b-blocked-icons")
     page.unroute("**/assets/icons/*")
 
+    step("refresh the stored sign-in deadline after reopening an active session")
+    page.evaluate("""() => {
+        const value = JSON.parse(localStorage.getItem("dd.profile"))
+        value.expiresAt = new Date(Date.now() + 300000).toISOString()
+        localStorage.setItem("dd.profile", JSON.stringify(value))
+    }""")
+    with page.expect_response(base + "/v1/me", timeout=WAIT) as profile:
+        page.reload()
+    assert profile.value.ok
+    account = profile.value.json()
+    assert "token" not in account and "device_proof" not in account
+    page.wait_for_function("end => JSON.parse(localStorage.getItem('dd.profile'))?.expiresAt === end",
+                           arg=account["expires_at"], timeout=WAIT)
+    expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+
     step("recover from missing records and blocked job reads without navigation history")
     missing = "01999724-7596-7707-8a20-fd53f31d5999"
     for route in ("job/{}/start", "job/{}/close", "job/{}/identify", "job/{}", "session/{}", "session/{}/close", "fix/{}", "asset/{}"):

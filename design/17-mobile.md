@@ -58,6 +58,12 @@ src/app/
   transfers or deletes someone else's queue. When upgrading, bind the previous queue
   to its recorded owner. Do not replay legacy rows without an owner.
   Validate the stored profile and its expiry before restoring a sign-in.
+  Refresh the account on startup, foreground and reconnect. Use the last
+  server-confirmed expiry if the phone loses connectivity, and lock an open
+  app when that time arrives. A different role, account or company requires
+  sign-in again and removal of the previous access scope's read cache.
+  Keep unsent work for its owner. Ignore old requests after sign-out, even
+  if their responses arrive after the next technician has signed in.
   Only store the token after its matching profile and device proof are safe.
   An incomplete sign-in requires a new code and never opens an old account.
   If local storage fails to open or recover interrupted writes, dismiss

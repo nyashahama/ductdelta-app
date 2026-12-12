@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { Text } from 'react-native';
 
@@ -10,14 +10,18 @@ import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
 const mockAuth = {
-  api: {}, state: { status: 'signedIn', user: { id: 'tech' } }, onSignOut: () => () => undefined,
+  api: {}, refreshProfile: jest.fn(async () => undefined), state: { status: 'signedIn', user: { id: 'tech' } }, onSignOut: () => () => undefined,
 };
+let mockReachable: (online: boolean) => void;
 let mockDb: SqlDatabase;
 let mockOpenFailure = false;
 
 jest.mock('@/auth/session', () => ({ useSession: () => mockAuth }));
 jest.mock('./network', () => ({
-  watchNetwork: () => undefined, onlineNow: () => false, subscribeNetwork: () => () => undefined,
+  watchNetwork: () => undefined, onlineNow: () => false, subscribeNetwork: (listener: (online: boolean) => void) => {
+    mockReachable = listener;
+    return () => undefined;
+  },
 }));
 jest.mock('./files', () => ({ pendingFiles: () => [], deleteFiles: jest.fn() }));
 jest.mock('./pageImages', () => ({ deletePageImages: jest.fn() }));
@@ -85,6 +89,17 @@ it('does not refresh unrelated units or jobs for a unit waiting to be linked', (
   expect(client.getQueryState(['assets', 'list'])?.isInvalidated).toBe(true);
   expect(client.getQueryState(['asset', 'other'])?.isInvalidated).toBe(false);
   expect(client.getQueryState(['job', 'other'])?.isInvalidated).toBe(false);
+});
+
+it('checks the signed-in profile as soon as the phone reconnects', async () => {
+  mockDb = nodeDatabase();
+  await prepare(mockDb);
+  mockOpenFailure = false;
+  await start();
+  expect(await screen.findByText('Jobs ready')).toBeTruthy();
+  mockAuth.refreshProfile.mockClear();
+  await act(async () => { mockReachable(true); });
+  await waitFor(() => expect(mockAuth.refreshProfile).toHaveBeenCalledTimes(1));
 });
 
 it('lets the technician retry opening local storage before rendering any visits', async () => {

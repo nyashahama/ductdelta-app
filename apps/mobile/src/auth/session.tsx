@@ -12,7 +12,7 @@ const tokenKey = 'dd.token';
 const profileKey = 'dd.profile';
 const deviceKey = 'dd.device';
 
-const profileSchema = MeSchema.extend({ expiresAt: z.iso.datetime({ offset: true }).nullable() })
+const profileSchema = MeSchema.pick({ user: true, tenant: true }).extend({ expiresAt: z.iso.datetime({ offset: true }).nullable() })
   .refine(({ user, tenant }) => user.active && user.id.trim() !== '' && tenant.id.trim() !== '');
 type Profile = z.infer<typeof profileSchema>;
 
@@ -22,7 +22,7 @@ export type SignOutCleanup = (reason: SignOutReason) => Promise<void> | void;
 export type SessionState =
   | { status: 'loading' }
   | { status: 'signedOut'; reason: 'expired' | 'signedOut' | null }
-  | { status: 'signedIn'; user: User; tenant: Tenant };
+  | ({ status: 'signedIn' } & Profile);
 
 type SessionContextValue = {
   state: SessionState;
@@ -84,18 +84,19 @@ export function normalizeEmail(email: string): string {
  * the token on every request, and a 401 can end the session from anywhere.
  */
 class AuthCore {
-  private token: string | null = null;
+  private active: { token: string; profile: Profile } | null = null;
+  private writingProfile: Promise<void> | null = null;
   readonly api: ApiClient;
   private readonly cleanups = new Set<SignOutCleanup>();
   private ending = false;
 
-  constructor(private readonly events: { ended: (reason: SignOutReason) => void; upgradeRequired: () => void }) {
+  constructor(private readonly events: { ready: (profile: Profile) => void; ended: (reason: SignOutReason) => void; upgradeRequired: () => void }) {
     this.api = new ApiClient({
       baseUrl: apiBaseUrl,
       appVersion,
-      getToken: () => this.token,
+      getToken: () => this.active?.token ?? null,
       onUnauthorized: () => {
-        if (this.token) {
+        if (this.active) {
           void this.end('expired');
         }
       },
@@ -103,8 +104,35 @@ class AuthCore {
     });
   }
 
-  begin(token: string): void {
-    this.token = token;
+  begin(token: string, profile: Profile): void {
+    this.active = { token, profile };
+    this.events.ready(profile);
+  }
+
+  async refreshProfile(): Promise<void> {
+    const current = this.active;
+    if (!current || this.ending) return;
+    const { user, tenant, expiresAt } = current.profile;
+    if (expiresAt && Date.parse(expiresAt) <= Date.now()) return this.end('expired');
+
+    const me = await getMe(this.api);
+    if (this.active !== current || this.ending) return;
+    // Team history and reports can be cached under the old permissions.
+    // Lock those reads before showing any changes in access.
+    if (!me.user.active || user.id !== me.user.id || user.role !== me.user.role || tenant.id !== me.tenant.id) {
+      return this.end('expired');
+    }
+    const fresh = profileSchema.parse({ user: me.user, tenant: me.tenant, expiresAt: me.expires_at ?? expiresAt });
+    if (fresh.expiresAt && Date.parse(fresh.expiresAt) <= Date.now()) return this.end('expired');
+    const value = JSON.stringify(fresh);
+    if (this.writingProfile || value === JSON.stringify(current.profile)) return;
+    this.writingProfile = credentialStore.set(profileKey, value);
+    try {
+      await this.writingProfile;
+      if (!this.ending && this.active === current) this.begin(current.token, fresh);
+    } finally {
+      this.writingProfile = null;
+    }
   }
 
   async end(reason: SignOutReason): Promise<void> {
@@ -114,7 +142,9 @@ class AuthCore {
     this.ending = true;
     try {
       if (reason === 'signedOut') await revokeSession(this.api).catch(() => undefined);
-      this.token = null;
+      this.active = null;
+      // A late keychain write must finish before credentials are removed.
+      await this.writingProfile?.catch(() => undefined);
       await Promise.allSettled([credentialStore.remove(tokenKey), credentialStore.remove(profileKey)]);
       await Promise.allSettled([...this.cleanups].map(async (cleanup) => cleanup(reason)));
       this.events.ended(reason);
@@ -135,7 +165,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState>({ status: 'loading' });
   const [upgradeRequired, setUpgradeRequired] = useState(false);
   const [core] = useState(
-    () => new AuthCore({ ended: (reason) => setState({ status: 'signedOut', reason }), upgradeRequired: () => setUpgradeRequired(true) }),
+    () => new AuthCore({
+      ready: profile => setState({ status: 'signedIn', ...profile }),
+      ended: reason => setState({ status: 'signedOut', reason }),
+      upgradeRequired: () => setUpgradeRequired(true),
+    }),
   );
   const api = core.api;
 
@@ -156,8 +190,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           await core.end('expired');
           return;
         }
-        core.begin(storedToken);
-        setState({ status: 'signedIn', user: profile.user, tenant: profile.tenant });
+        core.begin(storedToken, profile);
       } catch {
         await core.end('expired');
       }
@@ -188,21 +221,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await credentialStore.set(deviceKey, JSON.stringify({ email: address, proof: result.device_proof }));
       }
       await credentialStore.set(tokenKey, result.token);
-      core.begin(result.token);
-      setState({ status: 'signedIn', user: result.user, tenant: result.tenant });
+      core.begin(result.token, profile);
     },
     [api, core],
   );
 
   const signOut = useCallback(() => core.end('signedOut'), [core]);
 
-  const refreshProfile = useCallback(async () => {
-    const me = await getMe(api);
-    const raw = await credentialStore.get(profileKey);
-    const expiresAt = raw ? ((JSON.parse(raw) as Profile).expiresAt ?? null) : null;
-    await credentialStore.set(profileKey, JSON.stringify({ user: me.user, tenant: me.tenant, expiresAt } satisfies Profile));
-    setState((current) => (current.status === 'signedIn' ? { status: 'signedIn', user: me.user, tenant: me.tenant } : current));
-  }, [api]);
+  const refreshProfile = useCallback(() => core.refreshProfile(), [core]);
+  const expiresAt = state.status === 'signedIn' ? state.expiresAt : null;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const deadline = Date.parse(expiresAt);
+    let timer: ReturnType<typeof setTimeout>;
+    function check() {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) void core.refreshProfile().catch(() => undefined);
+      // A 30-day bearer session exceeds the largest JS timer delay.
+      else timer = setTimeout(check, Math.min(remaining, 86_400_000));
+    }
+    check();
+    return () => clearTimeout(timer);
+  }, [core, expiresAt]);
 
   const onSignOut = useCallback((cleanup: SignOutCleanup) => core.onSignOut(cleanup), [core]);
 

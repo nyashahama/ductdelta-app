@@ -86,7 +86,10 @@ export const VerifyResponseSchema = z.object({
   tenant: TenantSchema,
 });
 
-export const MeSchema = z.object({ user: UserSchema, tenant: TenantSchema });
+export const MeSchema = z.object({
+  user: UserSchema, tenant: TenantSchema,
+  expires_at: z.iso.datetime({ offset: true }).optional(),
+});
 
 export const AuthSessionSchema = z.object({
   id,

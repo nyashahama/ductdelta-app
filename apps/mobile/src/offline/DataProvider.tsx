@@ -107,7 +107,7 @@ async function clearPhone(store: LocalStore, discardFor: string | null) {
 function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: () => void }) {
   const db = useSQLiteContext();
   const queryClient = useQueryClient();
-  const { api, onSignOut, state } = useSession();
+  const { api, onSignOut, state, refreshProfile } = useSession();
   const [readyFor, setReadyFor] = useState<string | null>(null);
   const userId = state.status === 'signedIn' ? state.user.id : null;
   const store = useMemo(() => new LocalStore(db), [db]);
@@ -171,8 +171,12 @@ function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: ()
   useEffect(() => {
     watchNetwork();
     if (!userId || readyFor !== userId) return;
+    // A temporary network failure leaves the last verified expiry in force.
+    const checkAccess = () => void refreshProfile().catch(() => undefined);
+    if (onlineNow()) checkAccess();
     const unsubscribe = subscribeNetwork((online) => {
       if (online) {
+        checkAccess();
         void data.engine.trigger('online');
       } else {
         void data.engine.refreshCounts();
@@ -180,6 +184,7 @@ function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: ()
     });
     const appState = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
+        checkAccess();
         void data.engine.trigger('foreground');
       }
     });
@@ -187,7 +192,7 @@ function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: ()
       unsubscribe();
       appState.remove();
     };
-  }, [data, readyFor, userId]);
+  }, [data, readyFor, userId, refreshProfile]);
 
   const gated = userId !== null && readyFor !== userId;
   return <DataContext.Provider value={data}>{gated ? null : children}</DataContext.Provider>;
