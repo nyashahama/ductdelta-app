@@ -13,7 +13,13 @@ import { DirectoryResults } from './DirectoryResults';
 export type { SiteChoice } from '@/offline/siteDrafts';
 
 /** Where the unit is installed: an existing site, or a new one made on this phone. */
-export function SitePicker({ value, onChange, primary = false }: { value: SiteChoice | null; onChange: (site: SiteChoice) => void; primary?: boolean }) {
+export function SitePicker({ value, onChange, onClear, primary = false, disabled }: {
+  value: SiteChoice | null;
+  onChange: (site: SiteChoice) => void;
+  onClear?: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
   const api = useApi();
   const { cache } = useData();
   const [open, setOpen] = useState(false);
@@ -30,7 +36,7 @@ export function SitePicker({ value, onChange, primary = false }: { value: SiteCh
   return (
     <>
       {value ? (
-        <Card tone="outline" onPress={() => setOpen(true)} accessibilityLabel={`Site: ${value.name}. Change`} testID="site-chosen">
+        <Card tone="outline" onPress={disabled ? undefined : () => setOpen(true)} accessibilityLabel={`Site: ${value.name}. Change`} testID="site-chosen">
           <View style={styles.row}>
             <View style={styles.icon}>
               <Icon name="map-marker-outline" size={22} tint={color.action.primary} />
@@ -49,7 +55,7 @@ export function SitePicker({ value, onChange, primary = false }: { value: SiteCh
           </View>
         </Card>
       ) : (
-        <Button label="Choose site" icon="map-marker-plus-outline" variant={primary ? 'primary' : 'secondary'} size="large" block onPress={() => setOpen(true)} testID="choose-site" />
+        <Button label="Choose site" disabled={disabled} icon="map-marker-plus-outline" variant={primary ? 'primary' : 'secondary'} size="large" block onPress={() => setOpen(true)} testID="choose-site" />
       )}
 
       <Sheet
@@ -71,7 +77,17 @@ export function SitePicker({ value, onChange, primary = false }: { value: SiteCh
               testID="add-site"
             />
           ) : (
-            <Button label="New site" icon="plus" variant="ghost" size="large" block onPress={() => setCreating(true)} testID="new-site" />
+            <>
+              <Button label="New site" icon="plus" variant="ghost" size="large" block onPress={() => setCreating(true)} testID="new-site" />
+              {value && onClear ? (
+                <Button label="Leave site blank" variant="quiet" block onPress={() => {
+                  setName('');
+                  setAddress('');
+                  onClear();
+                  close();
+                }} />
+              ) : null}
+            </>
           )
         }
       >

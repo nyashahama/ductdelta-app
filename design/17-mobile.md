@@ -439,8 +439,13 @@ the same scoped records. Loading Day must not spend the API request allowance
 on a separate read of every row. On return from the background, refresh
 the workday as a list and keep the currently open visit up to date.
 The other tabs keep a shortcut to the active visit or today’s latest report.
-New job is always available from the dock. Online or offline, a site
-choice is a local draft until equipment is linked. Save the choice with
+New job is always available from the dock. Online and offline, add or remove
+each common report on its own line without replacing the customer's words.
+A technician may change or clear an optional site before creating the job.
+Open the job once the phone saves it. If the technician leaves in the
+meantime, keep them where they are and make the new job available on Day.
+
+A site choice is a local draft until equipment is linked. Save the choice with
 the job in one transaction, show it on Day and prefill it on the equipment
 form across restarts. Remove it on confirmed assignment or cancellation,
 discard of the new job, or explicit sign-out. Pending cancellations and closures
