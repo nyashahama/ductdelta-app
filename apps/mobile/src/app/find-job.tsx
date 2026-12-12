@@ -30,7 +30,7 @@ function Match({ job, term }: { job: JobListItem; term: string }) {
   const detail = useListedJob(job);
   if (recordUnavailable(detail.error)) return null;
   const unit = job.pendingAsset ?? detail.data?.asset ?? job.asset;
-  const date = shortDate(job.closed_at ?? job.opened_at);
+  const date = shortDate(job.closed_at ?? job.opened_at).replaceAll(' ', '\u00a0');
   const model = equipmentName(unit);
   const matchedModel = model?.toLowerCase().includes(term.toLowerCase()) ? model : null;
   const reference = [matchedModel, unit?.serial, unit?.site_address || job.draftAddress, job.external_ref, date]

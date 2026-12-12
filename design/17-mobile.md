@@ -598,7 +598,9 @@ make, model or serial. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly
 label results from saved job details and previously opened list pages.
 Use a short offline heading so the first result is visible above the
-keyboard. Put identifying details before the fault preview. Show the
+keyboard. Show the status beside the job name when it fits. Let longer
+statuses wrap, including the action waiting to send. Use the same colours
+as the job. Put identifying details before the fault preview. Show the
 make and model when they matched the search. On a narrow screen, give
 that space to the job details before decorative artwork. Back
 from the job restores the search. Each list can request more jobs in pages of 50.

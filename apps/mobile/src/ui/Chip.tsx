@@ -19,12 +19,12 @@ const looks: Record<ChipTone, { bg: string; fg: string; border: string }> = {
 };
 
 /** A small status label. Not interactive. */
-export function Tag({ label, tone = 'neutral', icon, dashed }: { label: string; tone?: ChipTone; icon?: IconName; dashed?: boolean }) {
+export function Tag({ label, tone = 'neutral', icon, dashed, multiline }: { label: string; tone?: ChipTone; icon?: IconName; dashed?: boolean; multiline?: boolean }) {
   const look = looks[tone];
   return (
-    <View style={[styles.tag, { backgroundColor: look.bg, borderColor: look.border, borderStyle: dashed ? 'dashed' : 'solid' }]}>
+    <View style={[styles.tag, multiline && styles.wrappingTag, { backgroundColor: look.bg, borderColor: look.border, borderStyle: dashed ? 'dashed' : 'solid' }]}>
       {icon ? <Icon name={icon} size={15} tint={look.fg} /> : null}
-      <Text chrome variant="footnote" style={{ color: look.fg, fontWeight: '700' }} numberOfLines={1}>
+      <Text chrome variant="footnote" style={{ color: look.fg, fontWeight: '700', flexShrink: 1 }} numberOfLines={multiline ? undefined : 1}>
         {label}
       </Text>
     </View>
@@ -86,6 +86,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm + 2,
     paddingVertical: 3,
   },
+  wrappingTag: { maxWidth: '100%', borderRadius: radius.button },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

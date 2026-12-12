@@ -1573,6 +1573,7 @@ def field_day(page, context):
     search_screen = page.viewport_size
     page.set_viewport_size({"width": 320, "height": 300})
     expect(target.get_by_text(re.compile("AC2291047"))).to_be_in_viewport(ratio=0.98, timeout=3000)
+    expect(target.get_by_text("Open", exact=True)).to_be_in_viewport(ratio=0.98, timeout=3000)
     shot(page, "03a-saved-keyboard")
     page.set_viewport_size(search_screen)
     lookup.fill("AR-48")
