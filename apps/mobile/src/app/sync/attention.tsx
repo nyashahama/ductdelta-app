@@ -61,12 +61,12 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
   async function copyDetails() {
     const text = note ?? report.map(([label, value]) => `${label}: ${value}`).join('\n');
     if (!text) return;
-    const failed = note ? 'Could not copy the note' : 'Could not copy the report. Select the text in the details.';
+    const failed = note ? 'Could not copy the note. Select the text in the details.' : 'Could not copy the report. Select the text in the details.';
     try {
       const copied = await Clipboard.setStringAsync(text, { android: { isSensitive: true } });
-      toast(copied ? (note ? 'Note copied' : 'Report copied') : failed);
+      toast(copied ? (note ? 'Note copied' : 'Report copied') : failed, copied ? 'success' : 'warning');
     } catch {
-      toast(failed);
+      toast(failed, 'warning');
     }
   }
   const theirs = !open || current === null ? [] : readableFields(current, dateTime);
@@ -117,7 +117,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
             disabled={!online}
             onPress={() => {
               setBusy(true);
-              void onRetry().catch((error: unknown) => toast(describeError(error))).finally(() => setBusy(false));
+              void onRetry().catch((error: unknown) => toast(describeError(error), 'warning')).finally(() => setBusy(false));
             }}
             style={styles.flex}
             testID="attention-retry"
@@ -150,7 +150,7 @@ export default function AttentionScreen() {
     }
     await engine.refreshCounts();
     haptics.tap();
-    toast('Sending again');
+    toast('Sending again', 'info');
     void engine.trigger('manual');
   }
 
@@ -202,7 +202,7 @@ export default function AttentionScreen() {
                   const row = discarding;
                   setDiscarding(null);
                   if (row) {
-                    void discard(row).catch((error: unknown) => toast(describeError(error)));
+                    void discard(row).catch((error: unknown) => toast(describeError(error), 'warning'));
                   }
                 }}
                 testID="confirm-discard"

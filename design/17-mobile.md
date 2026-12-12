@@ -336,6 +336,8 @@ stateDiagram-v2
      in a readable card so the lead can resolve it on site or in `/admin`. Fields are
      labelled in words; identifiers, versions and blank values are omitted, times are
      formatted, and the server's message is shown without its machine code.
+   - Use warning feedback on failed copy, retry, discard or sign-out.
+     If copying fails, the technician can select the text in the details.
 
 After replay, refresh the changed session for answers and decisions.
 For a close or abandonment, refresh the queue and the affected job once.

@@ -6,6 +6,12 @@ import Attention from '@/app/sync/attention';
 import SyncStatus from '@/app/sync/index';
 import UpdateRequired from '@/app/update';
 
+const mockToast = jest.fn();
+const mockCopy = jest.fn();
+const mockLeave = jest.fn();
+jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => mockToast }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: (message: string) => mockCopy(message) }));
+
 const mockRetry = jest.fn();
 const mockRows = jest.fn();
 jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
@@ -15,7 +21,7 @@ jest.mock('@/offline/DataProvider', () => ({
   useSyncState: () => ({ pending: 0, needsAttention: 0, phase: 'idle' }),
 }));
 jest.mock('@/auth/session', () => ({
-  useSignedIn: () => ({ user: { id: 'tech', name: 'Tech' } }), useSession: () => ({}),
+  useSignedIn: () => ({ user: { id: 'tech', name: 'Tech' } }), useSession: () => ({ signOut: mockLeave }),
 }));
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), router: {} }));
 jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
@@ -24,6 +30,9 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('react-native-reanimated', () => ({
   View: jest.requireActual('react-native').View,
   FadeIn: { duration: () => undefined },
+  FadeOut: { duration: () => undefined },
+  LinearTransition: { reduceMotion: () => undefined },
+  ReduceMotion: { System: 'system' },
   createAnimatedComponent: (component: unknown) => component,
   useSharedValue: (value: number) => ({ value }),
   useReducedMotion: () => true,
@@ -32,6 +41,7 @@ jest.mock('react-native-reanimated', () => ({
 
 beforeEach(() => {
   mockRetry.mockReset();
+  mockToast.mockReset();
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
 });
 
@@ -69,4 +79,30 @@ it('warns about unsent work without confirming a stale queue during an update', 
   expect(screen.getByText(/Do not uninstall/)).toBeTruthy();
   expect(screen.getByText(/couldn’t check/i)).toBeTruthy();
   expect(screen.queryByText(/1 unsent change/)).toBeNull();
+});
+
+it('warns if copying the only local copy of a refused note fails', async () => {
+  const change = {
+    id: 'note', status: 'needs_attention', last_status_code: 409, created_at: '2026-12-02T12:30:00Z',
+    path: '/v1/sessions/visit/events', body_json: JSON.stringify({ kind: 'note', payload: { text: 'Valve replaced' } }),
+  };
+  mockRows.mockReturnValue({ rows: [change], loaded: true, failed: false });
+  mockCopy.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('Permission denied'));
+  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  const copy = screen.getByRole('button', { name: 'Copy note' });
+  await fireEvent.press(copy);
+  await fireEvent.press(copy);
+  expect(mockCopy).toHaveBeenCalledWith('Valve replaced');
+  expect(mockToast).toHaveBeenCalledTimes(2);
+  expect(mockToast).toHaveBeenNthCalledWith(1, expect.stringMatching(/Could not copy/), 'warning');
+  expect(mockToast).toHaveBeenNthCalledWith(2, expect.stringMatching(/Could not copy/), 'warning');
+});
+
+it('warns and keeps sign-out available if the phone cannot clear its data', async () => {
+  mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
+  mockLeave.mockRejectedValueOnce(new Error('Storage unavailable'));
+  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SignOut /></QueryClientProvider>);
+  await fireEvent.press(await screen.findByTestId('confirm-sign-out'));
+  expect(mockToast).toHaveBeenCalledWith(expect.any(String), 'warning');
+  expect(screen.getByTestId('confirm-sign-out')).toBeEnabled();
 });

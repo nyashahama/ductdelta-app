@@ -29,7 +29,7 @@ export default function SignOut() {
     try {
       await signOut();
     } catch (error) {
-      toast(describeError(error));
+      toast(describeError(error), 'warning');
       setLeaving(false);
     }
   }

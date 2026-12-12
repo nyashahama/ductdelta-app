@@ -158,7 +158,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     timer.current = setTimeout(() => setToast(null), 2600);
   }, []);
   const value = useMemo(() => show, [show]);
-  const icon: Record<ToastTone, IconName> = { success: 'check-circle', info: 'information-outline', warning: 'cloud-off-outline' };
+  const icon: Record<ToastTone, IconName> = { success: 'check-circle', info: 'information-outline', warning: 'alert-outline' };
   return (
     <ToastContext.Provider value={value}>
       {children}
