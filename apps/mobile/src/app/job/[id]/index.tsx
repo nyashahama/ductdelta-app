@@ -231,7 +231,12 @@ export default function JobDetailScreen() {
           <>
             <ListRow icon="layers-outline" title="Equipment" subtitle={unitName} onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })} />
             <Divider />
-            {asset.serial ? <ListRow title="Serial" trailing={<Text variant="subhead">{asset.serial}</Text>} /> : null}
+            {asset.serial ? (
+              <View style={styles.serial}>
+                <Text variant="bodyStrong">Serial</Text>
+                <Text selectable tone="secondary">{asset.serial}</Text>
+              </View>
+            ) : null}
             {asset.refrigerant || asset.voltage ? <ListRow title="Nameplate" subtitle={[asset.refrigerant, asset.voltage].filter(Boolean).join(' · ')} /> : null}
             <ListRow title="Service manual" icon="book-open-variant" subtitle={asset.has_manuals ? 'On file' : 'No matching manual'} onPress={asset.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId: id } }) : undefined} />
             <ListRow title="Service history" icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history' } })} />
@@ -241,12 +246,11 @@ export default function JobDetailScreen() {
         ) : job.asset_id ? (
           <ListRow icon="layers-outline" title="Equipment linked" subtitle="Reconnect to load the unit details." />
         ) : actions.identify ? (
-          <>
-            <ListRow icon="text-recognition" title="Identify equipment" subtitle="Scan the plate or select a saved unit" onPress={busy ? undefined : () => { if (!saving.current) identify(); }} />
-            <Divider />
+          <View>
             <ListRow icon="history" title="Choose an existing unit" onPress={busy ? undefined : () => setPicking(true)} testID="choose-asset" />
+            <Divider />
             <ListRow icon="pencil-outline" title="Enter details manually" onPress={busy ? undefined : () => { if (!saving.current) identify('manual'); }} />
-          </>
+          </View>
         ) : (
           <Text variant="callout" tone="secondary">No unit recorded.</Text>
         )}
@@ -299,6 +303,7 @@ export default function JobDetailScreen() {
 const styles = StyleSheet.create({
   hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(18, 25, 41, 0.62)' },
+  serial: { gap: space.xs },
   issue: { gap: space.sm, alignItems: 'flex-start' },
   head: { gap: space.sm, padding: space.lg },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },

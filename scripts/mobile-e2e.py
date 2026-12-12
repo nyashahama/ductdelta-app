@@ -322,10 +322,11 @@ def manual_visit(page, context):
     expect(page.get_by_test_id("site-chosen")).to_contain_text(site)
     page.get_by_test_id("make").fill("Aurora")
     page.get_by_test_id("model").fill("AR-48TC")
-    page.get_by_test_id("serial").fill("SYNTH-481")
+    serial = "SYNTH-481-AC02T04FF3819234258294420130Q198XR000820"
+    page.get_by_test_id("serial").fill(serial)
     page.get_by_test_id("save-unit").click()
     expect(page.get_by_test_id("close-without-session")).to_be_visible(timeout=WAIT)
-    expect(page.get_by_text("SYNTH-481", exact=True)).to_be_visible()
+    expect(page.get_by_text(serial, exact=True)).to_be_visible()
     shot(page, "20c-manual-unit-offline")
     audit(page, "manual unit offline")
     info = page.get_by_label("Job information", exact=True)
@@ -334,7 +335,7 @@ def manual_visit(page, context):
         info.focus()
         expect(info).to_be_focused()
         info.press("End")
-        expect(page.get_by_text("SYNTH-481", exact=True)).to_be_in_viewport(ratio=1)
+        expect(page.get_by_text(serial, exact=True)).to_be_in_viewport(ratio=1)
     page.go_back()
     queued = page.get_by_test_id(f"job-{job_id}")
     expect(queued).to_contain_text(site, timeout=WAIT)
@@ -383,7 +384,7 @@ def manual_visit(page, context):
     expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, job = api("GET", f"/v1/jobs/{job_id}", token)
-    assert job["asset"]["site_name"] == site and job["asset"]["serial"] == "SYNTH-481"
+    assert job["asset"]["site_name"] == site and job["asset"]["serial"] == serial
     assert job["status"] == "closed" and len(job["fix_record_ids"]) == 1, job
     _, fix = api("GET", "/v1/fix-records/" + job["fix_record_id"], token)
     assert fix["asset_id"] == job["asset_id"] and fix["root_cause"] == "Clogged filter"
@@ -398,6 +399,13 @@ def manual_visit(page, context):
     assert len(next_job.inner_text()) > len("Next visit") + 5
     shot(page, "20e-next-visit")
     audit(page, "next visit")
+    page.goto(f"{base}/job/{job_id}")
+    code = page.get_by_text(serial, exact=True)
+    expect(code).to_be_visible(timeout=WAIT)
+    code.scroll_into_view_if_needed()
+    expect(code).to_be_in_viewport(ratio=1)
+    assert code.evaluate("el => el.clientWidth + 1 >= el.scrollWidth && el.clientHeight + 1 >= el.scrollHeight")
+    shot(page, "20ea-serial")
     return job["asset_id"]
 
 
@@ -868,6 +876,8 @@ def field_day(page, context):
     expect(page.get_by_test_id("job-primary")).to_contain_text("Scan the nameplate", timeout=WAIT)
     expect(page.get_by_text("Cancel job", exact=True)).to_have_count(0)
     expect(page.get_by_role("button", name="Manage job")).to_be_visible()
+    expect(page.get_by_test_id("choose-asset")).to_be_in_viewport(ratio=1)
+    expect(page.get_by_role("button", name="Enter details manually")).to_be_in_viewport(ratio=1)
     shot(page, "04-job-without-unit")
     audit(page, "job")
     page.get_by_test_id("job-primary").click()

@@ -583,6 +583,10 @@ saved details and keep the selection controls within thumb reach.
 Let technicians retry the full list online. A denied request must never
 use that fallback.
 
+For a job without equipment, keep one nameplate action and put the
+existing unit and manual entry options together. Let long serial numbers
+wrap and remain selectable on the job.
+
 Check a typed or corrected manufacturer and serial against units on file,
 including units saved on the phone when offline. Use the whole manufacturer
 (case-insensitive) and exact serial. Offer to review the matching unit and
