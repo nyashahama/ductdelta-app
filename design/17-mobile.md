@@ -583,8 +583,9 @@ iOS keyboard. On Android, keep the stack above the keyboard even when
 the system draws the activity edge to edge. Adjust sheets separately
 because they use their own window. Focus a typed answer, a note or a
 model search when its sheet opens so the keyboard appears without a
-second tap. Behind white visit text,
-keep a dark surface while a photo loads or is unavailable.
+second tap. On short screens, scroll the explanation with the sheet body
+and give the focused field and submit button priority above the keyboard.
+Keep a dark surface behind white visit text while a photo loads or is unavailable.
 
 In a diagnosis, identify the site as the heading and show the unit below it.
 Keep the visit log and More actions visible as separate buttons.

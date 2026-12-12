@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import type { Hypothesis } from '@/api/schemas';
 import { Button, color, haptics, Icon, Meter, PressableScale, radius, Sheet, space, Text, TextField, type IconName } from '@/ui';
@@ -24,6 +24,7 @@ type TextSheetProps = {
 /** One free-text entry: a typed answer, a note, a reason. */
 export function TextSheet({ visible, onClose, title, subtitle, label, placeholder, initial = '', maxLength, required = true, confirmLabel, danger, onSubmit, testID }: TextSheetProps) {
   const field = useRef<TextInputInstance>(null);
+  const { height } = useWindowDimensions();
   const [text, setText] = useState(initial);
   const trimmed = text.trim();
   return (
@@ -38,7 +39,7 @@ export function TextSheet({ visible, onClose, title, subtitle, label, placeholde
         <Button label={confirmLabel} variant={danger ? 'danger' : 'primary'} size="large" block disabled={required && !trimmed} onPress={() => onSubmit(trimmed)} testID={testID ? `${testID}-submit` : undefined} />
       }
     >
-      <TextField ref={field} label={label} value={text} onChangeText={setText} placeholder={placeholder} multiline maxLength={maxLength} testID={testID ? `${testID}-input` : undefined} />
+      <TextField ref={field} style={height < 650 && styles.shortAnswer} label={label} value={text} onChangeText={setText} placeholder={placeholder} multiline maxLength={maxLength} testID={testID ? `${testID}-input` : undefined} />
     </Sheet>
   );
 }
@@ -177,6 +178,7 @@ export function MenuSheet({ visible, onClose, title, items }: { visible: boolean
 }
 
 const styles = StyleSheet.create({
+  shortAnswer: { minHeight: 76, maxHeight: 112 },
   options: { gap: space.sm },
   option: {
     flexDirection: 'row',

@@ -1,5 +1,5 @@
-import type { ReactNode, RefObject } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
+import { useState, type ReactNode, type RefObject } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 import Animated, { ReduceMotion, SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -30,6 +30,16 @@ export function Sheet({
   testID?: string;
 }) {
   const insets = useSafeAreaInsets();
+  // Credit the space already reserved for the home indicator when the
+  // keyboard opens, so the focused field never jumps between two layouts.
+  const bottom = Math.max(insets.bottom, space.lg);
+  const { height, fontScale } = useWindowDimensions();
+  const [constrained, setConstrained] = useState(false);
+  // Leave room for the keyboard before the dialog requests focus. On small
+  // phones Android moves focus to Close if the field briefly has no height.
+  const short = constrained || height < 650 || (height < 740 && fontScale > 1.2);
+  const description = subtitle ? <Text variant="callout" tone="secondary">{subtitle}</Text> : null;
+
   function focusField() {
     const field = focusOnShow?.current;
     if (!field) return;
@@ -46,40 +56,47 @@ export function Sheet({
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose} onShow={focusOnShow ? focusField : undefined}>
-      <KeyboardAvoidingView style={[styles.fill, expanded && { paddingTop: insets.top }]} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
-        <Animated.View
-          testID={testID}
-          entering={SlideInDown.springify().damping(20).stiffness(220).reduceMotion(ReduceMotion.System)}
-          style={[styles.sheet, expanded && styles.expandedSheet, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
-          accessibilityViewIsModal
-        >
-          {expanded ? null : <View style={styles.grabber} />}
-          <View style={[styles.header, expanded && styles.expandedHeader]}>
-            <View style={styles.headerText}>
-              <Text variant="title3" accessibilityRole="header">
-                {title}
-              </Text>
-              {subtitle ? (
-                <Text variant="callout" tone="secondary">
-                  {subtitle}
-                </Text>
-              ) : null}
-            </View>
-            <IconButton icon="close" label="Close sheet" onPress={onClose} tone="tinted" />
-          </View>
-          <ScrollView
-            style={styles.body}
-            tabIndex={Platform.OS === 'web' ? 0 : undefined}
-            accessibilityLabel={Platform.OS === 'web' ? title : undefined}
-            contentContainerStyle={[styles.bodyContent, expanded && styles.expandedBody]}
-            keyboardShouldPersistTaps="handled"
-            bounces={false}
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'web' ? undefined : 'padding'}
+        keyboardVerticalOffset={space.sm - bottom}>
+        <View style={[styles.fill, (expanded || short) && { paddingTop: insets.top }]}
+          onLayout={({ nativeEvent }) => setConstrained(nativeEvent.layout.height < 420)}>
+          <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+          <Animated.View
+            testID={testID}
+            entering={SlideInDown.springify().damping(20).stiffness(220).reduceMotion(ReduceMotion.System)}
+            style={[
+              styles.sheet,
+              expanded && styles.expandedSheet,
+              short && styles.shortSheet,
+              { paddingBottom: bottom },
+            ]}
+            accessibilityViewIsModal
           >
-            {children}
-          </ScrollView>
-          {footer ? <View style={styles.footer}>{footer}</View> : null}
-        </Animated.View>
+            {expanded || short ? null : <View style={styles.grabber} />}
+            <View style={[styles.header, (expanded || short) && styles.expandedHeader]}>
+              <View style={styles.headerText}>
+                <Text variant="title3" accessibilityRole="header" numberOfLines={short ? 2 : undefined} chrome>
+                  {title}
+                </Text>
+                {short ? null : description}
+              </View>
+              <IconButton icon="close" label="Close sheet" onPress={onClose} tone="tinted" />
+            </View>
+            <ScrollView
+              style={styles.body}
+              tabIndex={Platform.OS === 'web' ? 0 : undefined}
+              accessibilityLabel={Platform.OS === 'web' ? title : undefined}
+              contentContainerStyle={[styles.bodyContent, expanded && styles.expandedBody]}
+              keyboardShouldPersistTaps="handled"
+              bounces={false}
+            >
+              {short && !focusOnShow ? description : null}
+              {children}
+              {short && focusOnShow ? description : null}
+            </ScrollView>
+            {footer ? <View style={[styles.footer, short && { paddingTop: space.xs }]}>{footer}</View> : null}
+          </Animated.View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -99,6 +116,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   expandedSheet: { maxHeight: '100%', maxWidth: 480, paddingTop: space.sm },
+  shortSheet: { maxHeight: '100%', paddingTop: space.sm },
   expandedHeader: { alignItems: 'center', marginBottom: space.xs },
   expandedBody: { paddingBottom: 0 },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: color.border.subtle, marginTop: space.sm, marginBottom: space.md },
