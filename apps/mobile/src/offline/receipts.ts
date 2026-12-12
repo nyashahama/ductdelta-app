@@ -163,13 +163,19 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     }
   } else if (resource === 'sessions') {
     // Abandon returns the session itself, without a next position or events.
-    const { session, event, card } = action === 'abandon'
+    const { session: received, event, card } = action === 'abandon'
       ? { session: SessionSchema.parse(result.body), event: undefined, card: undefined }
       : SessionPositionSchema.parse(result.body);
-    if (action === 'abandon' && session.status !== 'abandoned') throw invalid();
-    if (session.id !== (target ?? row.resource_id)) throw invalid();
-    const old = await read<SessionWithEvents>(db, 'cached_sessions', session.id);
-    if (old && old.job_id !== session.job_id) throw invalid();
+    if (action === 'abandon' && received.status !== 'abandoned') throw invalid();
+    if (received.id !== (target ?? row.resource_id)) throw invalid();
+    const old = await read<SessionWithEvents>(db, 'cached_sessions', received.id);
+    if (old && old.job_id !== received.job_id) throw invalid();
+    const job = await read<JobDetail>(db, 'cached_jobs', received.job_id);
+    // A second phone may have ended this diagnosis while the reply was in
+    // flight. Keep the accepted event without restoring the old controls.
+    const ended = [received, old, job?.session].find(s =>
+      s?.id === received.id && (s.status === 'closed' || s.status === 'abandoned'));
+    const session = ended ? { ...received, status: ended.status, step_count: ended.step_count ?? received.step_count } : received;
     const fromServer = event ? [event] : [];
     const events = mergeEvents(fromServer, mergeEvents(old?.events ?? [], card ? [cardEvent(card)] : []));
     await put('cached_sessions', 'session', { ...session, events });
@@ -179,7 +185,6 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     } else if (event && (event.kind === 'reading' || event.kind === 'skip') && typeof event.payload.for_card_seq === 'number') {
       await clearReading(session.id, event.payload.for_card_seq);
     }
-    const job = await read<JobDetail>(db, 'cached_jobs', session.job_id);
     if (job && (!job.session || session.id === job.session.id || !target)) {
       await saveJob({ ...job, session, status: !target && job.status === 'open' ? 'in_progress' : job.status });
     }

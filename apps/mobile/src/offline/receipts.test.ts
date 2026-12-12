@@ -324,6 +324,41 @@ it('does not undo a confirmed close when a newer step arrives before the close r
   expect(await cache.get('cached_sessions', 's')).toMatchObject({ status: 'closed' });
 });
 
+it.each([
+  ['abandoned', 'job'],
+  ['closed', 'transcript'],
+] as const)('keeps a diagnosis %s when an earlier note is acknowledged after the %s refresh', async (status, source) => {
+  const { cache, client, outbox, replay } = await setup();
+  const ended = { ...session, step_count: 3, status };
+  const note = { ...session.events[0]!, id: 'note', kind: 'note' as const, seq: 2 };
+  const reopened = await replay({
+    path: '/v1/sessions/s/events', resourceId: 's', body: { event_id: note.id, kind: 'note', payload: note.payload },
+  }, { session, event: note, position: 'pending' }, async () => {
+    await cache.put('cached_jobs', job.id, {
+      ...job, status: status === 'closed' ? 'closed' : 'in_progress',
+      session: source === 'job' ? ended : session,
+    });
+    await cache.put('cached_sessions', session.id, source === 'transcript' ? ended : session);
+  });
+  expect(await outbox.all()).toEqual([]);
+  const header = { id: session.id, status, step_count: 3 };
+  expect(await reopened.get('cached_sessions', session.id)).toMatchObject({ ...header, events: [...session.events, note] });
+  expect(await reopened.get('cached_jobs', job.id)).toMatchObject({ session: header });
+  expect(client.getQueryData(['session', session.id])).toMatchObject(header);
+  expect(client.getQueryData(['job', job.id])).toMatchObject({ session: header });
+});
+
+it('accepts a corrected conclusion without borrowing an earlier diagnosis’s final state', async () => {
+  const { cache, replay } = await setup();
+  const earlier = { ...session, id: 'first', status: 'abandoned' };
+  await cache.put('cached_jobs', job.id, { ...job, status: 'in_progress', session: earlier });
+  await cache.put('cached_sessions', session.id, { ...session, status: 'concluded' });
+  const event = { ...session.events[0]!, id: 'correction', kind: 'conclusion_rejected', seq: 2 };
+  const reopened = await replay({ path: '/v1/sessions/s/conclusion', resourceId: 's' }, { session, event, position: 'pending' });
+  expect(await reopened.get('cached_sessions', 's')).toMatchObject({ status: 'active', events: [...session.events, event] });
+  expect(await reopened.get('cached_jobs', job.id)).toMatchObject({ session: earlier });
+});
+
 it('never reopens a closed job when an old event is acknowledged again', async () => {
   const { cache, replay } = await setup();
   await cache.put('cached_jobs', 'j', { ...job, status: 'closed', fix_record_id: 'saved' });

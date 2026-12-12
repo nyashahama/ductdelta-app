@@ -388,6 +388,9 @@ stateDiagram-v2
      row. Keep Day, job details and repair history consistent even if the next read
      fails. A recorded reading retires only its own card's draft. After commit remove
      released files and publish the saved state to TanStack Query, then refresh.
+     If job details or the transcript already show this same diagnosis as
+     closed or abandoned, keep that end state when a delayed reply adds an
+     earlier note or answer. A conclusion can still be rejected or corrected.
      A mismatched or unreadable reply leaves the original IDs available for retry.
    - Permanent `4xx` or `424 dependency_failed`: mark `status = 'needs_attention'`, store
      `last_status_code`, `last_error`, and `problem.current` (if present); increment badge
