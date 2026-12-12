@@ -419,7 +419,8 @@ company zone, use UTC.
 
 Sign-in uses the system email and one-time-code fields. The address stays visible
 beside Change email. With the keyboard open, make room for the field and
-the primary action by hiding the illustration. Back from the code returns to
+the primary action by hiding the illustration, logo and footer hint. Keep
+the form below the system status bar. Back from the code returns to
 the entered address. Short confirmations stay clear of the action footer.
 The sixth digit submits the code. A connection failure keeps
 the entered digits available for retry. A local phone review can prefill its synthetic

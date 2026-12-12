@@ -39,7 +39,10 @@ it('keeps the address and primary action available while the keyboard is up and 
   await act(() => {
     show?.({ startCoordinates: frame, endCoordinates: frame, easing: 'keyboard', duration: 0, isEventFromThisApp: true });
   });
-  expect(screen.queryByTestId('illustration') === null).toBe(true);
+  expect(screen.queryByTestId('illustration')).toBeNull();
+  expect(screen.queryByText('DuctDelta')).toBeNull();
+  expect(screen.getByText('Welcome back')).toBeVisible();
+  expect(screen.getByTestId('email')).toHaveDisplayValue('Alex@example.test');
   await fireEvent.press(screen.getByTestId('send-code'));
   expect(mockRequest).toHaveBeenCalledWith('alex@example.test');
   expect(screen.getByTestId('code')).toBeTruthy();

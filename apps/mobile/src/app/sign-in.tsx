@@ -117,11 +117,11 @@ export default function SignIn() {
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
       {step === 'code' && <TopBar title="Sign in" onBack={changeEmail} />}
-      <ScrollView style={styles.root} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <ScrollView style={[styles.root, step === 'email' && !welcome && { marginTop: insets.top }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {welcome && <Photo kind="unit" style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
-        <View style={[styles.panel, { paddingBottom: insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: insets.top + (keyboardOpen ? 12 : 36) }]}>
+        <View style={[styles.panel, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : 36 }]}>
           {step === 'email' ? <>
-            <Wordmark />
+            {!keyboardOpen && <Wordmark />}
             <Text variant="display" accessibilityRole="header">{!apiConfigured ? 'Setup incomplete' : expired ? 'Sign in again' : 'Welcome back'}</Text>
             {!apiConfigured ? (
               <Banner tone="danger" title="No server address">
@@ -137,7 +137,7 @@ export default function SignIn() {
                 returnKeyType="send" editable={!busy} error={error} />
               <Button label={cooldown ? 'Try again in ' + cooldown + 's' : 'Send code'} size="large" block
                 loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim() || !!cooldown} />
-              <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>
+              {!keyboardOpen && <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>}
             </>}
           </> : <>
             {!keyboardOpen && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
