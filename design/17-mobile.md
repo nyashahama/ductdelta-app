@@ -91,6 +91,7 @@ CREATE TABLE outbox_mutations (
   if_match         TEXT,                   -- optional quoted version
   idempotency_key  TEXT,                   -- optional UUIDv7
   body_json        TEXT NOT NULL,          -- JSON body; local attachment placeholders replaced before sync
+  unit_preview_json TEXT,                  -- local unit and site labels for a queued assignment
   status           TEXT NOT NULL DEFAULT 'pending'
                    CHECK (status IN ('pending', 'syncing', 'needs_attention')),
   attempts         INTEGER NOT NULL DEFAULT 0,
@@ -331,7 +332,9 @@ the visit, including when the close was submitted through the session endpoint.
 A lead or admin can see team jobs. Only the assignee gets a shortcut to
 continue a diagnosis or close the job. A refused job opens the change that
 needs review. A rejected unit change leaves the confirmed unit in place.
-While replacing a unit, show the new selection and wait for confirmation
+Day, job details and repair forms use the same pending unit and site, even
+if the assignment outlives the cached directory. Only the ID is sent in
+the job update. While replacing a unit, wait for confirmation
 before starting a diagnosis or closing against it. A previous repair locks
 the unit. An abandoned diagnosis by itself does not.
 

@@ -10,9 +10,11 @@ import { useData } from '@/offline/DataProvider';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 
 import { distinctJobs } from './day';
+import { pendingUnits, type PendingAsset } from './jobView';
 
 export type JobListItem = Job & {
   local?: 'waiting' | 'rejected';
+  pendingAsset?: PendingAsset;
   /** A cancellation or close-out saved on this phone, still waiting to send. */
   pending?: 'cancel' | 'close';
 };
@@ -129,6 +131,7 @@ export function localJobs(rows: OutboxRow[]): JobListItem[] {
 /** Unsent jobs first, then the server's, with queued endings laid over them. */
 export function mergeJobs(server: Job[] | undefined, rows: OutboxRow[]): JobListItem[] {
   const known = new Set((server ?? []).map((j) => j.id));
+  const units = pendingUnits(rows);
   const pending = new Map<string, 'cancel' | 'close'>();
   for (const row of rows) {
     const ending = /^\/v1\/jobs\/([^/]+)\/(cancel|close)$/.exec(row.path);
@@ -137,7 +140,11 @@ export function mergeJobs(server: Job[] | undefined, rows: OutboxRow[]): JobList
     }
   }
   return [...localJobs(rows).filter((j) => !known.has(j.id)), ...(server ?? [])]
-    .map((j) => (pending.has(j.id) ? { ...j, pending: pending.get(j.id) } : j));
+    .map(j => {
+      const selection = units.get(j.id);
+      const job = selection && selection.id !== j.asset_id ? { ...j, pendingAsset: selection } : j;
+      return pending.has(j.id) ? { ...job, pending: pending.get(j.id) } : job;
+    });
 }
 
 export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): JobListItem[] {

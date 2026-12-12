@@ -354,3 +354,17 @@ describe('batching', () => {
     expect(backoffDelayMs(10, () => 0.5)).toBe(60_000);
   });
 });
+
+it('retains the chosen unit across restarts without sending local display details to the API', async () => {
+  const { db, outbox } = await setup();
+  const preview = { id: 'a1', manufacturer_text: 'Aurora', model_text: 'AR-48TC', site_name: 'Maple Street Bakery' };
+  const link = mutation({ path: '/v1/jobs/j', method: 'PATCH', body: { asset_id: preview.id }, unitPreview: preview });
+  await outbox.enqueue(link);
+  const reopened = new Outbox(new LocalStore(db), 'tech');
+  expect((await reopened.get(link.id))?.unit_preview_json).toBe(JSON.stringify(preview));
+  const t = transport();
+  await engine(reopened, t).e.trigger('start');
+  expect(t.batches[0]?.[0]?.body).toEqual({ asset_id: 'a1' });
+  expect(JSON.stringify(t.batches)).not.toContain('Maple Street');
+  expect(await reopened.all()).toEqual([]);
+});

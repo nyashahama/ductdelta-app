@@ -114,4 +114,8 @@ export const migrations: readonly string[] = [
   UPDATE sync_meta SET key = 'draft:' || substr(key, length('reading-draft:') + 1)
     WHERE key GLOB 'reading-draft:*';
   `,
+  `
+  -- A link can outlive the site/asset cache. This summary never goes on the wire.
+  ALTER TABLE outbox_mutations ADD COLUMN unit_preview_json TEXT;
+  `,
 ];

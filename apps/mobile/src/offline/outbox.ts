@@ -1,4 +1,6 @@
-import type { Problem } from '@/api/schemas';
+import type { z } from 'zod';
+
+import { AssetSchema, type Problem } from '@/api/schemas';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
 
@@ -14,6 +16,12 @@ export type AttachmentInput = {
   bytes: number;
 };
 
+export const UnitPreviewSchema = AssetSchema.pick({
+  id: true, manufacturer_text: true, model_text: true, serial: true,
+  refrigerant: true, voltage: true, site_name: true,
+});
+export type UnitPreview = z.infer<typeof UnitPreviewSchema>;
+
 export type MutationInput = {
   id: string;
   resourceId: string;
@@ -23,6 +31,8 @@ export type MutationInput = {
   idempotencyKey?: string;
   body: Record<string, unknown>;
   attachments?: AttachmentInput[];
+  /** Display only. The API receives the asset ID in body. */
+  unitPreview?: UnitPreview;
 };
 
 export type OutboxRow = {
@@ -34,6 +44,7 @@ export type OutboxRow = {
   if_match: string | null;
   idempotency_key: string | null;
   body_json: string;
+  unit_preview_json?: string | null;
   status: MutationStatus;
   attempts: number;
   last_status_code: number | null;
@@ -69,9 +80,10 @@ export class Outbox {
     await this.store.transaction(async (db) => {
       if (!await ownsData(db, this.userId)) throw new Error('Sign in again to save changes.');
       await db.runAsync(
-        `INSERT INTO outbox_mutations (user_id, id, resource_id, method, path, if_match, idempotency_key, body_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [this.userId, input.id, input.resourceId, input.method, input.path, input.ifMatch ?? null, input.idempotencyKey ?? null, JSON.stringify(input.body), createdAt],
+        `INSERT INTO outbox_mutations (user_id, id, resource_id, method, path, if_match, idempotency_key, body_json, unit_preview_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [this.userId, input.id, input.resourceId, input.method, input.path, input.ifMatch ?? null, input.idempotencyKey ?? null, JSON.stringify(input.body),
+          input.unitPreview ? JSON.stringify(UnitPreviewSchema.parse(input.unitPreview)) : null, createdAt],
       );
       for (const a of input.attachments ?? []) {
         await db.runAsync(

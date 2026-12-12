@@ -167,3 +167,27 @@ describe('jobActions', () => {
     }
   });
 });
+
+it('shows the same queued equipment on Day and in the job, including during an offline close', () => {
+  const unit = { id: assetId, manufacturer_text: 'Aurora', model_text: 'AR-48TC', serial: 'X1' };
+  const rows = [
+    row(1, 'POST', '/v1/assets', unit, jobId),
+    row(2, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId }),
+    row(3, 'POST', `/v1/jobs/${jobId}/close`, { fix_record: {} }),
+  ];
+  const pending = jobView(jobId, server, rows)?.pendingAsset;
+  expect(pending).toMatchObject(unit);
+  expect(mergeJobs([server], rows)[0]).toMatchObject({ pending: 'close', pendingAsset: pending });
+  const refused = rows.map(r => ({ ...r, status: 'needs_attention' as const }));
+  expect(mergeJobs([server], refused)[0]?.pendingAsset).toBeFalsy();
+});
+
+it('uses the selected unit preview only while the matching selection is waiting', () => {
+  const unit = { id: assetId, manufacturer_text: 'Aurora', model_text: 'AR-48TC', site_name: 'Maple Street Bakery' };
+  const link = { ...row(1, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId }), unit_preview_json: JSON.stringify(unit) };
+  expect(mergeJobs([server], [link])[0]?.pendingAsset).toMatchObject(unit);
+  expect(jobView(jobId, server, [link])?.pendingAsset).toMatchObject(unit);
+  const other = { ...link, body_json: JSON.stringify({ asset_id: 'different' }) };
+  expect(jobView(jobId, server, [other])?.pendingAsset?.site_name).toBeUndefined();
+  expect(mergeJobs([{ ...server, asset_id: assetId }], [link])[0]?.pendingAsset).toBeFalsy();
+});

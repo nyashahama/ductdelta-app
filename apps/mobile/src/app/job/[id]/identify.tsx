@@ -17,6 +17,7 @@ import { FramedCamera } from '@/features/capture/FramedCamera';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
+import type { UnitPreview } from '@/offline/outbox';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Card, color, haptics, IconButton, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
@@ -177,7 +178,7 @@ function Review({
     return read.confidence < confident && value === read.value ? 'Check this' : null;
   }
 
-  async function assign(assetId: string): Promise<boolean> {
+  async function assign(unit: UnitPreview): Promise<boolean> {
     const mutation = uuidv7();
     const outcome = await submit({
       id: mutation,
@@ -186,7 +187,8 @@ function Review({
       path: `/v1/jobs/${job.id}`,
       ifMatch: `"${job.version}"`,
       idempotencyKey: mutation,
-      body: { asset_id: assetId },
+      body: { asset_id: unit.id },
+      unitPreview: unit,
     });
     if (outcome.state === 'rejected') {
       setError(outcome.message);
@@ -205,7 +207,7 @@ function Review({
     }
     setSaving(true);
     try {
-      if (await assign(existing.id)) {
+      if (await assign(existing)) {
         router.back();
       }
     } finally {
@@ -250,7 +252,10 @@ function Review({
         });
         created.current.assetId = assetId;
       }
-      if (await assign(assetId)) {
+      if (await assign({
+        id: assetId, manufacturer_text: make.trim(), model_text: model.trim(), site_name: site.name,
+        serial: serial.trim() || null, refrigerant: refrigerant.trim() || null, voltage: voltage.trim() || null,
+      })) {
         router.back();
       }
     } catch (e) {

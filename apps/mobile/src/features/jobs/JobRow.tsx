@@ -9,13 +9,14 @@ import { Photo } from '@/ui/Photo';
 import type { JobListItem } from './queries';
 
 export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Cached<JobDetail>; onPress: () => void }) {
-  const site = detail?.asset?.site_name;
+  const unit = job.pendingAsset ?? detail?.asset;
+  const site = unit?.site_name;
   const fault = job.reported_fault?.trim();
-  const title = site || fault || equipmentName(detail?.asset) || 'New job';
-  const subtitle = (site && fault) || equipmentName(detail?.asset) || 'Unit not identified';
+  const title = site || fault || equipmentName(unit) || 'New job';
+  const subtitle = (site && fault) || equipmentName(unit) || (job.asset_id ? 'Equipment linked' : 'Unit not identified');
   const state = job.local === 'rejected' ? 'Not accepted' :
     job.pending === 'cancel' ? 'Cancelling · Waiting to send' : job.pending ? 'Closing · Waiting to send' :
-    job.local ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
+    job.local || job.pendingAsset ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
   return (
     <PressableScale testID={`job-${job.id}`} onPress={onPress} accessibilityRole="button"
       accessibilityLabel={[fault, site, subtitle, state].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
@@ -24,7 +25,7 @@ export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Ca
       <View style={styles.copy}>
         <Text variant="headline">{title}</Text>
         <Text variant="subhead" tone="secondary">{subtitle}</Text>
-        {state ? <Tag label={state} tone={job.local === 'rejected' ? 'danger' : job.pending || job.local ? 'dark' : 'brand'} /> : null}
+        {state ? <Tag label={state} tone={job.local === 'rejected' ? 'danger' : job.pending || job.local || job.pendingAsset ? 'dark' : 'brand'} /> : null}
       </View>
       <Icon name="chevron-right" size={18} tint={color.text.muted} />
     </PressableScale>

@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import type { Asset } from '@/api/schemas';
 import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDraft } from '@/features/assets/siteDraft';
@@ -45,7 +46,7 @@ export default function JobDetailScreen() {
   const hasUnit = !!job.asset_id || !!pendingAsset;
   const activeSession = session && (session.status === 'active' || session.status === 'concluded') ? session : null;
 
-  async function chooseAsset(assetId: string) {
+  async function chooseAsset(selected: Asset) {
     setPicking(false);
     const mutation = uuidv7();
     const outcome = await submit({
@@ -55,7 +56,8 @@ export default function JobDetailScreen() {
       path: `/v1/jobs/${job.id}`,
       ifMatch: `"${job.version}"`,
       idempotencyKey: mutation,
-      body: { asset_id: assetId },
+      body: { asset_id: selected.id },
+      unitPreview: selected,
     });
     if (outcome.state === 'applied') {
       toast('Unit added to the job');
@@ -90,7 +92,7 @@ export default function JobDetailScreen() {
     }
   }
 
-  const visitName = asset?.site_name ?? siteDraft?.name ?? unitName ?? 'Job details';
+  const visitName = pendingAsset?.site_name ?? asset?.site_name ?? siteDraft?.name ?? unitName ?? 'Job details';
   function identify(mode?: 'manual') {
     router.push({
       pathname: '/job/[id]/identify',
@@ -178,7 +180,7 @@ export default function JobDetailScreen() {
             <ListRow title="Service history" icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history' } })} />
           </>
         ) : pendingAsset ? (
-          <ListRow icon="layers-outline" title={unitName || 'Equipment'} subtitle={pendingAsset.serial || 'Saved on this phone'} trailing={<Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" />} />
+          <ListRow icon="layers-outline" title={unitName || 'Equipment'} subtitle={pendingAsset.serial || 'Saved on this phone'} />
         ) : job.asset_id ? (
           <ListRow icon="layers-outline" title="Equipment linked" subtitle="Reconnect to load the unit details." />
         ) : actions.identify ? (
@@ -213,7 +215,7 @@ export default function JobDetailScreen() {
         ) : null}
       </Screen>
 
-      <AssetPicker visible={picking} onClose={() => setPicking(false)} onPick={(a) => void chooseAsset(a.id)} onScan={() => {
+      <AssetPicker visible={picking} onClose={() => setPicking(false)} onPick={(a) => void chooseAsset(a)} onScan={() => {
         setPicking(false);
         identify();
       }} />

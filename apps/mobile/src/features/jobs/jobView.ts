@@ -1,5 +1,5 @@
-import type { Asset, JobDetail, User } from '@/api/schemas';
-import { parseBody, type OutboxRow } from '@/offline/outbox';
+import type { JobDetail, User } from '@/api/schemas';
+import { parseBody, UnitPreviewSchema, type OutboxRow, type UnitPreview } from '@/offline/outbox';
 
 export function hasPendingClose(job: JobDetail, rows: OutboxRow[]) {
   const session = job.session;
@@ -8,7 +8,32 @@ export function hasPendingClose(job: JobDetail, rows: OutboxRow[]) {
       (session?.job_id === job.id && row.path === `/v1/sessions/${session.id}/close`)));
 }
 
-export type PendingAsset = Pick<Asset, 'id' | 'manufacturer_text' | 'model_text'> & Partial<Asset> & { pending: true };
+export type PendingAsset = UnitPreview & { pending: true };
+
+/** Both Day and the job show the last unconfirmed selection, including after a restart. */
+export function pendingUnits(rows: OutboxRow[]): Map<string, PendingAsset> {
+  const created = new Map<string, UnitPreview>();
+  const units = new Map<string, PendingAsset>();
+  for (const row of rows) {
+    if (row.status === 'needs_attention') continue;
+    if (row.method === 'POST' && row.path === '/v1/assets') {
+      const unit = UnitPreviewSchema.safeParse(parseBody(row));
+      if (unit.success) created.set(unit.data.id, unit.data);
+      continue;
+    }
+    if (row.method !== 'PATCH') continue;
+    const job = /^\/v1\/jobs\/([^/]+)$/.exec(row.path)?.[1];
+    if (!job) continue;
+    const id = parseBody(row).asset_id;
+    if (typeof id !== 'string') continue;
+    // Upgraded phones may have only the unit creation, without a preview.
+    const preview = row.unit_preview_json
+      ? UnitPreviewSchema.safeParse(parseBody({ body_json: row.unit_preview_json })) : null;
+    const unit = preview?.success && preview.data.id === id ? preview.data : created.get(id);
+    units.set(job, { ...(unit ?? { id, manufacturer_text: 'Selected unit', model_text: '' }), pending: true });
+  }
+  return units;
+}
 
 export type JobView = {
   job: JobDetail;
@@ -49,24 +74,8 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
     return null;
   }
 
-  let pendingAsset: PendingAsset | null = null;
-  const assign = [...rows].reverse().find((r) => r.status !== 'needs_attention' && r.method === 'PATCH' && r.path === `/v1/jobs/${id}` && typeof parseBody(r).asset_id === 'string');
-  if (assign) {
-    const assetId = parseBody(assign).asset_id as string;
-    if (job.asset_id !== assetId) {
-      const created = rows.find((r) => r.method === 'POST' && r.path === '/v1/assets' && r.resource_id === assetId);
-      const body = created ? parseBody(created) : {};
-      pendingAsset = {
-        id: assetId,
-        manufacturer_text: (body.manufacturer_text as string | undefined) ?? 'Unit',
-        model_text: (body.model_text as string | undefined) ?? '',
-        serial: (body.serial as string | undefined) ?? null,
-        refrigerant: (body.refrigerant as string | undefined) ?? null,
-        voltage: (body.voltage as string | undefined) ?? null,
-        pending: true,
-      };
-    }
-  }
+  const selection = pendingUnits(rows).get(id);
+  const pendingAsset = selection && selection.id !== job.asset_id ? selection : null;
   const pendingClose = hasPendingClose(job, rows);
   const pendingCancel = rows.some((r) => r.method === 'POST' && r.path === `/v1/jobs/${id}/cancel` && r.status !== 'needs_attention');
   const rejectedChange = !server && creation?.status === 'needs_attention' ? creation.id : undefined;
