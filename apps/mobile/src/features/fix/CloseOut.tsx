@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
@@ -13,6 +13,7 @@ import type { MutationOutcome } from '@/offline/sync';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRow, Loading, Screen, shadow, space, Tag, Text } from '@/ui';
 import { outcomeLook } from '@/ui/format';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
 import { useRepairScroll } from './RepairSection';
@@ -69,6 +70,8 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
   const [busy, setBusy] = useState(false);
   const online = useOnline();
   const { scrollProps, reveal } = useRepairScroll();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = useKeyboardOpen() && width / fontScale < 300;
 
   async function submit() {
     if (sending.current) return;
@@ -110,6 +113,9 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
   if (busy) return <Loading label="Saving repair report" />;
 
   const guided = symptom === 'hidden';
+  // Keep the reason for a failed save above the keyboard on narrow phones.
+  const saveLabel = online ? (compact && guided ? 'Close & save' : submitLabel)
+    : compact ? 'Save offline' : 'Save on this phone';
   function keepOpen() {
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/job/[id]', params: { id: context.id } });
@@ -124,7 +130,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
           <>
             {status === 'failed' && <Banner tone="danger">Could not save this draft. Keep the report open and check your phone’s storage.</Banner>}
             {error ? <Banner tone="danger">{error}</Banner> : null}
-            <Button label={online ? submitLabel : 'Save on this phone'} iconRight={guided ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
+            <Button label={saveLabel} iconRight={guided && !compact ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
           </>
         }
       >

@@ -73,6 +73,18 @@ function number(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+function amountError(text: string, value: number | null, field: 'quantity' | 'lb') {
+  const part = field === 'quantity';
+  if (!text.trim()) return part ? 'Enter a quantity.' : 'Enter an amount or 0.';
+  if (text.trim().startsWith('-') || (part && value === 0)) {
+    return part ? 'Use at least 0.01.' : 'Use at least 0.';
+  }
+  if (value === null) return 'Use up to 2 decimal places.';
+  if (value > (part ? 99_999_999.99 : 999_999.99)) {
+    return part ? 'Maximum 99,999,999.99.' : 'Maximum 999,999.99 lb.';
+  }
+}
+
 export function enteredCodes(form: FixForm): string[] {
   const codes = form.fault_codes.map(c => c.trim()).filter(Boolean);
   const pending = form.pendingCode?.trim().toUpperCase();
@@ -92,12 +104,10 @@ export function validateFix(form: FixForm, { symptomRequired }: { symptomRequire
     errors.action = 'Say what you did.';
   }
   for (const { key, part_number, quantity } of form.parts) {
-    const qty = number(quantity);
+    const message = amountError(quantity, number(quantity), 'quantity');
     if (!part_number.trim()) {
       errors.parts = { key, field: 'part_number', message: 'Enter a part number or remove this part.' };
-    } else if (qty === null || qty <= 0 || qty > 99_999_999.99) {
-      const message = qty === null ? 'Use up to 2 decimal places.'
-        : qty <= 0 ? 'Use at least 0.01.' : 'Maximum 99,999,999.99.';
+    } else if (message) {
       errors.parts = { key, field: 'quantity', message };
     }
     if (errors.parts) break;
@@ -106,15 +116,16 @@ export function validateFix(form: FixForm, { symptomRequired }: { symptomRequire
     const gas = normalizeRefrigerant(refrigerant);
     const out = number(recovered);
     const added = number(charged);
-    const amount = 'Use 0 to 999,999.99 lb with up to two decimal places.';
+    const recoveredError = amountError(recovered, out, 'lb');
+    const chargedError = amountError(charged, added, 'lb');
     if (!refrigerantPattern.test(gas) || gas.length > 20) {
       errors.refrigerant = { key, field: 'refrigerant', message: 'Enter the type, for example R-410A.' };
-    } else if (out === null || out > 999_999.99) {
-      errors.refrigerant = { key, field: 'recovered', message: amount };
-    } else if (added === null || added > 999_999.99) {
-      errors.refrigerant = { key, field: 'charged', message: amount };
+    } else if (recoveredError) {
+      errors.refrigerant = { key, field: 'recovered', message: recoveredError };
+    } else if (chargedError) {
+      errors.refrigerant = { key, field: 'charged', message: chargedError };
     } else if (out === 0 && added === 0) {
-      errors.refrigerant = { key, field: 'charged', message: 'Enter an amount recovered or charged, or remove this entry.' };
+      errors.refrigerant = { key, field: 'charged', message: 'Enter lb recovered or charged.' };
     }
     if (errors.refrigerant) break;
   }

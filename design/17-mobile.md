@@ -714,7 +714,10 @@ while typing. Validate every entry on Save. A previous attempt must not
 mark a new part or refrigerant row as invalid.
 Accept a decimal point or comma. Check the server's part
 and refrigerant limits and two-decimal precision on the phone. A refrigerant
-entry needs a positive amount recovered or charged. Include the last typed
+entry needs a positive amount recovered or charged. Explain the specific
+correction beside the field, such as a missing amount, negative weight or
+extra decimal places. Shorten the save button label when a large keyboard
+and text leave too little room for that explanation. Include the last typed
 fault code on save even when the technician has not pressed Add.
 
 Wait up to 1.5 seconds after the phone saves a decision for a server

@@ -120,6 +120,8 @@ describe('helpers', () => {
 
 it.each([
   ['0', /at least 0[.]01/],
+  ['-1', /at least 0[.]01/],
+  ['', /enter a quantity/i],
   ['12,456', /decimal/],
   ['1e3', /decimal/],
   ['100000000', /99,999,999[.]99/],
@@ -135,9 +137,17 @@ it.each(['0', '1.001', '100000000', '-2', '1e3', '9'.repeat(320)])('refuses a se
   expect(validateFix(form, { symptomRequired: false }).parts).toBeTruthy();
 });
 
-it.each([['0', '0'], ['-1', '1'], ['0', '1.001'], ['1000000', '1']])('checks both refrigerant amounts before queueing %s and %s', (recovered, charged) => {
+it.each([
+  ['0', '0', 'charged', /recovered or charged/i],
+  ['-1', '1', 'recovered', /at least 0/],
+  ['0', '1.001', 'charged', /2 decimal/],
+  ['1000000', '1', 'recovered', /[Mm]aximum 999,999[.]99/],
+  ['1', '', 'charged', /enter .*0/i],
+] as const)('points to the bad weight and explains the correction for %s and %s', (recovered, charged, field, advice) => {
   const form = { ...filled, refrigerant: [{ ...filled.refrigerant[0]!, recovered, charged }] };
-  expect(validateFix(form, { symptomRequired: false }).refrigerant).toBeTruthy();
+  const issue = validateFix(form, { symptomRequired: false }).refrigerant;
+  expect(issue?.field).toBe(field);
+  expect(issue?.message).toMatch(advice);
 });
 
 it('accepts decimal keypad commas and keeps a final typed fault code even if Add was not pressed', () => {

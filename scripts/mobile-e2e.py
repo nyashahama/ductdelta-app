@@ -643,7 +643,7 @@ def manual_visit(page, context):
     save.click()
     expect(charged).to_be_focused()
     expect(charged).to_be_in_viewport(ratio=0.98)
-    amount_error = page.get_by_text("Enter an amount recovered or charged, or remove this entry.", exact=True)
+    amount_error = page.get_by_text("Enter lb recovered or charged.", exact=True)
     expect(amount_error).to_be_in_viewport(ratio=0.98)
     charged.fill("999999.99")
     assert charged.evaluate("field => field.scrollWidth <= field.clientWidth + 1"), "valid weight clipped"
