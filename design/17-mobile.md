@@ -604,7 +604,8 @@ and give the focused field and submit button priority above the keyboard.
 Keep a dark surface behind white visit text while a photo loads or is unavailable.
 
 In a diagnosis, identify the site as the heading and show the unit below it.
-Keep the visit log and More actions visible as separate buttons.
+Keep the visit log and More actions visible as separate buttons. On narrow
+screens or with enlarged text, give the unit its own line below the controls.
 
 Use short previews of long reports in Day, search and history. A long
 reported issue must not fill the job heading or push the equipment actions

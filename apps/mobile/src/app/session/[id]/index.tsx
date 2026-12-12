@@ -45,7 +45,8 @@ export default function SessionScreen() {
 
 function SessionFlow({ id, history, reading }: { id: string; history?: string; reading?: string }) {
   const insets = useSafeAreaInsets();
-  const compact = useWindowDimensions().width < 375;
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 375;
   // "Stop waiting" detaches the stream until the session moves on.
   const [detachedAt, setDetachedAt] = useState<number | null>(null);
   const { session: query, job, rows, blocked } = useVisitScreen(id, 'step');
@@ -109,15 +110,22 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     else router.replace('/(tabs)');
   }
 
+  const splitBar = !!site && site !== unitName && (compact || (width < 455 && fontScale > 1.25));
+  const unitLabelText = site && site !== unitName ? (
+    <Text variant="footnote" chrome style={[dark && styles.barDetail, splitBar && styles.unitRow]} tone="secondary" numberOfLines={2}>{unitName}</Text>
+  ) : null;
   const bar = (
-    <View style={[styles.bar, { paddingTop: insets.top + 7 }, dark && styles.barDark]}>
-      <RoundAction icon="chevron-down" label={editReading ? 'Back to check' : 'Back to visit'} onPress={editReading ? () => setSheet(null) : leave} dark={dark} />
-      <View style={styles.barText}>
-        <Text variant="headline" chrome accessibilityRole="header" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
-        {site && site !== unitName ? <Text variant="footnote" chrome style={dark && styles.barDetail} tone="secondary" numberOfLines={2}>{unitName}</Text> : null}
+    <View style={[styles.bar, { paddingTop: insets.top + 7 }, splitBar && styles.splitBar, dark && styles.barDark]}>
+      <View style={[styles.actionRow, splitBar && styles.tightRow]}>
+        <RoundAction icon="chevron-down" label={editReading ? 'Back to check' : 'Back to visit'} onPress={editReading ? () => setSheet(null) : leave} dark={dark} />
+        <View style={styles.barText}>
+          <Text variant={splitBar ? 'smallStrong' : 'headline'} chrome accessibilityRole="header" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
+          {!splitBar && unitLabelText}
+        </View>
+        <RoundAction icon="history" label="Visit log" onPress={() => setShowHistory(true)} dark={dark} testID="session-history" />
+        <RoundAction icon="dots-horizontal" label="More actions" onPress={() => setSheet('menu')} dark={dark} testID="session-menu" />
       </View>
-      <RoundAction icon="history" label="Visit log" onPress={() => setShowHistory(true)} dark={dark} testID="session-history" />
-      <RoundAction icon="dots-horizontal" label="More actions" onPress={() => setSheet('menu')} dark={dark} testID="session-menu" />
+      {splitBar && unitLabelText}
     </View>
   );
 
@@ -706,7 +714,11 @@ function RoundAction({ icon, label, onPress, dark, testID }: { icon: IconName; l
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
   dark: { backgroundColor: color.offline.bg },
-  bar: { width: '100%', maxWidth: 600, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingBottom: 11, backgroundColor: color.bg.canvas },
+  bar: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 11, backgroundColor: color.bg.canvas },
+  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  splitBar: { paddingHorizontal: 12, gap: 3 },
+  tightRow: { gap: 5 },
+  unitRow: { paddingLeft: 53 },
   barDark: { backgroundColor: color.offline.bg },
   barText: { flex: 1, minHeight: 48, justifyContent: 'center', gap: 2 },
   barDetail: { color: '#C6D0E2' },
