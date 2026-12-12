@@ -17,7 +17,7 @@ import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 function VisitSummary({ compact }: { compact: boolean }) {
-  const { target, detail, current, repair, setOverview, resume } = useWorkday();
+  const { target, detail, current, repair, setOverview, resume, review } = useWorkday();
   const online = useOnline();
   if (!current || !target) return null;
   const issue = issuePreview(current.reported_fault);
@@ -49,7 +49,7 @@ function VisitSummary({ compact }: { compact: boolean }) {
           <View style={styles.jump}><Icon name="arrow-top-right" size={22} /></View>
         </View>
       </PressableScale>
-      <Button size="large" block iconRight="arrow-right" label={repair ? 'Resume repair draft' : online ? 'Continue visit' : 'Resume offline'} onPress={resume} />
+      <Button size="large" block iconRight="arrow-right" label={repair ? 'Resume repair draft' : review ?? (online ? 'Continue visit' : 'Resume offline')} onPress={resume} />
     </View>
   );
 }

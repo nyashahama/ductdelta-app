@@ -1,9 +1,13 @@
 import { router } from 'expo-router';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
+import { recordUnavailable } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
+import { queuedEvents } from '@/features/session/events';
+import { deriveSession } from '@/features/session/model';
+import { useSessionQuery } from '@/features/session/useSessionLive';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -50,15 +54,28 @@ function useDayData() {
   // previous service report while the phone is still checking that queue.
   const current = loaded && !failed ? active ?? recent : undefined;
   const detail = current && details.get(current.id);
-  const target = current && resumeTarget(current, detail, user.id);
+  const candidate = current && resumeTarget(current, detail, user.id);
+  const sessionId = candidate?.kind === 'session' ? candidate.id : undefined;
+  // Share one visit read across Day, its overview and both tab shortcuts.
+  const visit = useSessionQuery(sessionId);
+  const data = visit.data;
+  const session = useMemo(() => {
+    if (!data || data.id !== sessionId || data.job_id !== current?.id) return deriveSession([]);
+    return deriveSession([...data.events, ...queuedEvents(rows, sessionId, data.events)], data.status);
+  }, [current?.id, data, rows, sessionId]);
+  const blocked = sessionId && (recordUnavailable(visit.error) || session.position === 'closed' ||
+    (data && (data.id !== sessionId || data.job_id !== current?.id)));
+  const target = blocked ? null : candidate;
   const repair = target?.kind === 'session' && !current?.refusedReport ? sessionDraftRoute(repairs, target.id) : null;
+  const review = session.position === 'concluded' ? (session.accepted ? 'Review repair' : 'Review conclusion') : null;
   function resume() {
     if (repair) router.push(repair);
+    else if (target?.kind === 'session' && session.accepted) router.push({ pathname: '/session/[id]/close', params: { id: target.id } });
     else if (target?.kind === 'session') router.push({ pathname: '/session/[id]', params: { id: target.id } });
     else if (target?.kind === 'report') router.push({ pathname: '/fix/[id]', params: { id: target.id } });
     else if (current) router.push({ pathname: '/job/[id]', params: { id: current.id } });
   }
-  return { jobs, repair, rows, failed, retry, upcoming, history, details, current, detail, target, resume, scope, setScope, canSeeAll, overview, setOverview };
+  return { jobs, repair, visit, session, review, failed, retry, upcoming, history, details, current, detail, target, resume, scope, setScope, canSeeAll, overview, setOverview };
 }
 
 const Context = createContext<ReturnType<typeof useDayData> | null>(null);

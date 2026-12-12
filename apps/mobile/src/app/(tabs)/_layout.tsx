@@ -1,7 +1,8 @@
 import { router, Tabs } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issuePreview } from '@/features/jobs/day';
 import { useWorkday, WorkdayProvider } from '@/features/jobs/Workday';
 import { useSyncState } from '@/offline/DataProvider';
 import { color, Icon, palette, PressableScale, Text } from '@/ui';
@@ -15,18 +16,21 @@ const destinations = [
 ] as const;
 
 function VisitShortcut() {
-  const { current, target, repair, resume, detail } = useWorkday();
+  const { current, target, repair, resume, detail, review } = useWorkday();
+  const { width, fontScale } = useWindowDimensions();
+  const narrow = width / fontScale < 300;
   if (!target || !current) return null;
   const report = target.kind === 'report';
-  const title = detail?.asset?.site_name || current.reported_fault || 'Visit';
+  const title = detail?.asset?.site_name || issuePreview(current.reported_fault) || 'Visit';
+  const action = report ? 'View report' : repair ? 'Resume repair draft' : review ?? 'Resume diagnosis';
   return (
-    <PressableScale accessibilityRole="button" accessibilityLabel={(report ? 'View report for ' : repair ? 'Resume repair draft for ' : 'Continue visit at ') + title}
+    <PressableScale accessibilityRole="button" accessibilityLabel={`${action} for ${title}`}
       onPress={resume} style={styles.shortcut} testID="visit-shortcut">
-      <Photo kind="unit" style={styles.unit} />
+      {!narrow && <Photo kind="unit" style={styles.unit} />}
       <View style={styles.copy}>
-        <Text variant="smallStrong" tone="inverse" numberOfLines={1}>{title}</Text>
-        <Text style={{ color: report ? palette.aqua : palette.blue200 }} variant="footnote" numberOfLines={1}>
-          {report ? 'Closed   ·   View report' : repair ? 'Repair draft' : 'Resume   ·   ' + (current.reported_fault || 'Diagnosis')}
+        <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{title}</Text>
+        <Text style={{ color: report ? palette.aqua : palette.blue200 }} variant="footnote" chrome>
+          {action}
         </Text>
       </View>
       <Icon name={report ? 'file-check-outline' : repair ? 'file-document-outline' : 'arrow-top-right'} tint={palette.white} size={21} />

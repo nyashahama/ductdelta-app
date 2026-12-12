@@ -662,6 +662,10 @@ workday as a list and keep the currently open visit up to date. Do this
 even when there is nothing to send. A network event takes precedence
 over an older connection check that finishes later.
 The other tabs keep a shortcut to the active visit or today’s latest report.
+Show the site and the next action, including a conclusion still to review.
+Allow the site two lines and make room by hiding the thumbnail at large text.
+Day and the shortcuts share the same visit read, including saved decisions.
+Hide shortcuts to a visit that has ended or is no longer accessible.
 If the current visit has a saved repair, the shortcut and the Day overview
 resume the same form as the active visit, including manual entry. Mark the
 report as a draft. Keep the diagnosis accessible through its step preview.

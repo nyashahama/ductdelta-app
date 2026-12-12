@@ -4,13 +4,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { JobDetail } from '@/api/schemas';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
-import { queuedEvents } from '@/features/session/events';
-import { deriveSession, visitPreview } from '@/features/session/model';
+import { visitPreview } from '@/features/session/model';
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { draftForCard } from '@/features/session/readingDraftStore';
 import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
 import { SafetyNote } from '@/features/session/StepCardView';
-import { usePendingStep, useSessionQuery } from '@/features/session/useSessionLive';
+import { usePendingStep } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -48,16 +47,15 @@ function Scale({ gauge }: { gauge: ReturnType<typeof readingGauge> }) {
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
   const { time } = useWorkTime();
-  const { upcoming, jobs, current, repair, rows, setOverview } = useWorkday();
+  const { upcoming, jobs, current, repair, visit, session, setOverview } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
   const queueLabel = jobs.hasNextPage ? 'All jobs' : `${upcoming.length} ${upcoming.length === 1 ? 'job' : 'jobs'}`;
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
-  const { data, isPending, opening, isError } = useSessionQuery(sessionId);
+  const { data, isPending, opening, isError } = visit;
   const { data: saved } = useReadingDraft(sessionId);
   const online = useOnline();
   const events = data?.events ?? [];
-  const session = deriveSession([...events, ...queuedEvents(rows, sessionId, events)], data?.status);
   usePendingStep(sessionId, !opening && session.pending);
   const preview = data ? visitPreview(session, online) : {
     card: null, title: isPending ? 'Checking visit…' : 'Visit details unavailable',
