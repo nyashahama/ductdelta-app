@@ -88,3 +88,33 @@ func TestSyncGroupingUsesDispatchedSessionID(t *testing.T) {
 		t.Fatal("an unrelated session or a final reading does not need a group")
 	}
 }
+
+func TestSyncDefersJobLinkWhenCreatingTheUnitIsTemporarilyUnavailable(t *testing.T) {
+	const job = "01999724-7596-7707-8a20-fd53f31d5100"
+	const other = "01999724-7596-7707-8a20-fd53f31d5101"
+	mux := http.NewServeMux()
+	RegisterSync(mux, nil)
+	mux.HandleFunc("POST /v1/assets", func(w http.ResponseWriter, r *http.Request) {
+		WriteProblem(w, r, domain.ErrDegraded)
+	})
+	mux.HandleFunc("PATCH /v1/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") != other {
+			t.Error("attempted to link an unconfirmed unit")
+		}
+		identityJSON(w, 200, map[string]string{"status": "open"})
+	})
+	raw, _ := json.Marshal(map[string]any{"mutations": []syncMutation{
+		{ID: "01999724-7596-7707-8a20-fd53f31d5102", ResourceID: job, Method: "POST", Path: "/v1/assets", Body: json.RawMessage("{}")},
+		{ID: job, ResourceID: job, Method: "PATCH", Path: "/v1/jobs/" + job, Body: json.RawMessage("{}")},
+		{ID: other, ResourceID: other, Method: "PATCH", Path: "/v1/jobs/" + other, Body: json.RawMessage("{}")},
+	}})
+	r := httptest.NewRequest("POST", "/v1/sync", strings.NewReader(string(raw)))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	var got struct{ Results []syncResult }
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Results) != 3 ||
+		got.Results[0].Status != 503 || got.Results[1].Status != 424 || got.Results[2].Status != 200 {
+		t.Fatalf("replay response = %d %s (%v)", w.Code, w.Body, err)
+	}
+}

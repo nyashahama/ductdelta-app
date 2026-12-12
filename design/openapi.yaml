@@ -1266,9 +1266,10 @@ paths:
         diagnostic session or fix record. The mutation ID supplies the default
         idempotency key. Pending photo or
         audio attachments are uploaded via `POST /v1/uploads` and direct `PUT` to
-        object storage before calling `/v1/sync`. Items are applied in order; a 4xx
-        item does not stop unrelated items, while later items with the same
-        `resource_id` are skipped with status `424` (`dependency_failed`). If an
+        object storage before calling `/v1/sync`. Items are applied in order.
+        A failed write does not stop unrelated items. Later items with the same
+        `resource_id` are skipped with status `424` (`dependency_failed`).
+        If the failure is transient, retry the skipped items with it. If an
         item can generate a card and a later item writes to the same session, the
         successful writes commit together before generation starts. The 15-second
         database batch either commits before per-item results or rolls back. In a
@@ -1294,7 +1295,7 @@ paths:
                     required: [id, method, path, body]
                     properties:
                       id: { $ref: '#/components/schemas/Id' }
-                      resource_id: { $ref: '#/components/schemas/Id', description: Target resource id for dependency skipping on 4xx. }
+                      resource_id: { $ref: '#/components/schemas/Id', description: Shared resource ID for dependent writes in this batch. }
                       method: { type: string, enum: [POST, PATCH] }
                       path: { type: string, pattern: '^/v1/' }
                       if_match: { type: string }

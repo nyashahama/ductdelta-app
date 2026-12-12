@@ -34,7 +34,7 @@
 | 412 | `version_mismatch` | `If-Match` failed |
 | 413 | `too_large` | Upload limits |
 | 422 | `validation` | Field errors |
-| 424 | `dependency_failed` | In `/v1/sync`, skipped because an earlier item for the same `resource_id` failed with 4xx |
+| 424 | `dependency_failed` | In `/v1/sync`, skipped because an earlier write for the same `resource_id` failed during replay |
 | 426 | `upgrade_required` | App too old |
 | 429 | `rate_limited` | With `Retry-After` |
 | 503 | `degraded` | A dependency is down; body says which features still work |

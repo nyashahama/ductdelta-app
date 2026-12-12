@@ -142,7 +142,9 @@ func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutati
 			return nil, err
 		}
 		results = append(results, result)
-		if resource != "" && result.Status >= 400 && result.Status < 500 {
+		// An unavailable prerequisite is still missing. Keep later changes
+		// for this resource retryable instead of producing spurious 404s.
+		if resource != "" && result.Status >= 400 {
 			failed[resource] = true
 		}
 	}

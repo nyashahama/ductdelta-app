@@ -236,7 +236,10 @@ stateDiagram-v2
    Each server can verify two uploads at once for up to 120 seconds each.
    Concurrent requests from the same technician on that server share a check.
    The server can keep up to 256 recent results for five minutes. A rejected
-   file returns its validation error, and a dependent item receives 424.
+   file returns its validation error. If a write fails during replay, skip
+   later items for the same resource with 424, including when a service is
+   temporarily unavailable. Post-commit transcription failure does not undo
+   a successful write.
    If the bytes have yet to arrive, retrying after the PUT checks storage again.
 4. **Per-item result handling:**
    - `2xx`: validate the returned object and its target. Save the job, site, unit,
