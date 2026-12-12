@@ -11,6 +11,9 @@ const mockRemoveDenied = new Set<string>();
 const mockFullOnce = new Set<string>();
 const mockDenied = new Set<string>();
 const clearPhone = jest.fn();
+let mockServer = 'https://service.test';
+let mockConfigured = true;
+const mockStart = jest.fn();
 const mockVerify = jest.fn();
 const mockMe = jest.fn();
 const mockRevoke = jest.fn();
@@ -31,8 +34,17 @@ jest.mock('./credentials', () => ({
     },
   },
 }));
-jest.mock('@/config', () => ({ apiBaseUrl: 'https://service.test', appVersion: '1.0.0' }));
-jest.mock('@/api/endpoints', () => ({ getMe: () => mockMe(), verifySignIn: () => mockVerify(), signOut: () => mockRevoke() }));
+jest.mock('@/config', () => ({
+  get apiBaseUrl() { return mockServer; },
+  get apiConfigured() { return mockConfigured; },
+  appVersion: '1.0.0',
+}));
+jest.mock('@/api/endpoints', () => ({
+  getMe: () => mockMe(),
+  startSignIn: (...args: unknown[]) => mockStart(...args),
+  verifySignIn: (...args: unknown[]) => mockVerify(...args),
+  signOut: () => mockRevoke(),
+}));
 
 const userId = '01999724-7596-7707-8a20-fd53f31d5d01';
 const otherId = '01999724-7596-7707-8a20-fd53f31d5d02';
@@ -43,6 +55,9 @@ const profile = {
 };
 
 beforeEach(() => {
+  mockServer = 'https://service.test';
+  mockConfigured = true;
+  mockStart.mockReset().mockResolvedValue(undefined);
   clearPhone.mockReset().mockResolvedValue(undefined);
   mockStored.clear();
   mockReadDenied.clear();
@@ -51,7 +66,7 @@ beforeEach(() => {
   mockDenied.clear();
   mockMe.mockReset().mockResolvedValue(profile);
   mockRevoke.mockReset().mockResolvedValue(undefined);
-  mockVerify.mockResolvedValue({ ...profile, token: 'session', expires_at: profile.expiresAt });
+  mockVerify.mockReset().mockResolvedValue({ ...profile, token: 'session', expires_at: profile.expiresAt });
 });
 
 async function openPhone() {
@@ -72,7 +87,7 @@ it.each([
   ['expired sign-in', { ...profile, expiresAt: '2020-01-01T00:00:00Z' }],
 ])('requires sign-in again after %s', async (_, value) => {
   mockStored.set('dd.token', 'session');
-  mockStored.set('dd.profile', JSON.stringify(value));
+  mockStored.set('dd.profile', JSON.stringify({ ...value, apiOrigin: mockServer }));
   const { result } = await openPhone();
   expect(result.current.state).toEqual({ status: 'signedOut', reason: 'expired' });
   expect(mockStored.has('dd.token')).toBe(false);
@@ -231,7 +246,7 @@ it('finishes an interrupted deletion for the confirmed technician before the nex
 
 it('retries a locked keychain before asking for a new code or replacing saved credentials', async () => {
   mockStored.set('dd.token', 'session');
-  mockStored.set('dd.profile', JSON.stringify(profile));
+  mockStored.set('dd.profile', JSON.stringify({ ...profile, apiOrigin: mockServer }));
   mockReadDenied.add('dd.token');
   const phone = await openPhone();
   expect(phone.result.current.state.status).toBe('restoreFailed');
@@ -272,4 +287,70 @@ it('never uses an invalid cleanup marker as a pattern for deleting other account
   const phone = await openPhone();
   expect(phone.result.current.state.status).toBe('signedOut');
   expect(clearPhone.mock.calls).toEqual([[null]]);
+});
+
+it('requires sign-in at a new API address before restoring any account or sending device proof', async () => {
+  const phone = await openPhone();
+  const email = profile.user.email;
+  mockVerify.mockResolvedValueOnce({ ...profile, token: 'first', device_proof: 'first-proof' });
+  await act(() => phone.result.current.verifyCode(email, '000000'));
+  mockMe.mockResolvedValueOnce({ ...profile, expires_at: profile.expiresAt });
+  await act(() => phone.result.current.refreshProfile());
+  await phone.unmount();
+  const same = await openPhone();
+  expect(same.result.current.state.status).toBe('signedIn');
+  await same.unmount();
+
+  mockServer = 'https://other.test';
+  const changed = await openPhone();
+  expect(changed.result.current.api.url('/v1/me')).toBe('https://other.test/v1/me');
+  expect(changed.result.current.api.headers().Authorization).toBeUndefined();
+  expect(changed.result.current.state.status).toBe('signedOut');
+  expect(mockStored.has('dd.token')).toBe(false);
+  expect(mockRevoke).not.toHaveBeenCalled();
+  expect(clearPhone).toHaveBeenCalledWith(null);
+  await act(() => changed.result.current.requestCode(email));
+  await act(() => changed.result.current.verifyCode(email, '222222'));
+  expect(mockStart).toHaveBeenLastCalledWith(expect.anything(), email, null);
+  expect(mockVerify).toHaveBeenLastCalledWith(expect.anything(), email, '222222', null);
+});
+
+it('retains a device proof only for the same account at the issuing server', async () => {
+  const phone = await openPhone();
+  const email = profile.user.email;
+  mockVerify.mockResolvedValueOnce({ ...profile, token: 'first', device_proof: 'first-proof' });
+  await act(() => phone.result.current.verifyCode(email, '000000'));
+  await act(() => phone.result.current.signOut());
+  await act(() => phone.result.current.requestCode(email));
+  expect(mockStart).toHaveBeenLastCalledWith(expect.anything(), email, 'first-proof');
+  await act(() => phone.result.current.requestCode('another@example.test'));
+  expect(mockStart).toHaveBeenLastCalledWith(expect.anything(), 'another@example.test', null);
+  await phone.unmount();
+  mockServer = 'https://other.test';
+  const changed = await openPhone();
+  await act(() => changed.result.current.requestCode(email));
+  expect(mockStart).toHaveBeenLastCalledWith(expect.anything(), email, null);
+});
+
+it('asks for a new code on a phone with no record of the issuing server and keeps its unsent work', async () => {
+  mockStored.set('dd.profile', JSON.stringify(profile));
+  mockStored.set('dd.token', 'earlier');
+  mockStored.set('dd.device', JSON.stringify({ email: profile.user.email, proof: 'earlier-device' }));
+  const phone = await openPhone();
+  expect(phone.result.current.state.status).toBe('signedOut');
+  expect(clearPhone).toHaveBeenCalledWith(null);
+  await act(() => phone.result.current.requestCode(profile.user.email));
+  expect(mockStart).toHaveBeenCalledWith(expect.anything(), profile.user.email, null);
+});
+
+it.each([
+  [true, 'signedIn'],
+  [false, 'signedOut'],
+])('distinguishes the same-origin web build from a phone missing its API address (configured %s)', async (configured, expected) => {
+  mockServer = '';
+  mockConfigured = configured;
+  mockStored.set('dd.profile', JSON.stringify(profile));
+  mockStored.set('dd.token', 'earlier');
+  const phone = await openPhone();
+  expect(phone.result.current.state.status).toBe(expected);
 });

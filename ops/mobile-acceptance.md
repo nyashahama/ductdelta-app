@@ -48,6 +48,7 @@ without losing the edit.
 | Technician action | What to verify |
 |---|---|
 | Sign in, change the email, use an older code, then use the newest code | Only the newest valid code opens Day. The correct technician, company and local workday appear. |
+| Update in place with a draft and pending work | At the same origin, reopen offline with the same valid sign-in. With a new API origin or an unbound older profile, require a fresh code. Check that no old bearer or device proof reaches the new server and the original technician retains unsent changes. |
 | Find a work order from Day and a completed visit in History | Search by site name, street, serial and fault, online and offline. An unassigned viewer cannot use the assigned technician's diagnostic tools. |
 | Reopen Day with 51 new jobs after a diagnosis started | Continue the original diagnosis without loading another page. Check again after restarting offline. |
 | Open History with over 50 open jobs | The latest completed visits appear immediately, including older jobs closed today. Offline, a saved visit stays readable when its report has never been downloaded. |

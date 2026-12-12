@@ -5,7 +5,7 @@ import { ApiClient } from '@/api/client';
 import { getMe, signOut as revokeSession, startSignIn, verifySignIn } from '@/api/endpoints';
 import { ApiError, retryShortLimit } from '@/api/errors';
 import { TenantSchema, UserSchema, type Tenant, type User } from '@/api/schemas';
-import { apiBaseUrl, appVersion } from '@/config';
+import { apiBaseUrl, apiConfigured, appVersion } from '@/config';
 
 import { credentialStore } from './credentials';
 
@@ -73,17 +73,21 @@ function parseStored(value: string | null): unknown {
   }
 }
 
+// A signed app update can change the configured server without replacing
+// the phone's keystore. Web storage is already isolated by browser origin.
+function issuedHere(value: unknown): value is Record<string, unknown> {
+  if (!apiConfigured || !value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return 'apiOrigin' in value ? value.apiOrigin === apiBaseUrl : apiBaseUrl === '';
+}
+
+function forThisServer(value: Profile | { email: string; proof: string }): string {
+  return JSON.stringify({ ...value, apiOrigin: apiBaseUrl });
+}
+
 async function readDeviceProof(email: string): Promise<string | null> {
-  const raw = await credentialStore.get(deviceKey);
-  if (!raw) {
-    return null;
-  }
-  try {
-    const stored = JSON.parse(raw) as { email?: string; proof?: string };
-    return stored.email === email && typeof stored.proof === 'string' && stored.proof ? stored.proof : null;
-  } catch {
-    return null;
-  }
+  const stored = parseStored(await credentialStore.get(deviceKey));
+  if (!issuedHere(stored) || stored.email !== email) return null;
+  return typeof stored.proof === 'string' && stored.proof ? stored.proof : null;
 }
 
 export function normalizeEmail(email: string): string {
@@ -154,9 +158,8 @@ class AuthCore {
     }
     const fresh = profileSchema.parse({ user: me.user, tenant: me.tenant, expiresAt: me.expires_at ?? expiresAt });
     if (fresh.expiresAt && Date.parse(fresh.expiresAt) <= Date.now()) return this.end(null);
-    const value = JSON.stringify(fresh);
-    if (this.writingProfile || value === JSON.stringify(current.profile)) return;
-    this.writingProfile = credentialStore.set(profileKey, value);
+    if (this.writingProfile || JSON.stringify(fresh) === JSON.stringify(current.profile)) return;
+    this.writingProfile = credentialStore.set(profileKey, forThisServer(fresh));
     try {
       await this.writingProfile;
       if (!this.ending && this.active === current) this.begin(current.token, fresh);
@@ -237,8 +240,9 @@ export function SessionProvider({ children, clearPhone }: { children: ReactNode;
         setState({ status: 'signedOut', reason: null });
         return;
       }
-      const profile = profileSchema.safeParse(parseStored(storedProfile));
-      if (!profile.success || (profile.data.expiresAt && Date.parse(profile.data.expiresAt) <= Date.now())) {
+      const record = parseStored(storedProfile);
+      const profile = profileSchema.safeParse(record);
+      if (!issuedHere(record) || !profile.success || (profile.data.expiresAt && Date.parse(profile.data.expiresAt) <= Date.now())) {
         return core.end(null);
       }
       core.begin(storedToken, profile.data);
@@ -274,9 +278,9 @@ export function SessionProvider({ children, clearPhone }: { children: ReactNode;
       // The token commits the sign-in. An interrupted write must never pair a
       // new token with an older technician's profile, or the reverse.
       await credentialStore.remove(tokenKey);
-      await credentialStore.set(profileKey, JSON.stringify(profile));
+      await credentialStore.set(profileKey, forThisServer(profile));
       if (result.device_proof) {
-        await credentialStore.set(deviceKey, JSON.stringify({ email: address, proof: result.device_proof }));
+        await credentialStore.set(deviceKey, forThisServer({ email: address, proof: result.device_proof }));
       }
       await credentialStore.set(tokenKey, result.token);
       core.begin(result.token, profile);

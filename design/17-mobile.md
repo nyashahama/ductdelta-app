@@ -57,6 +57,12 @@ src/app/
   removes that account's remaining work after confirmation. Switching accounts never
   transfers or deletes someone else's queue. When upgrading, bind the previous queue
   to its recorded owner. Do not replay legacy rows without an owner.
+  Bind the saved profile and device proof to the API origin supplied at build
+  time. When a phone's origin changes or an earlier profile has no issuer,
+  require a new sign-in before a request can use a bearer token. Never send
+  a device proof to a different origin or for a different email. Keep the
+  technician's unsent work as for session expiry. Browser storage already
+  belongs to the current website's origin.
   Validate the stored profile and its expiry before restoring a sign-in.
   Refresh the account on startup, foreground and reconnect. Use the last
   server-confirmed expiry if the phone loses connectivity, and lock an open
