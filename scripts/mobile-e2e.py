@@ -875,7 +875,7 @@ def field_day(page, context):
     page.get_by_role("button", name=re.compile("^Kitchen unit blowing warm air")).click(timeout=5000)
     expect(page.get_by_test_id("job-primary")).to_contain_text("Scan the nameplate", timeout=WAIT)
     expect(page.get_by_text("Cancel job", exact=True)).to_have_count(0)
-    expect(page.get_by_role("button", name="Manage job")).to_be_visible()
+    expect(page.get_by_role("button", name="Manage job")).to_be_in_viewport(ratio=1)
     expect(page.get_by_test_id("choose-asset")).to_be_in_viewport(ratio=1)
     expect(page.get_by_role("button", name="Enter details manually")).to_be_in_viewport(ratio=1)
     shot(page, "04-job-without-unit")

@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { Asset } from '@/api/schemas';
 import { uuidv7 } from '@/api/ids';
@@ -19,6 +19,7 @@ import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function JobDetailScreen() {
   const { relativeTime } = useWorkTime();
+  const compact = useWindowDimensions().height < 640;
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
   const siteDraft = useSiteDrafts().data?.[id];
   const repairs = useRepairIndex();
@@ -198,7 +199,7 @@ export default function JobDetailScreen() {
             {`Showing the copy saved ${relativeTime(view.offlineCopy).toLowerCase()}.`}
           </Banner>
         ) : null}
-        <View style={styles.hero}>
+        <View style={[styles.hero, compact && styles.compact]}>
           <Photo kind={hasUnit ? 'unit' : 'site'} backdrop style={StyleSheet.absoluteFill} />
           <View style={styles.scrim} />
           <View style={styles.head}>
@@ -207,7 +208,7 @@ export default function JobDetailScreen() {
               {waiting ? <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /> : null}
               {job.external_ref ? <Text variant="kicker" tone="inverse">{`WO   /   ${job.external_ref}`}</Text> : null}
             </View>
-            <Text variant="display" accessibilityRole="header" tone="inverse">
+            <Text variant={compact ? 'title1' : 'display'} accessibilityRole="header" tone="inverse">
               {place || (longIssue ? 'Reported issue' : issue) || visitName}
             </Text>
             {place && issue && !longIssue ? <Text variant="callout" tone="inverse">{issue}</Text> : null}
@@ -302,6 +303,7 @@ export default function JobDetailScreen() {
 
 const styles = StyleSheet.create({
   hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
+  compact: { minHeight: 172 },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(18, 25, 41, 0.62)' },
   serial: { gap: space.xs },
   issue: { gap: space.sm, alignItems: 'flex-start' },
