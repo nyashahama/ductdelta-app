@@ -134,20 +134,18 @@ export default function StartDiagnosis() {
       <Stack.Screen options={{ title: asset?.site_name ?? 'Start diagnosis' }} />
       <Screen
         topInset={false}
+        secondaryAction={asset ? <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'} onPress={() => router.push({ pathname: '/job/[id]/close', params: { id } })} /> : null}
         footer={
-          <>
-            <Button
-              label={stage === 'photos' ? 'Sending photos' : stage === 'starting' ? 'Finding a check' : 'Find the first check'}
-              iconRight="arrow-right"
-              size="large"
-              block
-              loading={stage !== 'idle'}
-              disabled={!text.trim() || !online}
-              onPress={start}
-              testID="start-session"
-            />
-            {asset ? <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'} onPress={() => router.push({ pathname: '/job/[id]/close', params: { id } })} /> : null}
-          </>
+          <Button
+            label={stage === 'photos' ? 'Sending photos' : stage === 'starting' ? 'Finding a check' : 'Find the first check'}
+            iconRight="arrow-right"
+            size="large"
+            block
+            loading={stage !== 'idle'}
+            disabled={!text.trim() || !online}
+            onPress={start}
+            testID="start-session"
+          />
         }
       >
         {asset ? <Photo kind="unit" style={styles.hero} /> : null}

@@ -601,6 +601,8 @@ because they use their own window. Focus a typed answer, a note or a
 model search when its sheet opens so the keyboard appears without a
 second tap. On short screens, scroll the explanation with the sheet body
 and give the focused field and submit button priority above the keyboard.
+When a short Android screen or large text leaves too little room to type,
+restore the second footer action when the keyboard closes.
 Keep a dark surface behind white visit text while a photo loads or is unavailable.
 
 In a diagnosis, identify the site as the heading and show the unit below it.
@@ -715,7 +717,8 @@ value and an available range comparison stay beside the reading. Reserve
 space for the comparison. Show warnings below the keypad without shifting
 the keys. Bring an unusual value and its confirmation into view on request.
 Require a fresh confirmation after any change to the digits or unit. On a compact
-phone all twelve keys fit with the readout at standard text size. Keep the display
+phone all twelve keys fit with the readout at standard text size, including
+a 320 dp screen with 496 dp left between Android system bars. Keep the display
 in view while scrolling for help unless the window or text size requires the
 whole editor to scroll. Help replaces the keypad and submit action with safety
 notes, the full step, its sources and a return to the keypad. Opening a source

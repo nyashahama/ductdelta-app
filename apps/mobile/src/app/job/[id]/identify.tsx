@@ -279,19 +279,12 @@ function Review({
         key={existing ? 'match' : 'form'}
         topInset={false}
         scrollLabel={existing ? 'Matching unit details' : undefined}
-        footer={
-          existing ? (
-            <>
-              <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
-              <Button label="It is a different unit" variant="ghost" block disabled={saving} onPress={() => setReviewedMatch(null)} />
-            </>
-          ) : (
-            <>
-              {action}
-              <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={onRetake} disabled={saving} />
-            </>
-          )
-        }
+        footer={existing
+          ? <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
+          : action}
+        secondaryAction={existing
+          ? <Button label="It is a different unit" variant="ghost" block disabled={saving} onPress={() => setReviewedMatch(null)} />
+          : <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={onRetake} disabled={saving} />}
       >
         <Text variant="display" accessibilityRole="header">{existing ? 'Is this the unit?' : photo ? 'Check the scan' : 'Enter unit details'}</Text>
         {!existing && matched ? <Tag label="Model matched" tone="verified" icon="check" /> : null}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, describeError } from '@/api/errors';
@@ -8,6 +8,7 @@ import { apiConfigured } from '@/config';
 import { CodeField } from '@/features/auth/CodeField';
 import { Photo } from '@/ui/Photo';
 import { TopBar } from '@/ui/TopBar';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 import { Wordmark } from '@/ui/Wordmark';
 import { Banner, Button, color, haptics, Icon, ListRow, Text, TextField } from '@/ui';
 
@@ -19,7 +20,7 @@ export default function SignIn() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const submitting = useRef(false);
-  const [keyboardOpen, setKeyboardOpen] = useState(() => Platform.OS !== 'web' && Keyboard.isVisible());
+  const keyboardOpen = useKeyboardOpen();
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState(process.env.EXPO_PUBLIC_PREVIEW_EMAIL ?? '');
   const [code, setCode] = useState('');
@@ -27,13 +28,6 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    const opened = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
-    const closed = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
-    return () => { opened.remove(); closed.remove(); };
-  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) {

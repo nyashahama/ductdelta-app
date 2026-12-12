@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { Platform, RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useKeyboardOpen } from './useKeyboardOpen';
 import { Text } from './Text';
 import { color, space } from './tokens';
 
@@ -25,6 +26,7 @@ export function LargeHeader({ title, subtitle, trailing }: { title: string; subt
 export function Screen({
   children,
   footer,
+  secondaryAction,
   topInset = true,
   refreshing,
   onRefresh,
@@ -36,6 +38,8 @@ export function Screen({
 }: {
   children: ReactNode;
   footer?: ReactNode;
+  /** A second footer button that returns when the keyboard is dismissed on small phones. */
+  secondaryAction?: ReactNode;
   topInset?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
@@ -68,16 +72,22 @@ export function Screen({
       ) : (
         <View style={[styles.root, padding]}>{children}</View>
       )}
-      {footer ? <ScreenFooter>{footer}</ScreenFooter> : null}
+      {footer ? <ScreenFooter secondaryAction={secondaryAction}>{footer}</ScreenFooter> : null}
     </View>
   );
 }
 
-export function ScreenFooter({ children }: { children: ReactNode }) {
+export function ScreenFooter({ children, secondaryAction }: { children: ReactNode; secondaryAction?: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const { height, fontScale } = useWindowDimensions();
+  const typing = useKeyboardOpen() && Platform.OS === 'android';
+  const compact = typing && (height < 700 || fontScale > 1.25);
   return (
-    <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
-      <View style={styles.footerContent}>{children}</View>
+    <View style={[styles.footer, typing ? { paddingVertical: space.sm } : { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
+      <View style={styles.footerContent}>
+        {children}
+        {!compact && secondaryAction}
+      </View>
     </View>
   );
 }

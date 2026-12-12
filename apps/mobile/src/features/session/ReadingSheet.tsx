@@ -63,10 +63,13 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   const available = height - insets.top - Math.max(16, insets.bottom);
   const compact = available < 760;
   const short = available < 610;
+  // A 568 dp Android phone with three-button navigation can leave only
+  // 496 dp for the entire editor. Keep all 64 dp keys and 48 dp controls.
+  const tight = available < 540;
   const stacked = short && width < 304 * fontScale;
   // At large text sizes or in a shallow window the display must also scroll.
   const pinned = available >= 470 && fontScale <= 1.35;
-  const maxFont = short ? 42 : compact ? 60 : 78;
+  const maxFont = tight ? 38 : short ? 42 : compact ? 60 : 78;
   const fontSize = valueWidth && text ? Math.max(14, Math.min(maxFont, (valueWidth - 65) / (text.length * (2 / 3) * fontScale))) : maxFont;
 
   function change(next: string, nextUnit: Unit) {
@@ -99,7 +102,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   // Reserve the comparison row before the first digit. Moving the decimal
   // point under a gloved finger can change the order of magnitude.
   const status = gauge ? (
-    <View style={[styles.status, { minHeight: Math.max(24, (short ? 17 : 20) * fontScale) }]}>
+    <View style={[styles.status, { minHeight: Math.max(tight ? 20 : 24, (short ? 17 : 20) * fontScale) }]}>
       {gauge.status && <>
         <View style={[styles.dot, { backgroundColor: gauge.outside ? '#FF6B29' : '#91F5D0' }]} />
         <Text variant={short ? 'footnote' : 'subhead'} tone="inverse" style={[styles.strong, styles.difference]}>{gauge.status}</Text>
@@ -107,7 +110,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
     </View>
   ) : null;
   const instrument = (
-    <View style={[styles.instrument, compact && styles.compactInstrument, short && styles.shortInstrument]}>
+    <View style={[styles.instrument, compact && styles.compactInstrument, short && styles.shortInstrument, tight && styles.tightInstrument]}>
       <View style={[styles.context, stacked && styles.stacked]}>
         {!short && context ? <Text style={styles.code} numberOfLines={1}>{context}</Text> : null}
         {gauge ? <Text variant="footnote" style={styles.light}>{`${rangeText(gauge.expected)} expected`}</Text> : null}
@@ -121,7 +124,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
           </Text>
           <Text variant="title2" style={styles.light}>{unitLabel(unit)}</Text>
         </View>
-        {!help && <PressableScale onPress={() => press('back')} accessibilityRole="button" accessibilityLabel="Delete" style={styles.delete} testID="key-back">
+        {!help && <PressableScale onPress={() => press('back')} accessibilityRole="button" accessibilityLabel="Delete" style={[styles.delete, tight && styles.tightDelete]} testID="key-back">
           <Icon name="backspace-outline" size={24} tint={color.text.inverse} />
         </PressableScale>}
       </View>
@@ -135,14 +138,14 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
       <StatusBar style="dark" />
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: Math.max(16, insets.bottom) }]} accessibilityViewIsModal testID="reading-sheet">
         <View style={styles.screen}>
-          <View style={[styles.header, compact && { minHeight: 56 }]}>
+          <View style={[styles.header, compact && { minHeight: tight ? 48 : 56 }]}>
             <IconButton icon="arrow-left" label={help ? 'Close reading help' : fixedUnit ? 'Back to repair' : 'Back to diagnosis'} onPress={back} />
             <Text variant="headline" align="center" accessibilityRole="header" numberOfLines={2} style={styles.flex}>{help ? 'Reading help' : title ?? card.title}</Text>
             {help ? <View style={styles.spacer} /> :
               <IconButton icon="help-circle-outline" label="Reading help" onPress={() => setHelp(true)} />}
           </View>
           {pinned && <View style={[styles.pinned, compact && styles.compactPinned]}>{instrument}</View>}
-          <ScrollView key={help ? 'help' : 'input'} ref={scroller} contentContainerStyle={[styles.content, compact && styles.compactContent, short && styles.shortContent]} keyboardShouldPersistTaps="handled" bounces={false}>
+          <ScrollView key={help ? 'help' : 'input'} ref={scroller} contentContainerStyle={[styles.content, compact && styles.compactContent, short && styles.shortContent, tight && styles.tightContent]} keyboardShouldPersistTaps="handled" bounces={false}>
             {!pinned && instrument}
             {help ? (
               <View style={styles.guidance}>
@@ -153,11 +156,11 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
             ) : <>
               {!fixedUnit && <View style={styles.segments}>
                 {units.map((option) => (
-                  <PressableScale key={option} onPress={() => chooseUnit(option)} accessibilityRole="button" accessibilityState={{ selected: option === unit }} style={[styles.unit, option === unit && styles.selected]} testID={`unit-${option}`}>
+                  <PressableScale key={option} onPress={() => chooseUnit(option)} accessibilityRole="button" accessibilityState={{ selected: option === unit }} style={[styles.unit, tight && styles.tightControl, option === unit && styles.selected]} testID={`unit-${option}`}>
                     <Text variant="subhead" tone={option === unit ? 'inverse' : 'secondary'} style={styles.strong}>{unitLabel(option)}</Text>
                   </PressableScale>
                 ))}
-                <PressableScale onPress={() => setShowAll((open) => !open)} accessibilityRole="button" accessibilityState={{ expanded: showAll }} style={[styles.unit, incompatible && styles.selected]}>
+                <PressableScale onPress={() => setShowAll((open) => !open)} accessibilityRole="button" accessibilityState={{ expanded: showAll }} style={[styles.unit, tight && styles.tightControl, incompatible && styles.selected]}>
                   <Text variant="subhead" tone={incompatible ? 'inverse' : 'secondary'} style={styles.strong}>{incompatible ? unitLabel(unit) : 'Other unit'}</Text>
                 </PressableScale>
               </View>}
@@ -169,7 +172,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
                 </View>
               ) : null}
               {incompatible ? <Text variant="callout" tone="danger" accessibilityRole="alert">{`This step needs ${units.map(unitLabel).join(' or ')}. Select the unit shown on your meter or add a note instead.`}</Text> : null}
-              <View style={[styles.pad, compact && { paddingTop: 0, gap: short ? 4 : 6 }]}>
+              <View style={[styles.pad, compact && { paddingTop: 0, gap: tight ? 3 : short ? 4 : 6 }]}>
                 {keyRows.map((row) => (
                   <View style={styles.keyRow} key={row[0]}>
                     {row.map((key) => (
@@ -198,13 +201,14 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
             </>}
             <Citations card={card} compact={!help} testIDPrefix="reading-source" />
           </ScrollView>
-          <View style={[styles.footer, compact && { paddingHorizontal: 16, paddingTop: 6 }]}>
+          <View style={[styles.footer, compact && { paddingHorizontal: 16, paddingTop: tight ? 3 : 6 }]}>
             {help ?
-              <Button label="Back to keypad" icon="keyboard-outline" size="large" block onPress={back} /> :
+              <Button label="Back to keypad" icon="keyboard-outline" size="large" style={tight && styles.tightControl} block onPress={back} /> :
               check.kind === 'unusual' && !confirmed && !unchanged ?
-                <Button label="Check unusual value" iconRight="arrow-down" variant="secondary" size="large" block
+                <Button label="Check unusual value" iconRight="arrow-down" variant="secondary" size="large" style={tight && styles.tightControl} block
                   onPress={() => scroller.current?.scrollTo({ y: warningTop.current, animated: false })} /> :
               <Button
+                style={tight && styles.tightControl}
                 label={check.kind === 'impossible' ? `Invalid · ${text} ${unitLabel(unit)}` : value !== null ? `${title ? 'Save' : 'Record'} ${text} ${unitLabel(unit)}` : 'Record reading'}
                 iconRight={canSubmit ? 'arrow-right' : undefined}
                 size="large"
@@ -233,6 +237,10 @@ const styles = StyleSheet.create({
   compactContent: { paddingHorizontal: 16, paddingTop: 6, gap: 6 },
   compactInstrument: { minHeight: 138, paddingVertical: 8 },
   shortContent: { paddingTop: 4, gap: 4 },
+  tightContent: { paddingTop: 2, gap: 3 },
+  tightInstrument: { minHeight: 74, paddingVertical: 3 },
+  tightDelete: { width: 48, height: 48 },
+  tightControl: { minHeight: 48, paddingVertical: 6 },
   shortInstrument: { minHeight: 84, gap: 0, paddingVertical: 5 },
   stacked: { flexDirection: 'column', alignItems: 'flex-start', gap: 0 },
   context: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 18 },

@@ -118,12 +118,12 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
       <Stack.Screen options={{ title: guided ? 'Review repair' : (siteName ?? 'Close job') }} />
       <Screen
         topInset={false}
+        secondaryAction={!guided ? <Button label="Keep job open" variant="quiet" block disabled={busy} onPress={keepOpen} /> : null}
         footer={
           <>
             {status === 'failed' && <Banner tone="danger">Could not save this draft. Keep the report open and check your phone’s storage.</Banner>}
             {error ? <Banner tone="danger">{error}</Banner> : null}
             <Button label={online ? submitLabel : 'Save on this phone'} iconRight={guided ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
-            {!guided ? <Button label="Keep job open" variant="quiet" block disabled={busy} onPress={keepOpen} /> : null}
           </>
         }
       >

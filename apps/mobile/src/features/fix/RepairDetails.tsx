@@ -112,14 +112,12 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
   return (
     <>
       <Stack.Screen options={{ title: siteName ?? 'Repair report' }} />
-      <Screen topInset={false} footer={
-        <>
-          {changed || !allowed ?
-            <Button label="Copy my edits" size="large" icon="content-copy" block onPress={() => void copyEdits()} /> :
-            <Button label="Save changes" size="large" block loading={busy} disabled={!online || tooLong} onPress={() => void save()} testID="save-report" />}
-          <Button label={hasNewer ? 'View updated report' : changed || !allowed ? 'Back to report' : 'Cancel'} variant="quiet" block onPress={onDismiss} disabled={busy} />
-        </>
-      }>
+      <Screen topInset={false}
+        secondaryAction={<Button label={hasNewer ? 'View updated report' : changed || !allowed ? 'Back to report' : 'Cancel'} variant="quiet" block onPress={onDismiss} disabled={busy} />}
+        footer={changed || !allowed
+          ? <Button label="Copy my edits" size="large" icon="content-copy" block onPress={() => void copyEdits()} />
+          : <Button label="Save changes" size="large" block loading={busy} disabled={!online || tooLong} onPress={() => void save()} testID="save-report" />}
+      >
         <Text variant="display" accessibilityRole="header">Repair details</Text>
         {changed || !allowed ? (
           <Banner tone="danger" title={changed ? 'This report changed while you were editing.' : 'The editing window has closed.'}>

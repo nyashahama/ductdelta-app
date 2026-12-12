@@ -38,7 +38,12 @@ revision, device, OS, network conditions and result of each run.
 
 Run the signed candidate on an Android phone with at most 3 GB of RAM and
 an iPhone. Include the minimum supported OS versions. Repeat with enlarged
-text, VoiceOver or TalkBack and the keyboard open.
+text, VoiceOver or TalkBack and the keyboard open. Include a 320 × 568 dp
+Android window with three-button navigation. At standard size, check all
+twelve keys are visible together with the reading and submit action. With
+larger type, edit a long report with the keyboard open. The line being
+typed and Save must stay in view. Dismiss the keyboard and check Cancel
+without losing the edit.
 
 | Technician action | What to verify |
 |---|---|
