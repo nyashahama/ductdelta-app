@@ -38,10 +38,10 @@ export default function JobDetailScreen() {
   const session = job.session ?? null;
   const status = view.rejectedChange
     ? ({ label: 'Not accepted', tone: 'danger', icon: 'alert-circle-outline' } as const)
-    : view.pendingCancel || view.pendingClose
-      ? ({ label: view.pendingCancel ? 'Cancelling' : 'Closing', tone: 'neutral', icon: 'clock-outline' } as const)
+    : view.pendingCancel || view.pendingAbandon || view.pendingClose
+      ? ({ label: view.pendingCancel ? 'Cancelling' : view.pendingAbandon ? 'Ending diagnosis' : 'Closing', tone: 'neutral', icon: 'clock-outline' } as const)
       : jobStatusLook(job.status);
-  const waiting = !view.rejectedChange && (view.local || view.pendingClose || view.pendingCancel || !!pendingAsset);
+  const waiting = !view.rejectedChange && (view.local || view.pendingClose || view.pendingAbandon || view.pendingCancel || !!pendingAsset);
   const unitName = equipmentName(pendingAsset ?? asset);
   const hasUnit = !!job.asset_id || !!pendingAsset;
   const activeSession = session && (session.status === 'active' || session.status === 'concluded') ? session : null;
@@ -111,7 +111,7 @@ export default function JobDetailScreen() {
   if (view.rejectedChange) {
     const change = view.rejectedChange;
     primary = { label: 'Review unsent job', icon: 'arrow-right', onPress: () => router.push({ pathname: '/sync/attention', params: { change } }) };
-  } else if (view.pendingClose || view.pendingCancel || pendingAsset) {
+  } else if (view.pendingClose || view.pendingAbandon || view.pendingCancel || pendingAsset) {
     primary = { label: 'View sync status', icon: 'arrow-right', onPress: () => router.push('/sync') };
   } else if (actions.identify && !hasUnit) {
     primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
@@ -199,7 +199,7 @@ export default function JobDetailScreen() {
             <SectionHeader title="Diagnosis" />
             <ListRow
               icon="stethoscope"
-              title={sessionStatusLabel(session.status)}
+              title={view.pendingAbandon ? 'Ending diagnosis' : sessionStatusLabel(session.status)}
               subtitle={session.step_count ? `${session.step_count} ${session.step_count === 1 ? 'step' : 'steps'} · ${relativeTime(session.created_at)}` : relativeTime(session.created_at)}
               onPress={open && activeSession ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } }) : undefined}
             />

@@ -183,10 +183,21 @@ it('retires only the matching unfinished repair after abandoning a diagnosis or 
   const { cache, replay } = await setup();
   for (const key of ['session:s', 'job:j', 'job:other']) await cache.putMeta(`draft:alex:repair:${key}`, { notes: 'unfinished' });
   await replay({ resourceId: 's', path: '/v1/sessions/s/abandon' },
-    { session: { ...session, status: 'abandoned' }, position: 'closed' });
+    { ...session, status: 'abandoned', events: null });
   expect(await cache.getMeta('draft:alex:repair:session:s')).toBeNull();
   expect(await cache.draftCount()).toBe(2);
   await replay({ resourceId: 'j', path: '/v1/jobs/j/cancel' }, { ...job, status: 'cancelled', version: 2 });
   expect(await cache.getMeta('draft:alex:repair:job:j')).toBeNull();
   expect(await cache.getMeta('draft:alex:repair:job:other')).toEqual({ notes: 'unfinished' });
+});
+
+it('keeps the end request queued if the server answers for a different session or one that is still active', async () => {
+  for (const invalid of [session, { ...session, id: 'wrong', status: 'abandoned' }]) {
+    const { cache, outbox, replay } = await setup();
+    await cache.put('cached_sessions', 's', session);
+    await replay({ resourceId: 's', path: '/v1/sessions/s/abandon' }, invalid);
+    await outbox.recover();
+    expect(await outbox.pending(1)).toMatchObject([{ id: 'change', path: '/v1/sessions/s/abandon' }]);
+    expect(await cache.get('cached_sessions', 's')).toMatchObject({ status: 'active' });
+  }
 });

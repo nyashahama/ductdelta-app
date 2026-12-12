@@ -65,7 +65,7 @@ function FirstVisit() {
 }
 
 export default function Jobs() {
-  const { jobs, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
+  const { jobs, failed, retry, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
   const { top } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const compact = height < 700 || width < 360;
@@ -102,6 +102,8 @@ export default function Jobs() {
         {jobs.data?._offline && online && <Banner title="Showing the saved list" tone="info">Pull down to refresh.</Banner>}
         {jobs.error && !jobs.data && <Banner title="Could not load jobs" tone="danger"
           action={<Button label="Try again" variant="ghost" onPress={() => void jobs.refetch()} />}>{describeError(jobs.error)}</Banner>}
+        {failed && <Banner tone="danger" title="Could not read saved changes"
+          action={<Button label="Try again" variant="ghost" onPress={retry} />}>Check the free space on this phone.</Banner>}
         <VisitSummary />
         {jobs.isPending && <><JobRowSkeleton /><JobRowSkeleton /></>}
         {jobs.data && !upcoming.length && !history.length && <FirstVisit />}

@@ -288,3 +288,23 @@ export function answersCurrentCard(event: TechEventInput, card: Pick<StoredStepC
       return event.kind === 'reading' || event.kind === 'answer' || event.kind === 'skip';
   }
 }
+
+/** Day can preview only the card that is still awaiting the technician. */
+export function visitPreview(view: SessionView, online: boolean) {
+  if (view.position === 'closed') {
+    return { card: null, title: 'Visit ended', detail: 'Open the job to see the latest details.', action: 'View job' };
+  }
+  if (view.position === 'concluded' && view.conclusion) {
+    return { card: view.awaiting, title: view.conclusion.cause,
+      detail: 'Check the findings before closing the job.', action: view.accepted ? 'Review repair' : 'Review conclusion' };
+  }
+  if (view.position === 'card' && view.awaiting) {
+    return { card: view.awaiting, title: view.awaiting.title, detail: 'Open the step for instructions and sources.', action: 'Continue visit' };
+  }
+  if (view.pending) {
+    return online
+      ? { card: null, title: 'Waiting for the next step', detail: 'Open the visit to check progress or add a note.', action: 'Check progress' }
+      : { card: null, title: 'Waiting for a connection', detail: 'Your next step needs a connection. You can still review this visit.', action: 'View visit' };
+  }
+  return { card: null, title: 'Next step unavailable', detail: 'Review the visit, try again or record what you found.', action: 'View visit' };
+}

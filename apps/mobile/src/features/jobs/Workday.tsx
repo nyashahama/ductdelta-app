@@ -6,7 +6,7 @@ import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { useOutboxRows } from '@/offline/useOutbox';
 
 import { resumeTarget, workday } from './day';
-import { hasPendingClose } from './jobView';
+import { hasPendingAbandon, hasPendingClose } from './jobView';
 import { useJobDetails, useJobs, useLibraryPrefetch, useMergedJobs } from './queries';
 
 function useDayData() {
@@ -15,7 +15,7 @@ function useDayData() {
   const [overview, setOverview] = useState(false);
   const canSeeAll = user.role !== 'tech';
   const jobs = useJobs(canSeeAll ? scope : 'me');
-  const { rows, loaded } = useOutboxRows();
+  const { rows, loaded, failed, retry } = useOutboxRows();
   const sites = useSiteDrafts();
   const merged = useMergedJobs(jobs.data?.items, rows);
   const { upcoming: scheduled, history } = workday(merged);
@@ -27,9 +27,10 @@ function useDayData() {
     const detail = details.get(job.id);
     const draftSite = !job.asset_id && !job.pendingAsset ? sites.data?.[job.id]?.name : undefined;
     const item = draftSite ? { ...job, draftSite } : job;
+    if (detail && hasPendingAbandon(detail, rows)) return { ...item, pending: 'abandon' as const };
     return detail && hasPendingClose(detail, rows) ? { ...item, pending: 'close' as const } : item;
   });
-  const active = loaded && upcoming.find(job => resumeTarget(job, details.get(job.id), user.id)?.kind === 'session');
+  const active = loaded && !failed && upcoming.find(job => resumeTarget(job, details.get(job.id), user.id)?.kind === 'session');
   const last = history.find(job => job.status === 'closed' && job.assigned_to === user.id);
   const recent = last && last.closed_at && new Date(last.closed_at).toDateString() === new Date().toDateString() ? last : undefined;
   const current = active || recent;
@@ -40,7 +41,7 @@ function useDayData() {
     else if (target?.kind === 'report') router.push({ pathname: '/fix/[id]', params: { id: target.id } });
     else if (current) router.push({ pathname: '/job/[id]', params: { id: current.id } });
   }
-  return { jobs, upcoming, history, details, current, detail, target, resume, scope, setScope, canSeeAll, overview, setOverview };
+  return { jobs, rows, failed, retry, upcoming, history, details, current, detail, target, resume, scope, setScope, canSeeAll, overview, setOverview };
 }
 
 const Context = createContext<ReturnType<typeof useDayData> | null>(null);

@@ -1,6 +1,6 @@
 import type { SessionEvent } from '@/api/schemas';
 
-import { answersCurrentCard, deriveSession, leadingHypothesis } from './model';
+import { visitPreview, answersCurrentCard, deriveSession, leadingHypothesis } from './model';
 import { checkReading, compareToExpected, compatibleUnits, pressKey } from './units';
 
 let seq = 0;
@@ -164,4 +164,15 @@ it('only marks the current proposal accepted, even across a correction and a sec
   expect(deriveSession(events).conclusion?.cardSeq).toBe(7);
   events.push(event('conclusion_accepted', { card_seq: 7 }));
   expect(deriveSession(events).accepted).toBe(true);
+});
+
+it('does not repeat a completed test on Day while the next step is pending, refused or unavailable', () => {
+  const events = [event('symptom', { text: 'No cooling' }), card(1, 1)];
+  expect(visitPreview(deriveSession(events), true)).toMatchObject({ card: { seq: 2 }, title: testCard.title });
+  events.push(event('reading', { for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } }));
+  expect(visitPreview(deriveSession(events), false)).toMatchObject({ card: null, title: 'Waiting for a connection' });
+  expect(visitPreview(deriveSession(events), true)).toMatchObject({ card: null, title: 'Waiting for the next step' });
+  events.push(event('error', { code: 'unavailable' }, 'system'));
+  expect(visitPreview(deriveSession(events), true)).toMatchObject({ card: null, title: 'Next step unavailable' });
+  expect(visitPreview(deriveSession(events, 'closed'), true)).toMatchObject({ card: null, title: 'Visit ended' });
 });

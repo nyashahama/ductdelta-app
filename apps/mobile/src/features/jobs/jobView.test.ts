@@ -154,6 +154,15 @@ describe('jobActions', () => {
     expect(actionsFor({ ...assigned, session })).toMatchObject({ mine: true, open: true, start: false, close: false, identify: false });
   });
 
+  it('keeps an offline abandonment out of resumable work until replay', () => {
+    const ending = row(1, 'POST', '/v1/sessions/s1/abandon', {}, 's1');
+    const job = { ...assigned, session };
+    expect(jobView(jobId, job, [ending])).toMatchObject({ pendingAbandon: true, pendingClose: false });
+    expect(actionsFor(job, [ending])).toMatchObject({ open: false, close: false, start: false });
+    expect(actionsFor(job, [{ ...ending, status: 'needs_attention' }]).open).toBe(true);
+    expect(actionsFor(job, [{ ...ending, path: '/v1/sessions/s2/abandon' }]).open).toBe(true);
+  });
+
   it('checks an active diagnosis and its close screen even from a direct link', () => {
     const current = { ...assigned, session };
     expect(sessionRestriction(current, session, self, [])).toBeNull();

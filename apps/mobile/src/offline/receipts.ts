@@ -2,7 +2,7 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 
 import { ContractError } from '@/api/errors';
 import {
-  AssetSchema, FixRecordSchema, JobSchema, SessionPositionSchema, SiteSchema,
+  AssetSchema, FixRecordSchema, JobSchema, SessionPositionSchema, SessionSchema, SiteSchema,
   type AssetDetail, type Job, type JobDetail, type SessionWithEvents, type Site, type SyncResult,
 } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
@@ -128,9 +128,14 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
       await saveJob({ ...old, ...job, asset: job.asset_id ? asset : null }, !target);
     }
   } else if (resource === 'sessions') {
-    const { session, event, card } = SessionPositionSchema.parse(result.body);
+    // Abandon returns the session itself, without a next position or events.
+    const { session, event, card } = action === 'abandon'
+      ? { session: SessionSchema.parse(result.body), event: undefined, card: undefined }
+      : SessionPositionSchema.parse(result.body);
+    if (action === 'abandon' && session.status !== 'abandoned') throw invalid();
     if (session.id !== (target ?? row.resource_id)) throw invalid();
     const old = await read<SessionWithEvents>(db, 'cached_sessions', session.id);
+    if (old && old.job_id !== session.job_id) throw invalid();
     const fromServer = event ? [event] : [];
     const events = mergeEvents(fromServer, mergeEvents(old?.events ?? [], card ? [cardEvent(card)] : []));
     await put('cached_sessions', 'session', { ...session, events });

@@ -17,7 +17,7 @@ export type JobListItem = Job & {
   pendingAsset?: PendingAsset;
   draftSite?: string;
   /** A cancellation or close-out saved on this phone, still waiting to send. */
-  pending?: 'cancel' | 'close';
+  pending?: 'cancel' | 'close' | 'abandon';
 };
 
 export function useJobs(assigned: 'me' | 'anyone') {

@@ -8,7 +8,7 @@ import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
 import { Button, Chip, color, haptics, Icon, IconButton, PressableScale, Text } from '@/ui';
 
 import { rangeText } from './ReadingInstrument';
-import { Citations } from './StepCardView';
+import { Citations, SafetyNote } from './StepCardView';
 import { allUnits, checkReading, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge, readingInputText, unitLabel } from './units';
 
 const keyRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['sign', '0', '.']] as const;
@@ -129,7 +129,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                 </View>
               </PressableScale>
             ) : null}
-            {help ? <Text variant="callout" tone="secondary">{card.instruction}</Text> : null}
+            {help ? <><SafetyNote card={card} /><Text variant="callout" tone="secondary">{card.instruction}</Text></> : null}
 
             <View style={[styles.pad, compact && { paddingTop: 0, gap: 6 }]}>
               {keyRows.map((row) => (

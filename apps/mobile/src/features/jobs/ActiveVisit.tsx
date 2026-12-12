@@ -5,15 +5,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { JobDetail, Quantity, StoredStepCard } from '@/api/schemas';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { queuedEvents } from '@/features/session/events';
-import { deriveSession } from '@/features/session/model';
+import { deriveSession, visitPreview } from '@/features/session/model';
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { draftForCard } from '@/features/session/readingDraftStore';
 import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
+import { SafetyNote } from '@/features/session/StepCardView';
 import { useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { useOutbox } from '@/offline/useOutbox';
 import { Button, color, Icon, palette, PressableScale, Tag, Text } from '@/ui';
 import { equipmentName } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
@@ -46,35 +46,42 @@ function Scale({ expected, reading }: { expected: NonNullable<StoredStepCard['ex
 }
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
-  const { upcoming, setOverview, resume } = useWorkday();
+  const { upcoming, rows, setOverview, resume } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
-  const { data } = useSessionQuery(sessionId);
+  const { data, isPending } = useSessionQuery(sessionId);
   const { data: saved } = useReadingDraft(sessionId);
-  const rows = useOutbox();
+  const online = useOnline();
   const events = data?.events ?? [];
   const session = deriveSession([...events, ...queuedEvents(rows, sessionId, events)], data?.status);
-  const card = session.awaiting ?? session.card;
-  const draft = draftForCard(saved, session.awaiting?.seq);
+  const preview = data ? visitPreview(session, online) : {
+    card: null, title: isPending ? 'Checking visit…' : 'Visit details unavailable',
+    detail: isPending ? '' : 'Open the visit to retry.', action: 'Open visit',
+  };
+  const card = preview.card;
+  const draft = draftForCard(saved, card?.seq);
   const value = draft && parseReading(draft.text);
   const reading = draft && value !== null ? { value, unit: draft.unit } : null;
   const gauge = readingGauge(card?.expected, reading);
   const stamp = draft?.savedAt ?? events.at(-1)?.created_at;
-  const online = useOnline();
   const sync = useSyncState();
   const synced = online && !sync.pending && !sync.needsAttention;
   const equipment = equipmentName(job.asset);
   const name = job.asset?.site_name || equipment || 'Active visit';
-  const number = card?.step_number ?? job.session?.step_count;
+  const number = card?.step_number;
   const pressure = ['Pa', 'kPa', 'psig', 'inWC'].includes(card?.expected?.unit ?? '');
   const measurement = pressure ? (small ? 'Pressure' : 'Pressure test') : (small ? 'Test' : 'Measurement');
   const rowStyle = [styles.row, small && { minHeight: 49, gap: 6 }];
-  const concluded = job.session?.status === 'concluded' || !!session.conclusion;
-  const label = concluded ? 'Review conclusion' : 'Continue visit';
-  return (
+  const concluded = session.position === 'concluded';
+  const proceed = session.position === 'closed'
+    ? () => router.push({ pathname: '/job/[id]', params: { id: job.id } })
+    : session.accepted ? () => router.push({ pathname: '/session/[id]/close', params: { id: sessionId } }) : resume;
+  const heroHeight = card?.safety.length ? (small ? 210 : 252)
+    : Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12)));
+  const content = (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} testID={`job-${job.id}`}>
-      <View style={[styles.hero, { minHeight: Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12))), paddingTop: top + 8 }]}>
+      <View style={[styles.hero, { minHeight: heroHeight, paddingTop: top + 8 }]}>
         <Photo kind="unit" style={StyleSheet.absoluteFill} />
         <View style={styles.sky} />
         <View style={styles.shade} />
@@ -101,9 +108,10 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
       </View>
       <View style={[styles.panel, (small || width < 375) && styles.compact]}>
         <SyncBanner />
-        <PressableScale style={[styles.task, small && { padding: 14, gap: 4 }]} onPress={draft
-          ? () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: 'resume' } }) : resume}
-          accessibilityRole="button" accessibilityLabel={draft ? 'Edit draft reading' : 'Open current step'}>
+        {card && card.safety.length > 0 && <SafetyNote card={card} />}
+        <PressableScale testID="visit-preview" style={[styles.task, small && { padding: 14, gap: 4 }]} onPress={draft
+          ? () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: 'resume' } }) : proceed}
+          accessibilityRole="button" accessibilityLabel={draft ? 'Edit draft reading' : preview.title + '. ' + preview.detail}>
           <View style={styles.line}>
             <Text tone="action" variant="kicker" style={styles.shrink}>
               {number ? String(number).padStart(2, '0') + '    /    ' : ''}{card?.kind === 'test' ? measurement : card?.kind ?? 'Diagnosis'}
@@ -111,7 +119,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
             {draft ? <View style={styles.badge}><Icon name="pencil-outline" size={14} tint={color.action.primary} /><Text tone="action" variant="footnote">Draft</Text></View>
               : <Tag tone="brand" label={concluded ? 'Ready' : 'In progress'} />}
           </View>
-          <Text variant={small ? 'title3' : 'title2'}>{card?.title || job.reported_fault || 'Diagnosis'}</Text>
+          <Text variant={small ? 'title3' : 'title2'}>{preview.title}</Text>
           {draft && reading ? <>
             <View style={[styles.reading, small && { minHeight: 50 }]}>
               <Text variant="display" numberOfLines={1} adjustsFontSizeToFit style={styles.shrink}>{draft.text}</Text>
@@ -119,9 +127,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
               {card?.expected && fontScale < 1.4 && draft.text.length <= 6 && <Scale expected={card.expected} reading={reading} />}
             </View>
             <Text variant="smallStrong" tone="secondary">{gauge?.status?.replace(/ high$/, ' above the expected range').replace(/ low$/, ' below the expected range') ?? 'Saved on this phone'}</Text>
-          </> : <Text tone="secondary">{concluded ? 'Check the findings before closing the job.' : card?.instruction || 'Your visit is in progress.'}</Text>}
+          </> : <Text tone="secondary">{preview.detail}</Text>}
         </PressableScale>
-        <Button block size="large" label={label} iconRight="arrow-right" testID={`resume-${job.id}`} onPress={resume} />
         <View>
           <PressableScale style={rowStyle} accessibilityRole="button" onPress={() => router.push({ pathname: '/session/[id]', params: { id: sessionId, history: 'show' } })}>
             <Icon name="history" size={21} tint={color.text.secondary} />
@@ -139,10 +146,19 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
       </View>
     </ScrollView>
   );
+  return (
+    <View style={styles.root}>
+      {content}
+      <View style={[styles.action, small && { paddingHorizontal: 16 }]}>
+        <Button block size="large" label={preview.action} iconRight="arrow-right" testID={`resume-${job.id}`} onPress={proceed} />
+      </View>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.white },
+  action: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 10 },
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', flexGrow: 1 },
   hero: { backgroundColor: palette.blue900, justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 50, gap: 24 },
   sky: { position: 'absolute', left: 0, right: 0, top: 0, height: 84, backgroundImage: 'linear-gradient(to bottom, rgba(255,255,255,.93), rgba(255,255,255,.71) 42%, rgba(255,255,255,0))' },

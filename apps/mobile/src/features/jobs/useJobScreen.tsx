@@ -25,7 +25,7 @@ export function useJobScreen(id: string, action?: 'start' | 'close' | 'identify'
   const actions = jobActions(view, user);
   if (action && !actions[action]) {
     const message = !actions.mine ? 'This visit is assigned to another technician.' :
-      view.pendingCancel || view.pendingClose || view.pendingAsset || view.rejectedChange
+      view.pendingCancel || view.pendingAbandon || view.pendingClose || view.pendingAsset || view.rejectedChange
         ? 'Check the saved changes on this job before continuing.'
         : 'Open the job to see its current status and available actions.';
     return { query, blocked: <RecordUnavailable title="Check this job" message={message} jobId={id} topInset={topInset} /> };

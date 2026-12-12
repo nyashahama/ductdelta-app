@@ -8,6 +8,11 @@ export function hasPendingClose(job: JobDetail, rows: OutboxRow[]) {
       (session?.job_id === job.id && row.path === `/v1/sessions/${session.id}/close`)));
 }
 
+export function hasPendingAbandon(job: JobDetail, rows: OutboxRow[]) {
+  return job.session?.job_id === job.id && rows.some(row => row.status !== 'needs_attention' &&
+    row.method === 'POST' && row.path === `/v1/sessions/${job.session!.id}/abandon`);
+}
+
 export type PendingAsset = UnitPreview & { pending: true };
 
 /** Both Day and the job show the last unconfirmed selection, including after a restart. */
@@ -46,6 +51,7 @@ export type JobView = {
   pendingClose: boolean;
   /** A cancellation waiting to send. A refused one shows under Needs attention instead. */
   pendingCancel: boolean;
+  pendingAbandon: boolean;
   offlineCopy: string | null;
 };
 
@@ -77,16 +83,17 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
   const selection = pendingUnits(rows).get(id);
   const pendingAsset = selection && selection.id !== job.asset_id ? selection : null;
   const pendingClose = hasPendingClose(job, rows);
+  const pendingAbandon = hasPendingAbandon(job, rows);
   const pendingCancel = rows.some((r) => r.method === 'POST' && r.path === `/v1/jobs/${id}/cancel` && r.status !== 'needs_attention');
   const rejectedChange = !server && creation?.status === 'needs_attention' ? creation.id : undefined;
-  return { job, local: !server, rejectedChange, pendingAsset, pendingClose, pendingCancel, offlineCopy: server?._offline?.savedAt ?? null };
+  return { job, local: !server, rejectedChange, pendingAsset, pendingClose, pendingCancel, pendingAbandon, offlineCopy: server?._offline?.savedAt ?? null };
 }
 
 /** The team list includes jobs whose diagnosis and close-out belong to someone else. */
 export function jobActions(view: JobView, user: Pick<User, 'id' | 'role'>) {
   const { job, local, pendingAsset } = view;
   const mine = job.assigned_to ? job.assigned_to === user.id : local || user.role === 'tech';
-  const open = mine && !view.rejectedChange && !view.pendingClose && !view.pendingCancel &&
+  const open = mine && !view.rejectedChange && !view.pendingClose && !view.pendingCancel && !view.pendingAbandon &&
     (job.status === 'open' || job.status === 'in_progress');
   const diagnosing = job.session?.status === 'active' || job.session?.status === 'concluded';
   const available = open && !diagnosing;

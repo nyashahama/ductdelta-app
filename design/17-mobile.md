@@ -341,6 +341,10 @@ form across restarts. Remove it on confirmed assignment or cancellation,
 discard of the new job, or explicit sign-out. Pending cancellations and closures
 stay in the queue until the server responds. A pending close blocks resuming
 the visit, including when the close was submitted through the session endpoint.
+While an offline abandonment waits to send, show “Ending diagnosis” on Day
+and on the job. The acknowledgement is the abandoned session itself. Keep
+its known events and match the session and job before clearing the queue.
+Restore job actions once the server confirms or refuses the change.
 A lead or admin can see team jobs. Only the assignee gets a shortcut to
 continue a diagnosis or close the job. A refused job opens the change that
 needs review. A rejected unit change leaves the confirmed unit in place.
@@ -405,7 +409,11 @@ catalogue match until the equipment is checked again on save.
 Manual results align fault codes and page numbers in the first column. Model filters
 apply to both online and saved results. Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Safety notes use the full text column above
-the step and the conclusion. On the active step, the technician sees what to do before
+the step and the conclusion. Day previews only the unanswered step, with
+safety notes above it. Do not repeat completed instructions while waiting for
+the next step or after an error. Keep the visit action above the tab bar
+while safety notes scroll. Reading help includes the same safety notes.
+On the active step, the technician sees what to do before
 the assistant's likely cause. A source row includes the claim and opens its manual page
 or past fix. Unconfirmed sources say so.
 

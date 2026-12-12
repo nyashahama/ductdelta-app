@@ -53,6 +53,7 @@ export function jobLabel(job: JobListItem, detail?: JobDetail) {
   const equipment = equipmentName(unit);
   const subtitle = (site && fault) || (equipment !== title && equipment) || (job.asset_id || unit ? 'Equipment linked' : 'Unit not identified');
   const state = job.local === 'rejected' ? 'Not accepted' :
+    job.pending === 'abandon' ? 'Ending diagnosis · Waiting to send' :
     job.pending === 'cancel' ? 'Cancelling · Waiting to send' : job.pending ? 'Closing · Waiting to send' :
     job.local || job.pendingAsset ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
   return { title, subtitle, state, site };
