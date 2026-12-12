@@ -54,6 +54,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const online = useOnline();
   const client = useQueryClient();
   const input = useRef<TextInputInstance>(null);
+  const list = useRef<FlatList<SavedPageSummary | SavedMatch>>(null);
   const compact = useCompactReferences();
   const { width, fontScale } = useWindowDimensions();
   const narrow = width / fontScale < 370;
@@ -133,8 +134,13 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const showManualFilter = !!manual || manuals.length > 1;
   const stackFilters = showManualFilter || compact || (!!kind && narrow);
 
+  function showSearch() {
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  }
+
   function leaveSearch() {
     input.current?.blur();
+    showSearch();
     setSearchingView(false);
     setManual(null);
     setKind(null);
@@ -238,7 +244,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             <EmptyState compact={narrow || typing} icon="magnify" title={searchSaved ? 'No saved matches' : 'No matching pages'}
               message={kind ? `No results for “${term}” in ${pageTypeLabels[kind].toLowerCase()}.` :
                 `No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`}
-              actionLabel={kind ? 'Show all page types' : undefined} onAction={() => setKind(null)} />
+              actionLabel={kind ? 'Show all page types' : undefined} onAction={() => { setKind(null); showSearch(); }} />
           ) : null}
           {resultCount === 0 && onlineMatches && !kind ? <ManualHelp /> : null}
           {onlineMatches?.fault_codes.map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
@@ -296,6 +302,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   return (
     <Screen scroll={false} contentStyle={styles.frame} topInset={!fixedModel}>
       <FlatList<SavedPageSummary | SavedMatch>
+        ref={list}
         data={q.trim() ? offlineMatches ?? [] : preview ? manualPages.slice(0, 3) : manualPages}
         keyExtractor={item => item.id}
         onLayout={restoreList}

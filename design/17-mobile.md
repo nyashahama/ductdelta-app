@@ -907,7 +907,10 @@ model is selected. Match the document ID, model and page type together.
 Keep the manual filter on reconnect. Clear it on a model change, or
 clear both filters when the search is cleared. Show the count above the
 two filters so a narrow screen cannot squeeze it to a column of letters.
-Keep the first result in reach while typing.
+Keep the first result in reach while typing. From the end of the list,
+Clear search returns to the search field. Show all page types returns
+to the top with the same words. Returning from a page keeps the selected
+result in view.
 Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Keep the
 warnings and text readable when a scan fails. Offer to retry the scan online,

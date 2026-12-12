@@ -1138,6 +1138,17 @@ def check_saved_results(page, context):
     page.get_by_role("button", name="Clear manual filter", exact=True).click()
     expect(page.get_by_role("button", name="Service guide, page 1", exact=True)).to_be_visible(timeout=WAIT)
     expect(field).to_have_value("Training")
+    page.get_by_test_id("page-type-filter").click()
+    page.get_by_role("button", name="Parts", exact=True).click()
+    page.get_by_role("button", name="Show all page types", exact=True).click()
+    expect(page.get_by_role("button", name="Service guide, page 1", exact=True)).to_be_in_viewport(timeout=WAIT)
+    expect(field).to_have_value("Training")
+    # Finish at the bottom. The next lookup must not start partway down
+    # an unrelated manual with the search field off screen.
+    page.get_by_role("button", name="Clear search", exact=True).last.click()
+    expect(field).to_have_value("")
+    expect(field).to_be_in_viewport(ratio=0.99, timeout=3000)
+    shot(page, "03d-ready-to-search")
 
 
 def field_day(page, context):
@@ -1336,7 +1347,6 @@ def field_day(page, context):
     page.go_back()
     expect(page.get_by_test_id("library-search")).to_have_value("E7")
     check_saved_results(page, context)
-    page.get_by_test_id("library-search").fill("")
     page.get_by_role("button", name="Specifications, page 1, AR-48 Service Manual", exact=True).click()
     expect(page.get_by_text("Warnings on this page", exact=True)).to_be_visible()
     page_text = page.get_by_text(re.compile("^Specifications. AR-48"))
