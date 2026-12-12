@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
+import { Keyboard, Modal, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 import Animated, { Easing, FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,10 +26,15 @@ import type { Submission, UnitPreview } from '@/offline/outbox';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
 
-type Phase =
-  | { step: 'camera' }
-  | { step: 'reading'; photo: CapturedPhoto }
-  | { step: 'review'; photo: CapturedPhoto | null; photoKey: string | null; result: AssetIdentification | null; note: string | null; attempt: number };
+type TypedDetails = { make: string; model: string; serial: string; refrigerant: string; voltage: string };
+type Retake = { site?: SiteChoice | null; typed?: TypedDetails };
+type Scan = {
+  photo: CapturedPhoto | null;
+  photoKey: string | null;
+  result: AssetIdentification | null;
+  note: string | null;
+};
+const manual: Scan = { photo: null, photoKey: null, result: null, note: null };
 
 /** Confidence below this is shown as "check this" (design/09-interaction.md UC4). */
 const confident = 0.8;
@@ -43,19 +48,24 @@ export default function Identify() {
   const [saving, setSaving] = useState(false);
   const { view, blocked } = useJobScreen(id, saving ? undefined : 'identify');
   const dismiss = () => router.dismissTo({ pathname: '/job/[id]', params: { id } });
-  const [phase, setPhase] = useState<Phase>(() => mode === 'manual'
-    ? { step: 'review', photo: null, photoKey: null, result: null, note: null, attempt: 0 }
-    : { step: 'camera' });
+  const [form, setForm] = useState<(Scan & Retake) | null>(mode === 'manual' ? manual : null);
+  const [capture, setCapture] = useState<(Retake & { photo?: CapturedPhoto }) | null>(mode === 'manual' ? null : {});
   const [stage, setStage] = useState<'upload' | 'read'>('upload');
-  useTemporaryPhotos(phase.step !== 'camera' && phase.photo ? [phase.photo] : []);
+  // Keep both photos until the new scan replaces the old one or the technician cancels.
+  useTemporaryPhotos([form?.photo, capture?.photo].filter((photo): photo is CapturedPhoto => !!photo));
   const abort = useRef<AbortController | null>(null);
-  const attempts = useRef(0);
-
   useEffect(() => () => abort.current?.abort(), []);
 
-  function review(next: Omit<Extract<Phase, { step: 'review' }>, 'step' | 'attempt'>) {
-    attempts.current += 1;
-    setPhase({ step: 'review', attempt: attempts.current, ...next });
+  function review(next: Scan) {
+    setForm({ ...next, site: capture?.site, typed: capture?.typed });
+    setCapture(null);
+  }
+
+  function cancelCapture() {
+    abort.current?.abort();
+    if (form) setCapture(null);
+    else if (capture?.photo) setCapture({});
+    else dismiss();
   }
 
   async function read(photo: CapturedPhoto) {
@@ -65,14 +75,15 @@ export default function Identify() {
     }
     const controller = new AbortController();
     abort.current = controller;
-    setPhase({ step: 'reading', photo });
+    setCapture({ ...capture, photo });
     setStage('upload');
     let key: string | null = null;
     try {
       key = await uploadNow(api, photo, controller.signal);
       if (controller.signal.aborted) return;
       setStage('read');
-      const result = await identifyAsset(api, key, initialSite?.kind === 'existing' ? initialSite.id : undefined, controller.signal);
+      const site = capture?.site ?? initialSite;
+      const result = await identifyAsset(api, key, site?.kind === 'existing' ? site.id : undefined, controller.signal);
       if (controller.signal.aborted) {
         return;
       }
@@ -91,37 +102,34 @@ export default function Identify() {
   if (sites.isPending) return <Loading label="Checking site" />;
   if (sites.isError && !sites.data) return <StorageUnavailable retry={() => void sites.refetch()} />;
 
-  if (phase.step === 'camera') {
-    return (
-      <FramedCamera
-        title="Scan nameplate"
-        hint="Fit the full label inside the frame"
-        manualLabel="Type the details"
-        detail="DuctDelta reads the make, model and serial from a photo of the nameplate."
-        aspect={1.61}
-        layout="nameplate"
-        onCaptured={(photo) => void read(photo)}
-        onManual={() => review({ photo: null, photoKey: null, result: null, note: null })}
-        onClose={dismiss}
-      />
-    );
-  }
+  const camera = !capture ? null : capture.photo ? (
+    <Reading photo={capture.photo} stage={stage} onCancel={cancelCapture} />
+  ) : (
+    <FramedCamera
+      title="Scan nameplate"
+      hint="Fit the full label inside the frame"
+      manualLabel={form ? 'Back to details' : 'Type the details'}
+      detail="DuctDelta reads the make, model and serial from a photo of the nameplate."
+      aspect={1.61}
+      layout="nameplate"
+      onCaptured={(photo) => void read(photo)}
+      onManual={form ? cancelCapture : () => review(manual)}
+      onClose={cancelCapture}
+    />
+  );
 
-  if (phase.step === 'reading') {
-    return (
-      <Reading
-        photo={phase.photo}
-        stage={stage}
-        onCancel={() => {
-          abort.current?.abort();
-          setPhase({ step: 'camera' });
-        }}
-      />
-    );
-  }
-
-  return <Review key={phase.attempt} job={view.job} initialSite={initialSite} {...phase}
-    saving={saving} setSaving={setSaving} dismiss={dismiss} onRetake={() => setPhase({ step: 'camera' })} />;
+  if (!form) return camera;
+  return (
+    <>
+      <Review key={form.photo?.localRef ?? 'manual'} job={view.job} initialSite={form.site ?? initialSite} {...form}
+        saving={saving} setSaving={setSaving} dismiss={dismiss} onRetake={setCapture} />
+      {camera ? (
+        <Modal visible animationType="slide" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={cancelCapture}>
+          {camera}
+        </Modal>
+      ) : null}
+    </>
+  );
 }
 
 function Reading({ photo, stage, onCancel }: { photo: CapturedPhoto; stage: 'upload' | 'read'; onCancel: () => void }) {
@@ -160,11 +168,12 @@ function Review({
   note,
   onRetake,
   initialSite,
+  typed,
   saving,
   setSaving,
   dismiss,
-}: Extract<Phase, { step: 'review' }> & {
-  job: JobDetail; onRetake: () => void; initialSite: SiteChoice | null;
+}: Scan & {
+  job: JobDetail; onRetake: (details: Retake) => void; typed?: TypedDetails; initialSite: SiteChoice | null;
   saving: boolean; setSaving: (busy: boolean) => void; dismiss: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -173,20 +182,29 @@ function Review({
   const { width, fontScale } = useWindowDimensions();
   const stacked = width / fontScale < 348;
   const f = result?.fields;
-  const [make, setMake] = useState(f?.manufacturer.value ?? '');
-  const [model, setModel] = useState(f?.model.value ?? '');
-  const [serial, setSerial] = useState(f?.serial.value ?? '');
-  const [refrigerant, setRefrigerant] = useState(f?.refrigerant.value ?? '');
-  const [voltage, setVoltage] = useState(f?.voltage.value ?? '');
+  const [make, setMake] = useState(typed?.make.trim() || f?.manufacturer.value || '');
+  const [model, setModel] = useState(typed?.model.trim() || f?.model.value || '');
+  const [serial, setSerial] = useState(typed?.serial.trim() || f?.serial.value || '');
+  const [refrigerant, setRefrigerant] = useState(typed?.refrigerant.trim() || f?.refrigerant.value || '');
+  const [voltage, setVoltage] = useState(typed?.voltage.trim() || f?.voltage.value || '');
   const makeInput = useRef<TextInputInstance>(null);
   const modelInput = useRef<TextInputInstance>(null);
   const [site, setSite] = useState(initialSite);
   const matched = matchesScan(f, make, model) ? result?.equipment_model : null;
   const { checking, match } = useMatchingUnit(make, serial, result);
-  const [reviewedMatch, setReviewedMatch] = useState(() => result?.existing_asset ? { asset: result.existing_asset, saved: false } : null);
+  const [reviewedMatch, setReviewedMatch] = useState(() =>
+    result?.existing_asset && result.fields.manufacturer.value === make && result.fields.serial.value === serial
+      ? { asset: result.existing_asset, saved: false } : null);
   const existing = reviewedMatch?.asset;
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
+
+  function retake() {
+    Keyboard.dismiss();
+    // Fill gaps in typed details. A replacement photo starts a new read and
+    // must never inherit a serial or other values from the previous photo.
+    onRetake({ site, typed: photo ? undefined : { make, model, serial, refrigerant, voltage } });
+  }
 
   function flag(field: keyof NonNullable<typeof f>, value: string): string | null {
     const read = f?.[field];
@@ -286,12 +304,15 @@ function Review({
           : action}
         secondaryAction={existing
           ? <Button label="It is a different unit" variant="ghost" block disabled={saving} onPress={() => setReviewedMatch(null)} />
-          : <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={onRetake} disabled={saving} />}
+          : <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={retake} disabled={saving} />}
       >
         <Text variant="display" accessibilityRole="header">{existing ? 'Is this the unit?' : photo ? 'Check the scan' : 'Enter unit details'}</Text>
         {!existing && matched ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
         {!existing && photo ? <NameplatePhoto uri={photo.previewUri} /> : null}
 
+        {typed && result && Object.values(typed).some(value => value.trim()) ? (
+          <Banner tone="info">Your entries are unchanged. Check the details against the label.</Banner>
+        ) : null}
         {note ? <Banner tone="unverified">{note}</Banner> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
 

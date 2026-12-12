@@ -174,7 +174,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         <Screen topInset={false} footer={
           <>
             {permissionAction}
-            {manual ? <Button label="Enter manually" variant="quiet" block onPress={onManual} testID="manual-entry" /> : null}
+            {manual ? <Button label={manualLabel} variant="quiet" block onPress={onManual} testID="manual-entry" /> : null}
           </>
         }>
           <View style={styles.permissionBadge}><Icon name="camera-outline" size={28} tint={color.action.primary} /></View>

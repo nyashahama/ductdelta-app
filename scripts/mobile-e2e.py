@@ -1091,6 +1091,12 @@ def field_day(page, context):
     expect(page.get_by_test_id("model")).to_be_focused()
     page.get_by_test_id("model").fill("Test unit")
     expect(page.get_by_test_id("choose-site")).to_be_in_viewport(ratio=1)
+    step("keep typed details when switching back from the camera")
+    page.get_by_role("button", name="Scan nameplate", exact=True).click()
+    page.get_by_test_id("manual-entry").click(timeout=WAIT)
+    expect(page.get_by_test_id("make")).to_have_value("Test manufacturer")
+    expect(page.get_by_test_id("model")).to_have_value("Test unit")
+    expect(page.get_by_test_id("choose-site")).to_be_in_viewport(ratio=1)
     context.clear_permissions()
     context.grant_permissions(["camera", "clipboard-read", "clipboard-write"], origin=base)
     page.goto(base + "/")
@@ -1216,6 +1222,40 @@ def field_day(page, context):
     shot(page, "06b-site-search")
     bakery.click()
     expect(page.get_by_test_id("site-chosen")).to_be_visible()
+    step("cancel a retake without losing the previous scan, site or corrected serial")
+    page.get_by_role("button", name="Retake photo", exact=True).click()
+    page.get_by_test_id("camera-close").click(timeout=WAIT)
+    expect(page.get_by_test_id("site-chosen")).to_contain_text("48 Maple Street")
+    expect(serial).to_have_value(label_serial)
+    expect(photo).to_be_visible()
+    expect(matched).to_be_visible()
+    page.get_by_test_id("site-chosen").scroll_into_view_if_needed()
+    shot(page, "06e-retake-cancelled")
+
+    step("interrupt a replacement scan and ignore a late result for the cancelled capture")
+    held_scans = []
+    read = "**/v1/assets/identify"
+    page.route(read, lambda route: held_scans.append(route), times=1)
+    page.get_by_role("button", name="Retake photo", exact=True).click()
+    expect(shutter).to_be_enabled(timeout=WAIT)
+    page.wait_for_function("document.querySelector('video')?.videoWidth > 0")
+    with page.expect_request(read, timeout=WAIT) as started:
+        shutter.click()
+    assert started.value.post_data_json["site_id"]
+    expect(page.get_by_text("Reading the nameplate…", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    expect(serial).to_have_value(label_serial, timeout=WAIT)
+    expect(page.get_by_test_id("site-chosen")).to_contain_text("48 Maple Street")
+    assert len(held_scans) == 1
+    route = held_scans.pop()
+    response = route.fetch()
+    assert response.status == 200
+    route.fulfill(response=response)
+    # Give the aborted call a chance to deliver a stale update.
+    page.wait_for_timeout(650)
+    expect(serial).to_have_value(label_serial)
+    expect(page.get_by_test_id("site-chosen")).to_contain_text("48 Maple Street")
+    expect(photo).to_be_visible()
     # Keep the server waiting until the phone has shown the selected unit.
     held = []
     page.route("**/v1/sync", lambda route: held.append(route), times=1)
