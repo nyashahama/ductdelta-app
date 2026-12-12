@@ -49,8 +49,9 @@ function Scale({ gauge }: { gauge: ReturnType<typeof readingGauge> }) {
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
   const { time } = useWorkTime();
-  const { upcoming, current, repairs, rows, setOverview, resume } = useWorkday();
+  const { upcoming, jobs, current, repairs, rows, setOverview, resume } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
+  const queueLabel = jobs.hasNextPage ? 'All jobs' : `${upcoming.length} ${upcoming.length === 1 ? 'job' : 'jobs'}`;
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
   const { data, isPending } = useSessionQuery(sessionId);
@@ -91,7 +92,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
         <View style={styles.shade} />
         <View style={styles.tools}>
           <PressableScale style={styles.jobs} accessibilityRole="button" accessibilityLabel="View all jobs" onPress={() => setOverview(true)}>
-            <Icon name="layers" size={19} /><Text variant="smallStrong" chrome>{upcoming.length} {upcoming.length === 1 ? 'job' : 'jobs'}</Text><Icon name="chevron-down" size={17} />
+            <Icon name="layers" size={19} /><Text variant="smallStrong" chrome>{queueLabel}</Text><Icon name="chevron-down" size={17} />
           </PressableScale>
           <PressableScale style={styles.avatar} accessibilityLabel="Profile" accessibilityRole="button" onPress={() => router.navigate('/me')}>
             <ProfileAvatar />

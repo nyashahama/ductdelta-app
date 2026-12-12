@@ -27,8 +27,13 @@ function useDayData() {
   const queries = useJobDetails(preview);
   const details = new Map(queries.map((q, i) => [preview[i]!.id, q.data]));
   useLibraryPrefetch(queries.map(q => q.data?.asset));
+  // A detailed page can resume a visit beyond the prefetch window without
+  // mounting a separate query for every job on the phone.
+  for (const job of merged) {
+    if (job.fix_record_ids && !details.has(job.id)) details.set(job.id, job);
+  }
   const upcoming = scheduled.map(job => {
-    const detail = details.get(job.id) ?? (job.fix_record_ids ? job : undefined);
+    const detail = details.get(job.id);
     const draftSite = !job.asset_id && !job.pendingAsset ? sites.data?.[job.id]?.name : undefined;
     const session = detail?.session;
     const active = session?.status === 'active' || session?.status === 'concluded';

@@ -29,7 +29,7 @@ export function useJobs(assigned: 'me' | 'anyone') {
       const startedAt = Date.now();
       const key = pageParam ? `jobs:${assigned}:${pageParam}` : `jobs:${assigned}`;
       return cachedRead(
-        () => listJobs(api, { assigned, cursor: pageParam }, signal),
+        () => listJobs(api, { assigned, cursor: pageParam, view: 'day' }, signal),
         () => cache.savedJobPage(key),
         (page) => saveJobPage(cache, client, key, page, startedAt, signal),
       );

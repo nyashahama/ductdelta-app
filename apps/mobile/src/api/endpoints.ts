@@ -104,7 +104,7 @@ export const identifyAsset = (api: ApiClient, photoKey: string, siteId?: string,
 export const searchModels = (api: ApiClient, q: string) =>
   api.get('/v1/equipment-models', pageOf(EquipmentModelSchema), { query: { q } });
 
-type JobListQuery = { assigned: 'me' | 'anyone'; cursor?: string | null; q?: string; view?: 'history' };
+type JobListQuery = { assigned: 'me' | 'anyone'; cursor?: string | null; q?: string; view?: 'day' | 'history' };
 export const listJobs = (api: ApiClient, query: JobListQuery, signal?: AbortSignal) =>
   api.get('/v1/jobs', pageOf(WorkdayJobSchema), { query: { ...query, include: 'details', limit: 50 }, signal });
 export const getJob = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/jobs/${id}`, JobDetailSchema, { signal });

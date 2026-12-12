@@ -438,6 +438,9 @@ address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary
 [Studio in Figma](https://www.figma.com/design/JlfaTdlhYKdUka7G4tLjZe/DuctDelta?node-id=16-4436)
 uses the same visit across Day, Library and Profile. The jobs selector shows
 the queue. The Day shortcut resumes the current diagnosis or opens its conclusion.
+Request `view=day` to keep earlier unfinished diagnoses ahead of newer
+open visits. When another page exists, show All jobs in the selector so
+the number on the first page cannot be mistaken for the full queue.
 History shows completed and cancelled jobs by completion date. Request
 `view=history` so even a full day of open work leaves the latest report
 in reach. When offline, include past visits saved from other pages and
