@@ -2315,6 +2315,8 @@ def field_day(page, context):
     page.get_by_role("button", name="Write what I found", exact=True).click()
     cause = page.get_by_test_id("fix-root-cause")
     expect(cause).to_have_value("")
+    cause.click()
+    expect(cause).to_be_focused()
     cause.fill("Found a loose terminal")
     expect(page.get_by_test_id("repair-draft-status")).to_contain_text("Draft saved")
     page.go_back()

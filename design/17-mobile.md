@@ -1108,6 +1108,8 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - `expo-sqlite` runs as WebAssembly, which needs cross-origin isolation:
   `metro.config.js` sends `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: credentialless`, and a server hosting the build must too.
+  Dismiss web sheets immediately on close so a fading menu cannot take focus
+  back from the next screen’s first field.
   Use a profile with persistent site storage. If the browser cannot open the database,
   offer retry and explain how to check site storage without clearing unsent work.
 - The bearer token is kept in `localStorage` (`src/auth/credentials.web.ts`), page images are

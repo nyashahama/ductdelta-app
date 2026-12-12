@@ -67,7 +67,9 @@ export function Sheet({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={detail?.onClose ?? onClose} onShow={shown}>
+    // On web a fading dialog keeps its focus trap over the next screen.
+    <Modal visible={visible} transparent animationType={Platform.OS === 'web' && !visible ? 'none' : 'fade'}
+      statusBarTranslucent navigationBarTranslucent onRequestClose={detail?.onClose ?? onClose} onShow={shown}>
       <KeyboardAvoidingView style={[styles.fill, detail && styles.hidden]} behavior={Platform.OS === 'web' ? undefined : 'padding'}
         keyboardVerticalOffset={space.sm - bottom}>
         <View style={[styles.fill, (expanded || short) && { paddingTop: insets.top }]}
