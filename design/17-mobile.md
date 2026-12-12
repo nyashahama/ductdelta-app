@@ -313,7 +313,10 @@ Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
 See the [Studio screen index](mobile-studio.md) for the design chapters and corresponding app components.
 
 Sign-in uses the system email and one-time-code fields. The address stays visible
-beside Change email. The sixth digit submits the code. A connection failure keeps
+beside Change email. With the keyboard open, make room for the field and
+the primary action by hiding the illustration. Back from the code returns to
+the entered address. Short confirmations stay clear of the action footer.
+The sixth digit submits the code. A connection failure keeps
 the entered digits available for retry. A local phone review can prefill its synthetic
 address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary API.
 

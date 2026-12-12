@@ -13,7 +13,7 @@ export function useSubmit() {
   const { engine } = useData();
   const toast = useToast();
   return useCallback(
-    async (input: MutationInput, queuedMessage = 'Saved on this phone. It will send when you are back online.'): Promise<MutationOutcome> => {
+    async (input: MutationInput, queuedMessage = 'Saved on this phone. Waiting to send.'): Promise<MutationOutcome> => {
       const outcome = await engine.submit(input);
       if (outcome.state === 'queued') {
         toast(queuedMessage, 'warning');

@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ActivityIndicator, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, {
   FadeIn,
-  FadeInDown,
-  FadeOutDown,
+  FadeInUp,
+  FadeOutUp,
   ReduceMotion,
   useAnimatedStyle,
   useReducedMotion,
@@ -137,11 +137,14 @@ export function useToast() {
   return useContext(ToastContext);
 }
 
-/** Short confirmations ("Copied", "Saved on this phone") above the home indicator. */
+/** Short confirmations ("Copied", "Saved on this phone") clear of the action footer. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState>(null);
   const insets = useSafeAreaInsets();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
   const show = useCallback((message: string, tone: ToastTone = 'success') => {
     if (timer.current) {
       clearTimeout(timer.current);
@@ -162,10 +165,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toast ? (
         <Animated.View
           key={toast.id}
-          entering={FadeInDown.springify().damping(18).reduceMotion(ReduceMotion.System)}
-          exiting={FadeOutDown.duration(180)}
+          entering={FadeInUp.springify().damping(18).reduceMotion(ReduceMotion.System)}
+          exiting={FadeOutUp.duration(180)}
           pointerEvents="none"
-          style={[styles.toast, { bottom: insets.bottom + 96 }]}
+          style={[styles.toast, { top: insets.top + space.sm }]}
           accessibilityLiveRegion="polite"
           accessibilityRole="alert"
         >

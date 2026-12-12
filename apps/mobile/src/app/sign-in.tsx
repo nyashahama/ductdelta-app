@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, describeError } from '@/api/errors';
@@ -19,6 +19,7 @@ export default function SignIn() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const submitting = useRef(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(() => Platform.OS !== 'web' && Keyboard.isVisible());
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState(process.env.EXPO_PUBLIC_PREVIEW_EMAIL ?? '');
   const [code, setCode] = useState('');
@@ -26,6 +27,13 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const opened = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const closed = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => { opened.remove(); closed.remove(); };
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) {
@@ -87,22 +95,31 @@ export default function SignIn() {
     }
   }
 
-  function changeEmail() {
+  const changeEmail = useCallback(() => {
     if (submitting.current) return;
     setStep('email');
     setCode('');
     setError(null);
     setRetry(false);
     setCooldown(0);
-  }
+  }, []);
 
-  const welcome = step === 'email' && !expired && apiConfigured;
+  useEffect(() => {
+    if (step !== 'code') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      changeEmail();
+      return true;
+    });
+    return () => back.remove();
+  }, [step, changeEmail]);
+
+  const welcome = step === 'email' && !expired && apiConfigured && !keyboardOpen;
   return (
-    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
       {step === 'code' && <TopBar title="Sign in" onBack={changeEmail} />}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        {welcome && <Photo kind="unit" style={{ height: Math.max(174, Math.min(398, height - 476)) }} />}
-        <View style={[styles.panel, { paddingBottom: insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: insets.top + 36 }]}>
+      <ScrollView style={styles.root} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {welcome && <Photo kind="unit" style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
+        <View style={[styles.panel, { paddingBottom: insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: insets.top + (keyboardOpen ? 12 : 36) }]}>
           {step === 'email' ? <>
             <Wordmark />
             <Text variant="display" accessibilityRole="header">{!apiConfigured ? 'Setup incomplete' : expired ? 'Sign in again' : 'Welcome back'}</Text>
@@ -123,7 +140,7 @@ export default function SignIn() {
               <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>
             </>}
           </> : <>
-            <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>
+            {!keyboardOpen && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
             <Text variant="display" accessibilityRole="header">Check your email</Text>
             <View style={{ gap: 3 }}>
               <Text tone="secondary">Enter the six-digit code we sent to</Text>
