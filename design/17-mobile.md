@@ -905,8 +905,9 @@ failed read and allow a retry. If several manuals are saved, allow search
 within one of them, including manuals outside today's assignments when no
 model is selected. Match the document ID, model and page type together.
 Keep the manual filter on reconnect. Clear it on a model change, or
-clear both filters when the search is cleared. Keep the first result in
-reach while typing.
+clear both filters when the search is cleared. Show the count above the
+two filters so a narrow screen cannot squeeze it to a column of letters.
+Keep the first result in reach while typing.
 Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Keep the
 warnings and text readable when a scan fails. Offer to retry the scan online,

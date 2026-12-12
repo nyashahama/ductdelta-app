@@ -131,6 +131,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const more = !!offlineMatches && savedResults.hasNextPage;
   const activeSearch = searchSaved ? savedResults : onlineResults;
   const showManualFilter = !!manual || manuals.length > 1;
+  const stackFilters = showManualFilter || compact || (!!kind && narrow);
 
   function leaveSearch() {
     input.current?.blur();
@@ -213,18 +214,24 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {!activeSearch.isFetching && liveSearch && term.length === 1 && settled ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
           {activeSearch.error && !(searchSaved && savedResults.isFetchNextPageError) ? <Banner tone="danger">{describeError(activeSearch.error)}</Banner> : null}
           {resultCount || ((kind || showManualFilter) && !typing) ? (
-            <View style={styles.resultsHeader}>
-              {/* Reserve a second line for the saved count and spinner. The
-                  first hit must stay put when the live response arrives. */}
-              <View style={[styles.count, !typing && {
-                flexBasis: showManualFilter ? '100%' : 116 * fontScale,
-                minHeight: (showManualFilter && !compact ? 1 : 2) * type[heading].lineHeight * fontScale,
-              }]}>
-                {resultCount ? <ResultsHeading variant={heading} checking={checking}
-                  title={`${resultCount}${more ? '+' : ''} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`} /> : null}
-              </View>
-              {!typing && <PageTypeFilter kind={kind} onChange={setKind} />}
-              {!typing && showManualFilter && <SavedManualFilter manuals={manuals} selected={manual} onChange={setManual} />}
+            <View style={stackFilters || typing ? styles.filters : styles.resultsRow}>
+              {/* Keep both filters on their own row. A percentage flex basis
+                  inside Android's list header can squeeze the count to one letter. */}
+              {resultCount ? (
+                <View style={[styles.count, !typing && !stackFilters && {
+                  minWidth: 116 * fontScale,
+                  minHeight: 2 * type[heading].lineHeight * fontScale,
+                }]}>
+                  <ResultsHeading variant={heading} checking={checking}
+                    title={`${resultCount}${more ? '+' : ''} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`} />
+                </View>
+              ) : null}
+              {!typing && (
+                <View style={styles.resultsRow}>
+                  <PageTypeFilter kind={kind} onChange={setKind} />
+                  {showManualFilter && <SavedManualFilter manuals={manuals} selected={manual} onChange={setManual} />}
+                </View>
+              )}
             </View>
           ) : null}
           {resultCount === 0 ? (
@@ -378,7 +385,7 @@ const styles = StyleSheet.create({
   searchHeader: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -space.md },
   trailing: { width: 48 },
   filters: { gap: space.sm },
-  resultsHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
+  resultsRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
   pagesHeading: { marginTop: space.md, marginBottom: space.xs },
   count: { flexGrow: 1, justifyContent: 'center' },
   briefResults: { gap: space.xs, paddingBottom: space.xs },
