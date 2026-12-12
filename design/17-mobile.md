@@ -583,7 +583,9 @@ the signed-in user, site, equipment and visit data. Only photos selected or
 taken by the technician are submitted as evidence.
 
 Retain camera alternatives when access is denied. Recheck access on return
-from system settings. The web camera shows the full, unmirrored frame.
+from system settings. Explain when the camera is still opening. Allow a
+retry in place on failure and keep Photos and manual entry available.
+The web camera shows the full, unmirrored frame.
 Show the whole nameplate during review. Let the technician enlarge it, zoom
 and return to the same corrections. The next action leads to a missing
 manufacturer, model or site before offering to save the equipment.

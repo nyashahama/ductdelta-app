@@ -1,5 +1,6 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useIsFocused } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
@@ -35,6 +36,8 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const visible = focused && foreground;
   const refreshOnReturn = useRef(false);
   const [ready, setReady] = useState(false);
+  const [mountFailed, setMountFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const attachCamera = useCallback((instance: CameraView | null) => {
     camera.current = instance;
     if (!instance) setReady(false);
@@ -126,6 +129,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
 
   const topBar = (
     <View style={[styles.topBar, nameplate && styles.nameplateTopBar, { paddingTop: insets.top + space.sm }]}>
+      {focused && <StatusBar style="light" />}
       <IconButton icon={nameplate ? "arrow-left" : "close"} label="Close camera" tone="inverse" onPress={onClose} testID="camera-close" />
       <Text variant="headline" tone="inverse" chrome>
         {title}
@@ -203,16 +207,14 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const preview = (
     <View nativeID="field-camera" style={StyleSheet.absoluteFill}>
       {visible && <CameraView
+        key={attempt}
         ref={attachCamera}
         style={StyleSheet.absoluteFill}
         facing="back"
         enableTorch={torch}
         animateShutter={false}
-        onCameraReady={() => setReady(true)}
-        onMountError={() => {
-          setReady(false);
-          setError('Camera unavailable. Choose a photo or reopen the camera.');
-        }}
+        onCameraReady={() => { setMountFailed(false); setReady(true); }}
+        onMountError={() => { setReady(false); setMountFailed(true); }}
       />}
       {nameplate ? (
         <View style={styles.nameplateGuide} pointerEvents="none">
@@ -232,6 +234,23 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
             <View style={styles.maskSide} />
           </View>
           <View style={[styles.mask, styles.maskBottom]} />
+        </View>
+      )}
+      {visible && !ready && (
+        <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="box-none">
+          <View style={styles.preparing}>
+            {mountFailed ? (
+              <>
+                <Text tone="inverse" align="center">Camera unavailable</Text>
+                <Button label="Try camera again" onPress={() => { setMountFailed(false); setAttempt(n => n + 1); }} />
+              </>
+            ) : (
+              <>
+                <ActivityIndicator color={color.text.inverse} />
+                <Text accessibilityLiveRegion="polite" tone="inverse" align="center">Opening camera…</Text>
+              </>
+            )}
+          </View>
         </View>
       )}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.flash, flashStyle]} />
@@ -323,6 +342,7 @@ function DarkAction({ icon, label, onPress, testID }: { icon: IconName; label: s
 const veil = 'rgba(8, 14, 11, 0.62)';
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#050806' },
+  preparing: { borderRadius: 18, padding: space.md, gap: space.sm, backgroundColor: color.offline.bg },
   nameplateRoot: { flex: 1, backgroundColor: color.offline.bg },
   nameplatePermissionRoot: { flex: 1, backgroundColor: color.bg.canvas },
   permissionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.md },
