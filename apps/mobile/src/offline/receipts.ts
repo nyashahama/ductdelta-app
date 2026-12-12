@@ -56,13 +56,18 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     publish.push(() => { void client.invalidateQueries({ queryKey: ['reading-draft', userId, sessionId] }); });
   }
 
+  async function clearJobDrafts(jobId: string) {
+    await db.runAsync('DELETE FROM sync_meta WHERE key IN (?, ?)', [
+      siteDraftKey(userId, jobId), repairDraftKey(userId, 'job', jobId),
+    ]);
+  }
+
   async function saveJob(job: JobDetail, insert = false) {
     await put('cached_jobs', 'job', job);
-    if (job.asset_id || job.status === 'cancelled' || job.status === 'closed') {
-      await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [siteDraftKey(userId, job.id)]);
-    }
     if (job.status === 'cancelled' || job.status === 'closed') {
-      await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [repairDraftKey(userId, 'job', job.id)]);
+      await clearJobDrafts(job.id);
+    } else if (job.asset_id) {
+      await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [siteDraftKey(userId, job.id)]);
     }
     const summary = JobSchema.parse(job);
     const mine = job.assigned_to === userId;
@@ -98,10 +103,13 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     publish.push(() => client.setQueryData(['fix-record', fix.id], fix));
     const job = await read<JobDetail>(db, 'cached_jobs', fix.job_id);
     if (action === 'close' && fix.session_id) {
-      await clearReading(fix.session_id);
       const current = await read<SessionWithEvents>(db, 'cached_sessions', fix.session_id);
+      if (current && current.job_id !== fix.job_id) throw invalid();
+      await clearReading(fix.session_id);
       if (current) await put('cached_sessions', 'session', { ...current, status: 'closed' });
     }
+    // Expiry clears job reads but keeps the queued close and the owner's drafts.
+    if (!job && action === 'close') await clearJobDrafts(fix.job_id);
     if (job && action === 'close') {
       await saveJob({
         ...job, status: 'closed', closed_at: fix.confirmed_at, fix_record_id: fix.id,

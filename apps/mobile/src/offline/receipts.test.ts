@@ -3,7 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 import type { Asset, FixRecord, Job, JobDetail, SessionWithEvents } from '@/api/schemas';
 
 import { Cache } from './cache';
-import { cacheOwnerKey, prepare } from './database';
+import { cacheOwnerKey, prepare, wipeTenantData } from './database';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox, type Submission } from './outbox';
 import { saveReceipt } from './receipts';
@@ -15,13 +15,18 @@ const asset: Asset = { id: 'a', manufacturer_text: 'Example', model_text: 'AR48'
 const session: SessionWithEvents = { id: 's', job_id: 'j', created_at: now, status: 'active', step_count: 1,
   events: [{ id: 'before', kind: 'symptom', seq: 1, actor: 'tech', created_at: now, payload: { v: 1, text: 'Fan stopped' } }] };
 
+const fix: FixRecord = {
+  id: 'fix', session_id: 's', job_id: 'j', asset_id: 'a', root_cause: 'Worn bearing', action: 'Replaced fan', symptom: 'Noise',
+  confirmed_at: now, confirmed_by: 'alex', editable_until: now, outcome: 'pending', fsm_summary: 'Checked fan', parts_used: [], refrigerant: [], version: 1,
+};
+
 async function setup() {
   const store = await prepare(nodeDatabase());
   const cache = new Cache(store, 'alex');
   await cache.putMeta(cacheOwnerKey, 'alex');
   const outbox = new Outbox(store, 'alex');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
-  async function replay(input: Partial<Submission>, body: unknown) {
+  async function replay(input: Partial<Submission>, body: unknown, beforeSend?: () => Promise<void>) {
     const engine = new SyncEngine({
       outbox, isOnline: () => true, schedule: () => () => undefined,
       transport: {
@@ -31,6 +36,7 @@ async function setup() {
       saveResult: (db, row, result) => saveReceipt(client, 'alex', db, row, result),
     });
     await outbox.enqueue({ id: 'change', method: 'POST', path: '/v1/jobs', resourceId: 'j', body: { id: 'j' }, ...input });
+    await beforeSend?.();
     await engine.trigger('start');
     return new Cache(await prepare(store.db), 'alex');
   }
@@ -107,10 +113,6 @@ it('saves a confirmed session event and a close-out with the repair, job and uni
   const reopened = await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'new' } }, { session, event, position: 'pending' });
   expect((await reopened.get<SessionWithEvents>('cached_sessions', 's'))?.events).toEqual([...session.events, event]);
   expect(client.getQueryData(['session', 's'])).toMatchObject({ events: [...session.events, event] });
-  const fix: FixRecord = {
-    id: 'fix', session_id: 's', job_id: 'j', asset_id: 'a', root_cause: 'Worn bearing', action: 'Replaced fan', symptom: 'Noise',
-    confirmed_at: now, confirmed_by: 'alex', editable_until: now, outcome: 'pending', fsm_summary: 'Checked fan', parts_used: [], refrigerant: [], version: 1,
-  };
   await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
   expect(await reopened.getDoc('fix:fix')).toMatchObject(fix);
   expect(await reopened.get<JobDetail>('cached_jobs', 'j')).toMatchObject({ status: 'closed', fix_record_id: 'fix', fix_record_ids: ['fix', 'first'], session: { status: 'closed' } });
@@ -243,4 +245,42 @@ it('keeps the end request queued if the server answers for a different session o
     expect(await outbox.pending(1)).toMatchObject([{ id: 'change', path: '/v1/sessions/s/abandon' }]);
     expect(await cache.get('cached_sessions', 's')).toMatchObject({ status: 'active' });
   }
+});
+
+it('clears finished job drafts when a queued diagnosis closes after sign-in expiry erased the job cache', async () => {
+  const { cache, replay, store, outbox } = await setup();
+  await cache.put('cached_jobs', job.id, { ...job, asset, session });
+  await cache.putMeta('draft:alex:repair:job:j', { symptom: 'Noise' });
+  await cache.putMeta('draft:alex:site:j', { name: 'Office' });
+  await cache.putMeta('draft:alex:repair:job:other', { symptom: 'Cold' });
+  await cache.putMeta('draft:blair:repair:job:j', { symptom: 'Unrelated' });
+  const reopened = await replay({
+    path: '/v1/sessions/s/close', resourceId: 's', body: { fix_record: { id: fix.id } },
+  }, fix, async () => {
+    await wipeTenantData(store, null);
+    await cache.putMeta(cacheOwnerKey, 'alex');
+    expect(await cache.get('cached_jobs', 'j')).toBeNull();
+    expect(await cache.draftCount()).toBe(3);
+  });
+  expect(await outbox.all()).toEqual([]);
+  expect(await reopened.getDoc('fix:fix')).toMatchObject(fix);
+  expect(await reopened.draftCount()).toBe(1);
+  expect(await reopened.getMeta('draft:alex:repair:job:other')).toEqual({ symptom: 'Cold' });
+  const blair = await store.db.getFirstAsync<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM sync_meta WHERE key = 'draft:blair:repair:job:j'", []);
+  expect(blair?.n).toBe(1);
+});
+
+it('does not accept a session close that names a different job from the saved visit', async () => {
+  const { cache, replay, outbox } = await setup();
+  await cache.put('cached_sessions', session.id, session);
+  await cache.put('cached_jobs', 'other', { ...job, id: 'other' });
+  await cache.putMeta('draft:alex:repair:job:other', { symptom: 'Cold' });
+  await replay({ path: '/v1/sessions/s/close', resourceId: 's', body: { fix_record: { id: fix.id } } },
+    { ...fix, job_id: 'other' });
+  expect(await outbox.status()).toMatchObject({ pending: 1 });
+  expect(await cache.get('cached_sessions', session.id)).toMatchObject({ status: 'active' });
+  expect(await cache.get('cached_jobs', 'other')).toMatchObject({ status: 'open' });
+  expect(await cache.getDoc('fix:fix')).toBeNull();
+  expect(await cache.getMeta('draft:alex:repair:job:other')).toEqual({ symptom: 'Cold' });
 });

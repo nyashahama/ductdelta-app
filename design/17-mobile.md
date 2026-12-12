@@ -593,7 +593,10 @@ must be reviewed separately before discarding the old draft. A corrected
 reading clears its follow-up, retaining the rest of the report. Transfer the
 draft to the outbox atomically with the close. A failed local save leaves the
 previous draft available. Cancelling a job or abandoning a diagnosis retires
-the matching draft once confirmed.
+the matching draft once confirmed. A confirmed session close also retires
+that technician's site and manual repair drafts for the closed job, even
+when expiry cleared the job cache before replay. Never apply a close
+receipt for a different job from the saved session.
 
 When saving a repair, expand the affected section and focus the first
 invalid field. Accept a decimal point or comma. Check the server's part
