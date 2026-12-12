@@ -132,22 +132,26 @@ export default function SignIn() {
 
   const verifyLabel = verifyWait ? 'Try again in ' + waitLabel(verifyWait) : retry ? 'Try sign-in again' : 'Verify & sign in';
   const compactCode = step === 'code' && (keyboardOpen || height < 700 || height / fontScale < 640);
-  const welcome = step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen;
+  const compactEmail = step === 'email' && (height - insets.top - insets.bottom) / fontScale < (keyboardOpen ? 640 : 510);
+  const fieldOnly = compactEmail && keyboardOpen && apiConfigured;
+  const welcome = step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen && !compactEmail;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {step === 'code' && <TopBar title="Sign in" onBack={changeEmail} />}
       <ScrollView style={[styles.root, step === 'email' && !welcome && { marginTop: insets.top }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {welcome && <Photo kind="unit" style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
-        <View style={[styles.panel, compactCode && styles.compact, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : 36 }]}>
+        <View style={[styles.panel, (compactCode || compactEmail) && styles.compact, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : compactEmail ? 20 : 36 }]}>
           {step === 'email' ? <>
             {!keyboardOpen && <Wordmark />}
-            <Text variant="display" accessibilityRole="header">{!apiConfigured ? 'Setup incomplete' : expired ? 'Sign in again' : 'Welcome back'}</Text>
+            {!fieldOnly && <Text variant={compactEmail ? 'title2' : 'display'} accessibilityRole="header">
+              {!apiConfigured ? 'Setup incomplete' : expired ? 'Sign in again' : 'Welcome back'}
+            </Text>}
             {!apiConfigured ? (
               <Banner tone="danger" title="No server address">
                 This installation has no server address. Ask your administrator for a current build.
               </Banner>
             ) : <>
-              {unconfirmed && !keyboardOpen ? (
+              {fieldOnly ? null : unconfirmed && !keyboardOpen ? (
                 <Banner tone="unverified" title="Signed out on this phone">
                   The server could not confirm sign-out. Sign in again and check Signed-in devices in Profile.
                 </Banner>
@@ -160,7 +164,7 @@ export default function SignIn() {
                 returnKeyType="send" editable={!busy} error={error} />
               <Button label={cooldown ? 'Try again in ' + waitLabel(cooldown) : 'Send code'} size="large" block
                 loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim() || !!cooldown} />
-              {!keyboardOpen && <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>}
+              {!keyboardOpen && !compactEmail && <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>}
             </>}
           </> : <>
             {!compactCode && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}

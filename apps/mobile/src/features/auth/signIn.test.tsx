@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler, Keyboard } from 'react-native';
+import { BackHandler, Dimensions, Keyboard } from 'react-native';
 
 import SignIn from '@/app/sign-in';
 import { ApiError, NetworkError } from '@/api/errors';
@@ -27,6 +27,31 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); jest.clearAllMocks(); });
+
+it('gives the email field and action the screen space on a short phone with large text', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
+  await render(<SignIn />);
+  expect(screen.queryByTestId('illustration')).toBeNull();
+  expect(screen.getByText('Enter your work email to receive a sign-in code.')).toBeVisible();
+  await fireEvent.changeText(screen.getByTestId('email'), 'Alex@example.test');
+  expect(screen.getByRole('button', { name: 'Send code' })).toBeEnabled();
+});
+
+it('keeps the action beside the address on a short phone with the keyboard up', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
+  const keyboard = jest.spyOn(Keyboard, 'addListener');
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), 'Alex@example.test');
+  const show = keyboard.mock.calls.find(([name]) => name === 'keyboardDidShow')?.[1];
+  const frame = { screenX: 0, screenY: 321, width: 320, height: 247 };
+  await act(() => {
+    show?.({ startCoordinates: frame, endCoordinates: frame, easing: 'keyboard', duration: 0, isEventFromThisApp: true });
+  });
+  expect(screen.queryByText('Welcome back')).toBeNull();
+  expect(screen.queryByText(/Enter your work email/)).toBeNull();
+  expect(screen.getByTestId('email')).toHaveDisplayValue('Alex@example.test');
+  expect(screen.getByRole('button', { name: 'Send code' })).toBeEnabled();
+});
 
 it('keeps the address and primary action available while the keyboard is up and on hardware back', async () => {
   const keyboard = jest.spyOn(Keyboard, 'addListener');

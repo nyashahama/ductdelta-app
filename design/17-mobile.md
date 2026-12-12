@@ -513,7 +513,10 @@ company zone, use UTC.
 
 Sign-in uses the system email and one-time-code fields. The address stays visible
 beside Change email. With the keyboard open, make room for the field and
-the primary action by hiding the illustration, logo and footer hint. Keep
+the primary action by hiding the illustration, logo and footer hint.
+With large text on a short screen, leave out the illustration before
+typing and the greeting while typing. Keep the address, error and action
+together without shrinking the text. Keep
 the form below the system status bar. Back from the code returns to
 the entered address. Keep the code, the reason for a failed attempt
 and the resend action together on short screens. Short confirmations
