@@ -15,6 +15,30 @@ import { Banner, Button, color, haptics, Icon, ListRow, Text, TextField } from '
 const resendSeconds = 30;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function waitLabel(seconds: number) {
+  return seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`;
+}
+
+// The phone may suspend timers while the technician reads the email.
+// The server limits requesting a code and verifying it separately.
+function useCodeDelay(address: string) {
+  const [wait, setWait] = useState<{ address: string; until: number; seconds: number }>();
+  const running = !!wait;
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setWait(current => current && current.until > now
+        ? { ...current, seconds: Math.ceil((current.until - now) / 1000) } : undefined);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  const start = useCallback((seconds: number) => {
+    setWait(seconds > 0 ? { address, seconds, until: Date.now() + seconds * 1000 } : undefined);
+  }, [address]);
+  return [wait?.address === address ? wait.seconds : 0, start] as const;
+}
+
 export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
   const insets = useSafeAreaInsets();
@@ -27,22 +51,15 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-
-  useEffect(() => {
-    if (cooldown <= 0) {
-      return;
-    }
-    const timer = setTimeout(() => setCooldown((s) => s - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
+  const address = normalizeEmail(email);
+  const [cooldown, setCooldown] = useCodeDelay(address);
+  const [verifyWait, setVerifyWait] = useCodeDelay(address);
 
   const expired = state.status === 'signedOut' && state.reason === 'expired';
   const unconfirmed = state.status === 'signedOut' && state.reason === 'unconfirmed';
 
   async function sendCode() {
-    if (submitting.current) return;
-    const address = normalizeEmail(email);
+    if (submitting.current || cooldown) return;
     if (!emailPattern.test(address)) {
       setError('Enter the email address your company invited.');
       haptics.error();
@@ -59,8 +76,10 @@ export default function SignIn() {
       setRetry(false);
       setCooldown(resendSeconds);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) setCooldown(e.retryAfterSeconds);
-      setError(describeError(e));
+      if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) {
+        setCooldown(e.retryAfterSeconds);
+        setError('Too many code requests.');
+      } else setError(describeError(e));
       haptics.error();
     } finally {
       submitting.current = false;
@@ -69,7 +88,7 @@ export default function SignIn() {
   }
 
   async function submit(value: string) {
-    if (value.length !== 6 || submitting.current) {
+    if (value.length !== 6 || submitting.current || verifyWait) {
       return;
     }
     submitting.current = true;
@@ -80,7 +99,10 @@ export default function SignIn() {
       haptics.success();
     } catch (e) {
       const rejected = e instanceof ApiError && e.status === 401;
-      setError(rejected ? 'Enter the newest code sent to the address above.' : describeError(e));
+      if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) {
+        setVerifyWait(e.retryAfterSeconds);
+        setError('Too many attempts.');
+      } else setError(rejected ? 'Enter the newest code sent to the address above.' : describeError(e));
       setRetry(!rejected);
       if (rejected) setCode('');
       haptics.error();
@@ -97,7 +119,7 @@ export default function SignIn() {
     setError(null);
     setRetry(false);
     setCooldown(0);
-  }, []);
+  }, [setCooldown]);
 
   useEffect(() => {
     if (step !== 'code') return;
@@ -108,6 +130,7 @@ export default function SignIn() {
     return () => back.remove();
   }, [step, changeEmail]);
 
+  const verifyLabel = verifyWait ? 'Try again in ' + waitLabel(verifyWait) : retry ? 'Try sign-in again' : 'Verify & sign in';
   const compactCode = step === 'code' && (keyboardOpen || height < 700 || height / fontScale < 640);
   const welcome = step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen;
   return (
@@ -135,7 +158,7 @@ export default function SignIn() {
                 placeholder="you@company.com" keyboardType="email-address" inputMode="email"
                 textContentType="emailAddress" autoComplete="email" autoCapitalize="none" autoCorrect={false}
                 returnKeyType="send" editable={!busy} error={error} />
-              <Button label={cooldown ? 'Try again in ' + cooldown + 's' : 'Send code'} size="large" block
+              <Button label={cooldown ? 'Try again in ' + waitLabel(cooldown) : 'Send code'} size="large" block
                 loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim() || !!cooldown} />
               {!keyboardOpen && <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>}
             </>}
@@ -143,8 +166,8 @@ export default function SignIn() {
             {!compactCode && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
             <Text variant={compactCode ? 'title1' : 'display'} accessibilityRole="header">Check your email</Text>
             <View style={{ gap: 3 }}>
-              <Text tone="secondary">Enter the six-digit code we sent to</Text>
-              <Text variant="bodyStrong" selectable>{normalizeEmail(email)}</Text>
+              <Text variant="bodyStrong" selectable>{address}</Text>
+              <Text tone="secondary">If that address has an account, a code is on its way.</Text>
             </View>
             <CodeField value={code} busy={busy} error={!!error} onChange={digits => {
               setCode(digits);
@@ -153,12 +176,12 @@ export default function SignIn() {
               if (digits.length === 6) void submit(digits);
             }} />
             {error ? <Text accessibilityLiveRegion="polite" tone="danger">{error}</Text>
-              : <Text tone="secondary">Your code is valid for 10 minutes.</Text>}
+              : <Text tone="secondary">Enter the six digits within 10 minutes.</Text>}
             <ListRow title="Change email" icon="square-edit-outline" onPress={busy ? undefined : changeEmail} />
             <View style={{ flex: 1 }} />
-            <Button label={retry ? 'Try sign-in again' : 'Verify & sign in'} size="large" block
-              loading={busy} disabled={code.length !== 6} onPress={() => void submit(code)} />
-            <Button label={cooldown ? 'Send a new code in ' + cooldown + 's' : 'Send a new code'}
+            <Button label={verifyLabel} size="large" block
+              loading={busy} disabled={code.length !== 6 || !!verifyWait} onPress={() => void submit(code)} />
+            <Button label={cooldown ? 'Send a new code in ' + waitLabel(cooldown) : 'Send a new code'}
               variant="quiet" disabled={busy || !!cooldown} onPress={sendCode} />
           </>}
         </View>

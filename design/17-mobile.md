@@ -507,7 +507,11 @@ the form below the system status bar. Back from the code returns to
 the entered address. Keep the code, the reason for a failed attempt
 and the resend action together on short screens. Short confirmations
 stay clear of the action footer.
-The sixth digit submits the code. A connection failure keeps
+Use the same confirmation for all addresses. Count elapsed time while
+the technician reads email in another app. Respect the server's retry
+time for requesting and verifying separately. A wait for one address
+must not block another. The sixth digit submits the code unless
+verification is rate limited. A connection failure or rate limit keeps
 the entered digits available for retry. A local phone review can prefill its synthetic
 address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary API.
 

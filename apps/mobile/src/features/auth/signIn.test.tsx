@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { BackHandler, Keyboard } from 'react-native';
 
 import SignIn from '@/app/sign-in';
-import { NetworkError } from '@/api/errors';
+import { ApiError, NetworkError } from '@/api/errors';
 
 const mockVerify = jest.fn();
 const mockRequest = jest.fn();
@@ -26,7 +26,7 @@ jest.mock('react-native-reanimated', () => ({
   useAnimatedStyle: () => ({}),
 }));
 
-afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); });
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); jest.clearAllMocks(); });
 
 it('keeps the address and primary action available while the keyboard is up and on hardware back', async () => {
   const keyboard = jest.spyOn(Keyboard, 'addListener');
@@ -62,4 +62,46 @@ it('keeps the six digits for a connection retry and displays the normalized addr
   expect(mockVerify).toHaveBeenCalledTimes(2);
   expect(mockVerify.mock.calls[1]).toEqual(mockVerify.mock.calls[0]);
   expect(mockVerify.mock.calls[1]?.[1]).toBe('123456');
+});
+
+it('allows another code after the resend delay passes while the phone is in the email app', async () => {
+  jest.useFakeTimers();
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), 'alex@example.test');
+  await fireEvent.press(screen.getByTestId('send-code'));
+  expect(screen.getByRole('button', { name: 'Send a new code in 30s' })).toBeDisabled();
+  // RN can suspend JavaScript in the background. Only one timer tick
+  // arrives when the technician returns to the app.
+  jest.setSystemTime(Date.now() + 45_000);
+  await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+  await fireEvent.press(screen.getByRole('button', { name: 'Send a new code' }));
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+});
+
+it('respects the wait for verification even on automatic entry, without losing the digits', async () => {
+  jest.useFakeTimers();
+  mockVerify.mockRejectedValueOnce(new ApiError(429, { code: 'rate_limited' }, 90));
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), 'alex@example.test');
+  await fireEvent.press(screen.getByTestId('send-code'));
+  await fireEvent.changeText(screen.getByTestId('code'), '123456');
+  expect(screen.getByRole('button', { name: 'Try again in 2 min' })).toBeDisabled();
+  await fireEvent.changeText(screen.getByTestId('code'), '654321');
+  expect(mockVerify).toHaveBeenCalledTimes(1);
+  jest.setSystemTime(Date.now() + 90_000);
+  await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+  await fireEvent.press(screen.getByRole('button', { name: 'Verify & sign in' }));
+  expect(mockVerify).toHaveBeenLastCalledWith('alex@example.test', '654321');
+  expect(mockVerify).toHaveBeenCalledTimes(2);
+});
+
+it('allows a different technician to request a code if the first address is rate limited', async () => {
+  mockRequest.mockRejectedValueOnce(new ApiError(429, { code: 'rate_limited' }, 1500));
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), 'alex@example.test');
+  await fireEvent.press(screen.getByTestId('send-code'));
+  expect(screen.getByTestId('send-code')).toBeDisabled();
+  await fireEvent.changeText(screen.getByTestId('email'), 'other@example.test');
+  await fireEvent.press(screen.getByTestId('send-code'));
+  expect(mockRequest).toHaveBeenCalledWith('other@example.test');
 });
