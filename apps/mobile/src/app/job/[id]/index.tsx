@@ -1,5 +1,5 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { Asset } from '@/api/schemas';
@@ -26,7 +26,9 @@ export default function JobDetailScreen() {
   const [picking, setPicking] = useState(false);
   const [showActions, setShowActions] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [cancelError, setCancelError] = useState(false);
 
   const historicFix = fromHistory === 'true' ? view?.job.fix_record_id : null;
   useEffect(() => {
@@ -49,27 +51,40 @@ export default function JobDetailScreen() {
   const activeSession = session && (session.status === 'active' || session.status === 'concluded') ? session : null;
 
   async function chooseAsset(selected: Asset) {
+    if (saving.current) return;
+    saving.current = true;
     setPicking(false);
-    const mutation = uuidv7();
-    const outcome = await submit({
-      id: mutation,
-      resourceId: job.id,
-      method: 'PATCH',
-      path: `/v1/jobs/${job.id}`,
-      ifMatch: `"${job.version}"`,
-      idempotencyKey: mutation,
-      body: { asset_id: selected.id },
-      unitPreview: selected,
-    });
-    if (outcome.state === 'applied') {
-      toast('Unit added to the job');
-      void query.refetch();
-    } else if (outcome.state === 'rejected') {
-      toast(outcome.message, 'warning');
+    setBusy(true);
+    try {
+      const mutation = uuidv7();
+      const outcome = await submit({
+        id: mutation,
+        resourceId: job.id,
+        method: 'PATCH',
+        path: `/v1/jobs/${job.id}`,
+        ifMatch: `"${job.version}"`,
+        idempotencyKey: mutation,
+        body: { asset_id: selected.id },
+        unitPreview: selected,
+      });
+      if (outcome.state === 'applied') {
+        toast('Unit added to the job');
+        void query.refetch();
+      } else if (outcome.state === 'rejected') {
+        toast(outcome.message, 'warning');
+      }
+    } catch {
+      toast('Couldn’t save the unit. Check your phone’s storage and try again.', 'warning');
+    } finally {
+      saving.current = false;
+      setBusy(false);
     }
   }
 
   async function cancelJob() {
+    if (saving.current) return;
+    saving.current = true;
+    setCancelError(false);
     setBusy(true);
     try {
       const mutation = uuidv7();
@@ -87,15 +102,20 @@ export default function JobDetailScreen() {
         toast(outcome.message, 'warning');
       } else {
         toast(outcome.state === 'applied' ? 'Job cancelled' : 'Cancellation saved on this phone');
-        router.back();
+        if (router.canGoBack()) router.back();
+        else router.replace('/');
       }
+    } catch {
+      setCancelError(true);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
 
   const visitName = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName ?? 'Job details';
   function identify(mode?: 'manual') {
+    if (saving.current) return;
     router.push({
       pathname: '/job/[id]/identify',
       params: {
@@ -146,13 +166,13 @@ export default function JobDetailScreen() {
           <>
             {resume ? (
               <>
-                <Button label="Resume repair draft" iconRight="file-document-outline" size="large" block onPress={resume} testID="job-primary" />
+                <Button label="Resume repair draft" iconRight="file-document-outline" size="large" block disabled={busy} onPress={resume} testID="job-primary" />
                 {primary && !primary.disabled && <Button label={primary.label} variant="quiet" block onPress={primary.onPress} />}
               </>
             ) : (
               <>
-                {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={primary.disabled} onPress={primary.onPress} testID="job-primary" /> : null}
-                {actions.close ? <Button label="Close without diagnosis" variant="quiet" block onPress={manualClose} testID="close-without-session" /> : null}
+                {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={busy || primary.disabled} onPress={primary.onPress} testID="job-primary" /> : null}
+                {actions.close ? <Button label="Close without diagnosis" variant="quiet" block disabled={busy} onPress={manualClose} testID="close-without-session" /> : null}
               </>
             )}
           </>
@@ -200,7 +220,7 @@ export default function JobDetailScreen() {
           <>
             <ListRow icon="text-recognition" title="Identify equipment" subtitle="Scan the plate or select a saved unit" onPress={() => identify()} />
             <Divider />
-            <ListRow icon="history" title="Choose an existing unit" onPress={() => setPicking(true)} testID="choose-asset" />
+            <ListRow icon="history" title="Choose an existing unit" onPress={busy ? undefined : () => setPicking(true)} testID="choose-asset" />
             <ListRow icon="pencil-outline" title="Enter details manually" onPress={() => identify('manual')} />
           </>
         ) : (
@@ -219,11 +239,11 @@ export default function JobDetailScreen() {
           </>
         ) : null}
 
-        {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title="Change equipment" onPress={() => setPicking(true)} /> : null}
+        {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title="Change equipment" onPress={busy ? undefined : () => setPicking(true)} /> : null}
         {actions.cancel ? (
           <>
             <ListRow icon="dots-horizontal" title="Manage job" onPress={() => setShowActions((current) => !current)} />
-            {showActions ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setConfirmCancel(true)} /> : null}
+            {showActions ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={busy ? undefined : () => { setCancelError(false); setConfirmCancel(true); }} /> : null}
           </>
         ) : null}
       </Screen>
@@ -235,17 +255,17 @@ export default function JobDetailScreen() {
 
       <Sheet
         visible={confirmCancel}
-        onClose={() => setConfirmCancel(false)}
+        onClose={() => { if (!saving.current) setConfirmCancel(false); }}
         title="Cancel this job?"
         subtitle="Use this when the job is not needed. To record work you did, close the job instead."
         footer={
           <>
             <Button label="Cancel job" variant="danger" size="large" block loading={busy} onPress={cancelJob} testID="confirm-cancel" />
-            <Button label="Keep job" variant="ghost" size="large" block onPress={() => setConfirmCancel(false)} />
+            <Button label="Keep job" variant="ghost" size="large" block disabled={busy} onPress={() => setConfirmCancel(false)} />
           </>
         }
       >
-        <View />
+        {cancelError ? <Banner tone="danger">Couldn’t save the cancellation. The job is still open. Check your phone’s storage and try again.</Banner> : <View />}
       </Sheet>
     </>
   );

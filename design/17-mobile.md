@@ -390,8 +390,10 @@ needs review. A rejected unit change leaves the confirmed unit in place.
 Day, job details and repair forms use the same pending unit and site, even
 if the assignment outlives the cached directory. Only the ID is sent in
 the job update. While replacing a unit, wait for confirmation
-before starting a diagnosis or closing against it. A previous repair locks
-the unit. An abandoned diagnosis by itself does not.
+before starting a diagnosis or closing against it. A single selection or
+cancellation creates one change, even on a repeated tap.
+If the phone cannot save it, keep the job open and offer another attempt.
+A previous repair locks the unit. An abandoned diagnosis by itself does not.
 
 Keep an unfinished repair in the signed-in technician's SQLite drafts.
 Mark the visit on Day and offer Resume repair draft on the job and the
