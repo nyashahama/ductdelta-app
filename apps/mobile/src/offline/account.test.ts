@@ -32,7 +32,7 @@ it('isolates unsent work, rejected changes and files across expiry, account chan
   expect(await second.attachments(['photo'])).toEqual([]);
   expect(await second.rows(['photo'])).toEqual([]);
   expect(await second.get('change')).toBeNull();
-  expect(await second.discard('photo')).toEqual([]);
+  expect(await second.discard('photo')).toBeNull();
   await second.retry('change');
   const other = new Cache(store, 'second');
   expect(await other.draftCount()).toBe(0);

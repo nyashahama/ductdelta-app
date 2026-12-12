@@ -108,6 +108,37 @@ describe('Outbox', () => {
     expect(await outbox.attachments([m.id])).toEqual([]);
   });
 
+  it('holds dependent repairs until their own prerequisite is resolved, even across retries', async () => {
+    const { outbox } = await setup();
+    const inputs = ['site', 'asset', 'job', 'repair'].map(id => mutation({ id, resourceId: 'one' }));
+    for (const input of inputs) await outbox.enqueue(input);
+    await outbox.needsAttention('site', 422, null, 'site');
+    await outbox.needsAttention('asset', 424, null, 'waiting');
+    await outbox.needsAttention('job', 409, null, 'job');
+    await outbox.needsAttention('repair', 424, null, 'waiting');
+    await outbox.retry('repair');
+    expect(await outbox.pending(25)).toHaveLength(0);
+    await outbox.retry('site');
+    expect((await outbox.pending(25)).map(r => r.id)).toEqual(['site', 'asset']);
+    await outbox.discard('job');
+    await outbox.retry('repair');
+    expect((await outbox.pending(25)).map(r => r.id)).toEqual(['site', 'asset', 'repair']);
+  });
+
+  it('ignores stale retry and discard actions after a change has started sending', async () => {
+    const { outbox } = await setup();
+    const input = mutation({ attachments: [{ localRef: 'local://image', kind: 'photo', contentType: 'image/jpeg', localUri: 'file:///image.jpg', bytes: 10 }] });
+    await outbox.enqueue(input);
+    await outbox.needsAttention(input.id, 422, null, 'retry');
+    await outbox.retry(input.id);
+    await outbox.markSyncing([input.id]);
+    await outbox.retry(input.id);
+    expect((await outbox.get(input.id))?.status).toBe('syncing');
+    expect(await outbox.discard(input.id)).toBeNull();
+    expect((await outbox.get(input.id))?.status).toBe('syncing');
+    expect(await outbox.attachments([input.id])).toHaveLength(1);
+  });
+
   it('requeues later dependency failures with a retried mutation', async () => {
     const { outbox } = await setup();
     const first = mutation();

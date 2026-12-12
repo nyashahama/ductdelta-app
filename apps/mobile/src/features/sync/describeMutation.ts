@@ -113,8 +113,9 @@ export function serverMessage(lastError: string | null): string | null {
 }
 
 /** A conflict comes back the same way until someone settles it, so only other refusals retry. */
-export function canRetry(row: Pick<OutboxRow, 'last_status_code'>): boolean {
-  return ![409, 410, 412, 413].includes(row.last_status_code ?? 0);
+export function canRetry(row: OutboxRow, attention: OutboxRow[] = []): boolean {
+  if ([409, 410, 412, 413].includes(row.last_status_code ?? 0)) return false;
+  return row.last_status_code !== 424 || !attention.some(other => other.resource_id === row.resource_id && other.seq < row.seq);
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -127,7 +128,7 @@ const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 export function readableFields(value: unknown, formatTime: (iso: string) => string): [string, string][] {
   const out: [string, string][] = [];
   const walk = (inner: unknown, path: string[]) => {
-    if (out.length >= 40 || inner === null || inner === undefined) {
+    if (inner === null || inner === undefined) {
       return;
     }
     const key = path.at(-1) ?? '';

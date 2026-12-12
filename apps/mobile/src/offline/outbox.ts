@@ -174,16 +174,18 @@ export class Outbox {
       if (saveResult) {
         const active = await db.getFirstAsync('SELECT 1 FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
         if (active) await saveResult(db);
-      } else if (this.userId) {
-        const job = await db.getFirstAsync<{ resource_id: string }>(
-          "SELECT resource_id FROM outbox_mutations WHERE user_id = ? AND id = ? AND path = '/v1/jobs'", [this.userId, id],
-        );
-        if (job) await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [siteDraftKey(this.userId, job.resource_id)]);
       }
-      const files = await db.getAllAsync<{ local_uri: string }>('SELECT local_uri FROM local_attachments JOIN outbox_mutations ON mutation_id = id WHERE user_id = ? AND id = ?', [this.userId, id]);
-      await db.runAsync('DELETE FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
-      return files.map((f) => f.local_uri);
+      return this.remove(db, id);
     });
+  }
+
+  private async remove(db: SqlDatabase, id: string): Promise<string[]> {
+    const files = await db.getAllAsync<{ local_uri: string }>(
+      'SELECT local_uri FROM local_attachments JOIN outbox_mutations ON mutation_id = id WHERE user_id = ? AND id = ?',
+      [this.userId, id],
+    );
+    await db.runAsync('DELETE FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
+    return files.map((file) => file.local_uri);
   }
 
   async needsAttention(id: string, status: number, problem: Problem | null, message: string, blockFollowing = false): Promise<string[]> {
@@ -229,24 +231,46 @@ export class Outbox {
   }
 
   /** Requeues a rejected mutation and the later ones that failed because of it. */
-  async retry(id: string): Promise<void> {
-    await this.store.transaction(async (db) => {
-      const row = await db.getFirstAsync<{ seq: number; resource_id: string }>('SELECT seq, resource_id FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
-      if (!row) {
-        return;
-      }
+  async retry(id: string): Promise<boolean> {
+    return this.store.transaction(async (db) => {
+      if (!await ownsData(db, this.userId)) return false;
+      const row = await db.getFirstAsync<Pick<OutboxRow, 'seq' | 'resource_id' | 'last_status_code'>>(
+        `SELECT seq, resource_id, last_status_code FROM outbox_mutations
+         WHERE user_id = ? AND id = ? AND status = 'needs_attention'`, [this.userId, id],
+      );
+      if (!row) return false;
+      const rejected = `FROM outbox_mutations WHERE user_id = ? AND resource_id = ? AND status = 'needs_attention'`;
+      const params = [this.userId, row.resource_id, row.seq];
+      if (row.last_status_code === 424 && await db.getFirstAsync(`SELECT 1 ${rejected} AND seq < ?`, params)) return false;
+      // Do not cross another independent refusal. Its dependents must wait for it.
+      const next = await db.getFirstAsync<{ seq: number }>(
+        `SELECT seq ${rejected} AND seq > ? AND last_status_code IS NOT 424 ORDER BY seq LIMIT 1`, params,
+      );
       await db.runAsync(
         `UPDATE outbox_mutations
            SET status = 'pending', attempts = 0, last_status_code = NULL, last_error = NULL, server_current = NULL
-         WHERE user_id = ? AND resource_id = ? AND (id = ? OR (status = 'needs_attention' AND last_status_code = 424 AND seq > ?))`,
-        [this.userId, row.resource_id, id, row.seq],
+         WHERE user_id = ? AND resource_id = ? AND status = 'needs_attention'
+           AND seq >= ? AND (? IS NULL OR seq < ?)`,
+        [...params, next?.seq ?? null, next?.seq ?? null],
       );
+      return true;
     });
   }
 
-  /** Deletes a mutation the technician chose to drop. Returns its local files. */
-  discard(id: string): Promise<string[]> {
-    return this.complete(id);
+  /** A stale confirmation must never delete a change that is already sending. */
+  discard(id: string): Promise<string[] | null> {
+    return this.store.transaction(async db => {
+      if (!this.userId || !await ownsData(db, this.userId)) return null;
+      const row = await db.getFirstAsync<Pick<OutboxRow, 'path' | 'resource_id'>>(
+        `SELECT path, resource_id FROM outbox_mutations
+         WHERE user_id = ? AND id = ? AND status = 'needs_attention'`, [this.userId, id],
+      );
+      if (!row) return null;
+      if (row.path === '/v1/jobs') {
+        await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [siteDraftKey(this.userId, row.resource_id)]);
+      }
+      return this.remove(db, id);
+    });
   }
 
   async counts(): Promise<OutboxCounts> {

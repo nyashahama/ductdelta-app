@@ -300,11 +300,14 @@ stateDiagram-v2
      for replay after the original audio is purged.
 5. **"Needs attention" actions (`src/app/sync/attention.tsx`):**
    - **Retry:** resets `status = 'pending'` (and for dependent `424` items resets them too)
-     and triggers sync immediately. Not offered for `409`/`412`: the same `If-Match`
+     and triggers sync immediately. Hold dependent changes until their earlier
+     refusal is resolved. Stop at the next independent refusal on the same record.
+     Ignore stale retry and discard actions once a row leaves review.
+     Not offered for `409`/`412`: the same `If-Match`
      would conflict again, so a conflict is shown to the lead or discarded.
    - **Discard:** requires explicit confirmation modal ("Discard unsaved change? This
      cannot be undone."), deletes row + local attachment file.
-   - **Show lead:** displays full payload, timestamp, and server conflict details (`current`)
+   - **Show lead:** displays the full payload, including every part and note, timestamp, and server conflict details (`current`)
      in a readable card so the lead can resolve it on site or in `/admin`. Fields are
      labelled in words; identifiers, versions and blank values are omitted, times are
      formatted, and the server's message is shown without its machine code.

@@ -37,14 +37,13 @@ function Details({ title, fields }: { title: string; fields: [string, string][] 
   );
 }
 
-function AttentionCard({ row, selected, onRetry, onDiscard }: { row: OutboxRow; selected: boolean; onRetry: () => Promise<void>; onDiscard: () => void }) {
+function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: OutboxRow; selected: boolean; retry: boolean; onRetry: () => Promise<void>; onDiscard: () => void }) {
   const [open, setOpen] = useState(selected);
   const [busy, setBusy] = useState(false);
   const online = useOnline();
   const toast = useToast();
   const label = describeMutation(row);
   const dependent = row.last_status_code === 424;
-  const retry = canRetry(row);
   let current: unknown = null;
   try {
     current = row.server_current ? JSON.parse(row.server_current) : null;
@@ -54,7 +53,7 @@ function AttentionCard({ row, selected, onRetry, onDiscard }: { row: OutboxRow; 
   const said = serverMessage(row.last_error);
   const body = parseBody(row);
   const note = body.kind === 'note' ? label.detail : null;
-  const yours = readableFields(body, dateTime);
+  const yours = open ? readableFields(body, dateTime) : [];
 
   async function copyNote() {
     if (!note) return;
@@ -65,7 +64,7 @@ function AttentionCard({ row, selected, onRetry, onDiscard }: { row: OutboxRow; 
       toast('Could not copy the note');
     }
   }
-  const theirs = current === null ? [] : readableFields(current, dateTime);
+  const theirs = !open || current === null ? [] : readableFields(current, dateTime);
   return (
     <Animated.View layout={LinearTransition.reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(160)} style={styles.card} testID={`attention-${row.id}`}>
       <View style={styles.top}>
@@ -119,7 +118,7 @@ function AttentionCard({ row, selected, onRetry, onDiscard }: { row: OutboxRow; 
           />
         ) : null}
         {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyNote()} style={styles.flex} /> : null}
-        <Button label={note ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" onPress={onDiscard} style={styles.flex} testID="attention-discard" />
+        <Button label={note ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" disabled={busy} onPress={onDiscard} style={styles.flex} testID="attention-discard" />
       </View>
     </Animated.View>
   );
@@ -137,7 +136,10 @@ export default function AttentionScreen() {
   const attention = rows.filter((r) => r.status === 'needs_attention');
 
   async function retry(row: OutboxRow) {
-    await outbox.retry(row.id);
+    if (!await outbox.retry(row.id)) {
+      toast('This change is no longer ready to retry.', 'warning');
+      return;
+    }
     await engine.refreshCounts();
     haptics.tap();
     toast('Sending again');
@@ -145,7 +147,12 @@ export default function AttentionScreen() {
   }
 
   async function discard(row: OutboxRow) {
-    deleteFiles(await outbox.discard(row.id));
+    const files = await outbox.discard(row.id);
+    if (!files) {
+      toast('This change already left the review list.', 'warning');
+      return;
+    }
+    deleteFiles(files);
     invalidateFor(queryClient, row);
     await engine.refreshCounts();
     haptics.warning();
@@ -167,7 +174,7 @@ export default function AttentionScreen() {
             </Text>
             {!online ? <Banner tone="offline">Connect to try these again.</Banner> : null}
             {attention.map((row) => (
-              <AttentionCard key={row.id} row={row} selected={row.id === change} onRetry={() => retry(row)} onDiscard={() => setDiscarding(row)} />
+              <AttentionCard key={row.id} row={row} retry={canRetry(row, attention)} selected={row.id === change} onRetry={() => retry(row)} onDiscard={() => setDiscarding(row)} />
             ))}
           </>
         )}

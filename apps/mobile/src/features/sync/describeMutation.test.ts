@@ -65,6 +65,13 @@ describe('serverMessage', () => {
 });
 
 describe('canRetry', () => {
+  it('does not let a held repair skip the earlier rejected change', () => {
+    const first = row({ seq: 7, last_status_code: 409 });
+    const held = row({ id: 'next', seq: 8, last_status_code: 424 });
+    expect(canRetry(held, [first, held])).toBe(false);
+    expect(canRetry(held, [{ ...first, resource_id: 'different' }, held])).toBe(true);
+  });
+
   it('does not offer a retry that would meet the same conflict', () => {
     expect(canRetry(row({ last_status_code: 412 }))).toBe(false);
     expect(canRetry(row({ last_status_code: 409 }))).toBe(false);
@@ -75,6 +82,13 @@ describe('canRetry', () => {
 
 describe('readableFields', () => {
   const at = (iso: string) => `at ${iso.slice(0, 10)}`;
+
+  it('keeps every line of a repair with many parts for review', () => {
+    const repair = { parts_used: Array.from({ length: 30 }, (_, index) => ({ part_number: 'PART-' + index, quantity: 1 })), notes: 'Final reading' };
+    const lines = readableFields(repair, at);
+    expect(lines.at(-1)).toEqual(['Notes', 'Final reading']);
+    expect(lines).toContainEqual(['Parts used 30 › part number', 'PART-29']);
+  });
 
   it('keeps what a person can read and skips identifiers, versions and blanks', () => {
     const job = {
