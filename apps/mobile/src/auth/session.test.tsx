@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
+import { ApiError } from '@/api/errors';
+
 import { SessionProvider, useSession } from './session';
 
 const mockStored = new Map<string, string>();
@@ -11,6 +13,7 @@ const mockDenied = new Set<string>();
 const clearPhone = jest.fn();
 const mockVerify = jest.fn();
 const mockMe = jest.fn();
+const mockRevoke = jest.fn();
 
 jest.mock('./credentials', () => ({
   credentialStore: {
@@ -29,7 +32,7 @@ jest.mock('./credentials', () => ({
   },
 }));
 jest.mock('@/config', () => ({ apiBaseUrl: 'https://service.test', appVersion: '1.0.0' }));
-jest.mock('@/api/endpoints', () => ({ getMe: () => mockMe(), verifySignIn: () => mockVerify(), signOut: async () => undefined }));
+jest.mock('@/api/endpoints', () => ({ getMe: () => mockMe(), verifySignIn: () => mockVerify(), signOut: () => mockRevoke() }));
 
 const userId = '01999724-7596-7707-8a20-fd53f31d5d01';
 const otherId = '01999724-7596-7707-8a20-fd53f31d5d02';
@@ -47,6 +50,7 @@ beforeEach(() => {
   mockFullOnce.clear();
   mockDenied.clear();
   mockMe.mockReset().mockResolvedValue(profile);
+  mockRevoke.mockReset().mockResolvedValue(undefined);
   mockVerify.mockResolvedValue({ ...profile, token: 'session', expires_at: profile.expiresAt });
 });
 
@@ -99,6 +103,20 @@ it('restores a complete sign-in offline and clears both credentials on explicit 
   expect(mockStored.has('dd.pendingExit')).toBe(false);
 });
 
+it.each([
+  [new ApiError(401, { code: 'unauthenticated' }), 'signedOut'],
+  [new Error('No connection'), 'unconfirmed'],
+])('describes sign-out when the request fails and still clears this phone (%s)', async (error, reason) => {
+  const phone = await openPhone();
+  await act(() => phone.result.current.verifyCode('tech@example.test', '000000'));
+  mockRevoke.mockRejectedValueOnce(error);
+  await act(() => phone.result.current.signOut());
+  expect(phone.result.current.state).toEqual({ status: 'signedOut', reason });
+  expect(mockStored.has('dd.token')).toBe(false);
+  expect(mockStored.has('dd.profile')).toBe(false);
+  expect(clearPhone.mock.calls).toEqual([[userId]]);
+});
+
 it('uses the server’s renewed expiry and retains it if a later lookup cannot connect', async () => {
   const phone = await openPhone();
   await act(() => phone.result.current.verifyCode('tech@example.test', '000000'));
@@ -111,6 +129,31 @@ it('uses the server’s renewed expiry and retains it if a later lookup cannot c
   await act(async () => { await phone.result.current.refreshProfile().catch(() => undefined); });
   expect(JSON.parse(mockStored.get('dd.profile')!)).toMatchObject({ expiresAt: renewed });
   expect(phone.result.current.state.status).toBe('signedIn');
+});
+
+it('shares a foreground and reconnect check, then locks changed access after a short rate limit', async () => {
+  const phone = await openPhone();
+  await act(() => phone.result.current.verifyCode('tech@example.test', '000000'));
+  mockMe.mockRejectedValueOnce(new ApiError(429, { code: 'rate_limited' }, 1))
+    .mockResolvedValueOnce({ ...profile, user: { ...profile.user, role: 'lead' } });
+  const check = phone.result.current.refreshProfile;
+  await act(async () => { await Promise.all([check(), check()]); });
+  expect(mockMe).toHaveBeenCalledTimes(2);
+  expect(phone.result.current.state.status).toBe('signedOut');
+  expect(clearPhone.mock.calls).toEqual([[null]]);
+});
+
+it('never retries an old profile check with the next account', async () => {
+  const phone = await openPhone();
+  await act(() => phone.result.current.verifyCode('tech@example.test', '000000'));
+  mockMe.mockRejectedValueOnce(new ApiError(429, { code: 'rate_limited' }, 1));
+  const check = phone.result.current.refreshProfile().catch(() => undefined);
+  await act(() => phone.result.current.signOut());
+  mockVerify.mockResolvedValueOnce({ ...profile, user: { ...profile.user, id: otherId }, token: 'second' });
+  await act(() => phone.result.current.verifyCode('second@example.test', '000000'));
+  await check;
+  expect(mockMe).toHaveBeenCalledTimes(1);
+  expect(phone.result.current.state).toMatchObject({ status: 'signedIn', user: { id: otherId } });
 });
 
 it.each([

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { ApiClient } from '@/api/client';
 import { getMe, signOut as revokeSession, startSignIn, verifySignIn } from '@/api/endpoints';
+import { ApiError, retryShortLimit } from '@/api/errors';
 import { TenantSchema, UserSchema, type Tenant, type User } from '@/api/schemas';
 import { apiBaseUrl, appVersion } from '@/config';
 
@@ -19,14 +20,15 @@ const profileSchema = z.object({
   expiresAt: z.iso.datetime({ offset: true }).nullable(),
 });
 type Profile = z.infer<typeof profileSchema>;
+type Login = { token: string; profile: Profile };
 
-export type SignOutReason = 'expired' | 'signedOut';
+export type SignOutReason = 'expired' | 'signedOut' | 'unconfirmed';
 type ClearPhone = (discardFor: string | null) => Promise<void>;
 const interruptedExit = z.strictObject({ discardFor: z.uuid().nullable() });
 
 export type SessionState =
   | { status: 'loading' | 'cleaningUp' | 'cleanupFailed' | 'restoreFailed' }
-  | { status: 'signedOut'; reason: 'expired' | 'signedOut' | null }
+  | { status: 'signedOut'; reason: SignOutReason | null }
   | ({ status: 'signedIn' } & Profile);
 
 type SessionContextValue = {
@@ -93,7 +95,8 @@ export function normalizeEmail(email: string): string {
  * the token on every request, and a 401 can end the session from anywhere.
  */
 class AuthCore {
-  private active: { token: string; profile: Profile } | null = null;
+  private active: Login | null = null;
+  private checking: { login: Login; result: Promise<void> } | null = null;
   private writingProfile: Promise<void> | null = null;
   readonly api: ApiClient;
   private discardFor: string | null = null;
@@ -128,11 +131,22 @@ class AuthCore {
   async refreshProfile(): Promise<void> {
     const current = this.active;
     if (!current || this.ending) return;
-    const { user, tenant, expiresAt } = current.profile;
+    const { expiresAt } = current.profile;
     if (expiresAt && Date.parse(expiresAt) <= Date.now()) return this.end(null);
+    if (this.checking?.login === current) return this.checking.result;
+    const result = this.checkAccess(current);
+    this.checking = { login: current, result };
+    try {
+      await result;
+    } finally {
+      if (this.checking?.login === current) this.checking = null;
+    }
+  }
 
-    const me = await getMe(this.api);
-    if (this.active !== current || this.ending) return;
+  private async checkAccess(current: Login): Promise<void> {
+    const { user, tenant, expiresAt } = current.profile;
+    const me = await retryShortLimit(async () => this.active === current && !this.ending ? getMe(this.api) : null);
+    if (!me || this.active !== current || this.ending) return;
     // Team history and reports can be cached under the old permissions.
     // Lock those reads before showing any changes in access.
     if (!me.user.active || user.id !== me.user.id || user.role !== me.user.role || tenant.id !== me.tenant.id) {
@@ -160,7 +174,9 @@ class AuthCore {
     this.ending = true;
     this.discardFor = discardFor;
     // Start revocation with the old bearer, then reject any late replies.
-    const revoke = discardFor && this.active ? revokeSession(this.api).catch(() => undefined) : null;
+    const revoke = discardFor && this.active
+      ? revokeSession(this.api).then(() => true, error => error instanceof ApiError && error.status === 401)
+      : null;
     this.active = null;
     this.events.cleaning();
     try {
@@ -179,9 +195,9 @@ class AuthCore {
       await credentialStore.remove(profileKey);
       await this.events.clearPhone(discardFor);
       await credentialStore.remove(exitKey);
-      await revoke;
+      const confirmed = await revoke;
       this.discardFor = null;
-      this.events.ended(discardFor ? 'signedOut' : 'expired');
+      this.events.ended(!discardFor ? 'expired' : confirmed ? 'signedOut' : 'unconfirmed');
     } catch {
       this.events.cleanupFailed();
     } finally {

@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 
-import { ApiError, ContractError, NetworkError } from './errors';
+import { ApiError, ContractError, NetworkError, retryShortLimit } from './errors';
 import { uuidv7 } from './ids';
 import { ProblemSchema } from './schemas';
 
@@ -17,8 +17,6 @@ export type RequestOptions<T> = {
   timeoutMs?: number;
   /** Skip the global 401 handler (used while signing in). */
   anonymous?: boolean;
-  /** An explicit sign-out owns its cleanup even if revocation returns 401. */
-  signingOut?: boolean;
 };
 
 export type ApiResponse<T> = { status: number; data: T; headers: Headers };
@@ -57,6 +55,18 @@ export class ApiClient {
 
   get baseUrl(): string {
     return this.config.baseUrl;
+  }
+
+  /** Local cleanup locks the app and forgets the bearer immediately. Only
+   * this request may finish using it. Its replies cannot affect a new login. */
+  async revokeSession(path: string): Promise<void> {
+    const token = this.config.getToken();
+    if (!token) return;
+    const departing = new ApiClient({
+      ...this.config, getToken: () => token,
+      onUnauthorized: () => undefined, onUpgradeRequired: () => undefined,
+    });
+    await retryShortLimit(() => departing.request('POST', path, { timeoutMs: 5_000 }));
   }
 
   url(path: string, query?: RequestOptions<unknown>['query']): string {
@@ -142,7 +152,7 @@ export class ApiClient {
     if (!response.ok) {
       const parsed = ProblemSchema.safeParse(json);
       const error = new ApiError(response.status, parsed.success ? parsed.data : null, retryAfter(response.headers));
-      if (response.status === 401 && !options.anonymous && !options.signingOut) {
+      if (response.status === 401 && !options.anonymous) {
         this.config.onUnauthorized();
       }
       if (response.status === 426) {

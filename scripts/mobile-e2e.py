@@ -106,15 +106,16 @@ def api(method, path, token, body=None, headers=None):
         method=method,
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "X-App-Version": "1.0.0", **(headers or {})},
     )
-    # Probes share the technician's allowance with the phone. Follow short
-    # Retry-After responses for reads only. Keep every app response intact.
+    # Probes and the deliberately external session revocation share the
+    # phone's allowance. Keep every request from the app itself intact.
+    can_wait = method == "GET" or (method == "POST" and path == "/v1/auth/sign-out")
     deadline = time.monotonic() + 5
     while True:
         try:
             with urllib.request.urlopen(request, timeout=10) as reply:
                 return reply.headers, json.loads(reply.read() or b"null")
         except urllib.error.HTTPError as error:
-            if (method != "GET" or error.code != 429 or error.headers.get("Retry-After") != "1"
+            if (not can_wait or error.code != 429 or error.headers.get("Retry-After") != "1"
                     or time.monotonic() + 1 > deadline):
                 raise
             error.close()
@@ -1852,8 +1853,20 @@ def field_day(page, context):
     expect(page.get_by_test_id("confirm-sign-out")).to_be_visible(timeout=WAIT)
     shot(page, "27-sign-out")
     audit(page, "sign-out sheet")
+    step("revoke the original session after a short rate limit while locking the phone")
+    leaving = page.evaluate("localStorage.getItem('dd.token')")
+    page.route(base + "/v1/auth/sign-out", lambda route: route.fulfill(
+        status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
+    ), times=1)
     page.get_by_test_id("confirm-sign-out").click()
     expect(page.get_by_test_id("email")).to_be_visible(timeout=WAIT)
+    assert page.evaluate("localStorage.getItem('dd.token')") is None
+    try:
+        api("GET", "/v1/me", leaving)
+    except urllib.error.HTTPError as error:
+        assert error.code == 401
+    else:
+        raise AssertionError("the phone cleared its token but the server still accepted that session")
 
 
 with sync_playwright() as driver:

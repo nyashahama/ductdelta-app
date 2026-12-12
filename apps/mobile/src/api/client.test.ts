@@ -30,6 +30,32 @@ it('keeps the bearer when signing out an expired device without starting expired
   expect(unauthorized).toHaveBeenCalledTimes(1);
 });
 
+it('retries a short sign-out rate limit with only the original token', async () => {
+  jest.useFakeTimers();
+  try {
+    const seen: string[] = [];
+    const { api, switchSession } = setup(async (_, init) => {
+      seen.push((init.headers as Record<string, string>).Authorization!);
+      return seen.length === 1 ? { ...reply(429), headers: new Headers({ 'Retry-After': '1' }) } : reply(204, '');
+    });
+    const result = signOut(api).then(() => true, () => false);
+    switchSession();
+    await jest.advanceTimersByTimeAsync(999);
+    expect(seen).toEqual(['Bearer original']);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await result).toBe(true);
+    expect(seen).toEqual(['Bearer original', 'Bearer original']);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each([403, 429, 503])('does not loop on an HTTP %i without a short retry window during sign-out', async status => {
+  const send = jest.fn(async () => reply(status));
+  await expect(signOut(setup(send).api)).rejects.toMatchObject({ status });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
 it.each([200, 401])('ignores a delayed %i reply from a previous sign-in', async (status) => {
   const { api, unauthorized, switchSession } = setup(async () => reply(status, '{"items":["previous"]}'));
   const read = api.request('GET', '/v1/jobs');

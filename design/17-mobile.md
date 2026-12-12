@@ -71,6 +71,11 @@ src/app/
   removing credentials. It identifies whose work to remove on a confirmed
   sign-out and never names an account on expiry. After a storage error or
   restart, finish cleanup before opening records or accepting a new code.
+  Share concurrent account checks for one sign-in. A short one-second
+  rate limit can be retried twice for these checks and for revocation of
+  this phone's original token. Lock and clear the phone even when offline.
+  If the server cannot confirm sign-out, say so and point the technician
+  to Signed-in devices. An already expired session needs no further action.
   Clear the marker last.
   If local storage fails to open or recover interrupted writes, dismiss
   the launch screen and offer a retry. Keep the queue and drafts intact.

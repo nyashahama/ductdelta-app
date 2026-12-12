@@ -48,6 +48,24 @@ export function retryableRead(error: unknown): boolean {
     error.status === 408 || error.status === 429 || error.status >= 500);
 }
 
+export function shortRateLimit(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 429 &&
+    error.retryAfterSeconds !== null && error.retryAfterSeconds <= 1;
+}
+
+/** For account checks and sign-out, which run outside the query cache.
+ * Only a short, explicit refusal is safe to retry here. */
+export async function retryShortLimit<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      if (attempt >= 2 || !shortRateLimit(error)) throw error;
+      await new Promise(resolve => setTimeout(resolve, (attempt + 1) * 1000));
+    }
+  }
+}
+
 function retryInterval(seconds: number): string {
   if (seconds < 60) {
     const rounded = Math.ceil(seconds);

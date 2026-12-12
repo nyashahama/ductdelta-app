@@ -10,7 +10,7 @@ import { AppState, Image, KeyboardAvoidingView, Platform, View } from 'react-nat
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { ApiError, ContractError } from '@/api/errors';
+import { ApiError, ContractError, shortRateLimit } from '@/api/errors';
 import { useSession } from '@/auth/session';
 import { DataProvider } from '@/offline/DataProvider';
 import { color, EmptyState, IconButton, iconFont, Loading, Screen, ToastProvider, type } from '@/ui';
@@ -27,9 +27,7 @@ const queryClient = new QueryClient({
       retry: (failures, error) => {
         // The API asks for one second when a burst of reads fills its bucket.
         // Query's default backoff waits one second, then two.
-        if (error instanceof ApiError && error.status === 429) {
-          return failures < 2 && error.retryAfterSeconds !== null && error.retryAfterSeconds <= 1;
-        }
+        if (shortRateLimit(error)) return failures < 2;
         if (error instanceof ContractError || (error instanceof ApiError && error.status < 500)) {
           return false;
         }

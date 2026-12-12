@@ -38,6 +38,7 @@ export default function SignIn() {
   }, [cooldown]);
 
   const expired = state.status === 'signedOut' && state.reason === 'expired';
+  const unconfirmed = state.status === 'signedOut' && state.reason === 'unconfirmed';
 
   async function sendCode() {
     if (submitting.current) return;
@@ -107,7 +108,7 @@ export default function SignIn() {
     return () => back.remove();
   }, [step, changeEmail]);
 
-  const welcome = step === 'email' && !expired && apiConfigured && !keyboardOpen;
+  const welcome = step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {step === 'code' && <TopBar title="Sign in" onBack={changeEmail} />}
@@ -122,7 +123,11 @@ export default function SignIn() {
                 This installation has no server address. Ask your administrator for a current build.
               </Banner>
             ) : <>
-              <Text tone="secondary">{expired ? 'Your session ended. Sign in with the same account to send your saved changes.' : 'Enter your work email to receive a sign-in code.'}</Text>
+              {unconfirmed && !keyboardOpen ? (
+                <Banner tone="unverified" title="Signed out on this phone">
+                  The server could not confirm sign-out. Sign in again and check Signed-in devices in Profile.
+                </Banner>
+              ) : <Text tone="secondary">{expired ? 'Your session ended. Sign in with the same account to send your saved changes.' : 'Enter your work email to receive a sign-in code.'}</Text>}
               <TextField label="Work email" testID="email" value={email}
                 onChangeText={(value) => { setEmail(value); setError(null); }}
                 onSubmitEditing={() => { if (!cooldown) void sendCode(); }}
