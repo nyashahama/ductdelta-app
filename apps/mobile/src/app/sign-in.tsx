@@ -109,13 +109,15 @@ export default function SignIn() {
   }, [step, changeEmail]);
 
   const verifyLabel = verifyWait ? 'Try again in ' + waitLabel(verifyWait) : retry ? 'Try sign-in again' : 'Verify & sign in';
-  const compactCode = step === 'code' && (keyboardOpen || height < 700 || height / fontScale < 640);
-  const compactEmail = step === 'email' && (height - insets.top - insets.bottom) / fontScale < (keyboardOpen ? 640 : 510);
+  const available = (height - insets.top - insets.bottom) / fontScale;
+  const codeInHeader = keyboardOpen || available < 540;
+  const compactCode = step === 'code' && (codeInHeader || height < 700 || available < 640);
+  const compactEmail = step === 'email' && available < (keyboardOpen ? 640 : 510);
   const fieldOnly = compactEmail && keyboardOpen && apiConfigured;
   const welcome = step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen && !compactEmail;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      {step === 'code' && <TopBar title={keyboardOpen ? 'Check your email' : 'Sign in'} backLabel={keyboardOpen ? 'Change email' : 'Back'} onBack={changeEmail} />}
+      {step === 'code' && <TopBar title={codeInHeader ? 'Check your email' : 'Sign in'} backLabel={keyboardOpen ? 'Change email' : 'Back'} onBack={changeEmail} />}
       <ScrollView style={[styles.root, step === 'email' && !welcome && { marginTop: insets.top }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {welcome && <Photo kind="unit" style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
         <View style={[styles.panel, (compactCode || compactEmail) && styles.compact, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : compactEmail ? 20 : 36 }]}>
@@ -146,10 +148,10 @@ export default function SignIn() {
             </>}
           </> : <>
             {!compactCode && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
-            {!keyboardOpen && <Text variant={compactCode ? 'title1' : 'display'} accessibilityRole="header">Check your email</Text>}
+            {!codeInHeader && <Text variant={compactCode ? 'title1' : 'display'} accessibilityRole="header">Check your email</Text>}
             <View style={{ gap: 3 }}>
               <Text variant="bodyStrong" selectable>{address}</Text>
-              {!keyboardOpen && <Text tone="secondary">If that address has an account, a code is on its way.</Text>}
+              {!codeInHeader && <Text tone="secondary">If that address has an account, a code is on its way.</Text>}
             </View>
             <CodeField value={code} busy={busy} error={!!error} onChange={digits => {
               setCode(digits);

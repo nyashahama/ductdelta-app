@@ -94,6 +94,20 @@ it('keeps the address and primary action available while the keyboard is up and 
   expect(screen.getByTestId('email')).toHaveDisplayValue('Alex@example.test');
 });
 
+it('keeps one code heading and a route back to the entered address on a short screen', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 480, scale: 1, fontScale: 1 });
+  jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), 'Alex@example.test');
+  await fireEvent.press(screen.getByTestId('send-code'));
+  expect(screen.getAllByRole('header')).toHaveLength(1);
+  expect(screen.getByRole('header', { name: 'Check your email' })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Send a new code/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Verify & sign in' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Change email' }));
+  expect(screen.getByTestId('email')).toHaveDisplayValue('Alex@example.test');
+});
+
 it('keeps the rejection beside the digits and resend while the keypad is open', async () => {
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1 });
   jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);

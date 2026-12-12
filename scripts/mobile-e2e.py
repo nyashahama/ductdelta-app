@@ -1317,8 +1317,15 @@ def field_day(page, context):
     newest_code = sign_in_code(day["tech_email"])
     wrong_code = "000000" if newest_code != "000000" else "111111"
     page.get_by_test_id("code").fill(wrong_code)
-    expect(page.get_by_text("Enter the newest code sent to the address above.")).to_be_visible()
+    error = page.get_by_text("Enter the newest code sent to the address above.")
+    expect(error).to_be_visible()
     expect(resend).to_be_in_viewport(ratio=0.98)
+    screen = page.viewport_size
+    page.set_viewport_size({"width": 320, "height": 440})
+    expect(page.get_by_test_id("code")).to_be_in_viewport(ratio=0.98)
+    expect(error).to_be_in_viewport(ratio=0.98)
+    expect(resend).to_be_in_viewport(ratio=0.98)
+    page.set_viewport_size(screen)
     shot(page, "02a-wrong-code")
     expect(page.get_by_text(day["tech_email"], exact=True)).to_be_visible()
     prefetch = "**/v1/library/prefetch?*"
