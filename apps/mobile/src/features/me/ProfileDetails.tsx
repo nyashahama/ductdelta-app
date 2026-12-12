@@ -22,7 +22,7 @@ export function useSavedPageCount() {
   return useQuery({ queryKey: ['library-saved', 'count'], queryFn: () => cache.pageCount() });
 }
 
-export function DetailIntro({ icon, title, message, tone = 'brand' }: { icon: IconName; title: string; message: string; tone?: 'brand' | 'danger' | 'verified' }) {
+export function DetailIntro({ icon, title, message, tone = 'brand' }: { icon?: IconName; title: string; message: string; tone?: 'brand' | 'danger' | 'verified' }) {
   const look = {
     brand: { bg: color.action.secondaryBg, fg: color.action.primary },
     danger: { bg: color.danger.bg, fg: color.danger.text },
@@ -30,9 +30,11 @@ export function DetailIntro({ icon, title, message, tone = 'brand' }: { icon: Ic
   }[tone];
   return (
     <View style={styles.intro}>
-      <View style={[styles.icon, { backgroundColor: look.bg }]}>
-        <Icon name={icon} size={32} tint={look.fg} />
-      </View>
+      {icon && (
+        <View style={[styles.icon, { backgroundColor: look.bg }]}>
+          <Icon name={icon} size={32} tint={look.fg} />
+        </View>
+      )}
       <Text variant="display" accessibilityRole="header">{title}</Text>
       <Text tone="secondary">{message}</Text>
     </View>

@@ -11,6 +11,7 @@ import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Divider, haptics, ListRow, Loading, Screen, space, Tag, Text, useToast } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
+import { useRetryDelay, waitLabel } from '@/ui/useRetryDelay';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function Devices() {
@@ -20,6 +21,7 @@ export default function Devices() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<AuthSession | null>(null);
+  const [retryWait, delayRetry] = useRetryDelay();
   const devices = useQuery({ queryKey: ['devices'], queryFn: ({ signal }) => listDevices(api, signal), enabled: online, staleTime: 0 });
   const revoke = useMutation({
     mutationFn: async (id: string) => {
@@ -34,6 +36,11 @@ export default function Devices() {
         const active = await devices.refetch({ cancelRefetch: true, throwOnError: true });
         if (!active.isSuccess || active.data.items.some(session => session.id === id)) throw error;
         return 'verified';
+      }
+    },
+    onError: error => {
+      if (error instanceof ApiError && error.status === 429 && error.retryAfterSeconds) {
+        delayRetry(error.retryAfterSeconds);
       }
     },
     onSuccess: (result, id) => {
@@ -67,7 +74,8 @@ export default function Devices() {
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={selected ? (
           <>
-            <Button label="Sign it out" variant="danger" size="large" loading={revoke.isPending} disabled={!online} block onPress={() => revoke.mutate(selected.id)} />
+            <Button label={retryWait ? 'Try again in ' + waitLabel(retryWait) : 'Sign it out'} variant="danger" size="large"
+              loading={revoke.isPending} disabled={!online || !!retryWait} block onPress={() => revoke.mutate(selected.id)} />
             <Button label="Keep signed in" variant="quiet" size="large" disabled={revoke.isPending} block onPress={returnToList} />
           </>
         ) : (
@@ -76,9 +84,14 @@ export default function Devices() {
       >
         {selected ? (
           <>
-            {revoke.error ? <Banner tone="danger">{describeError(revoke.error)}</Banner> : null}
+            {revoke.error ? (
+              <Banner tone="danger">
+                {revoke.error instanceof ApiError && revoke.error.status === 429 && revoke.error.retryAfterSeconds
+                  ? 'Too many attempts. Sign-out wasn’t confirmed.' : describeError(revoke.error)}
+              </Banner>
+            ) : null}
             <DetailIntro
-              icon="logout"
+              icon={revoke.error ? undefined : 'logout'}
               tone="danger"
               title={`Sign out ${deviceName(selected.kind, selected.user_agent)}?`}
               message={online

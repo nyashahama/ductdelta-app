@@ -733,18 +733,51 @@ def review_devices(page, context):
     audit(page, "offline sign-out confirmation")
     context.set_offline(False)
 
+    device_url = base + "/v1/auth/sessions/" + device_id
+    attempts = []
+
     def drop_reply(route):
+        if not attempts:
+            attempts.append(429)
+            route.fulfill(status=429, headers={"Retry-After": "2"}, json={"code": "rate_limited"})
+            return
         reply = route.fetch()
-        assert reply.status == 204
+        attempts.append(reply.status)
+        if reply.status != 204:
+            route.fulfill(response=reply)
+            return
         # The first read to reconcile the lost acknowledgement is throttled.
         page.route(base + "/v1/auth/sessions", lambda read: read.fulfill(
             status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
         ), times=1)
         route.abort("connectionreset")
 
-    page.route(base + "/v1/auth/sessions/" + device_id, drop_reply, times=1)
-    confirm.click()
-    expect(current).to_be_visible(timeout=WAIT)
+    page.route(device_url, drop_reply)
+    try:
+        # The real server can also refuse a burst of requests. Only an
+        # explicit tap after its wait can remove the other device.
+        for tap in range(1, 6):
+            with page.expect_request(device_url) as deletion:
+                confirm.click()
+            reply = deletion.value.response()
+            if reply is None:
+                assert attempts[-1] == 204, attempts
+                break
+            assert reply.status == 429 and reply.headers.get("retry-after") in {"1", "2"}, attempts
+            expect(page.get_by_role("button", name=re.compile("^Try again in "))).to_be_disabled(timeout=3000)
+            expect(page.get_by_role("button", name="Keep signed in")).to_be_enabled()
+            if tap == 1:
+                shot(page, "26d-device-rate-limit")
+                audit(page, "device sign-out paused")
+                api("GET", "/v1/me", phone["token"])
+            expect(confirm).to_be_enabled(timeout=5000)
+            assert len(attempts) == tap, "the phone retried a device sign-out without confirmation"
+        else:
+            raise AssertionError(f"device removal did not recover after rate limit {attempts}")
+        expect(current).to_be_visible(timeout=WAIT)
+        assert attempts.count(204) == 1 and len(attempts) == tap, attempts
+    finally:
+        page.unroute(device_url, drop_reply)
     expect(other).to_have_count(0)
     try:
         api("GET", "/v1/me", phone["token"])

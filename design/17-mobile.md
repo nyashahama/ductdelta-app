@@ -100,8 +100,9 @@ src/app/
 - **Devices:** refresh the list when opened, after reconnect and on pull.
   Mark this phone and confirm before signing out another device. If the
   response is lost, check a fresh list with the normal read retries.
-  Never retry the removal automatically. Report success only after confirming
-  that the selected session is gone.
+  Respect a rate limit with a countdown. Keep the cancel action available.
+  Never retry the removal automatically. Require a new tap after the wait.
+  Report success only after confirming that the selected session is gone.
 - **Standard headers on every API call:** `Authorization: Bearer <token>`,
   `X-App-Version: <semver from expo-constants>`, `X-Request-ID: <uuidv7>`, and
   `Idempotency-Key: <uuidv7>` on all non-entity mutating actions (`cancel`, `reopen`,

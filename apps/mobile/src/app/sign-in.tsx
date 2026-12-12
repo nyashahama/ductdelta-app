@@ -9,35 +9,12 @@ import { CodeField } from '@/features/auth/CodeField';
 import { Photo } from '@/ui/Photo';
 import { TopBar } from '@/ui/TopBar';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
+import { useRetryDelay, waitLabel } from '@/ui/useRetryDelay';
 import { Wordmark } from '@/ui/Wordmark';
 import { Banner, Button, color, haptics, Icon, ListRow, Text, TextField } from '@/ui';
 
 const resendSeconds = 30;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function waitLabel(seconds: number) {
-  return seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`;
-}
-
-// The phone may suspend timers while the technician reads the email.
-// The server limits requesting a code and verifying it separately.
-function useCodeDelay(address: string) {
-  const [wait, setWait] = useState<{ address: string; until: number; seconds: number }>();
-  const running = !!wait;
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => {
-      const now = Date.now();
-      setWait(current => current && current.until > now
-        ? { ...current, seconds: Math.ceil((current.until - now) / 1000) } : undefined);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  const start = useCallback((seconds: number) => {
-    setWait(seconds > 0 ? { address, seconds, until: Date.now() + seconds * 1000 } : undefined);
-  }, [address]);
-  return [wait?.address === address ? wait.seconds : 0, start] as const;
-}
 
 export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
@@ -52,8 +29,9 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(false);
   const address = normalizeEmail(email);
-  const [cooldown, setCooldown] = useCodeDelay(address);
-  const [verifyWait, setVerifyWait] = useCodeDelay(address);
+  // Requesting a code and verifying it have separate limits.
+  const [cooldown, setCooldown] = useRetryDelay(address);
+  const [verifyWait, setVerifyWait] = useRetryDelay(address);
 
   const expired = state.status === 'signedOut' && state.reason === 'expired';
   const unconfirmed = state.status === 'signedOut' && state.reason === 'unconfirmed';
