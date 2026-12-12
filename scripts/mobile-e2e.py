@@ -1324,6 +1324,9 @@ def resume_local_reading(page, context):
     context.set_offline(True)
     status = page.get_by_role("button", name=re.compile("^Sync status: .*Waiting, 0.*Needs attention, 0"))
     status.click()
+    # Profile has a link with the same name throughout the transition.
+    expect(page.get_by_role("heading", name="On this phone", exact=True)).to_be_visible()
+    expect(status).not_to_be_visible()
     link.click()
     reading = page.get_by_role("button", name=re.compile("Reading.*Harbor View Dental.*Step 1"))
     expect(reading).to_be_in_viewport(ratio=0.98, timeout=WAIT)
