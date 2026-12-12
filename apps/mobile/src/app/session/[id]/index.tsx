@@ -10,6 +10,7 @@ import type { FeedbackReason, Quantity, SkipReason, TechEventInput } from '@/api
 import { voiceSupported } from '@/config';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import type { CapturedPhoto } from '@/features/capture/photo';
+import { SavedFaultCodes } from '@/features/library/SavedFaultCodes';
 import { HypothesesSheet, MenuSheet, ReasonSheet, TextSheet } from '@/features/session/AnswerSheets';
 import { ConclusionCard } from '@/features/session/ConclusionCard';
 import { answersCurrentCard, leadingHypothesis } from '@/features/session/model';
@@ -279,6 +280,11 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   }
 
   const active = view.status === 'active' || view.status === 'concluded';
+  const asset = job.data?.asset;
+  const jobId = live.jobId;
+  const openManual = asset?.has_manuals && asset.equipment_model_id && jobId
+    ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId } })
+    : null;
   const menu = [
     ...(card && view.position === 'card' && !waiting
       ? [{ icon: 'flag-outline' as IconName, label: 'This step doesn’t look right', detail: 'Tell DuctDelta and get a different step', onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
@@ -288,9 +294,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: 'Add a note', detail: 'Something DuctDelta should know', onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera('evidence') }] : []),
     ...(active ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
-    ...(job.data?.asset?.has_manuals && live.jobId ? [{
+    ...(openManual ? [{
       icon: 'book-open-variant' as IconName, label: 'Service manual', testID: 'menu-manual',
-      onPress: () => router.push({ pathname: '/manual/[id]', params: { id: job.data!.asset!.id, jobId: live.jobId! } }),
+      onPress: openManual,
     }] : []),
     ...(live.jobId ? [{ icon: 'briefcase-outline' as IconName, label: 'View job', onPress: () => router.push({ pathname: '/job/[id]', params: { id: live.jobId! } }) }] : []),
     ...(active ? [{ icon: 'close-octagon-outline' as IconName, label: 'End diagnosis', detail: 'Stop without a fix record', danger: true, onPress: () => setSheet('abandon'), testID: 'menu-abandon' }] : []),
@@ -436,7 +442,13 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                     : view.lastError?.message || 'The assistant is unavailable right now. Your answers are saved.'}
                 </Banner>
                 {view.lastError?.code !== 'budget_exceeded' ? <Button label="Try again" icon="refresh" size="large" block onPress={() => answer({ id: uuidv7(), kind: 'resumed', payload: { v: 1 } })} testID="retry" /> : null}
-                <Button label="Close out with what I found" variant="ghost" size="large" block onPress={() => router.push({ pathname: '/session/[id]/close', params: { id } })} />
+                {openManual && asset ? (
+                  <>
+                    <Button label="Search this manual" icon="book-open-variant" variant="secondary" size="large" block onPress={openManual} />
+                    <SavedFaultCodes key={asset.id} asset={asset} />
+                  </>
+                ) : null}
+                <Button label="Close out with what I found" variant="ghost" size="large" block onPress={() => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } })} />
               </View>
             ) : null}
 

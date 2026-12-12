@@ -550,14 +550,36 @@ def field_day(page, context):
         accepted.append(result.json()["session"]["id"])
         route.abort("connectionreset")
 
+    assert page.request.post(base + "/__e2e/assistant?down=1").ok
     page.route("**/v1/sessions", lose_start_reply)
     with page.expect_request("**/v1/sessions") as opening:
         page.get_by_test_id("start-session").click()
-    expect(page.get_by_test_id("step-title")).to_be_visible(timeout=WAIT)
+    stopped = page.get_by_test_id("assistant-stopped")
+    expect(stopped).to_be_visible(timeout=WAIT)
     assert opening.value.post_data_json["expected_asset_id"] == day["asset"]
     old_visit = page.url.split("/session/")[1].split("?")[0]
     assert accepted == [old_visit], (accepted, old_visit)
     page.unroute("**/v1/sessions")
+
+    step("look up this unit’s fault code during an assistant outage and resume the visit")
+    code = stopped.get_by_role("button", name=re.compile("^Fault code E7"))
+    expect(code).to_be_visible(timeout=7000)
+    shot(page, "07a-assistant-stopped")
+    audit(page, "assistant unavailable")
+    context.set_offline(True)
+    code.click()
+    expect(page.get_by_text("Showing page text offline.")).to_be_visible(timeout=WAIT)
+    page.go_back()
+    stopped.get_by_role("button", name="Search this manual", exact=True).click()
+    expect(page.get_by_test_id("manual-model")).to_contain_text("Aurora Comfort AR-48", timeout=WAIT)
+    page.get_by_test_id("library-search").fill("E7")
+    expect(page.get_by_role("button", name=re.compile("^Fault code E7")).filter(visible=True)).to_be_visible(timeout=WAIT)
+    page.go_back()
+    context.set_offline(False)
+    assert page.request.post(base + "/__e2e/assistant?down=0").ok
+    page.get_by_test_id("retry").click()
+    expect(page.get_by_test_id("step-title")).to_be_visible(timeout=WAIT)
+    assert page.url.split("/session/")[1].split("?")[0] == old_visit
     context.set_offline(True)
     page.get_by_test_id("session-menu").click()
     page.get_by_test_id("menu-abandon").click()

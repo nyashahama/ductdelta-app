@@ -255,12 +255,12 @@ export class Cache {
   }
 
   /** Searches cached fault codes and page text while offline. */
-  async searchOffline(q: string, modelId: string | null = null): Promise<{ faultCodes: FaultCode[]; pages: { id: string; document_title: string; number: number; snippet: string }[] }> {
-    const term = q.trim();
-    if (!term) {
-      return { faultCodes: [], pages: [] };
-    }
-    const like = `%${term.replace(/[%_]/g, (c) => `\\${c}`)}%`;
+  /** A unit's full saved table, including codes on pages shared by multiple models. */
+  savedFaultCodes(modelId: string): Promise<FaultCode[]> {
+    return this.readFaultCodes(modelId, null);
+  }
+
+  private async readFaultCodes(modelId: string | null, like: string | null): Promise<FaultCode[]> {
     const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
     const codes = await this.store.all<{
       id: string;
@@ -271,26 +271,37 @@ export class Cache {
       document_title: string;
       page_number: number;
     }>(
-      `SELECT * FROM cached_fault_codes WHERE (code LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\')
-       AND (? IS NULL OR page_id IN (${modelPages})) LIMIT 20`,
-      [like, like, modelId, modelId],
+      `SELECT * FROM cached_fault_codes WHERE (? IS NULL OR code LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\')
+       AND (? IS NULL OR page_id IN (${modelPages})) ORDER BY code COLLATE NOCASE, page_number, id LIMIT ?`,
+      [like, like, like, modelId, modelId, like === null ? -1 : 20],
     );
+    return codes.map((c) => ({
+      id: c.id,
+      document_id: '',
+      document_title: c.document_title,
+      page_id: c.page_id,
+      page_number: c.page_number,
+      code: c.code,
+      meaning: c.meaning,
+      probable_causes: JSON.parse(c.probable_causes_json) as string[],
+    }));
+  }
+
+  async searchOffline(q: string, modelId: string | null = null): Promise<{ faultCodes: FaultCode[]; pages: { id: string; document_title: string; number: number; snippet: string }[] }> {
+    const term = q.trim();
+    if (!term) {
+      return { faultCodes: [], pages: [] };
+    }
+    const like = `%${term.replace(/[%_]/g, (c) => `\\${c}`)}%`;
+    const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
+    const codes = await this.readFaultCodes(modelId, like);
     const pages = await this.store.all<{ id: string; document_title: string; number: number; text: string }>(
       `SELECT id, document_title, number, text FROM cached_pages WHERE text LIKE ? ESCAPE '\\'
        AND (? IS NULL OR id IN (${modelPages})) LIMIT 20`,
       [like, modelId, modelId],
     );
     return {
-      faultCodes: codes.map((c) => ({
-        id: c.id,
-        document_id: '',
-        document_title: c.document_title,
-        page_id: c.page_id,
-        page_number: c.page_number,
-        code: c.code,
-        meaning: c.meaning,
-        probable_causes: JSON.parse(c.probable_causes_json) as string[],
-      })),
+      faultCodes: codes,
       pages: pages.map((p) => ({ id: p.id, document_title: p.document_title, number: p.number, snippet: snippet(p.text, term) })),
     };
   }

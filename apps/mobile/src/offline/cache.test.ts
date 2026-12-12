@@ -84,6 +84,9 @@ describe('Cache library', () => {
     await cache.putLibrary('tech', model, [shared], [code]);
     await cache.putLibrary('tech', secondModel, [shared, other], [code, { ...code, id: 'other-code', document_id: other.document_id, page_id: other.id }]);
 
+    expect((await cache.savedFaultCodes(model)).map((c) => c.id)).toEqual([code.id]);
+    expect((await cache.savedFaultCodes(secondModel)).map((c) => c.id)).toEqual([code.id, 'other-code']);
+    expect(await cache.savedFaultCodes('unknown-model')).toEqual([]);
     const first = await cache.searchOffline('pressure', model);
     expect(first.pages.map((p) => p.id)).toEqual([shared.id]);
     expect(first.faultCodes.map((c) => c.id)).toEqual([code.id]);

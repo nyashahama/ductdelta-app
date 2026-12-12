@@ -451,6 +451,11 @@ warnings and text readable when a scan fails. Offer to retry the scan online,
 distinguish a temporary in-memory copy from a saved page and restore missing
 scan files on the next download. Keep Done reading in reach at all text sizes.
 
+If the assistant stops, keep the session open. For a unit with a matching
+manual, show its saved fault codes with links to the source pages and a
+button to search the manual, even offline. Offer retry for temporary errors
+and manual close-out even if there is no matching manual.
+
 Safety notes use the full text column above
 the step and the conclusion. Day previews only the unanswered step, with
 safety notes above it. Do not repeat completed instructions while waiting for

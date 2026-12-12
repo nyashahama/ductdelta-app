@@ -68,7 +68,8 @@ func TestMobileFieldFlow(t *testing.T) {
 	day := seedFieldDay(ctx, t, owner, tenant.String())
 
 	objects := &memoryObjects{items: map[string]storedObject{}}
-	model := httptest.NewServer(&scriptedModel{day: day})
+	assistant := &scriptedModel{day: day}
+	model := httptest.NewServer(assistant)
 	defer model.Close()
 	// One origin serves the app, the API and the object store, so the page can
 	// be cross-origin isolated for SQLite's WebAssembly worker.
@@ -87,6 +88,10 @@ func TestMobileFieldFlow(t *testing.T) {
 	proxy.FlushInterval = -1
 	mux.Handle("/v1/", proxy)
 	mux.Handle("/fixture/", http.StripPrefix("/fixture/", objects))
+	mux.HandleFunc("POST /__e2e/assistant", func(w http.ResponseWriter, r *http.Request) {
+		assistant.down.Store(r.URL.Query().Get("down") == "1")
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /__e2e/code", func(w http.ResponseWriter, r *http.Request) {
 		var sealed string
 		err := owner.QueryRow(r.Context(), `SELECT args->'vars'->>'SealedCode' FROM river.river_job
@@ -377,6 +382,7 @@ func (m *memoryObjects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type scriptedModel struct {
 	day   fieldDay
 	tools atomic.Int64
+	down  atomic.Bool
 }
 
 type modelRequest struct {
@@ -465,6 +471,10 @@ type streamBlock struct {
 }
 
 func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRequest) {
+	if m.down.Load() {
+		http.Error(w, "Test assistant unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	cards, toolResults, reading := 0, false, math.NaN()
 	for i, message := range req.Messages {
 		for _, block := range message.Content {

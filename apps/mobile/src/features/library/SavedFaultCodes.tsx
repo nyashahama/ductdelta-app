@@ -1,0 +1,31 @@
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { View } from 'react-native';
+
+import type { Asset } from '@/api/schemas';
+import { useLibraryPrefetch } from '@/features/jobs/queries';
+import { useData } from '@/offline/DataProvider';
+import { Button, Text } from '@/ui';
+
+import { FaultCodeRow } from './ReferenceRows';
+
+export function SavedFaultCodes({ asset }: { asset: Asset }) {
+  const { cache } = useData();
+  const [download] = useLibraryPrefetch([asset]);
+  const [limit, setLimit] = useState(3);
+  const model = asset.equipment_model_id;
+  const { data: codes } = useQuery({
+    queryKey: ['library-saved', model, 'fault-codes'],
+    queryFn: () => model ? cache.savedFaultCodes(model) : [],
+  });
+  if (download?.data === 'changed' || !codes?.length) return null;
+  return (
+    <View>
+      <Text variant="title3" accessibilityRole="header">Saved fault codes</Text>
+      {codes.slice(0, limit).map((code) => <FaultCodeRow key={code.id} code={code} />)}
+      {codes.length > limit ? (
+        <Button variant="quiet" block label="Show more codes" onPress={() => setLimit(n => n + 10)} />
+      ) : null}
+    </View>
+  );
+}
