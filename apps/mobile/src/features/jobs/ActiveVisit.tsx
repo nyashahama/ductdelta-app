@@ -14,7 +14,7 @@ import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Button, color, Icon, palette, PressableScale, Tag, Text } from '@/ui';
-import { equipmentName, visitHeading } from '@/ui/format';
+import { equipmentName, visitHeading, visitUnit } from '@/ui/format';
 import { captionShade, Photo } from '@/ui/Photo';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -81,7 +81,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const offlineDetail = sync.pending ? `${sync.pending} waiting` : 'Saved here';
   const attention = sync.needsAttention > 0 || !!current?.refusedReport;
   const equipment = equipmentName(job.asset);
-  const name = job.asset?.site_name || equipment || 'Active visit';
+  const unit = visitUnit(job.asset);
+  const name = job.asset?.site_name?.trim() || equipment || 'Active visit';
   const number = card?.step_number;
   const pressure = ['Pa', 'kPa', 'psig', 'inWC'].includes(card?.expected?.unit ?? '');
   const measurement = pressure ? (small ? 'Pressure' : 'Pressure test') : (small ? 'Test' : 'Measurement');
@@ -116,7 +117,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
           </PressableScale>
         </View>
         <PressableScale style={styles.site} onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })}
-          accessibilityRole="button" accessibilityLabel={[`Job details for ${name}`, equipment !== name && equipment,
+          accessibilityRole="button" accessibilityLabel={[`Job details for ${name}`, unit.spoken, job.asset?.site_address,
             job.external_ref, offline ? `Offline. ${offlineDetail}` : savedVisit && 'Saved visit'].filter(Boolean).join('. ')}>
           {/* The first 25 dp are already on the opaque status pill. */}
           <View pointerEvents="none" style={[captionShade, { top: -40 }]} />
@@ -137,8 +138,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
           {job.external_ref ? <Text variant="kicker" tone="inverse">{job.external_ref}</Text> : null}
           <Text variant={titleSize} tone="inverse" accessibilityRole="header">{name}</Text>
           <View style={styles.meta}>
-            <Icon name="map-marker-outline" size={17} tint={palette.white} />
-            <Text variant="smallStrong" tone="inverse" numberOfLines={2} style={styles.shrink}>{equipment && equipment !== name ? equipment : job.reported_fault || 'Job details'}</Text>
+            <Icon name={unit.caption ? 'hvac' : 'clipboard-text-outline'} size={17} tint={palette.white} />
+            <Text variant="smallStrong" tone="inverse" numberOfLines={2} style={styles.shrink}>{unit.caption || job.reported_fault || 'Job details'}</Text>
           </View>
         </PressableScale>
       </View>

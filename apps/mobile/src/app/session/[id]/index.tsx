@@ -40,7 +40,7 @@ import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
 import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, Sheet, space, Text, useToast, type IconName } from '@/ui';
 import { chromeScale, type } from '@/ui/tokens';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
-import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
+import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels, visitUnit } from '@/ui/format';
 
 export default function SessionScreen() {
   const params = useLocalSearchParams<{ id: string; history?: string; reading?: string }>();
@@ -74,6 +74,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [deciding, setDeciding] = useState(false);
   const submitting = useRef(false);
 
+  const unit = visitUnit(job.data?.asset);
   const unitName = equipmentName(job.data?.asset) || 'Diagnosis';
   const site = job.data?.asset?.site_name?.trim() || undefined;
   const card = view?.awaiting ?? null;
@@ -138,8 +139,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         <RoundAction icon="dots-horizontal" label="More actions" onPress={() => setSheet('menu')} dark={dark} testID="session-menu" />
       </View>
       <View style={[styles.visitRow, { minHeight: connectionHeight }]}>
-        <Text variant="footnote" chrome style={[styles.flex, dark && styles.barDetail]} tone="secondary" numberOfLines={2}>
-          {site && site !== unitName ? unitName : 'Current visit'}
+        <Text variant="footnote" chrome style={[styles.flex, dark && styles.barDetail]} tone="secondary" numberOfLines={2}
+          accessibilityLabel={unit.spoken ?? undefined}>
+          {unit.caption || 'Current visit'}
         </Text>
         <VisitConnection savedVisit={savedVisit} draft={checkingDraft || instrument || !!editReading || resuming} />
       </View>

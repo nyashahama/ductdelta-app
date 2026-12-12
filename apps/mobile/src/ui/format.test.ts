@@ -1,4 +1,4 @@
-import { initials, equipmentName, jobStatusLook, percent, quantityText } from './format';
+import { initials, equipmentName, visitUnit, jobStatusLook, percent, quantityText } from './format';
 import { workTime } from './workTime';
 
 const { calendarDate, relativeTime } = workTime(Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -21,6 +21,27 @@ describe('format', () => {
     expect(percent(0.456)).toBe('46%');
     expect(equipmentName({ manufacturer_text: 'Fixture', model_text: 'Bench 4' })).toBe('Fixture Bench 4');
     expect(equipmentName(null)).toBeNull();
+  });
+
+  it('identifies the active equipment when two visits share a model and site', () => {
+    const asset = { manufacturer_text: 'Aurora Comfort', model_text: 'AR-48TC', site_name: 'Orchard', serial: 'AC2291047' };
+    expect(visitUnit(asset)).toEqual({
+      caption: 'AR-48TC · S/N AC2291047', spoken: 'Aurora Comfort AR-48TC. Serial number AC2291047',
+    });
+    expect(visitUnit({ ...asset, serial: 'AC2291048' }).caption).toBe('AR-48TC · S/N AC2291048');
+    expect(visitUnit({ ...asset, serial: '  ' }).caption).toBe('Aurora Comfort AR-48TC');
+    expect(visitUnit({ ...asset, site_name: undefined }).caption).toBe('S/N AC2291047');
+    expect(visitUnit({ ...asset, site_name: undefined, serial: null }).caption).toBeNull();
+    expect(visitUnit(undefined).caption).toBeNull();
+  });
+
+  it('keeps the unit suffix in the compact preview and the full number for voice readers', () => {
+    const serial = 'ABC12345'.repeat(11) + '3904Z5X11042';
+    const asset = { site_name: 'Orchard', manufacturer_text: 'Air', model_text: 'EX'.repeat(49), serial };
+    const ref = visitUnit(asset);
+    expect(ref.caption).toMatch(/S\/N …3904Z5X11042$/);
+    expect(ref.caption!.length).toBeLessThan(34);
+    expect(ref.spoken).toBe(`Air ${asset.model_text}. Serial number ${serial}`);
   });
 
   it('names calendar days, with the year only when it differs', () => {

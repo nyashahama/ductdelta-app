@@ -1,4 +1,4 @@
-import type { JobStatus, Outcome, Quantity, SessionStatus, Tenant } from '@/api/schemas';
+import type { Asset, JobStatus, Outcome, Quantity, SessionStatus, Tenant } from '@/api/schemas';
 import { companyEquivalent, readingInputText, unitLabel } from '@/features/session/units';
 
 import type { ChipTone } from './Chip';
@@ -65,6 +65,27 @@ export function equipmentName(asset: { manufacturer_text: string; model_text: st
     return null;
   }
   return `${asset.manufacturer_text} ${asset.model_text}`.trim();
+}
+
+type VisitAsset = Pick<Asset, 'manufacturer_text' | 'model_text' | 'serial' | 'site_name'>;
+
+/** The title already identifies the equipment when there is no site name.
+ * Reserve room for the serial suffix beside a long model and leave the
+ * complete identifiers on the job and in the screen reader label. */
+export function visitUnit(asset: VisitAsset | null | undefined) {
+  const name = equipmentName(asset);
+  const site = asset?.site_name?.trim();
+  const unit = site && name !== site ? name : null;
+  const serial = asset?.serial?.trim();
+  if (!asset || !serial) return { caption: unit, spoken: unit };
+  const digits = Array.from(serial);
+  const model = unit ? Array.from(asset.model_text.trim()) : [];
+  const modelLabel = model.length > 12 ? model.slice(0, 11).join('') + '…' : model.join('');
+  const number = digits.length > 14 ? '…' + digits.slice(-12).join('') : serial;
+  return {
+    caption: [modelLabel, `S/N ${number}`].filter(Boolean).join(' · '),
+    spoken: [unit, `Serial number ${serial}`].filter(Boolean).join('. '),
+  };
 }
 
 export const skipReasonLabels = {
