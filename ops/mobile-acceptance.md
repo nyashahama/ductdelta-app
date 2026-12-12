@@ -11,8 +11,8 @@ revision, device, OS, network conditions and result of each run.
    jobs list and search, in-progress jobs first on Day, history by completion
    date, site addresses and revisions, unit lookup by make and serial, manual
    model IDs, scoped nameplate and visit photo previews, history access
-   flags, voice symptom preview, equipment checks at start and close, and references
-   to earlier answers and proposals during replay. Keep supporting the prior
+   flags, voice symptom preview, equipment checks at start and close, and
+   the expected result and proposal checks during replay. Keep supporting the prior
    app while its users update. See [08 Interfaces](../design/08-interfaces.md).
 2. Use `com.ductdelta.mobile` for both the Android package and iOS bundle.
    The EAS `production` profile reads the production environment. Supply
@@ -74,6 +74,8 @@ without losing the edit.
 | Reopen photos in the visit log and completed transcript | Zoom a pending photo offline. Reconnect, step through the fault photos and retry a failed preview. Check that the previous image clears and a different account cannot open it. |
 | Enter 5.01 in quick succession and repeat with enlarged text | All four taps register. The number and decimal keys stay in place when the range appears. A changed value requires a new confirmation before recording an unusual result. |
 | Enter a reading and return from Day | The draft, unit and safety notes remain. Review an unusual reading, correct it twice and check the visit log. Decline a suggestion, request another step and write a finding yourself. |
+| Edit an earlier reading on two phones | Use the same account. Take the first phone offline and change 2.1 to 3.1 µF. Save 4.1 µF on the other phone. Reconnect with the first editor open. Check both values and review the new result. Repeat after saving offline. Recover 3.1 µF in Needs attention and verify 4.1 µF remains on the server. Try a typed answer too. |
+| Use Android Back in a correction | Return from the keypad to the editor, then to the check. Confirm the original reading and the job remain unchanged. |
 | Simulate an assistant outage in an isolated test environment | Retry, use the unit manual or record the repair directly. A stopped assistant must leave the technician a way to finish the visit. |
 | Close a visit offline and reconnect | The phone distinguishes a saved report from a confirmed close. Verify the unit, parts, refrigerant, readings and summary in History. Check the paste result in a test field. |
 | Change the assigned unit before a queued repair sends | No repair attaches to the replacement unit. Review and copy the refused report in Needs attention. Check retry and discard separately. |
