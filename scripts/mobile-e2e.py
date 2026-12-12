@@ -2295,11 +2295,25 @@ def field_day(page, context):
     shot(page, "14-conclusion")
     assert page.get_by_test_id("reject-conclusion").evaluate("el => el.offsetHeight >= 48 && el.offsetWidth >= 48")
     audit(page, "conclusion")
+    step("open the manual from the suggested repair and return to its details")
+    page.get_by_role("button", name="Details about the suggested cause").click()
+    part = page.get_by_text("CAP-4505", exact=True)
+    expect(part).to_be_visible()
+    page.get_by_role("button", name="AR-48 Service Manual p.4", exact=True).click()
+    expect(page).to_have_url(base + "/page/" + manual["id"])
+    expect(close).to_have_count(0)
+    page.get_by_test_id("page-tab").click()
+    shot(page, "14-source")
+    page.go_back()
+    expect(part).to_be_visible(timeout=WAIT)
+    close.click()
+    expect(page.get_by_test_id("accept-conclusion")).to_have_accessible_name("Accept & review")
 
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, diagnosed = api("GET", f"/v1/jobs/{day['diagnose_job']}", token)
     session_id = diagnosed["session"]["id"]
     _, diagnosis = api("GET", f"/v1/sessions/{session_id}", token)
+    assert not any(e["kind"] in {"conclusion_accepted", "conclusion_rejected"} for e in diagnosis["events"])
     assert [e["payload"]["text"] for e in diagnosis["events"] if e["kind"] == "note"] == notes
     feedback = [e["payload"] for e in diagnosis["events"] if e["kind"] == "feedback"]
     assert len(feedback) == 1 and not feedback[0]["request_alternative"], feedback

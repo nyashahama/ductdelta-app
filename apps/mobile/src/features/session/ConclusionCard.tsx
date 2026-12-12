@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -22,6 +23,7 @@ type Props = {
 };
 
 export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternative }: Props) {
+  const focused = useIsFocused();
   const [showDetail, setShowDetail] = useState(false);
   const responses = [...steps].reverse();
   const measurement = responses.find((step) => (step.correctedBy ?? step.response)?.kind === 'reading');
@@ -54,7 +56,7 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
         <Icon name="message-text-outline" size={20} tint={color.action.primary} />
         <Text variant="subhead" tone="action" style={styles.bold}>Ask for another check</Text>
       </PressableScale>
-      <Sheet visible={showDetail} title={conclusion.cause} subtitle="Suggested cause" onClose={() => setShowDetail(false)}>
+      <Sheet visible={showDetail && focused} title={conclusion.cause} subtitle="Suggested cause" onClose={() => setShowDetail(false)}>
         <Text variant="subhead" tone="secondary">{`${percent(conclusion.confidence)} confidence`}</Text>
         <Meter value={conclusion.confidence} label="Confidence" tone="verified" />
         <Text variant="body">{conclusion.action}</Text>

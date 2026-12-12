@@ -1068,6 +1068,9 @@ returns to the editor.
 In the visit log,
 show the complete step title, current answer and most recently replaced
 answer. Keep all earlier answers in order in the completed transcript.
+From the details of a suggested repair, a technician can open the cited
+manual page or past repair. Hide the sheet while that record is open.
+Back returns to the same suggestion without submitting a decision.
 Accepting or rejecting a proposal names its card sequence, even offline.
 Only an explicit acceptance of the current proposal counts on a repair.
 Name that action Accept & review. Returning to a saved repair from the
