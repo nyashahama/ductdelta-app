@@ -1036,8 +1036,10 @@ selector sits below the digits. On short phones with large text, use a
 unit button beside the value to keep the decimal key clear of Record.
 Expand choices on request and keep the digits when changing units. In
 the shortest windows the header can show the step number. Keep the full
-title in Help and available to screen readers. Twelve
-keys occupy four fixed rows of three, with at least 64 dp per key. Process
+title in Help and available to screen readers. Keep the whole quantity
+on the display. For a long reading at large text, shorten the action
+and include the full value and unit in its accessibility hint.
+Twelve keys occupy four fixed rows of three, with at least 64 dp per key. Process
 even rapid sequences of digits in order. A tap on Record while a new value
 is still being drawn must never send the previous reading. The expected
 value and an available range comparison stay beside the reading. Reserve

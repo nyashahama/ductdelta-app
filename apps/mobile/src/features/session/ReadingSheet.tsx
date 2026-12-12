@@ -75,8 +75,13 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
     : fixedUnit ? 'Back to repair' : 'Back to diagnosis';
   // At large text sizes or in a shallow window the display must also scroll.
   const pinned = available >= 470 && fontScale <= 1.35;
-  const maxFont = largeText ? 30 : tight ? 38 : short ? 42 : compact ? 60 : 78;
+  const maxFont = largeText ? 26 : tight ? 38 : short ? 42 : compact ? 60 : 78;
   const fontSize = valueWidth && text ? Math.max(14, Math.min(maxFont, (valueWidth - 65) / (text.length * (2 / 3) * fontScale))) : maxFont;
+
+  const measurement = `${text} ${unitLabel(unit)}`;
+  const shortAction = largeText && (measurement.length > 6 || width / fontScale < 205);
+  const verb = check.kind === 'impossible' ? 'Invalid' : title ? 'Save' : 'Record';
+  const action = value === null || shortAction ? `${verb} reading` : `${verb}${check.kind === 'impossible' ? ' ·' : ''} ${measurement}`;
 
   function change(next: string, nextUnit: Unit) {
     latest.current = { text: next, unit: nextUnit, confirmed: false };
@@ -112,7 +117,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   // Reserve the comparison row before the first digit. Moving the decimal
   // point under a gloved finger can change the order of magnitude.
   const status = gauge ? (
-    <View style={[styles.status, { minHeight: Math.max(tight ? 20 : 24, (short ? 17 : 20) * fontScale) }]}>
+    <View style={[styles.status, { minHeight: Math.max(tight ? 20 : 24, Math.ceil((short ? 17 : 20) * fontScale) + 1) }]}>
       {gauge.status && <>
         <View style={[styles.dot, { backgroundColor: gauge.outside ? '#FF6B29' : '#91F5D0' }]} />
         <Text variant={short ? 'footnote' : 'subhead'} tone="inverse" style={[styles.strong, styles.difference]}>{gauge.status}</Text>
@@ -128,7 +133,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
       </View>
       <View style={styles.display}>
         <View style={styles.amount} onLayout={({ nativeEvent }) => setValueWidth(nativeEvent.layout.width)}>
-          <Text variant="display2" tone="inverse" style={[styles.value, { fontSize, lineHeight: maxFont + 10, letterSpacing: -fontSize * 0.05 }]}
+          <Text variant="display2" tone="inverse" style={[styles.value, { fontSize, lineHeight: largeText ? 32 : maxFont + 10, letterSpacing: -fontSize * 0.05 }]}
             numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite" accessibilityLabel={text || 'No reading entered'} testID="reading-value">
             {text || '—'}
           </Text>
@@ -157,7 +162,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
         <View style={styles.screen}>
           <View style={[styles.header, compact && { minHeight: tight ? 48 : 56 }]}>
             <IconButton icon="arrow-left" label={backLabel} onPress={back} />
-            <Text variant={largeText ? 'smallStrong' : 'headline'} align="center" accessibilityRole="header" numberOfLines={2} style={styles.flex}
+            <Text variant={largeText ? 'smallStrong' : 'headline'} align="center" accessibilityRole="header" numberOfLines={largeText && available >= 525 ? 3 : 2} style={styles.flex}
               accessibilityLabel={help ? 'Reading help' : title ?? card.title}>
               {help ? 'Reading help' : title ?? (largeText && available < 510 ? `Step ${card.step_number}` : card.title)}
             </Text>
@@ -225,11 +230,12 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
             {help ?
               <Button label="Back to keypad" icon="keyboard-outline" size="large" style={tight && styles.tightControl} block onPress={back} /> :
               check.kind === 'unusual' && !confirmed && !unchanged ?
-                <Button label="Check unusual value" iconRight="arrow-down" variant="secondary" size="large" style={tight && styles.tightControl} block
+                <Button label={largeText ? 'Check value' : 'Check unusual value'} iconRight="arrow-down" variant="secondary" size="large" style={tight && styles.tightControl} block
                   onPress={() => scroller.current?.scrollTo({ y: warningTop.current, animated: false })} /> :
               <Button
                 style={tight && styles.tightControl}
-                label={check.kind === 'impossible' ? `Invalid · ${text} ${unitLabel(unit)}` : value !== null ? `${title ? 'Save' : 'Record'} ${text} ${unitLabel(unit)}` : 'Record reading'}
+                label={action}
+                accessibilityHint={shortAction && value !== null ? measurement : undefined}
                 iconRight={canSubmit ? 'arrow-right' : undefined}
                 size="large"
                 block

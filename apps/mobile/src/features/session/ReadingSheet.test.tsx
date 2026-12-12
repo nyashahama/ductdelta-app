@@ -65,6 +65,17 @@ it('can dismiss unit choices and recover from an incompatible unit without losin
   expect(screen.getByTestId('record-reading')).toBeEnabled();
 });
 
+it('keeps a long quantity readable without repeating it across two lines of the short keypad action', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 520, scale: 1.375, fontScale: 1.5 });
+  const submit = jest.fn();
+  await render(<ReadingSheet visible card={card} initialText="21.5962416" onClose={jest.fn()} onSubmit={submit} />);
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('21.5962416');
+  const record = screen.getByRole('button', { name: 'Record reading' });
+  expect(record).toHaveProp('accessibilityHint', '21.5962416 °C');
+  await fireEvent.press(record);
+  expect(submit).toHaveBeenCalledWith({ value: 21.5962416, unit: 'degC' }, false);
+});
+
 it('keeps consecutive keypad events in order before the next frame and saves the displayed amount', async () => {
   const submit = jest.fn();
   const draft = jest.fn();
