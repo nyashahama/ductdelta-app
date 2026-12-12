@@ -1,3 +1,4 @@
+import { ApiError, recordUnavailable } from '@/api/errors';
 import type { JobDetail, Session, User } from '@/api/schemas';
 import { parseBody, UnitPreviewSchema, type OutboxRow, type UnitPreview } from '@/offline/outbox';
 
@@ -68,8 +69,13 @@ export type JobView = {
  * Lays changes still in the outbox over the server's copy of a job, so the
  * screen shows what the technician did even before it syncs.
  */
-export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt: string } }) | undefined, rows: OutboxRow[]): JobView | null {
+export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt: string } }) | undefined, rows: OutboxRow[], error?: unknown): JobView | null {
   const creation = rows.find((r) => r.method === 'POST' && r.path === '/v1/jobs' && r.resource_id === id);
+  if (recordUnavailable(error)) {
+    // An unsent new job has no server copy. Only show what this phone saved.
+    if (!creation || !(error instanceof ApiError) || error.status !== 404) return null;
+    server = undefined;
+  }
   let job: JobDetail | null = server ?? null;
   if (!job && creation) {
     const body = parseBody(creation);

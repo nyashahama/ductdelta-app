@@ -293,6 +293,12 @@ def review_refused_report(page, context, replacement):
     page.get_by_role("button", name=re.compile("^Review unsent report")).click()
     expect(page.get_by_text("Secured reception air grille", exact=True)).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("attention-retry")).to_have_count(0)
+    expect(page.get_by_text("Work completed", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Copy report", exact=True).click()
+    expect(page.get_by_text("Report copied", exact=True)).to_be_visible(timeout=WAIT)
+    copied = page.evaluate("navigator.clipboard.readText()")
+    assert "Secured reception air grille" in copied and "Loose grille" in copied
+    assert job_id not in copied and "brain" not in copied and "expected_asset_id" not in copied
     shot(page, "20f-refused-report")
     audit(page, "review unsent report")
     _, changed = api("GET", job_path, token)

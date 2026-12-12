@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/errors';
 import type { JobDetail } from '@/api/schemas';
 import type { OutboxRow } from '@/offline/outbox';
 
@@ -88,6 +89,17 @@ describe('jobView', () => {
     expect(jobView(jobId, server, [guided])?.refusedReport).toBeUndefined();
     expect(jobView(jobId, active, [{ ...guided, status: 'pending' }])?.refusedReport).toBeUndefined();
     expect(jobActions(jobView(jobId, active, [guided])!, { role: 'tech', id: 't' }).open).toBe(true);
+  });
+
+  it('shows only local evidence for a refused creation that has no server record', () => {
+    const missing = new ApiError(404, null);
+    const create = row(1, 'POST', '/v1/jobs', { id: jobId, reported_fault: 'My unsent job' }, jobId, 'needs_attention');
+    const view = jobView(jobId, server, [create], missing);
+    expect(view?.rejectedChange).toBe(create.id);
+    expect(view?.job.reported_fault).toBe('My unsent job');
+    expect(jobView(jobId, server, [], missing)).toBeNull();
+    expect(jobView(jobId, server, [], new ApiError(403, null))).toBeNull();
+    expect(jobView(jobId, server, [create], new ApiError(403, null))).toBeNull();
   });
 
   it('notices a queued cancellation until the server refuses it', () => {

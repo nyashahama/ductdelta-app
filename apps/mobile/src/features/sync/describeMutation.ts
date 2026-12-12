@@ -84,13 +84,16 @@ export function describeMutation(row: Pick<OutboxRow, 'method' | 'path' | 'body_
 }
 
 /** Why the server refused it, and what that means for the technician. */
-export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_error'>): string {
+export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_error'> & { path?: string }): string {
   if (row.last_error?.startsWith('file_missing:')) {
     return 'The photo or recording is missing from this phone. Add it again from the visit.';
   }
   switch (row.last_status_code) {
     case 409:
     case 412:
+      if (row.path?.endsWith('/close')) {
+        return 'The server couldn’t apply this report. Check the job and unit before recording the repair again. You can copy the report below.';
+      }
       return 'This was changed on the server after you saved yours. Show your lead the details, or drop yours.';
     case 424:
       return 'Waiting on an earlier change that needs attention. Fix that one first.';
@@ -116,6 +119,16 @@ export function serverMessage(lastError: string | null): string | null {
 export function canRetry(row: OutboxRow, attention: OutboxRow[] = []): boolean {
   if ([409, 410, 412, 413].includes(row.last_status_code ?? 0)) return false;
   return row.last_status_code !== 424 || !attention.some(other => other.resource_id === row.resource_id && other.seq < row.seq);
+}
+
+export function reportFields(fix: unknown, formatTime: (iso: string) => string): [string, string][] {
+  const labels: Record<string, string> = {
+    action: 'work_completed',
+    accepted_brain_conclusion: 'accepted_diagnosis',
+    parts_used: 'part',
+    notes: 'service_notes',
+  };
+  return readableFields(Object.fromEntries(Object.entries(record(fix)).map(([key, value]) => [labels[key] ?? key, value])), formatTime);
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -8,7 +8,7 @@ import Animated, { FadeOut, LinearTransition, ReduceMotion } from 'react-native-
 import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
-import { canRetry, describeMutation, describeProblem, readableFields, serverMessage } from '@/features/sync/describeMutation';
+import { canRetry, describeMutation, describeProblem, readableFields, reportFields, serverMessage } from '@/features/sync/describeMutation';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -54,15 +54,18 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
   const said = serverMessage(row.last_error);
   const body = parseBody(row);
   const note = body.kind === 'note' ? label.detail : null;
-  const yours = open ? readableFields(body, dateTime) : [];
+  const report = row.path.endsWith('/close') ? reportFields(body.fix_record, dateTime) : [];
+  const yours = open ? (report.length ? report : readableFields(body, dateTime)) : [];
 
-  async function copyNote() {
-    if (!note) return;
+  async function copyDetails() {
+    const text = note ?? report.map(([label, value]) => `${label}: ${value}`).join('\n');
+    if (!text) return;
+    const failed = note ? 'Could not copy the note' : 'Could not copy the report. Select the text in the details.';
     try {
-      const copied = await Clipboard.setStringAsync(note, { android: { isSensitive: true } });
-      toast(copied ? 'Note copied' : 'Could not copy the note');
+      const copied = await Clipboard.setStringAsync(text, { android: { isSensitive: true } });
+      toast(copied ? (note ? 'Note copied' : 'Report copied') : failed);
     } catch {
-      toast('Could not copy the note');
+      toast(failed);
     }
   }
   const theirs = !open || current === null ? [] : readableFields(current, dateTime);
@@ -103,6 +106,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
         style={styles.disclosure}
         testID="attention-details"
       />
+      {report.length > 0 && <Button label="Copy report" icon="content-copy" block onPress={() => void copyDetails()} />}
       <View style={styles.row}>
         {retry ? (
           <Button
@@ -118,7 +122,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
             testID="attention-retry"
           />
         ) : null}
-        {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyNote()} style={styles.flex} /> : null}
+        {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyDetails()} style={styles.flex} /> : null}
         <Button label={note ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" disabled={busy} onPress={onDiscard} style={styles.flex} testID="attention-discard" />
       </View>
     </Animated.View>

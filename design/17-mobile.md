@@ -395,6 +395,10 @@ needs review. A rejected unit change leaves the confirmed unit in place.
 Mark a refused manual or current session report on Day. On that job and
 active visit, open the exact unsent report first, with its details expanded.
 Keep the visit available while the technician reviews the refusal.
+Show the report in field language. Let the technician copy their work
+without IDs. Copying neither discards the original nor submits a new one.
+A missing server record for a new, unsent job shows the local entry alone.
+Never reveal a cached server job after access is denied.
 A manual report opened directly can return to its job before submission
 and to Day from the receipt, even without navigation history.
 Day, job details and repair forms use the same pending unit and site, even

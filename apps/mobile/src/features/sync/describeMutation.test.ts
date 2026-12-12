@@ -1,6 +1,6 @@
 import type { OutboxRow } from '@/offline/outbox';
 
-import { canRetry, describeMutation, describeProblem, readableFields, serverMessage } from './describeMutation';
+import { canRetry, describeMutation, describeProblem, readableFields, reportFields, serverMessage } from './describeMutation';
 
 function row(overrides: Partial<OutboxRow>): OutboxRow {
   return {
@@ -78,6 +78,18 @@ describe('canRetry', () => {
     expect(canRetry(row({ last_status_code: 422 }))).toBe(true);
     expect(canRetry(row({ last_status_code: 424 }))).toBe(true);
   });
+});
+
+it('keeps a refused report readable and usable outside the app without internal labels or IDs', () => {
+  const report = { id: '0190a6e4-0000-7000-8000-000000000001', root_cause: 'Loose grille', action: 'Fastened the grille',
+    accepted_brain_conclusion: false, parts_used: [{ part_number: 'AC-22', quantity: 2 }], notes: 'Inspected all rooms' };
+  expect(reportFields(report, s => s)).toEqual([
+    ['Root cause', 'Loose grille'], ['Work completed', 'Fastened the grille'], ['Accepted diagnosis', 'no'],
+    ['Part 1 › part number', 'AC-22'], ['Part 1 › quantity', '2'], ['Service notes', 'Inspected all rooms'],
+  ]);
+  for (const path of ['/v1/jobs/job/close', '/v1/sessions/session/close']) {
+    expect(describeProblem(row({ path, last_status_code: 409 }))).toMatch(/check the job and unit/i);
+  }
 });
 
 describe('readableFields', () => {
