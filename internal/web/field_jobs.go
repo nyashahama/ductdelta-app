@@ -46,6 +46,14 @@ func (h fieldHandlers) jobPage(r *http.Request, filter domain.JobFilter) (jobPag
 func (h fieldHandlers) listJobs(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	filter := domain.JobFilter{Status: domain.JobStatus(query.Get("status")), Query: query.Get("q")}
+	switch query.Get("include") {
+	case "":
+	case "details":
+		filter.Details = true
+	default:
+		WriteProblem(w, r, domain.ErrBadRequest)
+		return
+	}
 	switch query.Get("assigned") {
 	case "", "anyone":
 	case "me":

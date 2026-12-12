@@ -45,22 +45,28 @@ func (q *Queries) FieldAssetExists(ctx context.Context, id pgtype.UUID) (bool, e
 }
 
 const fieldJobFixIDs = `-- name: FieldJobFixIDs :many
-SELECT id FROM fix_records WHERE job_id = $1 ORDER BY confirmed_at DESC, id DESC
+SELECT job_id, id FROM fix_records WHERE job_id = ANY($1::uuid[])
+ORDER BY job_id, confirmed_at DESC, id DESC
 `
 
-func (q *Queries) FieldJobFixIDs(ctx context.Context, jobID pgtype.UUID) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, fieldJobFixIDs, jobID)
+type FieldJobFixIDsRow struct {
+	JobID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+func (q *Queries) FieldJobFixIDs(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobFixIDsRow, error) {
+	rows, err := q.db.Query(ctx, fieldJobFixIDs, jobIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.UUID
+	var items []FieldJobFixIDsRow
 	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i FieldJobFixIDsRow
+		if err := rows.Scan(&i.JobID, &i.ID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -68,14 +74,14 @@ func (q *Queries) FieldJobFixIDs(ctx context.Context, jobID pgtype.UUID) ([]pgty
 	return items, nil
 }
 
-const fieldJobSessionHeader = `-- name: FieldJobSessionHeader :one
-SELECT s.id, s.job_id, s.status, s.created_at,
+const fieldJobSessionHeaders = `-- name: FieldJobSessionHeaders :many
+SELECT DISTINCT ON (s.job_id) s.id, s.job_id, s.status, s.created_at,
   (SELECT count(*) FROM session_events e WHERE e.session_id = s.id AND e.kind = 'step_card') AS step_count
-FROM sessions s WHERE s.job_id = $1
-ORDER BY (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC LIMIT 1
+FROM sessions s WHERE s.job_id = ANY($1::uuid[])
+ORDER BY s.job_id, (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC
 `
 
-type FieldJobSessionHeaderRow struct {
+type FieldJobSessionHeadersRow struct {
 	ID        pgtype.UUID
 	JobID     pgtype.UUID
 	Status    string
@@ -83,17 +89,30 @@ type FieldJobSessionHeaderRow struct {
 	StepCount int64
 }
 
-func (q *Queries) FieldJobSessionHeader(ctx context.Context, jobID pgtype.UUID) (FieldJobSessionHeaderRow, error) {
-	row := q.db.QueryRow(ctx, fieldJobSessionHeader, jobID)
-	var i FieldJobSessionHeaderRow
-	err := row.Scan(
-		&i.ID,
-		&i.JobID,
-		&i.Status,
-		&i.CreatedAt,
-		&i.StepCount,
-	)
-	return i, err
+func (q *Queries) FieldJobSessionHeaders(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobSessionHeadersRow, error) {
+	rows, err := q.db.Query(ctx, fieldJobSessionHeaders, jobIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FieldJobSessionHeadersRow
+	for rows.Next() {
+		var i FieldJobSessionHeadersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.JobID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.StepCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getFieldJob = `-- name: GetFieldJob :one

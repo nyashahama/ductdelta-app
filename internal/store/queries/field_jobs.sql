@@ -72,11 +72,12 @@ SET asset_id = coalesce(sqlc.narg(asset_id), jobs.asset_id),
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
--- name: FieldJobSessionHeader :one
-SELECT s.id, s.job_id, s.status, s.created_at,
+-- name: FieldJobSessionHeaders :many
+SELECT DISTINCT ON (s.job_id) s.id, s.job_id, s.status, s.created_at,
   (SELECT count(*) FROM session_events e WHERE e.session_id = s.id AND e.kind = 'step_card') AS step_count
-FROM sessions s WHERE s.job_id = sqlc.arg(job_id)
-ORDER BY (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC LIMIT 1;
+FROM sessions s WHERE s.job_id = ANY(sqlc.arg(job_ids)::uuid[])
+ORDER BY s.job_id, (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC;
 
 -- name: FieldJobFixIDs :many
-SELECT id FROM fix_records WHERE job_id = $1 ORDER BY confirmed_at DESC, id DESC;
+SELECT job_id, id FROM fix_records WHERE job_id = ANY(sqlc.arg(job_ids)::uuid[])
+ORDER BY job_id, confirmed_at DESC, id DESC;

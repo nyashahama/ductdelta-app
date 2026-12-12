@@ -21,6 +21,7 @@ type JobRecord struct {
 	OpenedAt      time.Time  `json:"opened_at"`
 	ClosedAt      *time.Time `json:"closed_at"`
 	Version       int        `json:"version"`
+	Details       *JobLinks  `json:"details,omitempty"`
 
 	// Priority participates in the keyset cursor. It is not part of the job resource.
 	Priority int32 `json:"-"`
@@ -33,13 +34,14 @@ type JobCursor struct {
 }
 
 type JobFilter struct {
-	Query  string
-	Mine   bool
-	Active bool
-	Status JobStatus
-	Asset  AssetID
-	Before JobCursor
-	Limit  int
+	Query   string
+	Details bool
+	Mine    bool
+	Active  bool
+	Status  JobStatus
+	Asset   AssetID
+	Before  JobCursor
+	Limit   int
 }
 
 type JobAction struct {
@@ -57,6 +59,11 @@ type JobUpdate struct {
 
 type JobDetail struct {
 	JobRecord
+	JobLinks
+}
+
+// JobLinks contains the same related records for a job on its own or in a workday.
+type JobLinks struct {
 	Asset        *AssetRecord   `json:"asset"`
 	Session      *SessionHeader `json:"session"`
 	FixRecordID  *FixRecordID   `json:"fix_record_id"`

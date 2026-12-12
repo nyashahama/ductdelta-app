@@ -511,6 +511,10 @@ paths:
       description: Techs see their own jobs; leads and admins see all.
       parameters:
         - { name: assigned, in: query, schema: { type: string, enum: [me, anyone] } }
+        - name: include
+          in: query
+          description: Include the same related records as a job detail read, in a details property on each job.
+          schema: { type: string, enum: [details] }
         - name: q
           in: query
           description: Literal case-insensitive substring of site, fault, work order, manufacturer, model or serial. Searches accessible jobs before pagination.
@@ -529,7 +533,14 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/Job' } }
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/Job' }
+                        - type: object
+                          properties:
+                            details: { $ref: '#/components/schemas/JobLinks' }
                   next_cursor: { type: [string, 'null'] }
     post:
       tags: [jobs]
@@ -1639,12 +1650,14 @@ components:
     JobDetail:
       allOf:
         - { $ref: '#/components/schemas/Job' }
-        - type: object
-          properties:
-            asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
-            session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
-            fix_record_id: { $ref: '#/components/schemas/NullableId', description: Latest confirmed fix record on this job. }
-            fix_record_ids: { type: array, items: { $ref: '#/components/schemas/Id' }, description: 'All fix records on this job, newest first (multiple when reopened).' }
+        - { $ref: '#/components/schemas/JobLinks' }
+    JobLinks:
+      type: object
+      properties:
+        asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
+        session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
+        fix_record_id: { $ref: '#/components/schemas/NullableId', description: Latest confirmed fix record on this job. }
+        fix_record_ids: { type: array, items: { $ref: '#/components/schemas/Id' }, description: 'All fix records on this job, newest first (multiple when reopened).' }
 
     SessionStatus:
       type: string

@@ -196,20 +196,22 @@ FROM assets JOIN sites s ON s.tenant_id = assets.tenant_id AND s.id = assets.sit
 LEFT JOIN equipment_models e ON e.id = assets.equipment_model_id
 LEFT JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE ($1::uuid IS NULL OR assets.id < $1)
-  AND ($2::uuid IS NULL OR assets.site_id = $2)
-  AND ($3::text = '' OR strpos(lower(s.name), lower($3)) > 0
-    OR strpos(lower(assets.manufacturer_text), lower($3)) > 0
-    OR strpos(lower(assets.model_text), lower($3)) > 0
-    OR strpos(lower(coalesce(assets.serial, '')), lower($3)) > 0)
+  AND ($2::uuid[] IS NULL OR assets.id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR assets.site_id = $3)
+  AND ($4::text = '' OR strpos(lower(s.name), lower($4)) > 0
+    OR strpos(lower(assets.manufacturer_text), lower($4)) > 0
+    OR strpos(lower(assets.model_text), lower($4)) > 0
+    OR strpos(lower(coalesce(assets.serial, '')), lower($4)) > 0)
 ORDER BY assets.id DESC
-LIMIT $4::bigint
+LIMIT $5::bigint
 `
 
 type ListFieldAssetsParams struct {
-	BeforeID   pgtype.UUID
-	SiteFilter pgtype.UUID
-	Query      string
-	PageSize   int64
+	BeforeID    pgtype.UUID
+	SelectedIds []pgtype.UUID
+	SiteFilter  pgtype.UUID
+	Query       string
+	PageSize    int64
 }
 
 type ListFieldAssetsRow struct {
@@ -224,6 +226,7 @@ type ListFieldAssetsRow struct {
 func (q *Queries) ListFieldAssets(ctx context.Context, arg ListFieldAssetsParams) ([]ListFieldAssetsRow, error) {
 	rows, err := q.db.Query(ctx, listFieldAssets,
 		arg.BeforeID,
+		arg.SelectedIds,
 		arg.SiteFilter,
 		arg.Query,
 		arg.PageSize,

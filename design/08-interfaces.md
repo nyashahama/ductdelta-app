@@ -16,6 +16,11 @@
   work order, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 200 characters. Apply assignment, asset and
   status filters before the existing cursor. Blank queries list all matches.
+- `GET /v1/jobs?include=details` adds a `details` object to each job on
+  the same scoped page. It includes the unit, current or latest session
+  header and confirmed report IDs, newest first, as in `GET /v1/jobs/{id}`.
+  Apply assignment and tenant checks before looking up related records.
+  Without this parameter the endpoint returns the compact list as before.
 - Mobile sends `X-App-Version`. Below the minimum supported version the server returns
   **426** with an upgrade message.
 - Validation: request bodies are decoded strictly (unknown fields rejected), then

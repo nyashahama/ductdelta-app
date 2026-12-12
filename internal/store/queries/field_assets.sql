@@ -24,6 +24,7 @@ FROM assets JOIN sites s ON s.tenant_id = assets.tenant_id AND s.id = assets.sit
 LEFT JOIN equipment_models e ON e.id = assets.equipment_model_id
 LEFT JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE (sqlc.narg(before_id)::uuid IS NULL OR assets.id < sqlc.narg(before_id))
+  AND (sqlc.narg(selected_ids)::uuid[] IS NULL OR assets.id = ANY(sqlc.narg(selected_ids)::uuid[]))
   AND (sqlc.narg(site_filter)::uuid IS NULL OR assets.site_id = sqlc.narg(site_filter))
   AND (sqlc.arg(query)::text = '' OR strpos(lower(s.name), lower(sqlc.arg(query))) > 0
     OR strpos(lower(assets.manufacturer_text), lower(sqlc.arg(query))) > 0

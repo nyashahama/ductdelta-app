@@ -448,6 +448,52 @@ func TestFieldRelinkAfterWrongUnit(t *testing.T) {
 	}
 }
 
+func TestFieldJobDetailsOnScopedPages(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	job := createFixJob(t, f)
+	sid, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d06")
+	if _, err := f.sessions.Start(ctx, f.tech, store.StartSession{ID: sid, JobID: job, Symptom: "Fan stops", Source: "typed"}); err != nil {
+		t.Fatal(err)
+	}
+	fix, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5d03")
+	input := domain.FixClose{SessionID: sid, Fix: domain.FixInput{ID: fix, RootCause: "Loose panel", Action: "Secured panel"}}
+	if _, _, err := f.app.CloseFix(ctx, f.tech, input, "close"); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5db1")
+	if _, _, err := f.app.CreateJob(ctx, f.lead, domain.JobInput{ID: other}, "lead"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Limit: 10})
+	if err != nil || len(rows) != 1 || rows[0].Details != nil {
+		t.Fatalf("default scoped page = %+v, %v", rows, err)
+	}
+	filter := domain.JobFilter{Limit: 10, Details: true}
+	rows, err = f.app.Jobs(ctx, f.tech, filter)
+	if err != nil || len(rows) != 1 || rows[0].ID != job || rows[0].Details == nil {
+		t.Fatalf("technician page = %+v, %v", rows, err)
+	}
+	d := rows[0].Details
+	if d.Asset == nil || d.Asset.SiteName != "Synthetic site" || d.Session == nil ||
+		d.Session.ID != sid || d.Session.Status != domain.SessionClosed || d.Session.JobID != job ||
+		d.FixRecordID == nil || *d.FixRecordID != fix || len(d.FixRecordIDs) != 1 || d.FixRecordIDs[0] != fix {
+		t.Fatalf("job details = %+v", d)
+	}
+	if rows, err = f.app.Jobs(ctx, f.other, filter); err != nil || len(rows) != 0 {
+		t.Fatalf("foreign page = %+v, %v", rows, err)
+	}
+	if rows, err = f.app.Jobs(ctx, f.lead, filter); err != nil || len(rows) != 2 || rows[0].ID != other ||
+		rows[0].Details == nil || rows[0].Details.Asset != nil || rows[0].Details.Session != nil ||
+		rows[0].Details.FixRecordIDs == nil || len(rows[0].Details.FixRecordIDs) != 0 || rows[1].Details.Asset == nil {
+		t.Fatalf("team page = %+v, %v", rows, err)
+	}
+	filter.Mine = true
+	if rows, err = f.app.Jobs(ctx, f.lead, filter); err != nil || len(rows) != 1 || rows[0].ID != other {
+		t.Fatalf("own page = %+v, %v", rows, err)
+	}
+}
+
 func TestFieldReopenedRepairKeepsItsEquipment(t *testing.T) {
 	f := openFieldTest(t)
 	ctx := t.Context()
