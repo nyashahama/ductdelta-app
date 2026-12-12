@@ -201,12 +201,43 @@ def manual_visit(page, context):
     queued = page.get_by_test_id(f"job-{job_id}")
     expect(queued).to_contain_text(site, timeout=WAIT)
     expect(queued).to_contain_text("Waiting to send")
+    queued.click()
+    page.get_by_test_id("close-without-session").click()
+    step("focus the first invalid repair field and record the manual repair offline")
+    cause = page.get_by_test_id("fix-root-cause")
+    action = page.get_by_test_id("fix-action")
+    save = page.get_by_test_id("submit-fix")
+    cause.fill("Clogged filter")
+    save.click()
+    expect(action).to_be_focused()
+    action.fill("Replaced the filter")
+    page.get_by_role("button", name="Parts", exact=True).click()
+    page.get_by_test_id("add-part").click()
+    page.get_by_label("Part number", exact=True).fill("FL-123")
+    qty = page.get_by_label("Qty", exact=True)
+    qty.fill("1.001")
+    save.click()
+    expect(qty).to_be_focused()
+    qty.fill("2")
+    page.get_by_label("Service notes", exact=True).fill("Checked airflow")
+    page.get_by_role("button", name="Fault codes", exact=True).click()
+    page.get_by_label("Add a fault code", exact=True).fill("e9")
+    shot(page, "20d-manual-repair")
+    audit(page, "manual repair")
+    save.click()
+    page.get_by_role("button", name="Back to jobs").click(timeout=WAIT)
+    expect(queued).to_contain_text("Closing", timeout=WAIT)
     context.set_offline(False)
     page.get_by_role("tab", name="Profile").click()
     expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, job = api("GET", f"/v1/jobs/{job_id}", token)
     assert job["asset"]["site_name"] == site and job["asset"]["serial"] == "SYNTH-481"
+    assert job["status"] == "closed" and len(job["fix_record_ids"]) == 1, job
+    _, fix = api("GET", "/v1/fix-records/" + job["fix_record_id"], token)
+    assert fix["asset_id"] == job["asset_id"] and fix["root_cause"] == "Clogged filter"
+    assert fix["parts_used"][0]["quantity"] == 2 and fix["notes"] == "Checked airflow"
+    assert fix["fault_codes"] == ["E9"], fix
 
 
 def field_day(page, context):

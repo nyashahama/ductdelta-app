@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
 import { Button, color, Icon, IconButton, ListRow, PressableScale, radius, SectionHeader, space, Text, TextField } from '@/ui';
 
 import { refForParts } from './fixRecord';
-import { fixLimits, rowKey, type FixErrors, type FixForm } from './fixForm';
+import { enteredCodes, fixLimits, rowKey, validateFix, type FixErrors, type FixForm } from './fixForm';
 
 type Props = {
   form: FixForm;
@@ -19,22 +19,33 @@ type Props = {
 
 const layout = LinearTransition.duration(200).reduceMotion(ReduceMotion.System);
 
-export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mode = 'repair' }: Props) {
-  const [code, setCode] = useState('');
+export function FixRecordForm({ form, onChange, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+  const code = form.pendingCode ?? '';
+  const first = useRef<TextInputInstance>(null);
+  const errors = Object.keys(submitted).length ? validateFix(form, { symptomRequired: symptom === 'required' }) : {};
+  const firstKey = Object.keys(errors)[0];
+  useEffect(() => {
+    // Focus only on a save attempt. Typing must not jump to the next field.
+    if (Object.keys(submitted).length) first.current?.focus();
+  }, [submitted]);
+
+  function rowError(section: 'parts' | 'refrigerant', key: string, field: string) {
+    const error = errors[section];
+    if (error?.key !== key || error.field !== field) return {};
+    return { ref: firstKey === section ? first : undefined, error: error.message };
+  }
   const [gas, setGas] = useState(false);
   const [materials, setMaterials] = useState(false);
-  const [codes, setCodes] = useState(false);
-  const materialsText = refForParts(form.parts.filter((part) => part.part_number.trim()).map((part) => ({ ...part, quantity: Number(part.quantity) })));
+  const [codes, setCodes] = useState(!!code);
+  const showCodes = codes || !!errors.fault_codes;
+  const materialsText = refForParts(form.parts.filter((part) => part.part_number.trim()).map((part) => ({ ...part, quantity: Number(part.quantity.replace(',', '.')) })));
   const showMaterials = materials || !!errors.parts;
   const showGas = gas || !!errors.refrigerant;
   const set = (patch: Partial<FixForm>) => onChange({ ...form, ...patch });
 
   function addCode() {
-    const value = code.trim().toUpperCase();
-    if (value && !form.fault_codes.includes(value) && form.fault_codes.length < fixLimits.faultCodes) {
-      set({ fault_codes: [...form.fault_codes, value] });
-    }
-    setCode('');
+    const values = enteredCodes(form);
+    if (values.length <= fixLimits.faultCodes) set({ fault_codes: values, pendingCode: '' });
   }
 
   return (
@@ -47,6 +58,7 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
           multiline
           maxLength={fixLimits.symptom}
           hint={symptom === 'optional' ? (symptomHint ?? 'Optional') : undefined}
+          ref={firstKey === 'symptom' ? first : undefined}
           error={errors.symptom}
           testID="fix-symptom"
         />
@@ -58,6 +70,7 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
         multiline
         maxLength={fixLimits.root_cause}
         placeholder="e.g. Run capacitor failed open"
+        ref={firstKey === 'root_cause' ? first : undefined}
         error={errors.root_cause}
         style={styles.causeInput}
         testID="fix-root-cause"
@@ -69,6 +82,7 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
         multiline
         maxLength={fixLimits.action}
         placeholder="e.g. Replaced the capacitor and confirmed amp draw"
+        ref={firstKey === 'action' ? first : undefined}
         error={errors.action}
         style={styles.actionInput}
         testID="fix-action"
@@ -96,6 +110,7 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
                 <View style={styles.wide}>
                   <TextField
                     label="Part number"
+                    {...rowError('parts', part.key, 'part_number')}
                     value={part.part_number}
                     onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, part_number: text } : p)) })}
                     autoCapitalize="characters"
@@ -106,6 +121,7 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
                 <View style={styles.narrow}>
                   <TextField
                     label="Qty"
+                    {...rowError('parts', part.key, 'quantity')}
                     value={part.quantity}
                     onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, quantity: text } : p)) })}
                     keyboardType="decimal-pad"
@@ -122,11 +138,6 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
               />
             </Animated.View>
           ))}
-          {errors.parts ? (
-            <Text variant="callout" tone="danger">
-              {errors.parts}
-            </Text>
-          ) : null}
           {form.parts.length < fixLimits.parts ? (
             <Button
               label="Add part"
@@ -159,6 +170,8 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
               </View>
               <TextField
                 label="Type"
+                maxLength={20}
+                {...rowError('refrigerant', entry.key, 'refrigerant')}
                 value={entry.refrigerant}
                 onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, refrigerant: text } : r)) })}
                 autoCapitalize="characters"
@@ -169,6 +182,7 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
                 <View style={styles.flex}>
                   <TextField
                     label="Recovered (lb)"
+                    {...rowError('refrigerant', entry.key, 'recovered')}
                     value={entry.recovered}
                     onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, recovered: text } : r)) })}
                     keyboardType="decimal-pad"
@@ -178,6 +192,7 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
                 <View style={styles.flex}>
                   <TextField
                     label="Charged (lb)"
+                    {...rowError('refrigerant', entry.key, 'charged')}
                     value={entry.charged}
                     onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, charged: text } : r)) })}
                     keyboardType="decimal-pad"
@@ -187,11 +202,6 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
               </View>
             </Animated.View>
           ))}
-          {errors.refrigerant ? (
-            <Text variant="callout" tone="danger">
-              {errors.refrigerant}
-            </Text>
-          ) : null}
           {form.refrigerant.length < fixLimits.refrigerant ? (
             <Button
               label="Add refrigerant"
@@ -209,9 +219,9 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
         title={mode === 'repair' ? 'Fault codes' : 'Codes & notes'}
         subtitle={form.fault_codes.length ? form.fault_codes.join(' · ') : form.notes && mode !== 'repair' ? form.notes : undefined}
         onPress={() => setCodes(!codes)}
-        trailing={<Icon name={codes ? 'chevron-up' : 'chevron-right'} size={20} tint={color.text.secondary} />}
+        trailing={<Icon name={showCodes ? 'chevron-up' : 'chevron-right'} size={20} tint={color.text.secondary} />}
       />
-      {codes ? (
+      {showCodes ? (
         <View style={styles.root}>
           <SectionHeader title="Fault codes" />
           {form.fault_codes.length > 0 ? (
@@ -238,7 +248,9 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
               <TextField
                 label="Add a fault code"
                 value={code}
-                onChangeText={setCode}
+                ref={firstKey === 'fault_codes' ? first : undefined}
+                error={errors.fault_codes}
+                onChangeText={pendingCode => set({ pendingCode })}
                 onSubmitEditing={addCode}
                 autoCapitalize="characters"
                 autoCorrect={false}
@@ -247,7 +259,7 @@ export function FixRecordForm({ form, onChange, errors, symptom, symptomHint, mo
                 placeholder="e.g. E4"
               />
             </View>
-            <Button label="Add" variant="secondary" onPress={addCode} disabled={!code.trim()} style={styles.addButton} />
+            <Button label="Add" variant="secondary" onPress={addCode} disabled={!code.trim() || form.fault_codes.length >= fixLimits.faultCodes} style={styles.addButton} />
           </View>
           {mode !== 'repair' ? <TextField label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
         </View>

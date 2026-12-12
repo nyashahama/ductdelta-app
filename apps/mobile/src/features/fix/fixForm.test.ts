@@ -30,8 +30,8 @@ describe('validateFix', () => {
       refrigerant: [{ key: 'b', refrigerant: 'freon', recovered: '-1', charged: 'x' }],
     };
     expect(validateFix(bad, { symptomRequired: false })).toEqual({
-      parts: 'Each part needs a part number and a quantity above zero.',
-      refrigerant: 'Use a refrigerant like R-410A and pounds of zero or more.',
+      parts: { key: 'a', field: 'part_number', message: expect.any(String) },
+      refrigerant: { key: 'b', field: 'refrigerant', message: expect.any(String) },
     });
   });
 });
@@ -83,4 +83,25 @@ describe('helpers', () => {
       ].join('\n'),
     );
   });
+});
+
+it.each(['0', '1.001', '100000000', '-2', '1e3', '9'.repeat(320)])('refuses a server-invalid part quantity %s', quantity => {
+  const form = { ...filled, parts: [{ ...filled.parts[0]!, quantity }] };
+  expect(validateFix(form, { symptomRequired: false }).parts).toBeTruthy();
+});
+
+it.each([['0', '0'], ['-1', '1'], ['0', '1.001'], ['1000000', '1']])('checks both refrigerant amounts before queueing %s and %s', (recovered, charged) => {
+  const form = { ...filled, refrigerant: [{ ...filled.refrigerant[0]!, recovered, charged }] };
+  expect(validateFix(form, { symptomRequired: false }).refrigerant).toBeTruthy();
+});
+
+it('accepts decimal keypad commas and keeps a final typed fault code even if Add was not pressed', () => {
+  const form = { ...filled, pendingCode: ' e9 ', parts: [{ ...filled.parts[0]!, quantity: '99999999.99' }],
+    refrigerant: [{ ...filled.refrigerant[0]!, recovered: '999999,99', charged: ',25' }] };
+  expect(validateFix(form, { symptomRequired: false })).toEqual({});
+  const input = toFixInput(form, { id: 'repair', accepted: false });
+  expect(input.refrigerant[0]).toMatchObject({ recovered_lb: 999999.99, charged_lb: 0.25 });
+  expect(input.parts_used[0]?.quantity).toBe(99999999.99);
+  expect(input.fault_codes).toEqual(['E4', 'E9']);
+  expect(toFixInput({ ...form, pendingCode: 'e4' }, { id: 'repair', accepted: false }).fault_codes).toEqual(['E4']);
 });

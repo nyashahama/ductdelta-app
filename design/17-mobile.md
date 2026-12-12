@@ -350,6 +350,12 @@ the job update. While replacing a unit, wait for confirmation
 before starting a diagnosis or closing against it. A previous repair locks
 the unit. An abandoned diagnosis by itself does not.
 
+When saving a repair, expand the affected section and focus the first
+invalid field. Accept a decimal point or comma. Check the server's part
+and refrigerant limits and two-decimal precision on the phone. A refrigerant
+entry needs a positive amount recovered or charged. Include the last typed
+fault code on save even when the technician has not pressed Add.
+
 Closing without a diagnosis includes the reviewed unit as `expected_asset_id`.
 Check it against the locked job on the server. An absent or different unit
 returns 409 and keeps the report for review. Older requests without this

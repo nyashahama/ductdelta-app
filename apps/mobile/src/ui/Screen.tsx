@@ -58,7 +58,8 @@ export function Screen({
           accessibilityLabel={scrollLabel}
           contentContainerStyle={[padding, { paddingBottom: footer ? space.xxl : insets.bottom + space.xxxl }]}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          // On web even scrolling a programmatically focused input into view dismisses it.
+          keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
           refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={color.action.primary} colors={[color.action.primary]} /> : undefined}
         >
           {children}

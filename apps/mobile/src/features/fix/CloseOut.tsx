@@ -58,7 +58,7 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
     const found = validateFix(report, { symptomRequired: symptom === 'required' });
     setErrors(found);
     if (Object.keys(found).length > 0) {
-      setError('Fill in the highlighted fields.');
+      setError(null);
       haptics.error();
       return;
     }

@@ -30,7 +30,7 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
       <TextInput
         ref={ref}
         accessibilityLabel={label}
-        accessibilityHint={hint}
+        accessibilityHint={error ?? hint}
         placeholderTextColor={color.text.muted}
         selectionColor={color.action.primary}
         multiline={multiline}
@@ -47,6 +47,7 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
           multiline && styles.multiline,
           { borderColor: border, borderWidth: focused || error || flag ? 2 : 1, backgroundColor: flag ? color.unverified.bg : color.bg.surface },
           style,
+          (error || focused) && { borderColor: border, borderWidth: 2 },
         ]}
         {...rest}
       />
