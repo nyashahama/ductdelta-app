@@ -18,7 +18,10 @@ function secureAddress(value: string | undefined, originOnly: boolean): boolean 
 // Keep local Metro and the same-origin web test harness independent of a store build.
 export default function appConfig({ config }: ConfigContext) {
   if (process.env.DUCTDELTA_RELEASE === '1' || process.env.EAS_BUILD_PROFILE === 'production') {
-    const { EXPO_PUBLIC_API_URL: api, EXPO_PUBLIC_UPDATE_URL: store } = process.env;
+    const { EXPO_PUBLIC_API_URL: api, EXPO_PUBLIC_UPDATE_URL: store, EXPO_PUBLIC_PREVIEW_EMAIL: preview } = process.env;
+    if (preview) {
+      throw new Error('Remove EXPO_PUBLIC_PREVIEW_EMAIL before building a release.');
+    }
     if (!secureAddress(api, true)) {
       throw new Error('Set EXPO_PUBLIC_API_URL to the HTTPS API origin without a path or credentials before building a release.');
     }

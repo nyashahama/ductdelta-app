@@ -99,7 +99,9 @@ src/app/
   screen asks the technician to update from their store.
   Use `com.ductdelta.mobile` on both platforms. The EAS production profile
   reads the public address from the production environment at build time.
-  Reject a missing origin, HTTP, localhost, embedded credentials and API paths.
+  Reject a missing origin, HTTP, localhost, embedded credentials, API paths
+  and a prefilled preview email in release builds. On web, ignore the phone
+  origin even when a local build environment defines one.
   No cloud build or submission is needed to check the release configuration.
   From `apps/mobile`, set the intended public origin and run
   `DUCTDELTA_RELEASE=1 pnpm exec expo config --type public`.

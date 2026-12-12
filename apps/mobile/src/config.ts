@@ -8,7 +8,7 @@ export const appVersion = Constants.expoConfig?.version ?? '0.0.0';
  * API origin, inlined at build time from EXPO_PUBLIC_API_URL. The web build is
  * served from the API's origin, so it uses relative URLs.
  */
-export const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+export const apiBaseUrl = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
 
 export const apiConfigured = apiBaseUrl !== '' || Platform.OS === 'web';
 
