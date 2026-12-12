@@ -1,0 +1,67 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
+
+import type { StoredStepCard } from '@/api/schemas';
+
+import { ConclusionCard } from './ConclusionCard';
+import { StepCardView } from './StepCardView';
+import type { StepRecord } from './model';
+
+jest.mock('expo-router', () => ({ useIsFocused: () => true, router: { push: jest.fn() } }));
+jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ tenant: { unit_system: 'imperial' } }) }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
+jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
+jest.mock('./VisitPhoto', () => ({ VisitPhoto: () => null }));
+jest.mock('@/ui/haptics', () => ({ haptics: { tap: jest.fn(), press: jest.fn() } }));
+jest.mock('react-native-reanimated', () => {
+  const transition = { reduceMotion: () => transition, springify: () => transition, damping: () => transition, stiffness: () => transition };
+  return { createAnimatedComponent: (component: unknown) => component, View: jest.requireActual('react-native').View,
+    SlideInDown: transition, ReduceMotion: { System: 'system' }, useSharedValue: () => ({ set: jest.fn() }),
+    useReducedMotion: () => true, useAnimatedStyle: () => ({}) };
+});
+
+const measurement: StoredStepCard = {
+  seq: 2, step_number: 1, for_seq: 1, kind: 'test', title: 'Return air', instruction: 'Check the reading',
+  expected: { unit: 'degF', value: 68, tolerance: 9 }, safety: [], hypotheses: [],
+  unverified_claims: true, safety_added_by_server: false,
+  citations: [
+    { id: 'missing', source: 'page', verified: false, label: 'Unverified source', claim: 'Check the dial' },
+    { id: 'real', source: 'page', verified: true, label: 'Service p.12', claim: 'Temperature range' },
+    { id: 'repair', source: 'fix_record', verified: true, label: 'May repair', claim: 'Previous visit' },
+  ],
+};
+const conclusion = { cause: 'Airflow restricted', action: 'Check the intake', confidence: 0.86 };
+const card: StoredStepCard = { ...measurement, kind: 'conclude', title: 'Review', seq: 4, expected: null, conclusion };
+const reading: StepRecord = {
+  card: measurement, response: { kind: 'reading', seq: 3, quantity: { value: 81, unit: 'degF' } }, correctedBy: null, earlier: [],
+};
+
+beforeEach(() => { jest.clearAllMocks(); });
+
+it('keeps confirmed manual and repair links usable separately from an unconfirmed source', async () => {
+  await render(<StepCardView card={measurement} />);
+  expect(screen.getByText('Check before you act')).toBeVisible();
+  expect(screen.getByText('Check the dial')).toBeVisible();
+  expect(screen.getByText('Source not confirmed')).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(2);
+  await fireEvent.press(screen.getByRole('button', { name: 'Service p.12' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'May repair' }));
+  expect(router.push).toHaveBeenNthCalledWith(1, { pathname: '/page/[id]', params: { id: 'real' } });
+  expect(router.push).toHaveBeenNthCalledWith(2, { pathname: '/fix/[id]', params: { id: 'repair' } });
+});
+
+it('opens a confirmed source for the range even if the first reference was unconfirmed', async () => {
+  await render(<ConclusionCard card={card} conclusion={conclusion} steps={[reading]} onEvidence={jest.fn()} onAlternative={jest.fn()} />);
+  await fireEvent.press(screen.getByRole('button', { name: /Expected range/ }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'real' } });
+});
+
+it('opens the visit log when no reference for the reading was confirmed', async () => {
+  const log = jest.fn();
+  const step = { ...reading, card: { ...measurement, citations: measurement.citations.slice(0, 1) } };
+  await render(<ConclusionCard card={card} conclusion={conclusion} steps={[step]} onEvidence={log} onAlternative={jest.fn()} />);
+  await fireEvent.press(screen.getByRole('button', { name: /Expected range/ }));
+  expect(router.push).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledTimes(1);
+});

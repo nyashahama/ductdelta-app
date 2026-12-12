@@ -30,8 +30,8 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
   const observation = responses.find((step) => step.card.kind === 'inspect' && step.response && step.response.kind !== 'skip');
   const reading = measurement?.correctedBy ?? measurement?.response;
   const { tenant } = useSignedIn();
-  const measurementSource = measurement?.card.citations[0];
-  const observationSource = observation?.card.citations[0];
+  const measurementSource = measurement?.card.citations.find(source => source.verified);
+  const observationSource = observation?.card.citations.find(source => source.verified);
   const hasFilterImage = /filter/i.test(conclusion.cause);
   const gauge = reading?.kind === 'reading'
     ? readingGauge(measurement?.card.expected, reading.quantity, reading.quantity.unit) : null;

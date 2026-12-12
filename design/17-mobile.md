@@ -1070,6 +1070,10 @@ returns to the editor.
 In the visit log,
 show the complete step title, current answer and most recently replaced
 answer. Keep all earlier answers in order in the completed transcript.
+Check each citation separately. Link only pages and previous repairs the
+server confirmed for this session. Show any unconfirmed claim and label it
+as such, even beside a confirmed source. For a measurement or observation
+with no confirmed link, open the visit log.
 From the details of a suggested repair, a technician can open the cited
 manual page or past repair. Hide the sheet while that record is open.
 Back returns to the same suggestion without submitting a decision.

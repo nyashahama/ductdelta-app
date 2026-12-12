@@ -37,8 +37,18 @@ export function Citations({ card, compact = false, testIDPrefix }: { card: Store
   return (
     <View>
       {card.citations.map((citation, index) => {
-        const verified = citation.verified !== false && !card.unverified_claims;
-        const label = citationLabel(citation) + (verified ? '' : ' · not confirmed');
+        if (!citation.verified) {
+          return (
+            <View key={`${citation.id}-${index}`} style={styles.sourceRow}>
+              <Icon name="alert-circle-outline" size={20} tint={color.unverified.text} />
+              <View style={styles.sourceText}>
+                <Text variant="subhead" tone="unverified">Source not confirmed</Text>
+                {!compact && citation.claim ? <Text variant="callout" tone="secondary">{citation.claim}</Text> : null}
+              </View>
+            </View>
+          );
+        }
+        const label = citationLabel(citation);
         return (
           <PressableScale
             key={`${citation.id}-${index}`}
@@ -49,9 +59,9 @@ export function Citations({ card, compact = false, testIDPrefix }: { card: Store
             style={styles.sourceRow}
             testID={testIDPrefix ? `${testIDPrefix}-${index}` : undefined}
           >
-            <Icon name={citation.source === 'page' ? 'book-open-page-variant-outline' : 'clipboard-text-outline'} size={20} tint={verified ? color.action.primary : color.unverified.text} />
+            <Icon name={citation.source === 'page' ? 'book-open-page-variant-outline' : 'clipboard-text-outline'} size={20} tint={color.action.primary} />
             <View style={styles.sourceText}>
-              <Text variant="subhead" tone={verified ? 'action' : 'unverified'}>{label}</Text>
+              <Text variant="subhead" tone="action">{label}</Text>
               {!compact && citation.claim ? <Text variant="callout" tone="secondary">{citation.claim}</Text> : null}
             </View>
             <Icon name="arrow-top-right" size={17} tint={color.action.primary} />
