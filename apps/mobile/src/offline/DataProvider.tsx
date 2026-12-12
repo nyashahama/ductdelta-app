@@ -1,12 +1,14 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import type { ApiClient } from '@/api/client';
 import { createUpload } from '@/api/endpoints';
 import { SyncResponseSchema } from '@/api/schemas';
 import { useSession } from '@/auth/session';
+import { EmptyState, Screen } from '@/ui';
 
 import { Cache, cacheOwnerKey } from './cache';
 import { deleteUnusedCaptures } from './captures';
@@ -40,9 +42,15 @@ export function useSyncState(): SyncSnapshot {
 }
 
 async function initialize(db: SQLiteDatabase): Promise<void> {
-  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  await migrate(db);
-  await deleteUnusedCaptures(new LocalStore(db), pendingFiles());
+  try {
+    await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    await migrate(db);
+    await deleteUnusedCaptures(new LocalStore(db), pendingFiles());
+  } catch (error) {
+    // SQLiteProvider only takes ownership after onInit succeeds.
+    await db.closeAsync().catch(() => undefined);
+    throw error;
+  }
 }
 
 function transport(api: ApiClient): SyncTransport {
@@ -86,7 +94,7 @@ async function clearPhone(store: LocalStore, discardFor: string | null) {
   deletePageImages(pages);
 }
 
-function DataLayer({ children }: { children: ReactNode }) {
+function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: () => void }) {
   const db = useSQLiteContext();
   const queryClient = useQueryClient();
   const { api, onSignOut, state } = useSession();
@@ -123,10 +131,7 @@ function DataLayer({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (!userId) {
-      void data.engine.refreshCounts();
-      return;
-    }
+    if (!userId) return;
     let cancelled = false;
     (async () => {
       const owner = await data.cache.getMeta<string>(cacheOwnerKey);
@@ -143,12 +148,14 @@ function DataLayer({ children }: { children: ReactNode }) {
         setReadyFor(userId);
         void data.engine.trigger('start');
       }
-    })();
+    })().catch(() => {
+      if (!cancelled) onFailure();
+    });
     return () => {
       cancelled = true;
       data.engine.pause();
     };
-  }, [userId, data]);
+  }, [userId, data, onFailure]);
 
   useEffect(() => {
     watchNetwork();
@@ -176,9 +183,27 @@ function DataLayer({ children }: { children: ReactNode }) {
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  const onFailure = useCallback(() => {
+    // The provider can report an open error during render.
+    queueMicrotask(() => setFailed(true));
+  }, []);
+  useEffect(() => {
+    // The navigator that normally dismisses the splash cannot mount yet.
+    if (failed) void SplashScreen.hideAsync().catch(() => undefined);
+  }, [failed]);
+  if (failed) {
+    return (
+      <Screen>
+        <EmptyState icon="database-alert-outline" title="Couldn’t open saved work"
+          message="Check the free space on this phone, then try again. Keep the app installed to protect unsent work."
+          actionLabel="Try again" onAction={() => setFailed(false)} />
+      </Screen>
+    );
+  }
   return (
-    <SQLiteProvider databaseName="ductdelta.db" onInit={initialize}>
-      <DataLayer>{children}</DataLayer>
+    <SQLiteProvider databaseName="ductdelta.db" onInit={initialize} onError={onFailure}>
+      <DataLayer onFailure={onFailure}>{children}</DataLayer>
     </SQLiteProvider>
   );
 }

@@ -60,6 +60,9 @@ src/app/
   Validate the stored profile and its expiry before restoring a sign-in.
   Only store the token after its matching profile and device proof are safe.
   An incomplete sign-in requires a new code and never opens an old account.
+  If local storage fails to open or recover interrupted writes, dismiss
+  the launch screen and offer a retry. Keep the queue and drafts intact.
+  Show no visits until recovery and the account check both succeed.
 - **Standard headers on every API call:** `Authorization: Bearer <token>`,
   `X-App-Version: <semver from expo-constants>`, `X-Request-ID: <uuidv7>`, and
   `Idempotency-Key: <uuidv7>` on all non-entity mutating actions (`cancel`, `reopen`,
