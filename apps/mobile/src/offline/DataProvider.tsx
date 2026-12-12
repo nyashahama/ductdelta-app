@@ -13,7 +13,7 @@ import { EmptyState, Screen } from '@/ui';
 import { Cache, cacheOwnerKey } from './cache';
 import { deleteUnusedCaptures } from './captures';
 import { LocalStore, migrate, wipeTenantData } from './database';
-import { deleteFiles, pendingFiles, uploadFile } from './files';
+import { captureFiles, deleteFiles, uploadFile } from './files';
 import { onlineNow, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
 import { deletePageImages } from './pageImages';
@@ -45,7 +45,7 @@ async function initialize(db: SQLiteDatabase): Promise<void> {
   try {
     await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     await migrate(db);
-    await deleteUnusedCaptures(new LocalStore(db), pendingFiles());
+    await deleteUnusedCaptures(new LocalStore(db), captureFiles());
   } catch (error) {
     // SQLiteProvider only takes ownership after onInit succeeds.
     await db.closeAsync().catch(() => undefined);
@@ -103,6 +103,7 @@ async function clearPhone(store: LocalStore, discardFor: string | null) {
   const { files, pages } = await wipeTenantData(store, discardFor);
   deleteFiles(files);
   deletePageImages(pages);
+  await deleteUnusedCaptures(store, captureFiles());
 }
 
 type LayerProps = { children: ReactNode; onFailure: () => void };

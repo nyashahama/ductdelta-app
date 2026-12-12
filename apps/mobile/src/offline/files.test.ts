@@ -3,7 +3,7 @@ import { ApiError, NetworkError } from '@/api/errors';
 import { Cache } from './cache';
 import { prepare } from './database';
 import { deleteUnusedCaptures } from './captures';
-import { deleteFiles, fileExists, keepFile, pendingFiles, previewUri, uploadFile } from './files';
+import { captureFiles, deleteFiles, deletePickerCopy, fileExists, keepFile, previewUri, uploadFile } from './files';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
@@ -16,13 +16,14 @@ const clip = '01999724-7596-7707-8a20-fd53f31d5d07.m4a';
 const unused = '01999724-7596-7707-8a20-fd53f31d5d09.jpg';
 
 jest.mock('expo-file-system', () => ({
-  Paths: { document: 'file:///documents/' },
+  Paths: { document: 'file:///documents/', cache: 'file:///cache/' },
   Directory: class {
     exists = true;
-    readonly uri = pending;
+    readonly uri: string;
+    constructor(base: string, name: string) { this.uri = base + name + '/'; }
     list() {
       const { File } = jest.requireMock('expo-file-system');
-      return mockFiles.map(uri => new File(uri));
+      return mockFiles.filter(uri => uri.slice(0, uri.lastIndexOf('/') + 1) === this.uri).map(uri => new File(uri));
     }
   },
   File: class {
@@ -80,8 +81,33 @@ it('cleans abandoned captures only after queued and rejected evidence from every
   const initial = await queue('a', photo);
   await initial.needsAttention('a', 409, null, 'Needs review');
   await queue('b', clip);
-  await deleteUnusedCaptures(store, pendingFiles());
+  await deleteUnusedCaptures(store, captureFiles());
   expect(mockDelete.mock.calls).toEqual([[pending + unused]]);
+});
+
+it('finds interrupted app captures without sweeping unrelated photos, cache files or directories', () => {
+  const copies = [
+    'file:///cache/Camera/' + photo,
+    'file:///cache/ImagePicker/' + photo.replace('.jpg', '.HEIC'),
+    'file:///cache/ImageManipulator/' + unused,
+    'file:///cache/Audio/recording-' + clip,
+    'file:///cache/ExpoAudio/recording-' + clip,
+  ];
+  mockFiles.push(...copies, 'file:///cache/' + photo, 'file:///cache/Camera/other/' + photo,
+    'file:///cache/Audio/' + clip, 'file:///cache/Audio/recording-voice.m4a',
+    'file:///cache/ImagePicker/photo.jpg', 'file:///cache/ImagePicker/' + clip);
+  expect(captureFiles().sort()).toEqual(copies.sort());
+});
+
+it('removes only the picker copy from this app after preparing a photo', () => {
+  const picker = 'file:///cache/ImagePicker/';
+  for (const uri of [pending + photo, 'file:///photos/' + photo, 'content://ImagePicker/' + photo,
+    'file:///else/cache/ImagePicker/' + photo, picker + '../' + photo, picker + 'note.jpg', picker + clip]) {
+    deletePickerCopy(uri);
+  }
+  expect(mockDelete).not.toHaveBeenCalled();
+  deletePickerCopy(picker + photo);
+  expect(mockDelete.mock.calls).toEqual([[picker + photo]]);
 });
 
 it('never deletes captures when local attachment ownership could not be checked', async () => {

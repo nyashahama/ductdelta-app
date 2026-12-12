@@ -26,7 +26,7 @@ jest.mock('./network', () => ({
     return () => undefined;
   },
 }));
-jest.mock('./files', () => ({ pendingFiles: () => [], deleteFiles: jest.fn() }));
+jest.mock('./files', () => ({ captureFiles: () => [], deleteFiles: jest.fn() }));
 jest.mock('./pageImages', () => ({ deletePageImages: jest.fn() }));
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined) }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));

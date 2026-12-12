@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import type { ApiClient } from '@/api/client';
 import { createUpload } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
-import { keepFile, previewUri, uploadFile } from '@/offline/files';
+import { deletePickerCopy, keepFile, previewUri, uploadFile } from '@/offline/files';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
 
 /** design/17-mobile.md §3: 2048 px long edge, JPEG quality 0.85. */
@@ -40,7 +40,11 @@ export async function pickPhoto(): Promise<CapturedPhoto | null> {
   if (!asset) {
     return null;
   }
-  return preparePhoto(asset.uri, asset.width, asset.height);
+  try {
+    return await preparePhoto(asset.uri, asset.width, asset.height);
+  } finally {
+    deletePickerCopy(asset.uri);
+  }
 }
 
 /** Upload immediately for identification or a diagnosis that needs a connection. */

@@ -250,10 +250,13 @@ CREATE TABLE sync_meta (
   before saving to `documentDirectory/pending/`. Resolve pending photos
   and voice clips relative to the current document folder, including older
   absolute references when the phone moves the app during an update.
-  Release temporary copies
-  after removal, retake or leaving the form. At launch, clean up abandoned
-  captures in this directory only. Check every account’s attachment records
-  before deleting. If the database is unavailable, keep the files. Cancelling
+  Release temporary copies after removal, retake or leaving the form.
+  Delete the picker’s private copy after processing. Never delete the
+  technician’s original. At launch and sign-out, check for abandoned
+  captures in the pending folder and generated files in the app’s private
+  camera, picker, image processor and recorder caches. Check every account’s
+  attachment records before deleting. If the database is unavailable, keep
+  the files. Cancelling
   a scan cancels the upload and read, including while waiting for a signed URL.
 
 ## 4. Offline sync engine state machine (`src/offline/sync.ts`)

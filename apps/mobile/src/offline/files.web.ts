@@ -6,7 +6,10 @@ import { ApiError, NetworkError } from '@/api/errors';
 
 const blobs = new Map<string, Blob>();
 
-export function pendingFiles(): string[] {
+// The selected image belongs to the browser, not an app-private picker cache.
+export function deletePickerCopy(_uri: string): void {}
+
+export function captureFiles(): string[] {
   return [...blobs.keys()];
 }
 

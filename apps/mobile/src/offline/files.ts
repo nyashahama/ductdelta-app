@@ -6,7 +6,11 @@ import { Directory, File, Paths, UploadType } from 'expo-file-system';
 
 import { ApiError, NetworkError } from '@/api/errors';
 
-const captureName = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpg|m4a)$/i;
+const captureId = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const captureName = new RegExp('^' + captureId + '[.](?:jpg|m4a)$', 'i');
+const jpeg = new RegExp('^' + captureId + '[.]jpg$', 'i');
+const pickerImage = new RegExp('^' + captureId + '[.](?:jpe?g|png|heic|heif|webp|bmp|gif|avif)$', 'i');
+const recording = new RegExp('^recording-' + captureId + '[.]m4a$', 'i');
 
 // iOS can move Documents during an update. Resolve both relative paths and
 // earlier absolute paths inside this installation, only for our own captures.
@@ -29,14 +33,37 @@ function pendingDirectory(): Directory {
   return directory;
 }
 
-// Never include files selected from another app or unrelated documents.
-export function pendingFiles(): string[] {
+function matchingFiles(root: 'document' | 'cache', name: string, pattern: RegExp): string[] {
   try {
-    const dir = new Directory(Paths.document, 'pending');
+    const dir = new Directory(Paths[root], name);
     if (!dir.exists) return [];
-    return dir.list().filter(file => file instanceof File && captureName.test(file.name)).map(file => file.uri);
+    return dir.list().filter(file => file instanceof File && pattern.test(file.name)).map(file => file.uri);
   } catch {
     return [];
+  }
+}
+
+// Expo SDK 58 can leave copies here if the OS interrupts recording, picking
+// or compression. List only known app-private directories and generated names.
+export function captureFiles(): string[] {
+  return [
+    ...matchingFiles('document', 'pending', captureName),
+    ...matchingFiles('cache', 'Camera', jpeg),
+    ...matchingFiles('cache', 'ImageManipulator', jpeg),
+    ...matchingFiles('cache', 'ImagePicker', pickerImage),
+    ...matchingFiles('cache', 'Audio', recording),
+    ...matchingFiles('cache', 'ExpoAudio', recording),
+  ];
+}
+
+export function deletePickerCopy(uri: string): void {
+  const name = uri.slice(uri.lastIndexOf('/') + 1);
+  if (!pickerImage.test(name)) return;
+  try {
+    const copy = new File(Paths.cache, 'ImagePicker', name);
+    if (copy.uri === uri && copy.exists) copy.delete();
+  } catch {
+    // Retry at launch. A failed cleanup must not lose the prepared photo.
   }
 }
 
