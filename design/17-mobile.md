@@ -1009,8 +1009,11 @@ offline sync, edits and export. Reopening the report shows a comparison only
 if the line still matches the source reading. In the editor, show the matched
 measurement separately from the text field. Let the technician change it,
 remove it or undo removal before saving. Save changes only when the report
-would differ from the opened version. A change to the text alone keeps
-the original check. A conflict preserves the technician's own reading in
+would differ from the opened version. Before leaving an edited report
+without saving, offer to keep editing or explicitly discard the changes.
+Keep the form on screen while saving. Leave immediately after success
+or when no changes remain. A change to the text alone keeps the original
+check. A conflict preserves the technician's own reading in
 their copy and the updated report shows only the new version's evidence.
 Give both bars the same scale, width and origin, even with enlarged text.
 Keep the matched comparison out of the free-text notes on the report.

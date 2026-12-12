@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
-import { Stack } from 'expo-router';
+import { Stack, usePreventRemove } from 'expo-router';
 import { useRef, useState } from 'react';
 
 import { ApiError, ContractError, describeError } from '@/api/errors';
@@ -10,7 +10,7 @@ import type { FixRecord } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, Screen, SectionHeader, Text, useToast } from '@/ui';
+import { Banner, Button, Card, Screen, SectionHeader, Sheet, Text, useToast } from '@/ui';
 
 import { RepairFields } from './RepairFields';
 import { FollowUpReading } from './FollowUpReading';
@@ -66,6 +66,22 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
   const hasNewer = fix.version > version;
   const changed = conflict || hasNewer;
   const allowed = useCanEditFix(fix, user);
+  const [exit, setExit] = useState<{ repeat: () => void } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const allowExit = usePreventRemove(!unchanged && !leaving, ({ repeat }) => {
+    if (sending.current) {
+      toast('Saving your edits. Wait for confirmation.');
+      return;
+    }
+    setExit({ repeat });
+  });
+
+  function discard() {
+    if (!exit || sending.current) return;
+    setLeaving(true);
+    setExit(null);
+    exit.repeat();
+  }
 
   async function copyEdits() {
     const copied = await Clipboard.setStringAsync(editSummary(report), { android: { isSensitive: true } }).catch(() => false);
@@ -99,6 +115,8 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
       void queries.invalidateQueries({ queryKey: ['jobs'] });
       void queries.invalidateQueries({ queryKey: ['job', fix.job_id] });
       toast('Repair report updated');
+      setLeaving(true);
+      allowExit();
       onDismiss();
     } catch (err) {
       if (err instanceof ApiError && err.status === 412) {
@@ -150,6 +168,13 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
           <Banner tone="info">You can edit for 24 hours or until a lead reviews the report.</Banner>
         ) : null}
       </Screen>
+      <Sheet visible={!!exit} onClose={() => setExit(null)} title="Discard report edits?" testID="discard-report-edits"
+        footer={<>
+          <Button label="Keep editing" size="large" block onPress={() => setExit(null)} />
+          <Button label="Discard edits" variant="danger" block onPress={discard} />
+        </>}>
+        <Text>Your changes will be lost. The saved report will stay as it is.</Text>
+      </Sheet>
     </>
   );
 }

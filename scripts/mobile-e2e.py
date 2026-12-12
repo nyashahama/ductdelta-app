@@ -359,6 +359,14 @@ def review_report(page, context, job_id, token):
     expect(save).to_be_disabled()
     changed = original["action"] + ". Confirmed with the site manager."
     action.fill(changed)
+    page.go_back()
+    discard = page.get_by_test_id("discard-report-edits")
+    expect(discard).to_be_visible(timeout=WAIT)
+    expect(discard.get_by_role("button", name="Keep editing")).to_be_in_viewport(ratio=1)
+    shot(page, "16cb-leave-edit")
+    audit(page, "leave report edit")
+    discard.get_by_role("button", name="Keep editing").click()
+    expect(action).to_have_value(changed)
     check = page.get_by_test_id("recheck")
     expect(check).to_contain_text("5 µF after repair")
     page.get_by_role("button", name="Remove follow-up reading").click()
@@ -433,6 +441,7 @@ def review_report(page, context, job_id, token):
     assert draft in copied and latest not in copied and original["root_cause"] in copied
     shot(page, "16f-newer-report")
     page.get_by_role("button", name="View updated report", exact=True).click()
+    discard.get_by_role("button", name="Discard edits", exact=True).click()
     expect(saved).to_have_count(0, timeout=WAIT)
     expect(page.get_by_text(latest, exact=True)).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
@@ -457,6 +466,7 @@ def review_report(page, context, job_id, token):
     audit(page, "repair conflict")
     page.unroute(base + path)
     page.get_by_role("button", name="View updated report", exact=True).click()
+    discard.get_by_role("button", name="Discard edits", exact=True).click()
     expect(saved).to_have_count(0, timeout=WAIT)
     expect(page.get_by_text(note, exact=True)).to_be_visible(timeout=WAIT)
 
