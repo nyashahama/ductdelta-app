@@ -142,6 +142,7 @@ export default function FixRecordScreen() {
             variant="quiet" block onPress={returnToVisit} />
         </>
       }>
+        {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(fix._offline.savedAt).toLowerCase()}.`}</Banner> : null}
         <View style={styles.head}>
           <Tag label={outcome.label} tone={fix.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} />
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
@@ -149,7 +150,6 @@ export default function FixRecordScreen() {
           <Text variant="body" tone="secondary">{fix.symptom}</Text>
         </View>
         {evidence && <RepairEvidence evidence={evidence} notes={fix.notes} />}
-        {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(fix._offline.savedAt).toLowerCase()}.`}</Banner> : null}
         <RepairFields fix={{ ...fix, notes }} />
         {transcript ? (
           <ListRow icon="message-text-outline" title="Session transcript"

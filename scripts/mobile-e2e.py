@@ -312,7 +312,7 @@ def review_report(page, context, job_id, token):
     with page.expect_request(base + path, timeout=WAIT):
         page.reload()
     copy = page.get_by_text(re.compile("^Showing the copy saved"))
-    expect(copy).to_be_visible(timeout=3500)
+    expect(copy).to_be_in_viewport(ratio=0.98, timeout=3500)
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
     edit = page.get_by_role("button", name="Edit report")
     expect(edit).to_have_count(0)
