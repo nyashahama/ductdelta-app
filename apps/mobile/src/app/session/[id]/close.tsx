@@ -7,17 +7,14 @@ import { getFixDraft } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
-import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavailable';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { lastRepairReading } from '@/features/fix/RepairEvidence';
 import { emptyFix, fixFromDraft, rowKey, type FixForm } from '@/features/fix/fixForm';
-import { useJob } from '@/features/jobs/queries';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession } from '@/features/session/model';
-import { useSessionQuery } from '@/features/session/useSessionLive';
+import { useVisitScreen } from '@/features/session/useVisitScreen';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, Icon, Loading, space, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
@@ -28,12 +25,11 @@ export default function CloseSession() {
   const { engine } = useData();
   const queryClient = useQueryClient();
   const online = useOnline();
-  const { rows, loaded, failed, retry } = useOutboxRows();
-  const session = useSessionQuery(id);
-  const job = useJob(session.data?.job_id);
+  const [submitting, setSubmitting] = useState(false);
+  const { session, rows, job, blocked } = useVisitScreen(id, submitting ? 'receipt' : 'close');
   const [manual, setManual] = useState(manualParam === '1');
   const [startedOnline] = useState(online);
-  const view = session.data && loaded
+  const view = session.data && !blocked
     ? deriveSession([...session.data.events, ...queuedEvents(rows, id, session.data.events)], session.data.status) : null;
   const proposal = manual ? null : view?.conclusion?.cardSeq ?? null;
   const requestDraft = !!view?.accepted && startedOnline && !manual;
@@ -46,12 +42,7 @@ export default function CloseSession() {
     retry: 0,
   });
 
-  if (failed) return <StorageUnavailable retry={retry} />;
-  if (!session.data && !session.isPending) {
-    return <RecordUnavailable title="Diagnosis not available" error={session.error} retry={() => void session.refetch()} />;
-  }
-  if (!session.data || !view || job.isPending) return <Loading label="Loading diagnosis" />;
-  if (!job.data) return <RecordUnavailable title="Job not available" error={job.error} retry={() => void job.refetch()} />;
+  if (blocked || !view || !job.data) return blocked ?? <Loading label="Loading diagnosis" />;
   const evidence = lastRepairReading(view);
   const accepted = !manual && view.accepted;
   const unitRefrigerant = job.data?.asset?.refrigerant ?? null;
@@ -74,6 +65,7 @@ export default function CloseSession() {
 
   async function submit(fix: FixRecordInput) {
     const mutation = uuidv7();
+    setSubmitting(true);
     const outcome = await engine.submit({
       id: mutation,
       resourceId: id,
@@ -81,8 +73,13 @@ export default function CloseSession() {
       path: `/v1/sessions/${id}/close`,
       idempotencyKey: mutation,
       body: { fix_record: fix },
+    }).catch((error: unknown) => {
+      setSubmitting(false);
+      throw error;
     });
-    if (outcome.state !== 'rejected') {
+    if (outcome.state === 'rejected') {
+      setSubmitting(false);
+    } else {
       void queryClient.invalidateQueries({ queryKey: ['session', id] });
       void queryClient.invalidateQueries({ queryKey: ['jobs'] });
       if (session.data?.job_id) {

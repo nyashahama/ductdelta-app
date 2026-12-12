@@ -1,7 +1,7 @@
 import type { JobDetail } from '@/api/schemas';
 import type { OutboxRow } from '@/offline/outbox';
 
-import { jobActions, jobView } from './jobView';
+import { jobActions, jobView, sessionRestriction } from './jobView';
 import { localJobs, mergeJobs } from './queries';
 
 const jobId = '0190a6e4-0000-7000-8000-000000000001';
@@ -152,6 +152,21 @@ describe('jobActions', () => {
   it('keeps another technician’s diagnosis and close-out out of the team viewer', () => {
     expect(actionsFor({ ...assigned, assigned_to: 'other', session })).toMatchObject({ mine: false, open: false, start: false, close: false, identify: false });
     expect(actionsFor({ ...assigned, session })).toMatchObject({ mine: true, open: true, start: false, close: false, identify: false });
+  });
+
+  it('checks an active diagnosis and its close screen even from a direct link', () => {
+    const current = { ...assigned, session };
+    expect(sessionRestriction(current, session, self, [])).toBeNull();
+    expect(sessionRestriction(current, session, { ...self, id: 'other' }, [])).toBe('assigned');
+    expect(sessionRestriction({ ...current, status: 'closed' }, session, self, [])).toBe('ended');
+    expect(sessionRestriction(current, { ...session, status: 'abandoned' }, self, [])).toBe('ended');
+    expect(sessionRestriction(current, { ...session, id: 's0' }, self, [])).toBe('replaced');
+    for (const verb of ['close', 'abandon']) {
+      const change = row(1, 'POST', `/v1/sessions/s1/${verb}`, {}, 's1');
+      expect(sessionRestriction(current, session, self, [change])).toBe('pending');
+      expect(sessionRestriction({ ...current, session: null }, session, self, [change])).toBe('pending');
+      expect(sessionRestriction(current, session, self, [{ ...change, status: 'needs_attention' }])).toBeNull();
+    }
   });
 
   it('allows linking after abandonment, but protects confirmed repairs when reopened', () => {

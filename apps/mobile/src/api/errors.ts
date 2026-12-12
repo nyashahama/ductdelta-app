@@ -39,6 +39,10 @@ export function isOffline(error: unknown): boolean {
   return error instanceof NetworkError;
 }
 
+export function recordUnavailable(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 403 || error.status === 404 || error.status === 410);
+}
+
 export function retryableRead(error: unknown): boolean {
   return !(error instanceof ContractError) && (!(error instanceof ApiError) ||
     error.status === 408 || error.status === 429 || error.status >= 500);

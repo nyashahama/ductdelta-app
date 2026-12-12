@@ -1,4 +1,4 @@
-import type { JobDetail, User } from '@/api/schemas';
+import type { JobDetail, Session, User } from '@/api/schemas';
 import { parseBody, UnitPreviewSchema, type OutboxRow, type UnitPreview } from '@/offline/outbox';
 
 export function hasPendingClose(job: JobDetail, rows: OutboxRow[]) {
@@ -101,4 +101,18 @@ export function jobActions(view: JobView, user: Pick<User, 'id' | 'role'>) {
     identify: available && !pendingAsset && !hasRepair && (!job.session || job.session.status === 'abandoned'),
     cancel: available && !pendingAsset && !local && job.status === 'open' && !job.session && !hasRepair,
   };
+}
+
+/** A session deep link must not bypass the assignment or a pending end to the visit. */
+export function sessionRestriction(job: JobDetail, session: Session, user: Pick<User, 'id' | 'role'>, rows: OutboxRow[]) {
+  const view = jobView(job.id, job, rows)!;
+  const actions = jobActions(view, user);
+  if (!actions.mine) return 'assigned';
+  if (session.job_id !== job.id || (job.session && job.session.id !== session.id)) return 'replaced';
+  if (view.pendingClose || view.pendingCancel || view.pendingAsset ||
+      rows.some(row => row.status !== 'needs_attention' && row.method === 'POST' &&
+        (row.path === `/v1/sessions/${session.id}/close` || row.path === `/v1/sessions/${session.id}/abandon`))) return 'pending';
+  if (!actions.open || session.status === 'closed' || session.status === 'abandoned' ||
+      job.session?.status === 'closed' || job.session?.status === 'abandoned') return 'ended';
+  return null;
 }

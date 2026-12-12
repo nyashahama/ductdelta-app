@@ -371,6 +371,11 @@ returns 409 and keeps the report for review. Older requests without this
 optional field keep their previous replay identity. The phone verifies the
 unit and report IDs before removing the queued close.
 
+Before showing live diagnosis tools or a close form, check the matching
+job, assignment and saved changes, including on direct links. A different
+technician, a superseded or ended diagnosis, or a pending close or abandonment
+leads back to the job. Let the current submission finish and show its receipt.
+
 Missing or inaccessible records give a route back to Day, including when
 opened from a direct link. If a read fails temporarily and there is no
 offline copy, offer retry. Only confirm a local save once it has succeeded.

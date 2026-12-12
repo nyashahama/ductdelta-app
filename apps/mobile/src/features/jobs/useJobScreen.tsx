@@ -1,3 +1,4 @@
+import { recordUnavailable } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
 import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavailable';
 import { useOutboxRows } from '@/offline/useOutbox';
@@ -11,7 +12,7 @@ export function useJobScreen(id: string, action?: 'start' | 'close' | 'identify'
   const { user } = useSignedIn();
   const query = useJob(id);
   const outbox = useOutboxRows();
-  const view = outbox.loaded && jobView(id, query.data, outbox.rows);
+  const view = outbox.loaded && !recordUnavailable(query.error) && jobView(id, query.data, outbox.rows);
   const topInset = action === 'identify';
   if (outbox.failed) {
     return { query, blocked: <StorageUnavailable retry={outbox.retry} /> };

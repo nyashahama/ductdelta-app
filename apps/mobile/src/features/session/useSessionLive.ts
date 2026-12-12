@@ -12,9 +12,8 @@ import { useAppActive } from '@/offline/appState';
 import { cachedRead, type Cache, type Cached } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import type { AttachmentInput } from '@/offline/outbox';
+import type { AttachmentInput, OutboxRow } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
-import { useOutbox } from '@/offline/useOutbox';
 
 import { cardEvent, errorEvent, mergeEvents, queuedEvents } from './events';
 import { deriveSession } from './model';
@@ -123,19 +122,18 @@ export function useSessionQuery(id: string | undefined) {
  * A session as the step screen sees it: the server's events, cards from the
  * live stream, and answers still waiting in the outbox, folded together.
  */
-export function useSessionLive(id: string, { detached = false }: { detached?: boolean } = {}) {
+export function useSessionLive(id: string, { detached, rows, query }: {
+  detached: boolean; rows: OutboxRow[]; query: ReturnType<typeof useSessionQuery>;
+}) {
   const api = useApi();
   const { cache, engine } = useData();
   const queryClient = useQueryClient();
   const online = useOnline();
   const focused = useIsFocused();
   const foreground = useAppActive();
-  const rows = useOutbox();
   const key = useMemo<SessionKey>(() => ['session', id], [id]);
   const [streamStatus, setStreamStatus] = useState<Exclude<StreamStatus, 'idle'>>('connecting');
   const [progress, setProgress] = useState<ProgressStep[]>([]);
-
-  const query = useSessionQuery(id);
 
   const serverEvents = query.data?.events;
   const queued = useMemo(() => queuedEvents(rows, id, serverEvents ?? []), [rows, id, serverEvents]);

@@ -10,7 +10,6 @@ import type { FeedbackReason, Quantity, SkipReason, TechEventInput } from '@/api
 import { voiceSupported } from '@/config';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import type { CapturedPhoto } from '@/features/capture/photo';
-import { useJob } from '@/features/jobs/queries';
 import { HypothesesSheet, MenuSheet, ReasonSheet, TextSheet } from '@/features/session/AnswerSheets';
 import { ConclusionCard } from '@/features/session/ConclusionCard';
 import { answersCurrentCard, leadingHypothesis } from '@/features/session/model';
@@ -23,8 +22,8 @@ import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
-import { RecordUnavailable } from '@/features/RecordUnavailable';
-import { useSessionLive, useSessionQuery } from '@/features/session/useSessionLive';
+import { useSessionLive } from '@/features/session/useSessionLive';
+import { useVisitScreen } from '@/features/session/useVisitScreen';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
@@ -45,11 +44,11 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const compact = useWindowDimensions().width < 375;
   // "Stop waiting" detaches the stream until the session moves on.
   const [detachedAt, setDetachedAt] = useState<number | null>(null);
-  const cachedLastSeq = useSessionQuery(id).data?.events.reduce((max, e) => Math.max(max, e.seq), 0) ?? null;
+  const { session: query, job, rows, blocked } = useVisitScreen(id, 'step');
+  const cachedLastSeq = query.data?.events.reduce((max, e) => Math.max(max, e.seq), 0) ?? null;
   const detached = detachedAt !== null && detachedAt === cachedLastSeq;
-  const live = useSessionLive(id, { detached });
-  const { view, query } = live;
-  const job = useJob(live.jobId ?? undefined);
+  const live = useSessionLive(id, { detached: detached || !!blocked, rows, query });
+  const { view } = live;
   const online = useOnline();
   const { engine } = useData();
   const sync = useSyncState();
@@ -128,10 +127,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     });
   }
 
-  if (!view) {
-    return query.isPending ? <Loading label="Loading diagnosis" /> :
-      <RecordUnavailable title="Diagnosis not available" error={query.error} retry={() => void query.refetch()} />;
-  }
+  if (blocked || !view) return blocked ?? <Loading label="Loading diagnosis" />;
 
   const lead = leadingHypothesis(view.hypotheses);
   const lastStep = [...view.steps].reverse().find((s) => s.response);

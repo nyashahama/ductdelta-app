@@ -396,6 +396,23 @@ def field_day(page, context):
     shot(page, "10-thinking")
     expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
     session_url = page.url
+    step("keep a team viewer out of another technician's active tools and close form")
+    team = context.browser.new_context(viewport=page.viewport_size, is_mobile=True, has_touch=True)
+    try:
+        viewer = team.new_page()
+        viewer.goto(base + "/")
+        viewer.get_by_test_id("email").fill("dispatch@example.test")
+        viewer.get_by_test_id("send-code").click()
+        expect(viewer.get_by_test_id("code")).to_be_editable(timeout=WAIT)
+        viewer.get_by_test_id("code").fill(sign_in_code("dispatch@example.test"))
+        expect(viewer.get_by_role("tab", name="Profile")).to_be_visible(timeout=WAIT)
+        for suffix in ("", "/close?manual=1"):
+            viewer.goto(session_url.split("?")[0] + suffix)
+            expect(viewer.get_by_test_id("record-unavailable")).to_contain_text("assigned to another technician", timeout=WAIT)
+            expect(viewer.get_by_test_id("submit-fix")).to_have_count(0)
+            expect(viewer.get_by_test_id("session-menu")).to_have_count(0)
+    finally:
+        team.close()
     page.goto(base + "/")
     resume = page.get_by_test_id(f"resume-{day['diagnose_job']}")
     expect(resume).to_be_visible(timeout=WAIT)
@@ -544,6 +561,12 @@ def field_day(page, context):
     expect(page.get_by_test_id("copied-summary")).to_have_text(summary)
     page.get_by_test_id("summary-jobs").click()
     expect(page.get_by_test_id(f"job-{day['cancel_job']}")).to_be_visible(timeout=WAIT)
+
+    step("keep a completed visit closed when opening an old close link")
+    page.goto(f"{base}/session/{session_id}/close")
+    expect(page.get_by_test_id("record-unavailable")).to_contain_text("already ended", timeout=WAIT)
+    expect(page.get_by_test_id("submit-fix")).to_have_count(0)
+    page.get_by_test_id("return-day").click()
 
     step("look up a fault code and zoom into its page")
     page.get_by_role("tab", name="Library").click()
