@@ -97,10 +97,12 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     : Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12)));
   const titleSize = visitHeading(name, (Math.min(width, 720) - 48) / fontScale,
     small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero');
+  const draftDetail = !reading ? 'Finish entering the reading'
+    : gauge?.status?.replace(/ high$/, ' above the expected range').replace(/ low$/, ' below the expected range') ?? 'Saved on this phone';
   const task = failed ? {
     label: 'Check again for a reading draft', onPress: () => void lookup.refetch(),
   } : draft ? {
-    label: 'Edit draft reading',
+    label: `Edit draft reading. ${draft.text} ${unitLabel(draft.unit)}. ${draftDetail}. ${preview.title}`,
     onPress: () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: String(draft.cardSeq) } }),
   } : { label: preview.title + '. ' + preview.detail, onPress: proceed };
   const content = (
@@ -165,7 +167,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
               <Text variant="smallStrong" tone="secondary">{unitLabel(draft.unit)}</Text>
               {scaleFits && <Scale gauge={gauge} />}
             </View>
-            <Text variant="smallStrong" tone="secondary">{!reading ? 'Finish entering the reading' : gauge?.status?.replace(/ high$/, ' above the expected range').replace(/ low$/, ' below the expected range') ?? 'Saved on this phone'}</Text>
+            <Text variant="smallStrong" tone="secondary">{draftDetail}</Text>
           </> : <Text tone="secondary">{preview.detail}</Text>}
         </PressableScale>
         <View>

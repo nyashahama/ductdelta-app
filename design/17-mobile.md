@@ -637,6 +637,8 @@ when known. If the title already gives the equipment, add only the serial.
 Keep long identifiers short here so the first warning stays in view.
 Show a leading ellipsis before a shortened serial suffix. Retain the full
 model and serial for screen readers and in the job details.
+Announce a draft reading's value, unit, comparison and check title on
+the button that reopens it, including when offline.
 On the active visit, show offline storage and the count waiting once in the
 header. Keep safety warnings above the step and within view on small phones.
 Start each new card or conclusion at the top, even if the previous answer

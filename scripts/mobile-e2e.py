@@ -2313,6 +2313,7 @@ def field_day(page, context):
     page.goto(base + "/")
     draft = page.get_by_role("button", name="Edit draft reading")
     expect(draft).to_contain_text("2.1", timeout=WAIT)
+    expect(draft).to_have_accessible_name(re.compile(r"Edit draft reading.*2[.]1 µF.*below the expected range.*Measure the fan side"))
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_contain_text("View sync", timeout=WAIT)
     shot(page, "12c-draft-day")
     resume_local_reading(page, context)
