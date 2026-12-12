@@ -218,11 +218,13 @@ def review_report(page, context, job_id, token):
         if route.request.method != "PATCH":
             return route.continue_()
         keys.append(route.request.headers["idempotency-key"])
-        response = route.fetch()
-        assert response.status == 200, response.status
         if len(keys) == 1:
+            response = route.fetch()
+            assert response.status == 200, response.status
             return route.abort("connectionreset")
-        route.fulfill(response=response)
+        # Only the lost response needs interception. Let the actual retry
+        # reach the server and browser without fulfilling it a second time.
+        return route.continue_()
 
     page.route(base + path, lost_patch)
     save.click()
