@@ -1,9 +1,9 @@
-import type { Job } from '@/api/schemas';
+import type { Job, JobDetail } from '@/api/schemas';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 
 import { pendingUnits, type PendingAsset } from './jobView';
 
-export type JobListItem = Job & {
+export type JobListItem = JobDetail & {
   local?: 'waiting' | 'rejected';
   pendingAsset?: PendingAsset;
   draftSite?: string;

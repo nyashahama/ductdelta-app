@@ -54,6 +54,15 @@ describe('Cache library', () => {
     const current = new Cache(store, 'next-tech');
     await current.putMeta('owner_user_id', 'next-tech');
     await current.putDoc('jobs:me', { items: ['new'] });
+    await current.put('cached_jobs', 'new', { id: 'new' });
+    await current.putLibrary('next-tech', model, [page(1)], [code]);
+    expect(await previous.getDoc('jobs:me')).toBeNull();
+    expect(await previous.get('cached_jobs', 'new')).toBeNull();
+    expect(await previous.page(page(1).id)).toBeNull();
+    expect(await previous.searchOffline('E4')).toEqual({ faultCodes: [], pages: [] });
+    expect(await previous.listSavedPages()).toEqual([]);
+    expect(await previous.pageCount()).toBe(0);
+    expect(await current.pageCount()).toBe(1);
     await previous.putDoc('jobs:me', { items: ['old'] });
     await previous.put('cached_jobs', 'old', { id: 'old' });
     await previous.put('cached_sessions', 'old', { id: 'old' });
@@ -150,6 +159,8 @@ describe('Cache library', () => {
     await migrate(db);
     const store = new LocalStore(db);
     const cache = new Cache(store, 'tech');
+    expect(await cache.pageCount()).toBe(0);
+    await cache.putMeta('owner_user_id', 'tech');
     expect((await cache.searchOffline(code.code, model)).faultCodes).toHaveLength(1);
     expect((await cache.searchOffline('compressor', model)).pages).toHaveLength(2);
     await wipeTenantData(store, null);

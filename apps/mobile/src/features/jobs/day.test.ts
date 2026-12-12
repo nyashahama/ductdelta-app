@@ -32,6 +32,12 @@ it('identifies unfinished repairs until a pending or refused close takes priorit
   expect(jobLabel({ ...draft, local: 'rejected' }).state).toBe('Not accepted');
 });
 
+it('names visits from the downloaded unit before opening each detail screen', () => {
+  const downloaded = { ...visit, asset: { id: 'asset', site_id: 'site', site_name: 'Orchard',
+    manufacturer_text: 'Aurora', model_text: 'A1', has_manuals: false, version: 2 } };
+  expect(jobLabel(downloaded).title).toBe('Orchard');
+});
+
 it('shows each job once when the server order changes between pages', () => {
   expect(distinctJobs([{ items: [closed, visit] }, { items: [visit, { ...closed, id: 'past' }] }])
     .map(job => job.id)).toEqual(['done', 'visit', 'past']);

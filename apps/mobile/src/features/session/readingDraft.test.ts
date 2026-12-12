@@ -26,7 +26,10 @@ it('rejects a late write after the signed-in owner leaves the device', async () 
   expect(await readReadingDraft(cache, 'tech', 'first')).toBeNull();
   await writeReadingDraft(store, 'next-tech', 'first', { cardSeq: 4, text: '75', unit: 'Pa' });
   expect(await readReadingDraft(cache, 'tech', 'first')).toBeNull();
-  expect(await readReadingDraft(cache, 'next-tech', 'first')).toMatchObject({ text: '75' });
-  await wipeTenantData(store, 'next-tech');
   expect(await readReadingDraft(cache, 'next-tech', 'first')).toBeNull();
+  const next = new Cache(store, 'next-tech');
+  expect(await readReadingDraft(next, 'next-tech', 'first')).toMatchObject({ text: '75' });
+  await wipeTenantData(store, 'next-tech');
+  await next.putMeta(cacheOwnerKey, 'next-tech');
+  expect(await readReadingDraft(next, 'next-tech', 'first')).toBeNull();
 });

@@ -11,7 +11,7 @@ import {
   FixRecordSchema,
   type FixRecordInput,
   JobDetailSchema,
-  JobSchema,
+  WorkdayJobSchema,
   LibrarySearchSchema,
   MeSchema,
   PageSchema,
@@ -43,7 +43,7 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'POST', path: '/v1/assets/identify' },
   { method: 'GET', path: '/v1/assets/{id}' },
   { method: 'GET', path: '/v1/equipment-models', query: ['q'] },
-  { method: 'GET', path: '/v1/jobs', query: ['assigned', 'cursor', 'limit'] },
+  { method: 'GET', path: '/v1/jobs', query: ['assigned', 'cursor', 'q', 'include', 'limit'] },
   { method: 'POST', path: '/v1/jobs' },
   { method: 'GET', path: '/v1/jobs/{id}' },
   { method: 'PATCH', path: '/v1/jobs/{id}' },
@@ -102,7 +102,7 @@ export const searchModels = (api: ApiClient, q: string) =>
   api.get('/v1/equipment-models', pageOf(EquipmentModelSchema), { query: { q } });
 
 export const listJobs = (api: ApiClient, assigned: 'me' | 'anyone', cursor?: string | null, q?: string, signal?: AbortSignal) =>
-  api.get('/v1/jobs', pageOf(JobSchema), { query: { assigned, cursor, q, limit: 50 }, signal });
+  api.get('/v1/jobs', pageOf(WorkdayJobSchema), { query: { assigned, cursor, q, include: 'details', limit: 50 }, signal });
 export const getJob = (api: ApiClient, id: string) => api.get(`/v1/jobs/${id}`, JobDetailSchema);
 
 export const getSession = (api: ApiClient, id: string, signal?: AbortSignal) =>

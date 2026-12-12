@@ -168,6 +168,20 @@ export const JobDetailSchema = JobSchema.extend({
   fix_record_ids: z.array(id).optional(),
 });
 
+/** Servers predating include=details return only the list fields. */
+export const WorkdayJobSchema = JobSchema.extend({
+  details: z.object({
+    asset: AssetSchema.nullable(),
+    session: SessionSchema.nullable(),
+    fix_record_id: id.nullable(),
+    fix_record_ids: z.array(id),
+  }).optional(),
+}).refine(({ id, asset_id, details }) => !details || (
+  details.asset?.id === (asset_id ?? undefined) &&
+  (!details.session || details.session.job_id === id) &&
+  details.fix_record_id === (details.fix_record_ids[0] ?? null)
+), 'The visit details do not match this job.').transform(({ details, ...job }) => ({ ...job, ...details }));
+
 export const QuantitySchema = z.object({ value: z.number(), unit: z.enum(units) });
 
 export const CitationSchema = z.object({

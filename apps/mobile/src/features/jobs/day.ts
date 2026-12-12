@@ -46,7 +46,7 @@ export function nextVisit(jobs: JobListItem[]) {
 }
 
 export function jobLabel(job: JobListItem, detail?: JobDetail) {
-  const unit = job.pendingAsset ?? detail?.asset;
+  const unit = job.pendingAsset ?? detail?.asset ?? job.asset;
   const site = unit?.site_name ?? job.draftSite;
   const fault = job.reported_fault?.trim();
   const title = site || fault || equipmentName(unit) || job.external_ref || 'New job';

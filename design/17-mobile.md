@@ -63,6 +63,8 @@ src/app/
   If local storage fails to open or recover interrupted writes, dismiss
   the launch screen and offer a retry. Keep the queue and drafts intact.
   Show no visits until recovery and the account check both succeed.
+  Check the account inside each queued cache read as well as each write.
+  A screen from the previous account cannot read the new owner's records.
   Read the queue before declaring work synced or offering sign-out.
   On a read failure show a retry and warn about unsent work on sign-out.
 - **Standard headers on every API call:** `Authorization: Bearer <token>`,
@@ -377,6 +379,12 @@ by site, work order, fault, make, model or serial. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly
 label results from saved job details and previously opened list pages. Back
 from the job restores the search. Each list can request more jobs in pages of 50.
+Request job details with each page. Save every linked unit, session header
+and repair reference on that page, even for visits below the visible list.
+Keep a newer receipt or detail when a delayed page arrives. On older servers
+fetch missing job details individually. Searching and opening History use
+the same scoped records. Loading Day must not spend the API request allowance
+on a separate read of every row.
 The other tabs keep a shortcut to the active visit or today’s latest report.
 New job is always available from the dock. Online or offline, a site
 choice is a local draft until equipment is linked. Save the choice with

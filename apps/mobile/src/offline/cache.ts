@@ -4,9 +4,9 @@
  * when there is not.
  */
 import { NetworkError } from '@/api/errors';
-import { AssetDetailSchema, JobDetailSchema, type Asset, type AssetDetail, type FaultCode, type Page, type Site } from '@/api/schemas';
+import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDetail, type FaultCode, type JobDetail, type Page, type Site } from '@/api/schemas';
 
-import { ownsData, type LocalStore } from './database';
+import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
 import { readSiteChoice, siteDraftKey, type SiteChoice } from './siteDrafts';
 
@@ -16,13 +16,25 @@ export type Cached<T> = T & { readonly _offline?: { savedAt: string; partial?: b
 
 export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title' | 'number' | 'kind'>;
 
+export type JobPage = { items: JobDetail[]; next_cursor?: string | null };
+
 /** Cap on cached manual page images; least recently opened pages go first. */
 export const pageImageBudgetBytes = 250 * 1024 * 1024;
 
-export { cacheOwnerKey } from './database';
+export { cacheOwnerKey };
 
 export class Cache {
   constructor(private readonly store: LocalStore, private readonly userId: string | null) {}
+
+  // Keep the owner check and read in the same store operation. A screen
+  // can still have a promise outstanding when a different account signs in.
+  private first<T>(sql: string, params: BindValue[] = []): Promise<T | null> {
+    return this.store.write(async db => await ownsData(db, this.userId) ? db.getFirstAsync<T>(sql, params) : null);
+  }
+
+  private all<T>(sql: string, params: BindValue[] = []): Promise<T[]> {
+    return this.store.write(async db => await ownsData(db, this.userId) ? db.getAllAsync<T>(sql, params) : []);
+  }
 
   async put(table: DocumentTable, id: string, payload: unknown): Promise<void> {
     await this.store.transaction(async (db) => {
@@ -32,7 +44,7 @@ export class Cache {
   }
 
   async get<T>(table: DocumentTable, id: string): Promise<Cached<T> | null> {
-    const row = await this.store.first<{ payload_json: string; updated_at: string }>(`SELECT payload_json, updated_at FROM ${table} WHERE id = ?`, [id]);
+    const row = await this.first<{ payload_json: string; updated_at: string }>(`SELECT payload_json, updated_at FROM ${table} WHERE id = ?`, [id]);
     if (!row) {
       return null;
     }
@@ -73,6 +85,56 @@ export class Cache {
     });
   }
 
+  /** Write all details and the compact list as one workday snapshot. Search
+   * results have no page key but still give the phone usable visits. */
+  async putJobPage(key: string | null, page: JobPage, startedAt: number, signal: AbortSignal) {
+    return this.store.transaction(async db => {
+      if (signal.aborted || !await ownsData(db, this.userId)) return [];
+      const savedAt = new Date().toISOString();
+      // A slow list must not roll back a newer job or a receipt that arrived
+      // while this request was in flight, including one at the same version.
+      const newer = await db.getAllAsync<{ id: string; payload_json: string }>(`
+        SELECT j.id, j.payload_json FROM json_each(?) AS item
+        JOIN cached_jobs AS j ON j.id = json_extract(item.value, '$.id')
+        WHERE j.updated_at > ? OR json_extract(j.payload_json, '$.version') > json_extract(item.value, '$.version')
+      `, [JSON.stringify(page.items), new Date(startedAt).toISOString()]);
+      const keep = new Map(newer.map(row => [row.id, JSON.parse(row.payload_json) as JobDetail]));
+      const fresh = page.items.filter(job => job.fix_record_ids !== undefined && !keep.has(job.id));
+      if (fresh.length) {
+        await db.runAsync(`INSERT OR REPLACE INTO cached_jobs (id, payload_json, updated_at)
+          SELECT json_extract(value, '$.id'), value, ? FROM json_each(?)`, [savedAt, JSON.stringify(fresh)]);
+      }
+      if (key) {
+        const items = page.items.map(job => JobSchema.parse(keep.get(job.id) ?? job));
+        await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)',
+          [`doc:${key}`, JSON.stringify({ payload: { ...page, items }, savedAt })]);
+      }
+      return fresh;
+    });
+  }
+
+  async savedJobPage(key: string): Promise<Cached<JobPage> | null> {
+    return this.store.write(async db => {
+      if (!await ownsData(db, this.userId)) return null;
+      const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [`doc:${key}`]);
+      if (!row) return null;
+      const { payload, savedAt } = JSON.parse(row.value) as { payload: JobPage; savedAt: string };
+      const records = await db.getAllAsync<{ payload_json: string }>(
+        'SELECT payload_json FROM cached_jobs WHERE id IN (SELECT value FROM json_each(?))',
+        [JSON.stringify(payload.items.map(job => job.id))],
+      );
+      const details = new Map(records.map(row => {
+        const job = JobDetailSchema.parse(JSON.parse(row.payload_json));
+        return [job.id, job] as const;
+      }));
+      const items = payload.items.map(job => {
+        const full = details.get(job.id);
+        return full && full.version >= job.version ? full : job;
+      });
+      return { ...payload, items, _offline: { savedAt } };
+    });
+  }
+
   /** Saves a whole response (a list page, say) under one key. */
   async putDoc(key: string, payload: object): Promise<void> {
     await this.store.transaction(async (db) => {
@@ -91,7 +153,11 @@ export class Cache {
   }
 
   async getMeta<T>(key: string): Promise<T | null> {
-    const row = await this.store.first<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
+    // Startup needs the current owner before it can unlock any records.
+    const row = await this.store.write(async db => {
+      if (key !== cacheOwnerKey && !await ownsData(db, this.userId)) return null;
+      return db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
+    });
     return row ? (JSON.parse(row.value) as T) : null;
   }
 
@@ -194,7 +260,7 @@ export class Cache {
   }
 
   async pageImageBytes(): Promise<number> {
-    const row = await this.store.first<{ total: number | null }>('SELECT SUM(image_bytes) AS total FROM cached_pages WHERE local_image_uri IS NOT NULL');
+    const row = await this.first<{ total: number | null }>('SELECT SUM(image_bytes) AS total FROM cached_pages WHERE local_image_uri IS NOT NULL');
     return row?.total ?? 0;
   }
 
@@ -228,7 +294,7 @@ export class Cache {
   }
 
   async page(id: string): Promise<(Omit<Page, 'image_url'> & { image_url: string | null }) | null> {
-    const row = await this.store.first<{
+    const row = await this.first<{
       id: string;
       document_id: string;
       document_title: string;
@@ -241,7 +307,9 @@ export class Cache {
     if (!row) {
       return null;
     }
-    await this.store.write((db) => db.runAsync('UPDATE cached_pages SET last_accessed_at = ? WHERE id = ?', [new Date().toISOString(), id]));
+    await this.store.write(async db => {
+      if (await ownsData(db, this.userId)) await db.runAsync('UPDATE cached_pages SET last_accessed_at = ? WHERE id = ?', [new Date().toISOString(), id]);
+    });
     return {
       id: row.id,
       document_id: row.document_id,
@@ -262,7 +330,7 @@ export class Cache {
 
   private async readFaultCodes(modelId: string | null, like: string | null): Promise<FaultCode[]> {
     const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
-    const codes = await this.store.all<{
+    const codes = await this.all<{
       id: string;
       code: string;
       meaning: string;
@@ -295,7 +363,7 @@ export class Cache {
     const like = `%${term.replace(/[%_]/g, (c) => `\\${c}`)}%`;
     const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
     const codes = await this.readFaultCodes(modelId, like);
-    const pages = await this.store.all<{ id: string; document_title: string; number: number; text: string }>(
+    const pages = await this.all<{ id: string; document_title: string; number: number; text: string }>(
       `SELECT id, document_title, number, text FROM cached_pages WHERE text LIKE ? ESCAPE '\\'
        AND (? IS NULL OR id IN (${modelPages})) LIMIT 20`,
       [like, modelId, modelId],
@@ -308,7 +376,7 @@ export class Cache {
 
   /** Lists the references available on this device, including text-only copies. */
   async listSavedPages(modelId: string | null = null): Promise<SavedPageSummary[]> {
-    return this.store.all<SavedPageSummary>(
+    return this.all<SavedPageSummary>(
       `SELECT id, document_id, document_title, number, kind FROM cached_pages
        WHERE ? IS NULL OR id IN (SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?)
        ORDER BY document_title, document_id, number`,
@@ -317,13 +385,13 @@ export class Cache {
   }
 
   async pageCount(): Promise<number> {
-    const row = await this.store.first<{ n: number }>('SELECT COUNT(*) AS n FROM cached_pages');
+    const row = await this.first<{ n: number }>('SELECT COUNT(*) AS n FROM cached_pages');
     return row?.n ?? 0;
   }
 
   async draftCount(): Promise<number> {
     if (!this.userId) return 0;
-    const row = await this.store.first<{ n: number }>('SELECT COUNT(*) AS n FROM sync_meta WHERE key GLOB ?', [`draft:${this.userId}:*`]);
+    const row = await this.first<{ n: number }>('SELECT COUNT(*) AS n FROM sync_meta WHERE key GLOB ?', [`draft:${this.userId}:*`]);
     return row?.n ?? 0;
   }
 }

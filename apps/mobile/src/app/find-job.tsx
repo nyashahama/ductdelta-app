@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { FlatList, StyleSheet, View, type TextInputInstance } from 'react-native';
@@ -9,6 +9,7 @@ import { useApi, useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { distinctJobs, workday } from '@/features/jobs/day';
 import { JobRow } from '@/features/jobs/JobRow';
+import { saveJobPage } from '@/features/jobs/jobPage';
 import { savedVisits, visitResults } from '@/features/jobs/jobSearch';
 import { useJob } from '@/features/jobs/queries';
 import type { JobListItem } from '@/features/jobs/queuedJobs';
@@ -35,7 +36,8 @@ export default function FindJob() {
   const params = useLocalSearchParams<{ scope?: string }>();
   const { user } = useSignedIn();
   const scope = params.scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me';
-  const { store } = useData();
+  const { store, cache } = useData();
+  const client = useQueryClient();
   const api = useApi();
   const online = useOnline();
   const [search, setSearch] = useState('');
@@ -51,7 +53,12 @@ export default function FindJob() {
     queryKey: ['job-search', user.id, scope, term],
     enabled: !!term && online,
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => listJobs(api, scope, pageParam, term, signal),
+    queryFn: async ({ pageParam, signal }) => {
+      const startedAt = Date.now();
+      const page = await listJobs(api, scope, pageParam, term, signal);
+      await saveJobPage(cache, client, null, page, startedAt, signal).catch(() => undefined);
+      return page;
+    },
     getNextPageParam: page => page.next_cursor || undefined,
     retry: false,
   });

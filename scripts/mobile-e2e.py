@@ -416,6 +416,15 @@ def field_day(page, context):
     expect(page.get_by_text(day["tech_email"], exact=True)).to_be_visible()
     prefetch = "**/v1/library/prefetch?*"
     page.route(prefetch, lambda route: route.abort("internetdisconnected"))
+    # Day and History have the unit, session and report in the scoped list.
+    # A read per row can spend the entire request allowance on one screen.
+    individual_reads = []
+
+    def count_job_reads(request):
+        if request.method == "GET" and request.url.startswith(base + "/v1/jobs/"):
+            individual_reads.append(request.url)
+
+    page.on("request", count_job_reads)
     page.get_by_test_id("code").fill(newest_code)
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
     closed_job = page.get_by_text("Weak cooling in the afternoon", exact=True)
@@ -424,6 +433,8 @@ def field_day(page, context):
     expect(closed_job).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="Today’s jobs").click()
     expect(closed_job).to_have_count(0)
+    page.remove_listener("request", count_job_reads)
+    assert not individual_reads, f"fetched {len(individual_reads)} individual jobs while loading Day and History"
     shot(page, "03-jobs")
     audit(page, "jobs")
 

@@ -11,20 +11,23 @@ import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
 
 import { distinctJobs } from './day';
+import { saveJobPage } from './jobPage';
 import { mergeJobs, type JobListItem } from './queuedJobs';
 
 export function useJobs(assigned: 'me' | 'anyone') {
   const api = useApi();
   const { cache } = useData();
+  const client = useQueryClient();
   const query = useInfiniteQuery({
     queryKey: ['jobs', assigned],
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => {
+    queryFn: ({ pageParam, signal }) => {
+      const startedAt = Date.now();
       const key = pageParam ? `jobs:${assigned}:${pageParam}` : `jobs:${assigned}`;
       return cachedRead(
-        () => listJobs(api, assigned, pageParam),
-        () => cache.getDoc<{ items: Job[]; next_cursor?: string | null }>(key),
-        (page) => cache.putDoc(key, page),
+        () => listJobs(api, assigned, pageParam, undefined, signal),
+        () => cache.savedJobPage(key),
+        (page) => saveJobPage(cache, client, key, page, startedAt, signal),
       );
     },
     getNextPageParam: page => page.next_cursor || undefined,
