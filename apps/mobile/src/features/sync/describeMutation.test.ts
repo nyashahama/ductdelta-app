@@ -44,6 +44,12 @@ describe('describeMutation', () => {
 });
 
 describe('describeProblem', () => {
+  it('distinguishes a duplicate serial from another unit creation conflict', () => {
+    const duplicate = row({ path: '/v1/assets', last_status_code: 409, server_current: '{"serial":"AC23"}' });
+    expect(describeProblem(duplicate)).toMatch(/serial number.*already on file/);
+    expect(describeProblem({ ...duplicate, server_current: null })).not.toContain('serial number');
+  });
+
   it('explains conflicts, dependencies and refusals in plain words', () => {
     expect(describeProblem(row({ last_status_code: 412 }))).toMatch(/changed on the server/);
     expect(describeProblem(row({ last_status_code: 409 }))).toMatch(/changed on the server/);

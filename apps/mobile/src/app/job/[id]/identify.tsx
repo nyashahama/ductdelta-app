@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import { Keyboard, StyleSheet, View, type TextInputInstance } from 'react-native';
 import Animated, { Easing, FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,6 +12,7 @@ import type { AssetIdentification, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { NameplatePhoto } from '@/features/assets/NameplatePhoto';
 import { matchesScan } from '@/features/assets/identification';
+import { useMatchingUnit } from '@/features/assets/useMatchingUnit';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
@@ -179,6 +180,7 @@ function Review({
   const modelInput = useRef<TextInputInstance>(null);
   const [site, setSite] = useState(initialSite);
   const matched = matchesScan(f, make, model) ? result?.equipment_model : null;
+  const { checking, match } = useMatchingUnit(make, serial, result);
   const [existing, setExisting] = useState(result?.existing_asset ?? null);
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
@@ -222,7 +224,7 @@ function Review({
   }
 
   function save() {
-    if (!site || !make.trim() || !model.trim()) return;
+    if (checking || match || !site || !make.trim() || !model.trim()) return;
     const before: NonNullable<Submission['before']> = [];
     const siteId = site.kind === 'existing' ? site.id : uuidv7();
     if (site.kind === 'new') {
@@ -245,7 +247,11 @@ function Review({
 
   const missing = !make.trim() ? 'manufacturer' : !model.trim() ? 'model' : null;
   const chooseSite = !missing && !site;
-  const action = missing ? (
+  const action = checking ? (
+    <Button label="Checking serial number" loading size="large" block onPress={save} />
+  ) : match ? (
+    <Button label="Review matching unit" size="large" block onPress={() => { Keyboard.dismiss(); setExisting(match); }} />
+  ) : missing ? (
     <Button label={missing === 'manufacturer' ? 'Enter manufacturer' : 'Enter model'} icon="keyboard-outline"
       size="large" block onPress={() => (missing === 'manufacturer' ? makeInput : modelInput).current?.focus()} />
   ) : chooseSite ? (
@@ -257,7 +263,7 @@ function Review({
     <View style={styles.reviewRoot}>
       <View style={[styles.reviewHeader, { paddingTop: insets.top + space.xs }]}>
         <IconButton icon="arrow-left" label="Close" disabled={saving} onPress={dismiss} />
-        <Text variant="headline" align="center" style={styles.flex} numberOfLines={1}>{photo ? 'Nameplate' : (site?.name ?? 'Equipment')}</Text>
+        <Text variant="headline" align="center" style={styles.flex} numberOfLines={1}>{existing ? 'Equipment' : photo ? 'Nameplate' : (site?.name ?? 'Equipment')}</Text>
         <View style={styles.spacer48} />
       </View>
       <Screen
@@ -271,9 +277,9 @@ function Review({
           )
         }
       >
-        <Text variant="display" accessibilityRole="header">{photo ? 'Check the scan' : 'Enter unit details'}</Text>
-        {matched ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
-        {photo ? <NameplatePhoto uri={photo.previewUri} /> : null}
+        <Text variant="display" accessibilityRole="header">{existing ? 'Is this the unit?' : photo ? 'Check the scan' : 'Enter unit details'}</Text>
+        {!existing && matched ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
+        {!existing && photo ? <NameplatePhoto uri={photo.previewUri} /> : null}
 
         {note ? <Banner tone="unverified">{note}</Banner> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
@@ -286,6 +292,9 @@ function Review({
               <Text variant="callout" tone="secondary">
                 {[existing.site_name, existing.serial ? `S/N ${existing.serial}` : null].filter(Boolean).join(' · ')}
               </Text>
+              {site && (site.kind === 'new' || site.id !== existing.site_id) ? (
+                <Text variant="callout">This job will use the site on file instead of {site.name}.</Text>
+              ) : null}
               <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
               <Button label="It is a different unit" variant="ghost" block disabled={saving} onPress={() => setExisting(null)} />
             </Card>
@@ -295,6 +304,7 @@ function Review({
             <TextField ref={makeInput} label="Manufacturer" returnKeyType="next" onSubmitEditing={() => modelInput.current?.focus()} value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
             <TextField ref={modelInput} label="Model" value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
             <TextField label="Serial number" value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="serial" />
+            {match ? <Text variant="callout" tone="secondary">This manufacturer and serial number are on file. Review the unit or correct the details.</Text> : null}
             <View style={styles.pair}>
               <View style={styles.flex}>
                 <TextField label="Refrigerant" value={refrigerant} onChangeText={setRefrigerant} flag={flag('refrigerant', refrigerant)} maxLength={20} autoCapitalize="characters" autoCorrect={false} placeholder="R-410A" />

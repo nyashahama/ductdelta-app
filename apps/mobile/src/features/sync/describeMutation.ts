@@ -84,13 +84,16 @@ export function describeMutation(row: Pick<OutboxRow, 'method' | 'path' | 'body_
 }
 
 /** Why the server refused it, and what that means for the technician. */
-export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_error'> & { path?: string }): string {
+export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_error'> & Partial<Pick<OutboxRow, 'path' | 'server_current'>>): string {
   if (row.last_error?.startsWith('file_missing:')) {
     return 'The photo or recording is missing from this phone. Add it again from the visit.';
   }
   switch (row.last_status_code) {
     case 409:
     case 412:
+      if (row.path === '/v1/assets' && row.last_status_code === 409 && row.server_current) {
+        return 'A unit with this manufacturer and serial number is already on file. Check the site below. Copy any pending report before dropping changes, then choose the existing unit on the job.';
+      }
       if (row.path?.endsWith('/close')) {
         return 'The server couldn’t apply this report. Check the job and unit before recording the repair again. You can copy the report below.';
       }

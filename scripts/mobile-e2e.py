@@ -14,6 +14,7 @@ import tempfile
 import textwrap
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from PIL import Image, ImageDraw, ImageFont
@@ -276,6 +277,16 @@ def manual_visit(page, context):
     context.set_offline(True)
     page.get_by_role("button", name="Enter details manually").click()
     expect(page.get_by_test_id("site-chosen")).to_contain_text(site, timeout=WAIT)
+    step("check a typed serial against units saved on this phone")
+    page.get_by_test_id("make").fill("aurora comfort ")
+    page.get_by_test_id("serial").fill("AC2291047")
+    page.get_by_role("button", name="Review matching unit").click(timeout=6000)
+    expect(page.get_by_text("Harbor View Dental · S/N AC2291047", exact=True)).to_be_visible()
+    expect(page.get_by_test_id("use-existing")).to_be_visible()
+    shot(page, "20b-match-offline")
+    audit(page, "matching unit offline")
+    page.get_by_role("button", name="It is a different unit").click()
+    expect(page.get_by_test_id("site-chosen")).to_contain_text(site)
     page.get_by_test_id("make").fill("Aurora")
     page.get_by_test_id("model").fill("AR-48TC")
     page.get_by_test_id("serial").fill("SYNTH-481")
@@ -358,14 +369,32 @@ def manual_visit(page, context):
 
 
 def review_refused_report(page, context, replacement):
-    step("recover a refused offline report on the job where the equipment changed")
+    step("confirm a matching unit without creating another unit or site")
     token = page.evaluate("localStorage.getItem('dd.token')")
     job_id = "01999724-7596-7707-8a20-fd53f31d5841"
-    api("POST", "/v1/jobs", token, {
-        "id": job_id, "asset_id": day["asset"], "reported_fault": "Airflow at reception",
-    })
+    api("POST", "/v1/jobs", token, {"id": job_id, "reported_fault": "Airflow at reception"})
     job_path = f"/v1/jobs/{job_id}"
+    writes = []
+
+    def capture_setup(req):
+        if req.method == "POST" and req.url in (base + "/v1/assets", base + "/v1/sites"):
+            writes.append(req.url)
+
+    page.on("request", capture_setup)
+    page.goto(f"{base}/job/{job_id}")
+    page.get_by_role("button", name="Enter details manually").click(timeout=WAIT)
+    page.get_by_test_id("make").fill("Aurora Comfort")
+    page.get_by_test_id("serial").fill("AC2291047")
+    page.get_by_role("button", name="Review matching unit").click(timeout=WAIT)
+    _, before = api("GET", job_path, token)
+    assert not before.get("asset_id")
+    page.get_by_test_id("use-existing").click()
+    expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
+    page.remove_listener("request", capture_setup)
     _, job = api("GET", job_path, token)
+    assert job["asset_id"] == day["asset"] and not writes, (job, writes)
+
+    step("recover a refused offline report on the job where the equipment changed")
     page.goto(f"{base}/job/{job_id}/close")
     expect(page.get_by_test_id("fix-action")).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="Keep job open").click()
@@ -750,6 +779,19 @@ def field_day(page, context):
                            arg=[enlarged.element_handle(), width], timeout=5000)
     page.get_by_role("button", name="Back to equipment", exact=True).click()
     expect(serial).to_have_value("Check this serial")
+    step("recheck a corrected nameplate against units already on file")
+    with page.expect_request(lambda req: req.url.startswith(base + "/v1/assets?")
+                             and urllib.parse.parse_qs(urllib.parse.urlsplit(req.url).query).items()
+                             >= {"manufacturer": ["Aurora Comfort"], "serial": ["AC2291047"]}.items(),
+                             timeout=6000):
+        serial.fill("AC2291047")
+    match = page.get_by_role("button", name="Review matching unit")
+    expect(match).to_be_in_viewport(ratio=1)
+    match.click()
+    expect(page.get_by_text("Already on file", exact=True)).to_be_visible()
+    expect(page.get_by_text("Harbor View Dental · S/N AC2291047", exact=True)).to_be_visible()
+    page.get_by_role("button", name="It is a different unit").click()
+    expect(serial).to_have_value("AC2291047")
     serial.fill(original)
     matched = page.get_by_text("Model matched", exact=True)
     expect(matched).to_be_visible()
