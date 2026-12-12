@@ -778,6 +778,9 @@ after saving a selection. After saving a cancellation on the phone, return
 to Day immediately offline. Online, allow up to 1.5 seconds for a reply.
 Confirm cancellation only on acceptance. Otherwise show Cancelling while
 it sends or offer the refusal for review.
+Keep a refused cancellation visible on its job. Explain a conflicting
+change in the review link and open the matching request first, even if
+other requests also need attention. Keep Back and the link unobstructed.
 Keep any later response from navigating away from another visit. Use the
 visible sync status for queued changes without covering the header with
 a second warning. While online, name the pending operation on the job

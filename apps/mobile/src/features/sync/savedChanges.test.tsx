@@ -228,6 +228,18 @@ it('offers a queue review instead of an early retry while the server is busy', a
   expect(screen.getByTestId('sync-now')).toBeEnabled();
 });
 
+it('links a refused cancellation to its own review even when other work is waiting', async () => {
+  mockSync.mockReturnValue({ pending: 2, needsAttention: 2, phase: 'idle' });
+  const banner = (changed: boolean) => <SyncBanner refusedCancellation={{ id: 'cancellation', changed }} />;
+  const view = await render(banner(true));
+  const review = screen.getByRole('button', { name: /Review cancellation.*job changed/i });
+  await fireEvent.press(review);
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'cancellation' } });
+  await view.rerender(banner(false));
+  expect(screen.queryByText(/job changed/i)).toBeNull();
+  expect(screen.getByRole('button', { name: /Review cancellation.*not accepted/i })).toBeEnabled();
+});
+
 it.each([SyncStatus, Attention])('offers recovery if the queue cannot be read on %p', async (Page) => {
   await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><Page /></QueryClientProvider>);
   expect(screen.queryByText('All caught up')).toBeNull();

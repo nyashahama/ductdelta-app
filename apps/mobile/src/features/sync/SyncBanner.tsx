@@ -10,18 +10,36 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
+type BannerProps = {
+  refusedReport?: string;
+  refusedCancellation?: { id: string; changed: boolean };
+  savedCopy?: string;
+};
+
+function reviewLink({ refusedReport, refusedCancellation }: BannerProps) {
+  if (refusedReport) return {
+    id: refusedReport, title: 'Review unsent report', detail: 'This report is still on your phone. Check why it didn’t send.',
+  };
+  if (refusedCancellation) return {
+    id: refusedCancellation.id, title: 'Review cancellation',
+    detail: refusedCancellation.changed ? 'The job changed. Your cancellation was not accepted.' : 'Your cancellation was not accepted. Check the details.',
+  };
+}
+
 /**
  * Persistent connection and outbox status (design/09-interaction.md): calm
  * while things send, loud only when a change needs a person.
  */
-function useSyncNotice(refusedReport?: string, savedCopy?: string) {
+function useSyncNotice(props: BannerProps = {}) {
+  const { savedCopy } = props;
+  const review = reviewLink(props);
   const online = useOnline();
   const sync = useSyncState();
   const { engine } = useData();
   const now = useNow(sync.phase === 'backoff');
 
   let tone: 'offline' | 'sending' | 'retry' | 'attention' | null = null;
-  if (refusedReport || sync.needsAttention > 0) {
+  if (review || sync.needsAttention > 0) {
     tone = 'attention';
   } else if (!online || sync.phase === 'offline') {
     tone = 'offline';
@@ -39,12 +57,12 @@ function useSyncNotice(refusedReport?: string, savedCopy?: string) {
   const content = {
     attention: {
       icon: 'alert-circle-outline' as const,
-      title: refusedReport ? 'Review unsent report' : `${plural(sync.needsAttention, 'change')} need${sync.needsAttention === 1 ? 's' : ''} attention`,
-      detail: refusedReport ? 'This report is still on your phone. Check why it didn’t send.' : sync.needsAttention === 1 ? 'The server did not accept it. Tap to review.' : 'The server did not accept them. Tap to review.',
+      title: review?.title ?? `${plural(sync.needsAttention, 'change')} need${sync.needsAttention === 1 ? 's' : ''} attention`,
+      detail: review?.detail ?? (sync.needsAttention === 1 ? 'The server did not accept it. Tap to review.' : 'The server did not accept them. Tap to review.'),
       bg: color.danger.bg,
       fg: color.danger.text,
-      onPress: () => router.push(refusedReport
-        ? { pathname: '/sync/attention', params: { change: refusedReport } }
+      onPress: () => router.push(review
+        ? { pathname: '/sync/attention', params: { change: review.id } }
         : '/sync/attention'),
     },
     offline: {
@@ -107,8 +125,9 @@ export function VisitConnection({ savedVisit, draft = false }: { savedVisit: boo
   );
 }
 
-export function SyncBanner({ refusedReport, savedCopy }: { refusedReport?: string; savedCopy?: string }) {
-  const { notice } = useSyncNotice(refusedReport, savedCopy);
+export function SyncBanner(props: BannerProps) {
+  const { savedCopy } = props;
+  const { notice } = useSyncNotice(props);
   const copy = savedCopy && notice?.tone !== 'offline'
     ? <Banner tone="info" icon="cloud-off-outline">{savedCopy}</Banner> : null;
   if (!notice) return copy;

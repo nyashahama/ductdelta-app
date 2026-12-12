@@ -151,6 +151,15 @@ describe('jobView', () => {
     expect(jobView(jobId, server, [])?.pendingCancel).toBe(false);
   });
 
+  it.each([409, 412, 422])('links the right refused cancellation after a %i', status => {
+    const other = row(1, 'POST', '/v1/jobs/other/cancel', {}, 'other', 'needs_attention');
+    const mine = { ...row(2, 'POST', `/v1/jobs/${jobId}/cancel`, {}, jobId, 'needs_attention'), last_status_code: status };
+    const rejected = jobView(jobId, server, [other, mine]);
+    expect(rejected?.refusedCancellation).toEqual({ id: mine.id, changed: status !== 422 });
+    expect(rejected?.pendingCancel).toBe(false);
+    expect(jobView(jobId, server, [other])?.refusedCancellation).toBeUndefined();
+  });
+
   it('flags the saved copy it is showing', () => {
     const view = jobView(jobId, { ...server, _offline: { savedAt: '2026-12-11T07:00:00Z' } } as JobDetail, []);
     expect(view?.offlineCopy).toBe('2026-12-11T07:00:00Z');

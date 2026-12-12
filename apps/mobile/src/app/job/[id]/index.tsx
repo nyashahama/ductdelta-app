@@ -121,14 +121,10 @@ export default function JobDetailScreen() {
         body: {},
       }, { replyWithinMs: 1500 });
       setPanel(null);
-      if (!outcome) return;
-      if (outcome.state === 'rejected') {
-        toast(outcome.message, 'warning');
-      } else {
-        if (outcome.state === 'applied') toast('Job cancelled', 'success', 'next');
-        if (router.canGoBack()) router.back();
-        else router.replace('/');
-      }
+      if (!outcome || outcome.state === 'rejected') return;
+      if (outcome.state === 'applied') toast('Job cancelled', 'success', 'next');
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
     } catch {
       setCancelError(true);
     } finally {
@@ -231,7 +227,7 @@ export default function JobDetailScreen() {
           </>
         }
       >
-        <SyncBanner refusedReport={view.refusedReport} savedCopy={savedCopy} />
+        <SyncBanner refusedReport={view.refusedReport} refusedCancellation={view.refusedCancellation} savedCopy={savedCopy} />
         <View style={[styles.hero, compact && styles.compact]}>
           <Photo kind={hasUnit ? 'unit' : 'site'} backdrop style={StyleSheet.absoluteFill} />
           <View style={styles.scrim} />

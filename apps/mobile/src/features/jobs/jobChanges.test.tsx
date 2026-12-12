@@ -246,6 +246,18 @@ it('confirms cancellation on Day only after a quick server receipt', async () =>
   expect(mockReplace).toHaveBeenCalledWith('/');
 });
 
+it('keeps a refused cancellation on its job without covering the review link', async () => {
+  mockSubmit.mockResolvedValueOnce({ state: 'rejected', status: 409, message: 'Changed' });
+  await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByText('Manage job'));
+  await fireEvent.press(screen.getByText('Cancel job'));
+  await fireEvent.press(screen.getByTestId('confirm-cancel'));
+  expect(mockToast).not.toHaveBeenCalled();
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('confirm-cancel')).toBeNull();
+});
+
 it('never leaves the next visit when an earlier cancellation finishes writing', async () => {
   let complete!: () => void;
   mockSubmit.mockReturnValue(new Promise(resolve => { complete = () => resolve({ state: 'queued', reason: 'sending' }); }));

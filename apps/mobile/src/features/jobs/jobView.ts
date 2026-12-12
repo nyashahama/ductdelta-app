@@ -72,6 +72,7 @@ export type JobView = {
   local: boolean;
   rejectedChange?: string;
   refusedReport?: string;
+  refusedCancellation?: { id: string; changed: boolean };
   /** A unit chosen on this phone that is still waiting to send. */
   pendingAsset: PendingAsset | null;
   /** A close-out saved on this phone that is still waiting to send. */
@@ -116,9 +117,17 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
   const pendingAsset = selection && selection.id !== job.asset_id ? selection : null;
   const pendingClose = hasPendingClose(job, rows);
   const pendingAbandon = hasPendingAbandon(job, rows);
-  const pendingCancel = rows.some((r) => r.method === 'POST' && r.path === `/v1/jobs/${id}/cancel` && r.status !== 'needs_attention');
+  const cancellations = rows.filter(r => r.method === 'POST' && r.path === `/v1/jobs/${id}/cancel`);
+  const pendingCancel = cancellations.some(r => r.status !== 'needs_attention');
+  const refused = cancellations.find(r => r.status === 'needs_attention');
+  const refusedCancellation = refused ? {
+    id: refused.id, changed: refused.last_status_code === 409 || refused.last_status_code === 412,
+  } : undefined;
   const rejectedChange = !server && creation?.status === 'needs_attention' ? creation.id : undefined;
-  return { job, local: !server, rejectedChange, refusedReport: refusedReport(job, rows), pendingAsset, pendingClose, pendingCancel, pendingAbandon, offlineCopy: server?._offline?.savedAt ?? null };
+  return {
+    job, local: !server, rejectedChange, refusedReport: refusedReport(job, rows), refusedCancellation,
+    pendingAsset, pendingClose, pendingCancel, pendingAbandon, offlineCopy: server?._offline?.savedAt ?? null,
+  };
 }
 
 /** The team list includes jobs whose diagnosis and close-out belong to someone else. */
