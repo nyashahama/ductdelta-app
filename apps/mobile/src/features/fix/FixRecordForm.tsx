@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type TextInputInstance } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
-import { Button, color, Icon, IconButton, ListRow, PressableScale, radius, SectionHeader, space, Text, TextField, touch } from '@/ui';
+import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch } from '@/ui';
 
-import { refForParts } from './fixRecord';
+import { RepairSection, type Reveal } from './RepairSection';
 import { enteredCodes, fixLimits, rowKey, validateFix, type FixErrors, type FixForm } from './fixForm';
 
 type Props = {
   form: FixForm;
+  onReveal: Reveal;
   onChange: (form: FixForm) => void;
   errors: FixErrors;
   /** Show the symptom field: required when the job has none. */
@@ -19,9 +20,11 @@ type Props = {
 
 const layout = LinearTransition.duration(200).reduceMotion(ReduceMotion.System);
 
-export function FixRecordForm({ form, onChange, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+export function FixRecordForm({ form, onChange, onReveal, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
   const code = form.pendingCode ?? '';
   const first = useRef<TextInputInstance>(null);
+  const formTop = useRef(0);
+  const reveal: Reveal = (y, height, adding) => onReveal(formTop.current + y, height, adding);
   const errors = Object.keys(submitted).length ? validateFix(form, { symptomRequired: symptom === 'required' }) : {};
   const firstKey = Object.keys(errors)[0];
   useEffect(() => {
@@ -38,7 +41,17 @@ export function FixRecordForm({ form, onChange, errors: submitted, symptom, symp
   const [materials, setMaterials] = useState(false);
   const [codes, setCodes] = useState(!!code);
   const showCodes = codes || !!errors.fault_codes;
-  const materialsText = refForParts(form.parts.filter((part) => part.part_number.trim()).map((part) => ({ ...part, quantity: Number(part.quantity.replace(',', '.')) })));
+  const [part] = form.parts;
+  const materialsText = form.parts.length > 1 ? `${form.parts.length} part entries`
+    : !part ? 'None used' : !part.part_number.trim() ? 'Part number needed'
+      : [part.quantity.trim(), part.part_number.trim()].filter(Boolean).join(' × ');
+  const gasText = form.refrigerant.length > 1 ? `${form.refrigerant.length} refrigerant entries`
+    : form.refrigerant[0]?.refrigerant.trim() || (form.refrigerant.length ? 'Type needed' : 'None used');
+  const faultCodes = enteredCodes(form);
+  const details = [
+    faultCodes.length > 1 ? `${faultCodes.length} fault codes` : faultCodes[0],
+    mode !== 'repair' && form.notes.trim() ? 'Notes added' : null,
+  ].filter(Boolean).join(' · ');
   const showMaterials = materials || !!errors.parts;
   const showGas = gas || !!errors.refrigerant;
   const set = (patch: Partial<FixForm>) => onChange({ ...form, ...patch });
@@ -49,7 +62,7 @@ export function FixRecordForm({ form, onChange, errors: submitted, symptom, symp
   }
 
   return (
-    <View style={styles.root}>
+    <View style={styles.root} onLayout={({ nativeEvent }) => { formTop.current = nativeEvent.layout.y; }}>
       {symptom !== 'hidden' ? (
         <TextField
           label="Symptom"
@@ -88,18 +101,19 @@ export function FixRecordForm({ form, onChange, errors: submitted, symptom, symp
         testID="fix-action"
       />
 
-      <ListRow
+      <RepairSection
         icon="layers-outline"
         title="Parts"
-        subtitle={materialsText || 'None used'}
-        onPress={() => setMaterials(!materials)}
-        trailing={<Icon name={showMaterials ? 'chevron-up' : 'chevron-right'} size={20} tint={color.text.secondary} />}
-      />
-      {showMaterials ? (
+        subtitle={materialsText}
+        expanded={showMaterials}
+        entries={form.parts.length}
+        toggle={() => setMaterials(!materials)}
+        reveal={reveal}
+      >
         <View style={styles.root}>
           <SectionHeader title="Parts used" />
           {form.parts.map((part, index) => (
-            <Animated.View key={part.key} entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} layout={layout} style={styles.rowCard}>
+            <Animated.View key={part.key} entering={FadeIn.duration(180)} layout={layout} style={styles.rowCard}>
               <View style={styles.rowHead}>
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {`Part ${index + 1}`}
@@ -149,19 +163,20 @@ export function FixRecordForm({ form, onChange, errors: submitted, symptom, symp
           ) : null}
 
         </View>
-      ) : null}
+      </RepairSection>
 
-      <ListRow
+      <RepairSection
         icon="snowflake"
         title="Refrigerant"
-        subtitle={form.refrigerant.map(entry => entry.refrigerant.trim()).filter(Boolean).join(' · ') || 'None used'}
-        onPress={() => setGas(!gas)}
-        trailing={<Icon name={showGas ? 'chevron-up' : 'chevron-right'} size={20} tint={color.text.secondary} />}
-      />
-      {showGas ? (
+        subtitle={gasText}
+        expanded={showGas}
+        entries={form.refrigerant.length}
+        toggle={() => setGas(!gas)}
+        reveal={reveal}
+      >
         <View style={styles.root}>
           {form.refrigerant.map((entry, index) => (
-            <Animated.View key={entry.key} entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} layout={layout} style={styles.rowCard}>
+            <Animated.View key={entry.key} entering={FadeIn.duration(180)} layout={layout} style={styles.rowCard}>
               <View style={styles.rowHead}>
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {`Refrigerant ${index + 1}`}
@@ -211,17 +226,17 @@ export function FixRecordForm({ form, onChange, errors: submitted, symptom, symp
             />
           ) : null}
         </View>
-      ) : null}
+      </RepairSection>
 
       {mode === 'repair' ? <TextField label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
-      <ListRow
+      <RepairSection
         icon="notebook-outline"
         title={mode === 'repair' ? 'Fault codes' : 'Codes & notes'}
-        subtitle={form.fault_codes.length ? form.fault_codes.join(' · ') : form.notes && mode !== 'repair' ? form.notes : undefined}
-        onPress={() => setCodes(!codes)}
-        trailing={<Icon name={showCodes ? 'chevron-up' : 'chevron-right'} size={20} tint={color.text.secondary} />}
-      />
-      {showCodes ? (
+        subtitle={details}
+        expanded={showCodes}
+        toggle={() => setCodes(!codes)}
+        reveal={reveal}
+      >
         <View style={styles.root}>
           <SectionHeader title="Fault codes" />
           {form.fault_codes.length > 0 ? (
@@ -263,7 +278,7 @@ export function FixRecordForm({ form, onChange, errors: submitted, symptom, symp
           </View>
           {mode !== 'repair' ? <TextField label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
         </View>
-      ) : null}
+      </RepairSection>
     </View>
   );
 }

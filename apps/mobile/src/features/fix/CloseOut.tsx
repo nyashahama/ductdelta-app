@@ -15,6 +15,7 @@ import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRo
 import { outcomeLook } from '@/ui/format';
 
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
+import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
 import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
 import { refForParts } from './fixRecord';
@@ -67,6 +68,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const online = useOnline();
+  const { scrollProps, reveal } = useRepairScroll();
 
   async function submit() {
     if (sending.current) return;
@@ -115,7 +117,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
   return (
     <>
       <Stack.Screen options={{ title: guided ? 'Review repair' : (siteName ?? 'Close job') }} />
-      <Screen
+      <Screen scrollProps={scrollProps}
         topInset={false}
         secondaryAction={!guided ? <Button label="Keep job open" variant="quiet" block disabled={busy} onPress={keepOpen} /> : null}
         footer={
@@ -134,7 +136,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
         {restored?.changedReading && after === null && <Banner tone="unverified">The original reading changed. Add a new follow-up reading.</Banner>}
         {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
         {!online ? <Banner tone="offline">The report will send when you’re back online.</Banner> : null}
-        <FixRecordForm form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
+        <FixRecordForm onReveal={reveal} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
     </>
   );

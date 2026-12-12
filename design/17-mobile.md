@@ -761,6 +761,11 @@ second tap. On short screens, scroll the explanation with the sheet body
 and give the focused field and submit button priority above the keyboard.
 When a short Android screen or large text leaves too little room to type,
 restore the second footer action when the keyboard closes.
+Expose the open or closed state of repair sections. When a technician opens
+a section, bring its fields above the footer. When they add another part or
+refrigerant entry, show the new row. Remove deleted inputs immediately so
+the next edit goes to the replacement. Keep the view still while they type.
+Use short summaries on collapsed sections only.
 Keep a dark surface behind white visit text while a photo loads or is unavailable.
 
 In a diagnosis, identify the site as the heading and show the unit below it.

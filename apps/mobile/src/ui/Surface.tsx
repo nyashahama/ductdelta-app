@@ -123,6 +123,7 @@ export function ListRow({
   icon,
   trailing,
   onPress,
+  expanded,
   testID,
   danger,
 }: {
@@ -132,6 +133,7 @@ export function ListRow({
   trailing?: ReactNode;
   onPress?: () => void;
   testID?: string;
+  expanded?: boolean;
   danger?: boolean;
 }) {
   const content = (
@@ -162,7 +164,7 @@ export function ListRow({
     );
   }
   return (
-    <PressableScale testID={testID} depth={0.985} accessibilityRole="button" accessibilityLabel={title} onPress={onPress} style={styles.row}>
+    <PressableScale testID={testID} depth={0.985} accessibilityRole="button" accessibilityLabel={title} aria-expanded={expanded} onPress={onPress} style={styles.row}>
       {content}
     </PressableScale>
   );

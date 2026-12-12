@@ -42,7 +42,7 @@ export default function CloseJob() {
       context={{ kind: 'job', id: job.id, assetId: asset?.id ?? job.asset_id ?? null, proposal: null, evidence: null }}
       initial={emptyFix(asset?.refrigerant ?? null)}
       symptom={job.reported_fault ? 'optional' : 'required'}
-      symptomHint={job.reported_fault ? `Optional. Leave blank to use “${job.reported_fault}”.` : undefined}
+      symptomHint={job.reported_fault ? `Optional. Leave blank to use “${job.reported_fault}”` : undefined}
       unitName={equipmentName(asset)}
       serial={asset?.serial}
       defaultSymptom={job.reported_fault}

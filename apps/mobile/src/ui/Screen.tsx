@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Platform, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -32,6 +32,7 @@ export function Screen({
   onRefresh,
   contentStyle,
   scrollLabel,
+  scrollProps,
   scroll = true,
   testID,
   banner,
@@ -46,6 +47,7 @@ export function Screen({
   contentStyle?: StyleProp<ViewStyle>;
   /** Make a text-only region keyboard scrollable when its controls are in the footer. */
   scrollLabel?: string;
+  scrollProps?: Pick<ComponentProps<typeof ScrollView>, 'ref' | 'onLayout' | 'onScroll' | 'scrollEventThrottle'>;
   scroll?: boolean;
   testID?: string;
   banner?: ReactNode;
@@ -57,6 +59,7 @@ export function Screen({
       {banner}
       {scroll ? (
         <ScrollView
+          {...scrollProps}
           style={styles.root}
           tabIndex={Platform.OS === 'web' && scrollLabel ? 0 : undefined}
           accessibilityLabel={scrollLabel}
