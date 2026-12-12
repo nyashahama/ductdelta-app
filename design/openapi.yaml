@@ -520,8 +520,13 @@ paths:
         - { name: assigned, in: query, schema: { type: string, enum: [me, anyone] } }
         - name: view
           in: query
-          description: History lists only closed and cancelled visits by descending completion time and ID. Keep the view when paging.
-          schema: { type: string, enum: [history] }
+          description: >
+            Day lists in-progress visits, open jobs and past visits in that
+            order. History lists only closed and cancelled visits. Within
+            each group, sort by the latest completion (opening time for
+            active work or missing completion) and then descending job ID.
+            Keep the view when paging.
+          schema: { type: string, enum: [day, history] }
         - name: include
           in: query
           description: Include the same related records as a job detail read, in a details property on each job.

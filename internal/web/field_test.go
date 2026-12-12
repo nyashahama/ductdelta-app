@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -88,6 +89,7 @@ func TestFieldJobListRendersScopedResults(t *testing.T) {
 	}}), credentials)
 	for _, tc := range []struct{ path, pattern string }{
 		{"/v1/jobs", `"reported_fault":"Fan fails to start"`},
+		{"/v1/jobs?view=day", `"reported_fault":"Fan fails to start"`},
 		{"/app/jobs", "Fan fails to start"},
 		{"/app/jobs?status=closed", "Fan fails to start"},
 	} {
@@ -107,7 +109,14 @@ func TestJobListRejectsInvalidFilters(t *testing.T) {
 	credentials, _ := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
 	mux := http.NewServeMux()
 	RegisterField(mux, app.NewField(jobWebFixture{}), credentials)
-	for _, query := range []string{"include=not-a-field", "view=other", "view=history&status=open"} {
+	id, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5ca3")
+	last := domain.JobRecord{ID: id, OpenedAt: time.Unix(1, 0)}
+	for _, query := range []string{
+		"include=not-a-field", "view=other", "view=history&status=open",
+		"view=day&cursor=" + *makeFieldCursor(last.Cursor(domain.JobQueue)),
+		"view=history&cursor=" + *makeFieldCursor(last.Cursor(domain.JobDay)),
+		"cursor=" + *makeFieldCursor(last.Cursor(domain.JobHistory)),
+	} {
 		r := httptest.NewRequest(http.MethodGet, "/v1/jobs?"+query, nil)
 		r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{
 			Principal: auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: auth.Tech},

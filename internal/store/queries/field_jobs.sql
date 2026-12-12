@@ -17,9 +17,11 @@ SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active);
 -- name: ListFieldJobs :many
 WITH ranked AS (
   SELECT jobs.*,
-    (CASE WHEN sqlc.arg(history_only)::boolean THEN coalesce(jobs.closed_at, jobs.opened_at)
+    (CASE WHEN sqlc.arg(job_view)::text IN ('day', 'history') THEN coalesce(jobs.closed_at, jobs.opened_at)
           ELSE jobs.opened_at END)::timestamptz AS sort_time,
     CASE
+      WHEN sqlc.arg(job_view)::text = 'day' AND jobs.status = 'in_progress' THEN 0
+      WHEN sqlc.arg(job_view)::text = 'day' AND jobs.status = 'open' THEN 1
       WHEN jobs.status IN ('open', 'in_progress')
         AND (jobs.opened_at AT TIME ZONE tenants.time_zone)::date = (now() AT TIME ZONE tenants.time_zone)::date THEN 0
       WHEN jobs.status IN ('open', 'in_progress') THEN 1
@@ -30,7 +32,7 @@ WITH ranked AS (
     AND (sqlc.narg(asset_filter)::uuid IS NULL OR jobs.asset_id = sqlc.narg(asset_filter))
     AND (sqlc.arg(status_filter)::text = '' OR jobs.status = sqlc.arg(status_filter))
     AND (NOT sqlc.arg(active_only)::boolean OR jobs.status IN ('open', 'in_progress'))
-    AND (NOT sqlc.arg(history_only)::boolean OR jobs.status IN ('closed', 'cancelled'))
+    AND (sqlc.arg(job_view)::text <> 'history' OR jobs.status IN ('closed', 'cancelled'))
     AND (sqlc.arg(query)::text = ''
       OR strpos(lower(jobs.reported_fault), lower(sqlc.arg(query))) > 0
       OR strpos(lower(jobs.external_ref), lower(sqlc.arg(query))) > 0

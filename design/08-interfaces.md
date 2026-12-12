@@ -27,6 +27,11 @@
   work order, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 200 characters. Apply assignment, asset and
   status filters before the existing cursor. Blank queries list all matches.
+- `GET /v1/jobs?view=day` puts work in progress first, then open jobs,
+  then past visits. Order each group by descending opening time for current
+  work or completion time for past visits, then descending job ID. Apply
+  the same permission checks and filters before paging. A cursor can only
+  continue a page from the same view. Omit the view for the default order.
 - `GET /v1/jobs?view=history` lists only closed and cancelled jobs in that
   same scope. Sort by completion time, newest first, then descending job ID.
   Fall back to the opening time for a missing completion date. Keep the

@@ -27,21 +27,29 @@ type JobRecord struct {
 	Priority int32 `json:"-"`
 }
 
+// JobView determines which ordering a job cursor can resume.
+type JobView string
+
+const (
+	JobQueue   JobView = ""
+	JobDay     JobView = "day"
+	JobHistory JobView = "history"
+)
+
 type JobCursor struct {
 	Priority int32     `json:"r"`
 	At       time.Time `json:"t"`
 	ID       JobID     `json:"id"`
-	History  bool      `json:"h,omitempty"`
+	View     JobView   `json:"v,omitempty"`
 }
 
-// Cursor uses the same ordering as the requested list. History follows the
-// completion time, even when a long-running job was opened months earlier.
-func (j JobRecord) Cursor(history bool) JobCursor {
+// Cursor follows completion time for past visits on Day and in History.
+func (j JobRecord) Cursor(view JobView) JobCursor {
 	at := j.OpenedAt
-	if history && j.ClosedAt != nil {
+	if view != JobQueue && j.ClosedAt != nil {
 		at = *j.ClosedAt
 	}
-	return JobCursor{Priority: j.Priority, At: at, ID: j.ID, History: history}
+	return JobCursor{Priority: j.Priority, At: at, ID: j.ID, View: view}
 }
 
 type JobFilter struct {
@@ -49,7 +57,7 @@ type JobFilter struct {
 	Details bool
 	Mine    bool
 	Active  bool
-	History bool
+	View    JobView
 	Status  JobStatus
 	Asset   AssetID
 	Before  JobCursor

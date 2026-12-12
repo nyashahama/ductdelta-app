@@ -539,6 +539,53 @@ func TestFieldReopenedRepairKeepsItsEquipment(t *testing.T) {
 	}
 }
 
+func TestDayQueueFindsEarlierWorkAndPreservesScope(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	_, err := f.owner.Exec(ctx, `
+		INSERT INTO jobs(id,tenant_id,assigned_to,created_by,status,opened_at,closed_at,reported_fault)
+		SELECT uuidv7(),$1,$2,$2,'open',now(),NULL,'Waiting' FROM generate_series(1,51)`, f.tech.TenantID.String(), f.tech.UserID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.owner.Exec(ctx, `
+		INSERT INTO jobs(id,tenant_id,assigned_to,created_by,status,opened_at,closed_at,reported_fault) VALUES
+		(uuidv7(),$1,$2,$2,'in_progress',now()-interval '1 month',NULL,'Unfinished'),
+		(uuidv7(),$1,$3,$3,'in_progress',now(),NULL,'Another technician'),
+		(uuidv7(),$1,$2,$2,'closed',now()-interval '1 month',now(),'Latest'),
+		(uuidv7(),$1,$2,$2,'closed',now()-interval '3 days',now()-interval '1 day','Earlier')`,
+		f.tech.TenantID.String(), f.tech.UserID.String(), f.lead.UserID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Limit: 1})
+	if err != nil || len(first) != 1 || first[0].Status != domain.JobOpen {
+		t.Fatalf("default order changed: %+v, %v", first, err)
+	}
+	filter := domain.JobFilter{View: domain.JobDay, Limit: 50, Details: true}
+	page, err := f.app.Jobs(ctx, f.tech, filter)
+	if err != nil || len(page) != 50 || page[0].Status != domain.JobInProgress || page[0].Details == nil {
+		t.Fatalf("in-progress job missing from first page of %d jobs: %v", len(page), err)
+	}
+	if *page[0].ReportedFault != "Unfinished" {
+		t.Fatalf("unexpected first job: %+v", page[0])
+	}
+	filter.Before = page[49].Cursor(filter.View)
+	filter.Limit = 3
+	page, err = f.app.Jobs(ctx, f.tech, filter)
+	if err != nil || len(page) != 3 || page[0].Status != domain.JobOpen || page[1].Status != domain.JobOpen || *page[2].ReportedFault != "Latest" {
+		t.Fatalf("second page = %+v, %v", page, err)
+	}
+	filter.Before = page[2].Cursor(filter.View)
+	page, err = f.app.Jobs(ctx, f.tech, filter)
+	if err != nil || len(page) != 1 || *page[0].ReportedFault != "Earlier" {
+		t.Fatalf("last page = %+v, %v", page, err)
+	}
+	if other, err := f.app.Jobs(ctx, f.other, domain.JobFilter{View: domain.JobDay, Limit: 10}); err != nil || len(other) != 0 {
+		t.Fatalf("other tenant's queue = %+v, %v", other, err)
+	}
+}
+
 func TestPastVisitsOrderByCompletionAndStayInScope(t *testing.T) {
 	f := openFieldTest(t)
 	ctx := t.Context()
@@ -554,7 +601,7 @@ func TestPastVisitsOrderByCompletionAndStayInScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	filter := domain.JobFilter{History: true, Limit: 1, Details: true}
+	filter := domain.JobFilter{View: domain.JobHistory, Limit: 1, Details: true}
 	seen := map[string]bool{}
 	for i := range 3 {
 		page, err := f.app.Jobs(ctx, f.tech, filter)
@@ -566,7 +613,7 @@ func TestPastVisitsOrderByCompletionAndStayInScope(t *testing.T) {
 			t.Fatalf("wrong completion order on page %d: %+v", i, item)
 		}
 		seen[*item.ReportedFault] = true
-		filter.Before = item.Cursor(true)
+		filter.Before = item.Cursor(domain.JobHistory)
 	}
 	if !seen["Latest"] || !seen["Cancelled"] || !seen["Earlier"] {
 		t.Fatalf("wrong history after paging: %v", seen)
@@ -579,7 +626,7 @@ func TestPastVisitsOrderByCompletionAndStayInScope(t *testing.T) {
 		mine  bool
 		count int
 	}{{f.lead, false, 4}, {f.lead, true, 1}, {f.other, false, 0}} {
-		got, err := f.app.Jobs(ctx, tc.actor, domain.JobFilter{History: true, Mine: tc.mine, Limit: 20})
+		got, err := f.app.Jobs(ctx, tc.actor, domain.JobFilter{View: domain.JobHistory, Mine: tc.mine, Limit: 20})
 		if err != nil || len(got) != tc.count {
 			t.Errorf("history for %v, mine=%t: %d, %v", tc.actor.Role, tc.mine, len(got), err)
 		}
@@ -650,7 +697,7 @@ func TestJobSearchUsesTheWholeAssignmentAndPreservesScope(t *testing.T) {
 	if err != nil || len(first) != 1 {
 		t.Fatalf("first match = %+v, %v", first, err)
 	}
-	cursor := first[0].Cursor(false)
+	cursor := first[0].Cursor(domain.JobQueue)
 	more, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Query: "fan", Limit: 1, Before: cursor})
 	if err != nil || len(more) != 1 || first[0].ID == more[0].ID {
 		t.Fatalf("next match = %+v, %v", more, err)

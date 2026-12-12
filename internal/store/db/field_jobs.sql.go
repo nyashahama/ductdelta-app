@@ -208,9 +208,11 @@ func (q *Queries) JobEquipmentLocked(ctx context.Context, jobID pgtype.UUID) (bo
 const listFieldJobs = `-- name: ListFieldJobs :many
 WITH ranked AS (
   SELECT jobs.id, jobs.tenant_id, jobs.asset_id, jobs.assigned_to, jobs.created_by, jobs.external_ref, jobs.reported_fault, jobs.source, jobs.status, jobs.opened_at, jobs.closed_at, jobs.resolution_notes, jobs.created_at, jobs.updated_at, jobs.version, jobs.create_fingerprint,
-    (CASE WHEN $5::boolean THEN coalesce(jobs.closed_at, jobs.opened_at)
+    (CASE WHEN $5::text IN ('day', 'history') THEN coalesce(jobs.closed_at, jobs.opened_at)
           ELSE jobs.opened_at END)::timestamptz AS sort_time,
     CASE
+      WHEN $5::text = 'day' AND jobs.status = 'in_progress' THEN 0
+      WHEN $5::text = 'day' AND jobs.status = 'open' THEN 1
       WHEN jobs.status IN ('open', 'in_progress')
         AND (jobs.opened_at AT TIME ZONE tenants.time_zone)::date = (now() AT TIME ZONE tenants.time_zone)::date THEN 0
       WHEN jobs.status IN ('open', 'in_progress') THEN 1
@@ -221,7 +223,7 @@ WITH ranked AS (
     AND ($7::uuid IS NULL OR jobs.asset_id = $7)
     AND ($8::text = '' OR jobs.status = $8)
     AND (NOT $9::boolean OR jobs.status IN ('open', 'in_progress'))
-    AND (NOT $5::boolean OR jobs.status IN ('closed', 'cancelled'))
+    AND ($5::text <> 'history' OR jobs.status IN ('closed', 'cancelled'))
     AND ($10::text = ''
       OR strpos(lower(jobs.reported_fault), lower($10)) > 0
       OR strpos(lower(jobs.external_ref), lower($10)) > 0
@@ -249,7 +251,7 @@ type ListFieldJobsParams struct {
 	CursorPriority int32
 	CursorTime     pgtype.Timestamptz
 	PageSize       int64
-	HistoryOnly    bool
+	JobView        string
 	OwnerID        pgtype.UUID
 	AssetFilter    pgtype.UUID
 	StatusFilter   string
@@ -284,7 +286,7 @@ func (q *Queries) ListFieldJobs(ctx context.Context, arg ListFieldJobsParams) ([
 		arg.CursorPriority,
 		arg.CursorTime,
 		arg.PageSize,
-		arg.HistoryOnly,
+		arg.JobView,
 		arg.OwnerID,
 		arg.AssetFilter,
 		arg.StatusFilter,

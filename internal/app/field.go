@@ -83,7 +83,13 @@ func (f *Field) Jobs(ctx context.Context, principal auth.Principal, filter domai
 	if filter.Status != "" && !validJobStatus(filter.Status) {
 		return nil, domain.ErrBadRequest
 	}
-	if filter.History && (filter.Active || filter.Status == domain.JobOpen || filter.Status == domain.JobInProgress) {
+	switch filter.View {
+	case domain.JobQueue, domain.JobDay:
+	case domain.JobHistory:
+		if filter.Active || filter.Status == domain.JobOpen || filter.Status == domain.JobInProgress {
+			return nil, domain.ErrBadRequest
+		}
+	default:
 		return nil, domain.ErrBadRequest
 	}
 	filter.Query = strings.TrimSpace(filter.Query)
