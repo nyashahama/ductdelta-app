@@ -192,6 +192,10 @@ paths:
                 properties:
                   user: { $ref: '#/components/schemas/User' }
                   tenant: { $ref: '#/components/schemas/Tenant' }
+                  expires_at:
+                    type: string
+                    format: date-time
+                    description: Current session expiry for a mobile bearer request.
         '401': { $ref: '#/components/responses/Problem' }
 
   /v1/users:

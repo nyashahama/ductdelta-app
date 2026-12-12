@@ -4,6 +4,9 @@
 
 - JSON, `snake_case`, UTF-8; timestamps RFC 3339 UTC; IDs are UUID strings.
 - Auth: `Authorization: Bearer <token>` (mobile) or session cookie (web, with CSRF token).
+- For bearer sessions, `GET /v1/me` includes the current `expires_at` after applying
+  the server's sliding and absolute limits. The phone uses this time for offline
+  access. No token or device proof is returned by this endpoint.
 - Every request carries `X-Request-ID` (generated if absent, echoed, logged).
 - Non-entity state-changing actions (`cancel`, `reopen`, `close`, `review`, `retry`,
   `PATCH` edits) accept `Idempotency-Key: <uuidv7>` (stored 30 days) so retries after

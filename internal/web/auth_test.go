@@ -32,6 +32,43 @@ func (r identityHTTPRepository) RevokeDevice(context.Context, auth.Principal, do
 	return nil
 }
 
+func TestMobileProfileReportsTheResolvedSessionExpiry(t *testing.T) {
+	credentials, err := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := credentials.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires := time.Now().UTC().Add(9 * time.Hour)
+	user, _ := domain.ParseUserID("01999724-7596-7707-8a20-fd53f31d5cae")
+	tenant, _ := domain.ParseTenantID("01999724-7596-7707-8a20-fd53f31d5caf")
+	repo := identityHTTPRepository{session: auth.Session{
+		Principal: auth.Principal{UserID: user, TenantID: tenant, Kind: auth.Bearer, Role: auth.Tech},
+		Profile:   auth.Profile{User: auth.User{ID: user, Role: auth.Tech, Active: true}, Tenant: auth.Tenant{ID: tenant}},
+		ExpiresAt: expires,
+	}}
+	service := app.NewIdentity(repo, credentials)
+	mux := http.NewServeMux()
+	RegisterAuth(mux, service, credentials, true)
+	req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	reply := httptest.NewRecorder()
+	Authenticate(service, credentials, mux).ServeHTTP(reply, req)
+	var profile struct {
+		auth.Profile
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if err := json.Unmarshal(reply.Body.Bytes(), &profile); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Code != http.StatusOK || !profile.ExpiresAt.Equal(expires) ||
+		profile.User.ID != user || profile.Tenant.ID != tenant || profile.User.Role != auth.Tech || strings.Contains(reply.Body.String(), token) {
+		t.Fatalf("unexpected mobile profile: status %d, role %q, expiry %v", reply.Code, profile.User.Role, profile.ExpiresAt)
+	}
+}
+
 func TestWebCookieRequiresCSRF(t *testing.T) {
 	const id = "01999724-7596-7707-8a20-fd53f31d5cae"
 	user, _ := domain.ParseUserID(id)

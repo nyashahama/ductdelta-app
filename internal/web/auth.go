@@ -216,8 +216,13 @@ func (h identityHandlers) me(w http.ResponseWriter, r *http.Request) {
 	}
 	if session.Principal.Kind == auth.Cookie {
 		w.Header().Set("X-CSRF-Token", h.credentials.CSRF(session.Principal.SessionID.String()))
+		identityJSON(w, http.StatusOK, session.Profile)
+		return
 	}
-	identityJSON(w, http.StatusOK, session.Profile)
+	identityJSON(w, http.StatusOK, struct {
+		auth.Profile
+		ExpiresAt time.Time `json:"expires_at"`
+	}{Profile: session.Profile, ExpiresAt: session.ExpiresAt.UTC()})
 }
 
 func (h identityHandlers) listUsers(w http.ResponseWriter, r *http.Request) {
