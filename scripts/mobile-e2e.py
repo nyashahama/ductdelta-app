@@ -124,6 +124,30 @@ def api(method, path, token, body=None, headers=None):
             time.sleep(1)
 
 
+def change_reading_on_second_phone(page, context, job_id):
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    _, job = api("GET", f"/v1/jobs/{job_id}", token)
+    path = "/v1/sessions/" + job["session"]["id"]
+    _, session = api("GET", path, token)
+    original = next(e for e in session["events"] if e["kind"] == "reading")
+    latest = next(e for e in reversed(session["events"]) if e["kind"] == "correction")
+    context.set_offline(True)
+    try:
+        api("POST", path + "/events", token, {
+            "id": "01999724-7596-7707-8a20-fd53f31d5717",
+            "kind": "correction",
+            "payload": {
+                "v": 1, "corrects_seq": original["seq"], "expected_result_id": latest["id"],
+                "replacement": {
+                    "v": 1, "for_card_seq": original["payload"]["for_card_seq"],
+                    "quantity": {"value": 4.1, "unit": "uF"},
+                },
+            },
+        })
+    finally:
+        context.set_offline(False)
+
+
 def check_stale_conclusion(token, session_id, stale_card_seq):
     # Another phone could replace a proposal while this decision waits offline.
     try:
@@ -851,7 +875,7 @@ def add_observations(page, context):
     expect(log).to_contain_text("The page covers another part")
     history = page.get_by_test_id("step-history")
     expect(history).to_contain_text("3.1 µF")
-    expect(history).to_contain_text("Previously 2.1 µF")
+    expect(history).to_contain_text("Previously 4.1 µF")
     title = history.get_by_text(re.compile("Measure the fan side"))
     assert title.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
     shot(page, "13a-notes")
@@ -2082,9 +2106,23 @@ def field_day(page, context):
     expect(warning).to_be_in_viewport()
     expect(warning.get_by_text("Safety first", exact=True)).to_be_visible()
     shot(page, "13-step-ask")
-    step("correct after the follow-up appears and answer the outstanding check")
+    step("review a newer result from another phone before sending a correction")
     page.get_by_test_id("correct-last").click()
     page.get_by_role("button", name="Increase corrected reading").click()
+    expect(page.get_by_test_id("save-correction")).to_contain_text("3.1")
+    change_reading_on_second_phone(page, context, day["diagnose_job"])
+    conflict = page.get_by_test_id("correction-conflict")
+    expect(conflict).to_contain_text("4.1 µF", timeout=WAIT)
+    expect(conflict).to_contain_text("3.1 µF")
+    expect(page.get_by_test_id("save-correction")).to_have_count(0)
+    shot(page, "13-correction-conflict")
+    audit(page, "correction conflict")
+    page.get_by_role("button", name="Review latest check").click()
+    expect(page.get_by_text("4.1 µF saved", exact=True)).to_be_visible(timeout=WAIT)
+    step("correct after the follow-up appears and answer the outstanding check")
+    page.get_by_test_id("correct-last").click()
+    expect(page.get_by_test_id("save-correction")).to_be_disabled()
+    page.get_by_role("button", name="Decrease corrected reading").click()
     expect(page.get_by_test_id("save-correction")).to_contain_text("3.1")
     page.get_by_test_id("save-correction").click()
     expect(page.get_by_text("3.1 µF saved", exact=True)).to_be_visible(timeout=WAIT)
@@ -2122,9 +2160,11 @@ def field_day(page, context):
     feedback = [e["payload"] for e in diagnosis["events"] if e["kind"] == "feedback"]
     assert len(feedback) == 1 and not feedback[0]["request_alternative"], feedback
     reading_event = next(e for e in diagnosis["events"] if e["kind"] == "reading")
-    corrections = [e["payload"] for e in diagnosis["events"] if e["kind"] == "correction"]
-    assert [c["corrects_seq"] for c in corrections] == [reading_event["seq"]] * 3, corrections
-    assert [c["replacement"]["quantity"]["value"] for c in corrections] == [3.1, 2.1, 3.1], corrections
+    changes = [e for e in diagnosis["events"] if e["kind"] == "correction"]
+    corrections = [e["payload"] for e in changes]
+    assert [c["corrects_seq"] for c in corrections] == [reading_event["seq"]] * 4, corrections
+    assert [c["expected_result_seq"] for c in corrections] == [e["seq"] for e in [reading_event, *changes[:-1]]]
+    assert [c["replacement"]["quantity"]["value"] for c in corrections] == [3.1, 2.1, 4.1, 3.1], corrections
     check_stale_conclusion(token, session_id, 2)
 
     step("review a saved conclusion while the server is unable to accept it")

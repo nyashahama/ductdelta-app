@@ -979,7 +979,13 @@ reading’s unit.
 A technician can correct the last reading or typed answer even after a
 conclusion. Require a change to the current number, unit or answer before
 submitting. Formatting the same number or adding spaces does not count.
-Repeated corrections target the original event. In the visit log,
+Repeated corrections target the original event. Send the ID of the result
+being edited, including when it is a correction awaiting sync. If another
+result arrives while the editor or keypad is open, stop the save. Show the
+saved result and the unsent edit together until the technician returns to
+review the check. Never apply the edit to a different answer.
+
+In the visit log,
 show the complete step title, current answer and most recently replaced
 answer. Keep all earlier answers in order in the completed transcript.
 Accepting or rejecting a proposal names its card sequence, even offline.

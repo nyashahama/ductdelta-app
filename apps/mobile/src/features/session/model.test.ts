@@ -45,7 +45,7 @@ describe('deriveSession', () => {
     const view = deriveSession(events);
     expect(view.position).toBe('pending');
     expect(view.steps[0]!.response).toEqual({ kind: 'reading', seq: 3, quantity: { value: 0, unit: 'VAC' } });
-    expect(view.lastAnswer).toEqual({ seq: 3, cardSeq: 2, kind: 'reading', target: { corrects_seq: 3 } });
+    expect(view.lastAnswer).toEqual({ seq: 3, cardSeq: 2, kind: 'reading', target: { corrects_seq: 3, expected_result_id: 'e3' } });
   });
 
   it('shows the error and becomes pending again when resumed', () => {
@@ -137,7 +137,9 @@ describe('a technician revisiting an answer', () => {
     for (const value of [21, 24]) {
       events.push(event('correction', { corrects_seq: 3, replacement: { v: 1, for_card_seq: 2, quantity: { value, unit: 'VAC' } } }));
       const view = deriveSession(events);
-      expect(view.lastAnswer).toMatchObject({ seq: 3, cardSeq: 2 });
+      expect(view.lastAnswer).toMatchObject({
+        seq: 3, cardSeq: 2, target: { corrects_seq: 3, expected_result_id: events.at(-1)?.id },
+      });
       expect(view.steps[0]?.correctedBy).toMatchObject({ quantity: { value } });
     }
     const step = deriveSession(events).steps[0]!;

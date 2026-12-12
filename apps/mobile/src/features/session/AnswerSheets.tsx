@@ -13,6 +13,7 @@ type TextSheetProps = {
   label: string;
   placeholder?: string;
   initial?: string;
+  onChange?: (text: string) => void;
   maxLength: number;
   required?: boolean;
   confirmLabel: string;
@@ -22,7 +23,7 @@ type TextSheetProps = {
 };
 
 /** One free-text entry: a typed answer, a note, a reason. */
-export function TextSheet({ visible, onClose, title, subtitle, label, placeholder, initial = '', maxLength, required = true, confirmLabel, danger, onSubmit, testID }: TextSheetProps) {
+export function TextSheet({ visible, onClose, title, subtitle, label, placeholder, initial = '', onChange, maxLength, required = true, confirmLabel, danger, onSubmit, testID }: TextSheetProps) {
   const field = useRef<TextInputInstance>(null);
   const { height } = useWindowDimensions();
   const [text, setText] = useState(initial);
@@ -40,7 +41,10 @@ export function TextSheet({ visible, onClose, title, subtitle, label, placeholde
         <Button label={confirmLabel} variant={danger ? 'danger' : 'primary'} size="large" block disabled={unchanged || (required && !trimmed)} onPress={() => onSubmit(trimmed)} testID={testID ? `${testID}-submit` : undefined} />
       }
     >
-      <TextField ref={field} style={height < 650 && styles.shortAnswer} label={label} value={text} onChangeText={setText} placeholder={placeholder} multiline maxLength={maxLength} testID={testID ? `${testID}-input` : undefined} />
+      <TextField ref={field} style={height < 650 && styles.shortAnswer} label={label} value={text} onChangeText={(value) => {
+        setText(value);
+        onChange?.(value);
+      }} placeholder={placeholder} multiline maxLength={maxLength} testID={testID ? `${testID}-input` : undefined} />
     </Sheet>
   );
 }

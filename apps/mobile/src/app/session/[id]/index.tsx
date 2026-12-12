@@ -60,6 +60,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const sync = useSyncState();
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetName | null>(null);
+  const [editing, setEditing] = useState<{ resultId: string; stepSeq: number; draft: string } | null>(null);
   const [correctionValue, setCorrectionValue] = useState<Quantity | null>(null);
   const [camera, setCamera] = useState<'answer' | 'evidence' | null>(null);
   const [showHistory, setShowHistory] = useState(history === 'show');
@@ -89,11 +90,17 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const instrument = showCard && card.kind === 'test' && (!!draft?.text || !online);
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
-  const editReading = originalAnswer?.kind === 'reading' && (sheet === 'correct' || sheet === 'correctPad');
-  const dark = instrument || editReading;
+  const correcting = sheet === 'correct' || sheet === 'correctPad';
+  const conflict = correcting && editing && (!correctable || view?.lastAnswer?.target.expected_result_id !== editing.resultId)
+    ? editing : null;
+  const refreshed = conflict && view?.steps.find((step) => step.card.seq === conflict.stepSeq);
+  const editReading = originalAnswer?.kind === 'reading' && correcting && !conflict;
+  const dark = !conflict && (instrument || editReading);
   const editedQuantity = editReading ? correctionValue ?? originalAnswer.quantity : null;
 
   function openCorrection() {
+    if (!correctable || !view?.lastAnswer) return;
+    setEditing({ resultId: view.lastAnswer.target.expected_result_id, stepSeq: correctable.card.seq, draft: '' });
     setCorrectionValue(null);
     setSheet('correct');
   }
@@ -119,7 +126,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const bar = (
     <View style={[styles.bar, { paddingTop: insets.top + 7 }, splitBar && styles.splitBar, dark && styles.barDark]}>
       <View style={[styles.actionRow, splitBar && styles.tightRow]}>
-        <RoundAction icon="chevron-down" label={editReading ? 'Back to check' : 'Back to visit'} onPress={editReading ? () => setSheet(null) : leave} dark={dark} />
+        <RoundAction icon="chevron-down" label={editReading || conflict ? 'Back to check' : 'Back to visit'} onPress={editReading || conflict ? () => setSheet(null) : leave} dark={dark} />
         <View style={styles.barText}>
           <Text variant={splitBar ? 'smallStrong' : 'headline'} chrome accessibilityRole="header" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
           {!splitBar && unitLabelText}
@@ -225,7 +232,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
 
   function correct(quantity: Quantity | null, text: string | null, confirmed = false) {
     const last = view?.lastAnswer;
-    if (!last) {
+    if (!last || !correctable || last.target.expected_result_id !== editing?.resultId) {
       return;
     }
     const replacement = quantity
@@ -339,7 +346,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const directRecord = quantityCheck?.kind === 'ok' ? quantity : null;
   function nudgeCorrection(current: Quantity, delta: -1 | 1) {
     const adjusted = adjustReading(current, delta);
-    if (adjusted !== null) setCorrectionValue({ value: Number(adjusted), unit: current.unit });
+    if (adjusted === null || !editing) return;
+    setCorrectionValue({ value: Number(adjusted), unit: current.unit });
+    setEditing({ ...editing, draft: `${adjusted} ${unitLabel(current.unit)}` });
   }
 
   function adjust(delta: -1 | 1) {
@@ -357,7 +366,21 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       <StatusBar style={dark ? 'light' : 'dark'} />
       <View style={[styles.root, dark && styles.dark]}>
         {bar}
-        {editReading && correctable && editedQuantity ? (
+        {conflict ? (
+          <ScrollView contentContainerStyle={[styles.scroll, styles.content, { paddingBottom: insets.bottom + 16 }]} testID="correction-conflict">
+            <Banner tone="unverified" title="This check changed">Your correction wasn’t sent. Review the latest check before editing again.</Banner>
+            {refreshed ? <>
+              <Text variant="headline">{refreshed.card.title}</Text>
+              <Text variant="kicker" tone="secondary">Saved result</Text>
+              <Text selectable>{responseText(refreshed.correctedBy ?? refreshed.response)}</Text>
+            </> : null}
+            {conflict.draft.trim() ? <>
+              <Text variant="kicker" tone="secondary">Your unsent edit</Text>
+              <Text selectable>{conflict.draft}</Text>
+            </> : null}
+            <Button label="Review latest check" size="large" block onPress={() => setSheet(null)} />
+          </ScrollView>
+        ) : editReading && correctable && editedQuantity ? (
           <ScrollView contentContainerStyle={styles.scroll}>
             <ReadingInstrument card={correctable.card} reading={editedQuantity} online={online} saved={false} previous={responseText(originalAnswer)} />
             <View style={[styles.content, compact && styles.compact, styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
@@ -634,7 +657,13 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         <ReadingSheet
           key={`correct-${correctable.card.seq}`}
           visible
-          onClose={() => setSheet('correct')}
+          onClose={() => {
+            if (editing) setEditing({ ...editing, draft: correctionValue ? `${readingInputText(correctionValue.value)} ${unitLabel(correctionValue.unit)}` : '' });
+            setSheet('correct');
+          }}
+          onChange={(text, unit) => {
+            if (editing) setEditing({ ...editing, draft: text ? `${text} ${unitLabel(unit)}` : '' });
+          }}
           card={correctable.card}
           initial={editedQuantity}
           previous={originalAnswer.quantity}
@@ -642,7 +671,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           context={unitName}
           onSubmit={(quantity, confirmed) => correct(quantity, null, confirmed)}
         />
-      ) : correctable && !editReading && sheet === 'correct' ? (
+      ) : correctable && !conflict && !editReading && sheet === 'correct' ? (
         <TextSheet
           key={`correct-${correctable.card.seq}`}
           visible={sheet === 'correct'}
@@ -652,6 +681,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           label="Corrected answer"
           initial={responseText(correctable.correctedBy ?? correctable.response)}
           maxLength={4000}
+          onChange={(draft) => { if (editing) setEditing({ ...editing, draft }); }}
           confirmLabel="Send correction"
           onSubmit={(text) => correct(null, text)}
         />

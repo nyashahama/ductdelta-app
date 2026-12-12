@@ -106,9 +106,11 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
   const answered = new Map<number, number>();
   const byId = new Map<string, number>();
 
-  function target(seq: number): CorrectionTarget {
+  function target(seq: number, expectedResult: string): CorrectionTarget {
     // A provisional ordinal only orders events on this device.
-    return Number.isSafeInteger(seq) ? { corrects_seq: seq } : { corrects_event_id: bySeq.get(seq)!.id };
+    return Number.isSafeInteger(seq)
+      ? { corrects_seq: seq, expected_result_id: expectedResult }
+      : { corrects_event_id: bySeq.get(seq)!.id, expected_result_id: expectedResult };
   }
 
   const answer = (cardSeq: number, r: Response) => {
@@ -154,7 +156,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         if (r && cardSeq !== null) {
           answer(cardSeq, r);
           if (r.kind === 'reading' || r.kind === 'answer') {
-            lastAnswer = { seq: event.seq, cardSeq, kind: r.kind, target: target(event.seq) };
+            lastAnswer = { seq: event.seq, cardSeq, kind: r.kind, target: target(event.seq, event.id) };
           }
         }
         awaiting = null;
@@ -184,20 +186,25 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         const corrects = typeof p.corrects_event_id === 'string' ? byId.get(p.corrects_event_id) ?? null : num(p.corrects_seq);
         const replacement = (p.replacement ?? {}) as Payload;
         const cardSeq = corrects !== null ? answered.get(corrects) : undefined;
+        const step = cardSeq === undefined ? undefined : steps.get(cardSeq);
+        const previous = step?.correctedBy ?? step?.response;
+        // A refresh can expose a conflict before sync records the refusal.
+        // The outbox still owns the edit. Keep showing the current check.
+        if (typeof p.expected_result_id === 'string' && (!previous || bySeq.get(previous.seq)?.id !== p.expected_result_id)) {
+          break;
+        }
         if (cardSeq !== undefined && corrects !== null) {
-          const step = steps.get(cardSeq);
           const kind = replacement.quantity ? 'reading' : 'answer';
           const r: Response =
             kind === 'reading'
               ? { kind: 'reading', seq: event.seq, quantity: replacement.quantity as Quantity }
               : { kind: 'answer', seq: event.seq, choice: str(replacement.choice), text: str(replacement.text) };
           if (step) {
-            const previous = step.correctedBy ?? step.response;
             if (previous) step.earlier.push(previous);
             step.correctedBy = r;
           }
           // A further correction still targets the original reading or answer.
-          lastAnswer = { seq: corrects, cardSeq, kind, target: target(corrects) };
+          lastAnswer = { seq: corrects, cardSeq, kind, target: target(corrects, event.id) };
         }
         awaiting = null;
         conclusion = null;
