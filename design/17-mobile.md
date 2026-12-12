@@ -867,8 +867,15 @@ available. Indicate when reconnecting will restore access to more details.
 Manual results keep page numbers beside the reference, or below the
 title at large text sizes. Keep the Open manual action inside the cover.
 Show Text saved separately from a complete download and mark pages that
-have only text offline. Retry only the missing scans. Model filters
-apply to both online and saved results. Opening a page offline uses its local image
+have only text offline. Retry only the missing scans. Keep the unit
+selected when narrowing matches to fault codes, wiring, parts,
+procedures, specifications or other pages. Use the same model and page
+type for online results, saved pages and temporary outages. Filter by the
+source page before limiting results. Put an exact saved fault code ahead
+of partial matches, ignoring case. Let the technician clear the page
+type without losing the search. Clearing the search resets the page type.
+Keep the first result in reach while typing.
+Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Keep the
 warnings and text readable when a scan fails. Offer to retry the scan online,
 distinguish a temporary in-memory copy from a saved page and restore missing

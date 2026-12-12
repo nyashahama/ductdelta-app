@@ -1128,6 +1128,32 @@ def field_day(page, context):
     assert recovered.value.ok
     expect(retry_search).to_have_count(0, timeout=WAIT)
 
+    step("find the wiring for this unit online and from the same saved manual")
+    page_type = page.get_by_test_id("page-type-filter")
+    page_type.click()
+    shot(page, "03b-page-types")
+    with page.expect_response(search_path) as filtered:
+        page.get_by_role("button", name="Wiring", exact=True).click()
+    assert filtered.value.ok
+    filters = urllib.parse.parse_qs(urllib.parse.urlsplit(filtered.value.url).query)
+    assert filters == {"q": ["fan"], "equipment_model_id": [model], "kind": ["wiring"]}, filters
+    assert [hit["number"] for hit in filtered.value.json()["hits"]] == [5]
+    diagram = page.get_by_role("button", name="AR-48 Service Manual, page 5", exact=True)
+    expect(diagram).to_be_visible(timeout=WAIT)
+    expect(fault_code).to_have_count(0)
+    shot(page, "03b-wiring")
+    diagram_y = diagram.bounding_box()["y"]
+    context.set_offline(True)
+    expect(page.get_by_text("1 saved match", exact=True)).to_be_visible(timeout=WAIT)
+    expect(diagram).to_be_visible()
+    assert abs(diagram.bounding_box()["y"] - diagram_y) <= 1, "wiring page moved on loss of signal"
+    shot(page, "03b-wiring-saved")
+    page_type.click()
+    page.get_by_role("button", name="All page types", exact=True).click()
+    expect(fault_code).to_be_visible(timeout=WAIT)
+    context.set_offline(False)
+    expect(page.get_by_test_id("library-search")).to_have_value("fan")
+
     step("keep manual text readable when the signed scan fails")
     def broken_scan(route):
         detail = route.fetch().json()

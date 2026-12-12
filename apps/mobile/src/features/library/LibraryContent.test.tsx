@@ -33,6 +33,8 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]),
 }));
 jest.mock('react-native-reanimated', () => ({
+  View: jest.requireActual('react-native').View,
+  FadeIn: { duration: () => undefined },
   createAnimatedComponent: (component: unknown) => component,
   useSharedValue: (value: number) => ({ value }),
   useReducedMotion: () => true,
@@ -125,4 +127,36 @@ it('keeps a saved fault actionable above the keyboard and restores its details w
   expect(screen.getByText('1 saved match')).toBeVisible();
   expect(screen.getByText('Likely: Fan motor')).toBeVisible();
   expect(screen.getByText('Aurora Comfort AR-48')).toBeVisible();
+});
+
+it('narrows the selected model to wiring and offers a way out of an empty filter while offline', async () => {
+  mockOnline = false;
+  const store = await prepare(nodeDatabase());
+  mockCache = new Cache(store, 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const saved = { document_id: 'manual', document_title: 'Service manual', warnings: [], image_url: '', text: 'Fan motor' };
+  await mockCache.putLibrary('tech', 'unit', [
+    { ...saved, id: 'circuit', number: 5, kind: 'wiring' },
+    { ...saved, id: 'values', number: 1, kind: 'spec' },
+  ], []);
+  await mockCache.putLibrary('tech', 'other', [{ ...saved, id: 'wrong', number: 6, kind: 'wiring' }], []);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
+  await render(<QueryClientProvider client={client}>
+    <LibraryContent fixedModel={{ id: 'unit', label: 'Outdoor unit' }} />
+  </QueryClientProvider>);
+  const choose = async (label: string) => {
+    await fireEvent.press(screen.getByTestId('page-type-filter'));
+    await fireEvent.press(screen.getByRole('button', { name: label }));
+  };
+  await fireEvent.changeText(screen.getByTestId('library-search'), 'fan');
+  expect(await screen.findByText('2 saved matches')).toBeVisible();
+  await choose('Wiring');
+  expect(await screen.findByText('1 saved match')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Service manual, page 5' }));
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'circuit' } });
+  await choose('Parts');
+  expect(await screen.findByText('No saved matches')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Show all page types' }));
+  expect(await screen.findByText('2 saved matches')).toBeVisible();
+  expect(screen.getByTestId('library-search')).toHaveDisplayValue('fan');
 });

@@ -5,18 +5,19 @@ import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindo
 
 import { describeError, retryableRead } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
-import type { EquipmentModel } from '@/api/schemas';
+import type { EquipmentModel, Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import type { useLibraryPrefetch } from '@/features/jobs/queries';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField } from '@/ui';
+import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField, type } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 import { groupManuals, ManualTools } from './ManualTools';
+import { PageTypeFilter, pageTypeLabels } from './PageTypeFilter';
 import { FaultCodeRow, openPage, ReferenceRow, useCompactReferences } from './ReferenceRows';
 
 type Model = { id: string; label: string };
@@ -27,14 +28,6 @@ function referenceIcon(kind: string): IconName {
   if (kind === 'parts') return 'layers-outline';
   return 'book-open-outline';
 }
-
-const pageLabels: Record<string, string> = {
-  fault_table: 'Fault codes',
-  spec: 'Specifications',
-  parts: 'Parts',
-  procedure: 'Service procedure',
-  wiring: 'Wiring',
-};
 
 type LibraryProps = {
   savedOnly?: boolean;
@@ -54,12 +47,14 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const narrow = width / fontScale < 370;
   const [book, setBook] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [kind, setKind] = useState<Page['kind'] | null>(null);
   const [selection, setModel] = useState<Model | null>(null);
   const model = fixedModel ?? selection;
   const [picking, setPicking] = useState(false);
   const [searchingView, setSearchingView] = useState(false);
   const typing = useKeyboardOpen() && searchingView && !picking;
   const brief = typing || compact;
+  const heading = brief ? 'footnote' : narrow ? 'bodyStrong' : 'title3';
   const term = useDebounced(q.trim(), 300);
   const liveSearch = online && !savedOnly;
 
@@ -88,18 +83,18 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
     (Platform.OS !== 'web' && download?.data === 'saved' && pages.some(page => !page.has_scan));
 
   const onlineResults = useQuery({
-    queryKey: ['library', term, model?.id ?? null],
+    queryKey: ['library', term, model?.id ?? null, kind],
     enabled: liveSearch && term.length >= 2,
-    queryFn: ({ signal }) => searchLibrary(api, term, model?.id, signal),
+    queryFn: ({ signal }) => searchLibrary(api, term, model?.id, kind, signal),
     staleTime: 60_000,
   });
   const fallback = liveSearch && term.length >= 2 && onlineResults.isError && retryableRead(onlineResults.error);
   const delayedTerm = useDebounced(term, 400);
   const checking = liveSearch && term.length >= 2 && term === delayedTerm && onlineResults.isPending;
   const savedResults = useQuery({
-    queryKey: ['library-offline', term, model?.id ?? null],
+    queryKey: ['library-offline', term, model?.id ?? null, kind],
     enabled: (!liveSearch || fallback || checking) && term.length >= 1,
-    queryFn: () => cache.searchOffline(term, model?.id),
+    queryFn: () => cache.searchOffline(term, model?.id, kind),
   });
 
   // A saved match is useful while the request runs. A local miss cannot
@@ -116,6 +111,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   function leaveSearch() {
     input.current?.blur();
     setSearchingView(false);
+    setKind(null);
     setQ('');
   }
 
@@ -143,9 +139,13 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
       )}
       <SearchField input={input} label="Search" testID="library-search" value={q}
         placeholder={narrow ? (compact ? 'Search' : 'Search manuals') : savedOnly ? 'Search saved pages' : 'Search codes, parts or symptoms'}
-        onFocus={() => setSearchingView(true)} onChange={value => { setQ(value); setSearchingView(true); }} />
-      {typing && model ? (
-        <Text variant="footnote" tone="secondary">{model.label}</Text>
+        onFocus={() => setSearchingView(true)} onChange={value => {
+          setQ(value);
+          if (!value.trim()) setKind(null);
+          setSearchingView(true);
+        }} />
+      {typing && (model || kind) ? (
+        <Text variant="footnote" tone="secondary">{[model?.label, kind && pageTypeLabels[kind]].filter(Boolean).join(' · ')}</Text>
       ) : !fixedModel && (model || quickModels.length > 0) ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} keyboardShouldPersistTaps="handled">
           {model ? <Chip label={model.label} icon="close" selected onPress={() => setModel(null)} /> : null}
@@ -187,13 +187,23 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {activeSearch.isFetching || q.trim() !== term ? <ActivityIndicator color={color.action.primary} /> : null}
           {!activeSearch.isFetching && liveSearch && term.length === 1 ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
           {activeSearch.error ? <Banner tone="danger">{describeError(activeSearch.error)}</Banner> : null}
-          {resultCount === 0 ? (
-            <EmptyState icon="magnify" title={searchSaved ? 'No saved matches' : 'No matching pages'} message={`No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`} />
-          ) : resultCount ? (
-            <ResultsHeading variant={brief ? 'footnote' : 'title1'} checking={checking}
-              title={`${resultCount} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`} />
+          {resultCount || (kind && !typing) ? (
+            <View style={styles.resultsHeader}>
+              {/* Reserve a second line for the saved count and spinner. The
+                  first hit must stay put when the live response arrives. */}
+              <View style={[styles.count, !typing && { flexBasis: 116 * fontScale, minHeight: 2 * type[heading].lineHeight * fontScale }]}>
+                {resultCount ? <ResultsHeading variant={heading} checking={checking}
+                  title={`${resultCount} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`} /> : null}
+              </View>
+              {!typing && <PageTypeFilter kind={kind} onChange={setKind} />}
+            </View>
           ) : null}
-          {!brief && !checking && offlineMatches?.faultCodes.length ? <Text variant="kicker" tone="secondary">Fault codes</Text> : null}
+          {resultCount === 0 ? (
+            <EmptyState icon="magnify" title={searchSaved ? 'No saved matches' : 'No matching pages'}
+              message={kind ? `No results for “${term}” in ${pageTypeLabels[kind].toLowerCase()}.` :
+                `No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`}
+              actionLabel={kind ? 'Show all page types' : undefined} onAction={() => setKind(null)} />
+          ) : null}
           {(onlineMatches?.fault_codes ?? offlineMatches?.faultCodes ?? []).map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
           {onlineMatches?.parts.map((part) => (
             <ReferenceRow compact={compact} key={part.id} id={part.page_id} label={part.part_number} number={part.page_number} source={part.document_title} detail={part.description} icon="layers-outline" />
@@ -201,7 +211,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {onlineMatches?.hits.map((page) => (
             <ReferenceRow compact={compact} key={page.page_id} id={page.page_id} label={page.document_title} number={page.number} detail={page.snippet} icon={referenceIcon(page.kind)} />
           ))}
-          {offlineMatches?.pages.length ? <Text variant="title3">Saved pages</Text> : null}
+          {offlineMatches?.faultCodes.length && offlineMatches.pages.length ? <Text variant="title3">Saved pages</Text> : null}
           {offlineMatches?.pages.map((page) => (
             <ReferenceRow compact={compact} key={page.id} id={page.id} label={page.document_title} number={page.number} detail={page.snippet} icon="book-open-outline" />
           ))}
@@ -261,7 +271,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
         ListHeaderComponent={header}
         renderItem={({ item }) => {
-          const label = pageLabels[item.kind] ?? item.document_title;
+          const label = item.kind === 'other' ? item.document_title : pageTypeLabels[item.kind];
           const noScan = Platform.OS !== 'web' && !item.has_scan;
           const document = manuals.length > 1 && label !== item.document_title ? `, ${item.document_title}` : '';
           return (
@@ -321,6 +331,8 @@ const styles = StyleSheet.create({
   searchHeader: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -space.md },
   trailing: { width: 48 },
   filters: { gap: space.sm },
+  resultsHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: space.sm },
+  count: { flexGrow: 1, justifyContent: 'center' },
   briefResults: { gap: space.xs },
   results: { gap: space.md, paddingVertical: space.md },
   browse: { paddingTop: space.md },

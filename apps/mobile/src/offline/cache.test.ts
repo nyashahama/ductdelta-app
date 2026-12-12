@@ -63,6 +63,29 @@ async function setup() {
 }
 
 describe('Cache library', () => {
+  it('shows the exact saved code before the 20-result cutoff, even with a lower-case query', async () => {
+    const cache = await setup();
+    const others = Array.from({ length: 27 }, (_, n) => ({ ...code, id: 'other-' + n, code: 'A' + n + 'E4' }));
+    await cache.putLibrary('tech', model, [page(1)], [...others, code]);
+    const matches = await cache.searchOffline('e4', model);
+    expect(matches.faultCodes).toHaveLength(20);
+    expect(matches.faultCodes[0]).toEqual(code);
+  });
+
+  it('filters before limiting saved pages and faults, retaining both model and page type', async () => {
+    const cache = await setup();
+    const procedures = Array.from({ length: 24 }, (_, n) => page(n + 1, 'Fan checks'));
+    const wiring = { ...page(25, 'Indoor fan circuit'), kind: 'wiring' as const };
+    const fault = { ...code, meaning: 'Fan failed' };
+    const diagramCode = { ...fault, id: 'diagram', page_id: wiring.id, page_number: wiring.number };
+    await cache.putLibrary('tech', model, [...procedures, wiring], [fault, diagramCode]);
+    await cache.putLibrary('tech', 'another-model', [{ ...wiring, id: 'other-diagram' }], []);
+    const matches = await cache.searchOffline('fan', model, 'wiring');
+    expect(matches.pages.map(p => p.id)).toEqual([wiring.id]);
+    expect(matches.faultCodes).toEqual([diagramCode]);
+    expect(await cache.searchOffline('fan', model, 'parts')).toEqual({ pages: [], faultCodes: [] });
+  });
+
   it('saves a long manual without holding the phone queue for one native write per row', async () => {
     const cache = await setup();
     const pages = Array.from({ length: 480 }, (_, i) => page(i + 1, `Fan ${i + 1}: 5 µF at 25°C`));

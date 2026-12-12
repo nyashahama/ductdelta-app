@@ -29,6 +29,10 @@ function currentSite(choice: Extract<SiteChoice, { kind: 'existing' }>, sites: M
   return site && site.version > (choice.version ?? 0) ? { ...choice, ...site } : choice;
 }
 
+function containsText(term: string): string {
+  return `%${term.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+}
+
 export class Cache {
   constructor(private readonly store: LocalStore, private readonly userId: string | null) {}
 
@@ -484,13 +488,13 @@ export class Cache {
     };
   }
 
-  /** Searches cached fault codes and page text while offline. */
   /** A unit's full saved table, including codes on pages shared by multiple models. */
   savedFaultCodes(modelId: string): Promise<FaultCode[]> {
     return this.readFaultCodes(modelId, null);
   }
 
-  private async readFaultCodes(modelId: string | null, like: string | null): Promise<FaultCode[]> {
+  private async readFaultCodes(modelId: string | null, term: string | null, kind: Page['kind'] | null = null): Promise<FaultCode[]> {
+    const like = term === null ? null : containsText(term);
     const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
     const codes = await this.all<{
       id: string;
@@ -502,10 +506,11 @@ export class Cache {
       document_title: string;
       page_number: number;
     }>(
-      `SELECT c.*, (SELECT p.document_id FROM cached_pages p WHERE p.id = c.page_id) AS document_id
-       FROM cached_fault_codes c WHERE (? IS NULL OR code LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\')
-       AND (? IS NULL OR page_id IN (${modelPages})) ORDER BY code COLLATE NOCASE, page_number, id LIMIT ?`,
-      [like, like, like, modelId, modelId, like === null ? -1 : 20],
+      `SELECT c.*, p.document_id FROM cached_fault_codes c LEFT JOIN cached_pages p ON p.id = c.page_id
+       WHERE (? IS NULL OR c.code LIKE ? ESCAPE '\\' OR c.meaning LIKE ? ESCAPE '\\')
+       AND (? IS NULL OR c.page_id IN (${modelPages})) AND (? IS NULL OR p.kind = ?)
+       ORDER BY (c.code = ? COLLATE NOCASE) DESC, c.code COLLATE NOCASE, c.page_number, c.id LIMIT ?`,
+      [like, like, like, modelId, modelId, kind, kind, term, term === null ? -1 : 20],
     );
     return codes.map((c) => ({
       id: c.id,
@@ -519,18 +524,18 @@ export class Cache {
     }));
   }
 
-  async searchOffline(q: string, modelId: string | null = null): Promise<{ faultCodes: FaultCode[]; pages: { id: string; document_title: string; number: number; snippet: string }[] }> {
+  async searchOffline(q: string, modelId: string | null = null, kind: Page['kind'] | null = null): Promise<{ faultCodes: FaultCode[]; pages: { id: string; document_title: string; number: number; snippet: string }[] }> {
     const term = q.trim();
     if (!term) {
       return { faultCodes: [], pages: [] };
     }
-    const like = `%${term.replace(/[%_]/g, (c) => `\\${c}`)}%`;
     const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
-    const codes = await this.readFaultCodes(modelId, like);
+    const codes = await this.readFaultCodes(modelId, term, kind);
     const pages = await this.all<{ id: string; document_title: string; number: number; text: string }>(
       `SELECT id, document_title, number, text FROM cached_pages WHERE text LIKE ? ESCAPE '\\'
-       AND (? IS NULL OR id IN (${modelPages})) LIMIT 20`,
-      [like, modelId, modelId],
+       AND (? IS NULL OR id IN (${modelPages})) AND (? IS NULL OR kind = ?)
+       ORDER BY document_title, document_id, number, id LIMIT 20`,
+      [containsText(term), modelId, modelId, kind, kind],
     );
     return {
       faultCodes: codes,
