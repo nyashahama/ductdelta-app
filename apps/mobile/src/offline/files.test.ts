@@ -3,7 +3,7 @@ import { ApiError, NetworkError } from '@/api/errors';
 import { Cache } from './cache';
 import { prepare } from './database';
 import { deleteUnusedCaptures } from './captures';
-import { pendingFiles, uploadFile } from './files';
+import { deleteFiles, fileExists, keepFile, pendingFiles, previewUri, uploadFile } from './files';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
@@ -19,6 +19,7 @@ jest.mock('expo-file-system', () => ({
   Paths: { document: 'file:///documents/' },
   Directory: class {
     exists = true;
+    readonly uri = pending;
     list() {
       const { File } = jest.requireMock('expo-file-system');
       return mockFiles.map(uri => new File(uri));
@@ -28,11 +29,14 @@ jest.mock('expo-file-system', () => ({
     readonly exists: boolean;
     readonly uri: string;
     readonly name: string;
-    constructor(uri: string) {
-      this.exists = uri !== 'missing';
-      this.uri = uri;
-      this.name = uri.split('/').at(-1)!;
+    readonly size = 1700;
+    constructor(base: string | { uri: string }, ...parts: string[]) {
+      const dir = typeof base === 'string' ? base : base.uri;
+      this.uri = [dir.replace(/\/$/, ''), ...parts].join('/');
+      this.exists = this.uri !== 'missing' && !this.uri.includes('/old-app/') && !this.uri.startsWith('pending/');
+      this.name = this.uri.split('/').at(-1)!;
     }
+    async move() {}
     delete() { mockDelete(this.uri); }
     upload = (...args: unknown[]) => mockUpload(...args);
   },
@@ -84,5 +88,30 @@ it('never deletes captures when local attachment ownership could not be checked'
   const store = await prepare(nodeDatabase());
   await store.db.execAsync('DROP TABLE local_attachments');
   await deleteUnusedCaptures(store, [pending + unused]);
+  expect(mockDelete).not.toHaveBeenCalled();
+});
+
+it.each([photo, clip])('keeps the queued path relative for %s and resolves it for previews', async name => {
+  const kept = await keepFile('file:///cache/input', name);
+  expect(kept).toEqual({ uri: 'pending/' + name, bytes: 1700 });
+  expect(previewUri(kept.uri)).toBe(pending + name);
+  expect(fileExists(kept.uri)).toBe(true);
+});
+
+it.each([photo, clip])('finds and retires %s from an earlier app container after an update', async name => {
+  const original = 'file:///old-app/Documents/pending/' + name;
+  mockUpload.mockResolvedValueOnce({ status: 204 });
+  await uploadFile(original, 'https://fixture.test', {}, new AbortController().signal);
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  expect(previewUri(original)).toBe(pending + name);
+  deleteFiles([original]);
+  expect(mockDelete).toHaveBeenCalledWith(pending + name);
+});
+
+it('never substitutes a queued upload for a file from another directory', () => {
+  for (const uri of ['file:///old-app/Cache/' + photo, 'file:///old-app/Documents/pending/not-a-capture.jpg']) {
+    expect(fileExists(uri)).toBe(false);
+    deleteFiles([uri]);
+  }
   expect(mockDelete).not.toHaveBeenCalled();
 });

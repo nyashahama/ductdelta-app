@@ -155,7 +155,7 @@ CREATE TABLE local_attachments (
   mutation_id    TEXT NOT NULL REFERENCES outbox_mutations (id) ON DELETE CASCADE,
   kind           TEXT NOT NULL CHECK (kind IN ('photo', 'audio')),
   content_type   TEXT NOT NULL,
-  local_uri      TEXT NOT NULL,            -- file:// path in documentDirectory/pending/
+  local_uri      TEXT NOT NULL,            -- pending/<generated name> relative to the document directory
   bytes          INTEGER NOT NULL,
   uploaded_key   TEXT,                     -- populated after POST /v1/uploads + PUT to R2 succeeds
   created_at     TEXT NOT NULL
@@ -237,7 +237,10 @@ CREATE TABLE sync_meta (
   `windowSize` 7 for low-RAM devices. Library search (the API returns at most 20 hits)
   and a session's step history, which stays short in practice, render in a `ScrollView`.
 - Photos compressed on capture to max 2048 px long edge (JPEG quality 0.85, ≤ 3 MB typical)
-  before saving to `documentDirectory/pending/`. Release temporary copies
+  before saving to `documentDirectory/pending/`. Resolve pending photos
+  and voice clips relative to the current document folder, including older
+  absolute references when the phone moves the app during an update.
+  Release temporary copies
   after removal, retake or leaving the form. At launch, clean up abandoned
   captures in this directory only. Check every account’s attachment records
   before deleting. If the database is unavailable, keep the files. Cancelling

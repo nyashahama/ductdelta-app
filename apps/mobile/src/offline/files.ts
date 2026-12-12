@@ -6,6 +6,21 @@ import { Directory, File, Paths, UploadType } from 'expo-file-system';
 
 import { ApiError, NetworkError } from '@/api/errors';
 
+const captureName = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpg|m4a)$/i;
+
+// iOS can move Documents during an update. Resolve both relative paths and
+// earlier absolute paths inside this installation, only for our own captures.
+function localFile(uri: string): File {
+  const start = uri.lastIndexOf('/') + 1;
+  const name = uri.slice(start);
+  const folder = uri.slice(0, start);
+  const legacy = folder.startsWith('file:///') && (folder.endsWith('/Documents/pending/') || folder.endsWith('/files/pending/'));
+  if ((folder === 'pending/' || legacy) && captureName.test(name)) {
+    return new File(Paths.document, 'pending', name);
+  }
+  return new File(uri);
+}
+
 function pendingDirectory(): Directory {
   const directory = new Directory(Paths.document, 'pending');
   if (!directory.exists) {
@@ -19,7 +34,6 @@ export function pendingFiles(): string[] {
   try {
     const dir = new Directory(Paths.document, 'pending');
     if (!dir.exists) return [];
-    const captureName = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpg|m4a)$/i;
     return dir.list().filter(file => file instanceof File && captureName.test(file.name)).map(file => file.uri);
   } catch {
     return [];
@@ -34,7 +48,7 @@ export async function keepFile(sourceUri: string, name: string): Promise<{ uri: 
     target.delete();
   }
   await source.move(target);
-  return { uri: target.uri, bytes: target.size };
+  return { uri: `pending/${name}`, bytes: target.size };
 }
 
 export async function uploadFile(uri: string, url: string, headers: Record<string, string>, signal: AbortSignal): Promise<void> {
@@ -43,7 +57,7 @@ export async function uploadFile(uri: string, url: string, headers: Record<strin
   }
   let status: number;
   try {
-    const result = await new File(uri).upload(url, { httpMethod: 'PUT', uploadType: UploadType.BINARY_CONTENT, headers, signal });
+    const result = await localFile(uri).upload(url, { httpMethod: 'PUT', uploadType: UploadType.BINARY_CONTENT, headers, signal });
     status = result.status;
   } catch (error) {
     throw new NetworkError(error instanceof Error ? error.message : 'Upload failed', signal.aborted);
@@ -58,7 +72,7 @@ export async function uploadFile(uri: string, url: string, headers: Record<strin
 export function deleteFiles(uris: string[]): void {
   for (const uri of uris) {
     try {
-      const file = new File(uri);
+      const file = localFile(uri);
       if (file.exists) {
         file.delete();
       }
@@ -70,7 +84,7 @@ export function deleteFiles(uris: string[]): void {
 
 export function fileExists(uri: string): boolean {
   try {
-    return new File(uri).exists;
+    return localFile(uri).exists;
   } catch {
     return false;
   }
@@ -78,5 +92,5 @@ export function fileExists(uri: string): boolean {
 
 /** An address an image component can show. */
 export function previewUri(uri: string): string {
-  return uri;
+  return localFile(uri).uri;
 }
