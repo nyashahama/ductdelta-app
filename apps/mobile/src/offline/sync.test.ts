@@ -152,9 +152,16 @@ describe('SyncEngine', () => {
     const { outbox } = await setup();
     const t = transport();
     const { e, applied } = engine(outbox, t);
+    const idle = Promise.withResolvers<void>();
+    const unsubscribe = e.subscribe(snapshot => {
+      if (applied.length && snapshot.phase === 'idle') idle.resolve();
+    });
     const m = mutation();
     await expect(e.submit(m)).resolves.toEqual({ state: 'applied', status: 201, body: { id: m.id } });
     expect(applied).toEqual([m.id]);
+    // The per-item answer may precede the end of reconciliation.
+    await idle.promise;
+    unsubscribe();
     expect(await outbox.counts()).toEqual({ pending: 0, needsAttention: 0 });
     expect(e.snapshot().phase).toBe('idle');
   });
@@ -367,4 +374,74 @@ it('retains the chosen unit across restarts without sending local display detail
   expect(t.batches[0]?.[0]?.body).toEqual({ asset_id: 'a1' });
   expect(JSON.stringify(t.batches)).not.toContain('Maple Street');
   expect(await reopened.all()).toEqual([]);
+});
+
+function assignment() {
+  const site = { id: 'site', method: 'POST', path: '/v1/sites', body: { id: 'location', name: 'Depot' } } as const;
+  const unit = { id: 'asset', method: 'POST', path: '/v1/assets', body: { id: 'unit', site_id: 'location' } } as const;
+  const link = mutation({ method: 'PATCH', resourceId: 'job', path: '/v1/jobs/job', body: { asset_id: 'unit' } });
+  return { site, unit, link };
+}
+
+it('commits the site, equipment and link in one local transaction or none at all', async () => {
+  const { outbox } = await setup();
+  const { site, unit, link } = assignment();
+  await expect(outbox.enqueue({ ...link, before: [site, { ...unit, id: link.id }] })).rejects.toThrow();
+  expect(await outbox.all()).toEqual([]);
+  await outbox.enqueue({ ...link, before: [site, unit] });
+  expect((await outbox.all()).map(r => [r.path, r.resource_id])).toEqual([
+    ['/v1/sites', 'job'], ['/v1/assets', 'job'], ['/v1/jobs/job', 'job'],
+  ]);
+});
+
+it('keeps the job, site, unit, link and manual repair together at a batch boundary', async () => {
+  const { outbox } = await setup();
+  const { site, unit, link } = assignment();
+  for (let i = 0; i < 23; i++) await outbox.enqueue(mutation());
+  await outbox.enqueue(mutation({ resourceId: 'job', path: '/v1/jobs', body: { id: 'job' } }));
+  await outbox.enqueue({ ...link, before: [site, unit] });
+  await outbox.enqueue(mutation({ resourceId: 'job', path: '/v1/jobs/job/close' }));
+  const t = transport();
+  await engine(outbox, t).e.trigger('start');
+  expect(t.batches.map(b => b.length)).toEqual([23, 5]);
+  expect(t.batches[1]?.map(r => r.path)).toEqual(['/v1/jobs', '/v1/sites', '/v1/assets', '/v1/jobs/job', '/v1/jobs/job/close']);
+});
+
+it('holds an assignment and report behind a permanently failed photo but sends unrelated work', async () => {
+  const { outbox } = await setup();
+  const { unit, link } = assignment();
+  const photo = { kind: 'photo' as const, localRef: 'local://lost', localUri: 'file:///lost', contentType: 'image/jpeg', bytes: 10 };
+  await outbox.enqueue({ ...unit, resourceId: 'job', attachments: [photo] });
+  await outbox.enqueue(link);
+  await outbox.enqueue(mutation({ resourceId: 'job', path: '/v1/jobs/job/close' }));
+  const other = mutation();
+  await outbox.enqueue(other);
+  const t = transport();
+  t.put = async () => { throw new ApiError(410, { code: 'file_missing' }); };
+  await engine(outbox, t).e.trigger('start');
+  expect(t.batches.flat().map(r => r.id)).toEqual([other.id]);
+  expect((await outbox.all()).map(row => row.last_status_code)).toEqual([410, 424, 424]);
+});
+
+it('prevents foreground sync from reading a change that the transaction later rolls back', async () => {
+  const { db, outbox } = await setup();
+  const run = db.runAsync.bind(db);
+  let observed: Promise<OutboxRow[]> | undefined;
+  jest.spyOn(db, 'runAsync').mockImplementationOnce(async (sql, params) => {
+    await run(sql, params);
+    observed = outbox.pending(25);
+    throw new Error('storage is full');
+  });
+  await expect(outbox.enqueue(mutation())).rejects.toThrow('storage is full');
+  await expect(observed).resolves.toEqual([]);
+});
+
+it('does not tell the form to submit twice when only refreshing the count failed', async () => {
+  const { outbox } = await setup();
+  const t = transport();
+  const { e } = engine(outbox, t);
+  jest.spyOn(outbox, 'counts').mockRejectedValueOnce(new Error('busy'));
+  await expect(e.submit(mutation())).resolves.toMatchObject({ state: 'applied' });
+  expect(t.batches.flat()).toHaveLength(1);
+  expect(await outbox.all()).toEqual([]);
 });

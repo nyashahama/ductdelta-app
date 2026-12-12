@@ -108,6 +108,7 @@ export function IconButton({
   onPress,
   tone = 'plain',
   size = touch.min,
+  disabled = false,
   testID,
 }: {
   icon: IconName;
@@ -115,6 +116,7 @@ export function IconButton({
   onPress: () => void;
   tone?: 'plain' | 'filled' | 'tinted' | 'inverse';
   size?: number;
+  disabled?: boolean;
   testID?: string;
 }) {
   const bg = { plain: 'transparent', filled: color.action.primary, tinted: color.action.secondaryBg, inverse: 'rgba(0,0,0,0.45)' }[tone];
@@ -124,12 +126,14 @@ export function IconButton({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
+      disabled={disabled}
+      accessibilityState={{ disabled }}
       hitSlop={6}
       onPress={() => {
         haptics.tap();
         onPress();
       }}
-      style={[styles.icon, { width: Math.max(size, touch.min), height: Math.max(size, touch.min), borderRadius: Math.max(size, touch.min) / 2, backgroundColor: bg }]}
+      style={[styles.icon, { opacity: disabled ? 0.5 : 1, width: Math.max(size, touch.min), height: Math.max(size, touch.min), borderRadius: Math.max(size, touch.min) / 2, backgroundColor: bg }]}
     >
       <Icon name={icon} size={Math.round(size * 0.5)} tint={fg} />
     </PressableScale>

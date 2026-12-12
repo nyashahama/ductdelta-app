@@ -9,7 +9,7 @@ import { ApiError, ContractError, describeError, NetworkError } from '@/api/erro
 import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
 
 import type { SqlDatabase } from './database';
-import { parseBody, type AttachmentRow, type MutationInput, type Outbox, type OutboxRow } from './outbox';
+import { parseBody, type AttachmentRow, type Submission, type Outbox, type OutboxRow } from './outbox';
 
 export const batchLimit = 25;
 export const uploadTimeoutMs = 120_000;
@@ -89,14 +89,14 @@ export function cardGroup(row: Pick<OutboxRow, 'path' | 'method' | 'body_json'>)
   return typeof payload?.for_card_seq === 'number' ? `${match[1]}:${payload.for_card_seq}` : null;
 }
 
-/** Pick the latest boundary that doesn't divide a card's observations.
+/** Pick the latest boundary outside a card's observations or job setup.
  * With a limit of 25, a group starting at item 25 could extend to item 49.
  */
 export function trimBatch(rows: OutboxRow[], limit = batchLimit): OutboxRow[] {
   if (rows.length <= limit) return rows;
   const spans = new Map<string, { first: number; last: number }>();
   rows.forEach((row, index) => {
-    const key = cardGroup(row);
+    const key = cardGroup(row) ?? (/^\/v1\/(jobs|sites|assets)(\/|$)/.test(row.path) ? 'job:' + row.resource_id : null);
     if (!key) return;
     const span = spans.get(key);
     if (span) span.last = index;
@@ -196,7 +196,7 @@ export class SyncEngine {
    * server's answer when it arrives in time, or `queued` when it will be sent
    * later. The mutation is never dropped either way.
    */
-  async submit(input: MutationInput): Promise<MutationOutcome> {
+  async submit(input: Submission): Promise<MutationOutcome> {
     // Foreground sync can see the row as soon as its transaction commits.
     // Subscribe before enqueue so even that first acknowledgement reaches the form.
     let cancelDeadline: (() => void) | undefined;
@@ -208,11 +208,12 @@ export class SyncEngine {
     });
     try {
       await this.deps.outbox.enqueue(input);
-      await this.refreshCounts();
     } catch (error) {
       this.waiters.delete(input.id);
       throw error;
     }
+    // Failure to refresh a badge does not roll back a committed change.
+    await this.refreshCounts().catch(() => undefined);
     if (!this.waiters.has(input.id)) return outcome;
     if (!this.deps.isOnline()) {
       this.set({ phase: 'offline' });
@@ -300,8 +301,13 @@ export class SyncEngine {
   }
 
   private async reject(row: OutboxRow, status: number, problem: Problem | null, message: string): Promise<void> {
-    await this.deps.outbox.needsAttention(row.id, status, problem, message);
+    const setup = row.path === '/v1/sites' || row.path === '/v1/assets' || row.path === '/v1/jobs' ||
+      (row.method === 'PATCH' && row.path === '/v1/jobs/' + row.resource_id);
+    const skipped = await this.deps.outbox.needsAttention(row.id, status, problem, message, setup);
     this.resolve(row.id, { state: 'rejected', status, problem, message });
+    for (const id of skipped) {
+      this.resolve(id, { state: 'rejected', status: 424, problem: { code: 'dependency_failed' }, message });
+    }
   }
 
   private async run(): Promise<void> {

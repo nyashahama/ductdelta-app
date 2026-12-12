@@ -35,6 +35,11 @@ export type MutationInput = {
   unitPreview?: UnitPreview;
 };
 
+export type Submission = MutationInput & {
+  /** Insert dependent writes in order, sharing the final change's resource. */
+  before?: Omit<MutationInput, 'resourceId'>[];
+};
+
 export type OutboxRow = {
   seq: number;
   id: string;
@@ -75,22 +80,24 @@ export class Outbox {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async enqueue(input: MutationInput): Promise<void> {
+  async enqueue(input: Submission): Promise<void> {
     const createdAt = this.now().toISOString();
     await this.store.transaction(async (db) => {
       if (!await ownsData(db, this.userId)) throw new Error('Sign in again to save changes.');
-      await db.runAsync(
-        `INSERT INTO outbox_mutations (user_id, id, resource_id, method, path, if_match, idempotency_key, body_json, unit_preview_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [this.userId, input.id, input.resourceId, input.method, input.path, input.ifMatch ?? null, input.idempotencyKey ?? null, JSON.stringify(input.body),
-          input.unitPreview ? JSON.stringify(UnitPreviewSchema.parse(input.unitPreview)) : null, createdAt],
-      );
-      for (const a of input.attachments ?? []) {
+      for (const item of [...(input.before ?? []), input]) {
         await db.runAsync(
-          `INSERT INTO local_attachments (local_ref, mutation_id, kind, content_type, local_uri, bytes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [a.localRef, input.id, a.kind, a.contentType, a.localUri, a.bytes, createdAt],
+          `INSERT INTO outbox_mutations (user_id, id, resource_id, method, path, if_match, idempotency_key, body_json, unit_preview_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [this.userId, item.id, input.resourceId, item.method, item.path, item.ifMatch ?? null, item.idempotencyKey ?? null, JSON.stringify(item.body),
+            item.unitPreview ? JSON.stringify(UnitPreviewSchema.parse(item.unitPreview)) : null, createdAt],
         );
+        for (const a of item.attachments ?? []) {
+          await db.runAsync(
+            `INSERT INTO local_attachments (local_ref, mutation_id, kind, content_type, local_uri, bytes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [a.localRef, item.id, a.kind, a.contentType, a.localUri, a.bytes, createdAt],
+          );
+        }
       }
     });
   }
@@ -160,15 +167,26 @@ export class Outbox {
     });
   }
 
-  async needsAttention(id: string, status: number, problem: Problem | null, message: string): Promise<void> {
-    await this.store.write((db) =>
-      db.runAsync(
+  async needsAttention(id: string, status: number, problem: Problem | null, message: string, blockFollowing = false): Promise<string[]> {
+    return this.store.transaction(async db => {
+      await db.runAsync(
         `UPDATE outbox_mutations
            SET status = 'needs_attention', last_status_code = ?, last_error = ?, server_current = ?
          WHERE user_id = ? AND id = ?`,
         [status, problem?.code ? `${problem.code}: ${message}` : message, problem?.current === undefined ? null : JSON.stringify(problem.current), this.userId, id],
-      ),
-    );
+      );
+      if (!blockFollowing) return [];
+      // Before replay there is no server to mark dependants as 424.
+      const skipped = await db.getAllAsync<{ id: string }>(
+        `UPDATE outbox_mutations SET status = 'needs_attention', last_status_code = 424,
+           last_error = 'dependency_failed: An earlier change was not accepted.'
+         WHERE user_id = ? AND status = 'pending'
+           AND resource_id = (SELECT resource_id FROM outbox_mutations WHERE user_id = ? AND id = ?)
+           AND seq > (SELECT seq FROM outbox_mutations WHERE user_id = ? AND id = ?)
+         RETURNING id`, [this.userId, this.userId, id, this.userId, id],
+      );
+      return skipped.map(row => row.id);
+    });
   }
 
   /** Returns mutations to the queue after a transient failure. */

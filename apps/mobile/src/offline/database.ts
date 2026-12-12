@@ -12,9 +12,9 @@ export interface SqlDatabase {
 }
 
 /**
- * Serialises writes. expo-sqlite transactions are not exclusive, so without
- * this a write issued while another transaction runs would join it and could
- * be rolled back with it.
+ * expo-sqlite transactions are not exclusive. Queue reads and writes so
+ * background sync cannot observe a partial or rolled-back transaction.
+ * Inside a transaction use its db directly, never the store queue.
  */
 export class LocalStore {
   private tail: Promise<unknown> = Promise.resolve();
@@ -39,11 +39,11 @@ export class LocalStore {
   }
 
   all<T>(source: string, params: BindValue[] = []): Promise<T[]> {
-    return this.db.getAllAsync<T>(source, params);
+    return this.write(db => db.getAllAsync<T>(source, params));
   }
 
   first<T>(source: string, params: BindValue[] = []): Promise<T | null> {
-    return this.db.getFirstAsync<T>(source, params);
+    return this.write(db => db.getFirstAsync<T>(source, params));
   }
 }
 

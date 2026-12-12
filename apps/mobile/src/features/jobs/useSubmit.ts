@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 
 import { useData } from '@/offline/DataProvider';
-import type { MutationInput } from '@/offline/outbox';
+import type { Submission } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
 import { useToast } from '@/ui';
 
@@ -13,7 +13,7 @@ export function useSubmit() {
   const { engine } = useData();
   const toast = useToast();
   return useCallback(
-    async (input: MutationInput, queuedMessage = 'Saved on this phone. Waiting to send.'): Promise<MutationOutcome> => {
+    async (input: Submission, queuedMessage = 'Saved on this phone. Waiting to send.'): Promise<MutationOutcome> => {
       const outcome = await engine.submit(input);
       if (outcome.state === 'queued') {
         toast(queuedMessage, 'warning');

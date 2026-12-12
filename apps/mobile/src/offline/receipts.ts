@@ -136,14 +136,14 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     }
   } else if (resource === 'assets') {
     const asset = AssetSchema.parse(result.body);
-    if (asset.id !== (target ?? row.resource_id)) throw invalid();
+    if (asset.id !== (target ?? parseBody(row).id ?? row.resource_id)) throw invalid();
     const current = await read<AssetDetail>(db, 'cached_assets', asset.id);
     if (!current || current.version <= asset.version) {
       await put('cached_assets', 'asset', { ...current, ...asset, history: current?.history ?? [] });
     }
   } else if (resource === 'sites') {
     const site = SiteSchema.parse(result.body);
-    if (site.id !== (target ?? row.resource_id)) throw invalid();
+    if (site.id !== (target ?? parseBody(row).id ?? row.resource_id)) throw invalid();
     const saved = await db.getFirstAsync<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'doc:sites'", []);
     const page = saved ? (JSON.parse(saved.value) as StoredPage<Site>).payload : { items: [] };
     const next = updatePage(page, site, true, true);

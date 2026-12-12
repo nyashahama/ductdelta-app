@@ -85,7 +85,7 @@ Schema versioned with `PRAGMA user_version` (forward-only migrations in `src/off
 CREATE TABLE outbox_mutations (
   seq              INTEGER PRIMARY KEY AUTOINCREMENT,
   id               TEXT NOT NULL UNIQUE,   -- UUIDv7 mutation id
-  resource_id      TEXT NOT NULL,          -- target entity id (used for 424 dependency skipping)
+  resource_id      TEXT NOT NULL,          -- shared dependency ID (job ID for setup and assignment)
   method           TEXT NOT NULL CHECK (method IN ('POST', 'PATCH')),
   path             TEXT NOT NULL,          -- e.g. /v1/jobs, /v1/sessions/{id}/events
   if_match         TEXT,                   -- optional quoted version
@@ -220,7 +220,12 @@ stateDiagram-v2
    item. The batch follows the 15-second mutation deadline. If it rolls back,
    retry with the same IDs. The previous committed card stays available during
    replay. Other batches commit each successful item as it runs.
-   Keep pending observations for one card in the same request when they and any
+   A new site, new unit, attachment references and assignment are one local
+   transaction. Only committed rows can be replayed. These changes share
+   the job's dependency ID. Check new entity receipts against the requested
+   body IDs. A missing attachment holds dependent writes for review even
+   when the upload fails before the batch reaches the server.
+   Keep a job's setup and pending observations for one card in the same request when they and any
    intervening mutations fit within 25 items. If the limit would split that group,
    send the preceding items first. The server can publish the next card after an
    acknowledged request. A later request for an older card follows the usual

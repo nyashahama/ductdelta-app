@@ -141,3 +141,12 @@ it.each([
   expect(await cache.getDoc('fix:' + returned.id)).toBeNull();
   expect(await outbox.counts()).toMatchObject({ pending: 1 });
 });
+
+it('checks the created entity ID even when a site and a unit share the job’s dependency ID', async () => {
+  const { replay, cache, outbox } = await setup();
+  await replay({ path: '/v1/sites', resourceId: 'j', body: { id: 'site' } }, { id: 'site', name: 'Depot', version: 1 });
+  await replay({ path: '/v1/assets', resourceId: 'j', body: { id: 'a' } }, asset);
+  expect(await cache.getDoc('sites')).toMatchObject({ items: [{ name: 'Depot' }] });
+  expect(await cache.get('cached_assets', 'a')).toMatchObject(asset);
+  expect(await outbox.all()).toEqual([]);
+});

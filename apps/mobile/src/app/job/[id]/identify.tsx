@@ -17,8 +17,7 @@ import { FramedCamera } from '@/features/capture/FramedCamera';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
-import type { UnitPreview } from '@/offline/outbox';
-import { useData } from '@/offline/DataProvider';
+import type { Submission, UnitPreview } from '@/offline/outbox';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Card, color, haptics, IconButton, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
 import { equipmentName } from '@/ui/format';
@@ -36,7 +35,9 @@ export default function Identify() {
   const initialSite = useSiteDraft(id);
   const api = useApi();
   const online = useOnline();
-  const { view, blocked } = useJobScreen(id, 'identify');
+  const [saving, setSaving] = useState(false);
+  const { view, blocked } = useJobScreen(id, saving ? undefined : 'identify');
+  const dismiss = () => router.dismissTo({ pathname: '/job/[id]', params: { id } });
   const [phase, setPhase] = useState<Phase>(() => mode === 'manual'
     ? { step: 'review', photo: null, photoKey: null, result: null, note: null, attempt: 0 }
     : { step: 'camera' });
@@ -92,7 +93,7 @@ export default function Identify() {
         layout="nameplate"
         onCaptured={(photo) => void read(photo)}
         onManual={() => review({ photo: null, photoKey: null, result: null, note: null })}
-        onClose={() => router.back()}
+        onClose={dismiss}
       />
     );
   }
@@ -110,7 +111,8 @@ export default function Identify() {
     );
   }
 
-  return <Review key={phase.attempt} job={view.job} initialSite={initialSite} {...phase} onRetake={() => setPhase({ step: 'camera' })} />;
+  return <Review key={phase.attempt} job={view.job} initialSite={initialSite} {...phase}
+    saving={saving} setSaving={setSaving} dismiss={dismiss} onRetake={() => setPhase({ step: 'camera' })} />;
 }
 
 function Reading({ photo, stage, onCancel }: { photo: CapturedPhoto; stage: 'upload' | 'read'; onCancel: () => void }) {
@@ -149,9 +151,14 @@ function Review({
   note,
   onRetake,
   initialSite,
-}: Extract<Phase, { step: 'review' }> & { job: JobDetail; onRetake: () => void; initialSite: SiteChoice | null }) {
+  saving,
+  setSaving,
+  dismiss,
+}: Extract<Phase, { step: 'review' }> & {
+  job: JobDetail; onRetake: () => void; initialSite: SiteChoice | null;
+  saving: boolean; setSaving: (busy: boolean) => void; dismiss: () => void;
+}) {
   const insets = useSafeAreaInsets();
-  const { outbox } = useData();
   const submit = useSubmit();
   const toast = useToast();
   const f = result?.fields;
@@ -163,9 +170,8 @@ function Review({
   const [site, setSite] = useState(initialSite);
   const matched = matchesScan(f, make, model) ? result?.equipment_model : null;
   const [existing, setExisting] = useState(result?.existing_asset ?? null);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const created = useRef<{ siteId?: string; assetId?: string }>({});
+  const submitting = useRef(false);
 
   function flag(field: keyof NonNullable<typeof f>, value: string): string | null {
     const read = f?.[field];
@@ -178,98 +184,60 @@ function Review({
     return read.confidence < confident && value === read.value ? 'Check this' : null;
   }
 
-  async function assign(unit: UnitPreview): Promise<boolean> {
-    const mutation = uuidv7();
-    const outcome = await submit({
-      id: mutation,
-      resourceId: job.id,
-      method: 'PATCH',
-      path: `/v1/jobs/${job.id}`,
-      ifMatch: `"${job.version}"`,
-      idempotencyKey: mutation,
-      body: { asset_id: unit.id },
-      unitPreview: unit,
-    });
-    if (outcome.state === 'rejected') {
-      setError(outcome.message);
-      haptics.error();
-      return false;
-    }
-    if (outcome.state === 'applied') {
-      toast('Unit added to the job');
-    }
-    return true;
-  }
-
-  async function useExisting() {
-    if (!existing) {
-      return;
-    }
-    setSaving(true);
-    try {
-      if (await assign(existing)) {
-        router.back();
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function save() {
-    if (!site || !make.trim() || !model.trim()) {
-      return;
-    }
+  async function assign(unit: UnitPreview, before: Submission['before'] = []) {
+    if (submitting.current) return;
+    submitting.current = true;
     setSaving(true);
     setError(null);
     try {
-      // A retry after a rejected assignment must not queue the site or unit twice.
-      let siteId = site.kind === 'existing' ? site.id : created.current.siteId;
-      if (!siteId) {
-        siteId = uuidv7();
-        await outbox.enqueue({ id: uuidv7(), resourceId: siteId, method: 'POST', path: '/v1/sites', body: { id: siteId, name: site.name, address: site.address } });
-        created.current.siteId = siteId;
-      }
-      let assetId = created.current.assetId;
-      if (!assetId) {
-        assetId = uuidv7();
-        await outbox.enqueue({
-          id: uuidv7(),
-          resourceId: assetId,
-          method: 'POST',
-          path: '/v1/assets',
-          body: {
-            id: assetId,
-            site_id: siteId,
-            manufacturer_text: make.trim(),
-            model_text: model.trim(),
-            serial: serial.trim() || null,
-            refrigerant: refrigerant.trim() || null,
-            voltage: voltage.trim() || null,
-            equipment_model_id: matched?.id ?? null,
-            nameplate_photo_key: photoKey ?? (photo ? photo.localRef : null),
-          },
-          attachments: photo && !photoKey ? [photo] : [],
-        });
-        created.current.assetId = assetId;
-      }
-      if (await assign({
-        id: assetId, manufacturer_text: make.trim(), model_text: model.trim(), site_name: site.name,
-        serial: serial.trim() || null, refrigerant: refrigerant.trim() || null, voltage: voltage.trim() || null,
-      })) {
-        router.back();
+      const mutation = uuidv7();
+      const outcome = await submit({
+        before, id: mutation, resourceId: job.id, method: 'PATCH', path: `/v1/jobs/${job.id}`,
+        ifMatch: `"${job.version}"`, idempotencyKey: mutation, body: { asset_id: unit.id }, unitPreview: unit,
+      });
+      if (outcome.state === 'rejected') {
+        haptics.error();
+        // Keep the rejected changes in one place. Never queue the same
+        // photo again from a form that no longer owns its file.
+        router.replace({ pathname: '/sync/attention', params: { change: mutation } });
+      } else {
+        if (outcome.state === 'applied') toast('Unit added to the job');
+        dismiss();
       }
     } catch (e) {
-      setError(describeError(e));
-    } finally {
+      submitting.current = false;
       setSaving(false);
+      setError(describeError(e));
     }
+  }
+
+  function save() {
+    if (!site || !make.trim() || !model.trim()) return;
+    const before: NonNullable<Submission['before']> = [];
+    const siteId = site.kind === 'existing' ? site.id : uuidv7();
+    if (site.kind === 'new') {
+      before.push({ id: uuidv7(), method: 'POST', path: '/v1/sites', body: { id: siteId, name: site.name, address: site.address } });
+    }
+    const unit = {
+      id: uuidv7(), manufacturer_text: make.trim(), model_text: model.trim(),
+      serial: serial.trim() || null, refrigerant: refrigerant.trim() || null, voltage: voltage.trim() || null,
+    };
+    before.push({
+      id: uuidv7(), method: 'POST', path: '/v1/assets',
+      body: {
+        ...unit, site_id: siteId, equipment_model_id: matched?.id ?? null,
+        nameplate_photo_key: photoKey ?? photo?.localRef ?? null,
+      },
+      attachments: photo && !photoKey ? [photo] : [],
+    });
+    void assign({ ...unit, site_name: site.name }, before);
   }
 
   const ready = !!site && !!make.trim() && !!model.trim();
   return (
     <View style={styles.reviewRoot}>
       <View style={[styles.reviewHeader, { paddingTop: insets.top + space.xs }]}>
-        <IconButton icon="arrow-left" label="Close" onPress={() => router.back()} />
+        <IconButton icon="arrow-left" label="Close" disabled={saving} onPress={dismiss} />
         <Text variant="headline">{photo ? 'Nameplate' : (initialSite?.name ?? 'Equipment')}</Text>
         <View style={styles.spacer48} />
       </View>
@@ -301,8 +269,8 @@ function Review({
               <Text variant="callout" tone="secondary">
                 {[existing.site_name, existing.serial ? `S/N ${existing.serial}` : null].filter(Boolean).join(' · ')}
               </Text>
-              <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={useExisting} testID="use-existing" />
-              <Button label="It is a different unit" variant="ghost" block onPress={() => setExisting(null)} />
+              <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
+              <Button label="It is a different unit" variant="ghost" block disabled={saving} onPress={() => setExisting(null)} />
             </Card>
           </Animated.View>
         ) : (
