@@ -109,8 +109,9 @@ export const getSession = (api: ApiClient, id: string, signal?: AbortSignal) =>
   api.get(`/v1/sessions/${id}`, SessionWithEventsSchema, { signal });
 export const startSession = (
   api: ApiClient,
-  body: { id: string; job_id: string; symptom: string; source: 'typed' | 'voice'; audio_key?: string; photo_keys?: string[] },
-) => api.post('/v1/sessions', body, SessionPositionSchema, { timeoutMs: 30_000 });
+  body: { id: string; job_id: string; expected_asset_id: string; symptom: string; source: 'typed' | 'voice'; audio_key?: string; photo_keys?: string[] },
+  signal?: AbortSignal,
+) => api.post('/v1/sessions', body, SessionPositionSchema, { timeoutMs: 30_000, signal });
 
 export async function getFixDraft(api: ApiClient, sessionId: string): Promise<{ draft: FixRecordDraft; fallback: boolean }> {
   const response = await api.request('GET', `/v1/sessions/${sessionId}/fix-draft`, { schema: FixRecordDraftSchema, timeoutMs: 30_000 });

@@ -656,6 +656,9 @@ paths:
               properties:
                 id: { $ref: '#/components/schemas/Id' }
                 job_id: { $ref: '#/components/schemas/Id' }
+                expected_asset_id:
+                  description: The unit confirmed before starting. A changed or removed unit returns 409.
+                  $ref: '#/components/schemas/Id'
                 symptom: { type: string, minLength: 1, maxLength: 4000 }
                 source: { type: string, enum: [typed, voice], default: typed }
                 audio_key: { $ref: '#/components/schemas/UploadKey' }

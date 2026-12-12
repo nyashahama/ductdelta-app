@@ -18,13 +18,14 @@ type Sessions struct{ pool *pgxpool.Pool }
 func NewSessions(pool *pgxpool.Pool) *Sessions { return &Sessions{pool: pool} }
 
 type StartSession struct {
-	ID             domain.SessionID   `json:"id"`
-	JobID          domain.JobID       `json:"job_id"`
-	SymptomEventID domain.EventID     `json:"symptom_event_id"`
-	Symptom        string             `json:"symptom"`
-	Source         string             `json:"source"`
-	AudioKey       domain.UploadKey   `json:"audio_key,omitempty"`
-	PhotoKeys      []domain.UploadKey `json:"photo_keys,omitempty"`
+	ID              domain.SessionID   `json:"id"`
+	JobID           domain.JobID       `json:"job_id"`
+	ExpectedAssetID *domain.AssetID    `json:"expected_asset_id,omitempty"`
+	SymptomEventID  domain.EventID     `json:"symptom_event_id"`
+	Symptom         string             `json:"symptom"`
+	Source          string             `json:"source"`
+	AudioKey        domain.UploadKey   `json:"audio_key,omitempty"`
+	PhotoKeys       []domain.UploadKey `json:"photo_keys,omitempty"`
 }
 
 type StoredSession struct {
@@ -166,6 +167,11 @@ func (s *Sessions) Start(ctx context.Context, p auth.Principal, input StartSessi
 		existing, err := findOpenSession(ctx, tx, input)
 		if err != nil {
 			return err
+		}
+		// Resume the same request after a lost reply. A new request must
+		// still target the equipment the technician reviewed on the phone.
+		if expected := input.ExpectedAssetID; expected != nil && existing != input.ID && (asset == nil || *asset != expected.String()) {
+			return domain.ErrConflict
 		}
 		if !existing.IsZero() {
 			row, err := getSessionRow(ctx, tx, existing, true)

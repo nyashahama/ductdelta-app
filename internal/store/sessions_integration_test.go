@@ -172,6 +172,20 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 	web.RegisterSessions(mux, diagnosis, hub, func(*http.Request) (auth.Principal, error) { return principal, nil })
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
+	for _, tc := range []struct {
+		unit string
+		want int
+	}{
+		{uuidText(t, ctx, owner), http.StatusConflict},
+		{"00000000-0000-0000-0000-000000000000", http.StatusBadRequest},
+	} {
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(
+			fmt.Sprintf(`{"id":%q,"job_id":%q,"expected_asset_id":%q,"symptom":"Synthetic HTTP fault"}`, webID, webJob, tc.unit))))
+		if out.Code != tc.want {
+			t.Fatalf("stale unit started a diagnosis: status=%d, want %d, body=%s", out.Code, tc.want, out.Body.String())
+		}
+	}
 	post, err := server.Client().Post(server.URL+"/v1/sessions", "application/json",
 		strings.NewReader(fmt.Sprintf(`{"id":%q,"job_id":%q,"symptom":"Synthetic HTTP fault"}`, webID, webJob)))
 	if err != nil {

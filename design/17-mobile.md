@@ -385,6 +385,12 @@ and refrigerant limits and two-decimal precision on the phone. A refrigerant
 entry needs a positive amount recovered or charged. Include the last typed
 fault code on save even when the technician has not pressed Add.
 
+Starting diagnosis sends `expected_asset_id`. Under the job lock, refuse a new
+start if the linked unit has changed or disappeared. Prompt the technician to
+recheck the job. A replay of the accepted start still returns the same session.
+After a lost reply, read the current job once and open its active or concluded
+session only if the unit and job still match the review.
+
 Closing without a diagnosis includes the reviewed unit as `expected_asset_id`.
 Check it against the locked job on the server. An absent or different unit
 returns 409 and keeps the report for review. Older requests without this

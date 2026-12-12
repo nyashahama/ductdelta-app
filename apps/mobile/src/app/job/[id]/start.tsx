@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 
-import { describeError } from '@/api/errors';
+import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { startSession } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { SessionWithEvents } from '@/api/schemas';
@@ -33,31 +33,55 @@ export default function StartDiagnosis() {
   const [stage, setStage] = useState<'idle' | 'photos' | 'starting'>('idle');
   const [error, setError] = useState<string | null>(null);
 
-  const { view, blocked } = useJobScreen(id, stage === 'idle' ? 'start' : undefined);
+  const [conflict, setConflict] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const { query, view, blocked } = useJobScreen(id, stage === 'idle' ? 'start' : undefined);
+  useEffect(() => () => active.current?.abort(), []);
   if (!view) return blocked;
   const job = view.job;
+  if (conflict || (confirmed && job.asset_id !== confirmed)) {
+    return (
+      <Screen topInset={false}>
+        <Banner tone="unverified" title="Check the equipment">
+          This job changed. Confirm the unit before starting a diagnosis.
+        </Banner>
+        <Button label="Review job" block testID="check-start-unit" onPress={() => {
+          void query.refetch();
+          router.dismissTo({ pathname: '/job/[id]', params: { id } });
+        }} />
+      </Screen>
+    );
+  }
   const text = symptom ?? job.reported_fault ?? '';
 
   async function start() {
     const trimmed = text.trim();
-    if (!trimmed || stage !== 'idle' || !online) {
-      return;
-    }
+    const assetId = job.asset_id;
+    if (!trimmed || !assetId || active.current || !online) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setConfirmed(assetId);
     setError(null);
+    let submitted = false;
     try {
       setStage('photos');
       const keys: string[] = [];
       for (const photo of photos) {
-        keys.push(await uploadNow(api, photo));
+        keys.push(await uploadNow(api, photo, controller.signal));
+        if (controller.signal.aborted) return;
       }
       setStage('starting');
+      submitted = true;
       const position = await startSession(api, {
         id: uuidv7(),
         job_id: job.id,
+        expected_asset_id: assetId,
         symptom: trimmed,
         source: 'typed',
         ...(keys.length ? { photo_keys: keys } : {}),
-      });
+      }, controller.signal);
+      if (controller.signal.aborted) return;
       const session = position.session;
       const seeded: SessionWithEvents = {
         ...session,
@@ -66,17 +90,36 @@ export default function StartDiagnosis() {
       // Show the step screen at once, then fetch the full history behind it
       // (a resumed session may already have steps).
       queryClient.setQueryData(['session', session.id], seeded);
-      void cache.put('cached_sessions', session.id, seeded);
+      void cache.put('cached_sessions', session.id, seeded).catch(() => undefined);
       void queryClient.invalidateQueries({ queryKey: ['session', session.id] });
       void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
       void queryClient.invalidateQueries({ queryKey: ['jobs'] });
       haptics.success();
       router.replace({ pathname: '/session/[id]', params: { id: session.id } });
     } catch (e) {
-      setError(describeError(e));
+      if (controller.signal.aborted) return;
+      if (submitted && e instanceof ApiError && e.status === 409) {
+        setConflict(true);
+      } else if (submitted && retryableRead(e)) {
+        // The first check can already exist when only the response was lost.
+        const fresh = await query.refetch();
+        if (controller.signal.aborted) return;
+        const visit = fresh.data;
+        const session = visit?.session;
+        if (fresh.isSuccess && !visit?._offline && visit?.asset_id === assetId && session?.job_id === job.id &&
+          (session.status === 'active' || session.status === 'concluded')) {
+          void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+          router.replace({ pathname: '/session/[id]', params: { id: session.id } });
+          return;
+        }
+        setError(describeError(e));
+      } else {
+        setError(describeError(e));
+      }
       haptics.error();
     } finally {
-      setStage('idle');
+      active.current = null;
+      if (!controller.signal.aborted) setStage('idle');
     }
   }
 
@@ -109,13 +152,14 @@ export default function StartDiagnosis() {
           </Banner>
         ) : null}
         <Text variant="display" accessibilityRole="header">Confirm the issue</Text>
-        <TextField label="Reported symptom" value={text} onChangeText={setSymptom} multiline maxLength={4000} placeholder="Describe what you see and hear" testID="symptom" style={styles.symptom} />
+        <TextField label="Reported symptom" value={text} editable={stage === 'idle'}
+          onChangeText={value => { setConfirmed(job.asset_id ?? null); setSymptom(value); }} multiline maxLength={4000} placeholder="Describe what you see and hear" testID="symptom" style={styles.symptom} />
         {asset ? (
           <ListRow
             icon="layers-outline"
             title={equipmentName(asset) || 'Equipment'}
             subtitle={[asset.serial, asset.has_manuals ? 'Manual on file' : 'No matching manual'].filter(Boolean).join(' · ')}
-            onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })}
+            onPress={stage === 'idle' ? () => router.push({ pathname: '/asset/[id]', params: { id: asset.id } }) : undefined}
           />
         ) : null}
         <SectionHeader title="Photos" action={<Text variant="footnote" tone="muted">Optional</Text>} />
@@ -124,12 +168,12 @@ export default function StartDiagnosis() {
             <View key={photo.localRef} style={styles.photo}>
               <Image source={{ uri: photo.previewUri }} style={styles.photoImage} contentFit="cover" accessibilityLabel="Fault photo" />
               <View style={styles.remove}>
-                <IconButton icon="close" label="Remove photo" tone="inverse" size={36} onPress={() => setPhotos((list) => list.filter((p) => p !== photo))} />
+                <IconButton icon="close" label="Remove photo" tone="inverse" disabled={stage !== 'idle'} onPress={() => setPhotos((list) => list.filter((p) => p !== photo))} />
               </View>
             </View>
           ))}
           {photos.length < maxPhotos ? (
-            <PressableScale onPress={() => setCamera(true)} accessibilityRole="button" accessibilityLabel="Add photo" style={styles.addPhoto}>
+            <PressableScale disabled={stage !== 'idle'} onPress={() => { setConfirmed(job.asset_id ?? null); setCamera(true); }} accessibilityRole="button" accessibilityLabel="Add photo" style={styles.addPhoto}>
               <Icon name="camera-plus-outline" size={22} tint={color.action.primary} />
               <Text variant="subhead" tone="action">Add photo</Text>
             </PressableScale>

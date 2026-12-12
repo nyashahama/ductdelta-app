@@ -530,9 +530,34 @@ def field_day(page, context):
     step("end a diagnosis offline, then start again after the change is confirmed")
     page.get_by_test_id(f"job-{day['diagnose_job']}").click()
     page.get_by_test_id("job-primary").click()
+
+    def stale_unit(route):
+        change = route.request.post_data_json
+        change["expected_asset_id"] = "01999724-7596-7707-8a20-fd53f31d5011"
+        route.continue_(post_data=json.dumps(change))
+
+    page.route("**/v1/sessions", stale_unit, times=1)
     page.get_by_test_id("start-session").click()
+    expect(page.get_by_test_id("check-start-unit")).to_be_visible(timeout=WAIT)
+    page.get_by_test_id("check-start-unit").click()
+    expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
+    page.get_by_test_id("job-primary").click()
+    accepted = []
+
+    def lose_start_reply(route):
+        result = route.fetch()
+        assert result.status == 201, result.status
+        accepted.append(result.json()["session"]["id"])
+        route.abort("connectionreset")
+
+    page.route("**/v1/sessions", lose_start_reply)
+    with page.expect_request("**/v1/sessions") as opening:
+        page.get_by_test_id("start-session").click()
     expect(page.get_by_test_id("step-title")).to_be_visible(timeout=WAIT)
+    assert opening.value.post_data_json["expected_asset_id"] == day["asset"]
     old_visit = page.url.split("/session/")[1].split("?")[0]
+    assert accepted == [old_visit], (accepted, old_visit)
+    page.unroute("**/v1/sessions")
     context.set_offline(True)
     page.get_by_test_id("session-menu").click()
     page.get_by_test_id("menu-abandon").click()
