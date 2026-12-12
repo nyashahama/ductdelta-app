@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -512,6 +513,61 @@ func TestFieldJobDetailsOnScopedPages(t *testing.T) {
 	if rows, err = f.app.Jobs(ctx, f.lead, filter); err != nil || len(rows) != 1 || rows[0].ID != other {
 		t.Fatalf("own page = %+v, %v", rows, err)
 	}
+}
+
+func TestEquipmentHistoryLinksRespectJobAndReportAccess(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	job := createFixJob(t, f)
+	sid, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d06")
+	if _, err := f.sessions.Start(ctx, f.tech, store.StartSession{ID: sid, JobID: job, Symptom: "Intermittent fan", Source: "typed"}); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5d03")
+	fix, _, err := f.app.CloseFix(ctx, f.tech, domain.FixClose{
+		SessionID: sid, Fix: domain.FixInput{ID: id, RootCause: "Loose panel", Action: "Secured panel"},
+	}, "close")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(viewer auth.Principal, jobAccess, reportAccess bool) {
+		t.Helper()
+		unit, err := f.app.Asset(ctx, viewer, fix.AssetID)
+		if err != nil || len(unit.History) != 1 {
+			t.Fatalf("history: %v, %v", unit.History, err)
+		}
+		record := unit.History[0]
+		data, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var link struct {
+			CanOpen *bool `json:"can_open_job"`
+		}
+		if err := json.Unmarshal(data, &link); err != nil || link.CanOpen == nil || *link.CanOpen != jobAccess ||
+			(record.SessionID != nil) != jobAccess || (record.FixRecordID != nil) != reportAccess ||
+			record.RootCause == nil || *record.RootCause != fix.RootCause {
+			t.Fatalf("expected job=%v and report=%v in history, got %s", jobAccess, reportAccess, data)
+		}
+		if _, err := f.app.Job(ctx, viewer, job); (err == nil) != jobAccess {
+			t.Fatalf("job access disagrees with history: %v", err)
+		}
+		if _, err := f.app.Fix(ctx, viewer, id); (err == nil) != reportAccess {
+			t.Fatalf("report access disagrees with history: %v", err)
+		}
+	}
+	colleague := f.tech
+	colleague.UserID, _ = domain.ParseUserID("01999724-7596-7707-8a20-fd53f31d5d09")
+	runSQL(t, ctx, f.owner, "INSERT INTO users(id,tenant_id,name,email,role) VALUES($1,$2,'Second','coworker@example.test','tech')", colleague.UserID.String(), f.tech.TenantID.String())
+	check(f.tech, true, true)
+	check(f.lead, true, true)
+	check(colleague, false, false)
+	if _, err := f.app.Asset(ctx, f.other, fix.AssetID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("asset outside company: %v", err)
+	}
+	runSQL(t, ctx, f.owner, "UPDATE jobs SET assigned_to=$1 WHERE id=$2", colleague.UserID.String(), job.String())
+	check(f.tech, false, true)
+	check(colleague, true, true)
 }
 
 func TestFieldReopenedRepairKeepsItsEquipment(t *testing.T) {

@@ -151,11 +151,11 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 				ReportedFault: nullableFieldText(item.ReportedFault),
 			}
 			jobResource := auth.Resource{TenantID: actor.TenantID, OwnerID: domain.UserID(item.JobOwner.Bytes)}
-			mayReadJob := auth.Require(actor, auth.UseOwnJobs, jobResource) == nil || auth.Require(actor, auth.ViewTenantJobs, jobResource) == nil
-			if mayReadJob || item.ConfirmedBy.Bytes == actor.UserID {
+			entry.CanOpenJob = auth.Require(actor, auth.UseOwnJobs, jobResource) == nil || auth.Require(actor, auth.ViewTenantJobs, jobResource) == nil
+			if entry.CanOpenJob || item.ConfirmedBy.Bytes == actor.UserID {
 				entry.FixRecordID = fieldID[domain.FixRecordID](item.FixRecordID)
 			}
-			if mayReadJob {
+			if entry.CanOpenJob {
 				entry.SessionID = fieldID[domain.SessionID](item.SessionID)
 			}
 			if item.RootCause != "" {

@@ -1707,9 +1707,12 @@ components:
         existing_asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
     AssetHistoryEntry:
       type: object
-      required: [job_id, opened_at, status]
+      required: [job_id, opened_at, status, can_open_job]
       properties:
         job_id: { $ref: '#/components/schemas/Id' }
+        can_open_job: { type: boolean, description: Whether the viewer can open the full job. }
+        fix_record_id: { $ref: '#/components/schemas/Id', description: The latest report when the viewer can read it. }
+        session_id: { $ref: '#/components/schemas/Id', description: The report's session when the viewer can open the job. }
         opened_at: { $ref: '#/components/schemas/Timestamp' }
         status: { $ref: '#/components/schemas/JobStatus' }
         reported_fault: { type: [string, 'null'] }

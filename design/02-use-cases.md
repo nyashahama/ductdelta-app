@@ -213,7 +213,7 @@ Example: given an admin requests an export, then within 1 hour they receive a li
 | Actor | Tech, Lead, Admin |
 | Inputs | Asset |
 | Rules | Shows jobs on the asset newest first, with reported fault, root cause and outcome; imported history included |
-| Result | History list; tapping a job opens its fix record and session transcript |
+| Result | Open an accessible repair directly and read its session transcript when permitted. Show the history summary even when the technician cannot open the job or repair. |
 
 Example: given asset A had a contactor replaced 21 days ago, when a tech opens A, then the top entry shows "Contactor replaced · callback" so the tech knows it is a repeat.
 
