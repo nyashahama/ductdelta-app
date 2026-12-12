@@ -587,7 +587,10 @@ from system settings. Explain when the camera is still opening. Allow a
 retry in place on failure and keep Photos and manual entry available.
 The web camera shows the full, unmirrored frame.
 Show the whole nameplate during review. Let the technician enlarge it, zoom
-and return to the same corrections. The next action leads to a missing
+and return to the same corrections. Decode the source resolution in the
+zoom viewer for both pages and nameplates. The server bounds rendered pages
+at 1568 px and the phone bounds photos at 2048 px on the long edge.
+The next action leads to a missing
 manufacturer, model or site before offering to save the equipment.
 An attachment missing from the phone needs review and a new capture.
 Only a successful upload response permits the change to continue.

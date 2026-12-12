@@ -120,6 +120,7 @@ export function ZoomableImage({ source, label, expanded = false, photo = false, 
               source={source}
               style={styles.fill}
               contentFit="contain"
+              allowDownscaling={false}
               accessibilityLabel={label}
               transition={150}
               onError={onError}
