@@ -2,12 +2,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { Linking, Platform } from 'react-native';
 
+import { ApiError } from '@/api/errors';
 import JobDetailScreen from '@/app/job/[id]/index';
 
 const mockSubmit = jest.fn();
 const mockCopy = jest.fn();
 const mockSiteDrafts = jest.fn();
 const mockVisit = jest.fn();
+const mockSession = jest.fn();
+jest.mock('@/features/session/useSessionLive', () => ({ useSessionQuery: (id?: string) => mockSession(id) }));
 const mockReports = jest.fn();
 const mockOnline = jest.fn();
 jest.mock('@/features/jobs/queries', () => ({ useSavedReports: () => mockReports() }));
@@ -24,7 +27,7 @@ jest.mock('@/api/ids', () => ({ uuidv7: () => 'mutation' }));
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit: mockSubmit } }) }));
 jest.mock('@/features/jobs/useJobScreen', () => ({
   useJobScreen: () => ({
-    view: mockVisit(),
+    view: mockVisit(), rows: [],
     actions: mockVisit().job.status === 'closed'
       ? { mine: true, open: false, identify: false, cancel: false }
       : { mine: true, open: true, identify: true, cancel: true },
@@ -37,7 +40,7 @@ jest.mock('@/features/assets/AssetPicker', () => {
     visible ? <Button title="Select unit" onPress={() => { onPick({ id: 'unit' }); onPick({ id: 'unit' }); }} /> : null };
 });
 jest.mock('@/features/assets/siteDraft', () => ({ useSiteDrafts: () => mockSiteDrafts() }));
-jest.mock('@/features/fix/repairIndex', () => ({ useRepairIndex: () => null }));
+jest.mock('@/features/fix/repairIndex', () => ({ useRepairIndex: () => null, sessionDraftRoute: () => null }));
 jest.mock('@/features/sync/SyncBanner', () => ({ SyncBanner: () => null }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/ui/Feedback', () => ({ useToast: () => mockToast }));
@@ -59,6 +62,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockSubmit.mockReset();
   mockOnline.mockReturnValue(true);
+  mockSession.mockReturnValue({});
   mockReports.mockReturnValue({ data: new Map() });
   mockSiteDrafts.mockReturnValue({});
   mockVisit.mockReturnValue({ job: { id: 'job', version: 2, status: 'open', reported_fault: 'No cooling' } });
@@ -111,6 +115,24 @@ it('never directs a technician to the last unit when the new selection has no ad
   await render(<JobDetailScreen />);
   expect(screen.queryByRole('button', { name: /Open in Maps|Copy address/ })).toBeNull();
   expect(screen.queryByText(/Old St/)).toBeNull();
+});
+
+it('checks the linked diagnosis again when access changes before resuming it', async () => {
+  const session = { id: 'visit', job_id: 'job', status: 'concluded', created_at: '2026-04-02T10:00:00Z' };
+  mockVisit.mockReturnValue({ job: { id: 'job', status: 'in_progress', asset_id: 'unit', session } });
+  const retry = jest.fn();
+  mockSession.mockReturnValue({ error: new ApiError(403, null), refetch: retry });
+  const view = await render(<JobDetailScreen />);
+  expect(mockSession).toHaveBeenCalledWith('visit');
+  expect(screen.getByText('Diagnosis unavailable')).toBeVisible();
+  expect(screen.queryByText('Review conclusion')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Refresh job' }));
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+  expect(retry).toHaveBeenCalledTimes(1);
+
+  mockSession.mockReturnValue({ data: { ...session, events: [] } });
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.getByRole('button', { name: 'Review conclusion' })).toBeEnabled();
 });
 
 it('shows the actual operation without a conflicting waiting badge online', async () => {
