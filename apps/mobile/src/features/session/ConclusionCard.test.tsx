@@ -7,6 +7,8 @@ import { ConclusionCard } from './ConclusionCard';
 import { StepCardView } from './StepCardView';
 import type { StepRecord } from './model';
 
+const mockCopy = jest.fn();
+jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mockCopy(...args) }));
 jest.mock('expo-router', () => ({ useIsFocused: () => true, router: { push: jest.fn() } }));
 jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ tenant: { unit_system: 'imperial' } }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
@@ -82,12 +84,40 @@ it('shows the latest corrected answer on the conclusion and opens its visit log'
 });
 
 it('lets a technician copy the exact part number separately from the description', async () => {
-  const parts = [{ part_number: 'CAP-4505', description: 'Fan capacitor' }];
+  mockCopy.mockResolvedValue(true);
+  const parts = [
+    { part_number: 'CAP-4505', description: 'Fan capacitor' },
+    { part_number: '00-A 2/4', description: 'Bracket' },
+  ];
   await render(<ConclusionCard card={card} conclusion={{ ...conclusion, parts }} steps={[]} onEvidence={jest.fn()} onAlternative={jest.fn()} />);
   await fireEvent.press(screen.getByText('Details'));
   const details = within(screen.getByTestId('suggested-repair'));
   expect(details.getByText('CAP-4505')).toHaveProp('selectable', true);
   expect(details.getByText('Fan capacitor')).toBeVisible();
+  expect(mockCopy).not.toHaveBeenCalled();
+  await fireEvent.press(details.getByRole('button', { name: 'Copy part number 00-A 2/4' }));
+  expect(mockCopy).toHaveBeenNthCalledWith(1, '00-A 2/4', { android: { isSensitive: true } });
+  expect(await details.findByText('Part number copied')).toBeVisible();
+  await fireEvent.press(details.getByRole('button', { name: 'Copy part number CAP-4505' }));
+  expect(mockCopy).toHaveBeenNthCalledWith(2, 'CAP-4505', { android: { isSensitive: true } });
+  expect(details.getAllByText('Part number copied')).toHaveLength(1);
+});
+
+it('keeps the number selectable after a denied copy and lets the technician retry', async () => {
+  mockCopy.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('Denied')).mockResolvedValueOnce(true);
+  const parts = [{ part_number: 'CAP-4505', description: 'Fan capacitor' }];
+  await render(<ConclusionCard card={card} conclusion={{ ...conclusion, parts }} steps={[]} onEvidence={jest.fn()} onAlternative={jest.fn()} />);
+  await fireEvent.press(screen.getByText('Details'));
+  const copy = screen.getByRole('button', { name: 'Copy part number CAP-4505' });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await fireEvent.press(copy);
+    expect(await screen.findByText(/Couldn’t copy/)).toBeVisible();
+    expect(screen.queryByText('Part number copied')).toBeNull();
+    expect(screen.getByText('CAP-4505')).toHaveProp('selectable', true);
+  }
+  await fireEvent.press(copy);
+  expect(await screen.findByText('Part number copied')).toBeVisible();
+  expect(screen.queryByText(/Couldn’t copy/)).toBeNull();
 });
 
 it('keeps precautions and source warnings with the action in the details sheet', async () => {

@@ -1,10 +1,11 @@
+import * as Clipboard from 'expo-clipboard';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { Conclusion, StoredStepCard } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
-import { color, Icon, Meter, PressableScale, radius, Sheet, space, Text, touch, type IconName } from '@/ui';
+import { color, Icon, IconButton, Meter, PressableScale, radius, Sheet, space, Text, touch, type IconName } from '@/ui';
 import { percent } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
 
@@ -76,15 +77,7 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
         {card ? <CardNotices card={card} /> : null}
         <Text variant="headline">{conclusion.cause}</Text>
         <Text variant="body">{conclusion.action}</Text>
-        {conclusion.parts?.map((part, index) => (
-          <View key={`${part.part_number}-${index}`} style={styles.evidence}>
-            <Icon name="package-variant-closed" tint={color.action.primary} size={20} />
-            <View style={styles.evidenceLabel}>
-              <Text variant="subhead" style={styles.bold} selectable>{part.part_number}</Text>
-              {part.description ? <Text variant="subhead" tone="secondary">{part.description}</Text> : null}
-            </View>
-          </View>
-        ))}
+        {conclusion.parts ? <SuggestedParts parts={conclusion.parts} /> : null}
         {card ? <Citations card={card} /> : null}
         <View style={styles.confidence}>
           <Text variant="subhead" tone="secondary">{`Assistant confidence · ${percent(conclusion.confidence)}`}</Text>
@@ -93,6 +86,37 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
       </Sheet>
     </View>
   );
+}
+
+type SuggestedPart = NonNullable<Conclusion['parts']>[number];
+
+function SuggestedParts({ parts }: { parts: SuggestedPart[] }) {
+  const [copy, setCopy] = useState<{ part: SuggestedPart; state: 'pending' | 'copied' | 'failed' } | null>(null);
+
+  async function copyNumber(part: SuggestedPart) {
+    setCopy({ part, state: 'pending' });
+    const copied = await Clipboard.setStringAsync(part.part_number, { android: { isSensitive: true } }).catch(() => false);
+    setCopy({ part, state: copied ? 'copied' : 'failed' });
+  }
+
+  return parts.map((part, index) => {
+    const status = copy?.part === part ? copy.state : null;
+    return (
+      <View key={`${part.part_number}-${index}`} style={styles.evidence}>
+        <View style={styles.evidenceLabel}>
+          <Text variant="subhead" style={styles.bold} selectable>{part.part_number}</Text>
+          {part.description ? <Text variant="subhead" tone="secondary">{part.description}</Text> : null}
+          {status === 'copied' || status === 'failed' ? (
+            <Text variant="footnote" tone={status === 'copied' ? 'verified' : 'danger'} accessibilityLiveRegion="polite">
+              {status === 'copied' ? 'Part number copied' : 'Couldn’t copy. Hold the part number to select it.'}
+            </Text>
+          ) : null}
+        </View>
+        <IconButton icon={status === 'copied' ? 'check' : 'content-copy'} tone="tinted"
+          label={`Copy part number ${part.part_number}`} disabled={copy?.state === 'pending'} onPress={() => void copyNumber(part)} />
+      </View>
+    );
+  });
 }
 
 function EvidenceRow({ icon, label, value, onPress, preview }: {

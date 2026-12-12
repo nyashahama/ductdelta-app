@@ -1104,7 +1104,9 @@ measurement and observation or answer, including corrections. Tap Your
 answer to read it in the visit log. Allow the full cause to wrap on a
 small screen. In the suggested repair, repeat the precautions and source
 warnings before the proposed work. Give each part number a full line
-above its description so the technician can copy the exact identifier.
+above its description. Offer one tap to copy only the identifier. Confirm
+success in the sheet. If the clipboard is unavailable, keep the number
+selectable and explain how to copy it manually.
 Identify the assistant’s confidence separately from confirmation of a source.
 From there, a technician can open the cited manual page or past repair.
 Hide the sheet while that record is open.
