@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { BackHandler, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, ContractError, describeError, NetworkError, recordUnavailable, retryableRead } from '@/api/errors';
@@ -82,6 +82,15 @@ function Reader({ id }: { id: string }) {
   const image = scanFailed ? null : data?.image_url;
   const scanSaved = offline ? !!image : !!position?.has_scan;
   const shown = image ? tab ?? 'page' : 'text';
+
+  useFocusEffect(useCallback(() => {
+    if (!expanded) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setExpanded(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [expanded]));
 
   async function retryScan() {
     const result = await page.refetch();

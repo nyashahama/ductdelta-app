@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
 
 import { ApiError } from '@/api/errors';
 import PageScreen from '@/app/page/[id]';
@@ -21,7 +22,11 @@ jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/auth/session', () => ({ useApi: () => ({ get: mockFetch }) }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: 'p2' }), router: { replace: (...args: unknown[]) => mockTurn(...args) } }));
+jest.mock('expo-router', () => ({
+  useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]),
+  useLocalSearchParams: () => ({ id: 'p2' }),
+  router: { replace: (...args: unknown[]) => mockTurn(...args) },
+}));
 jest.mock('react-native-reanimated', () => ({
   createAnimatedComponent: (component: unknown) => component,
   useSharedValue: (value: number) => ({ value }),
@@ -55,6 +60,26 @@ function reader() {
   };
   return { client, open };
 }
+
+it('closes page detail on Android Back and releases Back to the original screen', async () => {
+  const remove = jest.fn();
+  const hardware = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove });
+  try {
+    await reader().open();
+    await screen.findByText('Outdoor fan');
+    expect(hardware).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Open page detail' }));
+    expect(screen.getByText('Page detail')).toBeVisible();
+    const back = hardware.mock.calls.find(([name]) => name === 'hardwareBackPress')?.[1];
+    await act(() => { expect(back?.({ type: 'hardwareBackPress', timeStamp: 1 })).toBe(true); });
+    expect(screen.getByText('Outdoor fan')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Open page detail' })).toBeVisible();
+    expect(mockTurn).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledTimes(1);
+  } finally {
+    hardware.mockRestore();
+  }
+});
 
 it('reads a newly recovered diagram when the same page is reopened offline within five minutes', async () => {
   const { open } = reader();
