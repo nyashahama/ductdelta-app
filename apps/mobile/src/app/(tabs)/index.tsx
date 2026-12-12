@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { FlatList, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { describeError } from '@/api/errors';
+import { describeError, retryableRead } from '@/api/errors';
 import { ActiveVisit } from '@/features/jobs/ActiveVisit';
 import { issuePreview, jobLabel, nextVisit } from '@/features/jobs/day';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
@@ -53,14 +53,14 @@ function VisitSummary() {
   );
 }
 
-function FirstVisit() {
+function EmptyDay({ compact, saved, team }: { compact: boolean; saved: boolean; team: boolean }) {
   return (
     <View testID="jobs-empty" style={styles.first}>
-      <View style={styles.placeholder}>
+      {!compact && <View style={styles.placeholder}>
         <View style={styles.icon}><Icon name="briefcase-outline" size={38} tint={color.action.primary} /></View>
-      </View>
-      <Text variant="title1">No visits assigned</Text>
-      <Text tone="secondary">Create your first job or check back after your next assignment.</Text>
+      </View>}
+      <Text variant={compact ? 'title2' : 'title1'}>{saved ? 'No saved visits' : team ? 'No team visits' : 'No visits assigned'}</Text>
+      <Text tone="secondary">{saved ? 'Reconnect to check for assignments.' : 'Create a job or pull down to check for new visits.'}</Text>
       <Button block label="Create a job" size="large" onPress={() => router.push('/job/new')} />
     </View>
   );
@@ -79,6 +79,8 @@ export default function Jobs() {
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
   const next = target?.kind === 'report' && scope === 'me' ? nextVisit(items) : undefined;
   const label = next && jobLabel(next, details.get(next.id), online);
+  const hasVisits = upcoming.length > 0 || history.length > 0;
+  const canBrowse = hasVisits || !!jobs.data || (!!jobs.error && retryableRead(jobs.error));
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
   return (
     <FlatList style={styles.root} windowSize={7} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}
@@ -110,15 +112,15 @@ export default function Jobs() {
           action={<Button label="Try again" variant="ghost" onPress={retry} />}>Check the free space on this phone.</Banner>}
         <VisitSummary />
         {jobs.isPending && !jobs.data && <><JobRowSkeleton /><JobRowSkeleton /></>}
-        {jobs.data && !upcoming.length && !history.length && <FirstVisit />}
-        {!!(upcoming.length || history.length) && <View style={styles.between}>
-          <Text accessibilityRole="header" variant="title3">{online ? (items.length ? 'Up next' : 'No more visits') : 'Saved jobs'}</Text>
+        {canBrowse && <View style={styles.between}>
+          <Text accessibilityRole="header" variant="title3">{!hasVisits ? 'Jobs' : !online ? 'Saved jobs' : items.length ? 'Up next' : 'No more visits'}</Text>
           <View style={styles.find}>
             <IconButton icon="magnify" label="Search jobs" testID="find-job"
               onPress={() => router.push({ pathname: '/find-job', params: { scope } })} />
             <Button label="History" variant="quiet" testID="finished-jobs" onPress={openHistory} />
           </View>
         </View>}
+        {jobs.data && !hasVisits && !failed && <EmptyDay compact={compact} saved={!online || !!jobs.data._offline} team={scope === 'anyone'} />}
         {next && label && <PressableScale style={[styles.next, compact && { gap: 18, minHeight: 147, padding: 10 }]} testID={`job-${next.id}`}
           onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
           accessibilityRole="button" accessibilityLabel={['Next visit', label.title, label.subtitle, label.state].filter(Boolean).join('. ')}>
@@ -156,8 +158,8 @@ const styles = StyleSheet.create({
   person: { height: 48, width: 48, alignItems: 'center', justifyContent: 'center' },
   status: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.surface },
   copy: { flex: 1, gap: 4 },
-  first: { gap: 14, paddingTop: 42 },
-  placeholder: { minHeight: 210, borderRadius: 26, backgroundColor: color.info.bg, alignItems: 'center', justifyContent: 'center' },
+  first: { gap: 14, paddingTop: 12 },
+  placeholder: { minHeight: 154, borderRadius: 26, backgroundColor: color.info.bg, alignItems: 'center', justifyContent: 'center' },
   icon: { padding: 24, borderRadius: 26, backgroundColor: palette.white, ...shadow.raised },
   saved: { minHeight: 89, padding: 15, backgroundColor: color.verified.bg, borderRadius: 21, gap: 12, alignItems: 'center', flexDirection: 'row' },
   check: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.verified.text },

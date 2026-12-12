@@ -898,6 +898,33 @@ def retire_with_unsent_work(page, context):
     page.unroute(api_routes)
 
 
+def check_empty_day(page):
+    step("find work when Mine is empty and the team workday cannot refresh")
+    empty = page.get_by_test_id("jobs-empty")
+    expect(empty).to_be_visible(timeout=WAIT)
+    create = empty.get_by_role("button", name="Create a job")
+    shot(page, "26d-empty-day")
+    if page.viewport_size["height"] >= 568:
+        expect(create).to_be_in_viewport(ratio=0.98)
+    expect(page.get_by_test_id("finished-jobs")).to_be_visible()
+    expect(page.get_by_test_id("find-job")).to_be_visible()
+    audit(page, "empty Day")
+
+    day_list = re.compile(r"/v1/jobs\?.*view=day")
+    page.route(day_list, lambda route: route.fulfill(status=503, json={"code": "unavailable"}))
+    page.get_by_test_id("assigned-anyone").click()
+    expect(page.get_by_text("Could not load jobs", exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "26d-unavailable-day")
+    page.get_by_test_id("find-job").click(timeout=5000)
+    expect(page.get_by_text("Search team jobs", exact=True)).to_be_visible()
+    page.get_by_test_id("job-search").fill("AC2291047")
+    expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+    page.unroute(day_list)
+    page.go_back()
+    page.get_by_test_id("assigned-me").click()
+    expect(empty).to_be_visible(timeout=WAIT)
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -2144,6 +2171,7 @@ def field_day(page, context):
 
     sign_in_again("dispatch@example.test")
     expect(page.get_by_test_id("profile-initials").first).to_have_text("SD")
+    check_empty_day(page)
     expect(page.get_by_text(pending_fault, exact=True)).to_have_count(0)
     page.get_by_role("tab", name="Profile").click()
     expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
