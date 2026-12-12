@@ -63,6 +63,8 @@ src/app/
   If local storage fails to open or recover interrupted writes, dismiss
   the launch screen and offer a retry. Keep the queue and drafts intact.
   Show no visits until recovery and the account check both succeed.
+  Read the queue before declaring work synced or offering sign-out.
+  On a read failure show a retry and warn about unsent work on sign-out.
 - **Standard headers on every API call:** `Authorization: Bearer <token>`,
   `X-App-Version: <semver from expo-constants>`, `X-Request-ID: <uuidv7>`, and
   `Idempotency-Key: <uuidv7>` on all non-entity mutating actions (`cancel`, `reopen`,

@@ -6,6 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
 import { describeError } from '@/api/errors';
+import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
 import { canRetry, describeMutation, describeProblem, readableFields, serverMessage } from '@/features/sync/describeMutation';
 import { invalidateFor, useData } from '@/offline/DataProvider';
@@ -131,8 +132,9 @@ export default function AttentionScreen() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const online = useOnline();
-  const { rows, loaded } = useOutboxRows();
+  const { rows, loaded, failed, retry: retryStorage } = useOutboxRows();
   const [discarding, setDiscarding] = useState<OutboxRow | null>(null);
+  if (failed) return <StorageUnavailable retry={retryStorage} />;
   const attention = rows.filter((r) => r.status === 'needs_attention');
 
   async function retry(row: OutboxRow) {
