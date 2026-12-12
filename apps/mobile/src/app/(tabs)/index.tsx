@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,7 +12,7 @@ import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
 import { useWorkday } from '@/features/jobs/Workday';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Icon, IconButton, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
+import { Banner, Button, color, Icon, IconButton, InlineConfirmation, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
 import { captionShade, Photo } from '@/ui/Photo';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
@@ -69,6 +70,7 @@ function EmptyDay({ compact, saved, team }: { compact: boolean; saved: boolean; 
 
 export default function Jobs() {
   const { today } = useWorkTime();
+  const [atTop, setAtTop] = useState(true);
   const { data: draft } = useNewJobDraft('day');
   const { jobs, failed, retry, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
   const { top } = useSafeAreaInsets();
@@ -86,11 +88,15 @@ export default function Jobs() {
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
   const list = (
     <FlatList style={styles.root} windowSize={7} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}
+      onScroll={({ nativeEvent }) => setAtTop(nativeEvent.contentOffset.y <= 4)}
+      scrollEventThrottle={80}
       contentContainerStyle={[styles.content, { paddingTop: 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
       refreshControl={<RefreshControl refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()} tintColor={color.action.primary} />}
       ListHeaderComponent={<View style={[styles.header, compact && { gap: 9 }]}>
         <View style={styles.tools}>
-          <View style={styles.flex}><Wordmark /></View>
+          <View style={styles.flex}>
+            {atTop ? <InlineConfirmation><Wordmark /></InlineConfirmation> : <Wordmark />}
+          </View>
           <PressableScale style={styles.status} accessibilityRole="button" accessibilityLabel="Sync status" onPress={() => router.push('/sync')}>
             <Icon name={online ? 'cloud-outline' : 'wifi-off'} size={21} />
           </PressableScale>

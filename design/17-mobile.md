@@ -605,6 +605,9 @@ opaque throughout so the next screen cannot wash out the message.
 Dismiss the message when leaving its screen. When cancelling a job or
 ending a diagnosis takes the technician back, confirm that action on
 the destination screen only, then clear it on the next move.
+When the Day header is visible, show success in place of the wordmark.
+Keep Sync, Profile, Today and the date clear. Keep the receipt in view
+when the header is scrolled away. Name the confirmation for screen readers.
 Use the same confirmation for all addresses. Count elapsed time while
 the technician reads email in another app. Respect the server's retry
 time for requesting and verifying separately. A wait for one address

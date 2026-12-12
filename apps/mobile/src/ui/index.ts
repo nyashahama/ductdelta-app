@@ -1,6 +1,6 @@
 export { Button, IconButton } from './Button';
 export { Chip, Tag, type ChipTone } from './Chip';
-export { EmptyState, Loading, Meter, SegmentedControl, Skeleton, ToastProvider, useToast } from './Feedback';
+export { EmptyState, InlineConfirmation, Loading, Meter, SegmentedControl, Skeleton, ToastProvider, useToast } from './Feedback';
 export { haptics } from './haptics';
 export { Icon, iconFont, type IconName } from './Icon';
 export { PressableScale } from './Pressable';
