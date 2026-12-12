@@ -113,7 +113,10 @@ src/app/
   the retired version with that server's saved login. Keep the update screen
   through an offline restart. Freeze replay, including media uploads. Resume on
   a different app version or if a fresh profile check confirms restored support.
-  An earlier, delayed response cannot undo the refusal. If the login expires,
+  An earlier, delayed response cannot undo the refusal. If a reply arrived
+  while replay was frozen, resume the unconfirmed portion of that batch with
+  the same IDs, including when support returns without a restart. Leave
+  already committed local receipts alone. If the login expires,
   return to sign-in and keep the original user's unsent work.
   Show the unsent change count from storage and the
   most recent local save when available. Warn that uninstalling or clearing

@@ -185,6 +185,9 @@ export class SyncEngine {
   /** Stop replay before signing out, including a batch waiting on an upload. */
   pause(): void {
     this.paused = true;
+    // A response can arrive during an update block, including halfway
+    // through saving its receipts. Requeue only rows still in flight.
+    if (this.running) this.interrupted = true;
     this.cancelTimer?.();
     this.cancelTimer = null;
     this.resolveAllQueued('retrying');
@@ -282,12 +285,12 @@ export class SyncEngine {
     this.cancelTimer = null;
     this.running = (async () => {
       try {
-        if (this.interrupted) {
-          await this.deps.outbox.recover();
-          this.interrupted = false;
-        }
         do {
           this.rerun = false;
+          if (this.interrupted && !this.paused) {
+            this.interrupted = false;
+            await this.deps.outbox.recover();
+          }
           await this.run();
         } while (this.rerun && this.state.phase !== 'backoff' && this.state.phase !== 'blocked' && this.state.phase !== 'offline');
       } catch (error) {
@@ -419,7 +422,9 @@ export class SyncEngine {
     let results: SyncResult[];
     try {
       results = await this.deps.transport.sync(batch.map(toWire));
+      if (this.paused) return 'stop';
     } catch (error) {
+      if (this.paused) return 'stop';
       await outbox.retryLater(ids, error instanceof ApiError ? error.status : null, describeError(error));
       if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
         this.block(error);
@@ -442,6 +447,7 @@ export class SyncEngine {
     let retry = false;
     let retryError: ApiError | null = null;
     for (const row of batch) {
+      if (this.paused) return 'stop';
       const result = byId.get(row.id);
       if (!result) {
         await outbox.retryLater([row.id], null, 'No result for this change');

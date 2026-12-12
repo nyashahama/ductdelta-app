@@ -232,6 +232,56 @@ describe('SyncEngine', () => {
     expect(t.batches).toHaveLength(1);
   });
 
+  it('resumes every interrupted receipt when a temporary update block lifts without a restart', async () => {
+    const { outbox } = await setup();
+    const first = mutation();
+    const second = mutation();
+    await outbox.enqueue(first);
+    await outbox.enqueue(second);
+    const t = transport();
+    const { e, applied } = engine(outbox, t);
+    const send = t.sync;
+    const reply = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    t.sync = async rows => {
+      const results = await send(rows);
+      started.resolve();
+      await reply.promise;
+      return results;
+    };
+    const sending = e.trigger('start');
+    await started.promise;
+    e.pause();
+    reply.resolve();
+    await sending;
+    expect(applied).toEqual([]);
+    await e.trigger('foreground');
+    expect(t.batches).toHaveLength(1);
+    e.unblock();
+    await e.trigger('start');
+    expect(await outbox.all()).toEqual([]);
+    expect(e.snapshot()).toMatchObject({ phase: 'idle', pending: 0 });
+    expect(t.batches.map(batch => batch.map(row => row.id))).toEqual([[first.id, second.id], [first.id, second.id]]);
+    expect(applied).toEqual([first.id, second.id]);
+  });
+
+  it('retries only unfinished changes after the first receipt commits before a pause', async () => {
+    const { outbox } = await setup();
+    const first = mutation(), second = mutation(), third = mutation();
+    for (const row of [first, second, third]) await outbox.enqueue(row);
+    const t = transport();
+    const e = new SyncEngine({
+      outbox, transport: t, isOnline: () => true,
+      onApplied: row => { if (row.id === first.id) e.pause(); },
+    });
+    await e.trigger('start');
+    expect((await outbox.all()).map(row => row.id)).toEqual([second.id, third.id]);
+    e.unblock();
+    await e.trigger('start');
+    expect(t.batches[1]?.map(row => row.id)).toEqual([second.id, third.id]);
+    expect(await outbox.all()).toEqual([]);
+  });
+
   it('confirms evidence on the phone before a slow reply, then routes refusal to review', async () => {
     const { outbox } = await setup();
     const t = transport();
