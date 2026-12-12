@@ -1,0 +1,183 @@
+import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+
+import { deleteFiles } from '@/offline/files';
+import { haptics, useToast } from '@/ui';
+
+const voicePreset = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 64_000, isMeteringEnabled: true };
+const minMs = 700;
+const tapMs = 400;
+// Let the user decide what to do with a full clip before the 120 s native limit.
+export const maxSeconds = 118;
+
+export type VoiceClip = { uri: string; durationMs: number };
+type Phase = 'idle' | 'starting' | 'holding' | 'handsFree' | 'stopping' | 'ready' | 'blocked';
+type Action = 'discard' | 'send' | 'review';
+
+type Take = {
+  deliver: (clip: VoiceClip) => void;
+  interrupt: () => void;
+  pressedAt: number;
+  recording: boolean;
+  handsFree: boolean;
+  discarded: boolean;
+  stopping: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  clip?: VoiceClip;
+};
+
+export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip) => void) {
+  const toast = useToast();
+  const [readyMs, setReadyMs] = useState(0);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const current = useRef<Take | null>(null);
+  const focused = useRef(true);
+  const recorder = useAudioRecorder(voicePreset, event => {
+    const take = current.current;
+    if (take?.recording && !take.stopping && (event.hasError || event.isFinished || event.mediaServicesDidReset)) {
+      take.interrupt();
+    }
+  });
+
+  function done(take: Take, next: Phase = 'idle') {
+    if (current.current !== take) return;
+    current.current = null;
+    if (focused.current) setPhase(next);
+  }
+
+  const finish = useCallback(async (take: Take, action: Action) => {
+    if (action === 'discard') take.discarded = true;
+    if (take.stopping) return;
+    if (take.recording) {
+      take.stopping = true;
+      clearTimeout(take.timer);
+      if (focused.current) setPhase('stopping');
+      let uri: string | null = null;
+      try {
+        let ms = 0;
+        try {
+          uri = recorder.uri;
+          ms = recorder.getStatus().durationMillis;
+        } finally {
+          await recorder.stop();
+        }
+        uri = recorder.uri ?? uri;
+        if (uri && ms >= minMs) take.clip = { uri, durationMs: Math.min(ms, 120_000) };
+        else if (!take.discarded) toast('Record for at least a second.', 'info');
+      } catch {
+        if (!take.discarded) toast('Recording interrupted. Please try again.', 'warning');
+      } finally {
+        take.recording = false;
+        await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
+        take.stopping = false;
+        if (uri && !take.clip) deleteFiles([uri]);
+      }
+    } else if (!take.clip) {
+      // Permission or preparation is still in flight. begin() owns cleanup.
+      return;
+    }
+    if (take.discarded || !focused.current || !take.clip) {
+      if (take.clip) deleteFiles([take.clip.uri]);
+      done(take);
+    } else if (action === 'review') {
+      setReadyMs(take.clip.durationMs);
+      setPhase('ready');
+    } else {
+      done(take);
+      haptics.success();
+      take.deliver(take.clip);
+    }
+  }, [recorder, toast]);
+
+  // Permission may resolve after the route lost focus, or the step may change
+  // during stop(). Neither case may send audio for the next step.
+  const discard = useCallback(() => {
+    const take = current.current;
+    if (take) void finish(take, 'discard');
+    else if (focused.current) setPhase('idle');
+  }, [finish]);
+
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    if (!current.current) setPhase('idle');
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'background' || (state === 'inactive' && current.current?.recording)) discard();
+    });
+    return () => {
+      focused.current = false;
+      sub.remove();
+      discard();
+    };
+  }, [discard]));
+
+  useEffect(() => {
+    if (disabled) discard();
+  }, [disabled, discard]);
+
+  async function begin(take: Take) {
+    let enabled = false;
+    try {
+      const permission = await requestRecordingPermissionsAsync();
+      if (take.discarded) return;
+      if (!permission.granted) {
+        if (!permission.canAskAgain) done(take, 'blocked');
+        else toast('Allow microphone access to answer by voice.', 'warning');
+        return;
+      }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      enabled = true;
+      if (take.discarded) return;
+      await recorder.prepareToRecordAsync();
+      if (take.discarded) {
+        await recorder.stop();
+        return;
+      }
+      recorder.record({ forDuration: 120 });
+      take.recording = true;
+      take.timer = setTimeout(() => void finish(take, 'review'), maxSeconds * 1000);
+      setPhase(take.handsFree ? 'handsFree' : 'holding');
+      haptics.firm();
+    } catch {
+      if (!take.discarded) toast('The microphone is not available right now.', 'warning');
+    } finally {
+      if (!take.recording) {
+        if (enabled) await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
+        done(take);
+      }
+    }
+  }
+
+  function start(handsFree = false) {
+    if (current.current || !focused.current || disabled) return;
+    const take: Take = {
+      deliver: onRecorded, pressedAt: Date.now(), recording: false, discarded: false, stopping: false, handsFree,
+      interrupt: () => {
+        void finish(take, 'discard');
+        toast('Recording interrupted. Try again or type your answer.', 'warning');
+      },
+    };
+    current.current = take;
+    setPhase('starting');
+    void begin(take);
+  }
+
+  function release() {
+    const take = current.current;
+    if (!take || take.stopping || take.clip || take.handsFree || take.discarded) return;
+    // Measure the gesture independently of time in the system permission dialog.
+    if (!take.recording || Date.now() - take.pressedAt < tapMs) {
+      take.handsFree = true;
+      if (take.recording) setPhase('handsFree');
+    } else {
+      void finish(take, 'send');
+    }
+  }
+
+  function send() {
+    if (current.current) void finish(current.current, 'send');
+  }
+
+  return { recorder, phase, start, release, send, discard, readyMs };
+}

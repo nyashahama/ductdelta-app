@@ -1,0 +1,162 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState, Linking } from 'react-native';
+
+import { TalkButton } from './TalkButton';
+
+const mockClip = { uri: 'file:///clip.m4a', durationMs: 1400 };
+const mockRecord = jest.fn();
+const mockStop = jest.fn(async () => undefined);
+const mockPermission = jest.fn();
+const mockMode = jest.fn();
+const mockToast = jest.fn();
+const mockSend = jest.fn();
+const mockRemove = jest.fn();
+const mockRecorder = {
+  uri: mockClip.uri, prepareToRecordAsync: jest.fn(), record: mockRecord, stop: mockStop,
+  getStatus: jest.fn(() => ({ durationMillis: mockClip.durationMs, isRecording: true })),
+};
+let mockEvent: ((event: { isFinished: boolean; hasError: boolean }) => void) | undefined;
+jest.mock('expo-audio', () => ({
+  RecordingPresets: { HIGH_QUALITY: {} },
+  requestRecordingPermissionsAsync: () => mockPermission(),
+  setAudioModeAsync: (mode: unknown) => mockMode(mode),
+  useAudioRecorder: (_: unknown, onEvent: typeof mockEvent) => { mockEvent = onEvent; return mockRecorder; },
+  useAudioRecorderState: () => ({ durationMillis: mockClip.durationMs }),
+}));
+jest.mock('expo-router', () => ({ useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]) }));
+jest.mock('@/offline/files', () => ({ deleteFiles: (uris: string[]) => mockRemove(uris) }));
+jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
+jest.mock('@/ui/Feedback', () => ({ useToast: () => mockToast }));
+jest.mock('@/ui/haptics', () => ({ haptics: { press: jest.fn(), tap: jest.fn(), success: jest.fn(), firm: jest.fn() } }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+jest.mock('react-native-reanimated', () => {
+  const View = jest.requireActual('react-native').View;
+  const transition = { duration: () => transition, reduceMotion: () => transition, springify: () => transition,
+    damping: () => transition, stiffness: () => transition };
+  return { createAnimatedComponent: (component: unknown) => component, View, FadeInDown: transition,
+    FadeOutDown: transition, SlideInDown: transition, ReduceMotion: { System: 'system' },
+    useSharedValue: () => ({ set: jest.fn() }), useReducedMotion: () => true, useAnimatedStyle: () => ({}) };
+});
+
+beforeEach(() => {
+  mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
+  mockMode.mockResolvedValue(undefined);
+});
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); jest.clearAllMocks(); });
+
+async function tapVoice() {
+  const button = screen.getByTestId('talk');
+  await fireEvent(button, 'pressIn');
+  await fireEvent(button, 'pressOut');
+}
+
+it('gives a hands-free recording an explicit send and discard choice', async () => {
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByText('Discard recording'));
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  expect(mockSend).not.toHaveBeenCalled();
+  await tapVoice();
+  await fireEvent.press(screen.getByText('Send recording'));
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  expect(mockSend).toHaveBeenCalledWith(mockClip);
+  expect(mockMode).toHaveBeenLastCalledWith({ allowsRecording: false });
+});
+
+it('sends a held answer once on release and recovers from a failed stop', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
+  await render(<TalkButton onRecorded={mockSend} />);
+  const button = screen.getByTestId('talk');
+  mockStop.mockRejectedValueOnce(new Error('interruption'));
+  await fireEvent(button, 'pressIn');
+  now.mockReturnValue(2400);
+  await fireEvent(button, 'pressOut');
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockMode).toHaveBeenLastCalledWith({ allowsRecording: false });
+  await fireEvent(button, 'pressIn');
+  now.mockReturnValue(3800);
+  await fireEvent(button, 'pressOut');
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  expect(mockSend).toHaveBeenCalledWith(mockClip);
+});
+
+it('never starts a recording when permission resolves after leaving', async () => {
+  let allow!: () => void;
+  mockPermission.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve({ granted: true }); }));
+  const view = await render(<TalkButton onRecorded={mockSend} />);
+  await fireEvent(screen.getByTestId('talk'), 'pressIn');
+  await view.unmount();
+  await act(async () => allow());
+  expect(mockRecord).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+it('stops the microphone on background and does not submit interrupted audio', async () => {
+  const subscriptions = jest.spyOn(AppState, 'addEventListener');
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  const change = subscriptions.mock.calls.find(([name]) => name === 'change')?.[1];
+  await act(async () => { change?.('background'); });
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockMode).toHaveBeenLastCalledWith({ allowsRecording: false });
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(screen.queryByText('Send recording')).toBeNull();
+});
+
+it('offers the system settings for a blocked microphone and works after permission changes', async () => {
+  const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  mockPermission.mockResolvedValueOnce({ granted: false, canAskAgain: false });
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  expect(mockRecord).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Open settings'));
+  expect(open).toHaveBeenCalled();
+  await tapVoice();
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  await act(async () => mockEvent?.({ hasError: true, isFinished: true }));
+  expect(screen.queryByText('Send recording')).toBeNull();
+  expect(mockMode).toHaveBeenLastCalledWith({ allowsRecording: false });
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+it('never submits a clip when the old step leaves while stop is pending', async () => {
+  let resolve!: () => void;
+  mockStop.mockImplementationOnce(() => new Promise<undefined>(done => { resolve = () => done(undefined); }));
+  const view = await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  await fireEvent.press(screen.getByText('Send recording'));
+  await view.unmount();
+  await act(async () => resolve());
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+});
+
+it('stops even when the OS can no longer report the duration', async () => {
+  mockRecorder.getStatus.mockImplementationOnce(() => { throw new Error('audio session lost'); });
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  await fireEvent.press(screen.getByText('Send recording'));
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockMode).toHaveBeenLastCalledWith({ allowsRecording: false });
+});
+
+it('holds a full clip for approval and discards clips too short for speech', async () => {
+  jest.useFakeTimers();
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  await act(async () => { await jest.advanceTimersByTimeAsync(119_000); });
+  expect(screen.getByText('Recording limit reached')).toBeTruthy();
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockSend).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Send recording'));
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  mockRecorder.getStatus.mockReturnValueOnce({ durationMillis: 250, isRecording: true });
+  await tapVoice();
+  await fireEvent.press(screen.getByText('Send recording'));
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+});

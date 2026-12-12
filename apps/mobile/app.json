@@ -62,7 +62,6 @@
         "expo-camera",
         {
           "cameraPermission": "DuctDelta uses the camera to photograph nameplates, fault displays and finished work.",
-          "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": false
         }
@@ -70,7 +69,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "DuctDelta records your voice only while you hold the talk button.",
+          "microphonePermission": "Record a voice answer for your visit. Hold and release to send, or tap to record hands-free and choose Send or Discard.",
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": false
         }
@@ -79,8 +78,7 @@
         "expo-image-picker",
         {
           "photosPermission": "DuctDelta attaches photos you choose to the job.",
-          "cameraPermission": "DuctDelta uses the camera to photograph nameplates, fault displays and finished work.",
-          "microphonePermission": false
+          "cameraPermission": "DuctDelta uses the camera to photograph nameplates, fault displays and finished work."
         }
       ],
       "expo-image",

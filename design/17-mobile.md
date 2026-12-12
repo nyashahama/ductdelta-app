@@ -69,7 +69,11 @@ src/app/
   Longer limits display the requested wait.
 - **Permissions (`app.json` config plugins):**
   - Camera (`expo-camera`): nameplate & equipment photos.
-  - Microphone (`expo-audio`): push-to-talk voice beside equipment.
+  - Microphone (`expo-audio`): hold and release to send or tap to record
+    hands-free. Hands-free recording and clips at the time limit require a
+    choice to send or discard. Leaving the step, backgrounding the app or
+    an interruption stops recording without sending. Denied access offers
+    Settings and an exit. A technician can always continue without voice.
   - Network state (`@react-native-community/netinfo` or `expo-network`): offline banner & sync trigger.
   - **Explicitly NOT requested:** location/GPS (`NSLocation*`, `ACCESS_FINE_LOCATION` omitted; `10-security.md`).
 - **Build-time configuration (`src/config.ts`):** `EXPO_PUBLIC_API_URL` is the API origin
