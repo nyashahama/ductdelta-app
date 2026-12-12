@@ -580,7 +580,9 @@ next 50 results. Offline, label the limited search clearly. Keep the latest
 unit details. Match a unit by site name, address, manufacturer, model or
 serial. Keep the serial and street visible when choosing between units.
 
-Prefer the highest site version among the current account’s saved copies,
+Use the newest saved unit revision to resolve a move to a different site.
+Keep its previously downloaded service history. Compare site versions only
+within the same site and prefer the highest version in the current account,
 including when an address is removed without changing the unit. Use that
 version for an unfinished choice of an existing site. Keep the selected
 unit on the job when the server confirms its ID and the next read fails.

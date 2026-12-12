@@ -3,6 +3,7 @@ import type { FaultCode, Page } from '@/api/schemas';
 
 import { Cache, cachedRead } from './cache';
 import { LocalStore, migrate, wipeTenantData } from './database';
+import { savedLocations } from './locations';
 import { migrations } from './migrations';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
@@ -295,6 +296,45 @@ it('uses a corrected site address in saved visits and equipment without changing
   expect((await cache.savedUnit(unit.id))?.site_address).toBeNull();
   expect((await cache.savedAssets('new lane'))?.items).toEqual([]);
   expect((await cache.savedJobPage('jobs:me'))?.items[0]).toMatchObject({ asset: { site_address: null } });
+});
+
+it('follows a unit to its new site without losing the last downloaded service history', async () => {
+  const cache = await setup();
+  const unit = { id: 'u', manufacturer_text: 'Example', model_text: 'AR-48', has_manuals: true,
+    version: 1, site_id: 'old', site_name: 'Downtown', site_address: '77 Old Street', site_version: 12 };
+  const moved = { ...unit, version: 2, site_id: 'new', site_name: 'Uptown', site_version: 1, site_address: '3 Hill Rd' };
+  const history = [{ job_id: 'past', status: 'closed', opened_at: '2026-10-13T14:00:00Z', reported_fault: 'No heat' }];
+  await cache.put('cached_assets', unit.id, { ...unit, history });
+  await cache.put('cached_jobs', 'j', { id: 'j', asset_id: unit.id, asset: unit });
+  await cache.put('cached_jobs', 'second', { id: 'second', asset_id: moved.id, asset: moved });
+  expect(await cache.savedUnit(unit.id)).toMatchObject({ ...moved, history });
+  expect(await cache.get('cached_jobs', 'j')).toMatchObject({ asset: moved });
+  await cache.rememberDirectory('assets', [{ ...moved, site_version: 2, site_address: null }]);
+  await cache.rememberDirectory('assets', [moved]);
+  expect((await cache.savedAssets('Hill Rd'))?.items).toEqual([]);
+  expect((await cache.savedUnit(unit.id))?.site_address).toBeNull();
+});
+
+it('limits a single visit lookup to the unit’s locations, including a newer address from another unit there', async () => {
+  const cache = await setup();
+  const unit = { id: 'u', version: 1, site_id: 'old', site_name: 'Depot', site_address: '1 St', site_version: 1 };
+  const moved = { ...unit, version: 2, site_id: 'next', site_name: 'Workshop', site_address: '2 St' };
+  await cache.put('cached_jobs', 'first', { asset: unit });
+  await cache.put('cached_jobs', 'second', { asset: moved });
+  await cache.put('cached_assets', 'other', { ...moved, id: 'other', site_version: 2, site_address: '3 St' });
+  await cache.put('cached_assets', 'unrelated', { ...unit, id: 'unrelated', site_id: 'another-site' });
+  const { byId } = await savedLocations(cache.db, 'u');
+  expect(byId.get('next')?.address).toBe('3 St');
+  expect(byId.has('another-site')).toBe(false);
+});
+
+it('does not let an out-of-order unit lookup bring back a withdrawn address', async () => {
+  const cache = await setup();
+  const earlier = { id: 'u', version: 1, manufacturer_text: 'Example', model_text: 'AT', has_manuals: true,
+    site_id: 'shop', site_name: 'Supply', site_address: '25 Test St', site_version: 1 };
+  await cache.rememberDirectory('assets', [{ ...earlier, site_address: null, site_version: 2 }]);
+  await cache.rememberDirectory('assets', [earlier]);
+  expect((await cache.savedAssets('Test St'))?.items).toEqual([]);
 });
 
 it('opens a unit from saved visits without inventing a complete service history', async () => {

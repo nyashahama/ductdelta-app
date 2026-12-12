@@ -8,7 +8,7 @@ import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDe
 
 import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
-import { savedLocations, withLatestSite } from './locations';
+import { currentUnit, savedLocations } from './locations';
 import { readSiteChoice, siteDraftKey, type SiteChoice } from './siteDrafts';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
@@ -53,7 +53,7 @@ export class Cache {
       if (!row) return null;
       const payload = JSON.parse(row.payload_json) as T & { asset?: Asset };
       if (table === 'cached_jobs' && payload.asset?.site_id) {
-        payload.asset = withLatestSite(payload.asset, await savedLocations(db));
+        payload.asset = currentUnit(payload.asset, await savedLocations(db, payload.asset.id));
       }
       return { ...payload, _offline: { savedAt: row.updated_at } };
     });
@@ -101,7 +101,7 @@ export class Cache {
         'SELECT payload_json, updated_at FROM cached_assets WHERE id = ?', [id]);
       if (saved) {
         const unit = AssetDetailSchema.parse(JSON.parse(saved.payload_json));
-        return { ...withLatestSite(unit, await savedLocations(db)), _offline: { savedAt: saved.updated_at } };
+        return { ...currentUnit(unit, await savedLocations(db, id)), history: unit.history, _offline: { savedAt: saved.updated_at } };
       }
 
       const visits = await db.getAllAsync<{ payload_json: string; updated_at: string; cause: string | null; outcome: string | null }>(`
@@ -125,7 +125,7 @@ export class Cache {
         history.push({ job_id, opened_at, status, reported_fault, root_cause: row.cause, outcome: row.outcome });
       }
       if (!unit) return null;
-      const current = withLatestSite(unit, await savedLocations(db));
+      const current = currentUnit(unit, await savedLocations(db, id));
       return { ...AssetDetailSchema.parse({ ...current, history }), _offline: { savedAt, partial: true } };
     });
   }
@@ -171,7 +171,7 @@ export class Cache {
       const sites = await savedLocations(db);
       const details = new Map(records.map(row => {
         const job = JobDetailSchema.parse(JSON.parse(row.payload_json));
-        if (job.asset) job.asset = withLatestSite(job.asset, sites);
+        if (job.asset) job.asset = currentUnit(job.asset, sites);
         return [job.id, job] as const;
       }));
       const items = payload.items.map(job => {

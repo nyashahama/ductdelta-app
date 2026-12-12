@@ -2,7 +2,7 @@ import type { Asset, Site } from '@/api/schemas';
 
 import type { Cached } from './cache';
 import type { SqlDatabase } from './database';
-import { savedLocations, withLatestSite } from './locations';
+import { currentUnit, newerUnit, savedLocations } from './locations';
 
 type Entry = Site | Asset;
 type Directory<T> = { items: T[] };
@@ -12,7 +12,9 @@ function latest<T extends Entry>(items: T[]): T[] {
   const result = new Map<string, T>();
   for (const item of items) {
     const current = result.get(item.id);
-    if (!current || item.version > current.version) result.set(item.id, item);
+    if (!current || ('site_id' in item && 'site_id' in current ? newerUnit(item, current) : item.version > current.version)) {
+      result.set(item.id, item);
+    }
   }
   return [...result.values()];
 }
@@ -46,20 +48,9 @@ export async function savedSites(db: SqlDatabase, term: string) {
 }
 
 export async function savedAssets(db: SqlDatabase, term: string) {
-  const saved = await directory<Asset>(db, 'assets');
-  // A technician may have opened a visit without ever opening the equipment picker.
-  const units = await db.getAllAsync<{ summary: string; updated_at: string }>(
-    `SELECT json_remove(payload_json, '$.history') AS summary, updated_at FROM cached_assets
-     UNION ALL
-     SELECT json_extract(payload_json, '$.asset'), updated_at FROM cached_jobs
-     WHERE json_type(payload_json, '$.asset') = 'object'
-     ORDER BY updated_at DESC`, []);
-  if (!saved && !units.length) return null;
-  const sites = await savedLocations(db);
-  const all = latest([...(saved?.items ?? []), ...units.map(row => JSON.parse(row.summary) as Asset)])
-    .map(unit => withLatestSite(unit, sites));
-  return {
-    items: all.filter(a => matches(term, [a.site_name, a.site_address, a.manufacturer_text, a.model_text, a.serial])),
-    _offline: saved?._offline ?? { savedAt: units[0]!.updated_at },
-  };
+  const saved = await savedLocations(db);
+  if (!saved.units.size) return directory<Asset>(db, 'assets');
+  const items = [...saved.units.values()].map(unit => currentUnit(unit, saved))
+    .filter(a => matches(term, [a.site_name, a.site_address, a.manufacturer_text, a.model_text, a.serial]));
+  return { items, _offline: { savedAt: saved.savedAt } };
 }

@@ -12,6 +12,7 @@ import { readingDraftKey } from '@/features/session/readingDraftStore';
 import type { DocumentTable } from './cache';
 import type { SqlDatabase } from './database';
 import { parseBody, type OutboxRow } from './outbox';
+import { newerUnit } from './locations';
 import { siteDraftKey } from './siteDrafts';
 
 type Page<T> = { items: T[]; next_cursor?: string | null };
@@ -129,11 +130,7 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
         asset = await read<AssetDetail>(db, 'cached_assets', linked) ?? null;
         if (row.unit_preview_json && parseBody(row).asset_id === linked) {
           const preview = AssetSchema.safeParse(parseBody({ body_json: row.unit_preview_json }));
-          if (preview.success && preview.data.id === linked) {
-            const unit = preview.data;
-            const newerSite = asset?.site_id === unit.site_id && (asset.site_version ?? 0) < (unit.site_version ?? 0);
-            if (!asset || asset.version < unit.version || (asset.version === unit.version && newerSite)) asset = unit;
-          }
+          if (preview.success && preview.data.id === linked && (!asset || newerUnit(preview.data, asset))) asset = preview.data;
         }
       }
       await saveJob({ ...old, ...job, asset }, !target);
