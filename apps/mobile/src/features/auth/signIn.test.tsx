@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler, Dimensions, Keyboard } from 'react-native';
+import { BackHandler, Dimensions, Keyboard, Platform } from 'react-native';
 
 import SignIn from '@/app/sign-in';
 import { ApiError, NetworkError } from '@/api/errors';
@@ -27,6 +27,24 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); jest.clearAllMocks(); });
+
+it('releases stale Android focus on a second tap after hiding the keyboard, keeping the address', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const visible = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  await render(<SignIn />);
+  const field = screen.getByTestId('email');
+  await fireEvent.press(field);
+  await fireEvent(field, 'focus');
+  visible.mockReturnValue(true);
+  await fireEvent.changeText(field, 'tech@example.test');
+  await fireEvent.press(field);
+  expect(dismiss).not.toHaveBeenCalled();
+  visible.mockReturnValue(false);
+  await fireEvent.press(field);
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  expect(field).toHaveDisplayValue('tech@example.test');
+});
 
 it('gives the email field and action the screen space on a short phone with large text', async () => {
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });

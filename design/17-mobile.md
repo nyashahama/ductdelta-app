@@ -524,8 +524,10 @@ the primary action by hiding the illustration, logo and footer hint.
 With large text on a short screen, leave out the illustration before
 typing and the greeting while typing. Keep the address, error and action
 together without shrinking the text. Keep
-the form below the system status bar. Back from the code returns to
-the entered address. Keep the code, the reason for a failed attempt
+the form below the system status bar. On Android, a second tap on a
+field must bring the keyboard back after Back or a failed submission,
+including for codes and search fields. Keep the text and leave a visible
+keyboard alone. Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
 and the resend action together on short screens. Short confirmations
 stay clear of the action footer.
 Use the same confirmation for all addresses. Count elapsed time while

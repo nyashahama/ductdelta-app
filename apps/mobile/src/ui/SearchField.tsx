@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, TextInput, View, type TextInputInstance 
 
 import { IconButton } from './Button';
 import { Icon } from './Icon';
+import { releaseHiddenFocus } from './inputFocus';
 import { Text, type TextProps } from './Text';
 import { color, space, type } from './tokens';
 
@@ -25,6 +26,7 @@ export function SearchField({ input, label, onFocus, onChange, ...props }: Props
       <Icon name="magnify" size={22} tint={color.text.secondary} />
       <TextInput {...props} ref={input} style={styles.input} autoCorrect={false} autoCapitalize="none"
         accessibilityLabel={label} placeholderTextColor={color.text.secondary} returnKeyType="search"
+        onPress={() => releaseHiddenFocus(focused)}
         onFocus={() => { setFocused(true); onFocus?.(); }} onBlur={() => setFocused(false)} onChangeText={onChange} />
       {!!props.value && <IconButton icon="close" label="Clear search" onPress={() => { onChange(''); input.current?.focus(); }} />}
     </View>

@@ -1,6 +1,7 @@
 import { forwardRef, useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 
+import { releaseHiddenFocus } from './inputFocus';
 import { Text } from './Text';
 import { color, radius, space, touch, type } from './tokens';
 
@@ -12,7 +13,7 @@ type Props = TextInputProps & {
   flag?: string | null;
 };
 
-export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, hint, error, flag, multiline, style, onFocus, onBlur, ...rest }, ref) {
+export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, hint, error, flag, multiline, style, onFocus, onBlur, onPress, ...rest }, ref) {
   const [focused, setFocused] = useState(false);
   const border = error ? color.danger.border : flag ? color.unverified.border : focused ? color.border.focus : color.border.subtle;
   return (
@@ -34,6 +35,10 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
         placeholderTextColor={color.text.muted}
         selectionColor={color.action.primary}
         multiline={multiline}
+        onPress={event => {
+          releaseHiddenFocus(focused);
+          onPress?.(event);
+        }}
         onFocus={(e) => {
           setFocused(true);
           onFocus?.(e);
