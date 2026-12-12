@@ -83,3 +83,45 @@ it('keeps valid work reachable next to damaged or unknown entries without making
   expect(drafts.filter(d => d.target === null)).toHaveLength(2);
   expect(drafts.find(d => d.target)?.site).toBe('Depot');
 });
+
+it.each(['reading', 'skip'])('counts a recorded %s once through a restart and recovers the draft if the change is discarded', async kind => {
+  const { cache, store } = await setup();
+  const outbox = new Outbox(store, 'me');
+  const event = (id: string, seq: number, type = kind) => ({
+    id, resourceId: session, method: 'POST' as const, path: `/v1/sessions/${session}/events`,
+    body: { id, kind: type, payload: { v: 1, for_card_seq: seq } },
+  });
+  await outbox.enqueue(event('prior', 4));
+  await outbox.enqueue(event('note', 7, 'note'));
+  await expect(outbox.enqueue(event('note', 7))).rejects.toThrow();
+  expect(await cache.draftCount()).toBe(1);
+  expect(await readDraftIndex(store, 'me')).toHaveLength(1);
+
+  await outbox.enqueue(event('current', 7));
+  expect(await cache.draftCount()).toBe(0);
+  expect(await readDraftIndex(store, 'me')).toEqual([]);
+  await outbox.markSyncing(['current']);
+  await new Outbox(store, 'me').recover();
+  await outbox.needsAttention('current', 409, null, 'Review the reading');
+  expect(await cache.draftCount()).toBe(0);
+  expect(await readDraftIndex(store, 'me')).toEqual([]);
+
+  await outbox.discard('current');
+  expect(await cache.draftCount()).toBe(1);
+  expect(await readDraftIndex(store, 'me')).toMatchObject([{ target: { kind: 'reading', id: session }, step: 3 }]);
+});
+
+it('keeps a new owner’s draft separate from a queued answer with the same session and step', async () => {
+  const { store, cache } = await setup();
+  await new Outbox(store, 'me').enqueue({
+    id: 'previous', resourceId: session, method: 'POST', path: `/v1/sessions/${session}/events`,
+    body: { id: 'previous', kind: 'reading', payload: { v: 1, for_card_seq: 7 } },
+  });
+  await wipeTenantData(store, null);
+  const otherCache = new Cache(store, 'other');
+  await otherCache.putMeta(cacheOwnerKey, 'other');
+  await writeReadingDraft(store, 'other', session, { cardSeq: 7, stepNumber: 3, text: '82', unit: 'Pa' });
+  expect(await cache.draftCount()).toBe(0);
+  expect(await otherCache.draftCount()).toBe(1);
+  expect(await readDraftIndex(store, 'other')).toMatchObject([{ target: { kind: 'reading', id: session }, step: 3 }]);
+});

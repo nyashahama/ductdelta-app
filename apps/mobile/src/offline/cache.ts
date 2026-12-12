@@ -8,10 +8,10 @@ import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDe
 
 import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
+import { unfinishedDrafts } from './draftIndex';
 import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
 import { newJobDraftKey, newJobDraftSchema, readSiteChoice, siteDraftKey, type NewJobDraft, type SiteChoice } from './siteDrafts';
-import { draftPrefix } from './workOwner';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
@@ -579,7 +579,8 @@ export class Cache {
 
   async draftCount(): Promise<number> {
     if (!this.userId) return 0;
-    const row = await this.first<{ n: number }>('SELECT COUNT(*) AS n FROM sync_meta WHERE key GLOB ?', [`${draftPrefix(this.userId)}*`]);
+    const { sql, params } = unfinishedDrafts(this.userId);
+    const row = await this.first<{ n: number }>(`SELECT COUNT(*) AS n FROM (${sql})`, params);
     return row?.n ?? 0;
   }
 }

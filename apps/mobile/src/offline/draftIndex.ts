@@ -35,24 +35,42 @@ function destination(draft: Draft): Target | null {
   }
 }
 
+/** A reading stays recoverable until its receipt. While the answer or skip
+ * is in the outbox, only that change should be counted and reviewed. */
+export function unfinishedDrafts(userId: string) {
+  const prefix = draftPrefix(userId);
+  const sql = `
+    SELECT key, body FROM (
+      SELECT substr(key, length(?) + 1) AS key,
+             CASE WHEN json_valid(value) THEN value END AS body
+        FROM sync_meta WHERE key GLOB ?
+    ) AS d
+    WHERE instr(d.key, ':') > 0 OR d.key = 'new-job' OR NOT EXISTS (
+      SELECT 1 FROM outbox_mutations AS m
+       WHERE m.user_id = ? AND m.resource_id = d.key
+         AND m.method = 'POST' AND m.path = '/v1/sessions/' || d.key || '/events'
+         AND CASE WHEN json_valid(m.body_json) THEN
+               json_extract(m.body_json, '$.kind') IN ('reading', 'skip')
+               AND json_extract(m.body_json, '$.payload.for_card_seq') = json_extract(d.body, '$.cardSeq')
+             END
+    )`;
+  return { sql, params: [prefix, prefix + '*', workOwner(userId)] };
+}
+
 /** Keep measurements and form contents out of the directory. Read drafts
  * and their display labels under one owner check, including after expiry. */
 export function readDraftIndex(store: LocalStore, userId: string): Promise<DraftSummary[]> {
   return store.write(async db => {
     if (!await ownsData(db, userId)) return [];
-    const prefix = draftPrefix(userId);
+    const { sql, params } = unfinishedDrafts(userId);
     const drafts = await db.getAllAsync<Draft>(`
-      WITH drafts AS (
-        SELECT substr(key, length(?) + 1) AS key,
-               CASE WHEN json_valid(value) THEN value END AS body
-          FROM sync_meta WHERE key GLOB ?
-      )
+      WITH drafts AS (${sql})
       SELECT key, json_type(body) = 'object' AS valid,
              json_extract(body, '$.proposal') AS proposal, json_extract(body, '$.stepNumber') AS step,
              coalesce(json_extract(body, '$.site.name'), json_extract(body, '$.name')) AS site,
              coalesce(json_extract(body, '$.site.id'), json_extract(body, '$.id')) AS siteId,
              coalesce(json_extract(body, '$.site.version'), json_extract(body, '$.version')) AS version
-        FROM drafts ORDER BY key`, [prefix, prefix + '*']);
+        FROM drafts ORDER BY key`, params);
     if (!drafts.length) return [];
     const locations = await savedLocations(db);
     type Job = { id: string; session: string | null; unit: string | null; reference: string | null };

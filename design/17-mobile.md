@@ -1090,7 +1090,11 @@ notes, the full step, its sources and a return to the keypad. Opening a source
 and going back restores the unsubmitted digits, unit and confirmation for that step.
 Drafts are stored in SQLite `sync_meta` under the current user and session.
 The write checks the cache owner and the reader verifies the card sequence.
-The draft can be resumed from Day. A compact phone uses a horizontal scale
+Resume the draft from Day or Profile only on the original card. While a
+reading or skip for that card is in the outbox, count it once as a change,
+including during retry or review. Keep the draft recoverable if the change
+is refused and discarded. Confirmation retires that copy.
+A compact phone uses a horizontal scale
 in place of the dial. Only an explicit record action submits the value.
 The keypad, instrument and correction editor require a unit compatible with
 the measurement, even when offline. A technician can add a note or skip a
