@@ -980,7 +980,10 @@ A technician can return to review without submitting the same decision twice.
 
 A technician can enter a follow-up measurement in the original unit during
 repair review. The report encodes it as the first line of the service notes
-with the source sequence and original reading. The same notes travel through
+with the visible step number, source event sequence (ref) and original reading.
+In older reports the number labelled step was the event sequence. Match those
+headers by sequence only and preserve an unchanged measurement verbatim.
+The same notes travel through
 offline sync, edits and export. Reopening the report shows a comparison only
 if the line still matches the source reading. In the editor, show the matched
 measurement separately from the text field. Let the technician change it,

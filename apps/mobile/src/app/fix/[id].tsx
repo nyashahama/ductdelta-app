@@ -71,7 +71,7 @@ export default function FixRecordScreen() {
   const steps = diagnosis?.steps ?? [];
   const entries = transcript ? visitEvidence(transcript.events) : [];
   const evidence = diagnosis && lastRepairReading(diagnosis);
-  const notes = evidence ? splitRecheck(fix.notes, evidence.card.seq, evidence.quantity).notes : fix.notes;
+  const notes = evidence ? splitRecheck(fix.notes, evidence.card, evidence.quantity).notes : fix.notes;
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
 
   if (view === 'edit' && !record.opening) {

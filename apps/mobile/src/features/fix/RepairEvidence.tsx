@@ -21,7 +21,7 @@ export function lastRepairReading(session: SessionView): Evidence | null {
 export function RepairEvidence({ evidence, notes }: { evidence: Evidence; notes?: string | null }) {
   const { card, quantity } = evidence;
   const range = card.expected && expectedIn(card.expected, quantity.unit);
-  const after = readRecheck(notes, card.seq, quantity);
+  const after = readRecheck(notes, card, quantity);
   const upper = range ? range.value + (range.tolerance ?? 0) : 0;
   const max = Math.max(Math.abs(quantity.value), Math.abs(upper), Math.abs(after ?? 0), 0.001);
   const state = after === null ? null : compareToExpected(after, quantity.unit, card.expected);

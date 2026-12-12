@@ -40,13 +40,13 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
   // arrives while the technician is editing or copying their changes.
   const [initial] = useState(() => ({
     evidence, version: fix.version, original: fix.notes,
-    ...(evidence ? splitRecheck(fix.notes, evidence.card.seq, evidence.quantity) : { after: null, notes: fix.notes ?? '' }),
+    ...(evidence ? splitRecheck(fix.notes, evidence.card, evidence.quantity) : { after: null, notes: fix.notes ?? '' }),
   }));
   const { version } = initial;
   const [form, setForm] = useState(() => ({ ...fixFromRecord(fix, unitRefrigerant), notes: initial.notes }));
   const [after, setAfter] = useState(initial.after);
   const report = initial.evidence && after !== null
-    ? { ...form, notes: encodeRecheck(form.notes, initial.evidence.card.seq, initial.evidence.quantity, after, initial.original) }
+    ? { ...form, notes: encodeRecheck(form.notes, initial.evidence.card, initial.evidence.quantity, after, initial.original) }
     : form;
   const tooLong = report.notes.length > fixLimits.notes;
   const patch = toFixPatch(report);

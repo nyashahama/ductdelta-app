@@ -72,7 +72,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
   async function submit() {
     if (sending.current) return;
     const report = evidence && after !== null
-      ? { ...form, notes: encodeRecheck(form.notes, evidence.card.seq, evidence.quantity, after) }
+      ? { ...form, notes: encodeRecheck(form.notes, evidence.card, evidence.quantity, after) }
       : form;
     if (report.notes.length > fixLimits.notes) {
       setError('Shorten the service notes to leave room for the repair check.');

@@ -2173,7 +2173,7 @@ def field_day(page, context):
     audit(page, "service summary")
     summary = page.evaluate("navigator.clipboard.readText()")
     assert "CAP-4505" in summary, summary
-    assert "3.1 µF before, 5 µF after" in summary, summary
+    assert "step 1, ref 2" in summary and "3.1 µF before, 5 µF after" in summary, summary
     expect(page.get_by_test_id("copied-summary")).to_have_text(summary)
     page.get_by_test_id("summary-jobs").click()
     expect(page.get_by_test_id(f"job-{day['cancel_job']}")).to_be_visible(timeout=WAIT)
