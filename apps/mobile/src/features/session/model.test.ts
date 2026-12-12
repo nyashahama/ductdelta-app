@@ -140,6 +140,8 @@ describe('a technician revisiting an answer', () => {
       expect(view.lastAnswer).toMatchObject({ seq: 3, cardSeq: 2 });
       expect(view.steps[0]?.correctedBy).toMatchObject({ quantity: { value } });
     }
+    const step = deriveSession(events).steps[0]!;
+    expect(step.earlier).toMatchObject([{ quantity: { value: 2 } }, { quantity: { value: 21 } }]);
   });
 
   it('does not redisplay a rejected conclusion after generation fails', () => {

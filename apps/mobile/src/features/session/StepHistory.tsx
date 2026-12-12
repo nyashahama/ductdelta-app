@@ -44,6 +44,7 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepR
       {shown.map((step) => {
         const look = stepKindLook[step.card.kind];
         const effective = step.correctedBy ?? step.response;
+        const previous = step.earlier.at(-1);
         return (
           <View key={step.card.seq} style={styles.row}>
             <View style={styles.number}>
@@ -52,7 +53,7 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepR
               </Text>
             </View>
             <View style={styles.text}>
-              <Text variant="subhead" tone="secondary" numberOfLines={2}>
+              <Text variant="subhead" tone="secondary">
                 {step.card.title}
               </Text>
               <View style={styles.answer}>
@@ -60,14 +61,14 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepR
                 <Text variant="bodyStrong" style={styles.flex}>
                   {responseText(effective, tenant.unit_system)}
                 </Text>
+                {correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
               </View>
-              {step.correctedBy ? (
-                <Text variant="footnote" tone="muted" style={styles.struck}>
-                  {`Was ${responseText(step.response, tenant.unit_system)}`}
+              {previous ? (
+                <Text variant="footnote" tone="secondary">
+                  {`Previously ${responseText(previous, tenant.unit_system)}`}
                 </Text>
               ) : null}
             </View>
-            {correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
           </View>
         );
       })}
@@ -91,6 +92,5 @@ const styles = StyleSheet.create({
   text: { flex: 1, gap: 2 },
   answer: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   flex: { flex: 1 },
-  struck: { textDecorationLine: 'line-through' },
   more: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: touch.min },
 });

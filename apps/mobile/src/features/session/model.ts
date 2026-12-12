@@ -28,6 +28,8 @@ export type StepRecord = {
   card: StoredStepCard;
   response: Response | null;
   correctedBy: Response | null;
+  /** Replaced responses, in the order the technician recorded them. */
+  earlier: Response[];
 };
 
 export type SessionView = {
@@ -136,7 +138,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         lastError = null;
         awaiting = card;
         hypotheses = card.hypotheses;
-        steps.set(card.seq, { card, response: null, correctedBy: null });
+        steps.set(card.seq, { card, response: null, correctedBy: null, earlier: [] });
         if (card.kind === 'conclude' && card.conclusion) {
           conclusion = { ...card.conclusion, cardSeq: card.seq };
           status = 'concluded';
@@ -190,6 +192,8 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
               ? { kind: 'reading', seq: event.seq, quantity: replacement.quantity as Quantity }
               : { kind: 'answer', seq: event.seq, choice: str(replacement.choice), text: str(replacement.text) };
           if (step) {
+            const previous = step.correctedBy ?? step.response;
+            if (previous) step.earlier.push(previous);
             step.correctedBy = r;
           }
           // A further correction still targets the original reading or answer.

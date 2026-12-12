@@ -96,7 +96,11 @@ export default function FixRecordScreen() {
                     <Text variant="bodyStrong">{step.card.title}</Text>
                     <Text variant="callout" tone="secondary">{step.card.instruction}</Text>
                     {step.response ? <Text variant="subhead">{responseText(step.correctedBy ?? step.response, tenant.unit_system)}</Text> : null}
-                    {step.correctedBy ? <Text variant="footnote" tone="secondary">{`Earlier answer: ${responseText(step.response, tenant.unit_system)}`}</Text> : null}
+                    {step.earlier.length > 0 ? (
+                      <Text variant="footnote" tone="secondary" selectable>
+                        {`${step.earlier.length === 1 ? 'Earlier answer' : 'Earlier answers'} · ${step.earlier.map(answer => responseText(answer, tenant.unit_system)).join(', then ')}`}
+                      </Text>
+                    ) : null}
                     {step.card.citations.map((citation) => (
                       <Button key={citation.id} icon="book-open-variant" label={citation.label || citation.claim} variant="quiet" onPress={() => {
                         if (citation.source === 'fix_record') {
