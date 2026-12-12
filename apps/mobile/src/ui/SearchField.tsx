@@ -1,8 +1,9 @@
 import { useState, type RefObject } from 'react';
-import { StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
+import { ActivityIndicator, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { IconButton } from './Button';
 import { Icon } from './Icon';
+import { Text, type TextProps } from './Text';
 import { color, space, type } from './tokens';
 
 type Props = {
@@ -30,7 +31,22 @@ export function SearchField({ input, label, onFocus, onChange, ...props }: Props
   );
 }
 
+/** Keep the first match under the same finger when the online reply arrives. */
+export function ResultsHeading({ title, checking, variant, tone }: Pick<TextProps, 'variant' | 'tone'> & {
+  title: string; checking: boolean;
+}) {
+  return (
+    <View style={styles.heading}>
+      <Text variant={variant} tone={tone} accessibilityRole="header" style={styles.title}>{title}</Text>
+      {checking && <ActivityIndicator size="small" color={color.action.primary}
+        accessibilityRole="progressbar" accessibilityLabel="Checking for updates" />}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  heading: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 20 },
+  title: { flex: 1 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingLeft: 13, paddingRight: 6,
     backgroundColor: color.bg.surface, borderWidth: 2, borderColor: 'transparent', borderRadius: 16, overflow: 'hidden' },
   focus: { borderColor: color.border.focus },

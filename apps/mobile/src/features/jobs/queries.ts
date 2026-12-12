@@ -70,8 +70,11 @@ export function usePastVisits(scope: Scope) {
   const { cache, store } = useData();
   const api = useApi();
   const online = useOnline();
+  const queryKey = ['jobs', scope, 'history', user.id, online];
+  const localHistory = async () => (await savedVisits(store, user, scope))
+    .filter(job => job.status === 'closed' || job.status === 'cancelled');
   const query = useInfiniteQuery({
-    queryKey: ['jobs', scope, 'history', user.id, online],
+    queryKey,
     initialPageParam: null as string | null,
     staleTime: 0,
     queryFn: async ({ client, pageParam, signal }): Promise<JobPage & { saved?: boolean }> => {
@@ -85,13 +88,17 @@ export function usePastVisits(scope: Scope) {
         }
       }
       // Include a just-accepted closure even if History has never been opened.
-      return { items: await savedVisits(store, user, scope), saved: true };
+      return { items: await localHistory(), saved: true };
     },
     getNextPageParam: page => page.next_cursor || undefined,
   });
-  const pages = query.data?.pages;
+  const opening = useOpeningCopy(queryKey, query, async () => {
+    const items = await localHistory();
+    return items.length ? { pages: [{ items, saved: true }], pageParams: [null] } : null;
+  }, online);
+  const pages = query.data?.pages ?? opening?.pages;
   const visits = useMemo(() => distinctJobs(pages ?? []), [pages]);
-  return { ...query, visits, saved: !online || !!pages?.[0]?.saved };
+  return { ...query, visits, saved: !online || !!pages?.[0]?.saved, opening: !!opening };
 }
 
 export function useSavedReports(enabled: boolean) {

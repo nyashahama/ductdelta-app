@@ -939,11 +939,23 @@ def field_day(page, context):
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
     closed_job = page.get_by_text("Weak cooling in the afternoon", exact=True)
     expect(closed_job).to_have_count(0)
-    with page.expect_response(lambda reply: reply.url.startswith(base + "/v1/jobs?") and "view=history" in reply.url, timeout=WAIT) as past:
+    history_path = re.compile(r"/v1/jobs\?.*view=history")
+    held_history = []
+    page.route(history_path, lambda route: held_history.append(route), times=1)
+    with page.expect_request(history_path, timeout=WAIT):
         page.get_by_test_id("finished-jobs").click()
+    expect(closed_job).to_be_visible(timeout=3200)
+    saved_history = page.get_by_text("Saved visits", exact=True)
+    expect(saved_history).to_be_visible()
+    saved_history_y = closed_job.bounding_box()["y"]
+    shot(page, "03a-checking-history")
+    with page.expect_response(history_path, timeout=WAIT) as past:
+        held_history[0].continue_()
+    expect(saved_history).to_have_count(0, timeout=WAIT)
     visits = past.value.json()["items"]
     assert visits and all(v["status"] in ("closed", "cancelled") for v in visits)
     expect(closed_job).to_be_visible(timeout=WAIT)
+    assert abs(closed_job.bounding_box()["y"] - saved_history_y) <= 1, "first History result moved"
     page.get_by_role("button", name="Today’s jobs").click()
     expect(closed_job).to_have_count(0)
     # Age the cached queries, then return to the foreground. Only the list
@@ -989,14 +1001,25 @@ def field_day(page, context):
         verify_unit.click()
     assert saved.value.ok
     expect(page.get_by_text("AR-48 Service Manual", exact=True).first).to_be_visible(timeout=WAIT)
-    with page.expect_request("**/v1/library/search?*") as requested:
+    held_library = []
+    search_path = "**/v1/library/search?*"
+    page.route(search_path, lambda route: held_library.append(route), times=1)
+    with page.expect_request(search_path) as requested:
         page.get_by_test_id("library-search").fill("E7")
+    saved_code = page.get_by_text(re.compile(r"^\d+ saved match"))
+    expect(saved_code).to_be_visible(timeout=3200)
+    fault_code = page.get_by_role("button", name=re.compile("^Fault code E7"))
+    expect(fault_code).to_be_visible()
+    saved_code_y = fault_code.bounding_box()["y"]
+    shot(page, "03a-checking-library")
+    held_library[0].continue_()
+    expect(saved_code).to_have_count(0, timeout=WAIT)
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, visit = api("GET", f"/v1/jobs/{day['diagnose_job']}", token)
     model = visit["asset"]["equipment_model_id"]
     assert f"equipment_model_id={model}" in requested.value.url
-    fault_code = page.get_by_role("button", name=re.compile("^Fault code E7"))
     expect(fault_code).to_be_visible(timeout=WAIT)
+    assert abs(fault_code.bounding_box()["y"] - saved_code_y) <= 1, "first fault result moved"
     shot(page, "03a-unit-manual")
     audit(page, "manual for this equipment")
     broken_search = "**/v1/library/search?*"
@@ -1072,8 +1095,20 @@ def field_day(page, context):
     page.get_by_test_id("find-job").click()
     lookup = page.get_by_test_id("job-search")
     target = page.get_by_test_id(f"job-{day['diagnose_job']}").filter(visible=True)
-    lookup.fill("1200 Harbor")
+    held_lookup = []
+    address_lookup = re.compile(r"/v1/jobs\?.*q=1200")
+    page.route(address_lookup, lambda route: held_lookup.append(route), times=1)
+    with page.expect_request(address_lookup):
+        lookup.fill("1200 Harbor")
+    expect(target).to_contain_text("1200 Harbor Way", timeout=3200)
+    saved_jobs = page.get_by_text("Searching saved jobs", exact=True)
+    expect(saved_jobs).to_be_visible()
+    saved_target_y = target.bounding_box()["y"]
+    shot(page, "03a-checking-search")
+    held_lookup[0].continue_()
+    expect(saved_jobs).to_have_count(0, timeout=WAIT)
     expect(target).to_contain_text("1200 Harbor Way", timeout=WAIT)
+    assert abs(target.bounding_box()["y"] - saved_target_y) <= 1, "first matching job moved"
     lookup.fill("AC2291047")
     expect(target).to_be_visible(timeout=WAIT)
     expect(target).to_contain_text("Harbor View Dental", timeout=WAIT)
@@ -1100,6 +1135,16 @@ def field_day(page, context):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     clear.click()
     expect(lookup).to_have_value("")
+    # A temporary outage permits a saved result. An access refusal does not.
+    retry_lookup = re.compile(r"/v1/jobs\?.*q=Harbor")
+    page.route(retry_lookup, lambda route: route.fulfill(status=503, json={"code": "degraded"}), times=1)
+    lookup.fill("Harbor View")
+    expect(page.get_by_text("Searching saved jobs", exact=True)).to_be_visible(timeout=WAIT)
+    expect(target).to_contain_text("1200 Harbor Way", timeout=WAIT)
+    page.route(retry_lookup, lambda route: route.fulfill(status=403, json={"code": "forbidden"}), times=1)
+    page.get_by_role("button", name="Try again", exact=True).click()
+    expect(page.get_by_text("Could not search jobs", exact=True)).to_be_visible(timeout=WAIT)
+    expect(target).to_have_count(0)
     lookup.fill("no-such-site")
     expect(page.get_by_text("No matching jobs", exact=True)).to_be_visible(timeout=WAIT)
     context.set_offline(True)

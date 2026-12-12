@@ -12,7 +12,7 @@ import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField } from '@/ui';
 import { Photo } from '@/ui/Photo';
-import { SearchField } from '@/ui/SearchField';
+import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
@@ -94,13 +94,17 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
     staleTime: 60_000,
   });
   const fallback = liveSearch && term.length >= 2 && onlineResults.isError && retryableRead(onlineResults.error);
-  const searchSaved = !liveSearch || fallback;
+  const delayedTerm = useDebounced(term, 400);
+  const checking = liveSearch && term.length >= 2 && term === delayedTerm && onlineResults.isPending;
   const savedResults = useQuery({
     queryKey: ['library-offline', term, model?.id ?? null],
-    enabled: searchSaved && term.length >= 1,
+    enabled: (!liveSearch || fallback || checking) && term.length >= 1,
     queryFn: () => cache.searchOffline(term, model?.id),
   });
 
+  // A saved match is useful while the request runs. A local miss cannot
+  // rule out an online result, so keep searching until the server replies.
+  const searchSaved = !liveSearch || fallback || (checking && !!(savedResults.data?.pages.length || savedResults.data?.faultCodes.length));
   const settled = q.trim() === term;
   const onlineMatches = settled && !searchSaved && onlineResults.isSuccess && term.length >= 2 ? onlineResults.data : undefined;
   const offlineMatches = settled && searchSaved && term ? savedResults.data : undefined;
@@ -186,11 +190,10 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {resultCount === 0 ? (
             <EmptyState icon="magnify" title={searchSaved ? 'No saved matches' : 'No matching pages'} message={`No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`} />
           ) : resultCount ? (
-            <Text variant={brief ? 'footnote' : 'title1'} accessibilityRole="header">
-              {`${resultCount} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`}
-            </Text>
+            <ResultsHeading variant={brief ? 'footnote' : 'title1'} checking={checking}
+              title={`${resultCount} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`} />
           ) : null}
-          {!brief && offlineMatches?.faultCodes.length ? <Text variant="kicker" tone="secondary">Fault codes</Text> : null}
+          {!brief && !checking && offlineMatches?.faultCodes.length ? <Text variant="kicker" tone="secondary">Fault codes</Text> : null}
           {(onlineMatches?.fault_codes ?? offlineMatches?.faultCodes ?? []).map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
           {onlineMatches?.parts.map((part) => (
             <ReferenceRow compact={compact} key={part.id} id={part.page_id} label={part.part_number} number={part.page_number} source={part.document_title} detail={part.description} icon="layers-outline" />

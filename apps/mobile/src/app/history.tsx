@@ -9,6 +9,7 @@ import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, EmptyState, Icon, IconButton, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
+import { ResultsHeading } from '@/ui/SearchField';
 import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
@@ -72,8 +73,9 @@ export default function History() {
   const online = useOnline();
   const jobs = usePastVisits(scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me');
   const reports = useSavedReports(jobs.saved);
-  const failed = jobs.isError && !jobs.isFetchNextPageError;
+  const failed = jobs.isError && !jobs.isFetchNextPageError && !jobs.opening;
   const { history } = workday(failed ? [] : jobs.visits);
+  const checking = jobs.opening && jobs.isFetching;
   const available = jobs.saved ? reports.data ?? new Map<string, string>() : undefined;
   const retry = <Button label="Try again" variant="secondary" onPress={() => void jobs.refetch()} />;
   const back = () => router.canGoBack() ? router.back() : router.replace('/');
@@ -86,11 +88,11 @@ export default function History() {
       <FlatList data={history} keyExtractor={item => item.id} contentContainerStyle={styles.content}
         initialNumToRender={6} windowSize={7} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
         ListHeaderComponent={<View style={styles.heading}>
-          <Text accessibilityRole="header" variant="display">Past visits</Text>
+          <ResultsHeading title={checking ? 'Saved visits' : 'Past visits'} variant="display" checking={checking} />
           {failed ? <Banner tone="danger" title="History unavailable" action={retry}>
             {describeError(jobs.error)}
-          </Banner> : jobs.saved && history.length > 0 ? (
-            <Banner title="Saved visits" tone="offline" action={online ? retry : undefined}>
+          </Banner> : jobs.saved && history.length > 0 && !checking ? (
+            <Banner title="Saved visits" tone={online ? 'info' : 'offline'} action={online && !jobs.isFetching ? retry : undefined}>
               Only visits on this phone are shown. Reconnect for the full history.
             </Banner>
           ) : null}

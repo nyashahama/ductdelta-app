@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { FlatList, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { listJobs } from '@/api/endpoints';
-import { describeError, isOffline, recordUnavailable } from '@/api/errors';
+import { describeError, recordUnavailable, retryableRead } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { distinctJobs, workday } from '@/features/jobs/day';
@@ -19,7 +19,7 @@ import { useOnline } from '@/offline/network';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, EmptyState, Loading, space, Text } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
-import { SearchField } from '@/ui/SearchField';
+import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -63,11 +63,17 @@ export default function FindJob() {
     getNextPageParam: page => page.next_cursor || undefined,
     retry: false,
   });
-  const offline = !online || isOffline(lookup.error);
-  const loading = search.trim() !== term || !local.loaded || (offline ? saved.isPending : !!term && lookup.isPending);
-  const remote = offline ? undefined : distinctJobs(lookup.data?.pages ?? []);
+  const delayedTerm = useDebounced(term, 400);
+  const checking = online && !!term && term === delayedTerm && lookup.isPending;
+  const offline = !online || (lookup.isError && !lookup.isFetchNextPageError && retryableRead(lookup.error));
+  const remote = offline || checking ? undefined : distinctJobs(lookup.data?.pages ?? []);
   const matches = visitResults(term, remote, saved.data ?? [], local.rows, sites.data ?? {});
+  const showingMatches = checking && !!matches.length;
+  const loading = search.trim() !== term || !local.loaded ||
+    (offline ? saved.isPending : !!term && lookup.isPending && !showingMatches);
   const { upcoming, history } = workday(matches);
+  const count = `${matches.length}${lookup.hasNextPage ? '+' : ''}`;
+  const matchLabel = matches.length === 1 && !lookup.hasNextPage ? '1 matching job' : count + ' matching jobs';
   if (local.failed) return <StorageUnavailable retry={local.retry} />;
   if (offline && saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
 
@@ -81,6 +87,8 @@ export default function FindJob() {
         <FlatList data={loading || failed ? [] : [...upcoming, ...history]} keyExtractor={item => item.id}
           keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={styles.list}
           ListHeaderComponent={<>
+            {!offline && !failed && !loading && matches.length > 0 && <ResultsHeading variant="subhead" tone="secondary"
+              title={showingMatches ? 'Searching saved jobs' : matchLabel} checking={showingMatches} />}
             {offline && <Banner tone="offline" title="Searching saved jobs"
               action={online ? <Button label="Try again" variant="secondary" onPress={() => void lookup.refetch()} /> : undefined}>
               Only visits saved on this phone are available.

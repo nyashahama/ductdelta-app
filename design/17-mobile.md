@@ -535,6 +535,13 @@ make, model or serial. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly
 label results from saved job details and previously opened list pages. Back
 from the job restores the search. Each list can request more jobs in pages of 50.
+If a History, job search or manual search request is slow, show matching
+saved records for that filter while checking for updates. Keep the local
+source visible. A local miss is not a live empty result. Use the response
+when it arrives, including an empty result. If search is temporarily
+unavailable, allow a retry. Withdraw the results on an access refusal.
+Keep progress in the heading so the same first match stays under the
+technician's finger as saved results give way to live results.
 Request job details with each page. Save every linked unit, session header
 and repair reference on that page, even for visits below the visible list.
 Keep a newer receipt or detail when a delayed page arrives. On older servers

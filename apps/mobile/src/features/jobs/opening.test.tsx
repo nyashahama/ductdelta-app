@@ -9,22 +9,23 @@ import { Cache, cacheOwnerKey, type JobPage } from '@/offline/cache';
 import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
-import { useJob, useJobDetails, useJobs } from './queries';
+import { useJob, useJobDetails, useJobs, usePastVisits } from './queries';
 
 const mockPage = jest.fn();
 const mockVisit = jest.fn();
 const mockSession = jest.fn();
 const mockReport = jest.fn();
 let mockCache: Cache;
+let mockStore: Awaited<ReturnType<typeof prepare>>;
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/api/endpoints', () => ({
   listJobs: () => mockPage(), getJob: () => mockVisit(),
   getSession: () => mockSession(), getFixRecord: () => mockReport(),
 }));
 jest.mock('@/auth/session', () => ({
-  useApi: () => ({}), useSignedIn: () => ({ user: { id: 'tech' } }),
+  useApi: () => ({}), useSignedIn: () => ({ user: { id: 'tech', role: 'tech' } }),
 }));
-jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache, store: mockStore }) }));
 jest.mock('@/offline/pageImages', () => ({}));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
 
@@ -38,7 +39,8 @@ async function setup() {
   mockVisit.mockReset();
   mockSession.mockReset();
   mockReport.mockReset();
-  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  mockStore = await prepare(nodeDatabase());
+  mockCache = new Cache(mockStore, 'tech');
   await mockCache.putMeta(cacheOwnerKey, 'tech');
   await mockCache.putJobPage('jobs:me', { items: [job] }, Date.now(), new AbortController().signal);
   const client = new QueryClient({ defaultOptions: { queries: {
@@ -176,6 +178,21 @@ it('shows a saved report until the current one arrives, then withdraws both copi
   await act(async () => { await result.current.refetch(); });
   await waitFor(() => expect(result.current.data).toBeUndefined());
   expect(await mockCache.getDoc('fix:f')).toBeNull();
+});
+
+it('opens saved History during a slow request and accepts an empty live response', async () => {
+  const { wrapper } = await setup();
+  const closed = { ...job, version: 2, status: 'closed', closed_at: '2026-11-30T11:00:00Z' };
+  await mockCache.put('cached_jobs', job.id, closed);
+  let finish!: () => void;
+  mockPage.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ items: [] }); }));
+  const { result } = await renderHook(() => usePastVisits('me'), { wrapper });
+  await waitFor(() => expect(result.current.visits).toEqual([closed]), { timeout: 2500 });
+  expect(result.current.saved).toBe(true);
+  expect(result.current.isFetching).toBe(true);
+  await act(async () => { finish(); });
+  await waitFor(() => expect(result.current.visits).toEqual([]));
+  expect(result.current.saved).toBe(false);
 });
 
 it('gets a changed assignment on reconnect even when the jobs list is recent and there is nothing to send', async () => {
