@@ -882,20 +882,44 @@ def field_day(page, context):
     expect(page.get_by_test_id("reading-sheet")).to_contain_text("Measure the fan side of the run capacitor")
     expect(page.get_by_test_id("reading-value")).to_have_text("—")
     expect(page.get_by_test_id("record-reading")).to_be_disabled()
-    # Sample all keys in one frame, even while the sheet animates into view.
+    # The readout and every row are usable together on a 320 × 568 phone.
+    expect(page.get_by_test_id("key-sign")).to_be_in_viewport(ratio=1)
+    expect(page.get_by_test_id("reading-value")).to_be_in_viewport(ratio=1)
+    # Use layout sizes. During the slide, subtracting transformed coordinates
+    # can give 63.99997 for a 64-point key.
     keys = page.get_by_test_id(re.compile(r"^key-([0-9.]|sign)$")).evaluate_all(
-        "(keys) => keys.map(key => key.getBoundingClientRect().toJSON())"
+        """keys => keys.map(key => {
+            const {x, y} = key.getBoundingClientRect();
+            return {x, y, height: key.offsetHeight, width: key.offsetWidth};
+        })"""
     )
     assert len(keys) == 12
     for start in (0, 3, 6, 9):
         a, b, c = keys[start:start + 3]
         assert abs(a["y"] - b["y"]) < 1 and abs(a["y"] - c["y"]) < 1, (a, b, c)
-        assert a["x"] < b["x"] < c["x"] and min(a["height"], b["height"], c["height"]) >= 64
+        assert a["x"] < b["x"] < c["x"]
+        assert all(min(key["height"], key["width"]) >= 64 for key in (a, b, c)), (a, b, c)
+    # Help is read-only. A confirmation belongs only to the exact reading.
+    for key in "1600":
+        page.get_by_test_id(f"key-{key}").click()
+    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    page.get_by_test_id("confirm-out-of-range").click()
+    expect(page.get_by_test_id("record-reading")).to_be_enabled()
+    page.get_by_role("button", name="Reading help", exact=True).click()
+    expect(page.get_by_test_id("key-back")).to_have_count(0)
+    page.get_by_role("button", name="Close reading help").click()
+    expect(page.get_by_test_id("record-reading")).to_be_enabled()
+    page.get_by_test_id("key-back").click()
+    page.get_by_test_id("key-0").click()
+    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    for _ in "1600":
+        page.get_by_test_id("key-back").click()
     # Exercise all nine digits, a sign and a decimal point on the narrow phone.
     for key in ("sign", ".", *"00001234"):
         page.get_by_test_id(f"key-{key}").click()
     readout = page.get_by_test_id("reading-value")
     expect(readout).to_have_text("-0.00001234")
+    expect(readout).to_be_in_viewport(ratio=1)
     assert readout.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "reading clipped"
     expect(page.get_by_test_id("record-reading")).to_contain_text("-0.00001234")
     expect(page.get_by_test_id("record-reading")).to_be_disabled()
@@ -903,6 +927,8 @@ def field_day(page, context):
         page.get_by_test_id("key-back").click()
     for key in ("2", ".", "1"):
         page.get_by_test_id(f"key-{key}").click()
+    expect(page.get_by_test_id("key-.")).to_be_in_viewport(ratio=1)
+    expect(readout).to_be_in_viewport(ratio=1)
     page.get_by_role("button", name="Other unit").click()
     page.get_by_test_id("unit-VAC").click()
     expect(page.get_by_test_id("record-reading")).to_be_disabled()
@@ -911,6 +937,14 @@ def field_day(page, context):
     page.get_by_test_id("enter-reading").click()
     page.get_by_test_id("unit-uF").click()
     expect(page.get_by_test_id("record-reading")).to_be_enabled()
+    page.get_by_role("button", name="Reading help", exact=True).click()
+    sheet = page.get_by_test_id("reading-sheet")
+    expect(sheet.get_by_test_id("safety")).to_be_in_viewport()
+    expect(sheet.get_by_test_id("key-1")).to_have_count(0)
+    expect(sheet.get_by_test_id("record-reading")).to_have_count(0)
+    expect(sheet.get_by_role("button", name="Back to keypad", exact=True)).to_be_in_viewport(ratio=1)
+    shot(page, "11c-reading-help")
+    audit(page, "reading help")
     page.get_by_test_id("reading-source-0").click()
     expect(page.get_by_test_id("page-tab")).to_be_visible(timeout=WAIT)
     manual = next(p for p in day["pages"] if p["number"] == 4)
@@ -919,6 +953,8 @@ def field_day(page, context):
     expect(page.get_by_test_id("reading-value")).to_have_text("2.1", timeout=WAIT)
     # Going back from the source must restore the whole readout, even on a short phone.
     expect(page.get_by_test_id("reading-value")).to_be_in_viewport(ratio=1)
+    sheet.get_by_role("button", name="Back to keypad", exact=True).click()
+    expect(page.get_by_test_id("key-sign")).to_be_in_viewport(ratio=1)
     expect(page.get_by_test_id("record-reading")).to_contain_text("2.1 µF")
     shot(page, "12-reading")
     audit(page, "reading sheet")

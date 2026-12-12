@@ -537,7 +537,11 @@ or past fix. Unconfirmed sources say so.
 
 The reading editor names the measurement above its blank readout. The unit selector sits below the digits. Twelve
 keys occupy four fixed rows of three, with at least 64 dp per key. The expected
-value and an available range comparison stay beside the reading. Opening a source
+value and an available range comparison stay beside the reading. On a compact
+phone all twelve keys fit with the readout at standard text size. Keep the display
+in view while scrolling for help unless the window or text size requires the
+whole editor to scroll. Help replaces the keypad and submit action with safety
+notes, the full step, its sources and a return to the keypad. Opening a source
 and going back restores the unsubmitted digits, unit and confirmation for that step.
 Drafts are stored in SQLite `sync_meta` under the current user and session.
 The write checks the cache owner and the reader verifies the card sequence.
