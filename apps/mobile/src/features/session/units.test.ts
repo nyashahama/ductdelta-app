@@ -1,4 +1,4 @@
-import { adjustReading, checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge } from './units';
+import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, formatNumber, preferredUnit, parseReading, pressKey, readingGauge } from './units';
 
 describe('reading checks mirror internal/domain/reading.go', () => {
   it.each([
@@ -143,5 +143,33 @@ describe('a repair recheck in a compatible unit', () => {
     const expected = { value: target, unit: expectedUnit, tolerance: 0 };
     expect(compareToExpected(value, unit, expected)).toBe(result);
     expect(readingGauge(expected, { value, unit })?.outside).toBe(result !== 'within');
+  });
+});
+
+describe('the company display units', () => {
+  it.each([
+    ['degC', 'degF'], ['kPa', 'psig'], ['Pa', 'inWC'], ['uF', 'uF'], ['VAC', 'VAC'],
+  ] as const)('starts %s or %s readings in the requested system', (metric, imperial) => {
+    expect(preferredUnit(metric, 'imperial')).toBe(imperial);
+    expect(preferredUnit(imperial, 'metric')).toBe(metric);
+  });
+
+  it('converts tolerances as differences and never changes the source card', () => {
+    const expected = { value: 68, unit: 'degF' as const, tolerance: 9 };
+    expect(expectedIn(expected, 'degC')).toEqual({ value: 20, unit: 'degC', tolerance: 5 });
+    expect(expectedIn({ value: 20, unit: 'degC' }, 'degF')).toEqual({ value: 68, unit: 'degF' });
+    expect(expectedIn(expected, 'VAC')).toBeNull();
+    expect(expected).toEqual({ value: 68, unit: 'degF', tolerance: 9 });
+    expect(expectedIn({ value: 1, tolerance: 0.1, unit: 'inWC' }, 'Pa')?.tolerance).toBeCloseTo(24.908891);
+  });
+
+  it('puts the dial and delta in meter units but applies the original server boundary', () => {
+    const expected = { value: 68, unit: 'degF' as const, tolerance: 9 };
+    expect(readingGauge(expected, { value: 14, unit: 'degC' }, 'degC')).toMatchObject({
+      status: '1 °C low', expected: { value: 20, tolerance: 5, unit: 'degC' },
+    });
+    const tiny = { value: 1, unit: 'inWC' as const, tolerance: 0 };
+    expect(readingGauge(tiny, { value: 249.0889101, unit: 'Pa' }, 'Pa')?.status).toBe('Within range');
+    expect(readingGauge(tiny, { value: 249.088911, unit: 'Pa' }, 'Pa')?.status).toBe('<0.001 Pa high');
   });
 });

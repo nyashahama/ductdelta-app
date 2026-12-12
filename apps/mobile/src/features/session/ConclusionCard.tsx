@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { Conclusion, StoredStepCard } from '@/api/schemas';
+import { useSignedIn } from '@/auth/session';
 import { color, Icon, Meter, PressableScale, Sheet, Text, type IconName } from '@/ui';
 import { percent } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
@@ -26,11 +27,12 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
   const measurement = responses.find((step) => (step.correctedBy ?? step.response)?.kind === 'reading');
   const observation = responses.find((step) => step.card.kind === 'inspect' && step.response && step.response.kind !== 'skip');
   const reading = measurement?.correctedBy ?? measurement?.response;
-  const expected = measurement?.card.expected;
+  const { tenant } = useSignedIn();
   const measurementSource = measurement?.card.citations[0];
   const observationSource = observation?.card.citations[0];
   const hasFilterImage = /filter/i.test(conclusion.cause);
-  const status = reading?.kind === 'reading' ? readingGauge(expected, reading.quantity)?.status : null;
+  const gauge = reading?.kind === 'reading'
+    ? readingGauge(measurement?.card.expected, reading.quantity, reading.quantity.unit) : null;
 
   return (
     <View style={styles.root} testID="conclusion">
@@ -44,9 +46,9 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
         <Text variant="body" tone="secondary">{card?.instruction || 'Review this finding and confirm the cause before closing.'}</Text>
       </View>
       <View>
-        {reading?.kind === 'reading' ? <EvidenceRow icon="gauge" label={`${responseText(reading)} measured`} value={status} onPress={onEvidence} /> : null}
+        {reading?.kind === 'reading' ? <EvidenceRow icon="gauge" label={`${responseText(reading, tenant.unit_system)} measured`} value={gauge?.status} onPress={onEvidence} /> : null}
         {observation ? <EvidenceRow icon="eye-outline" label={observation.card.title} value={responseText(observation.correctedBy ?? observation.response)} onPress={observationSource ? () => openCitation(observationSource) : onEvidence} /> : null}
-        {expected ? <EvidenceRow icon="book-open-page-variant-outline" label="Expected range" value={rangeText(expected)} onPress={measurementSource ? () => openCitation(measurementSource) : onEvidence} /> : null}
+        {gauge ? <EvidenceRow icon="book-open-page-variant-outline" label="Expected range" value={rangeText(gauge.expected)} onPress={measurementSource ? () => openCitation(measurementSource) : onEvidence} /> : null}
       </View>
       <PressableScale accessibilityRole="button" testID="reject-conclusion" style={styles.alternative} onPress={onAlternative}>
         <Icon name="message-text-outline" size={20} tint={color.action.primary} />

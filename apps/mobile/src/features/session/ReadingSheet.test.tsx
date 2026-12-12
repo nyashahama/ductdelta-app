@@ -1,0 +1,54 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+
+import type { StoredStepCard } from '@/api/schemas';
+
+import { ReadingSheet } from './ReadingSheet';
+
+const card: StoredStepCard = {
+  kind: 'test', title: 'Supply temperature', instruction: 'Read the thermometer',
+  expected: { unit: 'degF', value: 68, tolerance: 9 },
+  seq: 2, step_number: 1, for_seq: 1, safety: [], citations: [], hypotheses: [],
+  unverified_claims: false, safety_added_by_server: false,
+};
+const mockTenant = { unit_system: 'metric' };
+jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ tenant: mockTenant }) }));
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
+jest.mock('@/ui/haptics', () => ({ haptics: { tap: jest.fn(), press: jest.fn() } }));
+jest.mock('react-native-reanimated', () => ({
+  createAnimatedComponent: (component: unknown) => component,
+  useSharedValue: () => ({ set: jest.fn() }),
+  useReducedMotion: () => true,
+  useAnimatedStyle: () => ({}),
+}));
+
+it('uses company units for a new reading and accepts a meter in the other unit', async () => {
+  const submit = jest.fn();
+  await render(<ReadingSheet visible card={card} onClose={jest.fn()} onSubmit={submit} />);
+  expect(screen.getByText('15–25 °C expected')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '°C', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('unit-degF'));
+  expect(screen.getByText('59–77 °F expected')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('key-6'));
+  await fireEvent.press(screen.getByTestId('key-8'));
+  expect(screen.getByText('Within range')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('record-reading'));
+  expect(submit).toHaveBeenCalledWith({ value: 68, unit: 'degF' }, false);
+});
+
+it('keeps a draft and a fixed recheck in their original unit', async () => {
+  const submit = jest.fn();
+  const props = { visible: true, card, onClose: jest.fn(), onSubmit: submit };
+  const view = await render(<ReadingSheet {...props} initialUnit="degF" initialText="68." />);
+  expect(screen.getByRole('button', { name: '°F', selected: true })).toBeOnTheScreen();
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('68.');
+  await view.unmount();
+  await render(<ReadingSheet {...props} fixedUnit="degF" />);
+  expect(screen.queryByTestId('unit-degC')).toBeNull();
+  expect(screen.getByText('59–77 °F expected')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('key-7'));
+  await fireEvent.press(screen.getByTestId('key-0'));
+  await fireEvent.press(screen.getByTestId('record-reading'));
+  expect(submit).toHaveBeenCalledWith({ value: 70, unit: 'degF' }, false);
+});

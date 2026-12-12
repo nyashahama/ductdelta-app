@@ -1,15 +1,16 @@
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useRef, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
+import { useSignedIn } from '@/auth/session';
 import { Button, Chip, color, haptics, Icon, IconButton, PressableScale, Text } from '@/ui';
 
 import { rangeText } from './ReadingInstrument';
 import { CardNotices, Citations } from './StepCardView';
-import { allUnits, checkReading, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge, readingInputText, unitLabel } from './units';
+import { allUnits, checkReading, compatibleUnits, formatNumber, parseReading, preferredUnit, pressKey, readingGauge, readingInputText, unitLabel } from './units';
 
 const keyRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['sign', '0', '.']] as const;
 const keyNames: Record<string, string> = { sign: 'Plus or minus', '.': 'Decimal point' };
@@ -33,20 +34,22 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
+  const { tenant } = useSignedIn();
   const expectedUnit = card.expected?.unit;
+  const suggestedUnit = expectedUnit ? preferredUnit(expectedUnit, tenant.unit_system) : 'VAC';
   const [text, setText] = useState(() => initialText ?? (initial ? readingInputText(initial.value) : ''));
-  const [unit, setUnit] = useState<Unit>(fixedUnit ?? initialUnit ?? initial?.unit ?? expectedUnit ?? 'VAC');
+  const [unit, setUnit] = useState<Unit>(fixedUnit ?? initialUnit ?? initial?.unit ?? suggestedUnit);
   const [confirmed, setConfirmed] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [help, setHelp] = useState(false);
   const [valueWidth, setValueWidth] = useState(0);
   const check = checkReading(text, unit, expectedUnit);
   const value = parseReading(text);
-  const gauge = readingGauge(card.expected, value !== null ? { value, unit } : null);
+  const gauge = readingGauge(card.expected, value !== null ? { value, unit } : null, unit);
   const units = expectedUnit ? compatibleUnits(expectedUnit) : [unit];
   const incompatible = check.kind === 'incompatible';
   const canSubmit = check.kind === 'ok' || (check.kind === 'unusual' && confirmed);
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ScrollViewInstance>(null);
   const available = height - insets.top - Math.max(16, insets.bottom);
   const compact = available < 760;
   const short = available < 610;
@@ -82,7 +85,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
     <View style={[styles.instrument, compact && styles.compactInstrument, short && styles.shortInstrument]}>
       <View style={[styles.context, short && styles.shortContext]}>
         {!short && context ? <Text style={styles.code} numberOfLines={1}>{context}</Text> : null}
-        {card.expected ? <Text variant="footnote" style={styles.light}>{`${rangeText(card.expected)} expected`}</Text> : null}
+        {gauge ? <Text variant="footnote" style={styles.light}>{`${rangeText(gauge.expected)} expected`}</Text> : null}
         {short && status}
       </View>
       <View style={styles.display}>

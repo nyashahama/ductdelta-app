@@ -556,8 +556,15 @@ in place of the dial. Only an explicit record action submits the value.
 The keypad, instrument and correction editor require a unit compatible with
 the measurement, even when offline. A technician can add a note or skip a
 measurement with a reason. Typed answers are available on questions and inspections.
-The instrument and before-and-after repair report use the same conversions
-and tolerance boundary as the server. Preserve the recorded unit on the report.
+For temperature, gauge pressure and differential pressure, start a new
+measurement in the company’s preferred system. The keypad follows the meter
+unit the technician selects, including when a draft resumes. Express the dial,
+expected range and difference in that unit. Convert a tolerance as a difference.
+Compare the unrounded reading against the original range with the same tolerance
+boundary as the server. Keep the entered precision and unit in the visit log
+and transcript, including small nonzero readings. Show the rounded company
+equivalent alongside it when the units differ. Keep a recheck in the first
+reading’s unit.
 
 A technician can correct the last reading or typed answer even after a
 conclusion. Repeated corrections target the original event. Accepting or

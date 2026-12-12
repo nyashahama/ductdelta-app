@@ -1,9 +1,10 @@
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { Quantity, StoredStepCard } from '@/api/schemas';
+import { useSignedIn } from '@/auth/session';
 import { color, Icon, Text } from '@/ui';
 
-import { formatNumber, readingGauge, readingInputText, unitLabel } from './units';
+import { expectedIn, formatNumber, preferredUnit, readingGauge, readingInputText, unitLabel } from './units';
 
 const dial = {
   aqua: '#91F5D0',
@@ -56,7 +57,9 @@ export function ReadingInstrument({ card, reading, online, saved, previous }: {
   const compact = width <= 340 || height < 720 || fontScale > 1.3;
   const size = Math.min(354, width - 40);
   const scale = size / 354;
-  const gauge = readingGauge(card.expected, reading);
+  const { tenant } = useSignedIn();
+  const target = card.expected && preferredUnit(card.expected.unit, tenant.unit_system);
+  const gauge = readingGauge(card.expected, reading, reading?.unit ?? target ?? undefined);
   const point = (fraction: number, radius: number) => {
     const angle = Math.PI * (1 + fraction);
     return { x: size / 2 + Math.cos(angle) * radius * scale, y: (188 + Math.sin(angle) * radius) * scale };
@@ -109,7 +112,7 @@ export function ReadingInstrument({ card, reading, online, saved, previous }: {
           {gauge?.status ? <Text variant="subhead" tone="inverse" align="center" style={styles.bold}>{gauge.status}</Text> : null}
         </View>
       </View>}
-      {card.expected ? <View style={[styles.inline, styles.expected]}><View style={styles.dot} /><Text variant="subhead" style={styles.light}>{`Expected ${rangeText(card.expected)}`}</Text></View> : null}
+      {gauge ? <View style={[styles.inline, styles.expected]}><View style={styles.dot} /><Text variant="subhead" style={styles.light}>{`Expected ${rangeText(gauge.expected)}`}</Text></View> : null}
     </View>
   );
 }
@@ -136,10 +139,12 @@ const styles = StyleSheet.create({
 });
 
 export function ExpectedReading({ card }: { card: StoredStepCard }) {
-  return card.expected ? (
+  const { tenant } = useSignedIn();
+  const expected = card.expected && expectedIn(card.expected, preferredUnit(card.expected.unit, tenant.unit_system));
+  return expected ? (
     <View style={expectedStyles.panel}>
       <Text variant="kicker" style={styles.light}>Expected</Text>
-      <Text variant="display" tone="inverse" align="center">{rangeText(card.expected)}</Text>
+      <Text variant="display" tone="inverse" align="center">{rangeText(expected)}</Text>
     </View>
   ) : null;
 }

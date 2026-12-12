@@ -1,4 +1,4 @@
-import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
+import type { Quantity, StoredStepCard, Tenant, Unit } from '@/api/schemas';
 
 type UnitSpec = {
   dimension: string;
@@ -75,7 +75,25 @@ export function checkReading(text: string, unit: Unit, expected?: Unit): Reading
   return { kind: 'ok' };
 }
 
-export type ExpectedRange = { low: number; high: number; unit: Unit };
+/** Mirrors domain.Quantity.Display. A meter can still use either compatible unit. */
+export function preferredUnit(unit: Unit, system: Tenant['unit_system']): Unit {
+  switch (unitSpecs[unit].dimension) {
+    case 'pressure_gauge': return system === 'metric' ? 'kPa' : 'psig';
+    case 'pressure_diff': return system === 'metric' ? 'Pa' : 'inWC';
+    case 'temperature': return system === 'metric' ? 'degC' : 'degF';
+    default: return unit;
+  }
+}
+
+/** A rounded equivalent for display alongside the original, never for validation or storage. */
+export function companyEquivalent(q: Quantity, system: Tenant['unit_system']): Quantity | null {
+  const unit = preferredUnit(q.unit, system);
+  if (q.unit === unit) return null;
+  const value = readingIn(q, unit);
+  if (value === null) return null;
+  const factor = unit === 'inWC' ? 100 : 10;
+  return { unit, value: Math.sign(value) * Math.round(Math.abs(value) * factor) / factor };
+}
 
 /** Where a reading sits against the card's expected value, for display only. */
 export function compareToExpected(
@@ -145,9 +163,22 @@ export function readingIn(quantity: Quantity, target: Unit): number | null {
   }
 }
 
-/** Provides a single scale for the expected interval and the technician's actual reading. */
-export function readingGauge(expected: StoredStepCard['expected'], reading: Quantity | null) {
-  if (!expected) return null;
+type Expected = NonNullable<StoredStepCard['expected']>;
+
+/** A tolerance is a difference. In particular it never takes the Fahrenheit offset. */
+export function expectedIn(source: Expected, unit: Unit): Expected | null {
+  if (source.unit === unit) return source;
+  const value = readingIn(source, unit);
+  if (value === null) return null;
+  if (source.tolerance === undefined) return { unit, value };
+  const high = readingIn({ unit: source.unit, value: source.value + source.tolerance }, unit);
+  return high === null ? null : { unit, value, tolerance: high - value };
+}
+
+/** Keep the whole dial in one unit, but judge the value on the server's original scale. */
+export function readingGauge(source: StoredStepCard['expected'], reading: Quantity | null, scale?: Unit) {
+  if (!source) return null;
+  const expected = scale ? expectedIn(source, scale) ?? source : source;
   const tolerance = expected.tolerance ?? 0;
   const low = expected.value - tolerance;
   const high = expected.value + tolerance;
@@ -161,16 +192,16 @@ export function readingGauge(expected: StoredStepCard['expected'], reading: Quan
   const minimum = Math.floor(rawMinimum / step) * step;
   const maximum = minimum + Math.max(5, Math.ceil((rawMaximum - minimum) / step)) * step;
   const position = (value: number) => (value - minimum) / (maximum - minimum);
-  let status = null;
-  let outside = false;
-  if (expected.tolerance !== undefined && converted !== null) {
-    const offset = converted < low ? converted - low : converted > high ? converted - high : 0;
-    outside = Math.abs(offset) > 1e-9;
-    status = outside
-      ? `${formatNumber(Math.abs(offset))} ${unitLabel(expected.unit)} ${offset < 0 ? 'low' : 'high'}`
-      : 'Within range';
+  const result = reading && compareToExpected(reading.value, reading.unit, source);
+  const outside = result === 'below' || result === 'above';
+  let status = result === 'within' ? 'Within range' : null;
+  if (outside && converted !== null) {
+    const offset = Math.abs(converted - (result === 'below' ? low : high));
+    const delta = formatNumber(offset);
+    status = `${delta === '0' ? '<0.001' : delta} ${unitLabel(expected.unit)} ${result === 'below' ? 'low' : 'high'}`;
   }
   return {
+    expected,
     minimum,
     maximum,
     expectedBand: [position(low), position(high)] as const,
@@ -180,8 +211,10 @@ export function readingGauge(expected: StoredStepCard['expected'], reading: Quan
   };
 }
 
+const readingFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 });
+
 export function readingInputText(value: number): string {
-  return new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).format(value);
+  return readingFormat.format(value);
 }
 
 /** Nudges the displayed reading without crossing the unit's physical bounds. */

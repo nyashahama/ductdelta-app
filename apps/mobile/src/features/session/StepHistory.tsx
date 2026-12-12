@@ -1,19 +1,21 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import type { Tenant } from '@/api/schemas';
+import { useSignedIn } from '@/auth/session';
 import { Button, color, Icon, PressableScale, space, Text } from '@/ui';
 import { quantityText, skipReasonLabels } from '@/ui/format';
 
 import type { Response, StepRecord } from './model';
 import { stepKindLook } from './StepCardView';
 
-export function responseText(response: Response | null): string {
+export function responseText(response: Response | null, system?: Tenant['unit_system']): string {
   if (!response) {
     return 'No answer';
   }
   switch (response.kind) {
     case 'reading':
-      return quantityText(response.quantity);
+      return quantityText(response.quantity, system);
     case 'answer':
       return [response.choice, response.text].filter(Boolean).join(' · ') || 'Answered';
     case 'skip':
@@ -27,6 +29,7 @@ export function responseText(response: Response | null): string {
 
 /** Earlier steps, newest first, with a way to correct the last answer. */
 export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepRecord[]; correctableSeq: number | null; onCorrect: () => void }) {
+  const { tenant } = useSignedIn();
   const [open, setOpen] = useState(false);
   const answered = steps.filter((s) => s.response).reverse();
   if (answered.length === 0) {
@@ -55,12 +58,12 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepR
               <View style={styles.answer}>
                 <Icon name={look.icon} size={16} tint={color.text.muted} />
                 <Text variant="bodyStrong" style={styles.flex}>
-                  {responseText(effective)}
+                  {responseText(effective, tenant.unit_system)}
                 </Text>
               </View>
               {step.correctedBy ? (
                 <Text variant="footnote" tone="muted" style={styles.struck}>
-                  {`Was ${responseText(step.response)}`}
+                  {`Was ${responseText(step.response, tenant.unit_system)}`}
                 </Text>
               ) : null}
             </View>

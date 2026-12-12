@@ -39,7 +39,7 @@ export default function FixRecordScreen() {
   const { calendarDate, relativeTime } = useWorkTime();
   const { id, view, fromHistory } = useLocalSearchParams<{ id: string; view?: 'edit' | 'transcript'; fromHistory?: string }>();
   const api = useApi();
-  const { user } = useSignedIn();
+  const { user, tenant } = useSignedIn();
   const { cache } = useData();
   const online = useOnline();
   const handoff = useServiceSummary();
@@ -104,8 +104,8 @@ export default function FixRecordScreen() {
                   <View style={styles.stepText}>
                     <Text variant="bodyStrong">{step.card.title}</Text>
                     <Text variant="callout" tone="secondary">{step.card.instruction}</Text>
-                    {step.response ? <Text variant="subhead">{responseText(step.correctedBy ?? step.response)}</Text> : null}
-                    {step.correctedBy ? <Text variant="footnote" tone="secondary">{`Earlier answer: ${responseText(step.response)}`}</Text> : null}
+                    {step.response ? <Text variant="subhead">{responseText(step.correctedBy ?? step.response, tenant.unit_system)}</Text> : null}
+                    {step.correctedBy ? <Text variant="footnote" tone="secondary">{`Earlier answer: ${responseText(step.response, tenant.unit_system)}`}</Text> : null}
                     {step.card.citations.map((citation) => (
                       <Button key={citation.id} icon="book-open-variant" label={citation.label || citation.claim} variant="quiet" onPress={() => {
                         if (citation.source === 'fix_record') {

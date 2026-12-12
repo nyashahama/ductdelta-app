@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { JobDetail, Quantity, StoredStepCard } from '@/api/schemas';
+import type { JobDetail } from '@/api/schemas';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession, visitPreview } from '@/features/session/model';
@@ -22,9 +22,9 @@ import { useWorkTime } from '@/ui/useWorkTime';
 
 import { useWorkday } from './Workday';
 
-function Scale({ expected, reading }: { expected: NonNullable<StoredStepCard['expected']>; reading: Quantity }) {
-  const gauge = readingGauge(expected, reading);
+function Scale({ gauge }: { gauge: ReturnType<typeof readingGauge> }) {
   if (!gauge || gauge.marker === null) return null;
+  const { expected } = gauge;
   const [start, end] = gauge.expectedBand;
   const low = formatNumber(expected.value - (expected.tolerance ?? 0));
   const high = formatNumber(expected.value + (expected.tolerance ?? 0));
@@ -66,7 +66,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const draft = draftForCard(saved, card?.seq);
   const value = draft && parseReading(draft.text);
   const reading = draft && value !== null ? { value, unit: draft.unit } : null;
-  const gauge = readingGauge(card?.expected, reading);
+  const gauge = readingGauge(card?.expected, reading, reading?.unit);
   const stamp = draft?.savedAt ?? events.at(-1)?.created_at;
   const sync = useSyncState();
   const synced = online && !sync.pending && !sync.needsAttention;
@@ -128,7 +128,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
             <View style={[styles.reading, small && { minHeight: 50 }]}>
               <Text variant="display" numberOfLines={1} adjustsFontSizeToFit style={styles.shrink}>{draft.text}</Text>
               <Text variant="smallStrong" tone="secondary">{unitLabel(draft.unit)}</Text>
-              {card?.expected && fontScale < 1.4 && draft.text.length <= 6 && <Scale expected={card.expected} reading={reading} />}
+              {card?.expected && fontScale < 1.4 && draft.text.length <= 6 && <Scale gauge={gauge} />}
             </View>
             <Text variant="smallStrong" tone="secondary">{gauge?.status?.replace(/ high$/, ' above the expected range').replace(/ low$/, ' below the expected range') ?? 'Saved on this phone'}</Text>
           </> : <Text tone="secondary">{preview.detail}</Text>}

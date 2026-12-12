@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Quantity, StoredStepCard } from '@/api/schemas';
 import type { SessionView } from '@/features/session/model';
 import { rangeText } from '@/features/session/ReadingInstrument';
-import { compareToExpected, readingIn, readingInputText, unitLabel } from '@/features/session/units';
+import { compareToExpected, expectedIn, readingInputText, unitLabel } from '@/features/session/units';
 import { color, Icon, palette, Text } from '@/ui';
 
 import { readRecheck } from './recheck';
@@ -20,11 +20,11 @@ export function lastRepairReading(session: SessionView): Evidence | null {
 
 export function RepairEvidence({ evidence, notes }: { evidence: Evidence; notes?: string | null }) {
   const { card, quantity } = evidence;
-  const range = card.expected && readingIn(quantity, card.expected.unit) !== null ? card.expected : null;
+  const range = card.expected && expectedIn(card.expected, quantity.unit);
   const after = readRecheck(notes, card.seq, quantity);
-  const upper = range ? readingIn({ unit: range.unit, value: range.value + (range.tolerance ?? 0) }, quantity.unit) ?? 0 : 0;
+  const upper = range ? range.value + (range.tolerance ?? 0) : 0;
   const max = Math.max(Math.abs(quantity.value), Math.abs(upper), Math.abs(after ?? 0), 0.001);
-  const state = after === null ? null : compareToExpected(after, quantity.unit, range);
+  const state = after === null ? null : compareToExpected(after, quantity.unit, card.expected);
   const status = state === 'within' ? 'Within range' : state === 'below' ? 'Below range' : state === 'above' ? 'Above range' : 'Expected';
   const positive = state === 'within';
   const signed = quantity.value < 0 || (after !== null && after < 0);

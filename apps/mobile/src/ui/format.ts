@@ -1,5 +1,5 @@
-import type { JobStatus, Outcome, Quantity, SessionStatus } from '@/api/schemas';
-import { formatNumber, unitLabel } from '@/features/session/units';
+import type { JobStatus, Outcome, Quantity, SessionStatus, Tenant } from '@/api/schemas';
+import { companyEquivalent, readingInputText, unitLabel } from '@/features/session/units';
 
 import type { ChipTone } from './Chip';
 import type { IconName } from './Icon';
@@ -41,8 +41,10 @@ export function outcomeLook(outcome: Outcome | null | undefined): { label: strin
   }
 }
 
-export function quantityText(q: Quantity): string {
-  return `${formatNumber(q.value)} ${unitLabel(q.unit)}`;
+export function quantityText(q: Quantity, system?: Tenant['unit_system']): string {
+  const entered = `${readingInputText(q.value)} ${unitLabel(q.unit)}`;
+  const other = system && companyEquivalent(q, system);
+  return other ? `${entered} (${other.value} ${unitLabel(other.unit)})` : entered;
 }
 
 export function percent(value: number): string {
