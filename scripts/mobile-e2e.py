@@ -260,6 +260,50 @@ def manual_visit(page, context):
     assert len(next_job.inner_text()) > len("Next visit") + 5
     shot(page, "20e-next-visit")
     audit(page, "next visit")
+    return job["asset_id"]
+
+
+def review_refused_report(page, context, replacement):
+    step("recover a refused offline report on the job where the equipment changed")
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    job_id = "01999724-7596-7707-8a20-fd53f31d5841"
+    api("POST", "/v1/jobs", token, {
+        "id": job_id, "asset_id": day["asset"], "reported_fault": "Airflow at reception",
+    })
+    job_path = f"/v1/jobs/{job_id}"
+    _, job = api("GET", job_path, token)
+    page.goto(f"{base}/job/{job_id}/close")
+    expect(page.get_by_test_id("fix-action")).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Keep job open").click()
+    expect(page.get_by_test_id("close-without-session")).to_be_visible(timeout=WAIT)
+    page.get_by_test_id("close-without-session").click()
+    context.set_offline(True)
+    expect(page.get_by_test_id("submit-fix")).to_contain_text("Save on this phone", timeout=WAIT)
+    page.get_by_test_id("fix-root-cause").fill("Loose grille")
+    page.get_by_test_id("fix-action").fill("Secured reception air grille")
+    page.get_by_test_id("submit-fix").click()
+    page.get_by_test_id("back-to-jobs").click(timeout=WAIT)
+    api("PATCH", job_path, token, {"asset_id": replacement}, {"If-Match": f'"{job["version"]}"'})
+    context.set_offline(False)
+    page.goto(base + "/")
+    row = page.get_by_test_id(f"job-{job_id}")
+    expect(row).to_contain_text("Report needs review", timeout=WAIT)
+    row.click()
+    expect(page.get_by_test_id("close-without-session")).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name=re.compile("^Review unsent report")).click()
+    expect(page.get_by_text("Secured reception air grille", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("attention-retry")).to_have_count(0)
+    shot(page, "20f-refused-report")
+    audit(page, "review unsent report")
+    _, changed = api("GET", job_path, token)
+    assert changed["status"] == "open" and changed["asset_id"] == replacement
+    assert not changed.get("fix_record_id")
+    page.get_by_test_id("attention-discard").click()
+    page.get_by_test_id("confirm-discard").click()
+    expect(page.get_by_text("Nothing needs you")).to_be_visible(timeout=WAIT)
+    page.go_back()
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Review unsent report", exact=True)).to_have_count(0)
 
 
 def field_day(page, context):
@@ -886,7 +930,8 @@ def field_day(page, context):
     shot(page, "20b-fix-record")
     audit(page, "fix record view")
 
-    manual_visit(page, context)
+    replacement = manual_visit(page, context)
+    review_refused_report(page, context, replacement)
 
     step("create a job with no signal")
     page.goto(base + "/")

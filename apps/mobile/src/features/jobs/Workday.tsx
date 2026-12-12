@@ -7,7 +7,7 @@ import { useRepairIndex } from '@/features/fix/repairIndex';
 import { useOutboxRows } from '@/offline/useOutbox';
 
 import { resumeTarget, workday } from './day';
-import { hasPendingAbandon, hasPendingClose } from './jobView';
+import { hasPendingAbandon, hasPendingClose, refusedReport } from './jobView';
 import { useJobDetails, useJobs, useLibraryPrefetch, useMergedJobs } from './queries';
 
 function useDayData() {
@@ -32,7 +32,7 @@ function useDayData() {
     const active = session?.status === 'active' || session?.status === 'concluded';
     const mine = job.local || (job.assigned_to === user.id && (!detail || detail.assigned_to === user.id));
     const hasRepairDraft = !!mine && !!(active ? repairs?.session[session.id] : repairs?.job[job.id]);
-    const item = { ...job, draftSite, hasRepairDraft };
+    const item = { ...job, draftSite, hasRepairDraft, refusedReport: refusedReport(detail ?? job, rows) };
     if (detail && hasPendingAbandon(detail, rows)) return { ...item, pending: 'abandon' as const };
     return detail && hasPendingClose(detail, rows) ? { ...item, pending: 'close' as const } : item;
   });

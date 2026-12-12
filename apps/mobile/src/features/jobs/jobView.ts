@@ -1,11 +1,19 @@
 import type { JobDetail, Session, User } from '@/api/schemas';
 import { parseBody, UnitPreviewSchema, type OutboxRow, type UnitPreview } from '@/offline/outbox';
 
-export function hasPendingClose(job: JobDetail, rows: OutboxRow[]) {
-  const session = job.session;
-  return rows.some(row => row.status !== 'needs_attention' && row.method === 'POST' &&
-    (row.path === `/v1/jobs/${job.id}/close` ||
-      (session?.job_id === job.id && row.path === `/v1/sessions/${session.id}/close`)));
+type Visit = Pick<JobDetail, 'id' | 'session'>;
+
+function closesVisit(job: Visit, row: OutboxRow) {
+  return row.method === 'POST' && (row.path === `/v1/jobs/${job.id}/close` ||
+    (job.session?.job_id === job.id && row.path === `/v1/sessions/${job.session.id}/close`));
+}
+
+export function hasPendingClose(job: Visit, rows: OutboxRow[]) {
+  return rows.some(row => row.status !== 'needs_attention' && closesVisit(job, row));
+}
+
+export function refusedReport(job: Visit, rows: OutboxRow[]) {
+  return rows.find(row => row.status === 'needs_attention' && closesVisit(job, row))?.id;
 }
 
 export function hasPendingAbandon(job: JobDetail, rows: OutboxRow[]) {
@@ -45,6 +53,7 @@ export type JobView = {
   /** The server has not confirmed this job yet. */
   local: boolean;
   rejectedChange?: string;
+  refusedReport?: string;
   /** A unit chosen on this phone that is still waiting to send. */
   pendingAsset: PendingAsset | null;
   /** A close-out saved on this phone that is still waiting to send. */
@@ -86,7 +95,7 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
   const pendingAbandon = hasPendingAbandon(job, rows);
   const pendingCancel = rows.some((r) => r.method === 'POST' && r.path === `/v1/jobs/${id}/cancel` && r.status !== 'needs_attention');
   const rejectedChange = !server && creation?.status === 'needs_attention' ? creation.id : undefined;
-  return { job, local: !server, rejectedChange, pendingAsset, pendingClose, pendingCancel, pendingAbandon, offlineCopy: server?._offline?.savedAt ?? null };
+  return { job, local: !server, rejectedChange, refusedReport: refusedReport(job, rows), pendingAsset, pendingClose, pendingCancel, pendingAbandon, offlineCopy: server?._offline?.savedAt ?? null };
 }
 
 /** The team list includes jobs whose diagnosis and close-out belong to someone else. */

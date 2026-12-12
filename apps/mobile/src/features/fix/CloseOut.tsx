@@ -104,6 +104,10 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
   }
 
   const guided = symptom === 'hidden';
+  function keepOpen() {
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/job/[id]', params: { id: context.id } });
+  }
   return (
     <>
       <Stack.Screen options={{ title: guided ? 'Review repair' : (siteName ?? 'Close job') }} />
@@ -114,7 +118,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
             {status === 'failed' && <Banner tone="danger">Could not save this draft. Keep the report open and check your phone’s storage.</Banner>}
             {error ? <Banner tone="danger">{error}</Banner> : null}
             <Button label={online ? submitLabel : 'Save on this phone'} iconRight={guided ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
-            {!guided ? <Button label="Keep job open" variant="quiet" block disabled={busy} onPress={() => router.back()} /> : null}
+            {!guided ? <Button label="Keep job open" variant="quiet" block disabled={busy} onPress={keepOpen} /> : null}
           </>
         }
       >
@@ -169,7 +173,7 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
       <Screen topInset={false} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
           <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
-          <Button label="Back to jobs" variant="quiet" block onPress={() => router.dismissAll()} testID="back-to-jobs" />
+          <Button label="Back to jobs" variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" />
         </>
       }>
         <Card tone="canvas" style={styles.receipt} testID="fix-done">

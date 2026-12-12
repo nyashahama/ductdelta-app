@@ -7,7 +7,7 @@ import { Photo } from '@/ui/Photo';
 import { jobStatusLook } from '@/ui/format';
 
 import { jobLabel } from './day';
-import type { JobListItem } from './queries';
+import type { JobListItem } from './queuedJobs';
 
 export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; detail?: Cached<JobDetail>; onPress: () => void; reference?: string }) {
   const { site, title, subtitle, state: current } = jobLabel(job, detail);
@@ -21,7 +21,7 @@ export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; 
         <Text variant="headline">{title}</Text>
         <Text variant="subhead" tone="secondary">{subtitle}</Text>
         {reference ? <Text variant="footnote" tone="secondary">{reference}</Text> : null}
-        {state ? <Tag label={state} tone={job.local === 'rejected' ? 'danger' : job.pending || job.local || job.pendingAsset ? 'dark' : 'brand'} /> : null}
+        {state ? <Tag label={state} tone={job.local === 'rejected' || (job.refusedReport && !job.pending) ? 'danger' : job.pending || job.local || job.pendingAsset ? 'dark' : 'brand'} /> : null}
       </View>
       <Icon name="chevron-right" size={18} tint={color.text.muted} />
     </PressableScale>

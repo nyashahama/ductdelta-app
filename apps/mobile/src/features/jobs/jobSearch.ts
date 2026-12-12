@@ -4,7 +4,7 @@ import type { OutboxRow } from '@/offline/outbox';
 import type { SiteChoice } from '@/offline/siteDrafts';
 
 import { hasPendingAbandon, hasPendingClose } from './jobView';
-import { mergeJobs, type JobListItem } from './queries';
+import { mergeJobs, type JobListItem } from './queuedJobs';
 
 export type Scope = 'me' | 'anyone';
 

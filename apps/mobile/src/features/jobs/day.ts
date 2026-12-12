@@ -2,7 +2,7 @@ import type { Job, JobDetail } from '@/api/schemas';
 
 import { equipmentName, jobStatusLook } from '@/ui/format';
 
-import type { JobListItem } from './queries';
+import type { JobListItem } from './queuedJobs';
 
 export function distinctJobs(pages: { items: Job[] }[]) {
   const unique = new Map<string, Job>();
@@ -55,6 +55,7 @@ export function jobLabel(job: JobListItem, detail?: JobDetail) {
   const state = job.local === 'rejected' ? 'Not accepted' :
     job.pending === 'abandon' ? 'Ending diagnosis · Waiting to send' :
     job.pending === 'cancel' ? 'Cancelling · Waiting to send' : job.pending ? 'Closing · Waiting to send' :
-    job.hasRepairDraft ? 'Repair draft' : job.local || job.pendingAsset ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
+    job.refusedReport ? 'Report needs review' : job.hasRepairDraft ? 'Repair draft' :
+    job.local || job.pendingAsset ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
   return { title, subtitle, state, site };
 }

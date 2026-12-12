@@ -27,6 +27,7 @@ it('never resumes a job after local close, cancellation, or stale session detail
 it('identifies unfinished repairs until a pending or refused close takes priority', () => {
   const draft = { ...visit, hasRepairDraft: true };
   expect(jobLabel(draft).state).toBe('Repair draft');
+  expect(jobLabel({ ...draft, refusedReport: 'change' }).state).toBe('Report needs review');
   expect(jobLabel({ ...draft, pending: 'close' }).state).toBe('Closing · Waiting to send');
   expect(jobLabel({ ...draft, local: 'rejected' }).state).toBe('Not accepted');
 });

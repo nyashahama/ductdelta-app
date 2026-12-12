@@ -178,7 +178,7 @@ export default function JobDetailScreen() {
           </>
         }
       >
-        <SyncBanner />
+        <SyncBanner refusedReport={view.refusedReport} />
         {view.offlineCopy ? (
           <Banner tone="info" icon="cloud-off-outline">
             {`Showing the copy saved ${relativeTime(view.offlineCopy).toLowerCase()}.`}

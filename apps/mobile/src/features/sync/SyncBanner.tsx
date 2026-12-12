@@ -15,14 +15,14 @@ function plural(n: number, word: string): string {
  * Persistent connection and outbox status (design/09-interaction.md): calm
  * while things send, loud only when a change needs a person.
  */
-export function SyncBanner() {
+export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
   const online = useOnline();
   const sync = useSyncState();
   const { engine } = useData();
   const now = useNow(sync.phase === 'backoff');
 
   let tone: 'offline' | 'sending' | 'retry' | 'attention' | null = null;
-  if (sync.needsAttention > 0) {
+  if (refusedReport || sync.needsAttention > 0) {
     tone = 'attention';
   } else if (!online || sync.phase === 'offline') {
     tone = 'offline';
@@ -39,11 +39,13 @@ export function SyncBanner() {
   const content = {
     attention: {
       icon: 'alert-circle-outline' as const,
-      title: `${plural(sync.needsAttention, 'change')} need${sync.needsAttention === 1 ? 's' : ''} attention`,
-      detail: sync.needsAttention === 1 ? 'The server did not accept it. Tap to review.' : 'The server did not accept them. Tap to review.',
+      title: refusedReport ? 'Review unsent report' : `${plural(sync.needsAttention, 'change')} need${sync.needsAttention === 1 ? 's' : ''} attention`,
+      detail: refusedReport ? 'This report is still on your phone. Check why it didn’t send.' : sync.needsAttention === 1 ? 'The server did not accept it. Tap to review.' : 'The server did not accept them. Tap to review.',
       bg: color.danger.bg,
       fg: color.danger.text,
-      onPress: () => router.push('/sync/attention'),
+      onPress: () => router.push(refusedReport
+        ? { pathname: '/sync/attention', params: { change: refusedReport } }
+        : '/sync/attention'),
     },
     offline: {
       icon: 'cloud-off-outline' as const,

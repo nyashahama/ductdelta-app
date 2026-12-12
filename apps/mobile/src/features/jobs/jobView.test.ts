@@ -2,7 +2,7 @@ import type { JobDetail } from '@/api/schemas';
 import type { OutboxRow } from '@/offline/outbox';
 
 import { jobActions, jobView, sessionRestriction } from './jobView';
-import { localJobs, mergeJobs } from './queries';
+import { localJobs, mergeJobs } from './queuedJobs';
 
 const jobId = '0190a6e4-0000-7000-8000-000000000001';
 const assetId = '0190a6e4-0000-7000-8000-000000000002';
@@ -76,6 +76,18 @@ describe('jobView', () => {
     expect(jobView(jobId, job, [close])?.pendingClose).toBe(true);
     expect(jobView(jobId, server, [close])?.pendingClose).toBe(false);
     expect(jobView(jobId, job, [{ ...close, status: 'needs_attention' }])?.pendingClose).toBe(false);
+  });
+
+  it('surfaces refused manual and guided reports on the correct job without blocking the visit', () => {
+    const manual = row(1, 'POST', `/v1/jobs/${jobId}/close`, {}, jobId, 'needs_attention');
+    const guided = row(2, 'POST', '/v1/sessions/s/close', {}, 's', 'needs_attention');
+    const active: JobDetail = { ...server, status: 'in_progress',
+      session: { id: 's', job_id: jobId, created_at: server.opened_at, status: 'active' } };
+    expect(jobView(jobId, server, [manual])?.refusedReport).toBe(manual.id);
+    expect(jobView(jobId, active, [guided])?.refusedReport).toBe(guided.id);
+    expect(jobView(jobId, server, [guided])?.refusedReport).toBeUndefined();
+    expect(jobView(jobId, active, [{ ...guided, status: 'pending' }])?.refusedReport).toBeUndefined();
+    expect(jobActions(jobView(jobId, active, [guided])!, { role: 'tech', id: 't' }).open).toBe(true);
   });
 
   it('notices a queued cancellation until the server refuses it', () => {

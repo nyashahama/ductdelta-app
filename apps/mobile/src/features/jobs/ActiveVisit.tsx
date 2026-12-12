@@ -47,7 +47,7 @@ function Scale({ expected, reading }: { expected: NonNullable<StoredStepCard['ex
 }
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
-  const { upcoming, repairs, rows, setOverview, resume } = useWorkday();
+  const { upcoming, current, repairs, rows, setOverview, resume } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
@@ -109,7 +109,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
         </PressableScale>
       </View>
       <View style={[styles.panel, (small || width < 375) && styles.compact]}>
-        <SyncBanner />
+        <SyncBanner refusedReport={current?.refusedReport} />
         {card && card.safety.length > 0 && <SafetyNote card={card} />}
         <PressableScale testID="visit-preview" style={[styles.task, small && { padding: 14, gap: 4 }]} onPress={draft
           ? () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: 'resume' } }) : proceed}

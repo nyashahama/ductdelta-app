@@ -136,6 +136,7 @@ export default function AttentionScreen() {
   const [discarding, setDiscarding] = useState<OutboxRow | null>(null);
   if (failed) return <StorageUnavailable retry={retryStorage} />;
   const attention = rows.filter((r) => r.status === 'needs_attention');
+  if (change) attention.sort((a, b) => Number(b.id === change) - Number(a.id === change));
 
   async function retry(row: OutboxRow) {
     if (!await outbox.retry(row.id)) {

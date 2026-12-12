@@ -387,6 +387,11 @@ Restore job actions once the server confirms or refuses the change.
 A lead or admin can see team jobs. Only the assignee gets a shortcut to
 continue a diagnosis or close the job. A refused job opens the change that
 needs review. A rejected unit change leaves the confirmed unit in place.
+Mark a refused manual or current session report on Day. On that job and
+active visit, open the exact unsent report first, with its details expanded.
+Keep the visit available while the technician reviews the refusal.
+A manual report opened directly can return to its job before submission
+and to Day from the receipt, even without navigation history.
 Day, job details and repair forms use the same pending unit and site, even
 if the assignment outlives the cached directory. Only the ID is sent in
 the job update. While replacing a unit, wait for confirmation
