@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View, type TextInputInstance, type ViewInstance } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type TextInputInstance, type ViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch } from '@/ui';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 import { RepairSection, useNewEntry, type Reveal } from './RepairSection';
 import { enteredCodes, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm } from './fixForm';
@@ -30,6 +31,10 @@ function useSection(attempt: FixErrors, field: 'parts' | 'refrigerant' | 'fault_
 }
 
 export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+  const { fontScale } = useWindowDimensions();
+  const keyboard = useKeyboardOpen();
+  // Leave room for 99999999.99, both input borders and the text padding.
+  const column = { flexBasis: 112 * fontScale + 2 * space.lg + 4, flexGrow: 1, flexShrink: 1 };
   const code = form.pendingCode ?? '';
   const first = useRef<TextInputInstance>(null);
   const firstField = useRef<ViewInstance>(null);
@@ -43,6 +48,15 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
     first.current?.focus();
     reveal(firstField.current);
   }, [submitted, reveal]);
+
+  useEffect(() => {
+    // On Android the keyboard can resize the form after the initial focus.
+    if (!keyboard) return;
+    const frame = requestAnimationFrame(() => {
+      if (first.current?.isFocused()) reveal(firstField.current);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [keyboard, reveal]);
 
   function rowError(section: 'parts' | 'refrigerant', key: string, field: string) {
     const error = errors[section];
@@ -98,7 +112,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
         onChangeText={(text) => set({ root_cause: text })}
         multiline
         maxLength={fixLimits.root_cause}
-        placeholder="e.g. Run capacitor failed open"
+        placeholder={errors.root_cause ? undefined : 'e.g. Run capacitor failed open'}
         ref={firstKey === 'root_cause' ? first : undefined}
         fieldRef={firstKey === 'root_cause' ? firstField : undefined}
         error={errors.root_cause}
@@ -112,11 +126,11 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
         onChangeText={(text) => set({ action: text })}
         multiline
         maxLength={fixLimits.action}
-        placeholder="e.g. Replaced the capacitor and confirmed amp draw"
+        placeholder={errors.action ? undefined : 'e.g. Replaced the capacitor and confirmed amp draw'}
         ref={firstKey === 'action' ? first : undefined}
         fieldRef={firstKey === 'action' ? firstField : undefined}
         error={errors.action}
-        style={styles.actionInput}
+        style={errors.action ? styles.causeInput : styles.actionInput}
         testID="fix-action"
       />
 
@@ -138,7 +152,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
                 <IconButton disabled={busy} icon="trash-can-outline" label={`Remove part ${index + 1}`} onPress={() => set({ parts: form.parts.filter((p) => p.key !== part.key) })} />
               </View>
               <View style={styles.pair}>
-                <View style={styles.wide}>
+                <View style={column}>
                   <TextField
                     editable={!busy}
                     label="Part number"
@@ -150,7 +164,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
                     maxLength={fixLimits.partNumber}
                   />
                 </View>
-                <View style={styles.narrow}>
+                <View style={column}>
                   <TextField
                     editable={!busy}
                     label="Qty"
@@ -213,7 +227,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
                 placeholder="R-410A"
               />
               <View style={styles.pair}>
-                <View style={styles.flex}>
+                <View style={column}>
                   <TextField
                     editable={!busy}
                     label="Recovered (lb)"
@@ -224,7 +238,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
                     inputMode="decimal"
                   />
                 </View>
-                <View style={styles.flex}>
+                <View style={column}>
                   <TextField
                     editable={!busy}
                     label="Charged (lb)"
@@ -328,7 +342,5 @@ const styles = StyleSheet.create({
   rowCard: { gap: space.md, padding: space.lg, borderRadius: radius.card, backgroundColor: color.bg.surface },
   rowHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: -space.sm },
   bold: { fontWeight: '700' },
-  pair: { flexDirection: 'row', gap: space.md },
-  wide: { flex: 2 },
-  narrow: { flex: 1 },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
 });

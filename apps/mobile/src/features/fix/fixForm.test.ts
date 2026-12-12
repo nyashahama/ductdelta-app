@@ -118,6 +118,18 @@ describe('helpers', () => {
   });
 });
 
+it.each([
+  ['0', /at least 0[.]01/],
+  ['12,456', /decimal/],
+  ['1e3', /decimal/],
+  ['100000000', /99,999,999[.]99/],
+] as const)('guides a technician correcting a quantity of %s', (quantity, guidance) => {
+  const form = { ...filled, parts: [{ ...filled.parts[0]!, quantity }] };
+  const issue = validateFix(form, { symptomRequired: false }).parts;
+  expect(issue?.field).toBe('quantity');
+  expect(issue?.message).toMatch(guidance);
+});
+
 it.each(['0', '1.001', '100000000', '-2', '1e3', '9'.repeat(320)])('refuses a server-invalid part quantity %s', quantity => {
   const form = { ...filled, parts: [{ ...filled.parts[0]!, quantity }] };
   expect(validateFix(form, { symptomRequired: false }).parts).toBeTruthy();

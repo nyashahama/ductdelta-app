@@ -16,8 +16,9 @@ export function useRepairScroll() {
     const viewport = scroll.getBoundingClientRect();
     const box = target.getBoundingClientRect();
     if (!viewport.height || !box.height) return;
-    const start = box.top - viewport.top - space.lg;
-    const end = box.bottom - viewport.bottom + space.lg;
+    const spaceAround = Math.min(space.lg, Math.max(0, (viewport.height - box.height) / 2));
+    const start = box.top - viewport.top - spaceAround;
+    const end = box.bottom - viewport.bottom + spaceAround;
     const delta = Math.min(start, Math.max(0, end));
     if (Math.abs(delta) > 1) scroll.scrollTo({ y: Math.max(0, scroll.scrollTop + delta), animated: !reduced });
   }, [reduced]);

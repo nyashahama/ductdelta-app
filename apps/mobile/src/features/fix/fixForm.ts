@@ -96,7 +96,9 @@ export function validateFix(form: FixForm, { symptomRequired }: { symptomRequire
     if (!part_number.trim()) {
       errors.parts = { key, field: 'part_number', message: 'Enter a part number or remove this part.' };
     } else if (qty === null || qty <= 0 || qty > 99_999_999.99) {
-      errors.parts = { key, field: 'quantity', message: 'Use 0.01 to 99,999,999.99 with up to two decimal places.' };
+      const message = qty === null ? 'Use up to 2 decimal places.'
+        : qty <= 0 ? 'Use at least 0.01.' : 'Maximum 99,999,999.99.';
+      errors.parts = { key, field: 'quantity', message };
     }
     if (errors.parts) break;
   }

@@ -792,7 +792,9 @@ refrigerant entry, show the new row. If the row is taller than the
 available space, prioritise its first field. On a failed save, show the
 first invalid input with its label and explanation when they fit. Remove
 deleted inputs immediately so the next edit goes to the replacement.
-Keep the view still while the technician types.
+When the keyboard opens, recheck the space for the focused field. Give
+part and refrigerant fields separate lines when the largest valid amounts
+would be cut off. Keep the view still while the technician types.
 Use short summaries on collapsed sections only.
 Keep a dark surface behind white visit text while a photo loads or is unavailable.
 
