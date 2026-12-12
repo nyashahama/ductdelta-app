@@ -704,7 +704,11 @@ when expiry cleared the job cache before replay. Never apply a close
 receipt for a different job from the saved session.
 
 When saving a repair, expand the affected section and focus the first
-invalid field. Accept a decimal point or comma. Check the server's part
+invalid field. Let the technician close it and reopen it on another failed
+save. Keep it open as the field is corrected. Clear resolved warnings
+while typing. Validate every entry on Save. A previous attempt must not
+mark a new part or refrigerant row as invalid.
+Accept a decimal point or comma. Check the server's part
 and refrigerant limits and two-decimal precision on the phone. A refrigerant
 entry needs a positive amount recovered or charged. Include the last typed
 fault code on save even when the technician has not pressed Add.

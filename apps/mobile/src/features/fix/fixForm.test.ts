@@ -1,4 +1,4 @@
-import { emptyFix, fixFromAcceptedDraft, fixFromDraft, fsmPreview, normalizeRefrigerant, toFixInput, validateFix, type FixForm } from './fixForm';
+import { emptyFix, fixFromAcceptedDraft, fixFromDraft, fsmPreview, normalizeRefrigerant, remainingFixErrors, toFixInput, validateFix, type FixForm } from './fixForm';
 
 const filled: FixForm = {
   ...emptyFix(),
@@ -34,6 +34,20 @@ describe('validateFix', () => {
       refrigerant: { key: 'b', field: 'refrigerant', message: expect.any(String) },
     });
   });
+});
+
+it('keeps feedback on the submitted rows and waits to flag a new part or refrigerant entry', () => {
+  const blankPart = { key: 'first', part_number: '', description: '', quantity: '1' };
+  const blankGas = { key: 'gas', refrigerant: '', recovered: '0', charged: '0' };
+  const form = { ...emptyFix(), parts: [blankPart], refrigerant: [blankGas] };
+  const check = (report: FixForm) => validateFix(report, { symptomRequired: true });
+  const submitted = check(form);
+  expect(remainingFixErrors(form, submitted)).toEqual(submitted);
+  const changed = { ...filled, symptom: 'No cooling', parts: [{ ...blankPart, key: 'second' }], refrigerant: [{ ...blankGas, key: 'other' }] };
+  expect(remainingFixErrors(changed, submitted)).toEqual({});
+  expect(check(changed)).toMatchObject({ parts: { key: 'second' }, refrigerant: { key: 'other' } });
+  expect(remainingFixErrors(changed, check(changed))).toEqual(check(changed));
+  expect(remainingFixErrors({ ...changed, root_cause: '' }, { action: 'Say what you did.' })).toEqual({});
 });
 
 describe('toFixInput', () => {

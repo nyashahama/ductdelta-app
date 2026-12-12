@@ -5,7 +5,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch } from '@/ui';
 
 import { RepairSection, type Reveal } from './RepairSection';
-import { enteredCodes, fixLimits, rowKey, validateFix, type FixErrors, type FixForm } from './fixForm';
+import { enteredCodes, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm } from './fixForm';
 
 type Props = {
   form: FixForm;
@@ -21,12 +21,20 @@ type Props = {
 
 const layout = LinearTransition.duration(200).reduceMotion(ReduceMotion.System);
 
+// A new Save attempt can open a closed section. Keep it open as the error
+// clears and let the technician close it again, even with an invalid entry.
+function useSection(attempt: FixErrors, field: 'parts' | 'refrigerant' | 'fault_codes', initiallyOpen = false) {
+  const [choice, choose] = useState({ expanded: initiallyOpen || !!attempt[field], attempt });
+  const expanded = choice.expanded || (choice.attempt !== attempt && !!attempt[field]);
+  return { expanded, toggle: () => choose({ expanded: !expanded, attempt }) };
+}
+
 export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
   const code = form.pendingCode ?? '';
   const first = useRef<TextInputInstance>(null);
   const formTop = useRef(0);
   const reveal: Reveal = (y, height, adding) => onReveal(formTop.current + y, height, adding);
-  const errors = Object.keys(submitted).length ? validateFix(form, { symptomRequired: symptom === 'required' }) : {};
+  const errors = remainingFixErrors(form, submitted);
   const firstKey = Object.keys(errors)[0];
   useEffect(() => {
     // Focus only on a save attempt. Typing must not jump to the next field.
@@ -38,10 +46,9 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
     if (error?.key !== key || error.field !== field) return {};
     return { ref: firstKey === section ? first : undefined, error: error.message };
   }
-  const [gas, setGas] = useState(false);
-  const [materials, setMaterials] = useState(false);
-  const [codes, setCodes] = useState(!!code);
-  const showCodes = codes || !!errors.fault_codes;
+  const gas = useSection(submitted, 'refrigerant');
+  const materials = useSection(submitted, 'parts');
+  const codes = useSection(submitted, 'fault_codes', !!code);
   const [part] = form.parts;
   const materialsText = form.parts.length > 1 ? `${form.parts.length} part entries`
     : !part ? 'None used' : !part.part_number.trim() ? 'Part number needed'
@@ -53,8 +60,6 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
     faultCodes.length > 1 ? `${faultCodes.length} fault codes` : faultCodes[0],
     mode !== 'repair' && form.notes.trim() ? 'Notes added' : null,
   ].filter(Boolean).join(' · ');
-  const showMaterials = materials || !!errors.parts;
-  const showGas = gas || !!errors.refrigerant;
   const set = (patch: Partial<FixForm>) => onChange({ ...form, ...patch });
 
   function addCode() {
@@ -109,15 +114,14 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
         icon="layers-outline"
         title="Parts"
         subtitle={materialsText}
-        expanded={showMaterials}
+        {...materials}
         entries={form.parts.length}
-        toggle={() => setMaterials(!materials)}
         reveal={reveal}
       >
         <View style={styles.root}>
           <SectionHeader title="Parts used" />
           {form.parts.map((part, index) => (
-            <Animated.View key={part.key} entering={FadeIn.duration(180)} layout={layout} style={styles.rowCard}>
+            <Animated.View key={part.key} layout={layout} style={styles.rowCard}>
               <View style={styles.rowHead}>
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {`Part ${index + 1}`}
@@ -177,14 +181,13 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
         icon="snowflake"
         title="Refrigerant"
         subtitle={gasText}
-        expanded={showGas}
+        {...gas}
         entries={form.refrigerant.length}
-        toggle={() => setGas(!gas)}
         reveal={reveal}
       >
         <View style={styles.root}>
           {form.refrigerant.map((entry, index) => (
-            <Animated.View key={entry.key} entering={FadeIn.duration(180)} layout={layout} style={styles.rowCard}>
+            <Animated.View key={entry.key} layout={layout} style={styles.rowCard}>
               <View style={styles.rowHead}>
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {`Refrigerant ${index + 1}`}
@@ -245,8 +248,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
         icon="notebook-outline"
         title={mode === 'repair' ? 'Fault codes' : 'Codes & notes'}
         subtitle={details}
-        expanded={showCodes}
-        toggle={() => setCodes(!codes)}
+        {...codes}
         reveal={reveal}
       >
         <View style={styles.root}>

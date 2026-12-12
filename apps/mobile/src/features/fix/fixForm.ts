@@ -122,6 +122,18 @@ export function validateFix(form: FixForm, { symptomRequired }: { symptomRequire
   return errors;
 }
 
+/** Clear resolved errors while typing. Only Save can flag a new field or row. */
+export function remainingFixErrors(form: FixForm, submitted: FixErrors): FixErrors {
+  if (!Object.keys(submitted).length) return submitted;
+  const errors = validateFix(form, { symptomRequired: !!submitted.symptom });
+  if (!submitted.root_cause) delete errors.root_cause;
+  if (!submitted.action) delete errors.action;
+  if (!submitted.fault_codes) delete errors.fault_codes;
+  if (errors.parts?.key !== submitted.parts?.key) delete errors.parts;
+  if (errors.refrigerant?.key !== submitted.refrigerant?.key) delete errors.refrigerant;
+  return errors;
+}
+
 export function toFixInput(form: FixForm, { id, accepted }: { id: string; accepted: boolean }): FixRecordInput {
   const symptom = form.symptom.trim();
   return {
