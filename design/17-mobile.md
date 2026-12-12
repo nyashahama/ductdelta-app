@@ -633,6 +633,11 @@ in reach. When offline, include past visits saved from other pages and
 accepted changes. Label that list. When the job but not its report is
 available, open the saved job and explain that the report needs a connection.
 
+Keep sheet actions still from the first visible frame. Fade the sheet
+in place unless motion is reduced. Never slide a destructive action over
+the button that keeps a technician’s work. In a two-stage confirmation,
+a repeated tap on the first action must not authorise deletion.
+
 Keep the scrolling region below the phone’s status bar, including on
 Day, the active visit and Profile. Leave space between Today and the
 date at large text sizes. Use a smaller heading style on narrow screens

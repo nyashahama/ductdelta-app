@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
-import Animated, { ReduceMotion, SlideInDown } from 'react-native-reanimated';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconButton } from './Button';
@@ -36,6 +36,7 @@ export function Sheet({
   testID?: string;
 }) {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const body = useRef<ScrollViewInstance>(null);
   // Credit the space already reserved for the home indicator when the
   // keyboard opens, so the focused field never jumps between two layouts.
@@ -67,17 +68,17 @@ export function Sheet({
   }
 
   return (
-    // On web a fading dialog keeps its focus trap over the next screen.
-    <Modal visible={visible} transparent animationType={Platform.OS === 'web' && !visible ? 'none' : 'fade'}
+    // Keep every action stationary from its first frame. A fading dialog
+    // on web must release its focus trap before the next screen opens.
+    <Modal visible={visible} transparent animationType={reducedMotion || (Platform.OS === 'web' && !visible) ? 'none' : 'fade'}
       statusBarTranslucent navigationBarTranslucent onRequestClose={detail?.onClose ?? onClose} onShow={shown}>
       <KeyboardAvoidingView style={[styles.fill, detail && styles.hidden]} behavior={Platform.OS === 'web' ? undefined : 'padding'}
         keyboardVerticalOffset={space.sm - bottom}>
         <View style={[styles.fill, (expanded || short) && { paddingTop: insets.top }]}
           onLayout={({ nativeEvent }) => setConstrained(nativeEvent.layout.height < 420)}>
           <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
-          <Animated.View
+          <View
             testID={testID}
-            entering={SlideInDown.springify().damping(20).stiffness(220).reduceMotion(ReduceMotion.System)}
             style={[
               styles.sheet,
               fillHeight && styles.stretch,
@@ -111,7 +112,7 @@ export function Sheet({
               {short && focusOnShow ? description : null}
             </ScrollView>
             {footer ? <View style={[styles.footer, short && { paddingTop: space.xs }]}>{footer}</View> : null}
-          </Animated.View>
+          </View>
         </View>
       </KeyboardAvoidingView>
       {detail?.content}
