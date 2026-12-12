@@ -6,7 +6,7 @@ import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, Image, Platform, View } from 'react-native';
+import { AppState, Image, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -61,7 +61,11 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <DataProvider>
             <ToastProvider>
-              <RootNavigator ready={fontsLoaded || !!fontError} />
+              {/* Android can lay the whole activity behind the keyboard in edge-to-edge mode.
+                  Measure at the window origin so native stack headers don't skew the offset. */}
+              <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'android' ? 'padding' : undefined}>
+                <RootNavigator ready={fontsLoaded || !!fontError} />
+              </KeyboardAvoidingView>
             </ToastProvider>
           </DataProvider>
         </QueryClientProvider>

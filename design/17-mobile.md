@@ -570,7 +570,9 @@ show the matching glyph from the bundled icon font. Manual Page and Text tabs
 keep the 48 dp minimum. Let keyboard users scroll the job information even
 when the only available actions are in its footer. Keep the last field of a
 long form reachable while typing. The shared form scroller adjusts to the
-iOS keyboard. Android resizes the activity. Behind white visit text,
+iOS keyboard. On Android, keep the stack above the keyboard even when
+the system draws the activity edge to edge. Adjust sheets separately
+because they use their own window. Behind white visit text,
 keep a dark surface while a photo loads or is unavailable.
 
 Use short previews of long reports in Day, search and history. A long
