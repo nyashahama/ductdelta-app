@@ -5,6 +5,7 @@ import {
   AssetSchema, FixRecordSchema, JobSchema, SessionPositionSchema, SiteSchema,
   type AssetDetail, type Job, type JobDetail, type SessionWithEvents, type Site, type SyncResult,
 } from '@/api/schemas';
+import { repairDraftKey } from '@/features/fix/repairDraftStore';
 import { cardEvent, mergeEvents } from '@/features/session/events';
 import { readingDraftKey } from '@/features/session/readingDraftStore';
 
@@ -58,6 +59,9 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     await put('cached_jobs', 'job', job);
     if (job.asset_id || job.status === 'cancelled' || job.status === 'closed') {
       await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [siteDraftKey(userId, job.id)]);
+    }
+    if (job.status === 'cancelled' || job.status === 'closed') {
+      await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [repairDraftKey(userId, 'job', job.id)]);
     }
     const summary = JobSchema.parse(job);
     const mine = job.assigned_to === userId;
@@ -130,8 +134,10 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     const fromServer = event ? [event] : [];
     const events = mergeEvents(fromServer, mergeEvents(old?.events ?? [], card ? [cardEvent(card)] : []));
     await put('cached_sessions', 'session', { ...session, events });
-    if (session.status === 'abandoned' || session.status === 'closed') await clearReading(session.id);
-    else if (event && (event.kind === 'reading' || event.kind === 'skip') && typeof event.payload.for_card_seq === 'number') {
+    if (session.status === 'abandoned' || session.status === 'closed') {
+      await clearReading(session.id);
+      await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [repairDraftKey(userId, 'session', session.id)]);
+    } else if (event && (event.kind === 'reading' || event.kind === 'skip') && typeof event.payload.for_card_seq === 'number') {
       await clearReading(session.id, event.payload.for_card_seq);
     }
     const job = await read<JobDetail>(db, 'cached_jobs', session.job_id);

@@ -178,3 +178,15 @@ it('discards a rejected new job’s local site and keeps the other job’s site'
   await outbox.discard('j');
   expect(await cache.siteDrafts()).toEqual({ k: site });
 });
+
+it('retires only the matching unfinished repair after abandoning a diagnosis or cancelling a job', async () => {
+  const { cache, replay } = await setup();
+  for (const key of ['session:s', 'job:j', 'job:other']) await cache.putMeta(`draft:alex:repair:${key}`, { notes: 'unfinished' });
+  await replay({ resourceId: 's', path: '/v1/sessions/s/abandon' },
+    { session: { ...session, status: 'abandoned' }, position: 'closed' });
+  expect(await cache.getMeta('draft:alex:repair:session:s')).toBeNull();
+  expect(await cache.draftCount()).toBe(2);
+  await replay({ resourceId: 'j', path: '/v1/jobs/j/cancel' }, { ...job, status: 'cancelled', version: 2 });
+  expect(await cache.getMeta('draft:alex:repair:job:j')).toBeNull();
+  expect(await cache.getMeta('draft:alex:repair:job:other')).toEqual({ notes: 'unfinished' });
+});

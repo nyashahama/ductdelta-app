@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
@@ -19,11 +19,15 @@ import { FixRecordForm } from './FixRecordForm';
 import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm } from './fixForm';
 import { canEditFix, refForParts } from './fixRecord';
 import { encodeRecheck } from './recheck';
+import { RepairDraftGate, useRepairDraft, type Restored } from './RepairDraft';
+import type { RepairContext } from './repairDraftStore';
 import { RepairEvidence, type Evidence } from './RepairEvidence';
 
 type Done = { kind: 'applied'; record: FixRecord } | { kind: 'queued'; summary: string; form: FixForm };
 
 type Props = {
+  context: RepairContext;
+  loadingInitial?: ReactNode;
   initial: FixForm;
   symptom: 'required' | 'optional' | 'hidden';
   symptomHint?: string;
@@ -37,10 +41,19 @@ type Props = {
   onSubmit: (input: FixRecordInput) => Promise<MutationOutcome>;
 };
 
-export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit }: Props) {
-  const [form, setForm] = useState(initial);
+export function CloseOut(props: Props) {
+  return (
+    <RepairDraftGate context={props.context}>
+      {saved => !saved && props.loadingInitial ? props.loadingInitial :
+        <Report key={JSON.stringify(props.context)} {...props} restored={saved} />}
+    </RepairDraftGate>
+  );
+}
+
+function Report({ context, restored, initial, symptom, symptomHint, unitName, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit }: Props & { restored: Restored | null }) {
+  const { form, after, changeForm, changeAfter, status } = useRepairDraft(context, initial, restored);
   const [rechecking, setRechecking] = useState(false);
-  const [after, setAfter] = useState<number | null>(null);
+  const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,6 +61,7 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
   const online = useOnline();
 
   async function submit() {
+    if (sending.current) return;
     const report = evidence && after !== null
       ? { ...form, notes: encodeRecheck(form.notes, evidence.card.seq, evidence.quantity, after) }
       : form;
@@ -62,6 +76,7 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
       haptics.error();
       return;
     }
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -79,6 +94,7 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
     } catch (e) {
       setError(describeError(e));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -95,15 +111,21 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
         topInset={false}
         footer={
           <>
+            {status === 'failed' && <Banner tone="danger">Could not save this draft. Keep the report open and check your phone’s storage.</Banner>}
+            {error ? <Banner tone="danger">{error}</Banner> : null}
             <Button label={online ? submitLabel : 'Save on this phone'} iconRight={guided ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
-            {!guided ? <Button label="Keep job open" variant="quiet" block onPress={() => router.back()} /> : null}
+            {!guided ? <Button label="Keep job open" variant="quiet" block disabled={busy} onPress={() => router.back()} /> : null}
           </>
         }
       >
         {!guided ? <Text variant="display" accessibilityRole="header">Record the repair</Text> : null}
         {intro}
+        {status !== 'clean' && status !== 'failed' && <Text variant="footnote" tone="secondary" testID="repair-draft-status">
+          {status === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}
+        </Text>}
+        {restored?.changedReading && after === null && <Banner tone="unverified">The original reading changed. Add a new follow-up reading.</Banner>}
         {evidence && <View style={styles.recheck}>
-          <PressableScale accessibilityRole="button" testID="recheck" style={styles.evidence}
+          <PressableScale accessibilityRole="button" testID="recheck" disabled={busy} style={styles.evidence}
             onPress={() => setRechecking(true)}>
             <Icon name="gauge" size={22} tint={color.action.onSecondary} />
             <View style={styles.flex}>
@@ -114,16 +136,15 @@ export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, ex
             </View>
             <Icon name="chevron-right" size={18} tint={color.action.onSecondary} />
           </PressableScale>
-          {after !== null && <Button variant="quiet" label="Remove follow-up reading" onPress={() => setAfter(null)} />}
+          {after !== null && <Button variant="quiet" label="Remove follow-up reading" disabled={busy} onPress={() => changeAfter(null)} />}
           {rechecking && <ReadingSheet visible card={evidence.card} title="After repair"
             context={evidence.card.title} fixedUnit={evidence.quantity.unit}
             initial={after !== null ? { unit: evidence.quantity.unit, value: after } : null}
             onClose={() => setRechecking(false)}
-            onSubmit={(quantity) => { setAfter(quantity.value); setRechecking(false); }} />}
+            onSubmit={(quantity) => { changeAfter(quantity.value); setRechecking(false); }} />}
         </View>}
         {!online ? <Banner tone="offline">The report will send when you’re back online.</Banner> : null}
-        {error ? <Banner tone="danger">{error}</Banner> : null}
-        <FixRecordForm form={form} onChange={setForm} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
+        <FixRecordForm form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
     </>
   );

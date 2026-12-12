@@ -350,6 +350,15 @@ the job update. While replacing a unit, wait for confirmation
 before starting a diagnosis or closing against it. A previous repair locks
 the unit. An abandoned diagnosis by itself does not.
 
+Keep an unfinished repair in the signed-in technician's SQLite drafts.
+Restore the text, parts, refrigerant, codes and follow-up when they return to
+the job or diagnosis, even after restart. A changed unit or proposed repair
+must be reviewed separately before discarding the old draft. A corrected
+reading clears its follow-up, retaining the rest of the report. Transfer the
+draft to the outbox atomically with the close. A failed local save leaves the
+previous draft available. Cancelling a job or abandoning a diagnosis retires
+the matching draft once confirmed.
+
 When saving a repair, expand the affected section and focus the first
 invalid field. Accept a decimal point or comma. Check the server's part
 and refrigerant limits and two-decimal precision on the phone. A refrigerant

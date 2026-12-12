@@ -2,6 +2,8 @@ import type { z } from 'zod';
 
 import { AssetSchema, type Problem } from '@/api/schemas';
 
+import { repairDraftKey } from '@/features/fix/repairDraftStore';
+
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
 import { siteDraftKey, type SiteChoice } from './siteDrafts';
 
@@ -89,6 +91,12 @@ export class Outbox {
       if (input.siteDraft && input.path === '/v1/jobs') {
         await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)',
           [siteDraftKey(this.userId, input.resourceId), JSON.stringify(input.siteDraft)]);
+      }
+      // Transfer the draft to durable queued work in the same transaction.
+      const close = /^\/v1\/(jobs|sessions)\/([^/]+)\/close$/.exec(input.path);
+      if (input.method === 'POST' && close && close[2] === input.resourceId) {
+        const kind = close[1] === 'jobs' ? 'job' : 'session';
+        await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [repairDraftKey(this.userId, kind, input.resourceId)]);
       }
       for (const item of [...(input.before ?? []), input]) {
         await db.runAsync(

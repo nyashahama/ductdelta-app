@@ -32,9 +32,15 @@ export default function CloseSession() {
   const session = useSessionQuery(id);
   const job = useJob(session.data?.job_id);
   const [manual, setManual] = useState(manualParam === '1');
+  const [startedOnline] = useState(online);
+  const view = session.data && loaded
+    ? deriveSession([...session.data.events, ...queuedEvents(rows, id, session.data.events)], session.data.status) : null;
+  const proposal = manual ? null : view?.conclusion?.cardSeq ?? null;
+  const requestDraft = !!view?.accepted && startedOnline && !manual;
   const draft = useQuery({
-    queryKey: ['fix-draft', id, session.data?.events.at(-1)?.seq],
-    enabled: !!session.data && online && !manual,
+    queryKey: ['fix-draft', id, proposal],
+    enabled: requestDraft,
+    networkMode: 'always',
     queryFn: () => getFixDraft(api, id),
     staleTime: Infinity,
     retry: 0,
@@ -44,17 +50,9 @@ export default function CloseSession() {
   if (!session.data && !session.isPending) {
     return <RecordUnavailable title="Diagnosis not available" error={session.error} retry={() => void session.refetch()} />;
   }
-  if (!session.data || !loaded || (online && !manual && draft.isPending)) {
-    return (
-      <View style={styles.drafting}>
-        <Loading label={session.data ? 'Drafting the fix record from your diagnosis…' : 'Loading diagnosis'} />
-        {session.data ? <Button label="Write it myself" variant="quiet" onPress={() => setManual(true)} /> : null}
-      </View>
-    );
-  }
-
-  const events = [...session.data.events, ...queuedEvents(rows, id, session.data.events)];
-  const view = deriveSession(events, session.data.status);
+  if (!session.data || !view || job.isPending) return <Loading label="Loading diagnosis" />;
+  if (!job.data) return <RecordUnavailable title="Job not available" error={job.error} retry={() => void job.refetch()} />;
+  const evidence = lastRepairReading(view);
   const accepted = !manual && view.accepted;
   const unitRefrigerant = job.data?.asset?.refrigerant ?? null;
   const unitName = equipmentName(job.data?.asset);
@@ -96,12 +94,20 @@ export default function CloseSession() {
 
   return (
     <CloseOut
+      context={{ kind: 'session', id, assetId: job.data.asset_id ?? null, proposal,
+        evidence: evidence && JSON.stringify([evidence.card.seq, evidence.quantity.value, evidence.quantity.unit]) }}
+      loadingInitial={requestDraft && draft.isPending && (
+        <View style={styles.drafting}>
+          <Loading label="Drafting the fix record from your diagnosis…" />
+          <Button label="Write it myself" variant="quiet" onPress={() => setManual(true)} />
+        </View>
+      )}
       initial={initial}
       symptom="hidden"
       unitName={unitName}
       siteName={job.data?.asset?.site_name}
       externalRef={job.data?.external_ref}
-      evidence={lastRepairReading(view)}
+      evidence={evidence}
       accepted={accepted}
       submitLabel="Close & save report"
       onSubmit={submit}
@@ -126,7 +132,7 @@ export default function CloseSession() {
           ) : null}
           {intro === 'conclusion' ? (
             <Banner tone="info" title="Filled in from the conclusion">
-              Offline, so DuctDelta used the conclusion you saw. Check it before closing.
+              Review the cause and work completed before closing.
             </Banner>
           ) : null}
         </View>
