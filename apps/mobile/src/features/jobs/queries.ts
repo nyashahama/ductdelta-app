@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import type { ApiClient } from '@/api/client';
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { Asset, AssetDetail, Job, JobDetail } from '@/api/schemas';
-import { isOffline, recordUnavailable } from '@/api/errors';
+import { isOffline, recordUnavailable, retryableRead } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
 import { cachedRead, type Cache, type Cached, type JobPage } from '@/offline/cache';
 import { savePageImages, type ManualDownload } from '@/offline/manualImages';
@@ -12,7 +12,7 @@ import { deletePageImages, localPageImages } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
-import { useOpeningCopy } from '@/offline/useOpeningCopy';
+import { useLastVisit, useOpeningCopy } from '@/offline/useOpeningCopy';
 import { readVisit } from '@/offline/visitRead';
 
 import { distinctJobs } from './day';
@@ -58,10 +58,12 @@ export function useJobs(assigned: 'me' | 'anyone') {
   });
   const pages = recordUnavailable(query.error) && !query.isFetchNextPageError
     ? undefined : query.data?.pages ?? opening?.pages;
+  const lastUpdate = query.isRefetchError ? query.dataUpdatedAt : 0;
   const data = useMemo(() => pages && ({
     items: distinctJobs(pages),
-    _offline: pages.find(page => page._offline)?._offline,
-  }), [pages]);
+    _offline: pages.find(page => page._offline)?._offline
+      ?? (lastUpdate ? { savedAt: new Date(lastUpdate).toISOString() } : undefined),
+  }), [pages, lastUpdate]);
   return { ...query, data };
 }
 
@@ -84,6 +86,11 @@ export function usePastVisits(scope: Scope) {
           const page = await listJobs(api, { assigned: scope, cursor: pageParam, view: 'history' }, signal);
           return saveJobPage(cache, client, null, page, startedAt, signal);
         } catch (error) {
+          if (!pageParam && !signal.aborted && recordUnavailable(error)) {
+            // Drop the denied list and any preview before a later retry.
+            client.setQueryData(queryKey, { pages: [], pageParams: [] });
+            client.setQueriesData({ queryKey: [...queryKey, 'opening'] }, null);
+          }
           if (pageParam || !isOffline(error)) throw error;
         }
       }
@@ -98,7 +105,8 @@ export function usePastVisits(scope: Scope) {
   }, online);
   const pages = query.data?.pages ?? opening?.pages;
   const visits = useMemo(() => distinctJobs(pages ?? []), [pages]);
-  return { ...query, visits, saved: !online || !!pages?.[0]?.saved, opening: !!opening };
+  const retained = query.isRefetchError && retryableRead(query.error) && visits.length > 0;
+  return { ...query, visits, saved: !online || !!pages?.[0]?.saved || retained, opening: !!opening || retained };
 }
 
 export function useSavedReports(enabled: boolean) {
@@ -138,7 +146,8 @@ export function useJob(id: string | undefined) {
   const options = jobQuery(useApi(), cache, id);
   const query = useQuery(options);
   const opening = useOpeningCopy(options.queryKey, query, () => cache.get<JobDetail>('cached_jobs', id!), !!id);
-  return { ...query, data: query.data ?? opening };
+  const last = useLastVisit(query);
+  return { ...query, data: last ?? opening };
 }
 
 /** Also supports compact responses from servers without expanded lists. */

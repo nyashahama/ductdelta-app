@@ -11,7 +11,7 @@ import { useApi } from '@/auth/session';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { useAppActive } from '@/offline/appState';
 import type { Cache, Cached } from '@/offline/cache';
-import { useOpeningCopy } from '@/offline/useOpeningCopy';
+import { useLastVisit, useOpeningCopy } from '@/offline/useOpeningCopy';
 import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -119,7 +119,8 @@ export function useSessionQuery(id: string | undefined) {
     },
   });
   const opening = useOpeningCopy(queryKey, query, () => cache.get<SessionWithEvents>('cached_sessions', id!), !!id);
-  return { ...query, data: query.data ?? opening, opening: !!opening };
+  const last = useLastVisit(query);
+  return { ...query, data: last ?? opening, opening: !!opening };
 }
 
 // Day and the open visit both need a card that arrives after the last

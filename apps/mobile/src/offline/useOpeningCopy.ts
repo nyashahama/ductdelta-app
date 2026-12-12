@@ -1,11 +1,25 @@
 import { useQuery, type QueryKey } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import { ApiError, retryableRead } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
 
+import type { Cached } from './cache';
 import { useOnline } from './network';
 
 type ReadState = { status: 'pending' | 'error' | 'success'; error: unknown; data: unknown };
+
+// A failed refresh retains the previous value in the query cache. Label
+// only the displayed copy so live events and receipts can still replace it.
+export function useLastVisit<T extends object>(query: {
+  data: Cached<T> | undefined; isRefetchError: boolean; dataUpdatedAt: number;
+}) {
+  const { data, isRefetchError, dataUpdatedAt } = query;
+  return useMemo(() => {
+    if (!data || !isRefetchError || data._offline) return data;
+    return { ...data, _offline: { savedAt: new Date(dataUpdatedAt).toISOString() } };
+  }, [data, isRefetchError, dataUpdatedAt]);
+}
 
 function canShowCopy(live?: ReadState) {
   return !!live && !live.data && (live.status === 'pending' ||

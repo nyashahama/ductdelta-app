@@ -111,6 +111,47 @@ it('keeps saved work readable through a temporary service outage and clears it a
   expect(result.current.visit.data).toBeUndefined();
 });
 
+it('labels a previously live Day and visit when a refresh fails and clears the label on recovery', async () => {
+  const { wrapper } = await setup();
+  const page = { items: [job] };
+  const visit = { ...job, id: 'other' };
+  const down = new ApiError(503, null);
+  mockPage.mockResolvedValueOnce(page).mockRejectedValueOnce(down).mockResolvedValue({ items: [] });
+  mockVisit.mockResolvedValueOnce(visit).mockRejectedValueOnce(down).mockResolvedValue({ ...visit, version: 2 });
+  const { result } = await renderHook(() => ({ day: useJobs('me'), visit: useJob(visit.id) }), { wrapper });
+  await waitFor(() => expect(result.current.visit.isSuccess && result.current.day.isSuccess).toBe(true));
+  const saved = new Date(result.current.visit.dataUpdatedAt).toISOString();
+  const refresh = () => act(async () => { await Promise.all([result.current.day.refetch(), result.current.visit.refetch()]); });
+  await refresh();
+  await waitFor(() => {
+    expect(result.current.day.data?._offline).toBeTruthy();
+    expect(result.current.visit.data).toEqual({ ...visit, _offline: { savedAt: saved } });
+  });
+  expect(result.current.day.data?.items).toEqual([job]);
+  await refresh();
+  await waitFor(() => expect(result.current.day.data?.items).toEqual([]));
+  expect(result.current.day.data?._offline).toBeUndefined();
+  expect(result.current.visit.data).toEqual({ ...visit, version: 2 });
+});
+
+it('keeps the last good report and transcript labelled through a temporary refresh failure', async () => {
+  const { wrapper } = await setup();
+  const report = { id: 'f', job_id: job.id, version: 1, action: 'Investigated' };
+  const snapshot = { id: 's', job_id: job.id, status: 'closed', events: [] };
+  const down = new ApiError(503, null);
+  mockReport.mockResolvedValueOnce(report).mockRejectedValueOnce(down);
+  mockSession.mockResolvedValueOnce(snapshot).mockRejectedValueOnce(down);
+  const { result } = await renderHook(() => ({ record: useFixRecord('f'), session: useSessionQuery('s') }), { wrapper });
+  await waitFor(() => expect(result.current.record.isSuccess && result.current.session.isSuccess).toBe(true));
+  await act(async () => { await Promise.all([result.current.record.refetch(), result.current.session.refetch()]); });
+  await waitFor(() => {
+    expect(result.current.record.data?._offline).toBeTruthy();
+    expect(result.current.session.data?._offline).toBeTruthy();
+  });
+  expect(result.current.record.data).toMatchObject(report);
+  expect(result.current.session.data).toMatchObject(snapshot);
+});
+
 it('keeps a refused workday hidden on retry, including a later offline launch', async () => {
   const { wrapper } = await setup();
   const saved = { items: [job] };
@@ -193,6 +234,25 @@ it('opens saved History during a slow request and accepts an empty live response
   await act(async () => { finish(); });
   await waitFor(() => expect(result.current.visits).toEqual([]));
   expect(result.current.saved).toBe(false);
+});
+
+it('keeps previous History through a failed refresh but withdraws it after access is refused', async () => {
+  const { wrapper } = await setup();
+  const closed = { ...job, version: 2, status: 'closed', closed_at: '2026-11-30T11:00:00Z' };
+  mockPage.mockResolvedValueOnce({ items: [closed] })
+    .mockRejectedValueOnce(new ApiError(503, null))
+    .mockRejectedValueOnce(new ApiError(403, null))
+    .mockRejectedValueOnce(new ApiError(503, null));
+  const { result } = await renderHook(() => usePastVisits('me'), { wrapper });
+  await waitFor(() => expect(result.current.visits).toEqual([closed]));
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.saved).toBe(true));
+  expect(result.current.visits).toEqual([closed]);
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.visits).toEqual([]));
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 503 }));
+  expect(result.current.visits).toEqual([]);
 });
 
 it('gets a changed assignment on reconnect even when the jobs list is recent and there is nothing to send', async () => {

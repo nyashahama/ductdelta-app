@@ -4,7 +4,7 @@ import { getFixRecord } from '@/api/endpoints';
 import type { FixRecord } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
-import { useOpeningCopy } from '@/offline/useOpeningCopy';
+import { useLastVisit, useOpeningCopy } from '@/offline/useOpeningCopy';
 import { readVisit } from '@/offline/visitRead';
 
 export function useFixRecord(id: string) {
@@ -18,5 +18,6 @@ export function useFixRecord(id: string) {
       readVisit<FixRecord>(cache, client, ['fix-record', id], () => getFixRecord(api, id, signal), signal),
   });
   const opening = useOpeningCopy(queryKey, query, () => cache.getDoc<FixRecord>(`fix:${id}`));
-  return { ...query, data: query.data ?? opening, opening: !!opening };
+  const last = useLastVisit(query);
+  return { ...query, data: last ?? opening, opening: !!opening };
 }

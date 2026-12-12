@@ -572,8 +572,10 @@ the technician can edit it.
 Label the saved copy on Day and on the step itself. Keep the safety notes
 in view. Only show Synced when the live visit is available and the queue
 is clear. Keep the copy readable through a temporary service outage
-and replace it when the server responds, even with an empty list. A denied
-visit must stay hidden during a retry. If the server refuses the workday,
+and replace it when the server responds, even with an empty list. If a
+refresh fails after a successful load, label the last good Day, job, visit,
+report, transcript or History as saved. Hide the edit action on that report.
+A denied visit must stay hidden during a retry. If the server refuses the workday,
 forget the list and all its saved pages for that assignment filter. Keep
 other lists, individually authorized visits and unsent changes separate.
 
