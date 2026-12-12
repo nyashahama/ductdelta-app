@@ -96,7 +96,13 @@ templ manualStatusFragment(doc domain.Manual, canPoll, showActions bool) {
 			hx-get={ "/admin/documents/"+doc.ID+"/status" } hx-trigger="every 5s" hx-swap="outerHTML"
 		}
 	>
-		<p role="status">{ manualStatusText(doc.Status) }</p>
+		<p role="status">
+			if doc.Status=="uploaded" {
+				Uploaded. Waiting for processing.
+			} else {
+				{ manualStatusText(doc.Status) }
+			}
+		</p>
 		<p>
 			{ strconv.Itoa(doc.PagesDone) }
 			if doc.PagesDone==1 {
@@ -132,7 +138,7 @@ templ manualProgressView(data manualProgressData) {
 		@manualStatusFragment(data.Manual,data.CanEdit,false)
 		if data.CanEdit {
 			<h2>Manual details</h2>
-			<form method="post" action={ "/admin/documents/"+data.ID }>
+			<form class="manual-fields" method="post" action={ "/admin/documents/"+data.ID }>
 				<input type="hidden" name="_csrf" value={ data.CSRF }/>
 				<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
 				<input type="hidden" name="version" value={ strconv.Itoa(data.Version) }/>
@@ -177,7 +183,7 @@ templ manualUploadView(csrf, id string, kinds []string) {
 		<p><a href="/admin/documents">Manuals</a></p>
 		<h1>Upload manual</h1>
 		<noscript>JavaScript is required to verify and upload the PDF from this browser.</noscript>
-		<form data-new-manual>
+		<form class="manual-fields" data-new-manual>
 			<input type="hidden" name="id" value={ id }/>
 			<label>PDF <input name="pdf" type="file" accept="application/pdf,.pdf" required/></label>
 			<label>Title <input name="title" maxlength="300" required/></label>

@@ -868,6 +868,17 @@ Offline, check both the job and report against the saved unit and signed-in
 account. Show the shared summary without a link when no destination is
 available. Indicate when reconnecting will restore access to more details.
 
+An empty online Library or an unfiltered search with no results helps a
+technician ask the lead for a missing manual. Leads and admins can open
+the PDF upload form at `/admin/documents/new` on the same service. Open
+it in the browser with its own sign-in. Do not include phone credentials,
+search terms or job details in the link. The upload and confirmation
+forms must fit a 320-pixel phone. Show the pending processing state
+separately from a manual being ready. When offline, explain how to
+recover saved pages without implying the online library is empty.
+Before starting a diagnosis without a matching manual, tell the technician
+that suggested checks are unverified. Allow them to continue.
+
 Manual results keep page numbers beside the reference, or below the
 title at large text sizes. Keep the Open manual action inside the cover.
 Show Text saved separately from a complete download and mark pages that

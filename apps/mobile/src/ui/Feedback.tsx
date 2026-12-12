@@ -20,6 +20,7 @@ import { Text } from './Text';
 import { color, radius, shadow, space } from './tokens';
 
 export function EmptyState({
+  compact,
   icon,
   title,
   message,
@@ -27,6 +28,7 @@ export function EmptyState({
   onAction,
   testID,
 }: {
+  compact?: boolean;
   icon: IconName;
   title: string;
   message?: string;
@@ -35,7 +37,7 @@ export function EmptyState({
   testID?: string;
 }) {
   return (
-    <Animated.View entering={FadeIn.duration(220)} style={styles.empty} testID={testID}>
+    <Animated.View entering={FadeIn.duration(220)} style={[styles.empty, compact && styles.emptyCompact]} testID={testID}>
       <View style={styles.emptyIcon}>
         <Icon name={icon} size={36} tint={color.action.primary} />
       </View>
@@ -183,6 +185,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.huge, paddingHorizontal: space.xl },
+  emptyCompact: { paddingVertical: space.md },
   emptyIcon: {
     width: 72,
     height: 72,

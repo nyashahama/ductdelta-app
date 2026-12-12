@@ -5,6 +5,7 @@ front origin as the argument and the synthetic fixture on stdin. Set
 MOBILE_E2E_SHOTS to a directory to keep a screenshot of every step, and
 AXE_CORE_JS to check each screen with axe-core.
 """
+import base64
 import json
 import os
 import re
@@ -150,12 +151,18 @@ def shot(page, name):
         page.screenshot(path=os.path.join(shots, f"{name}.png"))
 
 
-def audit(page, name):
+def audit(page, name, *, external_script=False):
     if not axe:
         return
     # Measure settled screens: a half-faded toast or card is not what people read.
     page.wait_for_function("document.getAnimations().every(a => a.playState !== 'running')", timeout=5_000)
-    page.add_script_tag(path=axe)
+    if external_script:
+        # The web form accepts same-origin scripts only.
+        url = base + "/__e2e/axe.js"
+        page.route(url, lambda route: route.fulfill(path=axe, content_type="text/javascript"), times=1)
+        page.add_script_tag(url=url)
+    else:
+        page.add_script_tag(path=axe)
     found = page.evaluate("""async () => {
       const {violations} = await axe.run(document, {
         runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},
@@ -991,6 +998,60 @@ def check_old_links(page):
         expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
 
+def check_manual_upload_link(viewer, team):
+    step("upload a PDF for the right model through a separate manager sign-in")
+    viewer.get_by_role("tab", name="Library").click()
+    upload = viewer.get_by_role("button", name="Upload manual on web", exact=True)
+    expect(upload).to_be_visible(timeout=WAIT)
+    shot(viewer, "10d-manager-library")
+    audit(viewer, "manager library")
+    with team.expect_page(timeout=10000) as opened:
+        upload.click()
+    web = opened.value
+    try:
+        expect(web.get_by_label("Email address", exact=True)).to_be_visible(timeout=WAIT)
+        location = urllib.parse.urlsplit(web.url)
+        assert web.url.startswith(base + "/app/sign-in?") and not location.fragment
+        assert urllib.parse.parse_qs(location.query) == {"next": ["/admin/documents/new"]}
+        web.get_by_label("Email address", exact=True).fill("dispatch@example.test")
+        web.get_by_role("button", name="Send code", exact=True).click()
+        expect(web.locator("input[name=code]")).to_be_editable(timeout=WAIT)
+        web.locator("input[name=code]").fill(sign_in_code("dispatch@example.test"))
+        web.get_by_role("button", name="Sign in", exact=True).click()
+        expect(web).to_have_url(base + "/admin/documents/new", timeout=WAIT)
+        expect(web.get_by_role("heading", name="Upload manual")).to_be_visible()
+        title = "AR-48 manual AC48HS991027424A"
+        web.get_by_label("PDF", exact=True).set_input_files({
+            "name": "service-addendum-for-the-aurora-comfort-ar-48.pdf",
+            "mimeType": "application/pdf",
+            "buffer": base64.b64decode(day["upload_pdf"]),
+        })
+        web.get_by_label("Title", exact=True).fill(title)
+        web.get_by_label("Find model", exact=True).fill("Aurora")
+        web.get_by_role("button", name="Find models", exact=True).click()
+        model = web.get_by_role("checkbox", name="Aurora Comfort AR-48", exact=True)
+        expect(model).to_be_visible(timeout=WAIT)
+        model.check()
+        expect(model).to_be_checked()
+        submit = web.get_by_role("button", name="Upload and process")
+        submit.scroll_into_view_if_needed()
+        shot(web, "10e-web-upload")
+        assert web.evaluate("document.documentElement.scrollWidth") <= web.viewport_size["width"], "the upload form overflows"
+        assert web.locator("[data-model-results] label").first.bounding_box()["height"] >= 48
+        audit(web, "web manual upload", external_script=True)
+        submit.click()
+        expect(web.get_by_role("heading", name=title, exact=True)).to_be_visible(timeout=WAIT)
+        expect(web.get_by_role("checkbox", name="Aurora Comfort AR-48", exact=True)).to_be_checked()
+        expect(web.locator("#manual-progress [role=status]")).to_have_text("Uploaded. Waiting for processing.")
+        shot(web, "10f-web-uploaded")
+        assert web.evaluate("document.documentElement.scrollWidth") <= web.viewport_size["width"], "manual details overflow"
+        assert web.locator("[data-model-results] label").first.bounding_box()["height"] >= 48
+        audit(web, "manual queued for processing", external_script=True)
+    finally:
+        web.close()
+    expect(upload).to_be_visible()
+
+
 def with_saved_supplement(route):
     # Extend one successful download. These extra text pages exist only
     # on the phone, so a live fetch cannot make the offline test pass.
@@ -1768,6 +1829,7 @@ def field_day(page, context):
         expect(viewer.get_by_test_id("code")).to_be_editable(timeout=WAIT)
         viewer.get_by_test_id("code").fill(sign_in_code("dispatch@example.test"))
         expect(viewer.get_by_role("tab", name="Profile")).to_be_visible(timeout=WAIT)
+        check_manual_upload_link(viewer, team)
         for suffix in ("", "/close?manual=1"):
             viewer.goto(session_url.split("?")[0] + suffix)
             expect(viewer.get_by_test_id("record-unavailable")).to_contain_text("assigned to another technician", timeout=WAIT)

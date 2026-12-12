@@ -87,6 +87,12 @@ func TestMobileFieldFlow(t *testing.T) {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.FlushInterval = -1
 	mux.Handle("/v1/", proxy)
+	// Exercise the separate web sign-in when a manager follows the
+	// manual upload link. Never let the mobile fallback answer these.
+	mux.Handle("/admin/", proxy)
+	mux.Handle("/app/", proxy)
+	mux.Handle("/static/", proxy)
+	mux.Handle("/assets/library.css", proxy)
 	mux.Handle("/fixture/", http.StripPrefix("/fixture/", objects))
 	mux.HandleFunc("POST /__e2e/assistant", func(w http.ResponseWriter, r *http.Request) {
 		assistant.down.Store(r.URL.Query().Get("down") == "1")
@@ -144,6 +150,7 @@ type fieldDay struct {
 	Document      string        `json:"document"`
 	DocumentTitle string        `json:"document_title"`
 	Pages         []fixturePage `json:"pages"`
+	UploadPDF     []byte        `json:"upload_pdf"`
 }
 
 func (d fieldDay) page(number int) string {
@@ -160,7 +167,7 @@ func newID() string { return uuid.Must(uuid.NewV7()).String() }
 func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant string) fieldDay {
 	t.Helper()
 	day := fieldDay{TechEmail: "alex@example.test", DiagnoseJob: newID(), IdentifyJob: newID(), CancelJob: newID(),
-		Asset: newID(), Document: newID(), DocumentTitle: "AR-48 Service Manual"}
+		Asset: newID(), Document: newID(), DocumentTitle: "AR-48 Service Manual", UploadPDF: testkit.SyntheticManual()}
 	tech, admin, manufacturer, model := newID(), "", newID(), newID()
 	harbor, maple := newID(), newID()
 	day.Pages = []fixturePage{

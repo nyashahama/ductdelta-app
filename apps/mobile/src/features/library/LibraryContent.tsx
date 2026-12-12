@@ -17,6 +17,7 @@ import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
+import { ManualHelp } from './ManualHelp';
 import { groupManuals, ManualTools, SavedManualFilter, type ManualChoice } from './ManualTools';
 import { PageTypeFilter, pageTypeLabels } from './PageTypeFilter';
 import { FaultCodeRow, openPage, ReferenceRow, useCompactReferences } from './ReferenceRows';
@@ -227,11 +228,12 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             </View>
           ) : null}
           {resultCount === 0 ? (
-            <EmptyState icon="magnify" title={searchSaved ? 'No saved matches' : 'No matching pages'}
+            <EmptyState compact={narrow || typing} icon="magnify" title={searchSaved ? 'No saved matches' : 'No matching pages'}
               message={kind ? `No results for “${term}” in ${pageTypeLabels[kind].toLowerCase()}.` :
                 `No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`}
               actionLabel={kind ? 'Show all page types' : undefined} onAction={() => setKind(null)} />
           ) : null}
+          {resultCount === 0 && onlineMatches && !kind ? <ManualHelp /> : null}
           {onlineMatches?.fault_codes.map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
           {onlineMatches?.parts.map((part) => (
             <ReferenceRow compact={compact} key={part.id} id={part.page_id} label={part.part_number} number={part.page_number} source={part.document_title} detail={part.description} icon="layers-outline" />
@@ -271,11 +273,15 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
       ) : online && download?.isError ? null : references.error ? (
         <Banner tone="danger">{describeError(references.error)}</Banner>
       ) : (
-        <EmptyState
-          icon="book-search-outline"
-          title={savedOnly || !online ? 'No saved pages' : 'Search your manuals'}
-          message={!online ? 'Reconnect to download pages for this equipment.' : savedOnly ? 'Pages from the units on your jobs appear here when saved to this phone.' : 'Try a fault code, a part number or a symptom.'}
-        />
+        <>
+          <EmptyState
+            compact={narrow}
+            icon="book-search-outline"
+            title={savedOnly || !online ? 'No saved pages' : 'Search your manuals'}
+            message={!online ? 'Reconnect to download pages for this equipment.' : savedOnly ? 'Pages from the units on your jobs appear here when saved to this phone.' : 'Try a fault code, a part number or a symptom.'}
+          />
+          {online && !savedOnly && <ManualHelp />}
+        </>
       )}
     </View>
   );

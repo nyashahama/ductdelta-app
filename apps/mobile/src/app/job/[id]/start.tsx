@@ -16,6 +16,7 @@ import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
 import { carrySymptom } from '@/features/fix/repairDraftStore';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { VoiceIssue } from '@/features/jobs/VoiceIssue';
+import { ManualHelp } from '@/features/library/ManualHelp';
 import { cardEvent } from '@/features/session/events';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -185,12 +186,13 @@ export default function StartDiagnosis() {
           />
         }
       >
-        {asset && height >= 700 && fontScale <= 1.2 ? <Photo kind="unit" style={styles.hero} /> : null}
+        {asset?.has_manuals && height >= 700 && fontScale <= 1.2 ? <Photo kind="unit" style={styles.hero} /> : null}
         {!online ? (
           <Banner tone="offline" title="You are offline">
             The assistant needs a connection to start. You can still record the repair yourself.
           </Banner>
         ) : null}
+        {online && asset && !asset.has_manuals && <ManualHelp warning disabled={stage !== 'idle'} />}
         <Text variant="display" accessibilityRole="header">Confirm the issue</Text>
         <TextField label="Reported symptom" value={text} editable={stage === 'idle'}
           onChangeText={value => { setConfirmed(job.asset_id ?? null); setSymptom(value); }} multiline maxLength={4000} placeholder="Describe what you see and hear" testID="symptom" style={styles.symptom} />
@@ -206,7 +208,7 @@ export default function StartDiagnosis() {
           <ListRow
             icon="layers-outline"
             title={equipmentName(asset) || 'Equipment'}
-            subtitle={[asset.serial, asset.has_manuals ? 'Manual on file' : 'No matching manual'].filter(Boolean).join(' · ')}
+            subtitle={[asset.serial, asset.has_manuals ? 'Manual on file' : !online && 'No matching manual'].filter(Boolean).join(' · ')}
             onPress={stage === 'idle' ? () => router.push({ pathname: '/asset/[id]', params: { id: asset.id } }) : undefined}
           />
         ) : null}

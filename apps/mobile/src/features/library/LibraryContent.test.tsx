@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
+import { Linking } from 'react-native';
 
 import { Cache } from '@/offline/cache';
 import { prepare } from '@/offline/database';
@@ -11,7 +12,9 @@ import { LibraryContent } from './LibraryContent';
 let mockCache: Cache;
 let mockOnline = true;
 let mockTyping = false;
+let mockRole = 'tech';
 beforeEach(() => {
+  mockRole = 'tech';
   mockOnline = true;
   mockTyping = false;
   mockOpen.mockClear();
@@ -21,7 +24,9 @@ const mockOpen = jest.fn();
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/ui/useKeyboardOpen', () => ({ useKeyboardOpen: () => mockTyping }));
-jest.mock('@/auth/session', () => ({ useApi: () => ({}) }));
+jest.mock('@/auth/session', () => ({ useApi: () => ({}), useSignedIn: () => ({ user: { role: mockRole } }) }));
+jest.mock('@/config', () => ({ apiBaseUrl: 'https://mobile.example.test' }));
+jest.mock('@/api/endpoints', () => ({ searchLibrary: async () => ({ fault_codes: [], hits: [], parts: [] }) }));
 jest.mock('@/ui/Sheet', () => ({
   Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null,
 }));
@@ -203,6 +208,7 @@ it('finds a later manual outside the latest job and keeps it selected across rec
   await fireEvent.press(screen.getByRole('button', { name: 'Manual' }));
   await fireEvent.press(await screen.findByRole('button', { name: 'Wiring supplement, 1 page' }));
   expect(await screen.findByText('1 saved match')).toBeVisible();
+  mockRole = 'tech';
   mockOnline = true;
   await refresh();
   expect(screen.getByText('1 saved match')).toBeVisible();
@@ -216,4 +222,36 @@ it('finds a later manual outside the latest job and keeps it selected across rec
   await fireEvent.press(await screen.findByRole('button', { name: 'More saved matches' }));
   expect(await screen.findByText('21 saved matches')).toBeVisible();
   expect(screen.queryByText('Manual')).toBeNull();
+});
+
+it.each(['tech', 'lead', 'admin'])('offers appropriate help for an empty library or search as %s', async role => {
+  mockRole = role;
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
+  const library = () => <QueryClientProvider client={client}><LibraryContent /></QueryClientProvider>;
+  const view = await render(library());
+  const uploader = () => screen.queryByRole('button', { name: 'Upload manual on web' });
+  expect(await screen.findByText('Search your manuals')).toBeVisible();
+  expect(!!uploader()).toBe(role !== 'tech');
+  await fireEvent.changeText(screen.getByTestId('library-search'), 'missing blower code');
+  expect(await screen.findByText('No matching pages')).toBeVisible();
+  if (role === 'tech') {
+    expect(screen.getByText(/Ask your lead to add/)).toBeVisible();
+    expect(uploader()).toBeNull();
+  } else {
+    const open = jest.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error('No browser')).mockResolvedValueOnce(true);
+    try {
+      await fireEvent.press(screen.getByRole('button', { name: 'Upload manual on web' }));
+      expect(open).toHaveBeenCalledWith('https://mobile.example.test/admin/documents/new');
+      expect(screen.getByText(/Open Manuals/)).toBeVisible();
+      await fireEvent.press(screen.getByRole('button', { name: 'Upload manual on web' }));
+      expect(screen.queryByText(/Open Manuals/)).toBeNull();
+    } finally { open.mockRestore(); }
+  }
+  mockOnline = false;
+  await view.rerender(library());
+  expect(await screen.findByText('No saved matches')).toBeVisible();
+  expect(uploader()).toBeNull();
+  expect(screen.queryByText(/Ask your lead to add/)).toBeNull();
 });

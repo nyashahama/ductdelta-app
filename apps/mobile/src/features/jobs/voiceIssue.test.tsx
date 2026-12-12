@@ -12,7 +12,7 @@ const mockRemove = jest.fn();
 const mockReplace = jest.fn();
 const mockApi = {};
 const mockClip = { uri: 'file:///issue.m4a', durationMs: 2000 };
-const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', model_text: '48TC', manufacturer_text: 'Aurora' } };
+const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', has_manuals: true, model_text: '48TC', manufacturer_text: 'Aurora' } };
 
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
@@ -20,7 +20,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('expo-file-system', () => ({ File: class { size = 2345; } }));
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn(), removeQueries: jest.fn() }) }));
-jest.mock('@/auth/session', () => ({ useApi: () => mockApi, useSignedIn: () => ({ user: { id: 'tech' } }) }));
+jest.mock('@/auth/session', () => ({ useApi: () => mockApi, useSignedIn: () => ({ user: { id: 'tech', role: 'tech' } }) }));
 jest.mock('@/features/fix/repairDraftStore', () => ({ carrySymptom: (...args: unknown[]) => mockCarry(...args) }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => 'session' }));
 jest.mock('@/config', () => ({ voiceSupported: true }));
@@ -54,6 +54,7 @@ jest.mock('react-native-reanimated', () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockJob.asset.has_manuals = true;
   mockUpload.mockResolvedValue('clip-key');
   mockCarry.mockResolvedValue({ kind: 'ready' });
   mockTranscript.mockResolvedValue({ text: 'A faint click', confidence: 0.97 });
@@ -143,4 +144,14 @@ it('explains what happens to a recording before carrying just the confirmed word
   expect(mockCarry.mock.calls[1].slice(1)).toEqual(['tech', 'job', 'unit', null, 'A faint click', undefined]);
   expect(mockPush).toHaveBeenCalledWith({ pathname: '/job/[id]/close', params: { id: 'job' } });
   expect(mockStart).not.toHaveBeenCalled();
+});
+
+it('warns about unverified checks before starting without blocking the technician', async () => {
+  mockJob.asset.has_manuals = false;
+  await render(<StartDiagnosis />);
+  expect(screen.getByText(/checks are unverified/i)).toBeVisible();
+  expect(screen.getByText(/Ask your lead to add/)).toBeVisible();
+  expect(screen.queryByText('Upload manual on web')).toBeNull();
+  await fireEvent.press(screen.getByTestId('start-session'));
+  expect(mockStart).toHaveBeenCalledTimes(1);
 });
