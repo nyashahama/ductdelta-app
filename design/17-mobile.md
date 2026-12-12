@@ -987,7 +987,10 @@ Repeated corrections target the original event. Send the ID of the result
 being edited, including when it is a correction awaiting sync. If another
 result arrives while the editor or keypad is open, stop the save. Show the
 saved result and the unsent edit together until the technician returns to
-review the check. Never apply the edit to a different answer.
+review the check. Never apply the edit to a different answer. Back from
+the correction editor, including Android Back, returns to the check
+without submitting or leaving the diagnosis. Back from its keypad first
+returns to the editor.
 
 In the visit log,
 show the complete step title, current answer and most recently replaced

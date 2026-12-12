@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { BackHandler, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, ContractError, describeError, NetworkError, recordUnavailable, retryableRead } from '@/api/errors';
@@ -13,6 +13,7 @@ import { deletePageImages } from '@/offline/pageImages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, EmptyState, IconButton, Loading, SegmentedControl, shadow, space, Text } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
+import { useDismissOnBack } from '@/ui/useDismissOnBack';
 
 type ViewedPage = Awaited<ReturnType<typeof getPage>> | (Omit<Awaited<ReturnType<typeof getPage>>, 'image_url'> & { image_url: string | null; offline: true; saved: boolean });
 
@@ -83,14 +84,8 @@ function Reader({ id }: { id: string }) {
   const scanSaved = offline ? !!image : !!position?.has_scan;
   const shown = image ? tab ?? 'page' : 'text';
 
-  useFocusEffect(useCallback(() => {
-    if (!expanded) return;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      setExpanded(false);
-      return true;
-    });
-    return () => back.remove();
-  }, [expanded]));
+  const closeDetail = useCallback(() => setExpanded(false), []);
+  useDismissOnBack(expanded, closeDetail);
 
   async function retryScan() {
     const result = await page.refetch();
@@ -107,7 +102,7 @@ function Reader({ id }: { id: string }) {
 
   function goBack() {
     if (expanded) {
-      setExpanded(false);
+      closeDetail();
     } else if (router.canGoBack()) {
       router.back();
     } else {

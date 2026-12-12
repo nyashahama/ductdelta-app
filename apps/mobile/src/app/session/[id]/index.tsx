@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -35,6 +35,7 @@ import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
 import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
+import { useDismissOnBack } from '@/ui/useDismissOnBack';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
 
 type SheetName = 'differentFinding' | 'correctPad' | 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' | 'reject' | 'hypotheses' | 'menu' | 'correct';
@@ -98,6 +99,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const dark = !conflict && (instrument || editReading);
   const editedQuantity = editReading ? correctionValue ?? originalAnswer.quantity : null;
 
+  const dismissCorrection = useCallback(() => setSheet(null), []);
+  const inCorrection = !!conflict || (editReading && sheet === 'correct');
+  useDismissOnBack(inCorrection && !blocked, dismissCorrection);
+
   function openCorrection() {
     if (!correctable || !view?.lastAnswer) return;
     setEditing({ resultId: view.lastAnswer.target.expected_result_id, stepSeq: correctable.card.seq, draft: '' });
@@ -126,7 +131,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const bar = (
     <View style={[styles.bar, { paddingTop: insets.top + 7 }, splitBar && styles.splitBar, dark && styles.barDark]}>
       <View style={[styles.actionRow, splitBar && styles.tightRow]}>
-        <RoundAction icon="chevron-down" label={editReading || conflict ? 'Back to check' : 'Back to visit'} onPress={editReading || conflict ? () => setSheet(null) : leave} dark={dark} />
+        <RoundAction icon="chevron-down" label={inCorrection ? 'Back to check' : 'Back to visit'} onPress={inCorrection ? dismissCorrection : leave} dark={dark} />
         <View style={styles.barText}>
           <Text variant={splitBar ? 'smallStrong' : 'headline'} chrome accessibilityRole="header" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
           {!splitBar && unitLabelText}
@@ -378,7 +383,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               <Text variant="kicker" tone="secondary">Your unsent edit</Text>
               <Text selectable>{conflict.draft}</Text>
             </> : null}
-            <Button label="Review latest check" size="large" block onPress={() => setSheet(null)} />
+            <Button label="Review latest check" size="large" block onPress={dismissCorrection} />
           </ScrollView>
         ) : editReading && correctable && editedQuantity ? (
           <ScrollView contentContainerStyle={styles.scroll}>
@@ -397,7 +402,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                 onPress={() => checkReading(readingInputText(editedQuantity.value), editedQuantity.unit, correctable.card.expected?.unit).kind === 'ok'
                   ? correct(editedQuantity, null)
                   : setSheet('correctPad')} />
-              <Button label="Cancel" variant="quiet" size="large" block onPress={() => setSheet(null)} />
+              <Button label="Cancel" variant="quiet" size="large" block onPress={dismissCorrection} />
             </View>
           </ScrollView>
         ) : <ScrollView
