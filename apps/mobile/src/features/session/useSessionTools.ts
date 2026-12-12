@@ -31,5 +31,5 @@ export function useSessionTools(card: Pick<StoredStepCard, 'kind' | 'seq'> | nul
     sheet = selection.name;
   }
   const camera: Camera = cameraFor === 'evidence' ? 'evidence' : cameraFor === step && card?.kind === 'inspect' ? 'answer' : null;
-  return { sheet, setSheet, dismiss, camera, setCamera };
+  return { sheet, setSheet, dismiss, camera, setCamera, resuming: selection === 'resume' };
 }

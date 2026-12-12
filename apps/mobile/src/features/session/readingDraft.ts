@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSignedIn } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
 
-import { readReadingDraft, writeReadingDraft, type ReadingDraft } from './readingDraftStore';
+import { discardReadingDraft, readReadingDraft, writeReadingDraft, type ReadingDraft, type SavedReadingDraft } from './readingDraftStore';
 
 export function useReadingDraft(sessionId?: string | null) {
   const { user } = useSignedIn();
@@ -17,6 +17,15 @@ export function useReadingDraft(sessionId?: string | null) {
   });
   return {
     ...query,
+    async discard(reviewed: SavedReadingDraft) {
+      if (!sessionId) return false;
+      const removed = await discardReadingDraft(store, user.id, sessionId, reviewed);
+      await Promise.all([
+        client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: ['drafts', user.id] }),
+      ]);
+      return removed;
+    },
     async save(draft: ReadingDraft | null) {
       if (sessionId && await writeReadingDraft(store, user.id, sessionId, draft)) {
         await client.invalidateQueries({ queryKey });

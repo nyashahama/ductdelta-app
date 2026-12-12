@@ -20,6 +20,7 @@ import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingIn
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { draftForCard } from '@/features/session/readingDraftStore';
 import { adjustReading, checkReading, parseReading, readingInputText, unitLabel } from '@/features/session/units';
+import { EarlierReading } from '@/features/session/EarlierReading';
 import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
@@ -90,7 +91,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const instrument = showCard && card.kind === 'test' && !!draft?.text;
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
-  const { sheet, setSheet, dismiss: dismissCorrection, camera, setCamera } = useSessionTools(card, reading === 'resume', draft?.cardSeq);
+  const { sheet, setSheet, dismiss: dismissCorrection, camera, setCamera, resuming } = useSessionTools(card, reading === 'resume', draft?.cardSeq);
   const correcting = sheet === 'correct' || sheet === 'correctPad';
   const conflict = correcting && editing && (!correctable || view?.lastAnswer?.target.expected_result_id !== editing.resultId)
     ? editing : null;
@@ -153,6 +154,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
 
   if (blocked || !view) return blocked ?? <Loading label="Loading diagnosis" />;
 
+  const earlier = resuming && !savedDraft ? draftQuery.data : null;
+  const previous = earlier
+    ? view.steps.find(step => step.card.seq === earlier.cardSeq && step.card.kind === 'test') : null;
   const lead = leadingHypothesis(view.hypotheses);
   const lastStep = [...view.steps].reverse().find((s) => s.response);
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
@@ -556,6 +560,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         </ScrollView>}
       </View>
 
+      {previous && earlier && (!previous.response || Number.isSafeInteger(previous.response.seq)) && (
+        <EarlierReading key={earlier.savedAt} step={previous} draft={earlier}
+          onClose={() => setSheet(null)} discard={draftQuery.discard} />
+      )}
       {card?.kind === 'test' && sheet === 'reading' ? (
         <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName} initialText={draft?.text} initialUnit={draft?.unit} onChange={saveDraft} onSubmit={recordReading} />
       ) : null}
