@@ -2,7 +2,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import type { ApiClient } from '@/api/client';
 import { createUpload } from '@/api/endpoints';
@@ -239,7 +239,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return (
       <Screen>
         <EmptyState icon="database-alert-outline" title="Couldn’t open saved work"
-          message="Check the free space on this phone, then try again. Keep the app installed to protect unsent work."
+          message={Platform.OS === 'web'
+            ? 'Use a regular browser window. Allow storage for this site and check free space. Keep site data to protect unsent work.'
+            : 'Check the free space on this phone, then try again. Keep the app installed to protect unsent work.'}
           actionLabel="Try again" onAction={() => setFailed(false)} />
       </Screen>
     );
