@@ -7,7 +7,7 @@ import {
 } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
 import { cardEvent, mergeEvents } from '@/features/session/events';
-import { readingDraftKey } from '@/features/session/readingDraftStore';
+import { clearReadingDraft } from '@/features/session/readingDraftStore';
 
 import type { DocumentTable } from './cache';
 import type { SqlDatabase } from './database';
@@ -51,8 +51,7 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
   }
 
   async function clearReading(sessionId: string, cardSeq?: number) {
-    const key = readingDraftKey(userId, sessionId);
-    await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND (? IS NULL OR json_extract(value, '$.cardSeq') = ?)", [key, cardSeq ?? null, cardSeq ?? null]);
+    await clearReadingDraft(db, userId, sessionId, cardSeq);
     publish.push(() => { void client.invalidateQueries({ queryKey: ['reading-draft', userId, sessionId] }); });
   }
 

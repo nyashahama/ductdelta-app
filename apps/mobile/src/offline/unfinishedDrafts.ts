@@ -10,10 +10,11 @@ export function unfinishedDrafts(userId: string) {
              CASE WHEN json_valid(value) THEN value END AS body
         FROM sync_meta WHERE key GLOB ?
     ) AS d
-    WHERE instr(d.key, ':') > 0 OR d.key = 'new-job' OR NOT EXISTS (
+    WHERE NOT EXISTS (
       SELECT 1 FROM outbox_mutations AS m
-       WHERE m.user_id = ? AND m.resource_id = d.key
-         AND m.method = 'POST' AND m.path = '/v1/sessions/' || d.key || '/events'
+       WHERE m.user_id = ? AND m.method = 'POST'
+         AND m.path = '/v1/sessions/' || m.resource_id || '/events'
+         AND d.key IN (m.resource_id, 'reading:' || json_extract(d.body, '$.cardSeq') || ':' || m.resource_id)
          AND CASE WHEN json_valid(m.body_json) THEN
                json_extract(m.body_json, '$.kind') IN ('reading', 'skip')
                AND json_extract(m.body_json, '$.payload.for_card_seq') = json_extract(d.body, '$.cardSeq')

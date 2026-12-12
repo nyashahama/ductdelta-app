@@ -18,7 +18,6 @@ import { answersCurrentCard, leadingHypothesis } from '@/features/session/model'
 import { ProgressFeed } from '@/features/session/ProgressFeed';
 import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingInstrument';
 import { useReadingDraft } from '@/features/session/readingDraft';
-import { draftForCard } from '@/features/session/readingDraftStore';
 import { adjustReading, checkReading, parseReading, readingInputText, unitLabel } from '@/features/session/units';
 import { EarlierReading } from '@/features/session/EarlierReading';
 import { ReadingSheet } from '@/features/session/ReadingSheet';
@@ -65,7 +64,6 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [editing, setEditing] = useState<{ resultId: string; stepSeq: number; draft: string } | null>(null);
   const [correctionValue, setCorrectionValue] = useState<Quantity | null>(null);
   const [showHistory, setShowHistory] = useState(history === 'show');
-  const draftQuery = useReadingDraft(id);
   const repairs = useRepairIndex();
   const [recentInput, setRecentInput] = useState<{ cardSeq: number; text: string; unit: Quantity['unit'] } | null>(null);
   const [draftError, setDraftError] = useState(false);
@@ -81,7 +79,11 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const unitName = equipmentName(job.data?.asset) || 'Diagnosis';
   const site = job.data?.asset?.site_name?.trim() || undefined;
   const card = view?.awaiting ?? null;
-  const savedDraft = draftForCard(draftQuery.data, card?.seq);
+  const draftQuery = useReadingDraft(id, card?.kind === 'test' ? card.seq : undefined);
+  const savedDraft = draftQuery.data;
+  const requested = Number(reading);
+  const reviewSeq = Number.isSafeInteger(requested) && requested > 0 && requested !== card?.seq ? requested : undefined;
+  const review = useReadingDraft(id, reviewSeq);
   const draft = recentInput && recentInput.cardSeq === card?.seq ? recentInput : savedDraft;
   const readingValue = draft ? parseReading(draft.text) : null;
   const quantity = draft && readingValue !== null ? { value: readingValue, unit: draft.unit } : null;
@@ -91,7 +93,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const instrument = showCard && card.kind === 'test' && !!draft?.text;
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
-  const { sheet, setSheet, dismiss: dismissCorrection, camera, setCamera, resuming } = useSessionTools(card, reading === 'resume', draft?.cardSeq);
+  const resume = reading === 'resume' || requested === card?.seq || reviewSeq !== undefined;
+  const { sheet, setSheet, dismiss: dismissCorrection, camera, setCamera, resuming } = useSessionTools(
+    card, resume, reviewSeq === undefined ? draft?.cardSeq : undefined,
+  );
   const correcting = sheet === 'correct' || sheet === 'correctPad';
   const conflict = correcting && editing && (!correctable || view?.lastAnswer?.target.expected_result_id !== editing.resultId)
     ? editing : null;
@@ -154,7 +159,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
 
   if (blocked || !view) return blocked ?? <Loading label="Loading diagnosis" />;
 
-  const earlier = resuming && !savedDraft ? draftQuery.data : null;
+  const earlier = resuming && reviewSeq !== undefined ? review.data : null;
   const previous = earlier
     ? view.steps.find(step => step.card.seq === earlier.cardSeq && step.card.kind === 'test') : null;
   const lead = leadingHypothesis(view.hypotheses);
@@ -562,7 +567,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
 
       {previous && earlier && (!previous.response || Number.isSafeInteger(previous.response.seq)) && (
         <EarlierReading key={earlier.savedAt} step={previous} draft={earlier}
-          onClose={() => setSheet(null)} discard={draftQuery.discard} />
+          onClose={() => setSheet(null)} discard={review.discard} />
       )}
       {card?.kind === 'test' && sheet === 'reading' ? (
         <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName} initialText={draft?.text} initialUnit={draft?.unit} onChange={saveDraft} onSubmit={recordReading} />

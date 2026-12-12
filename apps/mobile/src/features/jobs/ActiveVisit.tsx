@@ -6,7 +6,6 @@ import type { JobDetail } from '@/api/schemas';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { visitPreview } from '@/features/session/model';
 import { useReadingDraft } from '@/features/session/readingDraft';
-import { draftForCard } from '@/features/session/readingDraftStore';
 import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
 import { SafetyNote } from '@/features/session/StepCardView';
 import { usePendingStep } from '@/features/session/useSessionLive';
@@ -53,7 +52,6 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
   const { data, isPending, opening, isError } = visit;
-  const { data: saved } = useReadingDraft(sessionId);
   const online = useOnline();
   const events = data?.events ?? [];
   usePendingStep(sessionId, !opening && session.pending);
@@ -64,8 +62,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     detail: isPending ? '' : 'Open the visit to retry.', action: 'Open visit',
   };
   const card = preview.card;
-  const draft = draftForCard(saved, card?.seq);
-  const value = draft && parseReading(draft.text);
+  const { data: draft } = useReadingDraft(sessionId, card?.kind === 'test' ? card.seq : undefined);
+  const value = draft ? parseReading(draft.text) : null;
   const reading = draft && value !== null ? { value, unit: draft.unit } : null;
   const gauge = readingGauge(card?.expected, reading, reading?.unit);
   const stamp = draft?.savedAt ?? events.at(-1)?.created_at;
@@ -134,7 +132,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
         {(!offline || attention) && <SyncBanner refusedReport={current?.refusedReport} />}
         {card && card.safety.length > 0 && <SafetyNote card={card} />}
         <PressableScale testID="visit-preview" style={[styles.task, small && { padding: 14, gap: 4 }]} onPress={draft
-          ? () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: 'resume' } }) : proceed}
+          ? () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: String(draft.cardSeq) } }) : proceed}
           accessibilityRole="button" accessibilityLabel={draft ? 'Edit draft reading' : preview.title + '. ' + preview.detail}>
           <View style={styles.line}>
             <Text tone="action" variant="kicker" style={styles.shrink}>

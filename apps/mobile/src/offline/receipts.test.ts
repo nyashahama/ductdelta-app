@@ -215,6 +215,23 @@ it('retires the recorded reading draft but leaves a draft on a later card alone'
   expect(await cache.getMeta(key)).toMatchObject({ cardSeq: 4 });
 });
 
+it('clears only the submitted step on replay and only this visit on confirmed abandonment', async () => {
+  const { cache, replay } = await setup();
+  const key = (seq: number, id = 's') => readingDraftKey('alex', id, seq);
+  await cache.putMeta(key(2), { cardSeq: 2, text: '5' });
+  await cache.putMeta(key(4), { cardSeq: 4, text: '10' });
+  await cache.putMeta(key(7), { cardSeq: 7, text: '13' });
+  await cache.putMeta(key(4, 'other-s'), { cardSeq: 4, text: '20' });
+  const event = { ...session.events[0], id: 'answer', seq: 5, kind: 'skip', payload: { v: 1, for_card_seq: 4, reason: 'No access' } };
+  await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'answer' } }, { session, event, position: 'pending' });
+  expect(await cache.getMeta(key(4))).toBeNull();
+  expect(await cache.getMeta(key(2))).toMatchObject({ text: '5' });
+  expect(await cache.getMeta(key(7))).toMatchObject({ text: '13' });
+  await replay({ resourceId: 's', path: '/v1/sessions/s/abandon' }, { ...session, status: 'abandoned', events: null });
+  expect(await cache.draftCount()).toBe(1);
+  expect(await cache.getMeta(key(4, 'other-s'))).toMatchObject({ text: '20' });
+});
+
 it('keeps a confirmed close when earlier job and session reads finish after replay', async () => {
   const { cache, client, replay } = await setup();
   const open = { ...job, asset_id: asset.id, session, status: 'in_progress', fix_record_ids: [] };

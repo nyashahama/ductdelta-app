@@ -9,7 +9,8 @@ import { newJobDraftSchema, readSiteChoice, type SiteChoice } from './siteDrafts
 import { unfinishedDrafts } from './unfinishedDrafts';
 import { workOwner } from './workOwner';
 
-type Target = { kind: 'new' } | { kind: 'site' | 'reading' | 'job-repair'; id: string }
+type Target = { kind: 'new' } | { kind: 'site' | 'job-repair'; id: string }
+  | { kind: 'reading'; id: string; cardSeq: number }
   | { kind: 'session-repair'; id: string; manual: boolean };
 
 export type DraftSummary = {
@@ -34,9 +35,12 @@ function destination({ key, body }: Draft): Destination | null {
   const pieces = key.split(':');
   const id = pieces.pop();
   if (!id || !z.string().uuid().safeParse(id).success) return null;
-  if (!pieces.length) {
+  if (!pieces.length || pieces[0] === 'reading') {
     const draft = savedReading.safeParse(JSON.parse(body));
-    return draft.success ? { target: { kind: 'reading', id }, step: draft.data.stepNumber } : null;
+    if (!draft.success) return null;
+    const { cardSeq, stepNumber } = draft.data;
+    if (key !== id && key !== `reading:${cardSeq}:${id}`) return null;
+    return { target: { kind: 'reading', id, cardSeq }, step: stepNumber };
   }
   if (key === `site:${id}`) {
     const site = readSiteChoice(body);
@@ -49,13 +53,20 @@ function destination({ key, body }: Draft): Destination | null {
   return null;
 }
 
+function draftOrder(left: DraftSummary, right: DraftSummary) {
+  const a = left.target?.kind === 'reading' ? left.target : null;
+  const b = right.target?.kind === 'reading' ? right.target : null;
+  if (a && b && a.id === b.id) return a.cardSeq - b.cardSeq;
+  return (a?.id ?? left.key).localeCompare(b?.id ?? right.key);
+}
+
 /** Keep measurements and form contents out of the directory. Read drafts
  * and their display labels under one owner check, including after expiry. */
 export function readDraftIndex(store: LocalStore, userId: string): Promise<DraftSummary[]> {
   return store.write(async db => {
     if (!await ownsData(db, userId)) return [];
     const { sql, params } = unfinishedDrafts(userId);
-    const drafts = await db.getAllAsync<Draft>(`${sql} ORDER BY key`, params);
+    const drafts = await db.getAllAsync<Draft>(sql, params);
     if (!drafts.length) return [];
     const locations = await savedLocations(db);
     type Job = { id: string; session: string | null; unit: string | null; reference: string | null };
@@ -92,6 +103,6 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
         reference: job?.reference ?? null,
         step: entry?.step ?? null,
       };
-    });
+    }).sort(draftOrder);
   });
 }

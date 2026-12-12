@@ -46,7 +46,7 @@ it('lists the owner’s unfinished forms after restart without exposing readings
   expect(drafts).toHaveLength(await cache.draftCount());
   expect(drafts.map(d => [d.target, d.site])).toEqual(expect.arrayContaining([
     [{ kind: 'new' }, 'Clinic'], [{ kind: 'site', id: other }, 'West depot'],
-    [{ kind: 'reading', id: session }, 'West depot'], [{ kind: 'job-repair', id: nextJob }, null],
+    [{ kind: 'reading', id: session, cardSeq: 7 }, 'West depot'], [{ kind: 'job-repair', id: nextJob }, null],
     [{ kind: 'session-repair', id: session, manual: true }, 'West depot'],
     [{ kind: 'session-repair', id: other, manual: false }, null],
   ]));
@@ -54,6 +54,30 @@ it('lists the owner’s unfinished forms after restart without exposing readings
   expect(JSON.stringify(drafts)).not.toMatch(/128\.5|Private/);
   await new Outbox(store, 'me').enqueue({ method: 'POST', id: 'close', path: `/v1/sessions/${session}/close`, resourceId: session, body: {} });
   expect((await readDraftIndex(store, 'me')).some(d => d.target?.kind === 'session-repair' && d.target.id === session)).toBe(false);
+});
+
+it('preserves earlier measurements when typing and clearing another check in the same visit', async () => {
+  const { store, cache } = await setup();
+  const next = { cardSeq: 10, stepNumber: 4, text: '4.5', unit: 'uF' as const };
+  await writeReadingDraft(store, 'me', session, next);
+  expect(await cache.draftCount()).toBe(2);
+  const index = () => readDraftIndex(store, 'me');
+  expect((await index()).map(d => d.step)).toEqual([3, 4]);
+
+  const outbox = new Outbox(store, 'me');
+  await outbox.enqueue({
+    id: 'change', resourceId: session, method: 'POST', path: `/v1/sessions/${session}/events`,
+    body: { id: 'change', kind: 'reading', payload: { v: 1, for_card_seq: 10 } },
+  });
+  expect(await cache.draftCount()).toBe(1);
+  expect(await index()).toMatchObject([{ step: 3, target: { kind: 'reading', id: session, cardSeq: 7 } }]);
+  await outbox.needsAttention('change', 409, null, 'Step already answered');
+  expect(await outbox.discard('change')).toEqual([]);
+  expect(await cache.draftCount()).toBe(2);
+
+  await writeReadingDraft(store, 'me', session, { ...next, text: '' });
+  expect(await cache.draftCount()).toBe(1);
+  expect(await readDraftIndex(await prepare(store.db), 'me')).toMatchObject([{ step: 3 }]);
 });
 
 it('drops old site and work order labels after reassignment or expiry and never reads another account’s drafts', async () => {
@@ -128,7 +152,7 @@ it('keeps a new owner’s draft separate from a queued answer with the same sess
 
 it('never opens a damaged reading or an empty object as a recoverable draft', async () => {
   const { cache, store } = await setup();
-  await cache.putMeta(draftPrefix('me') + session, { text: '7', unit: 'bad', cardSeq: 5, savedAt: '2026-12-11T11:00:00Z' });
+  await cache.putMeta(draftPrefix('me') + 'reading:7:' + session, { text: '7', unit: 'bad', cardSeq: 7, savedAt: '2026-12-11T11:00:00Z' });
   await cache.putMeta(draftPrefix('me') + 'new-job', {});
   await cache.putMeta(draftPrefix('me') + 'site:' + job, {});
   await cache.putMeta(draftPrefix('me') + 'repair:job:' + job, {});

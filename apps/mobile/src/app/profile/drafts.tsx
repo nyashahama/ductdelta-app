@@ -14,7 +14,7 @@ function action(target: NonNullable<DraftSummary['target']>): { title: string; i
   switch (target.kind) {
     case 'new': return { title: 'New job', icon: 'briefcase-outline', href: '/job/new' };
     case 'site': return { title: 'Equipment', icon: 'layers-outline', href: { pathname: '/job/[id]', params: { id: target.id } } };
-    case 'reading': return { title: 'Reading', icon: 'gauge', href: { pathname: '/session/[id]', params: { id: target.id, reading: 'resume' } } };
+    case 'reading': return { title: 'Reading', icon: 'gauge', href: { pathname: '/session/[id]', params: { id: target.id, reading: String(target.cardSeq) } } };
     case 'job-repair': return { title: 'Repair report', icon: 'clipboard-outline', href: { pathname: '/job/[id]/close', params: { id: target.id } } };
     case 'session-repair': return {
       title: 'Repair report', icon: 'clipboard-outline',

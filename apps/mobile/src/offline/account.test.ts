@@ -38,12 +38,12 @@ it('isolates unsent work, rejected changes and files across expiry, account chan
   const other = new Cache(store, 'second');
   expect(await other.draftCount()).toBe(0);
   expect(await other.getDoc('jobs:me')).toBeNull();
-  expect(await readReadingDraft(other, 'second', 'visit')).toBeNull();
+  expect(await readReadingDraft(other, 'second', 'visit', 3)).toBeNull();
   await writeReadingDraft(store, 'second', 'visit', { cardSeq: 3, text: '20', unit: 'Pa' });
   await second.enqueue({ id: 'own', resourceId: 'two', method: 'POST', path: '/v1/jobs', body: {} });
   await wipeTenantData(store, 'second');
   expect(await second.all()).toEqual([]);
-  expect(await readReadingDraft(other, 'second', 'visit')).toBeNull();
+  expect(await readReadingDraft(other, 'second', 'visit', 3)).toBeNull();
 
   await cache.putMeta(cacheOwnerKey, 'first');
   expect(await first.get('photo')).toMatchObject({ status: 'syncing' });
@@ -51,10 +51,10 @@ it('isolates unsent work, rejected changes and files across expiry, account chan
   expect(await first.status()).toEqual({ pending: 1, needsAttention: 1, lastSyncedAt: null });
   expect(await first.attachments(['photo'])).toMatchObject([{ local_uri: 'file:///one' }]);
   expect(await cache.draftCount()).toBe(1);
-  expect(await readReadingDraft(cache, 'first', 'visit')).toMatchObject({ text: '10' });
+  expect(await readReadingDraft(cache, 'first', 'visit', 3)).toMatchObject({ text: '10' });
   expect((await wipeTenantData(store, 'first')).files).toEqual(['file:///one']);
   expect(await first.all()).toEqual([]);
-  expect(await readReadingDraft(cache, 'first', 'visit')).toBeNull();
+  expect(await readReadingDraft(cache, 'first', 'visit', 3)).toBeNull();
 });
 
 it('migrates an existing queue to its recorded owner before anyone else can replay it', async () => {

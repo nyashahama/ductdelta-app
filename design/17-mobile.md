@@ -1111,9 +1111,13 @@ in view while scrolling for help unless the window or text size requires the
 whole editor to scroll. Help replaces the keypad and submit action with safety
 notes, the full step, its sources and a return to the keypad. Opening a source
 and going back restores the unsubmitted digits, unit and confirmation for that step.
-Drafts are stored in SQLite `sync_meta` under the current user and session.
-The write checks the cache owner and the reader verifies the card sequence.
-Resume the draft from Day or Profile only on the original card. While a
+Keep each unfinished measurement in SQLite `sync_meta` under its server,
+technician, visit and card sequence. Starting or clearing a later reading
+cannot replace one from an earlier check. Read older single-draft entries
+on their own card until edited, recorded or discarded. Check the owner on
+every write. Day resumes only the current card. Profile must open the
+selected step even when two readings belong to the same visit. Group
+those drafts together in check order. While a
 reading or skip for that card is in the outbox, count it once as a change,
 including during retry or review. Keep the draft recoverable if the change
 is refused and discarded. Confirmation retires that copy.

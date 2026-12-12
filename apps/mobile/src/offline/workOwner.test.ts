@@ -43,7 +43,7 @@ it('keeps a verified account on another server from sending or deleting the same
   expect(await b.cache.newJobDraft()).toBeNull();
   expect(await b.cache.siteDrafts()).toEqual({});
   expect(await readRepairIndex(b.store, user)).toEqual({ job: {}, session: {} });
-  expect(await readReadingDraft(b.cache, user, 'visit')).toBeNull();
+  expect(await readReadingDraft(b.cache, user, 'visit', 3)).toBeNull();
   await writeReadingDraft(b.store, user, 'visit', { cardSeq: 3, text: '25', unit: 'Pa' });
   await b.queue.enqueue({ id: 'own', resourceId: job, method: 'POST', path: '/v1/jobs', body: {} });
   expect((await wipeTenantData(b.store, user)).files).toEqual([]);
@@ -54,7 +54,7 @@ it('keeps a verified account on another server from sending or deleting the same
   expect(await returned.cache.draftCount()).toBe(4);
   expect(await returned.cache.newJobDraft()).toMatchObject({ fault: 'Saved issue' });
   expect(await returned.cache.siteDrafts()).toMatchObject({ [job]: { name: 'Saved location' } });
-  expect(await readReadingDraft(returned.cache, user, 'visit')).toMatchObject({ text: '13' });
+  expect(await readReadingDraft(returned.cache, user, 'visit', 3)).toMatchObject({ text: '13' });
   expect((await readRepairIndex(returned.store, user)).job[job]).toBe('manual');
   expect((await wipeTenantData(returned.store, user)).files).toEqual(['file:///one']);
   const other = await open(preview);
@@ -84,7 +84,7 @@ it('binds the old queue and drafts once to the original server, in one transacti
   expect(await cache.draftCount()).toBe(0);
   mockOrigin = live;
   expect(await new Outbox(store, user).pending(1)).toMatchObject([{ id: 'waiting' }]);
-  expect(await readReadingDraft(cache, user, 'visit')).toMatchObject({ text: '18' });
+  expect(await readReadingDraft(cache, user, 'visit', 3)).toMatchObject({ text: '18' });
   db.close();
 });
 
@@ -105,6 +105,6 @@ it('can finish a confirmed sign-out after the build address changed, without cle
   expect(await cache.draftCount()).toBe(1);
   mockOrigin = local;
   expect(await new Outbox(store, user).pending(2)).toEqual([]);
-  expect(await readReadingDraft(cache, user, 'visit')).toBeNull();
+  expect(await readReadingDraft(cache, user, 'visit', 2)).toBeNull();
   db.close();
 });
