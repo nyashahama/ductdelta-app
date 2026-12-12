@@ -607,12 +607,16 @@ def manual_visit(page, context):
     expect(qty).to_have_count(0)
     save.click()
     expect(qty).to_be_focused()
+    expect(page.get_by_text(re.compile("^Use 0.01 to "))).to_be_in_viewport(ratio=0.98)
     parts.click()
     expect(qty).to_have_count(0)
     save.click()
     expect(qty).to_be_focused()
     qty.fill("2")
     expect(qty).to_be_focused()
+    # The form may have much less space than the full display.
+    full_screen = page.viewport_size
+    page.set_viewport_size({**full_screen, "height": 408})
     page.get_by_test_id("add-part").click()
     part_number = page.get_by_label("Part number", exact=True).nth(1)
     expect(part_number).to_be_in_viewport(ratio=0.98)
@@ -626,6 +630,22 @@ def manual_visit(page, context):
     expect(part_number).to_have_value("Second part")
     remove.click()
     expect(page.get_by_label("Part number", exact=True)).to_have_count(1)
+
+    step("check refrigerant quantities and restore a decimal comma in the offline draft")
+    page.get_by_role("button", name="Refrigerant", exact=True).click()
+    page.get_by_role("button", name="Add refrigerant", exact=True).click()
+    gas = page.get_by_label("Type", exact=True)
+    expect(gas).to_be_in_viewport(ratio=0.98)
+    gas.fill("r-410a")
+    charged = page.get_by_label("Charged (lb)", exact=True)
+    save.click()
+    expect(charged).to_be_focused()
+    expect(charged).to_be_in_viewport(ratio=0.98)
+    amount_error = page.get_by_text("Enter an amount recovered or charged, or remove this entry.", exact=True)
+    expect(amount_error).to_be_in_viewport(ratio=0.98)
+    charged.fill("0,25")
+    expect(amount_error).to_have_count(0)
+    page.set_viewport_size(full_screen)
     page.get_by_label("Service notes", exact=True).fill("Checked airflow")
     codes = page.get_by_role("button", name="Fault codes", exact=True)
     codes.evaluate("el => el.scrollIntoView({block: 'end'})")
@@ -647,6 +667,8 @@ def manual_visit(page, context):
     expect(page.get_by_label("Add a fault code", exact=True)).to_have_value("e9")
     page.get_by_role("button", name="Parts", exact=True).click()
     expect(qty).to_have_value("2")
+    page.get_by_role("button", name="Refrigerant", exact=True).click()
+    expect(charged).to_have_value("0,25")
     shot(page, "20d-manual-repair")
     audit(page, "manual repair")
     save.click()
@@ -662,6 +684,7 @@ def manual_visit(page, context):
     _, fix = api("GET", "/v1/fix-records/" + job["fix_record_id"], token)
     assert fix["asset_id"] == job["asset_id"] and fix["root_cause"] == "Clogged filter"
     assert fix["parts_used"][0]["quantity"] == 2 and fix["notes"] == "Checked airflow"
+    assert fix["refrigerant"] == [{"refrigerant": "R-410A", "recovered_lb": 0, "charged_lb": 0.25}], fix
     assert fix["fault_codes"] == ["E9"], fix
     expect(page.get_by_test_id("profile-initials").last).to_have_text("AR")
     page.get_by_role("tab", name="Day").click()

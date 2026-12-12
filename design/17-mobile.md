@@ -788,8 +788,11 @@ When a short Android screen or large text leaves too little room to type,
 restore the second footer action when the keyboard closes.
 Expose the open or closed state of repair sections. When a technician opens
 a section, bring its fields above the footer. When they add another part or
-refrigerant entry, show the new row. Remove deleted inputs immediately so
-the next edit goes to the replacement. Keep the view still while they type.
+refrigerant entry, show the new row. If the row is taller than the
+available space, prioritise its first field. On a failed save, show the
+first invalid input with its label and explanation when they fit. Remove
+deleted inputs immediately so the next edit goes to the replacement.
+Keep the view still while the technician types.
 Use short summaries on collapsed sections only.
 Keep a dark surface behind white visit text while a photo loads or is unavailable.
 

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import { StyleSheet, View, type TextInputInstance, type ViewInstance } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch } from '@/ui';
 
-import { RepairSection, type Reveal } from './RepairSection';
+import { RepairSection, useNewEntry, type Reveal } from './RepairSection';
 import { enteredCodes, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm } from './fixForm';
 
 type Props = {
@@ -29,22 +29,29 @@ function useSection(attempt: FixErrors, field: 'parts' | 'refrigerant' | 'fault_
   return { expanded, toggle: () => choose({ expanded: !expanded, attempt }) };
 }
 
-export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
   const code = form.pendingCode ?? '';
   const first = useRef<TextInputInstance>(null);
-  const formTop = useRef(0);
-  const reveal: Reveal = (y, height, adding) => onReveal(formTop.current + y, height, adding);
+  const firstField = useRef<ViewInstance>(null);
+  const lastPart = useNewEntry(form.parts.length, reveal);
+  const lastGas = useNewEntry(form.refrigerant.length, reveal);
   const errors = remainingFixErrors(form, submitted);
   const firstKey = Object.keys(errors)[0];
   useEffect(() => {
     // Focus only on a save attempt. Typing must not jump to the next field.
-    if (Object.keys(submitted).length) first.current?.focus();
-  }, [submitted]);
+    if (!Object.keys(submitted).length) return;
+    first.current?.focus();
+    reveal(firstField.current);
+  }, [submitted, reveal]);
 
   function rowError(section: 'parts' | 'refrigerant', key: string, field: string) {
     const error = errors[section];
     if (error?.key !== key || error.field !== field) return {};
-    return { ref: firstKey === section ? first : undefined, error: error.message };
+    return {
+      ref: firstKey === section ? first : undefined,
+      fieldRef: firstKey === section ? firstField : undefined,
+      error: error.message,
+    };
   }
   const gas = useSection(submitted, 'refrigerant');
   const materials = useSection(submitted, 'parts');
@@ -68,7 +75,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
   }
 
   return (
-    <View style={styles.root} onLayout={({ nativeEvent }) => { formTop.current = nativeEvent.layout.y; }}>
+    <View style={styles.root}>
       {symptom !== 'hidden' ? (
         <TextField
           editable={!busy}
@@ -79,6 +86,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
           maxLength={fixLimits.symptom}
           hint={symptom === 'optional' ? (symptomHint ?? 'Optional') : undefined}
           ref={firstKey === 'symptom' ? first : undefined}
+          fieldRef={firstKey === 'symptom' ? firstField : undefined}
           error={errors.symptom}
           testID="fix-symptom"
         />
@@ -92,6 +100,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
         maxLength={fixLimits.root_cause}
         placeholder="e.g. Run capacitor failed open"
         ref={firstKey === 'root_cause' ? first : undefined}
+        fieldRef={firstKey === 'root_cause' ? firstField : undefined}
         error={errors.root_cause}
         style={styles.causeInput}
         testID="fix-root-cause"
@@ -105,6 +114,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
         maxLength={fixLimits.action}
         placeholder="e.g. Replaced the capacitor and confirmed amp draw"
         ref={firstKey === 'action' ? first : undefined}
+        fieldRef={firstKey === 'action' ? firstField : undefined}
         error={errors.action}
         style={styles.actionInput}
         testID="fix-action"
@@ -115,13 +125,12 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
         title="Parts"
         subtitle={materialsText}
         {...materials}
-        entries={form.parts.length}
         reveal={reveal}
       >
         <View style={styles.root}>
           <SectionHeader title="Parts used" />
           {form.parts.map((part, index) => (
-            <Animated.View key={part.key} layout={layout} style={styles.rowCard}>
+            <View key={part.key} ref={index === form.parts.length - 1 ? lastPart : undefined} style={styles.rowCard}>
               <View style={styles.rowHead}>
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {`Part ${index + 1}`}
@@ -161,7 +170,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
                 maxLength={fixLimits.partDescription}
                 hint="Optional"
               />
-            </Animated.View>
+            </View>
           ))}
           {form.parts.length < fixLimits.parts ? (
             <Button
@@ -173,7 +182,6 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
               testID="add-part"
             />
           ) : null}
-
         </View>
       </RepairSection>
 
@@ -182,12 +190,11 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
         title="Refrigerant"
         subtitle={gasText}
         {...gas}
-        entries={form.refrigerant.length}
         reveal={reveal}
       >
         <View style={styles.root}>
           {form.refrigerant.map((entry, index) => (
-            <Animated.View key={entry.key} layout={layout} style={styles.rowCard}>
+            <View key={entry.key} ref={index === form.refrigerant.length - 1 ? lastGas : undefined} style={styles.rowCard}>
               <View style={styles.rowHead}>
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {`Refrigerant ${index + 1}`}
@@ -229,7 +236,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
                   />
                 </View>
               </View>
-            </Animated.View>
+            </View>
           ))}
           {form.refrigerant.length < fixLimits.refrigerant ? (
             <Button
@@ -280,6 +287,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: 
                 label="Add a fault code"
                 value={code}
                 ref={firstKey === 'fault_codes' ? first : undefined}
+                fieldRef={firstKey === 'fault_codes' ? firstField : undefined}
                 error={errors.fault_codes}
                 onChangeText={pendingCode => set({ pendingCode })}
                 onSubmitEditing={addCode}

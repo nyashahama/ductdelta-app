@@ -1,5 +1,5 @@
-import { forwardRef, useState } from 'react';
-import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
+import { forwardRef, useState, type Ref } from 'react';
+import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps, type ViewInstance } from 'react-native';
 
 import { releaseHiddenFocus } from './inputFocus';
 import { Text } from './Text';
@@ -8,16 +8,18 @@ import { color, radius, space, touch, type } from './tokens';
 type Props = TextInputProps & {
   label: string;
   hint?: string;
+  /** The label, input and feedback together for scrolling a form. */
+  fieldRef?: Ref<ViewInstance>;
   error?: string | null;
   /** Shown beside the label for fields the person should double-check. */
   flag?: string | null;
 };
 
-export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, hint, error, flag, multiline, style, onFocus, onBlur, onPress, ...rest }, ref) {
+export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, hint, fieldRef, error, flag, multiline, style, onFocus, onBlur, onPress, ...rest }, ref) {
   const [focused, setFocused] = useState(false);
   const border = error ? color.danger.border : flag ? color.unverified.border : focused ? color.border.focus : color.border.subtle;
   return (
-    <View style={styles.wrap}>
+    <View ref={fieldRef} style={styles.wrap}>
       <View style={styles.labelRow}>
         <Text variant="smallStrong" tone="secondary" style={styles.label} nativeID={`${label}-label`}>
           {label}

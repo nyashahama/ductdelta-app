@@ -1,52 +1,57 @@
-import { useRef, type ComponentProps, type ReactNode } from 'react';
-import { View, type ScrollViewInstance } from 'react-native';
+import { useCallback, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { color, Icon, ListRow, type Screen, space } from '@/ui';
+import { color, Icon, ListRow, space } from '@/ui';
 
-export type Reveal = (top: number, height: number, adding: boolean) => void;
+export type Reveal = (target: ViewInstance | null) => void;
 
-/** Only move the form if part of the section would be behind the footer. */
+/** Reveal the whole entry if it fits. Otherwise prioritise its first field. */
 export function useRepairScroll() {
   const ref = useRef<ScrollViewInstance>(null);
-  const height = useRef(0);
-  const offset = useRef(0);
   const reduced = useReducedMotion();
-  const scrollProps: ComponentProps<typeof Screen>['scrollProps'] = {
-    ref,
-    onLayout: ({ nativeEvent }) => { height.current = nativeEvent.layout.height; },
-    onScroll: ({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; },
-    scrollEventThrottle: 1,
-  };
-  const reveal: Reveal = (top, size, adding) => {
-    const bottom = top + size + space.lg;
-    if (!height.current || bottom <= offset.current + height.current) return;
-    // Opening a long list shows the first entry. Adding to it shows the last.
-    const y = adding ? bottom - height.current : Math.min(top - space.lg, bottom - height.current);
-    if (y > offset.current) ref.current?.scrollTo({ y, animated: !reduced });
-  };
-  return { scrollProps, reveal };
+  const reveal = useCallback<Reveal>(target => {
+    const scroll = ref.current;
+    if (!scroll || !target) return;
+    const viewport = scroll.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    if (!viewport.height || !box.height) return;
+    const start = box.top - viewport.top - space.lg;
+    const end = box.bottom - viewport.bottom + space.lg;
+    const delta = Math.min(start, Math.max(0, end));
+    if (Math.abs(delta) > 1) scroll.scrollTo({ y: Math.max(0, scroll.scrollTop + delta), animated: !reduced });
+  }, [reduced]);
+  return { scrollProps: { ref }, reveal };
+}
+
+/** Only reveal a new row, never scroll in response to editing one. */
+export function useNewEntry(count: number, reveal: Reveal) {
+  const last = useRef<ViewInstance>(null);
+  const previous = useRef(count);
+  useLayoutEffect(() => {
+    if (count > previous.current) reveal(last.current);
+    previous.current = count;
+  }, [count, reveal]);
+  return last;
 }
 
 type Props = Pick<ComponentProps<typeof ListRow>, 'title' | 'subtitle' | 'icon'> & {
   expanded: boolean;
-  entries?: number;
   toggle: () => void;
   reveal: Reveal;
   children: ReactNode;
 };
 
-export function RepairSection({ expanded, entries = 0, toggle, reveal, children, subtitle, ...label }: Props) {
-  const count = useRef(entries);
+export function RepairSection({ expanded, toggle, reveal, children, subtitle, ...label }: Props) {
+  const section = useRef<ViewInstance>(null);
   const opening = useRef(false);
+  useLayoutEffect(() => {
+    if (expanded && opening.current) reveal(section.current);
+    opening.current = false;
+  }, [expanded, reveal]);
+
   return (
-    <View style={{ gap: space.lg }} onLayout={({ nativeEvent: { layout } }) => {
-      const adding = entries > count.current;
-      count.current = entries;
-      if (!expanded || (!opening.current && !adding)) return;
-      opening.current = false;
-      reveal(layout.y, layout.height, adding);
-    }}>
+    <View ref={section} style={{ gap: space.lg }}>
       <ListRow {...label} subtitle={expanded ? null : subtitle} expanded={expanded} onPress={() => {
         opening.current = !expanded;
         toggle();
