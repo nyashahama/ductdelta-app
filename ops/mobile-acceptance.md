@@ -1,0 +1,75 @@
+# Mobile release checks
+
+Use a synthetic tenant and separate technician and lead accounts. Keep sign-in
+codes, customer records, equipment photos and provider credentials out of the
+repository and test reports. Record the app version, source revision, API
+revision, device, OS, network conditions and result of each run.
+
+## Build and server
+
+1. Release the matching API first. In particular the phone uses the detailed
+   jobs list and search, manufacturer and serial lookup, manual model IDs,
+   voice symptom preview, equipment checks at start and close, and references
+   to earlier answers and proposals during replay. Keep supporting the prior
+   app while its users update. See [08 Interfaces](../design/08-interfaces.md).
+2. Use `com.ductdelta.mobile` for both the Android package and iOS bundle.
+   The EAS `production` profile reads the production environment. Supply
+   `EXPO_PUBLIC_API_URL` at build time as an HTTPS origin without a path,
+   credentials or query. The app adds `/v1`. Public build variables ship in
+   the app. Remove `EXPO_PUBLIC_PREVIEW_EMAIL`. Set `EXPO_PUBLIC_UPDATE_URL`
+   when there is an HTTPS store link for this build. Without a link the
+   update screen directs users to their app store.
+3. From `apps/mobile`, with the intended origin exported, run
+   `DUCTDELTA_RELEASE=1 pnpm exec expo config --type public` and
+   `pnpm exec expo install --check`. Check the app ID, version and permission
+   descriptions. Review the permissions and entitlements in the signed
+   artifacts before distribution. Use an in-place upgrade to keep local data.
+4. From the repository root, run `just check`, `just mobile-check` and
+   `just mobile-e2e`. The [CI job](../.github/workflows/ci.yml) lists the
+   PostgreSQL 18, pgvector, Playwright, Pillow, Chromium and axe requirements.
+   Set `MOBILE_E2E_SHOTS` to a private temporary directory. Repeat at
+   `MOBILE_E2E_WIDTH=320 MOBILE_E2E_HEIGHT=568` for the compact layout.
+   The exported web app uses its own origin. This test has a scripted model,
+   fake camera, local code inbox and in-memory object store.
+
+## Phone walkthrough
+
+Run the signed candidate on an Android phone with at most 3 GB of RAM and
+an iPhone. Include the minimum supported OS versions. Repeat with enlarged
+text, VoiceOver or TalkBack and the keyboard open.
+
+| Technician action | What to verify |
+|---|---|
+| Sign in, change the email, use an older code, then use the newest code | Only the newest valid code opens Day. The correct technician, company and local workday appear. |
+| Find a work order from Day and a completed visit in History | Search by site, serial and fault. An unassigned viewer cannot use the assigned technician's diagnostic tools. |
+| Deny camera and microphone access, then allow each from Settings | Manual identification and typing remain available. Check the whole label, correct a serial, check the matching site and use the existing unit. |
+| Open a service manual and a fault code, then disconnect | Saved text, warnings and downloaded scans remain available. An interrupted scan download can be retried. |
+| Start a diagnosis with a photo and a spoken issue | Check and revise the transcript before starting. Confirm actual speech and upload providers work in staging. Test discard, background interruption and a typed answer. |
+| Enter a reading and return from Day | The draft, unit and safety notes remain. Review an unusual reading, correct it twice and check the visit log. Decline a suggestion, request another step and write a finding yourself. |
+| Simulate an assistant outage in an isolated test environment | Retry, use the unit manual or record the repair directly. A stopped assistant must leave the technician a way to finish the visit. |
+| Close a visit offline and reconnect | The phone distinguishes a saved report from a confirmed close. Verify the unit, parts, refrigerant, readings and summary in History. Check the paste result in a test field. |
+| Change the assigned unit before a queued repair sends | No repair attaches to the replacement unit. Review and copy the refused report in Needs attention. Check retry and discard separately. |
+| Edit a report on the phone and change it as a lead before saving | Both versions remain readable. Copy the unsaved edits. The other version remains intact. |
+| Revoke the phone from another session while a change waits | The next authenticated request expires access. A different technician cannot view or send the first user's work. Sign the first user back in and verify one accepted change. |
+| Retire a test app version with unsent work and install the update over it | The old build blocks further use after HTTP 426. The updated build recovers the queue. Never uninstall or clear app storage during this test. |
+
+## Recovery and timing
+
+1. Measure a signed-in cold launch to the usable Day list. The reference
+   Android target is at most three seconds.
+2. Open an assigned visit and disconnect. Add twenty individually numbered
+   notes. Confirm twenty pending changes in Profile and none on the server.
+3. Force-stop the app, reboot the phone and reopen without connectivity.
+   Check that all twenty are still available.
+4. Restore a measured 3G link. Time from restored connectivity to server
+   acceptance and separately to the phone showing that everything synced.
+   Check that the server has exactly twenty notes in sequence, once each,
+   within ten seconds. Repeat with a lost response and check for duplicates.
+5. Run a separate interruption with photos and audio. Confirm each stored
+   object belongs to the visit, retry a failed upload and check the result
+   after restarting. Record the media sizes separately from the note test.
+
+The [quality targets](../design/03-quality.md), [mobile specification](../design/17-mobile.md)
+and [external acceptance checks](backend-acceptance.md#external-acceptance)
+define the release criteria. Keep browser, emulator, physical device,
+provider and technician-study results separate.

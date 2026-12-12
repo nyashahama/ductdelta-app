@@ -5,7 +5,7 @@ unit, describes the fault, and the app walks them through the diagnosis one step
 time. Every step cites the OEM manual or a prior fix, and each job ends as a
 structured fix record that is later labelled by whether the unit came back.
 
-v2 integrates on the `rewrite` branch. Read the [design](design/README.md) and the [backend acceptance record](ops/backend-acceptance.md).
+v2 integrates on the `rewrite` branch. Read the [design](design/README.md), [backend acceptance record](ops/backend-acceptance.md) and [mobile release checks](ops/mobile-acceptance.md).
 
 ## Layout
 
@@ -33,5 +33,6 @@ just dev            # server on :8080, with /healthz and /readyz
 METRICS_ADDR=127.0.0.1:9091 just worker
 just check          # gofmt, vet, lint, tests, govulncheck
 just mobile         # Expo dev server
-just mobile-check   # mobile typecheck
+just mobile-check   # mobile typecheck, lint and tests
+just mobile-e2e     # synthetic field day in Chromium with the API and PostgreSQL 18
 ```
