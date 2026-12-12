@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 import { ApiError, NetworkError } from '@/api/errors';
+import { useFixRecord } from '@/features/fix/useFixRecord';
 import { useSessionQuery } from '@/features/session/useSessionLive';
 import { Cache, cacheOwnerKey, type JobPage } from '@/offline/cache';
 import { prepare } from '@/offline/database';
@@ -13,10 +14,12 @@ import { useJob, useJobDetails, useJobs } from './queries';
 const mockPage = jest.fn();
 const mockVisit = jest.fn();
 const mockSession = jest.fn();
+const mockReport = jest.fn();
 let mockCache: Cache;
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/api/endpoints', () => ({
-  listJobs: () => mockPage(), getSession: () => mockSession(), getJob: () => mockVisit(),
+  listJobs: () => mockPage(), getJob: () => mockVisit(),
+  getSession: () => mockSession(), getFixRecord: () => mockReport(),
 }));
 jest.mock('@/auth/session', () => ({
   useApi: () => ({}), useSignedIn: () => ({ user: { id: 'tech' } }),
@@ -34,6 +37,7 @@ async function setup() {
   mockPage.mockReset();
   mockVisit.mockReset();
   mockSession.mockReset();
+  mockReport.mockReset();
   mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
   await mockCache.putMeta(cacheOwnerKey, 'tech');
   await mockCache.putJobPage('jobs:me', { items: [job] }, Date.now(), new AbortController().signal);
@@ -154,6 +158,24 @@ it('withdraws a saved diagnosis and its preview when a later request refuses acc
   await act(async () => { void result.current.refetch(); });
   await waitFor(() => expect(result.current.isFetching).toBe(true));
   expect(result.current.data).toBeUndefined();
+});
+
+it('shows a saved report until the current one arrives, then withdraws both copies on refusal', async () => {
+  const { wrapper } = await setup();
+  const saved = { id: 'f', job_id: job.id, version: 1, action: 'Investigated' };
+  await mockCache.putDoc('fix:f', saved);
+  const edited = { ...saved, version: 2, action: 'Repaired' };
+  let finish!: () => void;
+  mockReport.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve(edited); }))
+    .mockRejectedValueOnce(new ApiError(403, null));
+  const { result } = await renderHook(() => useFixRecord('f'), { wrapper });
+  await waitFor(() => expect(result.current.data?._offline).toBeTruthy(), { timeout: 2500 });
+  expect(result.current.data).toMatchObject(saved);
+  await act(async () => { finish(); });
+  await waitFor(() => expect(result.current.data).toEqual(edited));
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.data).toBeUndefined());
+  expect(await mockCache.getDoc('fix:f')).toBeNull();
 });
 
 it('gets a changed assignment on reconnect even when the jobs list is recent and there is nothing to send', async () => {

@@ -538,7 +538,9 @@ fetch missing job details individually. Searching and opening History use
 the same scoped records. During a slow first load, show the signed-in
 technician's saved workday, job details and diagnosis while the requests
 continue. Wait for the live session snapshot before opening the event
-stream so that its cursor matches the server response.
+stream so that its cursor matches the server response. Show a saved
+report and transcript during a slow read. Keep the edit action off that
+copy until the current report arrives and the technician can edit it.
 Label the saved copy, keep it readable through a temporary service outage
 and replace it when the server responds, even with an empty list. A denied
 visit must stay hidden during a retry. If the server refuses the workday,

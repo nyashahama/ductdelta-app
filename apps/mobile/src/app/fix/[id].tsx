@@ -1,17 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { describeError, isOffline, recordUnavailable } from '@/api/errors';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
-import { getFixRecord } from '@/api/endpoints';
-import type { FixRecord } from '@/api/schemas';
-import { useApi, useSignedIn } from '@/auth/session';
+import { useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
 import { ServiceSummary, useServiceSummary } from '@/features/fix/ServiceSummary';
 import { RepairDetails } from '@/features/fix/RepairDetails';
 import { splitRecheck } from '@/features/fix/recheck';
 import { RepairFields } from '@/features/fix/RepairFields';
+import { useFixRecord } from '@/features/fix/useFixRecord';
 import { useCanEditFix } from '@/features/fix/useCanEditFix';
 import { useAsset } from '@/features/jobs/queries';
 import { deriveSession } from '@/features/session/model';
@@ -20,8 +18,6 @@ import { visitEvidence } from '@/features/session/visitEvidence';
 import { VisitNotes } from '@/features/session/VisitNotes';
 import { VisitGallery, VisitPhoto } from '@/features/session/VisitPhoto';
 import { useSessionQuery } from '@/features/session/useSessionLive';
-import { readVisit } from '@/offline/visitRead';
-import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, EmptyState, ListRow, Loading, Screen, SectionHeader, space, Tag, Text } from '@/ui';
 import { equipmentName, outcomeLook } from '@/ui/format';
@@ -32,22 +28,15 @@ export default function FixRecordScreen() {
   const { id, view, fromHistory, fromUnit } = useLocalSearchParams<{
     id: string; view?: 'edit' | 'transcript'; fromHistory?: string; fromUnit?: 'summary' | 'history';
   }>();
-  const api = useApi();
   const { user, tenant } = useSignedIn();
-  const { cache } = useData();
   const online = useOnline();
   const handoff = useServiceSummary();
-  const record = useQuery({
-    queryKey: ['fix-record', id],
-    refetchOnReconnect: 'always',
-    queryFn: ({ client, signal }) =>
-      readVisit<FixRecord>(cache, client, ['fix-record', id], () => getFixRecord(api, id, signal), signal),
-  });
+  const record = useFixRecord(id);
   const canEdit = useCanEditFix(record.data, user);
   const asset = useAsset(record.data?.asset_id);
   const session = useSessionQuery(record.data?.session_id ?? undefined);
 
-  if (record.isPending) return <Loading label="Loading fix record" />;
+  if (record.isPending && (!record.data || view === 'edit')) return <Loading label="Loading fix record" />;
   if (!record.data || recordUnavailable(record.error)) {
     return <RecordUnavailable title="Fix record not available" error={record.error} retry={() => void record.refetch()} />;
   }
@@ -85,7 +74,7 @@ export default function FixRecordScreen() {
   const notes = evidence ? splitRecheck(fix.notes, evidence.card.seq, evidence.quantity).notes : fix.notes;
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
 
-  if (view === 'edit') {
+  if (view === 'edit' && !record.opening) {
     if (fix.session_id && session.isPending) return <Loading label="Loading repair readings" />;
     return <RepairDetails key={id} fix={fix} evidence={evidence} siteName={asset.data?.site_name}
       unitRefrigerant={asset.data?.refrigerant ?? null} onDismiss={viewRepair} />;
@@ -98,7 +87,7 @@ export default function FixRecordScreen() {
         <Screen topInset={false} scrollLabel="Session transcript" footer={<Button label="View repair" size="large" block onPress={viewRepair} />}>
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
           <Text variant="display" accessibilityRole="header">Session transcript</Text>
-          {session.isPending && fix.session_id ? <Loading label="Loading transcript" /> : null}
+          {!transcript && session.isPending && fix.session_id ? <Loading label="Loading transcript" /> : null}
           {(!session.isPending || !fix.session_id) && !transcript ? (
             <EmptyState icon="message-text-outline" title="Transcript unavailable" message={transcriptError}
               actionLabel="Retry transcript" onAction={retryTranscript} />

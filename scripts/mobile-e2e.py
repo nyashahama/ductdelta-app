@@ -304,7 +304,22 @@ def review_report(page, context, job_id, token):
     page.get_by_role("button", name="View repair", exact=True).click()
     expect(page).to_have_url(report, timeout=8000)
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
-    page.get_by_role("button", name="Edit report").click()
+
+    # Opening a slow report should keep it readable. Wait for the live
+    # version and the technician's current access before offering edits.
+    pending = []
+    page.route(base + path, lambda route: pending.append(route), times=1)
+    with page.expect_request(base + path, timeout=WAIT):
+        page.reload()
+    copy = page.get_by_text(re.compile("^Showing the copy saved"))
+    expect(copy).to_be_visible(timeout=3500)
+    expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
+    edit = page.get_by_role("button", name="Edit report")
+    expect(edit).to_have_count(0)
+    shot(page, "16c-checking-report")
+    pending[0].continue_()
+    expect(copy).to_have_count(0, timeout=WAIT)
+    edit.click()
     save = page.get_by_test_id("save-report")
     action = page.get_by_test_id("fix-action")
     expect(action).to_have_value(original["action"], timeout=WAIT)
