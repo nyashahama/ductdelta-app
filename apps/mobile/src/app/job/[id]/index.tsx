@@ -18,7 +18,7 @@ import { equipmentName, jobStatusLook, sessionStatusLabel } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function JobDetailScreen() {
-  const { relativeTime } = useWorkTime();
+  const { dateTime, relativeTime } = useWorkTime();
   const compact = useWindowDimensions().height < 640;
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
   const siteDraft = useSiteDrafts().data?.[id];
@@ -28,8 +28,8 @@ export default function JobDetailScreen() {
   const submit = useSubmit();
   const toast = useToast();
   const [picking, setPicking] = useState(false);
-  const [showActions, setShowActions] = useState(false);
-  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [panel, setPanel] = useState<'manage' | 'cancel' | null>(null);
+  const confirmCancel = panel === 'cancel';
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [cancelError, setCancelError] = useState(false);
@@ -103,7 +103,7 @@ export default function JobDetailScreen() {
         idempotencyKey: mutation,
         body: {},
       });
-      setConfirmCancel(false);
+      setPanel(null);
       if (!outcome) return;
       if (outcome.state === 'rejected') {
         toast(outcome.message, 'warning');
@@ -270,10 +270,7 @@ export default function JobDetailScreen() {
 
         {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title="Change equipment" onPress={busy ? undefined : () => setPicking(true)} /> : null}
         {actions.cancel ? (
-          <>
-            <ListRow icon="dots-horizontal" title="Manage job" onPress={() => setShowActions((current) => !current)} />
-            {showActions ? <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={busy ? undefined : () => { setCancelError(false); setConfirmCancel(true); }} /> : null}
-          </>
+          <ListRow icon="dots-horizontal" title="Manage job" onPress={busy ? undefined : () => { setCancelError(false); setPanel('manage'); }} />
         ) : null}
       </Screen>
 
@@ -284,20 +281,31 @@ export default function JobDetailScreen() {
       }} />
 
       <Sheet
-        visible={confirmCancel}
-        onClose={() => { if (!saving.current) setConfirmCancel(false); }}
-        title="Cancel this job?"
-        subtitle={view.local
-          ? 'Once the changes send, this job will appear as cancelled in History.'
-          : 'Use this when the job is not needed. To record work you did, close the job instead.'}
-        footer={
+        visible={!!panel && (actions.cancel || busy)}
+        onClose={() => { if (!saving.current) setPanel(null); }}
+        title={confirmCancel ? 'Cancel this job?' : 'Manage job'}
+        footer={confirmCancel ? (
           <>
             <Button label="Cancel job" variant="danger" size="large" block loading={busy} onPress={cancelJob} testID="confirm-cancel" />
-            <Button label="Keep job" variant="ghost" size="large" block disabled={busy} onPress={() => setConfirmCancel(false)} />
+            <Button label="Keep job" variant="ghost" size="large" block disabled={busy} onPress={() => setPanel(null)} />
           </>
-        }
+        ) : null}
       >
-        {cancelError ? <Banner tone="danger">Couldn’t save the cancellation. The job is still open. Check your phone’s storage and try again.</Banner> : <View />}
+        {cancelError ? <Banner tone="danger">Couldn’t save the cancellation. The job is still open. Check your phone’s storage and try again.</Banner> : null}
+        <Text variant="headline">{place || preview || 'New job'}</Text>
+        {place && preview ? <Text tone="secondary">{preview}</Text> : null}
+        {job.external_ref ? <Text variant="callout" selectable>{`Work order ${job.external_ref}`}</Text> : null}
+        <Text variant="callout" tone="secondary">{`Opened ${dateTime(job.opened_at)}`}</Text>
+        <Divider />
+        {confirmCancel ? (
+          <Text variant="callout">
+            {view.local
+              ? 'Once the changes send, this job will appear as cancelled in History.'
+              : 'Use this when the job is not needed. To record work you did, close the job instead.'}
+          </Text>
+        ) : (
+          <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setPanel('cancel')} />
+        )}
       </Sheet>
     </>
   );

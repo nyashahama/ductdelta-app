@@ -1455,7 +1455,13 @@ def field_day(page, context):
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
     duplicate = page.url.rsplit("/", 1)[-1]
     page.get_by_role("button", name="Manage job", exact=True).click()
-    page.get_by_text("Cancel job", exact=True).click()
+    cancel = page.get_by_role("button", name="Cancel job", exact=True)
+    expect(cancel).to_be_in_viewport(ratio=1)
+    cancel.click()
+    panel = page.get_by_label("Cancel this job?", exact=True)
+    expect(panel.get_by_text("Duplicate booking at the bakery")).to_be_in_viewport(ratio=1)
+    expect(page.get_by_test_id("confirm-cancel")).to_be_in_viewport(ratio=1)
+    shot(page, "22b-cancel")
     page.get_by_test_id("confirm-cancel").click()
     expect(page.get_by_test_id(f"job-{duplicate}")).to_contain_text("Cancelling", timeout=WAIT)
 

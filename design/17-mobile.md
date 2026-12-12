@@ -588,7 +588,9 @@ use that fallback.
 
 For a job without equipment, keep one nameplate action and put the
 existing unit and manual entry options together. On short screens, reduce
-the job heading to keep Manage job in reach. Let long serial numbers
+the job heading to keep Manage job in reach. Open its actions in a sheet
+with the work order, site or issue and opening time. Repeat that context
+when confirming cancellation. Let long serial numbers
 wrap and remain selectable on the job.
 
 Check a typed or corrected manufacturer and serial against units on file,
