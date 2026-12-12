@@ -10,6 +10,7 @@ import { uuidv7 } from '@/api/ids';
 import type { SessionWithEvents } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { FramedCamera } from '@/features/capture/FramedCamera';
+import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { cardEvent } from '@/features/session/events';
@@ -29,6 +30,7 @@ export default function StartDiagnosis() {
   const online = useOnline();
   const [symptom, setSymptom] = useState<string | null>(null);
   const [photos, setPhotos] = useState<CapturedPhoto[]>([]);
+  useTemporaryPhotos(photos);
   const [camera, setCamera] = useState(false);
   const [stage, setStage] = useState<'idle' | 'photos' | 'starting'>('idle');
   const [error, setError] = useState<string | null>(null);

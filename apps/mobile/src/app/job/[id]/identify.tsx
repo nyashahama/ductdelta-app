@@ -15,6 +15,7 @@ import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
 import { FramedCamera } from '@/features/capture/FramedCamera';
+import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
@@ -44,6 +45,7 @@ export default function Identify() {
     ? { step: 'review', photo: null, photoKey: null, result: null, note: null, attempt: 0 }
     : { step: 'camera' });
   const [stage, setStage] = useState<'upload' | 'read'>('upload');
+  useTemporaryPhotos(phase.step !== 'camera' && phase.photo ? [phase.photo] : []);
   const abort = useRef<AbortController | null>(null);
   const attempts = useRef(0);
 
@@ -66,8 +68,9 @@ export default function Identify() {
     let key: string | null = null;
     try {
       key = await uploadNow(api, photo, controller.signal);
+      if (controller.signal.aborted) return;
       setStage('read');
-      const result = await identifyAsset(api, key, initialSite?.kind === 'existing' ? initialSite.id : undefined);
+      const result = await identifyAsset(api, key, initialSite?.kind === 'existing' ? initialSite.id : undefined, controller.signal);
       if (controller.signal.aborted) {
         return;
       }

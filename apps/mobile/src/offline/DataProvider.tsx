@@ -9,8 +9,9 @@ import { SyncResponseSchema } from '@/api/schemas';
 import { useSession } from '@/auth/session';
 
 import { Cache, cacheOwnerKey } from './cache';
+import { deleteUnusedCaptures } from './captures';
 import { LocalStore, migrate, wipeTenantData } from './database';
-import { deleteFiles, uploadFile } from './files';
+import { deleteFiles, pendingFiles, uploadFile } from './files';
 import { onlineNow, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
 import { deletePageImages } from './pageImages';
@@ -41,6 +42,7 @@ export function useSyncState(): SyncSnapshot {
 async function initialize(db: SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   await migrate(db);
+  await deleteUnusedCaptures(new LocalStore(db), pendingFiles());
 }
 
 function transport(api: ApiClient): SyncTransport {

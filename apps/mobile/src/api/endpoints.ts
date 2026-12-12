@@ -94,9 +94,9 @@ export const listSites = (api: ApiClient, q?: string, cursor?: string | null) =>
 export const listAssets = (api: ApiClient, query: { site_id?: string; q?: string; cursor?: string | null }) =>
   api.get('/v1/assets', pageOf(AssetSchema), { query: { ...query, limit: 50 } });
 export const getAsset = (api: ApiClient, id: string) => api.get(`/v1/assets/${id}`, AssetDetailSchema);
-export const identifyAsset = (api: ApiClient, photoKey: string, siteId?: string) =>
+export const identifyAsset = (api: ApiClient, photoKey: string, siteId?: string, signal?: AbortSignal) =>
   api.post('/v1/assets/identify', siteId ? { photo_key: photoKey, site_id: siteId } : { photo_key: photoKey }, AssetIdentificationSchema, {
-    timeoutMs: 30_000,
+    timeoutMs: 30_000, signal,
   });
 export const searchModels = (api: ApiClient, q: string) =>
   api.get('/v1/equipment-models', pageOf(EquipmentModelSchema), { query: { q } });
@@ -128,7 +128,7 @@ export const getPage = (api: ApiClient, id: string) => api.get(`/v1/library/page
 export const prefetchLibrary = (api: ApiClient, assetIds: string[]) =>
   api.get('/v1/library/prefetch', PrefetchSchema, { query: { asset_ids: assetIds.join(',') }, timeoutMs: 60_000 });
 
-export const createUpload = (api: ApiClient, body: { kind: 'photo' | 'audio'; content_type: string; bytes: number }) =>
-  api.post('/v1/uploads', body, UploadSlotSchema);
+export const createUpload = (api: ApiClient, body: { kind: 'photo' | 'audio'; content_type: string; bytes: number }, signal?: AbortSignal) =>
+  api.post('/v1/uploads', body, UploadSlotSchema, { signal });
 
 export { SessionPositionSchema };

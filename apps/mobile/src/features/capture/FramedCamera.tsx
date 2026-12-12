@@ -6,6 +6,7 @@ import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
+import { deleteFiles } from '@/offline/files';
 import { useAppActive } from '@/offline/appState';
 import { Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, space, Text, type IconName } from '@/ui';
 
@@ -25,7 +26,7 @@ type Props = {
 };
 
 /** Full-screen capture with a framing guide, torch and library fallback. */
-export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual, manualLabel = 'Type it in', layout, onClose }: Props) {
+export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual: manual, manualLabel = 'Type it in', layout, onClose: close }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission, getPermission] = useCameraPermissions();
@@ -76,39 +77,52 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     <Button label={nativeSettings ? 'Open Settings' : 'Allow camera'} size="large" block onPress={() => void allow()} testID="allow-camera" />
   );
 
-  async function capture() {
-    if (!camera.current || busy || !ready) {
-      return;
-    }
+  const selecting = useRef<symbol | null>(null);
+  useEffect(() => () => { selecting.current = null; }, [focused]);
+  const onClose = () => { selecting.current = null; close(); };
+  function onManual() { selecting.current = null; manual?.(); }
+
+  async function choosePhoto(acquire: () => Promise<CapturedPhoto | null>) {
+    if (!focused || selecting.current) return;
+    const attempt = Symbol();
+    selecting.current = attempt;
     setBusy(true);
-    haptics.firm();
-    flash.set(withSequence(withTiming(0.85, { duration: 60 }), withTiming(0, { duration: 260 })));
+    setError(null);
     try {
-      const shot = await camera.current.takePictureAsync({ quality: 1, exif: false });
-      onCaptured(await preparePhoto(shot.uri, shot.width, shot.height));
+      const photo = await acquire();
+      if (!photo) return;
+      if (selecting.current === attempt) onCaptured(photo);
+      else deleteFiles([photo.localUri]);
     } catch (e) {
-      setError(describeError(e));
-      haptics.error();
+      if (selecting.current === attempt) {
+        setError(describeError(e));
+        haptics.error();
+      }
     } finally {
-      setBusy(false);
+      if (!selecting.current || selecting.current === attempt) {
+        selecting.current = null;
+        setBusy(false);
+      }
     }
   }
 
-  async function library() {
-    if (busy) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const photo = await pickPhoto();
-      if (photo) {
-        onCaptured(photo);
+  function capture() {
+    const lens = camera.current;
+    if (!lens || !ready) return;
+    return choosePhoto(async () => {
+      haptics.firm();
+      flash.set(withSequence(withTiming(0.85, { duration: 60 }), withTiming(0, { duration: 260 })));
+      const shot = await lens.takePictureAsync({ quality: 1, exif: false });
+      try {
+        return await preparePhoto(shot.uri, shot.width, shot.height);
+      } finally {
+        // This is the camera's temporary original. Never delete a gallery source.
+        if (Platform.OS !== 'web') deleteFiles([shot.uri]);
       }
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
+
+  const library = () => choosePhoto(pickPhoto);
 
   const topBar = (
     <View style={[styles.topBar, nameplate && styles.nameplateTopBar, { paddingTop: insets.top + space.sm }]}>
@@ -148,7 +162,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         <Screen topInset={false} footer={
           <>
             {permissionAction}
-            {onManual ? <Button label="Enter manually" variant="quiet" block onPress={onManual} testID="manual-entry" /> : null}
+            {manual ? <Button label="Enter manually" variant="quiet" block onPress={onManual} testID="manual-entry" /> : null}
           </>
         }>
           <View style={styles.permissionBadge}><Icon name="camera-outline" size={28} tint={color.action.primary} /></View>
@@ -179,7 +193,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
           {permissionAction}
           <View style={styles.permissionLinks}>
             <DarkAction icon="image-multiple-outline" label="Choose a photo" onPress={library} />
-            {onManual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} /> : null}
+            {manual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} /> : null}
           </View>
         </View>
       </View>
@@ -252,7 +266,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
             {Platform.OS === 'web' ? <View style={styles.spacer48} /> :
               <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />}
           </View>
-          {onManual ? (
+          {manual ? (
             <PressableScale style={styles.nameplateManual} accessibilityLabel={manualLabel} accessibilityRole="button" testID="manual-entry" onPress={onManual}>
               <Text variant="bodyStrong" tone="inverse" align="center" chrome>{manualLabel}</Text>
             </PressableScale>
@@ -278,7 +292,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.lg }]}>
         <DarkAction icon="image-multiple-outline" label="Photos" onPress={library} />
         {shutter}
-        {onManual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} testID="manual-entry" /> : <View style={styles.spacer72} />}
+        {manual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} testID="manual-entry" /> : <View style={styles.spacer72} />}
       </View>
     </View>
   );

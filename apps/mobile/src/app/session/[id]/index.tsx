@@ -25,6 +25,7 @@ import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
 import { useSessionLive } from '@/features/session/useSessionLive';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
 import { SyncBanner } from '@/features/sync/SyncBanner';
+import { deleteUnusedCaptures } from '@/offline/captures';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -50,7 +51,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const live = useSessionLive(id, { detached: detached || !!blocked, rows, query });
   const { view } = live;
   const online = useOnline();
-  const { engine } = useData();
+  const { engine, store } = useData();
   const sync = useSyncState();
   const toast = useToast();
   const [sheet, setSheet] = useState<SheetName | null>(null);
@@ -134,7 +135,13 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
 
   function answer(event: TechEventInput, attachments: AttachmentInput[] = [], onSaved?: (online: boolean) => void) {
-    if (submitting.current) return;
+    if (submitting.current) {
+      if (attachments.length) {
+        void deleteUnusedCaptures(store, attachments.map(file => file.localUri));
+        toast('Another change is saving. Try the capture again.', 'warning');
+      }
+      return;
+    }
     submitting.current = true;
     setSheet(null);
     setError(null);
@@ -149,6 +156,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         if (outcome.state === 'applied' && event.kind === 'audio') void query.refetch();
       }
     }).catch((failure: unknown) => {
+      void deleteUnusedCaptures(store, attachments.map(file => file.localUri));
       setError(describeError(failure));
       haptics.error();
     }).finally(() => {

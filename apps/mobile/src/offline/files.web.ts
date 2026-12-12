@@ -6,6 +6,10 @@ import { ApiError, NetworkError } from '@/api/errors';
 
 const blobs = new Map<string, Blob>();
 
+export function pendingFiles(): string[] {
+  return [...blobs.keys()];
+}
+
 export async function keepFile(sourceUri: string, name: string): Promise<{ uri: string; bytes: number }> {
   const blob = await (await fetch(sourceUri)).blob();
   const uri = `memory://pending/${name}`;

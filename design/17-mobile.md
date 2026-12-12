@@ -198,7 +198,11 @@ CREATE TABLE sync_meta (
   `windowSize` 7 for low-RAM devices. Library search (the API returns at most 20 hits)
   and a session's step history, which stays short in practice, render in a `ScrollView`.
 - Photos compressed on capture to max 2048 px long edge (JPEG quality 0.85, ≤ 3 MB typical)
-  before saving to `documentDirectory/pending/`.
+  before saving to `documentDirectory/pending/`. Release temporary copies
+  after removal, retake or leaving the form. At launch, clean up abandoned
+  captures in this directory only. Check every account’s attachment records
+  before deleting. If the database is unavailable, keep the files. Cancelling
+  a scan cancels the upload and read, including while waiting for a signed URL.
 
 ## 4. Offline sync engine state machine (`src/offline/sync.ts`)
 

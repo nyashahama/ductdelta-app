@@ -14,6 +14,18 @@ function pendingDirectory(): Directory {
   return directory;
 }
 
+// Never include files selected from another app or unrelated documents.
+export function pendingFiles(): string[] {
+  try {
+    const dir = new Directory(Paths.document, 'pending');
+    if (!dir.exists) return [];
+    const captureName = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpg|m4a)$/i;
+    return dir.list().filter(file => file instanceof File && captureName.test(file.name)).map(file => file.uri);
+  } catch {
+    return [];
+  }
+}
+
 /** Moves a captured file into the pending folder and reports its size. */
 export async function keepFile(sourceUri: string, name: string): Promise<{ uri: string; bytes: number }> {
   const target = new File(pendingDirectory(), name);
