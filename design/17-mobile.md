@@ -427,7 +427,7 @@ address with `EXPO_PUBLIC_PREVIEW_EMAIL`; authentication still uses the ordinary
 uses the same visit across Day, Library and Profile. The jobs selector shows
 the queue. The Day shortcut resumes the current diagnosis or opens its conclusion.
 History lists past visits online and offline. Search jobs from Day or History
-by site, work order, fault, make, model or serial. Keep the current assignment
+by site name, address, work order, fault, make, model or serial. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly
 label results from saved job details and previously opened list pages. Back
 from the job restores the search. Each list can request more jobs in pages of 50.
@@ -576,9 +576,17 @@ Only a successful upload response permits the change to continue.
 
 The site and unit pickers search the full directory online and can load the
 next 50 results. Offline, label the limited search clearly. Keep the latest
-200 results for each picker, plus equipment from saved job or unit details.
-Site names and addresses are searchable. Units match the site, manufacturer,
-model or serial. Changing the scanned make or model removes the suggested
+200 results for each picker, plus equipment and sites from saved job or
+unit details. Match a unit by site name, address, manufacturer, model or
+serial. Keep the serial and street visible when choosing between units.
+
+Prefer the highest site version among the current account’s saved copies,
+including when an address is removed without changing the unit. Use that
+version for an unfinished choice of an existing site. Keep the selected
+unit on the job when the server confirms its ID and the next read fails.
+A pending selection replaces the previous unit and its destination.
+
+Changing the scanned make or model removes the suggested
 catalogue match until the equipment is checked again on save.
 If a directory lookup times out, is limited or returns a server error,
 offer locally saved matches. Label their origin, use a neutral card for

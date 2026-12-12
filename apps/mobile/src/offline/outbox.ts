@@ -19,10 +19,9 @@ export type AttachmentInput = {
   bytes: number;
 };
 
-export const UnitPreviewSchema = AssetSchema.pick({
-  id: true, manufacturer_text: true, model_text: true, serial: true,
-  refrigerant: true, voltage: true, site_name: true,
-});
+// A saved selection can outlive the equipment directory. New units and
+// older queues have only the fields that were known at selection time.
+export const UnitPreviewSchema = AssetSchema.partial({ site_id: true, version: true, has_manuals: true });
 export type UnitPreview = z.infer<typeof UnitPreviewSchema>;
 
 export type MutationInput = {

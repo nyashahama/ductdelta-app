@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const siteChoice = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('existing'), id: z.string().min(1), name: z.string().min(1), address: z.string().nullish() }),
+  z.object({ kind: z.literal('existing'), version: z.number().int().positive().optional(), id: z.string().min(1), name: z.string().min(1), address: z.string().nullish() }),
   z.object({ kind: z.literal('new'), name: z.string().min(1), address: z.string().nullable() }),
 ]);
 

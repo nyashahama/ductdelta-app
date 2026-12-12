@@ -255,10 +255,10 @@ it('finds saved sites beyond the first directory page without leaking another ac
 
 it('finds saved units by site, make, model and serial even if only a job was opened', async () => {
   const cache = await setup();
-  const unit = { id: 'abc', site_id: 'site', site_name: 'North Depot', model_text: 'AC-42',
+  const unit = { id: 'abc', site_id: 'site', site_name: 'North Depot', site_address: '47 Hill Road', model_text: 'AC-42',
     manufacturer_text: 'Aurora', serial: 'W441', version: 1, has_manuals: true };
   await cache.put('cached_jobs', 'work', { asset: unit });
-  for (const term of ['depOT', 'auRoRA', 'ac-42', 'w44']) {
+  for (const term of ['depOT', 'auRoRA', 'ac-42', 'w44', '47 HiLL']) {
     expect((await cache.savedAssets(term))?.items).toEqual([unit]);
   }
   await cache.rememberDirectory('assets', [{ ...unit, version: 2, serial: 'REVISED' }]);
@@ -267,6 +267,34 @@ it('finds saved units by site, make, model and serial even if only a job was ope
   expect((await cache.savedAssets('w44'))?.items).toHaveLength(0);
   await cache.putMeta('owner_user_id', 'other');
   expect(await cache.savedAssets('')).toBeNull();
+});
+
+it('uses a corrected site address in saved visits and equipment without changing the unit revision', async () => {
+  const cache = await setup();
+  const unit = {
+    id: 'a', site_id: 'site', site_name: 'Heights', site_version: 1, site_address: '77 Old Lane',
+    manufacturer_text: 'Aurora', model_text: 'AR-48', version: 1, has_manuals: false,
+  };
+  const job = { id: 'j', asset_id: unit.id, asset: unit, version: 1, opened_at: '2026-12-01T13:00:00Z', status: 'open' as const, fix_record_ids: [] };
+  await cache.put('cached_assets', unit.id, { ...unit, history: [] });
+  await cache.put('cached_jobs', job.id, job);
+  expect((await cache.savedSites('old lane'))?.items).toEqual([
+    { id: unit.site_id, version: 1, name: unit.site_name, address: unit.site_address },
+  ]);
+  await cache.rememberDirectory('sites', [{ id: unit.site_id, version: 1, name: unit.site_name, address: unit.site_address }]);
+  const corrected = { ...unit, site_version: 2, site_address: '7 New Lane' };
+  await cache.putJobPage('jobs:me', { items: [{ ...job, id: 'second', asset: corrected }] }, Date.now(), new AbortController().signal);
+  await cache.rememberDirectory('assets', [unit]);
+  expect(await cache.savedUnit(unit.id)).toMatchObject({ site_address: corrected.site_address, version: 1, history: [] });
+  expect(await cache.get('cached_jobs', job.id)).toMatchObject({ asset: { site_address: corrected.site_address } });
+  expect((await cache.savedSites('old lane'))?.items).toEqual([]);
+  expect((await cache.savedSites('new lane'))?.items).toHaveLength(1);
+  expect((await cache.savedAssets('old lane'))?.items).toEqual([]);
+  expect((await cache.savedAssets('new lane'))?.items).toHaveLength(1);
+  await cache.rememberDirectory('sites', [{ id: 'site', name: 'Heights', version: 3, address: null }]);
+  expect((await cache.savedUnit(unit.id))?.site_address).toBeNull();
+  expect((await cache.savedAssets('new lane'))?.items).toEqual([]);
+  expect((await cache.savedJobPage('jobs:me'))?.items[0]).toMatchObject({ asset: { site_address: null } });
 });
 
 it('opens a unit from saved visits without inventing a complete service history', async () => {

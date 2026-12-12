@@ -50,6 +50,37 @@ it('keeps accepted work on Day and in job details without a single successful re
   expect(client.getQueryData(['jobs', 'me'])).toMatchObject({ pages: [{ items: [job] }] });
 });
 
+it('keeps the selected unit if the connection drops immediately after the assignment receipt', async () => {
+  const { cache, replay } = await setup();
+  await cache.put('cached_jobs', job.id, job);
+  const selected = { ...asset, serial: '123', site_name: 'Shop', site_address: '22 Green St', site_version: 4 };
+  const reopened = await replay({
+    method: 'PATCH', path: '/v1/jobs/j', body: { asset_id: asset.id }, unitPreview: selected,
+  }, { ...job, version: 2, asset_id: asset.id });
+  expect(await reopened.get('cached_jobs', job.id)).toMatchObject({ asset: selected });
+  expect(await reopened.savedUnit(asset.id)).toMatchObject({ ...selected, _offline: { partial: true } });
+});
+
+it('retains a newer site from a selection when the saved unit is the same revision', async () => {
+  const { cache, replay } = await setup();
+  const earlier = { ...asset, site_name: 'Shop', site_address: '22 Green St', site_version: 1 };
+  await cache.put('cached_assets', asset.id, { ...earlier, history: [] });
+  const selected = { ...earlier, site_address: '23 Green St', site_version: 2 };
+  const reopened = await replay({
+    method: 'PATCH', path: '/v1/jobs/j', body: { asset_id: asset.id }, unitPreview: selected,
+  }, { ...job, version: 2, asset_id: asset.id });
+  expect(await reopened.get('cached_jobs', job.id)).toMatchObject({ asset: selected });
+  expect(await reopened.savedUnit(asset.id)).toMatchObject({ ...selected, history: [] });
+});
+
+it('ignores a local preview when the server confirms a different unit', async () => {
+  const { replay } = await setup();
+  const reopened = await replay({
+    method: 'PATCH', path: '/v1/jobs/j', body: { asset_id: 'other' }, unitPreview: asset,
+  }, { ...job, version: 2, asset_id: 'other' });
+  expect((await reopened.get<JobDetail>('cached_jobs', job.id))?.asset).toBeNull();
+});
+
 it('keeps the right unit, version and assignment when acknowledgements arrive out of date', async () => {
   const { cache, replay } = await setup();
   await cache.put('cached_jobs', 'j', { ...job, asset: { ...asset, id: 'old' }, asset_id: 'old' });
@@ -149,6 +180,16 @@ it('checks the created entity ID even when a site and a unit share the job’s d
   expect(await cache.getDoc('sites')).toMatchObject({ items: [{ name: 'Depot' }] });
   expect(await cache.get('cached_assets', 'a')).toMatchObject(asset);
   expect(await outbox.all()).toEqual([]);
+});
+
+it('uses address corrections in an unfinished site choice without moving new sites', async () => {
+  const { cache, replay } = await setup();
+  const site = { kind: 'existing' as const, id: 'site', name: 'Kitchens', address: '4 Test Lane', version: 3 };
+  await cache.rememberDirectory('sites', [{ ...site, version: 2, address: '1 Test Lane' }]);
+  const reopened = await replay({ siteDraft: site }, job);
+  expect((await reopened.siteDrafts()).j?.address).toBe('4 Test Lane');
+  await reopened.rememberDirectory('sites', [{ id: 'site', version: 4, name: 'Main Kitchen', address: null }]);
+  expect((await reopened.siteDrafts()).j).toMatchObject({ name: 'Main Kitchen', address: null });
 });
 
 it('preserves an unfinished site choice on this phone until the unit is linked or the job is cancelled', async () => {

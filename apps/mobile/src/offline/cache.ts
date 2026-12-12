@@ -8,6 +8,7 @@ import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDe
 
 import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
+import { savedLocations, withLatestSite } from './locations';
 import { readSiteChoice, siteDraftKey, type SiteChoice } from './siteDrafts';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
@@ -45,11 +46,17 @@ export class Cache {
   }
 
   async get<T>(table: DocumentTable, id: string): Promise<Cached<T> | null> {
-    const row = await this.first<{ payload_json: string; updated_at: string }>(`SELECT payload_json, updated_at FROM ${table} WHERE id = ?`, [id]);
-    if (!row) {
-      return null;
-    }
-    return { ...(JSON.parse(row.payload_json) as T), _offline: { savedAt: row.updated_at } };
+    return this.store.write(async db => {
+      if (!await ownsData(db, this.userId)) return null;
+      const row = await db.getFirstAsync<{ payload_json: string; updated_at: string }>(
+        `SELECT payload_json, updated_at FROM ${table} WHERE id = ?`, [id]);
+      if (!row) return null;
+      const payload = JSON.parse(row.payload_json) as T & { asset?: Asset };
+      if (table === 'cached_jobs' && payload.asset?.site_id) {
+        payload.asset = withLatestSite(payload.asset, await savedLocations(db));
+      }
+      return { ...payload, _offline: { savedAt: row.updated_at } };
+    });
   }
 
   /** A refused visit must not reappear from an older copy on the next
@@ -92,7 +99,10 @@ export class Cache {
       if (!await ownsData(db, this.userId)) return null;
       const saved = await db.getFirstAsync<{ payload_json: string; updated_at: string }>(
         'SELECT payload_json, updated_at FROM cached_assets WHERE id = ?', [id]);
-      if (saved) return { ...AssetDetailSchema.parse(JSON.parse(saved.payload_json)), _offline: { savedAt: saved.updated_at } };
+      if (saved) {
+        const unit = AssetDetailSchema.parse(JSON.parse(saved.payload_json));
+        return { ...withLatestSite(unit, await savedLocations(db)), _offline: { savedAt: saved.updated_at } };
+      }
 
       const visits = await db.getAllAsync<{ payload_json: string; updated_at: string; cause: string | null; outcome: string | null }>(`
         SELECT j.payload_json, j.updated_at, json_extract(f.value, '$.payload.root_cause') AS cause,
@@ -114,7 +124,9 @@ export class Cache {
         }
         history.push({ job_id, opened_at, status, reported_fault, root_cause: row.cause, outcome: row.outcome });
       }
-      return unit ? { ...AssetDetailSchema.parse({ ...unit, history }), _offline: { savedAt, partial: true } } : null;
+      if (!unit) return null;
+      const current = withLatestSite(unit, await savedLocations(db));
+      return { ...AssetDetailSchema.parse({ ...current, history }), _offline: { savedAt, partial: true } };
     });
   }
 
@@ -156,8 +168,10 @@ export class Cache {
         'SELECT payload_json FROM cached_jobs WHERE id IN (SELECT value FROM json_each(?))',
         [JSON.stringify(payload.items.map(job => job.id))],
       );
+      const sites = await savedLocations(db);
       const details = new Map(records.map(row => {
         const job = JobDetailSchema.parse(JSON.parse(row.payload_json));
+        if (job.asset) job.asset = withLatestSite(job.asset, sites);
         return [job.id, job] as const;
       }));
       const items = payload.items.map(job => {
@@ -200,9 +214,16 @@ export class Cache {
       if (!this.userId || !await ownsData(db, this.userId)) return sites;
       const prefix = siteDraftKey(this.userId);
       const rows = await db.getAllAsync<{ key: string; value: string }>('SELECT key, value FROM sync_meta WHERE key GLOB ?', [prefix + '*']);
+      let saved: Awaited<ReturnType<typeof savedLocations>> | undefined;
       for (const row of rows) {
         const choice = readSiteChoice(row.value);
-        if (choice) sites[row.key.slice(prefix.length)] = choice;
+        if (!choice) continue;
+        if (choice.kind === 'existing') {
+          saved ??= await savedLocations(db);
+          const site = saved.byId.get(choice.id);
+          if (site && site.version > (choice.version ?? 0)) Object.assign(choice, site);
+        }
+        sites[row.key.slice(prefix.length)] = choice;
       }
       return sites;
     });

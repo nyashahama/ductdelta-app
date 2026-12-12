@@ -36,7 +36,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
   return (
     <>
       {value ? (
-        <Card tone="outline" onPress={disabled ? undefined : () => setOpen(true)} accessibilityLabel={`Site: ${value.name}. Change`} testID="site-chosen">
+        <Card tone="outline" onPress={disabled ? undefined : () => setOpen(true)} accessibilityLabel={`Site: ${[value.name, value.address].filter(Boolean).join(', ')}. Change`} testID="site-chosen">
           <View style={styles.row}>
             <View style={styles.icon}>
               <Icon name="map-marker-outline" size={22} tint={color.action.primary} />
@@ -107,7 +107,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
                 <PressableScale
                   depth={0.98}
                   onPress={() => {
-                    onChange({ kind: 'existing', id: site.id, name: site.name, address: site.address });
+                    onChange({ kind: 'existing', id: site.id, name: site.name, address: site.address, version: site.version });
                     close();
                   }}
                   accessibilityRole="button"
@@ -117,11 +117,11 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
                 >
                   <Icon name="map-marker-outline" size={22} tint={color.text.secondary} />
                   <View style={styles.text}>
-                    <Text variant="bodyStrong" numberOfLines={1}>
+                    <Text variant="bodyStrong">
                       {site.name}
                     </Text>
                     {site.address ? (
-                      <Text variant="footnote" tone="secondary" numberOfLines={1}>
+                      <Text variant="footnote" tone="secondary">
                         {site.address}
                       </Text>
                     ) : null}
@@ -142,5 +142,5 @@ const styles = StyleSheet.create({
   icon: { width: 40, height: 40, borderRadius: 10, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 2 },
   change: { fontWeight: '700' },
-  option: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
+  option: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
 });

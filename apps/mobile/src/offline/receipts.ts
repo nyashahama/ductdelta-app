@@ -123,9 +123,20 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     if (job.id !== (target ?? row.resource_id)) throw invalid();
     const old = await read<JobDetail>(db, 'cached_jobs', job.id);
     if (!old || old.version <= job.version) {
-      const asset = job.asset_id && job.asset_id !== old?.asset_id
-        ? await read<AssetDetail>(db, 'cached_assets', job.asset_id) : old?.asset;
-      await saveJob({ ...old, ...job, asset: job.asset_id ? asset : null }, !target);
+      const linked = job.asset_id;
+      let asset = linked && old?.asset?.id === linked ? old.asset : null;
+      if (linked && !asset) {
+        asset = await read<AssetDetail>(db, 'cached_assets', linked) ?? null;
+        if (row.unit_preview_json && parseBody(row).asset_id === linked) {
+          const preview = AssetSchema.safeParse(parseBody({ body_json: row.unit_preview_json }));
+          if (preview.success && preview.data.id === linked) {
+            const unit = preview.data;
+            const newerSite = asset?.site_id === unit.site_id && (asset.site_version ?? 0) < (unit.site_version ?? 0);
+            if (!asset || asset.version < unit.version || (asset.version === unit.version && newerSite)) asset = unit;
+          }
+        }
+      }
+      await saveJob({ ...old, ...job, asset }, !target);
     }
   } else if (resource === 'sessions') {
     // Abandon returns the session itself, without a next position or events.

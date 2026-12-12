@@ -127,6 +127,8 @@ export const AssetSchema = z.object({
   nameplate_photo_key: z.string().nullish(),
   equipment_model: EquipmentModelSchema.nullish(),
   site_name: z.string().optional(),
+  site_address: z.string().nullish(),
+  site_version: z.number().int().positive().optional(),
   has_manuals: z.boolean(),
   version: z.number(),
 });

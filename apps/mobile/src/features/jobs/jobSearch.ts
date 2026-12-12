@@ -1,5 +1,6 @@
 import { JobDetailSchema, type Job, type JobDetail, type User } from '@/api/schemas';
 import { ownsData, type LocalStore } from '@/offline/database';
+import { savedLocations, withLatestSite } from '@/offline/locations';
 import type { OutboxRow } from '@/offline/outbox';
 import type { SiteChoice } from '@/offline/siteDrafts';
 
@@ -26,15 +27,16 @@ export async function savedVisits(store: LocalStore, user: Pick<User, 'id' | 'ro
       const old = byId.get(job.id);
       if (!old || old.version < job.version) byId.set(job.id, job);
     }
+    const sites = await savedLocations(db);
     return [...byId.values()].filter(job =>
       (scope === 'anyone' && user.role !== 'tech') || job.assigned_to === user.id || (!job.assigned_to && user.role === 'tech'),
-    );
+    ).map(job => job.asset ? { ...job, asset: withLatestSite(job.asset, sites) } : job);
   });
 }
 
-function matches(job: JobListItem, detail: JobDetail | undefined, term: string): boolean {
+function matches(job: JobListItem, detail: JobDetail | undefined, term: string, site?: SiteChoice): boolean {
   const unit = job.pendingAsset ?? (detail?.asset?.id === job.asset_id ? detail?.asset : null);
-  return [job.reported_fault, job.external_ref, job.draftSite, unit?.site_name, unit?.manufacturer_text, unit?.model_text, unit?.serial]
+  return [job.reported_fault, job.external_ref, site?.name, site?.address, unit?.site_name, unit?.site_address, unit?.manufacturer_text, unit?.model_text, unit?.serial]
     .some(value => value?.toLowerCase().includes(term));
 }
 
@@ -47,11 +49,11 @@ export function visitResults(query: string, remote: Job[] | undefined, saved: Jo
   const results: JobListItem[] = [];
   for (const item of mergeJobs(jobs, rows)) {
     const detail = details.get(item.id);
-    const draftSite = !item.asset_id && !item.pendingAsset ? sites[item.id]?.name : undefined;
-    const job = { ...item, draftSite };
+    const site = !item.asset_id && !item.pendingAsset ? sites[item.id] : undefined;
+    const job = { ...item, draftSite: site?.name, draftAddress: site?.address };
     if (!online.has(job.id)) {
-      if (remote && !job.local && !job.pendingAsset && !draftSite) continue;
-      if (!matches(job, detail, term)) continue;
+      if (remote && !job.local && !job.pendingAsset && !site) continue;
+      if (!matches(job, detail, term, site)) continue;
     }
     if (detail && hasPendingClose(detail, rows)) job.pending = 'close';
     if (detail && hasPendingAbandon(detail, rows)) job.pending = 'abandon';

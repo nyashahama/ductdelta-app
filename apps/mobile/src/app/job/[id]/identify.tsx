@@ -248,7 +248,10 @@ function Review({
       },
       attachments: photo && !photoKey ? [photo] : [],
     });
-    void assign({ ...unit, site_name: site.name }, before);
+    void assign({
+      ...unit, site_id: siteId, site_name: site.name, site_address: site.address,
+      site_version: site.kind === 'existing' ? site.version : undefined,
+    }, before);
   }
 
   const missing = !make.trim() ? 'manufacturer' : !model.trim() ? 'model' : null;

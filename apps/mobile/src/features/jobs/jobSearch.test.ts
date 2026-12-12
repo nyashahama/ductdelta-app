@@ -8,11 +8,11 @@ import { savedVisits, visitResults } from './jobSearch';
 
 const me = { id: 'me', role: 'tech' as const };
 const lead = { ...me, role: 'lead' as const };
-const site = { kind: 'new' as const, name: 'Harbor Market', address: null };
+const site = { kind: 'new' as const, name: 'Harbor Market', address: '91 River Street' };
 const job: JobDetail = {
   id: 'j', assigned_to: me.id, asset_id: 'u', reported_fault: 'Fan noise', version: 2,
   status: 'closed', opened_at: '2026-11-20T09:00:00Z', external_ref: 'WO-87',
-  asset: { id: 'u', site_id: 's', site_name: 'Harbor Hotel', manufacturer_text: 'Aurora', model_text: 'AR-52',
+  asset: { id: 'u', site_id: 's', site_name: 'Harbor Hotel', site_address: '15 Bay Road', manufacturer_text: 'Aurora', model_text: 'AR-52',
     serial: 'S-4870', version: 1, has_manuals: true },
 };
 
@@ -36,11 +36,13 @@ it('matches visits, earlier pages and new offline jobs once, with the newest det
   const rows = await outbox.all();
   const sites = await cache.siteDrafts();
   const find = (term: string) => visitResults(term, undefined, saved, rows, sites).map(j => j.id);
-  for (const term of ['hotel', 'ar-52', '  AUROra ', 'S-487', 'Fan noise', 'wo-87']) expect(find(term)).toEqual(['j']);
+  for (const term of ['hotel', 'ar-52', '  AUROra ', 'S-487', 'Fan noise', 'wo-87', 'BAY road']) expect(find(term)).toEqual(['j']);
   expect(find('harbor')).toEqual(['pending', 'j']);
   expect(find('Old issue')).toEqual([]);
   expect(find('Heater')).toEqual(['earlier']);
   expect(find('Walk-in')).toEqual(['pending']);
+  expect(find('River street')).toEqual(['pending']);
+  expect(visitResults('River Street', [], saved, rows, sites)[0]).toMatchObject({ draftAddress: site.address });
   expect(find('%')).toEqual([]);
   expect(find('')).toEqual([]);
 });

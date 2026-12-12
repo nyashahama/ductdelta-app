@@ -7,6 +7,7 @@ export type JobListItem = JobDetail & {
   local?: 'waiting' | 'rejected';
   pendingAsset?: PendingAsset;
   draftSite?: string;
+  draftAddress?: string | null;
   hasRepairDraft?: boolean;
   refusedReport?: string;
   /** A cancellation or close-out saved on this phone, still waiting to send. */
