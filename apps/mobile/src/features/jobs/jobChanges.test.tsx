@@ -4,13 +4,17 @@ import { Linking, Platform } from 'react-native';
 
 import { ApiError } from '@/api/errors';
 import JobDetailScreen from '@/app/job/[id]/index';
+import { cardEvent } from '@/features/session/events';
 
 const mockSubmit = jest.fn();
 const mockCopy = jest.fn();
 const mockSiteDrafts = jest.fn();
 const mockVisit = jest.fn();
 const mockSession = jest.fn();
-jest.mock('@/features/session/useSessionLive', () => ({ useSessionQuery: (id?: string) => mockSession(id) }));
+jest.mock('@/features/session/useSessionLive', () => ({
+  ...jest.requireActual('@/features/session/useSessionLive'),
+  useSessionQuery: (id?: string) => mockSession(id),
+}));
 const mockReports = jest.fn();
 const mockOnline = jest.fn();
 jest.mock('@/features/jobs/queries', () => ({ useSavedReports: () => mockReports() }));
@@ -133,6 +137,36 @@ it('checks the linked diagnosis again when access changes before resuming it', a
   mockSession.mockReturnValue({ data: { ...session, events: [] } });
   await view.rerender(<JobDetailScreen />);
   expect(screen.getByRole('button', { name: 'Review conclusion' })).toBeEnabled();
+});
+
+it('allows the first check to stream, then refreshes a saved check when another phone advances the visit', async () => {
+  const session = { id: 'visit', job_id: 'job', status: 'active', step_count: 1 };
+  const job = { id: 'job', status: 'in_progress', asset_id: 'unit', session };
+  const symptom = { seq: 1, kind: 'symptom', payload: { text: 'No cooling' } };
+  const check = (step: number) => cardEvent({
+    seq: step * 2, step_number: step, for_seq: step * 2 - 1, kind: 'ask',
+    title: 'Fan', instruction: 'Is the fan turning?', safety: [], hypotheses: [], citations: [],
+    unverified_claims: false, safety_added_by_server: false,
+  });
+  const refetch = jest.fn();
+  mockVisit.mockReturnValue({ job });
+  mockSession.mockReturnValue({ data: { ...session, events: [symptom] }, refetch });
+  const view = await render(<JobDetailScreen />);
+  expect(screen.getByRole('button', { name: 'Resume diagnosis' })).toBeEnabled();
+  expect(refetch).not.toHaveBeenCalled();
+
+  mockVisit.mockReturnValue({ job: { ...job, session: { ...session, step_count: 2 } } });
+  mockSession.mockReturnValue({ data: { ...session, events: [symptom, check(1)] }, refetch });
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.getByRole('button', { name: 'Update visit' })).toBeEnabled();
+  expect(screen.queryByText('Resume diagnosis')).toBeNull();
+  expect(refetch).toHaveBeenCalledWith({ cancelRefetch: false });
+
+  const answer = { seq: 3, kind: 'answer', payload: { for_card_seq: 2, choice: 'Yes' } };
+  mockSession.mockReturnValue({ data: { ...session, step_count: 2, events: [symptom, check(1), answer, check(2)] }, refetch });
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.getByRole('button', { name: 'Resume diagnosis' })).toBeEnabled();
+  expect(refetch).toHaveBeenCalledTimes(1);
 });
 
 it('shows the actual operation without a conflicting waiting badge online', async () => {
