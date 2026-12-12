@@ -64,6 +64,13 @@ export function useJobs(assigned: 'me' | 'anyone') {
         const page = await listJobs(api, { assigned, cursor: pageParam, view: 'day' }, signal);
         return saveJobPage(cache, client, key, page, startedAt, signal);
       } catch (error) {
+        if (!pageParam && !signal.aborted && recordUnavailable(error)) {
+          // A refetch retains the previous pages on error. Neither a retry
+          // nor a subsequent loss of signal should revive a refused queue.
+          client.setQueryData(queryKey, null);
+          client.setQueriesData({ queryKey: [...queryKey, 'opening'] }, null);
+          await cache.forgetJobPages(assigned, signal);
+        }
         if (!isOffline(error)) throw error;
         const saved = await cache.savedJobPage(key);
         if (!saved) throw error;

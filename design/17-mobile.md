@@ -539,7 +539,9 @@ the same scoped records. During a slow first load, show the signed-in
 technician's saved workday and job details while the requests continue.
 Label the saved copy, keep it readable through a temporary service outage
 and replace it when the server responds, even with an empty list. A denied
-visit must stay hidden during a retry.
+visit must stay hidden during a retry. If the server refuses the workday,
+forget the list and all its saved pages for that assignment filter. Keep
+other lists, individually authorized visits and unsent changes separate.
 
 Loading Day must not spend the API request allowance on a separate read
 of every row. On return from the background or reconnection, refresh the

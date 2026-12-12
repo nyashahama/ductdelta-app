@@ -160,6 +160,17 @@ export class Cache {
     });
   }
 
+  /** Losing access to one queue invalidates all its cursors, not the
+   * technician's other scope, independently opened visits or unsent work. */
+  async forgetJobPages(scope: 'me' | 'anyone', signal: AbortSignal) {
+    const key = `doc:jobs:${scope}`;
+    await this.store.write(async db => {
+      if (await ownsData(db, this.userId) && !signal.aborted) {
+        await db.runAsync('DELETE FROM sync_meta WHERE key = ? OR key GLOB ?', [key, `${key}:*`]);
+      }
+    });
+  }
+
   async savedJobPage(key: string): Promise<Cached<JobPage> | null> {
     return this.store.write(async db => {
       if (!await ownsData(db, this.userId)) return null;

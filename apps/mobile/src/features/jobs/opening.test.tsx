@@ -2,7 +2,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
-import { ApiError } from '@/api/errors';
+import { ApiError, NetworkError } from '@/api/errors';
 import { Cache, cacheOwnerKey, type JobPage } from '@/offline/cache';
 import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
@@ -99,6 +99,26 @@ it('keeps saved work readable through a temporary service outage and clears it a
   await act(async () => { await Promise.all([result.current.day.refetch(), result.current.visit.refetch()]); });
   await waitFor(() => expect(result.current.day.data).toBeUndefined());
   expect(result.current.visit.data).toBeUndefined();
+});
+
+it('keeps a refused workday hidden on retry, including a later offline launch', async () => {
+  const { wrapper } = await setup();
+  const saved = { items: [job] };
+  const signal = new AbortController().signal;
+  await mockCache.putJobPage('jobs:me:next', saved, Date.now(), signal);
+  await mockCache.putJobPage('jobs:anyone', saved, Date.now(), signal);
+  mockPage.mockResolvedValueOnce(saved).mockRejectedValueOnce(new ApiError(403, { code: 'forbidden' }))
+    .mockRejectedValue(new NetworkError('no signal'));
+  const { result } = await renderHook(() => useJobs('me'), { wrapper });
+  await waitFor(() => expect(result.current.data?.items).toEqual([job]));
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.data).toBeUndefined());
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.error).toBeInstanceOf(NetworkError));
+  expect(result.current.data).toBeUndefined();
+  expect(await mockCache.savedJobPage('jobs:me')).toBeNull();
+  expect(await mockCache.savedJobPage('jobs:me:next')).toBeNull();
+  expect(await mockCache.savedJobPage('jobs:anyone')).toMatchObject(saved);
 });
 
 it('gets a changed assignment on reconnect even when the jobs list is recent and there is nothing to send', async () => {
