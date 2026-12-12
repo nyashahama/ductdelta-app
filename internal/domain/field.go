@@ -33,6 +33,7 @@ type JobCursor struct {
 }
 
 type JobFilter struct {
+	Query  string
 	Mine   bool
 	Active bool
 	Status JobStatus

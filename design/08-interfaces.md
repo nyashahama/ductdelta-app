@@ -12,6 +12,10 @@
 - Pagination: list endpoints use opaque base64url keyset cursors (`cursor`, `limit`
   1–100 default 50) over a deterministic sort order (newest first by UUIDv7 `id`, or
   explicit priority order for Jobs); `next_cursor: null` marks the end.
+- `GET /v1/jobs?q=…` searches the caller's accessible visits by site name,
+  work order, reported fault, manufacturer, model or serial. Match a literal
+  case-insensitive substring up to 200 characters. Apply assignment, asset and
+  status filters before the existing cursor. Blank queries list all matches.
 - Mobile sends `X-App-Version`. Below the minimum supported version the server returns
   **426** with an upgrade message.
 - Validation: request bodies are decoded strictly (unknown fields rejected), then

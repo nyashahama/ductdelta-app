@@ -114,7 +114,7 @@ func (f *Field) ListJobs(ctx context.Context, principal auth.Principal, filter d
 	items := []domain.JobRecord{}
 	err := WithTenantTx(ctx, f.pool, principal.TenantID.String(), func(tx pgx.Tx) error {
 		arg := db.ListFieldJobsParams{
-			AssetFilter: pgUUID(filter.Asset), StatusFilter: string(filter.Status), ActiveOnly: filter.Active,
+			Query: filter.Query, AssetFilter: pgUUID(filter.Asset), StatusFilter: string(filter.Status), ActiveOnly: filter.Active,
 			CursorPriority: filter.Before.Priority, CursorID: pgUUID(filter.Before.ID),
 			CursorTime: pgtype.Timestamptz{Time: filter.Before.OpenedAt, Valid: !filter.Before.OpenedAt.IsZero()},
 			PageSize:   int64(filter.Limit),

@@ -511,6 +511,10 @@ paths:
       description: Techs see their own jobs; leads and admins see all.
       parameters:
         - { name: assigned, in: query, schema: { type: string, enum: [me, anyone] } }
+        - name: q
+          in: query
+          description: Literal case-insensitive substring of site, fault, work order, manufacturer, model or serial. Searches accessible jobs before pagination.
+          schema: { type: string, maxLength: 200 }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/JobStatus' } }
         - { name: asset_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
         - { $ref: '#/components/parameters/Cursor' }

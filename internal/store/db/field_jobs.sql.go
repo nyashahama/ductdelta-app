@@ -200,6 +200,17 @@ WITH ranked AS (
     AND ($6::uuid IS NULL OR jobs.asset_id = $6)
     AND ($7::text = '' OR jobs.status = $7)
     AND (NOT $8::boolean OR jobs.status IN ('open', 'in_progress'))
+    AND ($9::text = ''
+      OR strpos(lower(jobs.reported_fault), lower($9)) > 0
+      OR strpos(lower(jobs.external_ref), lower($9)) > 0
+      OR EXISTS (
+        SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
+        WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
+          AND (strpos(lower(s.name), lower($9)) > 0
+            OR strpos(lower(a.manufacturer_text), lower($9)) > 0
+            OR strpos(lower(a.model_text), lower($9)) > 0
+            OR strpos(lower(a.serial), lower($9)) > 0)
+      ))
 )
 SELECT ranked.id, ranked.tenant_id, ranked.asset_id, ranked.assigned_to, ranked.created_by, ranked.external_ref, ranked.reported_fault, ranked.source, ranked.status, ranked.opened_at, ranked.closed_at, ranked.resolution_notes, ranked.created_at, ranked.updated_at, ranked.version, ranked.create_fingerprint, ranked.priority
 FROM ranked
@@ -219,6 +230,7 @@ type ListFieldJobsParams struct {
 	AssetFilter    pgtype.UUID
 	StatusFilter   string
 	ActiveOnly     bool
+	Query          string
 }
 
 type ListFieldJobsRow struct {
@@ -251,6 +263,7 @@ func (q *Queries) ListFieldJobs(ctx context.Context, arg ListFieldJobsParams) ([
 		arg.AssetFilter,
 		arg.StatusFilter,
 		arg.ActiveOnly,
+		arg.Query,
 	)
 	if err != nil {
 		return nil, err

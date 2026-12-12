@@ -472,3 +472,68 @@ func TestFieldReopenedRepairKeepsItsEquipment(t *testing.T) {
 		t.Fatalf("changed equipment on a job with a confirmed repair: %v", err)
 	}
 }
+
+func TestJobSearchUsesTheWholeAssignmentAndPreservesScope(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	siteID := mustSiteID(t, "01999724-7596-7707-8a20-fd53f31d5cd1")
+	assetID := mustAssetID(t, "01999724-7596-7707-8a20-fd53f31d5cd2")
+	if _, _, err := f.app.CreateSite(ctx, f.tech, domain.SiteInput{ID: siteID, Name: "Glasshouse Hotel"}); err != nil {
+		t.Fatal(err)
+	}
+	serial := "Z-481"
+	_, _, err := f.app.CreateAsset(ctx, f.tech, domain.AssetInput{
+		ID: assetID, SiteID: siteID, ManufacturerText: "Aurora", ModelText: "ARC-68", Serial: &serial,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(raw, fault string, who auth.Principal, unit *domain.AssetID) domain.JobRecord {
+		t.Helper()
+		id, err := domain.ParseJobID(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job, _, err := f.app.CreateJob(ctx, who, domain.JobInput{ID: id, ReportedFault: &fault, AssetID: unit}, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	linked := create("01999724-7596-7707-8a20-fd53f31d5ca1", "Fan vibration", f.tech, &assetID)
+	noUnit := create("01999724-7596-7707-8a20-fd53f31d5ca2", "Fan stopped", f.tech, nil)
+	create("01999724-7596-7707-8a20-fd53f31d5ca3", "Fan noise", f.lead, &assetID)
+	if _, err := f.owner.Exec(ctx, "UPDATE jobs SET external_ref = 'WO_457' WHERE id=$1", noUnit.ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		actor auth.Principal
+		query string
+		count int
+		want  domain.JobID
+	}{
+		{f.tech, "  House hotel  ", 1, linked.ID}, {f.tech, "aurora", 1, linked.ID},
+		{f.tech, "arc-68", 1, linked.ID}, {f.tech, "z-48", 1, linked.ID},
+		{f.tech, "fan", 2, domain.JobID{}}, {f.tech, "WO_45", 1, noUnit.ID},
+		{f.tech, "%", 0, domain.JobID{}}, {f.tech, "wo%45", 0, domain.JobID{}},
+		{f.other, "Glasshouse", 0, domain.JobID{}}, {f.lead, "Glasshouse", 2, domain.JobID{}},
+	} {
+		got, err := f.app.Jobs(ctx, tc.actor, domain.JobFilter{Query: tc.query, Limit: 10})
+		if err != nil || len(got) != tc.count || (!tc.want.IsZero() && got[0].ID != tc.want) {
+			t.Errorf("search %q as %s returned %+v, %v", tc.query, tc.actor.Role, got, err)
+		}
+	}
+	first, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Query: " fan ", Limit: 1})
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first match = %+v, %v", first, err)
+	}
+	cursor := domain.JobCursor{Priority: first[0].Priority, OpenedAt: first[0].OpenedAt, ID: first[0].ID}
+	more, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Query: "fan", Limit: 1, Before: cursor})
+	if err != nil || len(more) != 1 || first[0].ID == more[0].ID {
+		t.Fatalf("next match = %+v, %v", more, err)
+	}
+	onlyMine, err := f.app.Jobs(ctx, f.lead, domain.JobFilter{Mine: true, Query: "hotel", Limit: 10})
+	if err != nil || len(onlyMine) != 1 || *onlyMine[0].AssignedTo != f.lead.UserID {
+		t.Fatalf("scoped search = %+v, %v", onlyMine, err)
+	}
+}

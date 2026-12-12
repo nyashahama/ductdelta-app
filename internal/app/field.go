@@ -77,12 +77,13 @@ func (f *Field) Jobs(ctx context.Context, principal auth.Principal, filter domai
 	if err := auth.Require(principal, auth.UseOwnJobs, auth.Resource{TenantID: principal.TenantID, OwnerID: principal.UserID}); err != nil {
 		return nil, err
 	}
-	if filter.Limit < 1 || filter.Limit > 101 {
+	if filter.Limit < 1 || filter.Limit > 101 || !optionalFieldText(&filter.Query, 200) {
 		return nil, domain.ErrBadRequest
 	}
 	if filter.Status != "" && !validJobStatus(filter.Status) {
 		return nil, domain.ErrBadRequest
 	}
+	filter.Query = strings.TrimSpace(filter.Query)
 	filter.Mine = filter.Mine || requireFieldLead(principal) != nil
 	return f.repo.ListJobs(ctx, principal, filter)
 }

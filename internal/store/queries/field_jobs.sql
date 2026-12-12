@@ -28,6 +28,17 @@ WITH ranked AS (
     AND (sqlc.narg(asset_filter)::uuid IS NULL OR jobs.asset_id = sqlc.narg(asset_filter))
     AND (sqlc.arg(status_filter)::text = '' OR jobs.status = sqlc.arg(status_filter))
     AND (NOT sqlc.arg(active_only)::boolean OR jobs.status IN ('open', 'in_progress'))
+    AND (sqlc.arg(query)::text = ''
+      OR strpos(lower(jobs.reported_fault), lower(sqlc.arg(query))) > 0
+      OR strpos(lower(jobs.external_ref), lower(sqlc.arg(query))) > 0
+      OR EXISTS (
+        SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
+        WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
+          AND (strpos(lower(s.name), lower(sqlc.arg(query))) > 0
+            OR strpos(lower(a.manufacturer_text), lower(sqlc.arg(query))) > 0
+            OR strpos(lower(a.model_text), lower(sqlc.arg(query))) > 0
+            OR strpos(lower(a.serial), lower(sqlc.arg(query))) > 0)
+      ))
 )
 SELECT ranked.*
 FROM ranked
