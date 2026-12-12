@@ -2094,8 +2094,12 @@ def field_day(page, context):
     page.get_by_test_id("abandon-submit").click()
     expect(page.get_by_test_id("job-primary")).to_contain_text("View sync status", timeout=WAIT)
     expect(page.get_by_text("Ending diagnosis", exact=True).first).to_be_visible()
+    expect(page.get_by_text("Waiting to send", exact=True).first).to_be_visible()
+    expect(page.get_by_role("alert").filter(has_text="saved on this phone")).to_have_count(0, timeout=300)
+    back = page.get_by_role("button", name=re.compile("back", re.I)).first
+    expect(back).to_be_in_viewport(ratio=1)
     shot(page, "07b-ending-diagnosis")
-    page.go_back()
+    back.click()
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_contain_text("Ending diagnosis", timeout=WAIT)
     expect(page.get_by_test_id(f"resume-{day['diagnose_job']}")).to_have_count(0)
     context.set_offline(False)

@@ -760,7 +760,9 @@ the visit, including when the close was submitted through the session endpoint.
 Return from ending a diagnosis after the local transaction. A late reply
 must not pull the technician away from another visit. Until the server
 confirms, show “Ending diagnosis” on Day
-and on the job. The acknowledgement is the abandoned session itself. Keep
+and on the job. When offline, pair that status with Waiting to send.
+Keep Back visible without a second notice over the job header.
+The acknowledgement is the abandoned session itself. Keep
 its known events and match the session and job before clearing the queue.
 Restore job actions once the server confirms or refuses the change.
 A lead or admin can see team jobs. Only the assignee gets a shortcut to
