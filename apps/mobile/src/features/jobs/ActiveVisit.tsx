@@ -70,7 +70,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const sync = useSyncState();
   const offline = !online || sync.phase === 'offline';
   const savedVisit = !!(jobs.data?._offline || data?._offline || (isError && data) || (jobs.isError && !jobs.isFetchNextPageError));
-  const synced = !draft && !missingStep && !!data && online && !savedVisit && sync.phase === 'idle' && !sync.pending && !sync.needsAttention;
+  const draftClear = card?.kind !== 'test' || draft === null;
+  const synced = draftClear && !missingStep && !!data && online && !savedVisit && sync.phase === 'idle' && !sync.pending && !sync.needsAttention;
   const offlineDetail = sync.pending ? `${sync.pending} waiting` : 'Saved here';
   const attention = sync.needsAttention > 0 || !!current?.refusedReport;
   const equipment = equipmentName(job.asset);

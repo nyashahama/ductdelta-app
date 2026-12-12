@@ -4,7 +4,7 @@ import { Dimensions } from 'react-native';
 
 import type { StoredStepCard } from '@/api/schemas';
 
-import { ReadingSheet } from './ReadingSheet';
+import { EnterReading, ReadingSheet } from './ReadingSheet';
 
 const card: StoredStepCard = {
   kind: 'test', title: 'Supply temperature', instruction: 'Read the thermometer',
@@ -26,6 +26,24 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 afterEach(() => jest.restoreAllMocks());
+
+it('keeps a blank keypad closed until the phone has checked for a saved value', async () => {
+  const open = jest.fn();
+  const retry = jest.fn();
+  const entry = (status: 'pending' | 'error' | 'success') => <EnterReading status={status} open={open} retry={retry} />;
+  const view = await render(entry('pending'));
+  const check = screen.getByRole('button', { name: 'Checking for a draft' });
+  expect(check).toBeDisabled();
+  await fireEvent.press(check);
+  await view.rerender(entry('error'));
+  expect(screen.queryByTestId('enter-reading')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check again' }));
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(open).not.toHaveBeenCalled();
+  await view.rerender(entry('success'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Enter reading' }));
+  expect(open).toHaveBeenCalledTimes(1);
+});
 
 it('lets a large-text user change the unit beside the value and return to all twelve keys', async () => {
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });

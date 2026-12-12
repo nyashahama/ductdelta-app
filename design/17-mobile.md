@@ -1100,6 +1100,11 @@ Show the instrument when the technician has entered a value. Show
 Keep the step number and test label together. Move a long previous
 value to its own line before breaking the step label.
 
+Leave instructions and warnings visible while looking for a saved reading.
+Open the keypad only once the phone can restore its value or has confirmed
+there is none. If the lookup fails, offer Check again and keep the draft
+intact. Never show Synced while the reading is still unknown.
+
 The reading editor names the measurement above its blank readout. The unit
 selector sits below the digits. On short phones with large text, use a
 unit button beside the value to keep the decimal key clear of Record.

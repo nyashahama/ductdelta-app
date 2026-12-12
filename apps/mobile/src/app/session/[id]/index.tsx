@@ -20,7 +20,7 @@ import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingIn
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { adjustReading, checkReading, parseReading, readingInputText, unitLabel } from '@/features/session/units';
 import { EarlierReading } from '@/features/session/EarlierReading';
-import { ReadingSheet } from '@/features/session/ReadingSheet';
+import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
 import { VisitIssue, VisitNotes } from '@/features/session/VisitNotes';
@@ -90,6 +90,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
   const showCard = view?.position === 'card' && card !== null && !waiting;
   const savedVisit = online && sync.phase !== 'offline' && !!(query.data?._offline || job.data?._offline || query.isError || job.isError);
+  const checkingDraft = showCard && card.kind === 'test' && draftQuery.status !== 'success';
   const instrument = showCard && card.kind === 'test' && !!draft?.text;
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
@@ -139,7 +140,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         <Text variant="footnote" chrome style={[styles.flex, dark && styles.barDetail]} tone="secondary" numberOfLines={2}>
           {site && site !== unitName ? unitName : 'Current visit'}
         </Text>
-        <VisitConnection savedVisit={savedVisit} draft={instrument || !!editReading} />
+        <VisitConnection savedVisit={savedVisit} draft={checkingDraft || instrument || !!editReading} />
       </View>
     </View>
   );
@@ -455,7 +456,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                         <Button label="Correct" variant="quiet" iconRight="pencil-outline" onPress={openCorrection} testID="correct-last" />
                       </View>
                     ) : null}
-                    {card.kind === 'test' ? <Button label="Enter reading" iconRight="arrow-right" size="large" block onPress={() => setSheet('reading')} testID="enter-reading" /> : null}
+                    {card.kind === 'test' ? <EnterReading status={draftQuery.status} open={() => setSheet('reading')}
+                      retry={() => void draftQuery.refetch()} /> : null}
                     {choices.length > 0 && card.kind !== 'test' ? <Choices choices={choices} onChoose={choose} /> : null}
                     {card.kind !== 'test' && choices.length === 0 ? (
                       card.kind === 'inspect'

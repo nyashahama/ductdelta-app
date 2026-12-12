@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
-import { Button, Chip, color, haptics, Icon, IconButton, PressableScale, Text } from '@/ui';
+import { Banner, Button, Chip, color, haptics, Icon, IconButton, PressableScale, Text } from '@/ui';
 
 import { rangeText } from './ReadingInstrument';
 import { CardNotices, Citations } from './StepCardView';
@@ -14,6 +14,22 @@ import { allUnits, checkReading, compatibleUnits, formatNumber, parseReading, pr
 
 const keyRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['sign', '0', '.']] as const;
 const keyNames: Record<string, string> = { sign: 'Plus or minus', '.': 'Decimal point' };
+
+// The keypad captures its initial digits once. A busy store does not mean
+// there is no draft, even after the rest of the visit has opened.
+export function EnterReading({ status, open, retry }: {
+  status: 'pending' | 'error' | 'success';
+  open: () => void;
+  retry: () => void;
+}) {
+  if (status === 'error') return <>
+    <Banner tone="danger" title="Couldn’t check for a draft">Check again before entering a value so you don’t lose a saved reading.</Banner>
+    <Button label="Check again" icon="refresh" size="large" block onPress={retry} />
+  </>;
+  const checking = status === 'pending';
+  return <Button label={checking ? 'Checking for a draft' : 'Enter reading'} disabled={checking}
+    iconRight={checking ? undefined : 'arrow-right'} size="large" block onPress={open} testID="enter-reading" />;
+}
 
 type Props = {
   visible: boolean;
