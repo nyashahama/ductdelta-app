@@ -45,7 +45,7 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'GET', path: '/v1/assets/{id}' },
   { method: 'GET', path: '/v1/assets/{id}/nameplate' },
   { method: 'GET', path: '/v1/equipment-models', query: ['q'] },
-  { method: 'GET', path: '/v1/jobs', query: ['assigned', 'cursor', 'q', 'include', 'limit'] },
+  { method: 'GET', path: '/v1/jobs', query: ['assigned', 'view', 'cursor', 'q', 'include', 'limit'] },
   { method: 'POST', path: '/v1/jobs' },
   { method: 'GET', path: '/v1/jobs/{id}' },
   { method: 'PATCH', path: '/v1/jobs/{id}' },

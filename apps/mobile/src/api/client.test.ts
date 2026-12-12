@@ -1,5 +1,5 @@
 import { ApiClient } from './client';
-import { signOut } from './endpoints';
+import { endpointCatalog, listJobs, signOut } from './endpoints';
 import { ApiError, NetworkError } from './errors';
 
 function setup(fetcher: (url: string, init: RequestInit) => Promise<unknown>) {
@@ -18,6 +18,28 @@ function setup(fetcher: (url: string, init: RequestInit) => Promise<unknown>) {
 function reply(status: number, body = '{}') {
   return { status, ok: status >= 200 && status < 300, headers: new Headers(), text: async () => body };
 }
+
+it('sends the selected job list, cursor and literal search through the documented query parameters', async () => {
+  const requests: URL[] = [];
+  const { api } = setup(async url => {
+    requests.push(new URL(url));
+    return reply(200, '{"items":[]}');
+  });
+  const cursor = 'next/ab+c=';
+  await listJobs(api, { assigned: 'me', view: 'day', cursor: null });
+  await listJobs(api, { assigned: 'anyone', view: 'history', cursor });
+  await listJobs(api, { assigned: 'me', q: 'A&B + C', cursor });
+  const shared = { include: 'details', limit: '50' };
+  const queries = requests.map(url => Object.fromEntries(url.searchParams));
+  expect(queries).toEqual([
+    { ...shared, assigned: 'me', view: 'day' },
+    { ...shared, assigned: 'anyone', view: 'history', cursor },
+    { ...shared, assigned: 'me', q: 'A&B + C', cursor },
+  ]);
+  const jobs = endpointCatalog.find(entry => entry.method === 'GET' && entry.path === '/v1/jobs');
+  expect(requests.every(url => url.pathname === jobs?.path)).toBe(true);
+  expect(new Set(queries.flatMap(Object.keys))).toEqual(new Set(jobs?.query));
+});
 
 it('keeps the bearer when signing out an expired device without starting expired-session cleanup', async () => {
   const { api, unauthorized } = setup(async (_, init) => {
