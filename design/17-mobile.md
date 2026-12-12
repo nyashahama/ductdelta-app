@@ -378,6 +378,8 @@ The visit log and the completed session transcript show field notes,
 extra photo entries, spoken observations, feedback and reasons for skipping
 or declining a check. Show the latest first, use the company clock and mark
 pending entries until sync confirms them. Keep answers with their checks.
+Open the log at the latest checks, including on a phone with a long list of
+selectable notes. Let the technician scroll back through the rest.
 Never display attachment keys. Reason choices announce the selected option.
 
 ## 5. SSE session streaming on mobile (`src/features/session/useSessionLive.ts`)

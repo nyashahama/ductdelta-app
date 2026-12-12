@@ -1,5 +1,5 @@
-import { useState, type ReactNode, type RefObject } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import Animated, { ReduceMotion, SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -30,6 +30,7 @@ export function Sheet({
   testID?: string;
 }) {
   const insets = useSafeAreaInsets();
+  const body = useRef<ScrollViewInstance>(null);
   // Credit the space already reserved for the home indicator when the
   // keyboard opens, so the focused field never jumps between two layouts.
   const bottom = Math.max(insets.bottom, space.lg);
@@ -40,22 +41,27 @@ export function Sheet({
   const short = constrained || height < 650 || (height < 740 && fontScale > 1.2);
   const description = subtitle ? <Text variant="callout" tone="secondary">{subtitle}</Text> : null;
 
-  function focusField() {
+  function shown() {
     const field = focusOnShow?.current;
-    if (!field) return;
     if (Platform.OS !== 'android') {
-      field.focus();
+      field?.focus();
       return;
     }
     // The Android dialog can report onShow before its window has focus.
     // Let it draw before asking the keyboard to serve this particular field.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (focusOnShow.current === field) field.focus();
+      if (field) {
+        if (focusOnShow?.current === field) field.focus();
+      } else {
+        // Android can scroll past the first steps to a selectable note
+        // during layout. Keep later keyboard and accessibility scrolling.
+        body.current?.scrollTo({ y: 0, animated: false });
+      }
     }));
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose} onShow={focusOnShow ? focusField : undefined}>
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose} onShow={shown}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'web' ? undefined : 'padding'}
         keyboardVerticalOffset={space.sm - bottom}>
         <View style={[styles.fill, (expanded || short) && { paddingTop: insets.top }]}
@@ -83,6 +89,7 @@ export function Sheet({
               <IconButton icon="close" label="Close sheet" onPress={onClose} tone="tinted" />
             </View>
             <ScrollView
+              ref={body}
               style={styles.body}
               tabIndex={Platform.OS === 'web' ? 0 : undefined}
               accessibilityLabel={Platform.OS === 'web' ? title : undefined}
