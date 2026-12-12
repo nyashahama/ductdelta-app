@@ -704,7 +704,9 @@ the assistant's likely cause. A source row includes the claim and opens its manu
 or past fix. Unconfirmed sources say so.
 
 The reading editor names the measurement above its blank readout. The unit selector sits below the digits. Twelve
-keys occupy four fixed rows of three, with at least 64 dp per key. The expected
+keys occupy four fixed rows of three, with at least 64 dp per key. Process
+even rapid sequences of digits in order. A tap on Record while a new value
+is still being drawn must never send the previous reading. The expected
 value and an available range comparison stay beside the reading. On a compact
 phone all twelve keys fit with the readout at standard text size. Keep the display
 in view while scrolling for help unless the window or text size requires the

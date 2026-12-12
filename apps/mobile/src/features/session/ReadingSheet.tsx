@@ -37,9 +37,15 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
   const { tenant } = useSignedIn();
   const expectedUnit = card.expected?.unit;
   const suggestedUnit = expectedUnit ? preferredUnit(expectedUnit, tenant.unit_system) : 'VAC';
-  const [text, setText] = useState(() => initialText ?? (initial ? readingInputText(initial.value) : ''));
-  const [unit, setUnit] = useState<Unit>(fixedUnit ?? initialUnit ?? initial?.unit ?? suggestedUnit);
-  const [confirmed, setConfirmed] = useState(false);
+  const [entry, setEntry] = useState(() => ({
+    text: initialText ?? (initial ? readingInputText(initial.value) : ''),
+    unit: fixedUnit ?? initialUnit ?? initial?.unit ?? suggestedUnit,
+    confirmed: false,
+  }));
+  const { text, unit, confirmed } = entry;
+  // Several native key events can arrive before a render. Append to the
+  // latest input, but only allow submission of the value already on screen.
+  const latest = useRef(entry);
   const [showAll, setShowAll] = useState(false);
   const [help, setHelp] = useState(false);
   const [valueWidth, setValueWidth] = useState(0);
@@ -59,15 +65,25 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
   const fontSize = valueWidth && text ? Math.max(14, Math.min(maxFont, (valueWidth - 65) / (text.length * (2 / 3) * fontScale))) : maxFont;
 
   function change(next: string, nextUnit: Unit) {
-    setText(next);
-    setUnit(nextUnit);
-    setConfirmed(false);
+    latest.current = { text: next, unit: nextUnit, confirmed: false };
+    setEntry(latest.current);
     onChange?.(next, nextUnit);
   }
 
   function press(key: string) {
     haptics.tap();
-    change(pressKey(text, key), unit);
+    change(pressKey(latest.current.text, key), latest.current.unit);
+  }
+
+  function chooseUnit(option: Unit) {
+    change(latest.current.text, option);
+    setShowAll(false);
+  }
+
+  function toggleConfirmation() {
+    if (latest.current !== entry) return;
+    latest.current = { ...entry, confirmed: !confirmed };
+    setEntry(latest.current);
   }
 
   function back() {
@@ -128,7 +144,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
             ) : <>
               {!fixedUnit && <View style={styles.segments}>
                 {units.map((option) => (
-                  <PressableScale key={option} onPress={() => { change(text, option); setShowAll(false); }} accessibilityRole="button" accessibilityState={{ selected: option === unit }} style={[styles.unit, option === unit && styles.selected]} testID={`unit-${option}`}>
+                  <PressableScale key={option} onPress={() => chooseUnit(option)} accessibilityRole="button" accessibilityState={{ selected: option === unit }} style={[styles.unit, option === unit && styles.selected]} testID={`unit-${option}`}>
                     <Text variant="subhead" tone={option === unit ? 'inverse' : 'secondary'} style={styles.strong}>{unitLabel(option)}</Text>
                   </PressableScale>
                 ))}
@@ -139,7 +155,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
               {showAll ? (
                 <View style={styles.units}>
                   {allUnits.filter((option) => !units.includes(option)).map((option) => (
-                    <Chip key={option} label={unitLabel(option)} selected={option === unit} onPress={() => { change(text, option); setShowAll(false); }} testID={`unit-${option}`} />
+                    <Chip key={option} label={unitLabel(option)} selected={option === unit} onPress={() => chooseUnit(option)} testID={`unit-${option}`} />
                   ))}
                 </View>
               ) : null}
@@ -150,7 +166,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                 </Text>
               ) : null}
               {check.kind === 'unusual' ? (
-                <PressableScale onPress={() => setConfirmed((current) => !current)} accessibilityRole="checkbox" aria-checked={confirmed} style={styles.confirm} testID="confirm-out-of-range">
+                <PressableScale onPress={toggleConfirmation} accessibilityRole="checkbox" aria-checked={confirmed} style={styles.confirm} testID="confirm-out-of-range">
                   <Icon name={confirmed ? 'checkbox-marked' : 'checkbox-blank-outline'} size={24} tint={color.unverified.text} />
                   <View style={styles.flex}>
                     <Text variant="bodyStrong" tone="unverified">Unusual for HVAC work</Text>
@@ -182,7 +198,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                 size="large"
                 block
                 disabled={!canSubmit}
-                onPress={() => canSubmit && value !== null && onSubmit({ value, unit }, check.kind === 'unusual' && confirmed)}
+                onPress={() => latest.current === entry && canSubmit && value !== null && onSubmit({ value, unit }, check.kind === 'unusual' && confirmed)}
                 testID="record-reading"
               />}
           </View>

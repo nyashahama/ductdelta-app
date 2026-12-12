@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { StoredStepCard } from '@/api/schemas';
 
@@ -22,6 +22,32 @@ jest.mock('react-native-reanimated', () => ({
   useReducedMotion: () => true,
   useAnimatedStyle: () => ({}),
 }));
+
+it('keeps consecutive keypad events in order before the next frame and saves the displayed amount', async () => {
+  const submit = jest.fn();
+  const draft = jest.fn();
+  await render(<ReadingSheet visible card={card} onClose={jest.fn()} onSubmit={submit} onChange={draft} />);
+  await act(async () => {
+    for (const key of '5.01') await fireEvent.press(screen.getByTestId('key-' + key));
+  });
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('5.01');
+  expect(draft.mock.calls.map(([text]) => text)).toEqual(['5', '5.', '5.0', '5.01']);
+  await fireEvent.press(screen.getByTestId('record-reading'));
+  expect(submit).toHaveBeenCalledWith({ value: 5.01, unit: 'degC' }, false);
+});
+
+it('does not submit the old reading before a new digit is displayed', async () => {
+  const submit = jest.fn();
+  await render(<ReadingSheet visible card={card} initialText="5" onClose={jest.fn()} onSubmit={submit} />);
+  await act(async () => {
+    await fireEvent.press(screen.getByTestId('key-1'));
+    await fireEvent.press(screen.getByTestId('record-reading'));
+  });
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('51');
+  await fireEvent.press(screen.getByTestId('record-reading'));
+  expect(submit).toHaveBeenCalledWith({ value: 51, unit: 'degC' }, false);
+});
 
 it('uses company units for a new reading and accepts a meter in the other unit', async () => {
   const submit = jest.fn();
