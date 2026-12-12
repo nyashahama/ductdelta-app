@@ -1,13 +1,15 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AssetDetail } from '@/api/schemas';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { recordUnavailable } from '@/api/errors';
 import { SiteAddress } from '@/features/assets/SiteAddress';
+import { historyTarget, type SavedLinks } from '@/features/assets/historyTarget';
 import { issuePreview } from '@/features/jobs/day';
-import { useAsset } from '@/features/jobs/queries';
+import { useAsset, useSavedUnitLinks } from '@/features/jobs/queries';
+import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
 import { equipmentName, jobStatusLook, outcomeLook } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
@@ -33,21 +35,32 @@ function Spec({ label, value, onPress }: { label: string; value: string; onPress
   );
 }
 
-function HistoryEntry({ item, full }: { item: AssetDetail['history'][number]; full: boolean }) {
+function HistoryEntry({ item, full, saved }: { item: AssetDetail['history'][number]; full: boolean; saved?: SavedLinks | null }) {
   const { calendarDate } = useWorkTime();
   const status = jobStatusLook(item.status);
   const outcome = item.outcome ? outcomeLook(item.outcome) : null;
   const date = calendarDate(item.opened_at);
-  const cause = issuePreview(item.root_cause);
-  const title = issuePreview(item.reported_fault) || cause || status.label;
+  const target = saved === null ? null : historyTarget(item, saved);
+  const summaryOnly = !target && full;
+  const cause = summaryOnly ? item.root_cause : issuePreview(item.root_cause);
+  const title = (summaryOnly ? item.reported_fault : issuePreview(item.reported_fault)) || cause || status.label;
+  const reconnect = !target && saved && (item.can_open_job || item.fix_record_id);
+  const detail = [full ? cause !== title && cause : date, reconnect && 'Reconnect for details'].filter(Boolean).join(' · ');
+  function open() {
+    if (target?.kind === 'report') {
+      router.push({ pathname: '/fix/[id]', params: { id: target.id, fromUnit: full ? 'history' : 'summary' } });
+    } else if (target) {
+      router.push({ pathname: '/job/[id]', params: { id: target.id } });
+    }
+  }
   return (
     <View style={styles.entry}>
       {full && outcome ? <Tag label={outcome.label} tone={item.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} /> : null}
       <ListRow
         icon={item.status === 'closed' ? 'wrench-outline' : 'clipboard-text-outline'}
         title={full ? `${date} · ${title}` : cause || title}
-        subtitle={full && cause && cause !== title ? cause : full ? undefined : date}
-        onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.job_id, ...(full ? { fromHistory: 'true' } : {}) } })}
+        subtitle={detail}
+        onPress={target ? open : undefined}
       />
     </View>
   );
@@ -57,6 +70,8 @@ export default function AssetScreen() {
   const { calendarDate, relativeTime } = useWorkTime();
   const { id, view } = useLocalSearchParams<{ id: string; view?: 'history' }>();
   const asset = useAsset(id);
+  const saved = !useOnline() || !!asset.data?._offline;
+  const links = useSavedUnitLinks(id, saved);
   const insets = useSafeAreaInsets();
   if (asset.isPending) return <Loading label="Loading unit" />;
   if (!asset.data || recordUnavailable(asset.error)) {
@@ -78,6 +93,12 @@ export default function AssetScreen() {
       {unit._offline?.partial ? <Banner tone="offline" title="Saved job details">
         Only visits saved on this phone are shown. Reconnect for the full service history.
       </Banner> : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(unit._offline.savedAt).toLowerCase()}.`}</Banner> : null}
+      {saved && links.isError ? (
+        <Banner tone="info" title="Couldn’t check saved visits"
+          action={<Button label="Try again" variant="secondary" onPress={() => void links.refetch()} />}>
+          You can still read the summaries below.
+        </Banner>
+      ) : null}
       <View>
         {full && unit.installed_on ? <Spec label="Installed" value={calendarDate(unit.installed_on, { year: 'always' })} /> : null}
         <Spec label="Serial" value={unit.serial || 'Not recorded'} />
@@ -107,14 +128,22 @@ export default function AssetScreen() {
         headerRight: full ? undefined : () => <IconButton icon="history" label="Service history" onPress={serviceHistory} />,
       }} />
       <FlatList
+        tabIndex={Platform.OS === 'web' ? 0 : undefined}
+        accessibilityLabel={Platform.OS === 'web' ? (full ? 'Service history' : 'Unit information') : undefined}
         data={history}
         keyExtractor={(item) => item.job_id}
         ListHeaderComponent={header}
-        renderItem={({ item }) => <HistoryEntry item={item} full={full} />}
+        renderItem={({ item }) => <HistoryEntry item={item} full={full} saved={saved ? links.data ?? null : undefined} />}
         ItemSeparatorComponent={Divider}
         ListEmptyComponent={<Text variant="callout" tone="secondary">{unit._offline?.partial ? 'No other visits saved on this phone.' : full ? 'No jobs on this unit yet.' : 'No previous repairs for this unit.'}</Text>}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
-        refreshControl={<RefreshControl refreshing={asset.isRefetching} onRefresh={() => void asset.refetch()} tintColor={color.action.primary} colors={[color.action.primary]} />}
+        refreshControl={(
+          <RefreshControl refreshing={asset.isRefetching || (saved && links.isRefetching)}
+            onRefresh={() => {
+              void asset.refetch();
+              if (saved) void links.refetch();
+            }} tintColor={color.action.primary} colors={[color.action.primary]} />
+        )}
         windowSize={7}
         initialNumToRender={8}
       />

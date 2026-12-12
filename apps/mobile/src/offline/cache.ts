@@ -122,7 +122,10 @@ export class Cache {
           unit = asset;
           savedAt = row.updated_at;
         }
-        history.push({ job_id, opened_at, status, reported_fault, root_cause: row.cause, outcome: row.outcome });
+        history.push({
+          job_id, opened_at, status, reported_fault, root_cause: row.cause, outcome: row.outcome,
+          can_open_job: true, fix_record_id: parsed.data.fix_record_id,
+        });
       }
       if (!unit) return null;
       const current = currentUnit(unit, await savedLocations(db, id));
@@ -196,12 +199,20 @@ export class Cache {
   }
 
   /** Resolve report availability in one read, without loading every repair. */
-  async savedReports(): Promise<Map<string, string>> {
+  async savedReports(unit?: string): Promise<Map<string, string>> {
     const rows = await this.all<{ id: string; job_id: string }>(`
       SELECT json_extract(value, '$.payload.id') AS id, json_extract(value, '$.payload.job_id') AS job_id
       FROM sync_meta WHERE key GLOB 'doc:fix:*' AND key = 'doc:fix:' || json_extract(value, '$.payload.id')
-        AND json_type(value, '$.payload.job_id') = 'text'`);
+        AND json_type(value, '$.payload.job_id') = 'text'
+        AND (? IS NULL OR json_extract(value, '$.payload.asset_id') = ?)`, [unit ?? null, unit ?? null]);
     return new Map(rows.map(row => [row.id, row.job_id]));
+  }
+
+  async savedUnitLinks(unit: string) {
+    const jobs = await this.all<{ id: string }>(
+      `SELECT id FROM cached_jobs WHERE json_extract(payload_json, '$.asset_id') = ?
+       AND json_extract(payload_json, '$.id') = id`, [unit]);
+    return { jobs: new Set(jobs.map(job => job.id)), reports: await this.savedReports(unit) };
   }
 
   async putMeta(key: string, value: unknown): Promise<void> {

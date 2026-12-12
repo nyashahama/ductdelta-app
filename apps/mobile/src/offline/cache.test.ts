@@ -372,6 +372,21 @@ it('does not let an out-of-order unit lookup bring back a withdrawn address', as
   expect((await cache.savedAssets('Test St'))?.items).toEqual([]);
 });
 
+it('indexes only local jobs and matching reports for this unit and technician', async () => {
+  const cache = await setup();
+  await cache.put('cached_jobs', 'first', { id: 'first', asset_id: 'unit' });
+  await cache.put('cached_jobs', 'other', { id: 'other', asset_id: 'different' });
+  await cache.put('cached_jobs', 'mismatch', { id: 'wrong', asset_id: 'unit' });
+  await cache.putDoc('fix:mine', { id: 'mine', asset_id: 'unit', job_id: 'second' });
+  await cache.putDoc('fix:other', { id: 'other', asset_id: 'different', job_id: 'other' });
+  await cache.putDoc('fix:wrong', { id: 'different', asset_id: 'unit', job_id: 'first' });
+  expect(await cache.savedUnitLinks('unit')).toEqual({
+    jobs: new Set(['first']), reports: new Map([['mine', 'second']]),
+  });
+  await cache.putMeta('owner_user_id', 'someone-else');
+  expect(await cache.savedUnitLinks('unit')).toEqual({ jobs: new Set(), reports: new Map() });
+});
+
 it('opens a unit from saved visits without inventing a complete service history', async () => {
   const cache = await setup();
   const asset = { id: 'u', site_id: 's', manufacturer_text: 'Aurora', model_text: 'AR-42',
@@ -385,7 +400,8 @@ it('opens a unit from saved visits without inventing a complete service history'
   await cache.put('cached_jobs', 'j3', { ...job, id: 'j3', asset_id: 'different' });
   expect(await cache.savedUnit('u')).toMatchObject({
     model_text: 'AR-48', _offline: { partial: true },
-    history: [{ job_id: 'j2', status: 'open' }, { job_id: 'j1', root_cause: 'Filter', outcome: 'pending' }],
+    history: [{ job_id: 'j2', status: 'open', can_open_job: true },
+      { job_id: 'j1', root_cause: 'Filter', outcome: 'pending', can_open_job: true, fix_record_id: 'f1' }],
   });
   expect(await cache.savedUnit('different')).toBeNull();
   await cache.put('cached_assets', 'u', { ...asset, version: 3, history: [] });

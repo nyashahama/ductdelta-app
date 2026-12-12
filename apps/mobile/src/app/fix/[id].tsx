@@ -29,7 +29,9 @@ import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function FixRecordScreen() {
   const { calendarDate, relativeTime } = useWorkTime();
-  const { id, view, fromHistory } = useLocalSearchParams<{ id: string; view?: 'edit' | 'transcript'; fromHistory?: string }>();
+  const { id, view, fromHistory, fromUnit } = useLocalSearchParams<{
+    id: string; view?: 'edit' | 'transcript'; fromHistory?: string; fromUnit?: 'summary' | 'history';
+  }>();
   const api = useApi();
   const { user, tenant } = useSignedIn();
   const { cache } = useData();
@@ -56,7 +58,10 @@ export default function FixRecordScreen() {
   }
 
   function returnToVisit() {
-    if (fromHistory === 'true') {
+    if (fromUnit) {
+      if (router.canGoBack()) router.back();
+      else router.replace({ pathname: '/asset/[id]', params: { id: fix.asset_id, view: fromUnit } });
+    } else if (fromHistory === 'true') {
       if (router.canGoBack()) router.back();
       else router.replace('/history');
     } else {
@@ -85,7 +90,7 @@ export default function FixRecordScreen() {
     return (
       <>
         <Stack.Screen options={{ title: header }} />
-        <Screen topInset={false} footer={<Button label="View repair" size="large" block onPress={viewRepair} />}>
+        <Screen topInset={false} scrollLabel="Session transcript" footer={<Button label="View repair" size="large" block onPress={viewRepair} />}>
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
           <Text variant="display" accessibilityRole="header">Session transcript</Text>
           {session.isPending && fix.session_id ? <Loading label="Loading transcript" /> : null}
@@ -133,10 +138,11 @@ export default function FixRecordScreen() {
     <>
       <ServiceSummary {...handoff} site={asset.data?.site_name} unit={unit} />
       <Stack.Screen options={{ title: header }} />
-      <Screen topInset={false} refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
+      <Screen topInset={false} scrollLabel="Repair report" refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
         <>
           <Button label="Copy summary" size="large" block onPress={() => void handoff.copy(fix.fsm_summary)} testID="copy-fsm" />
-          <Button label={fromHistory === 'true' ? 'Back to history' : 'Back to job'} variant="quiet" block onPress={returnToVisit} />
+          <Button label={fromUnit === 'summary' ? 'Back to unit' : fromUnit === 'history' || fromHistory === 'true' ? 'Back to history' : 'Back to job'}
+            variant="quiet" block onPress={returnToVisit} />
         </>
       }>
         <View style={styles.head}>

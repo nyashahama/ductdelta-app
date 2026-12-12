@@ -135,6 +135,10 @@ export const AssetSchema = z.object({
 
 export const AssetHistoryItemSchema = z.object({
   job_id: id,
+  // Older saved histories have summaries only. Don't infer permission from a job ID.
+  can_open_job: z.boolean().optional(),
+  fix_record_id: id.nullish(),
+  session_id: id.nullish(),
   opened_at: timestamp,
   status: z.enum(jobStatuses),
   reported_fault: z.string().nullish(),

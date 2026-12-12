@@ -717,6 +717,12 @@ unit changed or is inaccessible. Download one unit per model. A missing or
 different model ID blocks the download and offers to refresh the unit.
 Offline, a saved job can supply the unit
 details and local visit history. Label that history as incomplete.
+Open a completed repair directly from Previous repairs or Service history
+and return to the same screen. A previously confirmed report can remain
+accessible after reassignment. For current work, prefer the accessible job.
+Offline, check both the job and report against the saved unit and signed-in
+account. Show the shared summary without a link when no destination is
+available. Indicate when reconnecting will restore access to more details.
 
 Manual results align fault codes and page numbers in the first column. Model filters
 apply to both online and saved results. Opening a page offline uses its local image

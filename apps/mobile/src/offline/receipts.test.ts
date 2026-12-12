@@ -98,7 +98,7 @@ it('keeps the right unit, version and assignment when acknowledgements arrive ou
 
 it('saves a confirmed session event and a close-out with the repair, job and unit history', async () => {
   const { cache, client, replay } = await setup();
-  const active = { ...job, asset, asset_id: 'a', status: 'in_progress', session };
+  const active = { ...job, asset, asset_id: 'a', status: 'in_progress', session, fix_record_ids: ['first'] };
   await cache.put('cached_jobs', 'j', active);
   await cache.put('cached_assets', 'a', { ...asset, history: [{ job_id: 'j', opened_at: now, status: 'in_progress' }] });
   await cache.put('cached_sessions', 's', session);
@@ -113,9 +113,11 @@ it('saves a confirmed session event and a close-out with the repair, job and uni
   };
   await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
   expect(await reopened.getDoc('fix:fix')).toMatchObject(fix);
-  expect(await reopened.get<JobDetail>('cached_jobs', 'j')).toMatchObject({ status: 'closed', fix_record_id: 'fix', session: { status: 'closed' } });
+  expect(await reopened.get<JobDetail>('cached_jobs', 'j')).toMatchObject({ status: 'closed', fix_record_id: 'fix', fix_record_ids: ['fix', 'first'], session: { status: 'closed' } });
   expect(await reopened.getDoc('jobs:me')).toMatchObject({ items: [{ status: 'closed' }] });
-  expect(await reopened.get('cached_assets', 'a')).toMatchObject({ history: [{ status: 'closed', root_cause: 'Worn bearing' }] });
+  expect(await reopened.get('cached_assets', 'a')).toMatchObject({
+    history: [{ status: 'closed', root_cause: 'Worn bearing', fix_record_id: 'fix', session_id: 's' }],
+  });
   expect(await reopened.get('cached_sessions', 's')).toMatchObject({ status: 'closed' });
   expect(client.getQueryData(['fix-record', 'fix'])).toMatchObject(fix);
 });

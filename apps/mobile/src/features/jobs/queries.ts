@@ -85,6 +85,16 @@ export function useSavedReports(enabled: boolean) {
   });
 }
 
+export function useSavedUnitLinks(id: string, enabled: boolean) {
+  const { cache } = useData();
+  const { user } = useSignedIn();
+  return useQuery({
+    queryKey: ['saved-reports', user.id, 'unit', id],
+    queryFn: () => cache.savedUnitLinks(id),
+    enabled, staleTime: 0, gcTime: 0, retry: false,
+  });
+}
+
 function jobQuery(api: ApiClient, cache: Cache, id: string | undefined, listed?: JobListItem) {
   return {
     queryKey: ['job', id],

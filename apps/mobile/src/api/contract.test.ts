@@ -98,6 +98,7 @@ describe('response schemas', () => {
     ['FixRecord', s.FixRecordSchema],
     ['FixRecordDraft', s.FixRecordDraftSchema],
     ['AssetIdentification', s.AssetIdentificationSchema],
+    ['AssetHistoryEntry', s.AssetHistoryItemSchema],
     ['FaultCode', s.FaultCodeSchema],
     ['Part', s.PartSchema],
     ['PageHit', s.PageHitSchema],

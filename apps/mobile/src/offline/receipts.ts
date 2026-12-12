@@ -105,17 +105,21 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     if (job && action === 'close') {
       await saveJob({
         ...job, status: 'closed', closed_at: fix.confirmed_at, fix_record_id: fix.id,
-        fix_record_ids: [...new Set([...(job.fix_record_ids ?? []), fix.id])],
+        fix_record_ids: [...new Set([fix.id, ...(job.fix_record_ids ?? [])])],
         session: job.session && job.session.id === fix.session_id ? { ...job.session, status: 'closed' } : job.session,
       });
     }
     const unit = await read<AssetDetail>(db, 'cached_assets', fix.asset_id);
     if (unit) {
-      const history = unit.history.map(entry => entry.job_id !== fix.job_id ? entry : {
-        ...entry, status: 'closed' as const, root_cause: fix.root_cause, outcome: fix.outcome,
+      const report = { root_cause: fix.root_cause, outcome: fix.outcome, fix_record_id: fix.id, session_id: fix.session_id };
+      const history = unit.history.map(entry => {
+        if (entry.job_id !== fix.job_id) return entry;
+        if (action === 'close') return { ...entry, ...report, status: 'closed' as const };
+        return entry.fix_record_id === fix.id ? { ...entry, ...report } : entry;
       });
-      if (job && !history.some(entry => entry.job_id === job.id)) {
-        history.unshift({ job_id: job.id, opened_at: job.opened_at, status: 'closed', reported_fault: job.reported_fault, root_cause: fix.root_cause, outcome: fix.outcome });
+      if (action === 'close' && job && !history.some(entry => entry.job_id === job.id)) {
+        history.unshift({ job_id: job.id, opened_at: job.opened_at, status: 'closed', reported_fault: job.reported_fault, can_open_job: true, ...report });
+        history.sort((a, b) => b.opened_at.localeCompare(a.opened_at) || b.job_id.localeCompare(a.job_id));
       }
       await put('cached_assets', 'asset', { ...unit, history });
     }
