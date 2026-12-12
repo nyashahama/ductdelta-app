@@ -354,6 +354,7 @@ export const PageSchema = z.object({
 });
 
 export const PrefetchSchema = z.object({
+  equipment_model_id: id.optional(),
   fault_codes: z.array(FaultCodeSchema).default([]),
   pages: z.array(PageSchema).default([]),
 });

@@ -997,6 +997,9 @@ paths:
                 type: object
                 required: [fault_codes, pages]
                 properties:
+                  equipment_model_id:
+                    description: Current model for a single visible unit. Omitted for a batch or an unmatched unit.
+                    $ref: '#/components/schemas/Id'
                   fault_codes: { type: array, items: { $ref: '#/components/schemas/FaultCode' } }
                   pages: { type: array, items: { $ref: '#/components/schemas/Page' } }
 

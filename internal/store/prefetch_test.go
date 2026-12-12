@@ -72,9 +72,23 @@ func TestPrefetchSignsOnlyCanonicalVisiblePages(t *testing.T) {
 	if len(signer.keys) != 1 || signer.keys[0] != domain.PageImageKey(own.tenant, own.doc, 1) || signer.ttl != 10*time.Minute {
 		t.Fatalf("signed wrong page or expiry: %+v", signer)
 	}
+	// A single-unit download must identify the model that supplied its pages.
+	// A stale job on a phone may still show the unit's previous model.
+	for _, tc := range []struct{ asset, model string }{{foreign.asset, ""}, {own.asset, modelID}} {
+		single := httptest.NewRecorder()
+		mux.ServeHTTP(single, httptest.NewRequest("GET", "/v1/library/prefetch?asset_ids="+tc.asset, nil))
+		var body struct {
+			Model string            `json:"equipment_model_id"`
+			Pages []json.RawMessage `json:"pages"`
+		}
+		if err := json.Unmarshal(single.Body.Bytes(), &body); err != nil || single.Code != 200 || body.Model != tc.model || (len(body.Pages) > 0) != (tc.model != "") {
+			t.Fatalf("wrong unit on single-asset download: %d %s %v", single.Code, single.Body.String(), err)
+		}
+	}
+	signed := len(signer.keys)
 	runSQL(t, ctx, owner, "UPDATE pages SET image_key=$1 WHERE id=$2", domain.PageImageKey(own.tenant, foreign.doc, 1), own.page)
 	w = get()
-	if w.Code != http.StatusNotFound || len(signer.keys) != 1 {
+	if w.Code != http.StatusNotFound || len(signer.keys) != signed {
 		t.Fatalf("signed key for a different document: status=%d calls=%d", w.Code, len(signer.keys))
 	}
 }

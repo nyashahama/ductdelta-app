@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -10,8 +11,9 @@ import (
 )
 
 type OfflineBundle struct {
-	Pages      []ManualPage        `json:"pages"`
-	FaultCodes []domain.FaultMatch `json:"fault_codes"`
+	EquipmentModelID *domain.EquipmentModelID `json:"equipment_model_id,omitempty"`
+	Pages            []ManualPage             `json:"pages"`
+	FaultCodes       []domain.FaultMatch      `json:"fault_codes"`
 }
 
 func (s *SearchStore) Prefetch(ctx context.Context, tid domain.TenantID, ids []domain.AssetID) (OfflineBundle, error) {
@@ -22,6 +24,21 @@ func (s *SearchStore) Prefetch(ctx context.Context, tid domain.TenantID, ids []d
 	}
 	err := WithTenantTx(ctx, s.pool, tid.String(), func(tx pgx.Tx) error {
 		q := db.New(tx)
+		if len(assets) == 1 {
+			// Keep the asset's model stable across the page and code reads.
+			model, err := q.PrefetchAssetModel(ctx, assets[0])
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if !model.Valid {
+				return nil
+			}
+			id := domain.EquipmentModelID(model.Bytes)
+			out.EquipmentModelID = &id
+		}
 		pages, err := q.PrefetchManualPages(ctx, assets)
 		if err != nil {
 			return err

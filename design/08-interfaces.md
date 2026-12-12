@@ -67,6 +67,11 @@ client's types are generated from or tested against it.
 | Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
 
+For a single asset, `GET /v1/library/prefetch` returns the visible unit's
+`equipment_model_id` with the pages and codes for that model. Hold the model
+stable during the read. An invisible or unmatched unit returns an empty
+bundle without a model ID. Multi-unit requests retain the combined response.
+
 Back office and I1 pages are HTML under `/admin` and `/app`, built on the same `app`
 services, so they share the API's validation and authorization (full route map,
 middleware order, CSP, rate limiting, and HTMX/SSE contracts in [16-web.md](16-web.md);

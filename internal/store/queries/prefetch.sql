@@ -1,3 +1,6 @@
+-- name: PrefetchAssetModel :one
+SELECT equipment_model_id FROM assets WHERE id = $1 FOR SHARE;
+
 -- name: PrefetchManualPages :many
 SELECT p.id,p.document_id,d.title,p.number,coalesce(p.kind,'other')::text AS kind,
  coalesce(p.text,'')::text AS text,coalesce(p.image_key,'')::text AS image_key,p.warnings

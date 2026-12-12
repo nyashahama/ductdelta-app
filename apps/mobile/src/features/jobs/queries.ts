@@ -172,16 +172,18 @@ export function useLibraryPrefetch(assets: (Asset | null | undefined)[]) {
       queryKey: ['library-download', user.id, model],
       enabled: online,
       staleTime: 5 * 60_000,
-      queryFn: async () => {
+      queryFn: async (): Promise<'changed' | 'saved' | null> => {
         const bundle = await prefetchLibrary(api, [id]);
+        // The unit may have been corrected since this phone saved the job.
+        if (bundle.equipment_model_id !== model) return 'changed';
         const retired = await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes);
-        if (!retired) return 0;
+        if (!retired) return null;
         deletePageImages(retired);
         for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
           void client.invalidateQueries({ queryKey: [key] });
         }
         await savePageImages(cache, bundle.pages);
-        return bundle.pages.length;
+        return 'saved';
       },
     })),
   });

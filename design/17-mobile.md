@@ -420,7 +420,9 @@ catalogue match until the equipment is checked again on save.
 
 From a job, diagnosis or unit, Service manual opens the matching model only.
 Back returns to the originating screen. Never substitute another model if the
-unit changed or is inaccessible. Offline, a saved job can supply the unit
+unit changed or is inaccessible. Download one unit per model. A missing or
+different model ID blocks the download and offers to refresh the unit.
+Offline, a saved job can supply the unit
 details and local visit history. Label that history as incomplete.
 
 Manual results align fault codes and page numbers in the first column. Model filters

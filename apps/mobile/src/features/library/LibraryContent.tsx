@@ -5,9 +5,9 @@ import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View, type TextInp
 
 import { describeError, retryableRead } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
-import type { Asset, EquipmentModel, FaultCode } from '@/api/schemas';
+import type { EquipmentModel, FaultCode } from '@/api/schemas';
 import { useApi } from '@/auth/session';
-import { useLibraryPrefetch } from '@/features/jobs/queries';
+import type { useLibraryPrefetch } from '@/features/jobs/queries';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField } from '@/ui';
@@ -78,10 +78,10 @@ type LibraryProps = {
   savedOnly?: boolean;
   todaysModels?: Model[];
   fixedModel?: Model;
-  unit?: Asset;
+  download?: ReturnType<typeof useLibraryPrefetch>[number];
 };
 
-export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, unit }: LibraryProps) {
+export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, download }: LibraryProps) {
   const api = useApi();
   const { cache } = useData();
   const online = useOnline();
@@ -99,7 +99,6 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, unit 
     void client.invalidateQueries({ queryKey: ['library-saved'] });
   }, [client]));
 
-  const [download] = useLibraryPrefetch([unit]);
   const visitModel = todaysModels[0];
   const quickModels = !online || searchingView ? todaysModels : [];
   const browseModel = model ?? (savedOnly ? undefined : visitModel);

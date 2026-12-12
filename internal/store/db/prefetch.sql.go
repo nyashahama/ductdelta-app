@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const prefetchAssetModel = `-- name: PrefetchAssetModel :one
+SELECT equipment_model_id FROM assets WHERE id = $1 FOR SHARE
+`
+
+func (q *Queries) PrefetchAssetModel(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, prefetchAssetModel, id)
+	var equipment_model_id pgtype.UUID
+	err := row.Scan(&equipment_model_id)
+	return equipment_model_id, err
+}
+
 const prefetchFaultCodes = `-- name: PrefetchFaultCodes :many
 SELECT f.id,f.code,f.meaning,f.probable_causes,p.id AS page_id,p.number,d.id AS document_id,d.title
 FROM fault_codes f JOIN pages p ON p.id=f.page_id JOIN documents d ON d.id=p.document_id

@@ -300,8 +300,22 @@ def field_day(page, context):
     retry_manual = page.get_by_role("button", name="Retry download", exact=True)
     expect(retry_manual).to_be_visible(timeout=9000)
     page.unroute(prefetch)
+
+    def different_unit(route):
+        bundle = route.fetch().json()
+        bundle["equipment_model_id"] = "01900000-0000-7000-8000-000000000099"
+        for item in bundle["pages"]:
+            item["document_title"] = "Other model"
+        route.fulfill(json=bundle)
+
+    page.route(prefetch, different_unit)
+    retry_manual.click()
+    verify_unit = page.get_by_role("button", name="Check unit again", exact=True)
+    expect(verify_unit).to_be_visible(timeout=9000)
+    expect(page.get_by_text("Other model", exact=True)).to_have_count(0)
+    page.unroute(prefetch)
     with page.expect_response(prefetch) as saved:
-        retry_manual.click()
+        verify_unit.click()
     assert saved.value.ok
     expect(page.get_by_text("AR-48 Service Manual", exact=True).first).to_be_visible(timeout=WAIT)
     with page.expect_request("**/v1/library/search?*") as requested:
