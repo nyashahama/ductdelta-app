@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import SignOut from '@/app/profile/sign-out';
 import Attention from '@/app/sync/attention';
 import SyncStatus from '@/app/sync/index';
 import UpdateRequired from '@/app/update';
 
-import { VisitConnection } from './SyncBanner';
+import { SyncBanner, VisitConnection } from './SyncBanner';
 
 const mockToast = jest.fn();
 const mockCopy = jest.fn();
@@ -52,6 +52,28 @@ beforeEach(() => {
   mockDismissTo.mockReset();
   mockToast.mockReset();
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
+});
+
+it('shows a saved job time once with offline status and keeps refused work actionable', async () => {
+  const savedCopy = 'Showing the copy saved 8 minutes ago.';
+  mockSync.mockReturnValue({ pending: 0, needsAttention: 0, phase: 'offline' });
+  const view = await render(<SyncBanner savedCopy={savedCopy} />);
+  expect(within(screen.getByTestId('sync-banner')).getByText(savedCopy)).toBeVisible();
+  expect(screen.getAllByText(savedCopy)).toHaveLength(1);
+  expect(screen.queryByText('Your work saves on this phone')).toBeNull();
+  mockSync.mockReturnValue({ pending: 3, needsAttention: 0, phase: 'offline' });
+  await view.rerender(<SyncBanner savedCopy={savedCopy} />);
+  expect(screen.getByText('Offline · 3 waiting')).toBeVisible();
+  expect(within(screen.getByTestId('sync-banner')).getByText(savedCopy)).toBeVisible();
+  await view.rerender(<SyncBanner refusedReport="report" savedCopy={savedCopy} />);
+  await fireEvent.press(screen.getByRole('button', { name: /Review unsent report/ }));
+  expect(mockOpen).toHaveBeenLastCalledWith({ pathname: '/sync/attention', params: { change: 'report' } });
+  expect(screen.getAllByText(savedCopy)).toHaveLength(1);
+  mockSync.mockReturnValue({ pending: 0, needsAttention: 0, phase: 'idle' });
+  await view.rerender(<SyncBanner savedCopy={savedCopy} />);
+  expect(screen.getByText(savedCopy)).toBeVisible();
+  await view.rerender(<SyncBanner />);
+  expect(screen.queryByText(savedCopy)).toBeNull();
 });
 
 it('keeps the saved visit distinct from confirmed, waiting and refused work', async () => {

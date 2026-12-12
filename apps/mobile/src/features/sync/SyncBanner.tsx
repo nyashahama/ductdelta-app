@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { color, Icon, PressableScale, radius, space, Text } from '@/ui';
+import { Banner, color, Icon, PressableScale, radius, space, Text } from '@/ui';
 import { useNow } from '@/ui/clock';
 
 function plural(n: number, word: string): string {
@@ -14,7 +14,7 @@ function plural(n: number, word: string): string {
  * Persistent connection and outbox status (design/09-interaction.md): calm
  * while things send, loud only when a change needs a person.
  */
-function useSyncNotice(refusedReport?: string) {
+function useSyncNotice(refusedReport?: string, savedCopy?: string) {
   const online = useOnline();
   const sync = useSyncState();
   const { engine } = useData();
@@ -49,8 +49,8 @@ function useSyncNotice(refusedReport?: string) {
     },
     offline: {
       icon: 'cloud-off-outline' as const,
-      title: 'Offline',
-      detail: sync.pending > 0 ? `${plural(sync.pending, 'change')} saved on this phone` : 'Your work saves on this phone',
+      title: savedCopy && sync.pending > 0 ? `Offline · ${sync.pending} waiting` : 'Offline',
+      detail: savedCopy ?? (sync.pending > 0 ? `${plural(sync.pending, 'change')} saved on this phone` : 'Your work saves on this phone'),
       bg: color.offline.bg,
       fg: color.offline.text,
       onPress: undefined,
@@ -107,9 +107,11 @@ export function VisitConnection({ savedVisit }: { savedVisit: boolean }) {
   );
 }
 
-export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
-  const { notice } = useSyncNotice(refusedReport);
-  if (!notice) return null;
+export function SyncBanner({ refusedReport, savedCopy }: { refusedReport?: string; savedCopy?: string }) {
+  const { notice } = useSyncNotice(refusedReport, savedCopy);
+  const copy = savedCopy && notice?.tone !== 'offline'
+    ? <Banner tone="info" icon="cloud-off-outline">{savedCopy}</Banner> : null;
+  if (!notice) return copy;
   const { tone, content } = notice;
   const body = (
     <View style={[styles.bar, { backgroundColor: content.bg }]}>
@@ -128,7 +130,7 @@ export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
     </View>
   );
 
-  return (
+  const status = (
     <View accessibilityLiveRegion="polite" testID="sync-banner">
       {content.onPress ? (
         <PressableScale depth={0.985} accessibilityRole="button" accessibilityLabel={`${content.title}. ${content.detail ?? ''}`} onPress={content.onPress}>
@@ -141,6 +143,7 @@ export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
       )}
     </View>
   );
+  return <>{status}{copy}</>;
 }
 
 const styles = StyleSheet.create({

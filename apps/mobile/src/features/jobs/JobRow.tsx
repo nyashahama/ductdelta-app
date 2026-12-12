@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { JobDetail } from '@/api/schemas';
 import type { Cached } from '@/offline/cache';
@@ -10,18 +10,25 @@ import { jobStatusLook } from '@/ui/format';
 import { jobLabel } from './day';
 import type { JobListItem } from './queuedJobs';
 
+function useShowTile(search = false) {
+  const { width, fontScale } = useWindowDimensions();
+  return width / fontScale >= (search ? 360 : 300);
+}
+
 export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; detail?: Cached<JobDetail>; onPress: () => void; reference?: string }) {
   const { site, title, subtitle, state: current } = jobLabel(job, detail, useOnline());
+  const showTile = useShowTile(!!reference);
   const state = current ?? (reference ? jobStatusLook(job.status).label : null);
   return (
     <PressableScale testID={`job-${job.id}`} onPress={onPress} accessibilityRole="button"
-      accessibilityLabel={[title, subtitle, reference, state].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
+      accessibilityLabel={[title, reference, subtitle, state].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
       style={styles.row}>
-      {site ? <Photo kind="site" style={styles.tile} /> : <View style={styles.tile}><Icon name="office-building-outline" tint={color.action.primary} /></View>}
+      {showTile && (site ? <Photo kind="site" style={styles.tile} /> :
+        <View style={styles.tile}><Icon name="office-building-outline" tint={color.action.primary} /></View>)}
       <View style={styles.copy}>
         <Text variant="headline" numberOfLines={3}>{title}</Text>
-        <Text variant="subhead" tone="secondary" numberOfLines={3}>{subtitle}</Text>
         {reference ? <Text variant="footnote" tone="secondary">{reference}</Text> : null}
+        <Text variant="subhead" tone="secondary" numberOfLines={3}>{subtitle}</Text>
         {state ? <Tag label={state} tone={job.local === 'rejected' || (job.refusedReport && !job.pending) ? 'danger' : job.pending || job.local || job.pendingAsset ? 'dark' : 'brand'} /> : null}
       </View>
       <Icon name="chevron-right" size={18} tint={color.text.muted} />
@@ -30,9 +37,10 @@ export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; 
 }
 
 export function JobRowSkeleton() {
+  const showTile = useShowTile();
   return (
     <View style={styles.row}>
-      <Skeleton width={56} height={56} />
+      {showTile && <Skeleton width={56} height={56} />}
       <View style={styles.copy}><Skeleton width="40%" height={18} /><Skeleton width="78%" height={14} /></View>
     </View>
   );

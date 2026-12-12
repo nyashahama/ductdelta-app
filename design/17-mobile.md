@@ -596,7 +596,11 @@ Distinguish no saved visits from an empty live schedule.
 Search jobs from Day or History by site name, address, work order, fault,
 make, model or serial. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly
-label results from saved job details and previously opened list pages. Back
+label results from saved job details and previously opened list pages.
+Use a short offline heading so the first result is visible above the
+keyboard. Put identifying details before the fault preview. Show the
+make and model when they matched the search. On a narrow screen, give
+that space to the job details before decorative artwork. Back
 from the job restores the search. Each list can request more jobs in pages of 50.
 If a History, job search or manual search request is slow, show matching
 saved records for that filter while checking for updates. Keep the local
@@ -621,7 +625,9 @@ report and transcript during a slow read. Show the saved time above the
 report title so a long finding cannot hide it while Copy summary is visible.
 Keep the edit action off that copy until the current report arrives and
 the technician can edit it.
-Label the saved copy on Day and on the step itself. Keep the safety notes
+Label the saved copy on Day and on the step itself. On an offline job,
+show the time of the saved copy and the number waiting in one notice.
+Keep a refused change actionable alongside the saved time. Keep the safety notes
 in view. Only show Synced when the live visit is available and the queue
 is clear. Keep the copy readable through a temporary service outage
 and replace it when the server responds, even with an empty list. If a

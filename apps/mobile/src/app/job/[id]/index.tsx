@@ -204,12 +204,8 @@ export default function JobDetailScreen() {
           </>
         }
       >
-        <SyncBanner refusedReport={view.refusedReport} />
-        {view.offlineCopy ? (
-          <Banner tone="info" icon="cloud-off-outline">
-            {`Showing the copy saved ${relativeTime(view.offlineCopy).toLowerCase()}.`}
-          </Banner>
-        ) : null}
+        <SyncBanner refusedReport={view.refusedReport}
+          savedCopy={view.offlineCopy ? `Showing the copy saved ${relativeTime(view.offlineCopy).toLowerCase()}.` : undefined} />
         <View style={[styles.hero, compact && styles.compact]}>
           <Photo kind={hasUnit ? 'unit' : 'site'} backdrop style={StyleSheet.absoluteFill} />
           <View style={styles.scrim} />

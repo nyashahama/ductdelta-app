@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { FlatList, StyleSheet, View, type TextInputInstance } from 'react-native';
+import { FlatList, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import { listJobs } from '@/api/endpoints';
 import { describeError, recordUnavailable, retryableRead } from '@/api/errors';
@@ -19,18 +19,22 @@ import { useOnline } from '@/offline/network';
 import { useListAccess } from '@/offline/useListAccess';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, EmptyState, Loading, space, Text } from '@/ui';
+import { equipmentName } from '@/ui/format';
 import { TopBar } from '@/ui/TopBar';
 import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 import { useWorkTime } from '@/ui/useWorkTime';
 
-function Match({ job }: { job: JobListItem }) {
+function Match({ job, term }: { job: JobListItem; term: string }) {
   const { shortDate } = useWorkTime();
   const detail = useListedJob(job);
   if (recordUnavailable(detail.error)) return null;
   const unit = job.pendingAsset ?? detail.data?.asset ?? job.asset;
   const date = shortDate(job.closed_at ?? job.opened_at);
-  const reference = [unit?.site_address || job.draftAddress, date, job.external_ref, unit?.serial].filter(Boolean).join(' · ');
+  const model = equipmentName(unit);
+  const matchedModel = model?.toLowerCase().includes(term.toLowerCase()) ? model : null;
+  const reference = [matchedModel, unit?.serial, unit?.site_address || job.draftAddress, job.external_ref, date]
+    .filter(Boolean).join(' · ');
   return <JobRow job={job} detail={detail.data} reference={reference}
     onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} />;
 }
@@ -38,6 +42,7 @@ function Match({ job }: { job: JobListItem }) {
 export default function FindJob() {
   const params = useLocalSearchParams<{ scope?: string }>();
   const { user } = useSignedIn();
+  const { width, fontScale } = useWindowDimensions();
   const scope = params.scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me';
   const { store, cache } = useData();
   const client = useQueryClient();
@@ -86,15 +91,16 @@ export default function FindJob() {
     <View style={styles.root}>
       <TopBar title={scope === 'anyone' ? 'Search team jobs' : 'Search jobs'} />
       <View style={styles.content}>
-        <SearchField input={input} label="Search jobs" placeholder="Site, work order or fault" testID="job-search"
+        <SearchField input={input} label="Search jobs" placeholder={width / fontScale < 320 ? 'Site or serial' : 'Site, work order or fault'} testID="job-search"
           autoFocus value={search} maxLength={200} onChange={setSearch} />
         <FlatList data={loading || failed ? [] : [...upcoming, ...history]} keyExtractor={item => item.id}
           keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={styles.list}
           ListHeaderComponent={<>
             {!offline && !failed && !loading && matches.length > 0 && <ResultsHeading variant="subhead" tone="secondary"
               title={showingMatches ? 'Searching saved jobs' : matchLabel} checking={showingMatches} />}
-            {offline && <Banner tone="offline" title="Searching saved jobs"
-              action={online ? <Button label="Try again" variant="secondary" onPress={() => void lookup.refetch()} /> : undefined}>
+            {offline && !online && <ResultsHeading title="Offline · Saved jobs" variant="subhead" tone="secondary" checking={false} />}
+            {offline && online && <Banner tone="offline" title="Searching saved jobs"
+              action={<Button label="Try again" variant="secondary" onPress={() => void lookup.refetch()} />}>
               Only visits saved on this phone are available.
             </Banner>}
             {settled && access.refusal && lookup.isFetching ? <Loading label="Checking access" /> :
@@ -109,7 +115,7 @@ export default function FindJob() {
           ListFooterComponent={!offline && !failed && !loading && lookup.hasNextPage ?
             <Button label={lookup.isFetchNextPageError ? 'Retry loading more jobs' : 'Load more jobs'} variant="quiet"
               loading={lookup.isFetchingNextPage} onPress={() => void lookup.fetchNextPage()} /> : undefined}
-          renderItem={({ item }) => <Match job={item} />} />
+          renderItem={({ item }) => <Match job={item} term={term} />} />
       </View>
     </View>
   );
