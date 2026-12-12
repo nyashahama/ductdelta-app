@@ -1074,8 +1074,14 @@ Check each citation separately. Link only pages and previous repairs the
 server confirmed for this session. Show any unconfirmed claim and label it
 as such, even beside a confirmed source. For a measurement or observation
 with no confirmed link, open the visit log.
-From the details of a suggested repair, a technician can open the cited
-manual page or past repair. Hide the sheet while that record is open.
+Label the suggested cause with a visible Details action. Show the latest
+measurement and observation or answer, including corrections. Tap Your
+answer to read it in the visit log. Allow the full cause to wrap on a
+small screen. In the suggested repair, repeat the precautions and source
+warnings before the proposed work. Identify the assistant’s confidence
+separately from confirmation of a source.
+From there, a technician can open the cited manual page or past repair.
+Hide the sheet while that record is open.
 Back returns to the same suggestion without submitting a decision.
 Accepting or rejecting a proposal names its card sequence, even offline.
 Only an explicit acceptance of the current proposal counts on a repair.

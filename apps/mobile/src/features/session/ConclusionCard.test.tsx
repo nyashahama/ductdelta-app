@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import type { StoredStepCard } from '@/api/schemas';
@@ -64,4 +64,32 @@ it('opens the visit log when no reference for the reading was confirmed', async 
   await fireEvent.press(screen.getByRole('button', { name: /Expected range/ }));
   expect(router.push).not.toHaveBeenCalled();
   expect(log).toHaveBeenCalledTimes(1);
+});
+
+it('shows the latest corrected answer on the conclusion and opens its visit log', async () => {
+  const log = jest.fn();
+  const check: StepRecord = {
+    card: { ...measurement, kind: 'ask', title: 'Is the return obstructed?', expected: null },
+    response: { kind: 'answer', choice: 'Clear', seq: 5 },
+    correctedBy: { kind: 'answer', choice: 'Obstructed', seq: 7 },
+    earlier: [],
+  };
+  await render(<ConclusionCard card={card} conclusion={conclusion} steps={[reading, check]} onEvidence={log} onAlternative={jest.fn()} />);
+  expect(screen.queryByText('Clear')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Your answer, Obstructed' }));
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(router.push).not.toHaveBeenCalled();
+});
+
+it('keeps precautions and source warnings with the action in the details sheet', async () => {
+  const proposal = { ...card, safety: ['Review the site restrictions'] };
+  await render(<ConclusionCard card={proposal} conclusion={conclusion} steps={[]} onEvidence={jest.fn()} onAlternative={jest.fn()} />);
+  await fireEvent.press(screen.getByText('Details'));
+  const details = within(screen.getByTestId('suggested-repair'));
+  expect(details.getByText('Review the site restrictions')).toBeVisible();
+  expect(details.getByText('Check before you act')).toBeVisible();
+  expect(details.getByText(conclusion.action)).toBeVisible();
+  expect(details.getByRole('button', { name: 'Service p.12' })).toBeVisible();
+  await fireEvent.press(details.getByRole('button', { name: 'Close sheet' }));
+  expect(screen.queryByTestId('suggested-repair')).toBeNull();
 });
