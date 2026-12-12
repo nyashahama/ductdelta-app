@@ -11,7 +11,7 @@ type Handoff = { text: string; copied: boolean };
 export function useServiceSummary() {
   const [result, setResult] = useState<Handoff | null>(null);
   async function copy(text: string) {
-    const copied = await Clipboard.setStringAsync(text).catch(() => false);
+    const copied = await Clipboard.setStringAsync(text, { android: { isSensitive: true } }).catch(() => false);
     if (copied) haptics.success();
     setResult({ text, copied });
   }
