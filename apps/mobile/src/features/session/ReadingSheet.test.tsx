@@ -49,6 +49,24 @@ it('does not submit the old reading before a new digit is displayed', async () =
   expect(submit).toHaveBeenCalledWith({ value: 51, unit: 'degC' }, false);
 });
 
+it('only offers a correction when the number or meter unit has changed', async () => {
+  const previous = { value: 68, unit: 'degF' } as const;
+  const submit = jest.fn();
+  await render(<ReadingSheet visible card={card} onClose={jest.fn()} onSubmit={submit} previous={previous} initial={previous} />);
+  const save = screen.getByTestId('record-reading');
+  expect(save).toBeDisabled();
+  await fireEvent.press(screen.getByTestId('key-.'));
+  await fireEvent.press(screen.getByTestId('key-0'));
+  expect(save).toBeDisabled();
+  await fireEvent.press(screen.getByTestId('unit-degC'));
+  expect(save).toBeEnabled();
+  await fireEvent.press(screen.getByTestId('unit-degF'));
+  expect(save).toBeDisabled();
+  await fireEvent.press(screen.getByTestId('key-1'));
+  await fireEvent.press(save);
+  expect(submit).toHaveBeenCalledWith({ value: 68.01, unit: 'degF' }, false);
+});
+
 it('uses company units for a new reading and accepts a meter in the other unit', async () => {
   const submit = jest.fn();
   await render(<ReadingSheet visible card={card} onClose={jest.fn()} onSubmit={submit} />);

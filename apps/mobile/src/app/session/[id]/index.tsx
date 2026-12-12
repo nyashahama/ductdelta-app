@@ -357,6 +357,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               </View>
               <Button label={`Save correction · ${readingInputText(editedQuantity.value)} ${unitLabel(editedQuantity.unit)}`} iconRight="arrow-right"
                 size="large" block testID="save-correction"
+                disabled={originalAnswer.quantity.value === editedQuantity.value && originalAnswer.quantity.unit === editedQuantity.unit}
                 onPress={() => checkReading(readingInputText(editedQuantity.value), editedQuantity.unit, correctable.card.expected?.unit).kind === 'ok'
                   ? correct(editedQuantity, null)
                   : setSheet('correctPad')} />
@@ -615,13 +616,14 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         onSubmit={(reason, note) => void abandon(reason, note)}
         testID="abandon"
       />
-      {correctable && editedQuantity && sheet === 'correctPad' ? (
+      {correctable && originalAnswer?.kind === 'reading' && editedQuantity && sheet === 'correctPad' ? (
         <ReadingSheet
           key={`correct-${correctable.card.seq}`}
           visible
           onClose={() => setSheet('correct')}
           card={correctable.card}
           initial={editedQuantity}
+          previous={originalAnswer.quantity}
           title="Correct reading"
           context={unitName}
           onSubmit={(quantity, confirmed) => correct(quantity, null, confirmed)}

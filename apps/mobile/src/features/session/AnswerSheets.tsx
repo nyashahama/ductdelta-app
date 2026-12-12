@@ -27,6 +27,7 @@ export function TextSheet({ visible, onClose, title, subtitle, label, placeholde
   const { height } = useWindowDimensions();
   const [text, setText] = useState(initial);
   const trimmed = text.trim();
+  const unchanged = !!initial && trimmed === initial.trim();
   return (
     <Sheet
       visible={visible}
@@ -36,7 +37,7 @@ export function TextSheet({ visible, onClose, title, subtitle, label, placeholde
       subtitle={subtitle}
       testID={testID}
       footer={
-        <Button label={confirmLabel} variant={danger ? 'danger' : 'primary'} size="large" block disabled={required && !trimmed} onPress={() => onSubmit(trimmed)} testID={testID ? `${testID}-submit` : undefined} />
+        <Button label={confirmLabel} variant={danger ? 'danger' : 'primary'} size="large" block disabled={unchanged || (required && !trimmed)} onPress={() => onSubmit(trimmed)} testID={testID ? `${testID}-submit` : undefined} />
       }
     >
       <TextField ref={field} style={height < 650 && styles.shortAnswer} label={label} value={text} onChangeText={setText} placeholder={placeholder} multiline maxLength={maxLength} testID={testID ? `${testID}-input` : undefined} />

@@ -734,7 +734,9 @@ equivalent alongside it when the units differ. Keep a recheck in the first
 reading’s unit.
 
 A technician can correct the last reading or typed answer even after a
-conclusion. Repeated corrections target the original event. In the visit log,
+conclusion. Require a change to the current number, unit or answer before
+submitting. Formatting the same number or adding spaces does not count.
+Repeated corrections target the original event. In the visit log,
 show the complete step title, current answer and most recently replaced
 answer. Keep all earlier answers in order in the completed transcript.
 Accepting or rejecting a proposal names its card sequence, even offline.

@@ -21,6 +21,8 @@ type Props = {
   card: StoredStepCard;
   context?: string;
   initial?: Quantity | null;
+  /** The saved answer for a correction. The starting value may already be adjusted. */
+  previous?: Quantity;
   initialText?: string;
   initialUnit?: Unit;
   fixedUnit?: Unit;
@@ -30,7 +32,7 @@ type Props = {
 };
 
 /** The full-screen input keeps large, consistent targets for a gloved hand. */
-export function ReadingSheet({ visible, onClose, card, context, initial, initialText, initialUnit, fixedUnit, title, onChange, onSubmit }: Props) {
+export function ReadingSheet({ visible, onClose, card, context, initial, previous, initialText, initialUnit, fixedUnit, title, onChange, onSubmit }: Props) {
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { height, width, fontScale } = useWindowDimensions();
@@ -54,7 +56,8 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
   const gauge = readingGauge(card.expected, value !== null ? { value, unit } : null, unit);
   const units = expectedUnit ? compatibleUnits(expectedUnit) : [unit];
   const incompatible = check.kind === 'incompatible';
-  const canSubmit = check.kind === 'ok' || (check.kind === 'unusual' && confirmed);
+  const unchanged = previous?.value === value && previous.unit === unit;
+  const canSubmit = !unchanged && (check.kind === 'ok' || (check.kind === 'unusual' && confirmed));
   const scroller = useRef<ScrollViewInstance>(null);
   const warningTop = useRef(0);
   const available = height - insets.top - Math.max(16, insets.bottom);
@@ -182,7 +185,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                   {`That is not a possible ${unitLabel(unit)} reading (${formatNumber(check.range[0])} to ${formatNumber(check.range[1])}).`}
                 </Text>
               ) : null}
-              {check.kind === 'unusual' ? (
+              {check.kind === 'unusual' && !unchanged ? (
                 <PressableScale onPress={toggleConfirmation} accessibilityRole="checkbox" aria-checked={confirmed} style={styles.confirm}
                   onLayout={({ nativeEvent }) => { warningTop.current = nativeEvent.layout.y; }} testID="confirm-out-of-range">
                   <Icon name={confirmed ? 'checkbox-marked' : 'checkbox-blank-outline'} size={24} tint={color.unverified.text} />
@@ -198,7 +201,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
           <View style={[styles.footer, compact && { paddingHorizontal: 16, paddingTop: 6 }]}>
             {help ?
               <Button label="Back to keypad" icon="keyboard-outline" size="large" block onPress={back} /> :
-              check.kind === 'unusual' && !confirmed ?
+              check.kind === 'unusual' && !confirmed && !unchanged ?
                 <Button label="Check unusual value" iconRight="arrow-down" variant="secondary" size="large" block
                   onPress={() => scroller.current?.scrollTo({ y: warningTop.current, animated: false })} /> :
               <Button
