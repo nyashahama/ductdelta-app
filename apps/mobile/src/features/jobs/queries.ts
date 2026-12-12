@@ -165,7 +165,11 @@ function manualQuery(api: ApiClient, cache: Cache, userId: string, model: string
         return await savePageImages(cache, bundle.pages, signal);
       } finally {
         // Scans finish after the searchable text, and can displace old scans.
-        if (!signal.aborted) void client.invalidateQueries({ queryKey: ['library-saved'] });
+        if (!signal.aborted) {
+          void client.invalidateQueries({ queryKey: ['library-saved'] });
+          void client.invalidateQueries({ queryKey: ['page-is-saved'] });
+          void client.invalidateQueries({ queryKey: ['page'], predicate: query => query.queryKey[2] === false });
+        }
       }
     },
   };

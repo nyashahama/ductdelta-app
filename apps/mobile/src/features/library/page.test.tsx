@@ -1,0 +1,117 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+import { ApiError } from '@/api/errors';
+import PageScreen from '@/app/page/[id]';
+import { Cache } from '@/offline/cache';
+import { prepare } from '@/offline/database';
+import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
+
+let mockCache: Cache;
+let mockOnline = false;
+const mockFetch = jest.fn();
+const page = {
+  id: 'p2', document_id: 'manual', document_title: 'AR-48', kind: 'wiring' as const, number: 2,
+  text: 'Outdoor fan', warnings: ['Disconnect power'], image_url: 'https://example.test/scan',
+};
+
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
+jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
+jest.mock('@/auth/session', () => ({ useApi: () => ({ get: mockFetch }) }));
+jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: 'p2' }), router: {} }));
+jest.mock('react-native-reanimated', () => ({
+  createAnimatedComponent: (component: unknown) => component,
+  useSharedValue: (value: number) => ({ value }),
+  useReducedMotion: () => true,
+  useAnimatedStyle: () => ({}),
+  FadeIn: { duration: () => undefined },
+  View: jest.requireActual('react-native').View,
+}));
+jest.mock('./ZoomableImage', () => ({
+  ZoomableImage: ({ source }: { source: { uri: string } }) => {
+    const { Text } = jest.requireActual('react-native');
+    return <Text>{source.uri}</Text>;
+  },
+}));
+
+beforeEach(async () => {
+  mockOnline = false;
+  mockFetch.mockReset();
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  await mockCache.putLibrary('tech', 'model', [page], []);
+});
+
+function reader() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, networkMode: 'always' } } });
+  const open = () => render(<QueryClientProvider client={client}><PageScreen /></QueryClientProvider>);
+  return { client, open };
+}
+
+it('reads a newly recovered diagram when the same page is reopened offline within five minutes', async () => {
+  const { open } = reader();
+  const first = await open();
+  expect(await screen.findByText('Showing page text offline.')).toBeVisible();
+  expect(screen.getByText('Disconnect power')).toBeVisible();
+  await first.unmount();
+  await mockCache.setPageImage('p2', 'file:///recovered.png', 32);
+  await open();
+  expect(await screen.findByText('file:///recovered.png')).toBeVisible();
+  expect(screen.getByText('Disconnect power')).toBeVisible();
+  expect(mockFetch).not.toHaveBeenCalled();
+});
+
+it('distinguishes saved page text from a saved scan when the signed image is available online', async () => {
+  mockOnline = true;
+  mockFetch.mockResolvedValue(page);
+  await reader().open();
+  expect(await screen.findByText(page.image_url)).toBeVisible();
+  expect(await screen.findByText('Text saved')).toBeVisible();
+  expect(screen.queryByText('Saved to phone')).toBeNull();
+});
+
+it('never shows a different page for a citation, even if its reply otherwise looks valid', async () => {
+  mockOnline = true;
+  mockFetch.mockResolvedValue({ ...page, id: 'other' });
+  await reader().open();
+  await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+  expect(await screen.findByText('Page unavailable')).toBeVisible();
+  expect(screen.queryByText(page.image_url)).toBeNull();
+});
+
+it.each([429, 503])('keeps warnings and saved text during a temporary %d and retries the scan', async status => {
+  mockOnline = true;
+  mockFetch.mockRejectedValueOnce(new ApiError(status, null)).mockResolvedValueOnce(page);
+  await reader().open();
+  expect(await screen.findByText('Outdoor fan')).toBeVisible();
+  expect(screen.getByText('Disconnect power')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry scan' }));
+  expect(await screen.findByText(page.image_url)).toBeVisible();
+  expect(screen.getByText('Disconnect power')).toBeVisible();
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([403, 404, 410])('drops the saved page, scan and fault links after an authoritative %d', async status => {
+  const { open } = reader();
+  await mockCache.putLibrary('tech', 'model', [page], [{
+    id: 'fault', page_id: 'p2', document_id: 'manual', document_title: 'AR-48', page_number: 2,
+    meaning: 'Fan stopped', code: 'E7', probable_causes: [],
+  }]);
+  await mockCache.setPageImage('p2', 'file:///cached.png', 32);
+  const initial = await open();
+  expect(await screen.findByText('file:///cached.png')).toBeVisible();
+  await initial.unmount();
+  mockOnline = true;
+  mockFetch.mockRejectedValue(new ApiError(status, null));
+  const refused = await open();
+  expect(await screen.findByText('Page unavailable')).toBeVisible();
+  await refused.unmount();
+  mockOnline = false;
+  await open();
+  expect(await screen.findByText('Page unavailable')).toBeVisible();
+  expect(screen.queryByText('file:///cached.png')).toBeNull();
+  expect(await mockCache.pageImageBytes()).toBe(0);
+  expect(await mockCache.savedFaultCodes('model')).toEqual([]);
+});

@@ -377,6 +377,19 @@ export class Cache {
     });
   }
 
+  /** A missing or denied source cannot stay in offline results or codes
+   * even when more than one model referenced it. Keep unrelated pages. */
+  async forgetPage(id: string): Promise<string[]> {
+    return this.store.transaction(async db => {
+      if (!await ownsData(db, this.userId)) return [];
+      await db.runAsync('DELETE FROM cached_fault_codes WHERE page_id = ?', [id]);
+      await db.runAsync('DELETE FROM cached_model_pages WHERE page_id = ?', [id]);
+      const row = await db.getFirstAsync<{ local_image_uri: string | null }>(
+        'DELETE FROM cached_pages WHERE id = ? RETURNING local_image_uri', [id]);
+      return row?.local_image_uri ? [row.local_image_uri] : [];
+    });
+  }
+
   async page(id: string): Promise<(Omit<Page, 'image_url'> & { image_url: string | null }) | null> {
     const row = await this.first<{
       id: string;

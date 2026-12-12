@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { describeError, NetworkError, recordUnavailable } from '@/api/errors';
+import { ApiError, ContractError, describeError, NetworkError, recordUnavailable, retryableRead } from '@/api/errors';
 import { getPage } from '@/api/endpoints';
 import { useApi } from '@/auth/session';
 import { ZoomableImage } from '@/features/library/ZoomableImage';
 import { useData } from '@/offline/DataProvider';
+import { deletePageImages } from '@/offline/pageImages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, EmptyState, IconButton, Loading, SegmentedControl, shadow, space, Text } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
@@ -28,17 +29,33 @@ export default function PageScreen() {
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const cachedPage = useQuery({
     queryKey: ['page-is-saved', id],
-    queryFn: async () => !!await cache.page(id),
+    queryFn: async () => {
+      const copy = await cache.page(id);
+      return copy ? (copy.image_url ? 'scan' : 'text') : null;
+    },
     enabled: online,
   });
   const page = useQuery({
     queryKey: ['page', id, online],
-    queryFn: async (): Promise<ViewedPage> => {
+    queryFn: async ({ signal }): Promise<ViewedPage> => {
+      let failure: unknown;
       if (online) {
         try {
-          return await getPage(api, id);
+          const fresh = await getPage(api, id, signal);
+          if (fresh.id !== id) throw new ContractError('page', 'Received a different page');
+          return fresh;
         } catch (error) {
-          if (!(error instanceof NetworkError)) throw error;
+          if (signal.aborted) throw error;
+          if (recordUnavailable(error)) {
+            deletePageImages(await cache.forgetPage(id));
+            // Remove earlier copies from both sides of a connection change.
+            client.setQueriesData({ queryKey: ['page', id] }, null);
+            for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
+              void client.invalidateQueries({ queryKey: [key] });
+            }
+          }
+          if (!(error instanceof NetworkError || (error instanceof ApiError && retryableRead(error)))) throw error;
+          failure = error;
         }
       }
       const saved = await cache.page(id);
@@ -47,21 +64,23 @@ export default function PageScreen() {
       // prefetch did not include it. Only its text can be trusted offline.
       const opened = client.getQueryData<ViewedPage>(['page', id, true]);
       if (opened) return { ...opened, image_url: null, offline: true, saved: false };
-      throw new NetworkError('Page unavailable offline');
+      throw failure ?? new NetworkError('Page unavailable offline');
     },
-    staleTime: 5 * 60_000,
+    // A diagram can finish downloading while its text is already in memory.
+    staleTime: query => query.state.data && 'offline' in query.state.data ? 0 : 5 * 60_000,
   });
 
   const data = recordUnavailable(page.error) ? undefined : page.data;
   const offline = !!data && 'offline' in data;
-  const saved = offline ? data.saved : cachedPage.data;
+  const saved = offline ? data.saved : !!cachedPage.data;
   const scanFailed = !!failedImage && data?.image_url === failedImage;
   const image = scanFailed ? null : data?.image_url;
+  const scanSaved = offline ? !!image : cachedPage.data === 'scan';
   const shown = image ? tab ?? 'page' : 'text';
 
   async function retryScan() {
     const result = await page.refetch();
-    if (result.isSuccess && !('offline' in result.data)) {
+    if (result.isSuccess && result.data && !('offline' in result.data)) {
       setFailedImage(null);
       setTab('page');
     }
@@ -103,10 +122,11 @@ export default function PageScreen() {
           />
         ) : null}
         {data ? (
-          <ScrollView contentContainerStyle={styles.reading}>
+          <ScrollView contentContainerStyle={styles.reading} tabIndex={Platform.OS === 'web' ? 0 : undefined}
+            accessibilityLabel={Platform.OS === 'web' ? 'Manual page' : undefined}>
             <View style={styles.metadata}>
               <Text variant="footnote" tone="secondary" style={styles.mono}>{`PAGE ${data.number}`}</Text>
-              {saved ? <Text variant="subhead" tone="verified">Saved to phone</Text> : null}
+              {saved ? <Text variant="subhead" tone={scanSaved ? 'verified' : 'secondary'}>{scanSaved ? 'Saved to phone' : 'Text saved'}</Text> : null}
             </View>
             {offline ? (
               <Banner tone="offline" icon="cloud-off-outline" title={!image ? 'Showing page text offline.' : undefined}>
@@ -162,7 +182,7 @@ export default function PageScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.sunken },
   content: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: space.xxl, paddingTop: space.md, gap: space.md },
-  metadata: { minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  metadata: { minHeight: 34, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   mono: { fontFamily: 'GeistMono-500', fontWeight: 'normal', letterSpacing: 0.55 },
   reading: { flexGrow: 1, gap: space.md, paddingBottom: space.md },
   scan: { flexGrow: 1, minHeight: 240 },

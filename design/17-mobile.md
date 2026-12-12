@@ -741,7 +741,11 @@ apply to both online and saved results. Opening a page offline uses its local im
 or readable text, including when the online page was recently open. Keep the
 warnings and text readable when a scan fails. Offer to retry the scan online,
 distinguish a temporary in-memory copy from a saved page and restore missing
-scan files on the next download. Keep Done reading in reach at all text sizes.
+scan files on the next download. Read the current saved copy when returning
+offline, even if an earlier text-only copy of that page is still in memory.
+Check that a citation opens the requested page. A temporary server error
+can use saved text and warnings. A 403, 404 or 410 removes that page, its
+scan and its fault-code links. Keep Done reading in reach at all text sizes.
 
 If the assistant stops, keep the session open. For a unit with a matching
 manual, show its saved fault codes with links to the source pages and a
