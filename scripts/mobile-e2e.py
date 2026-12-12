@@ -2312,8 +2312,10 @@ def field_day(page, context):
     part = repair.get_by_text("CAP-4505", exact=True)
     expect(part).to_be_visible()
     assert part.evaluate("el => getComputedStyle(el).userSelect === 'text'")
-    repair.get_by_role("button", name="Copy part number CAP-4505", exact=True).click()
-    expect(repair.get_by_text("Part number copied", exact=True)).to_be_visible()
+    copy_part = repair.get_by_role("button", name="Copy part number CAP-4505", exact=True)
+    copy_part.click()
+    expect(copy_part).to_be_in_viewport(ratio=0.98)
+    expect(repair.get_by_text("Part number copied", exact=True)).to_be_in_viewport(ratio=0.98)
     assert page.evaluate("navigator.clipboard.readText()") == "CAP-4505"
     shot(page, "14-part-number")
     page.get_by_role("button", name="AR-48 Service Manual p.4", exact=True).click()

@@ -102,15 +102,15 @@ function SuggestedParts({ parts }: { parts: SuggestedPart[] }) {
   return parts.map((part, index) => {
     const status = copy?.part === part ? copy.state : null;
     return (
-      <View key={`${part.part_number}-${index}`} style={styles.evidence}>
+      <View key={`${part.part_number}-${index}`} style={[styles.evidence, styles.part]}>
         <View style={styles.evidenceLabel}>
           <Text variant="subhead" style={styles.bold} selectable>{part.part_number}</Text>
-          {part.description ? <Text variant="subhead" tone="secondary">{part.description}</Text> : null}
           {status === 'copied' || status === 'failed' ? (
             <Text variant="footnote" tone={status === 'copied' ? 'verified' : 'danger'} accessibilityLiveRegion="polite">
               {status === 'copied' ? 'Part number copied' : 'Couldn’t copy. Hold the part number to select it.'}
             </Text>
           ) : null}
+          {part.description ? <Text variant="subhead" tone="secondary">{part.description}</Text> : null}
         </View>
         <IconButton icon={status === 'copied' ? 'check' : 'content-copy'} tone="tinted"
           label={`Copy part number ${part.part_number}`} disabled={copy?.state === 'pending'} onPress={() => void copyNumber(part)} />
@@ -142,6 +142,7 @@ const styles = StyleSheet.create({
   bold: { fontFamily: 'Geist-600' },
   titleBlock: { gap: 5, paddingBottom: 4 },
   evidence: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 60, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border.subtle },
+  part: { alignItems: 'flex-start', paddingVertical: 6 },
   evidenceLabel: { flex: 1 },
   evidenceValue: { flexShrink: 1, maxWidth: '48%' },
   alternative: { flexDirection: 'row', minHeight: touch.min, gap: 10, alignItems: 'center' },
