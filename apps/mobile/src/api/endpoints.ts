@@ -53,6 +53,7 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'POST', path: '/v1/sessions' },
   { method: 'GET', path: '/v1/sessions/{id}' },
   { method: 'POST', path: '/v1/sessions/{id}/events' },
+  { method: 'GET', path: '/v1/sessions/{id}/events/{event}/photos/{number}' },
   { method: 'GET', path: '/v1/sessions/{id}/stream' },
   { method: 'POST', path: '/v1/sessions/{id}/conclusion' },
   { method: 'POST', path: '/v1/sessions/{id}/abandon' },

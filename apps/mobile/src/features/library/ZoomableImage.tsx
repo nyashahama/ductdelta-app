@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { color, IconButton, radius, shadow, space } from '@/ui';
+import { color, IconButton, Loading, radius, shadow, space } from '@/ui';
 
 import { fitPage } from './fitPage';
 
@@ -20,12 +20,13 @@ function clamp(value: number, low: number, high: number): number {
  * A manual page or equipment photo you can pinch, drag and double-tap to zoom. Buttons do the
  * same for gloved hands and screen readers.
  */
-export function ZoomableImage({ source, label, expanded = false, photo = false, onError }: {
+export function ZoomableImage({ source, label, expanded = false, photo = false, onError, onLoad }: {
   source: ImageSource;
   label: string;
   expanded?: boolean;
   photo?: boolean;
   onError: () => void;
+  onLoad?: () => void;
 }) {
   const scale = useSharedValue(1);
   const startScale = useSharedValue(1);
@@ -118,18 +119,25 @@ export function ZoomableImage({ source, label, expanded = false, photo = false, 
           <View style={[styles.paper, paper ?? styles.fill]}>
             <Image
               source={source}
+              cachePolicy={photo ? 'none' : undefined}
               style={styles.fill}
               contentFit="contain"
               allowDownscaling={false}
               accessibilityLabel={label}
               transition={150}
               onError={onError}
-              onLoad={(e) => setRatio(e.source.width > 0 && e.source.height > 0 ? e.source.width / e.source.height : null)}
+              onLoad={({ source: loaded }) => {
+                if (loaded.width <= 0 || loaded.height <= 0) return onError();
+                setRatio(loaded.width / loaded.height);
+                onLoad?.();
+              }}
             />
           </View>
         </Animated.View>
       </GestureDetector>
-      {expanded ? (
+      {photo && !ratio ? (
+        <View style={styles.loading}><Loading label="Opening photo" /></View>
+      ) : expanded ? (
         <View style={styles.controls}>
           <IconButton icon="magnify-minus-outline" label="Zoom out" tone="filled" onPress={() => zoomTo(scale.get() / 1.6)} />
           <IconButton icon="fit-to-screen-outline" label={photo ? 'Fit photo' : 'Fit page'} tone="filled" onPress={() => zoomTo(1)} />
@@ -146,6 +154,7 @@ const styles = StyleSheet.create({
   photo: { justifyContent: 'center', paddingTop: 0 },
   paper: { backgroundColor: color.bg.canvas, borderRadius: 4, ...shadow.raised },
   fill: { flex: 1, alignSelf: 'stretch' },
+  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.sunken },
   controls: {
     position: 'absolute',
     right: space.md,

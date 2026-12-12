@@ -135,6 +135,23 @@ export class Outbox {
     return this.store.first<OutboxRow>('SELECT * FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
   }
 
+  // Keep a photo readable through upload, until the visit acknowledges it.
+  // Never trust a file path or storage key from the rendered event.
+  visitPhoto(sessionId: string, eventId: string): Promise<string | null> {
+    return this.store.write(async db => {
+      if (!await ownsData(db, this.userId)) return null;
+      const row = await db.getFirstAsync<{ local_uri: string }>(
+        `SELECT a.local_uri FROM local_attachments a JOIN outbox_mutations m ON a.mutation_id = m.id
+         WHERE m.user_id = ? AND m.resource_id = ? AND m.id = ? AND m.method = 'POST' AND m.path = ?
+           AND m.status IN ('pending', 'syncing') AND a.kind = 'photo'
+           AND json_extract(m.body_json, '$.id') = m.id AND json_extract(m.body_json, '$.kind') = 'photo'
+           AND json_extract(m.body_json, '$.payload.key') = coalesce(a.uploaded_key, a.local_ref)`,
+        [this.userId, sessionId, eventId, `/v1/sessions/${sessionId}/events`],
+      );
+      return row?.local_uri ?? null;
+    });
+  }
+
   attachments(mutationIds: string[]): Promise<AttachmentRow[]> {
     if (mutationIds.length === 0) {
       return Promise.resolve([]);

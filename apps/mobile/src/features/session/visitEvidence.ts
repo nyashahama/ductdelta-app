@@ -1,7 +1,7 @@
 import type { SessionEvent } from '@/api/schemas';
 import { abandonReasonLabels, feedbackReasonLabels } from '@/ui/format';
 
-type Detail = { title: string; detail?: string };
+type Detail = { title: string; detail?: string; photo?: { kind: 'fault' | 'visit'; count: number } };
 export type VisitEntry = Detail & { id: string; at: string; pending: boolean };
 
 function text(value: unknown) {
@@ -30,12 +30,12 @@ export function visitEvidence(events: readonly SessionEvent[]): VisitEntry[] {
         break;
       }
       case 'symptom': {
-        const count = Array.isArray(p.photo_keys) ? p.photo_keys.length : 0;
-        if (count) return { title: count === 1 ? 'Fault photo' : `${count} fault photos` };
+        const count = Array.isArray(p.photo_keys) && p.photo_keys.every(text) ? p.photo_keys.length : 0;
+        if (count && count <= 10) return { title: count === 1 ? 'Fault photo' : `${count} fault photos`, photo: { kind: 'fault', count } };
         break;
       }
       case 'photo':
-        if (!p.for_card_seq) return { title: 'Visit photo', detail: text(p.caption) };
+        if (!p.for_card_seq && text(p.key)) return { title: 'Visit photo', detail: text(p.caption), photo: { kind: 'visit', count: 1 } };
         break;
       case 'audio':
         if (!p.for_card_seq) return { title: 'Voice note', detail: transcripts.get(seq) };

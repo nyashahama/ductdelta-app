@@ -387,6 +387,12 @@ or declining a check. Show the latest first, use the company clock and mark
 pending entries until sync confirms them. Keep answers with their checks.
 Open the log at the latest checks, including on a phone with a long list of
 selectable notes. Let the technician scroll back through the rest.
+Open a fault, visit or step photo from its own entry. Let technicians zoom
+and move between the fault photos without losing their place in the log.
+A pending photo can be opened from this technician's upload queue offline.
+Once confirmed, request a private preview by session, event and photo number
+only when opened. Do not save that preview in the image cache. On failure,
+clear the previous image, explain when a connection is needed and offer retry.
 Never display attachment keys. Reason choices announce the selected option.
 
 ## 5. SSE session streaming on mobile (`src/features/session/useSessionLive.ts`)

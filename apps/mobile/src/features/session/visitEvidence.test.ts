@@ -20,8 +20,8 @@ it('lists extra observations newest first, including notes saved on the phone', 
     { detail: 'Key at reception', pending: true },
     { title: 'Source does not say that', detail: 'Wrong diagram' },
     { detail: 'Gate closed', at: '2026-11-12T10:00:00Z', pending: false },
-    { title: 'Visit photo', detail: 'Before the repair' },
-    { title: '2 fault photos' },
+    { id: '2', title: 'Visit photo', photo: { kind: 'visit', count: 1 }, detail: 'Before the repair' },
+    { id: '1', title: '2 fault photos', photo: { kind: 'fault', count: 2 } },
   ]);
   expect(JSON.stringify(result)).not.toContain('private/');
   expect(events[2]?.seq).toBe(4);

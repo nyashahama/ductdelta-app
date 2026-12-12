@@ -17,6 +17,7 @@ export function Sheet({
   expanded,
   children,
   footer,
+  detail,
   testID,
 }: {
   visible: boolean;
@@ -27,6 +28,8 @@ export function Sheet({
   expanded?: boolean;
   children?: ReactNode;
   footer?: ReactNode;
+  /** Keep the sheet mounted behind a full-screen detail in this same dialog. */
+  detail?: { content: ReactNode; onClose: () => void };
   testID?: string;
 }) {
   const insets = useSafeAreaInsets();
@@ -61,8 +64,8 @@ export function Sheet({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose} onShow={shown}>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'web' ? undefined : 'padding'}
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={detail?.onClose ?? onClose} onShow={shown}>
+      <KeyboardAvoidingView style={[styles.fill, detail && styles.hidden]} behavior={Platform.OS === 'web' ? undefined : 'padding'}
         keyboardVerticalOffset={space.sm - bottom}>
         <View style={[styles.fill, (expanded || short) && { paddingTop: insets.top }]}
           onLayout={({ nativeEvent }) => setConstrained(nativeEvent.layout.height < 420)}>
@@ -105,11 +108,13 @@ export function Sheet({
           </Animated.View>
         </View>
       </KeyboardAvoidingView>
+      {detail?.content}
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  hidden: { display: 'none' },
   fill: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: color.overlay },
   sheet: {

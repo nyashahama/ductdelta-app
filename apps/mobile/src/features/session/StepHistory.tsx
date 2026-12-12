@@ -8,6 +8,7 @@ import { quantityText, skipReasonLabels } from '@/ui/format';
 
 import type { Response, StepRecord } from './model';
 import { stepKindLook } from './StepCardView';
+import { VisitPhoto } from './VisitPhoto';
 
 export function responseText(response: Response | null, system?: Tenant['unit_system']): string {
   if (!response) {
@@ -28,7 +29,9 @@ export function responseText(response: Response | null, system?: Tenant['unit_sy
 }
 
 /** Earlier steps, newest first, with a way to correct the last answer. */
-export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepRecord[]; correctableSeq: number | null; onCorrect: () => void }) {
+export function StepHistory({ steps, correctableSeq, onCorrect }: {
+  steps: StepRecord[]; correctableSeq: number | null; onCorrect: () => void;
+}) {
   const { tenant } = useSignedIn();
   const [open, setOpen] = useState(false);
   const answered = steps.filter((s) => s.response).reverse();
@@ -56,13 +59,15 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepR
               <Text variant="subhead" tone="secondary">
                 {step.card.title}
               </Text>
-              <View style={styles.answer}>
+              {effective?.kind === 'photo' ? (
+                <VisitPhoto eventId={effective.eventId} kind="step" />
+              ) : <View style={styles.answer}>
                 <Icon name={look.icon} size={16} tint={color.text.muted} />
                 <Text variant="bodyStrong" style={styles.flex}>
                   {responseText(effective, tenant.unit_system)}
                 </Text>
                 {correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
-              </View>
+              </View>}
               {previous ? (
                 <Text variant="footnote" tone="secondary">
                   {`Previously ${responseText(previous, tenant.unit_system)}`}

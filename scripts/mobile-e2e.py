@@ -193,6 +193,88 @@ def resume_after_idle(page):
     }""")
 
 
+def capture_visit_photo(page):
+    shutter = page.get_by_test_id("shutter")
+    allow = page.get_by_test_id("allow-camera")
+    expect(allow.or_(shutter)).to_be_visible(timeout=WAIT)
+    if allow.is_visible():
+        allow.click()
+    expect(shutter).to_be_enabled(timeout=WAIT)
+    page.wait_for_function("""() => [...document.querySelectorAll('video')].some(
+        video => video.videoWidth > 0 && video.readyState >= 2)""", timeout=WAIT)
+    shutter.click()
+    expect(shutter).to_have_count(0, timeout=WAIT)
+
+
+def attach_issue_photos(page):
+    for _ in range(2):
+        page.get_by_role("button", name="Add photo", exact=True).click()
+        capture_visit_photo(page)
+    remove = page.get_by_role("button", name="Remove photo", exact=True)
+    expect(remove).to_have_count(2)
+    page.get_by_role("button", name="Close without diagnosis", exact=True).click()
+    expect(page.get_by_text("Continue without attachments?", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Back to the issue", exact=True).click()
+    expect(remove).to_have_count(2)
+
+
+def check_visit_photos(page, context):
+    step("inspect a visit photo offline, then reopen the confirmed photos")
+    history = page.get_by_test_id("session-history")
+    log = page.get_by_test_id("visit-notes")
+    close = page.get_by_role("button", name="Close photo", exact=True)
+    open_visit = log.get_by_role("button", name="View visit photo", exact=True)
+    open_fault = log.get_by_role("button", name="View fault photos", exact=True)
+
+    def verify_image(label):
+        expect(page.get_by_role("button", name="Fit photo", exact=True)).to_be_visible(timeout=WAIT)
+        image = page.get_by_role("img", name=label, exact=True)
+        expect(image).to_be_visible(timeout=WAIT)
+        assert image.evaluate("el => el.complete && el.naturalWidth > 0 && el.naturalHeight > 0")
+        page.get_by_role("button", name="Zoom in", exact=True).click()
+        expect(page.get_by_role("button", name="Fit photo")).to_be_in_viewport(ratio=0.99)
+
+    context.set_offline(True)
+    page.get_by_test_id("take-photo").click()
+    capture_visit_photo(page)
+    history.click()
+    expect(log).to_contain_text("Saved on this phone", timeout=WAIT)
+    open_visit.click(timeout=6000)
+    expect(log).not_to_be_visible()
+    verify_image("Visit photo")
+    shot(page, "10d-local-photo")
+    page.keyboard.press("Escape")
+    expect(open_visit).to_be_in_viewport()
+    open_fault.click()
+    expect(page.get_by_text("Reconnect to view this photo.", exact=True)).to_be_visible()
+    close.click()
+    page.get_by_role("button", name="Close sheet", exact=True).click()
+    context.set_offline(False)
+    history.click()
+    expect(log).not_to_contain_text("Saved on this phone", timeout=WAIT)
+    with page.expect_response("**/events/*/photos/1", timeout=WAIT) as loaded:
+        open_fault.click()
+    response = loaded.value
+    assert response.ok and response.headers["cache-control"] == "private, no-store"
+    assert response.headers["content-type"] == "image/jpeg"
+    verify_image("Fault photo 1 of 2")
+    page.route("**/events/*/photos/2", lambda route: route.abort("connectionreset"), times=1)
+    page.get_by_role("button", name="Next photo", exact=True).click()
+    retry = page.get_by_role("button", name="Retry photo", exact=True)
+    expect(retry).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("img", name="Fault photo 1 of 2")).to_have_count(0)
+    retry.click()
+    verify_image("Fault photo 2 of 2")
+    shot(page, "10e-fault-photo")
+    audit(page, "visit photo")
+    page.get_by_role("button", name="Previous photo", exact=True).click()
+    verify_image("Fault photo 1 of 2")
+    close.click()
+    expect(open_fault).to_be_in_viewport()
+    expect(log).to_contain_text("2 fault photos")
+    page.get_by_role("button", name="Close sheet", exact=True).click()
+
+
 def review_report(page, context, job_id, token):
     step("read a transcript link, edit the completed report and recover a lost save reply")
     _, job = api("GET", f"/v1/jobs/{job_id}", token)
@@ -207,6 +289,10 @@ def review_report(page, context, job_id, token):
     expect(saved).to_contain_text("The page covers another part")
     expect(saved).not_to_contain_text("Saved on this phone")
     expect(page.get_by_text(re.compile("Earlier answers.*2[.]1.*3[.]1"))).to_be_visible()
+    saved.get_by_role("button", name="View visit photo", exact=True).click()
+    expect(page.get_by_role("button", name="Fit photo", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("img", name="Visit photo", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Close photo", exact=True).click()
     shot(page, "16c-transcript")
     audit(page, "session transcript")
     page.get_by_role("button", name="View repair", exact=True).click()
@@ -1222,6 +1308,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("symptom")).to_be_in_viewport(ratio=0.97)
     shot(page, "09-start")
     audit(page, "start diagnosis")
+    attach_issue_photos(page)
     page.get_by_test_id("start-session").click()
     page.wait_for_timeout(500)
     shot(page, "10-thinking")
@@ -1229,6 +1316,7 @@ def field_day(page, context):
     session_url = page.url
     expect(page.get_by_role("heading", name="Harbor View Dental", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="More actions", exact=True)).to_be_visible()
+    check_visit_photos(page, context)
     step("keep a team viewer out of another technician's active tools and close form")
     team = context.browser.new_context(viewport=page.viewport_size, is_mobile=True, has_touch=True)
     try:

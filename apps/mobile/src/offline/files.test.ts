@@ -141,3 +141,28 @@ it('never substitutes a queued upload for a file from another directory', () => 
   }
   expect(mockDelete).not.toHaveBeenCalled();
 });
+
+it('keeps the unsent visit photo readable only for its technician, event and visit until sync confirms it', async () => {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'a');
+  await cache.putMeta('owner_user_id', 'a');
+  const box = new Outbox(store, 'a');
+  const localRef = 'local://' + photo;
+  const attachment = { kind: 'photo' as const, localRef, localUri: 'pending/' + photo, contentType: 'image/jpeg', bytes: 21 };
+  await box.enqueue({
+    id: 'shot', resourceId: 'visit', method: 'POST', path: '/v1/sessions/visit/events',
+    body: { id: 'shot', kind: 'photo', payload: { v: 1, key: localRef } }, attachments: [attachment],
+  });
+  expect(await box.visitPhoto('visit', 'shot')).toBe(attachment.localUri);
+  expect(await box.visitPhoto('another', 'shot')).toBeNull();
+  expect(await box.visitPhoto('visit', 'another')).toBeNull();
+  expect(await new Outbox(store, 'b').visitPhoto('visit', 'shot')).toBeNull();
+  const [queued] = await box.attachments(['shot']);
+  await box.markUploaded(queued!, 't/a/uploads/123');
+  expect(await box.visitPhoto('visit', 'shot')).toBe(attachment.localUri);
+  await cache.putMeta('owner_user_id', 'b');
+  expect(await box.visitPhoto('visit', 'shot')).toBeNull();
+  await cache.putMeta('owner_user_id', 'a');
+  await box.complete('shot');
+  expect(await box.visitPhoto('visit', 'shot')).toBeNull();
+});

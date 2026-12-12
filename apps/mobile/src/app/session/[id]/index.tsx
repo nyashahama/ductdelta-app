@@ -23,6 +23,7 @@ import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
 import { VisitNotes } from '@/features/session/VisitNotes';
+import { VisitGallery } from '@/features/session/VisitPhoto';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
 import { useSessionLive } from '@/features/session/useSessionLive';
@@ -33,7 +34,7 @@ import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
-import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, Sheet, space, Text, useToast, type IconName } from '@/ui';
+import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels } from '@/ui/format';
 
 type SheetName = 'differentFinding' | 'correctPad' | 'reading' | 'text' | 'skip' | 'feedback' | 'note' | 'abandon' | 'reject' | 'hypotheses' | 'menu' | 'correct';
@@ -652,11 +653,11 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       ) : null}
       <HypothesesSheet visible={sheet === 'hypotheses'} onClose={() => setSheet(null)} hypotheses={view.hypotheses} />
       <MenuSheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title="Diagnosis" items={menu} />
-      <Sheet visible={showHistory} onClose={() => setShowHistory(false)} title="Visit log" subtitle={site ?? unitName}>
+      <VisitGallery sessionId={id} log={{ visible: showHistory, onClose: () => setShowHistory(false), subtitle: site ?? unitName }}>
         <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); openCorrection(); }} />
         <VisitNotes entries={entries} />
         {!lastStep && !entries.length ? <Text variant="body" tone="secondary">Your answers, notes and photos will appear here.</Text> : null}
-      </Sheet>
+      </VisitGallery>
       <MenuSheet visible={sheet === 'differentFinding'} onClose={() => setSheet(null)} title="I found something else" items={[
         { icon: 'clipboard-check-outline', label: 'Write what I found', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) },
         { icon: 'comment-question-outline', label: 'Ask for another check', onPress: () => setSheet('reject') },

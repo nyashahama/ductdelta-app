@@ -178,3 +178,11 @@ it('does not repeat a completed test on Day while the next step is pending, refu
   expect(visitPreview(deriveSession(events), true)).toMatchObject({ card: null, title: 'Next step unavailable' });
   expect(visitPreview(deriveSession(events, 'closed'), true)).toMatchObject({ card: null, title: 'Visit ended' });
 });
+
+it('keeps the originating event for a photo answer without exposing the storage key in the step', () => {
+  const issue = event('symptom', { text: 'Noise' });
+  const inspection = card(1, 1, { kind: 'inspect' });
+  const shot = event('photo', { key: 'private/unit', for_card_seq: inspection.seq });
+  const result = deriveSession([issue, inspection, shot]);
+  expect(result.steps[0]?.response).toEqual({ kind: 'photo', seq: shot.seq, eventId: shot.id });
+});

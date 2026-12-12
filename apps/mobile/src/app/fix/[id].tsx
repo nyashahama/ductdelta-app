@@ -18,6 +18,7 @@ import { deriveSession } from '@/features/session/model';
 import { responseText } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
 import { VisitNotes } from '@/features/session/VisitNotes';
+import { VisitGallery, VisitPhoto } from '@/features/session/VisitPhoto';
 import { useSessionQuery } from '@/features/session/useSessionLive';
 import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
@@ -91,7 +92,7 @@ export default function FixRecordScreen() {
           {(!session.isPending || !fix.session_id) && !transcript ? <EmptyState icon="message-text-outline" title="Transcript unavailable" message={session.error ? describeError(session.error) : undefined} /> : null}
           {transcript?._offline ? <Banner tone="info">Showing the saved transcript.</Banner> : null}
           {transcript ? (
-            <>
+            <VisitGallery key={transcript.id} sessionId={transcript.id}>
               <ListRow icon="check" title="Repair recorded" subtitle={fix.action} />
               {[...steps].reverse().map((step) => (
                 <View key={step.card.seq} style={styles.step}>
@@ -99,7 +100,9 @@ export default function FixRecordScreen() {
                   <View style={styles.stepText}>
                     <Text variant="bodyStrong">{step.card.title}</Text>
                     <Text variant="callout" tone="secondary">{step.card.instruction}</Text>
-                    {step.response ? <Text variant="subhead">{responseText(step.correctedBy ?? step.response, tenant.unit_system)}</Text> : null}
+                    {step.response?.kind === 'photo' ? (
+                      <VisitPhoto eventId={step.response.eventId} kind="step" />
+                    ) : step.response ? <Text variant="subhead">{responseText(step.correctedBy ?? step.response, tenant.unit_system)}</Text> : null}
                     {step.earlier.length > 0 ? (
                       <Text variant="footnote" tone="secondary" selectable>
                         {`${step.earlier.length === 1 ? 'Earlier answer' : 'Earlier answers'} · ${step.earlier.map(answer => responseText(answer, tenant.unit_system)).join(', then ')}`}
@@ -119,7 +122,7 @@ export default function FixRecordScreen() {
               ))}
               <VisitNotes entries={entries} />
               <ListRow icon="note-text-outline" title="Reported symptom" subtitle={fix.symptom} />
-            </>
+            </VisitGallery>
           ) : null}
         </Screen>
       </>

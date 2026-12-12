@@ -21,7 +21,7 @@ export type Response =
   | { kind: 'reading'; seq: number; quantity: Quantity }
   | { kind: 'answer'; seq: number; choice?: string; text?: string }
   | { kind: 'skip'; seq: number; reason: string; note?: string }
-  | { kind: 'photo'; seq: number }
+  | { kind: 'photo'; seq: number; eventId: string }
   | { kind: 'voice'; seq: number; text: string | null };
 
 export type StepRecord = {
@@ -164,7 +164,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
       case 'photo': {
         const cardSeq = num(p.for_card_seq);
         if (awaiting && cardSeq === awaiting.seq && awaiting.kind === 'inspect') {
-          answer(cardSeq, { kind: 'photo', seq: event.seq });
+          answer(cardSeq, { kind: 'photo', seq: event.seq, eventId: event.id });
           awaiting = null;
           lastTrigger = event.seq;
         }

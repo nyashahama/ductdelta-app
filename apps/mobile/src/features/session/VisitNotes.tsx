@@ -4,6 +4,7 @@ import { Divider, space, Text } from '@/ui';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 import type { VisitEntry } from './visitEvidence';
+import { VisitPhoto } from './VisitPhoto';
 
 export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
   const { dateTime } = useWorkTime();
@@ -17,8 +18,9 @@ export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
           <Text variant="footnote" tone={entry.pending ? 'action' : 'secondary'}>
             {[dateTime(entry.at), entry.pending && 'Saved on this phone'].filter(Boolean).join(' · ')}
           </Text>
-          <Text variant="bodyStrong">{entry.title}</Text>
+          {!entry.photo || entry.photo.count > 1 ? <Text variant="bodyStrong">{entry.title}</Text> : null}
           {entry.detail ? <Text variant="body" selectable>{entry.detail}</Text> : null}
+          {entry.photo ? <VisitPhoto eventId={entry.id} {...entry.photo} /> : null}
         </View>
       ))}
     </View>
