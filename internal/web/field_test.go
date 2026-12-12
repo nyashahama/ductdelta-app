@@ -103,17 +103,19 @@ func TestFieldJobListRendersScopedResults(t *testing.T) {
 	}
 }
 
-func TestJobListRejectsUnknownIncludes(t *testing.T) {
+func TestJobListRejectsInvalidFilters(t *testing.T) {
 	credentials, _ := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
 	mux := http.NewServeMux()
 	RegisterField(mux, app.NewField(jobWebFixture{}), credentials)
-	r := httptest.NewRequest(http.MethodGet, "/v1/jobs?include=not-a-field", nil)
-	r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{
-		Principal: auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: auth.Tech},
-	}))
-	reply := httptest.NewRecorder()
-	mux.ServeHTTP(reply, r)
-	if reply.Code != http.StatusBadRequest {
-		t.Fatalf("unknown job fields returned %d", reply.Code)
+	for _, query := range []string{"include=not-a-field", "view=other", "view=history&status=open"} {
+		r := httptest.NewRequest(http.MethodGet, "/v1/jobs?"+query, nil)
+		r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{
+			Principal: auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: auth.Tech},
+		}))
+		reply := httptest.NewRecorder()
+		mux.ServeHTTP(reply, r)
+		if reply.Code != http.StatusBadRequest {
+			t.Errorf("job filter %q returned %d", query, reply.Code)
+		}
 	}
 }

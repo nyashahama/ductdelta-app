@@ -208,6 +208,8 @@ func (q *Queries) JobEquipmentLocked(ctx context.Context, jobID pgtype.UUID) (bo
 const listFieldJobs = `-- name: ListFieldJobs :many
 WITH ranked AS (
   SELECT jobs.id, jobs.tenant_id, jobs.asset_id, jobs.assigned_to, jobs.created_by, jobs.external_ref, jobs.reported_fault, jobs.source, jobs.status, jobs.opened_at, jobs.closed_at, jobs.resolution_notes, jobs.created_at, jobs.updated_at, jobs.version, jobs.create_fingerprint,
+    (CASE WHEN $5::boolean THEN coalesce(jobs.closed_at, jobs.opened_at)
+          ELSE jobs.opened_at END)::timestamptz AS sort_time,
     CASE
       WHEN jobs.status IN ('open', 'in_progress')
         AND (jobs.opened_at AT TIME ZONE tenants.time_zone)::date = (now() AT TIME ZONE tenants.time_zone)::date THEN 0
@@ -215,29 +217,30 @@ WITH ranked AS (
       ELSE 2
     END::integer AS priority
   FROM jobs JOIN tenants ON tenants.id = jobs.tenant_id
-  WHERE ($5::uuid IS NULL OR coalesce(jobs.assigned_to, jobs.created_by) = $5)
-    AND ($6::uuid IS NULL OR jobs.asset_id = $6)
-    AND ($7::text = '' OR jobs.status = $7)
-    AND (NOT $8::boolean OR jobs.status IN ('open', 'in_progress'))
-    AND ($9::text = ''
-      OR strpos(lower(jobs.reported_fault), lower($9)) > 0
-      OR strpos(lower(jobs.external_ref), lower($9)) > 0
+  WHERE ($6::uuid IS NULL OR coalesce(jobs.assigned_to, jobs.created_by) = $6)
+    AND ($7::uuid IS NULL OR jobs.asset_id = $7)
+    AND ($8::text = '' OR jobs.status = $8)
+    AND (NOT $9::boolean OR jobs.status IN ('open', 'in_progress'))
+    AND (NOT $5::boolean OR jobs.status IN ('closed', 'cancelled'))
+    AND ($10::text = ''
+      OR strpos(lower(jobs.reported_fault), lower($10)) > 0
+      OR strpos(lower(jobs.external_ref), lower($10)) > 0
       OR EXISTS (
         SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
         WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
-          AND (strpos(lower(s.name), lower($9)) > 0
-            OR strpos(lower(s.address), lower($9)) > 0
-            OR strpos(lower(a.manufacturer_text), lower($9)) > 0
-            OR strpos(lower(a.model_text), lower($9)) > 0
-            OR strpos(lower(a.serial), lower($9)) > 0)
+          AND (strpos(lower(s.name), lower($10)) > 0
+            OR strpos(lower(s.address), lower($10)) > 0
+            OR strpos(lower(a.manufacturer_text), lower($10)) > 0
+            OR strpos(lower(a.model_text), lower($10)) > 0
+            OR strpos(lower(a.serial), lower($10)) > 0)
       ))
 )
-SELECT ranked.id, ranked.tenant_id, ranked.asset_id, ranked.assigned_to, ranked.created_by, ranked.external_ref, ranked.reported_fault, ranked.source, ranked.status, ranked.opened_at, ranked.closed_at, ranked.resolution_notes, ranked.created_at, ranked.updated_at, ranked.version, ranked.create_fingerprint, ranked.priority
+SELECT ranked.id, ranked.tenant_id, ranked.asset_id, ranked.assigned_to, ranked.created_by, ranked.external_ref, ranked.reported_fault, ranked.source, ranked.status, ranked.opened_at, ranked.closed_at, ranked.resolution_notes, ranked.created_at, ranked.updated_at, ranked.version, ranked.create_fingerprint, ranked.sort_time, ranked.priority
 FROM ranked
 WHERE $1::uuid IS NULL
    OR priority > $2::integer
-   OR (priority = $2 AND (opened_at, id) < ($3::timestamptz, $1))
-ORDER BY priority, opened_at DESC, id DESC
+   OR (priority = $2 AND (sort_time, id) < ($3::timestamptz, $1))
+ORDER BY priority, sort_time DESC, id DESC
 LIMIT $4::bigint
 `
 
@@ -246,6 +249,7 @@ type ListFieldJobsParams struct {
 	CursorPriority int32
 	CursorTime     pgtype.Timestamptz
 	PageSize       int64
+	HistoryOnly    bool
 	OwnerID        pgtype.UUID
 	AssetFilter    pgtype.UUID
 	StatusFilter   string
@@ -270,6 +274,7 @@ type ListFieldJobsRow struct {
 	UpdatedAt         pgtype.Timestamptz
 	Version           int32
 	CreateFingerprint []byte
+	SortTime          pgtype.Timestamptz
 	Priority          int32
 }
 
@@ -279,6 +284,7 @@ func (q *Queries) ListFieldJobs(ctx context.Context, arg ListFieldJobsParams) ([
 		arg.CursorPriority,
 		arg.CursorTime,
 		arg.PageSize,
+		arg.HistoryOnly,
 		arg.OwnerID,
 		arg.AssetFilter,
 		arg.StatusFilter,
@@ -309,6 +315,7 @@ func (q *Queries) ListFieldJobs(ctx context.Context, arg ListFieldJobsParams) ([
 			&i.UpdatedAt,
 			&i.Version,
 			&i.CreateFingerprint,
+			&i.SortTime,
 			&i.Priority,
 		); err != nil {
 			return nil, err

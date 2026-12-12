@@ -27,6 +27,11 @@
   work order, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 200 characters. Apply assignment, asset and
   status filters before the existing cursor. Blank queries list all matches.
+- `GET /v1/jobs?view=history` lists only closed and cancelled jobs in that
+  same scope. Sort by completion time, newest first, then descending job ID.
+  Fall back to the opening time for a missing completion date. Keep the
+  history cursor separate from the default list. Reject an unknown view or
+  an open or in-progress status with this view.
 - `GET /v1/jobs?include=details` adds a `details` object to each job on
   the same scoped page. It includes the unit, current or latest session
   header and confirmed report IDs, newest first, as in `GET /v1/jobs/{id}`.

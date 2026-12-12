@@ -518,6 +518,10 @@ paths:
       description: Techs see their own jobs; leads and admins see all.
       parameters:
         - { name: assigned, in: query, schema: { type: string, enum: [me, anyone] } }
+        - name: view
+          in: query
+          description: History lists only closed and cancelled visits by descending completion time and ID. Keep the view when paging.
+          schema: { type: string, enum: [history] }
         - name: include
           in: query
           description: Include the same related records as a job detail read, in a details property on each job.
@@ -533,7 +537,7 @@ paths:
       responses:
         '401': { $ref: '#/components/responses/Problem' }
         '200':
-          description: Jobs, today's and open first.
+          description: Jobs, with today's and open visits first by default. History starts with the latest completion.
           content:
             application/json:
               schema:

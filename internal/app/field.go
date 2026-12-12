@@ -83,6 +83,9 @@ func (f *Field) Jobs(ctx context.Context, principal auth.Principal, filter domai
 	if filter.Status != "" && !validJobStatus(filter.Status) {
 		return nil, domain.ErrBadRequest
 	}
+	if filter.History && (filter.Active || filter.Status == domain.JobOpen || filter.Status == domain.JobInProgress) {
+		return nil, domain.ErrBadRequest
+	}
 	filter.Query = strings.TrimSpace(filter.Query)
 	filter.Mine = filter.Mine || requireFieldLead(principal) != nil
 	return f.repo.ListJobs(ctx, principal, filter)

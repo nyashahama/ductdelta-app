@@ -539,6 +539,53 @@ func TestFieldReopenedRepairKeepsItsEquipment(t *testing.T) {
 	}
 }
 
+func TestPastVisitsOrderByCompletionAndStayInScope(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	_, err := f.owner.Exec(ctx, `
+		INSERT INTO jobs(id,tenant_id,assigned_to,created_by,status,opened_at,closed_at,reported_fault) VALUES
+		(uuidv7(),$1,$2,$2,'open',now(),NULL,'Waiting'),
+		(uuidv7(),$1,$2,$2,'closed',now()-interval '1 month',now(),'Latest'),
+		(uuidv7(),$1,$2,$2,'cancelled',now()-interval '4 days',now()-interval '1 day','Cancelled'),
+		(uuidv7(),$1,$2,$2,'closed',now()-interval '3 days',now()-interval '1 day','Earlier'),
+		(uuidv7(),$1,$3,$3,'closed',now()-interval '1 day',now(),'Another technician')`,
+		f.tech.TenantID.String(), f.tech.UserID.String(), f.lead.UserID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	filter := domain.JobFilter{History: true, Limit: 1, Details: true}
+	seen := map[string]bool{}
+	for i := range 3 {
+		page, err := f.app.Jobs(ctx, f.tech, filter)
+		if err != nil || len(page) != 1 || page[0].Details == nil || page[0].ReportedFault == nil {
+			t.Fatalf("history page %d = %+v, %v", i, page, err)
+		}
+		item := page[0]
+		if item.ClosedAt == nil || (i == 0 && *item.ReportedFault != "Latest") {
+			t.Fatalf("wrong completion order on page %d: %+v", i, item)
+		}
+		seen[*item.ReportedFault] = true
+		filter.Before = item.Cursor(true)
+	}
+	if !seen["Latest"] || !seen["Cancelled"] || !seen["Earlier"] {
+		t.Fatalf("wrong history after paging: %v", seen)
+	}
+	if extra, err := f.app.Jobs(ctx, f.tech, filter); err != nil || len(extra) != 0 {
+		t.Fatalf("unexpected extra visit: %+v, %v", extra, err)
+	}
+	for _, tc := range []struct {
+		actor auth.Principal
+		mine  bool
+		count int
+	}{{f.lead, false, 4}, {f.lead, true, 1}, {f.other, false, 0}} {
+		got, err := f.app.Jobs(ctx, tc.actor, domain.JobFilter{History: true, Mine: tc.mine, Limit: 20})
+		if err != nil || len(got) != tc.count {
+			t.Errorf("history for %v, mine=%t: %d, %v", tc.actor.Role, tc.mine, len(got), err)
+		}
+	}
+}
+
 func TestJobSearchUsesTheWholeAssignmentAndPreservesScope(t *testing.T) {
 	f := openFieldTest(t)
 	ctx := t.Context()
@@ -603,7 +650,7 @@ func TestJobSearchUsesTheWholeAssignmentAndPreservesScope(t *testing.T) {
 	if err != nil || len(first) != 1 {
 		t.Fatalf("first match = %+v, %v", first, err)
 	}
-	cursor := domain.JobCursor{Priority: first[0].Priority, OpenedAt: first[0].OpenedAt, ID: first[0].ID}
+	cursor := first[0].Cursor(false)
 	more, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Query: "fan", Limit: 1, Before: cursor})
 	if err != nil || len(more) != 1 || first[0].ID == more[0].ID {
 		t.Fatalf("next match = %+v, %v", more, err)

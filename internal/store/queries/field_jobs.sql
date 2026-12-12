@@ -17,6 +17,8 @@ SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active);
 -- name: ListFieldJobs :many
 WITH ranked AS (
   SELECT jobs.*,
+    (CASE WHEN sqlc.arg(history_only)::boolean THEN coalesce(jobs.closed_at, jobs.opened_at)
+          ELSE jobs.opened_at END)::timestamptz AS sort_time,
     CASE
       WHEN jobs.status IN ('open', 'in_progress')
         AND (jobs.opened_at AT TIME ZONE tenants.time_zone)::date = (now() AT TIME ZONE tenants.time_zone)::date THEN 0
@@ -28,6 +30,7 @@ WITH ranked AS (
     AND (sqlc.narg(asset_filter)::uuid IS NULL OR jobs.asset_id = sqlc.narg(asset_filter))
     AND (sqlc.arg(status_filter)::text = '' OR jobs.status = sqlc.arg(status_filter))
     AND (NOT sqlc.arg(active_only)::boolean OR jobs.status IN ('open', 'in_progress'))
+    AND (NOT sqlc.arg(history_only)::boolean OR jobs.status IN ('closed', 'cancelled'))
     AND (sqlc.arg(query)::text = ''
       OR strpos(lower(jobs.reported_fault), lower(sqlc.arg(query))) > 0
       OR strpos(lower(jobs.external_ref), lower(sqlc.arg(query))) > 0
@@ -45,8 +48,8 @@ SELECT ranked.*
 FROM ranked
 WHERE sqlc.narg(cursor_id)::uuid IS NULL
    OR priority > sqlc.arg(cursor_priority)::integer
-   OR (priority = sqlc.arg(cursor_priority) AND (opened_at, id) < (sqlc.narg(cursor_time)::timestamptz, sqlc.narg(cursor_id)))
-ORDER BY priority, opened_at DESC, id DESC
+   OR (priority = sqlc.arg(cursor_priority) AND (sort_time, id) < (sqlc.narg(cursor_time)::timestamptz, sqlc.narg(cursor_id)))
+ORDER BY priority, sort_time DESC, id DESC
 LIMIT sqlc.arg(page_size)::bigint;
 
 -- name: LockFieldJob :one

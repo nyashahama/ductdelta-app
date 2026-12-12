@@ -29,8 +29,19 @@ type JobRecord struct {
 
 type JobCursor struct {
 	Priority int32     `json:"r"`
-	OpenedAt time.Time `json:"t"`
+	At       time.Time `json:"t"`
 	ID       JobID     `json:"id"`
+	History  bool      `json:"h,omitempty"`
+}
+
+// Cursor uses the same ordering as the requested list. History follows the
+// completion time, even when a long-running job was opened months earlier.
+func (j JobRecord) Cursor(history bool) JobCursor {
+	at := j.OpenedAt
+	if history && j.ClosedAt != nil {
+		at = *j.ClosedAt
+	}
+	return JobCursor{Priority: j.Priority, At: at, ID: j.ID, History: history}
 }
 
 type JobFilter struct {
@@ -38,6 +49,7 @@ type JobFilter struct {
 	Details bool
 	Mine    bool
 	Active  bool
+	History bool
 	Status  JobStatus
 	Asset   AssetID
 	Before  JobCursor
