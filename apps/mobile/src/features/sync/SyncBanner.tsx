@@ -1,6 +1,5 @@
 import { router } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import Animated, { FadeInUp, ReduceMotion } from 'react-native-reanimated';
 
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -91,11 +90,7 @@ export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
   );
 
   return (
-    <Animated.View
-      entering={FadeInUp.duration(200).reduceMotion(ReduceMotion.System)}
-      accessibilityLiveRegion="polite"
-      testID="sync-banner"
-    >
+    <View accessibilityLiveRegion="polite" testID="sync-banner">
       {content.onPress ? (
         <PressableScale depth={0.985} accessibilityRole="button" accessibilityLabel={`${content.title}. ${content.detail ?? ''}`} onPress={content.onPress}>
           {body}
@@ -105,7 +100,7 @@ export function SyncBanner({ refusedReport }: { refusedReport?: string }) {
           {body}
         </View>
       )}
-    </Animated.View>
+    </View>
   );
 }
 

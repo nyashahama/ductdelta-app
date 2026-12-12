@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
 
 import type { Citation, StoredStepCard } from '@/api/schemas';
 import { Banner, color, Icon, PressableScale, radius, space, Text, touch, type IconName } from '@/ui';
@@ -140,7 +139,7 @@ function ExampleDisplay() {
 export function StepCardView({ card, expected }: { card: StoredStepCard; expected?: ReactNode }) {
   const look = stepKindLook[card.kind];
   return (
-    <Animated.View key={card.seq} entering={FadeInDown.duration(320).springify().damping(18).reduceMotion(ReduceMotion.System)} style={styles.card} testID="step-card">
+    <View key={card.seq} style={styles.card} testID="step-card">
       <CardNotices card={card} />
 
       <Text variant="kicker" tone="action" accessibilityRole="header" style={styles.kicker}>
@@ -151,7 +150,7 @@ export function StepCardView({ card, expected }: { card: StoredStepCard; expecte
       {expected}
       {card.kind === 'inspect' && /alert|display|controller/i.test(card.title) && /filter/i.test(card.title) ? <ExampleDisplay /> : null}
       <Citations card={card} />
-    </Animated.View>
+    </View>
   );
 }
 

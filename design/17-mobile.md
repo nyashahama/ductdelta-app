@@ -409,6 +409,9 @@ Designed for direct outdoor rooftop sunlight and gloved hands (`03-quality.md`, 
 
 `tokens.test.ts` fails the build if any text pair drops below 7:1. Motion uses
 Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
+Show the step, safety notices, sync state and matching unit immediately.
+An interrupted entrance animation must never hide these while the actions
+are available.
 
 ### Field screens
 

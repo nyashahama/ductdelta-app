@@ -1,5 +1,4 @@
-import { StyleSheet } from 'react-native';
-import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
+import { StyleSheet, View } from 'react-native';
 
 import type { Asset } from '@/api/schemas';
 import { Banner, Card, color, space, Tag, Text } from '@/ui';
@@ -22,7 +21,7 @@ export function MatchingUnit({ unit, saved, site, model, photo, checkLabel }: Pr
   const differentModel = model.trim() && model.trim().toLowerCase() !== unit.model_text.trim().toLowerCase();
   const specs = [unit.refrigerant, unit.voltage].filter(Boolean).join(' · ');
   return (
-    <Animated.View style={styles.details} entering={FadeInDown.duration(260).reduceMotion(ReduceMotion.System)}>
+    <View style={styles.details}>
       {differentModel ? (
         <Banner tone="unverified" title="Check the model">
           {`The model you entered is ${model.trim()}. The saved unit is ${unit.model_text}.`}
@@ -45,7 +44,7 @@ export function MatchingUnit({ unit, saved, site, model, photo, checkLabel }: Pr
         ) : null}
       </Card>
       {photo ? <NameplatePhoto uri={photo} /> : null}
-    </Animated.View>
+    </View>
   );
 }
 
