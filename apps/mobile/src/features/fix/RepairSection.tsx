@@ -31,7 +31,8 @@ export function useRepairScroll() {
   }, [reveal]);
   return {
     scrollProps: { ref, onLayout: showFeedback },
-    invalid: { ref: input, fieldRef: field, onFocus: showFeedback },
+    // The browser updates its focus and scroll position after onFocus.
+    invalid: { ref: input, fieldRef: field, onFocus: () => requestAnimationFrame(showFeedback) },
     reveal,
   };
 }
