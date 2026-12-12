@@ -30,7 +30,7 @@ export default function SyncStatus() {
   if (!online) {
     status = { title: 'Saved work', message: 'This phone keeps a copy until the server confirms it was received.', icon: 'wifi-off' };
   } else if (busy) {
-    status = { title: 'Sending changes', message: `${queued.length} left to send.`, icon: 'cloud-upload-outline' };
+    status = { title: 'Sending changes', message: queued.length ? `${queued.length} awaiting confirmation.` : 'Checking for updates.', icon: 'cloud-upload-outline' };
   } else if (sync.phase === 'backoff') {
     status = { title: `Trying again in ${seconds}s`, message: sync.lastError ?? 'No response from the server. Your changes stay on this phone.', icon: 'clock-outline' };
   } else if (rejected.length) {
@@ -61,7 +61,7 @@ export default function SyncStatus() {
         <DetailIntro {...status} />
         {queued.length ? (
           <View>
-            <Text variant="kicker" tone="secondary">Waiting to send</Text>
+            <Text variant="kicker" tone="secondary">{busy && online ? 'Awaiting confirmation' : 'Waiting to send'}</Text>
             {queued.map((row) => {
               const item = describeMutation(row);
               return <ListRow key={row.id} icon="cloud-upload-outline" title={item.title} subtitle={item.detail ?? undefined} />;

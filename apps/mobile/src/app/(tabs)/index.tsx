@@ -78,7 +78,7 @@ export default function Jobs() {
   }
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
   const next = target?.kind === 'report' && scope === 'me' ? nextVisit(items) : undefined;
-  const label = next && jobLabel(next, details.get(next.id));
+  const label = next && jobLabel(next, details.get(next.id), online);
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
   return (
     <FlatList style={styles.root} windowSize={7} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}

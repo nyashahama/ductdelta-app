@@ -54,17 +54,24 @@ export function issuePreview(issue?: string | null): string {
   return characters.length > 96 ? characters.slice(0, 95).join('').trimEnd() + '…' : text;
 }
 
-export function jobLabel(job: JobListItem, detail?: JobDetail) {
+export function jobLabel(job: JobListItem, detail?: JobDetail, online = false) {
   const unit = job.pendingAsset ?? detail?.asset ?? job.asset;
   const site = unit?.site_name ?? job.draftSite;
   const fault = issuePreview(job.reported_fault);
   const title = site || fault || equipmentName(unit) || job.external_ref || 'New job';
   const equipment = equipmentName(unit);
   const subtitle = (site && fault) || (equipment !== title && equipment) || (job.asset_id || unit ? 'Equipment linked' : 'Unit not identified');
-  const state = job.local === 'rejected' ? 'Not accepted' :
-    job.pending === 'abandon' ? 'Ending diagnosis · Waiting to send' :
-    job.pending === 'cancel' ? 'Cancelling · Waiting to send' : job.pending ? 'Closing · Waiting to send' :
-    job.refusedReport ? 'Report needs review' : job.hasRepairDraft ? 'Repair draft' :
-    job.local || job.pendingAsset ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
-  return { title, subtitle, state, site };
+  return { title, subtitle, state: changeLabel(job, online), site };
+}
+
+function changeLabel(job: JobListItem, online: boolean) {
+  if (job.local === 'rejected') return 'Not accepted';
+  if (job.pending) {
+    const operation = job.pending === 'abandon' ? 'Ending diagnosis' : job.pending === 'cancel' ? 'Cancelling' : 'Closing';
+    return online ? operation : operation + ' · Waiting to send';
+  }
+  if (job.refusedReport) return 'Report needs review';
+  if (job.hasRepairDraft) return 'Repair draft';
+  if (job.local || job.pendingAsset) return online ? 'Saved on this phone' : 'Waiting to send';
+  return job.status !== 'open' ? jobStatusLook(job.status).label : null;
 }

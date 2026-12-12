@@ -23,7 +23,7 @@ export default function Me() {
   const statusColor = !online ? color.safety.text : color.text.inverse;
   const detailColor = !online ? color.safety.text : '#C6D0E2';
   const details = !online || attention || queued
-    ? [{ title: 'Waiting', value: String(queued) }, { title: 'Needs attention', value: String(attention) }]
+    ? [{ title: busy && online ? 'Pending' : 'Waiting', value: String(queued) }, { title: 'Needs attention', value: String(attention) }]
     : [
       { title: 'Last sync', value: sync.lastSyncedAt ? time(sync.lastSyncedAt) : '—' },
       { title: 'Available offline', value: savedPages.data === undefined ? '—' : `${savedPages.data} ${savedPages.data === 1 ? 'page' : 'pages'}` },

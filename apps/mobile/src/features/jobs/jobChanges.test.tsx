@@ -113,6 +113,15 @@ it('never directs a technician to the last unit when the new selection has no ad
   expect(screen.queryByText(/Old St/)).toBeNull();
 });
 
+it('shows the actual operation without a conflicting waiting badge online', async () => {
+  mockVisit.mockReturnValue({
+    job: { id: 'job', status: 'in_progress', asset_id: 'unit' }, pendingAbandon: true,
+  });
+  await render(<JobDetailScreen />);
+  expect(screen.getByText('Ending diagnosis')).toBeTruthy();
+  expect(screen.queryByText('Waiting to send')).toBeNull();
+});
+
 it('keeps a closed job readable when only its report is missing offline', async () => {
   mockOnline.mockReturnValue(false);
   mockVisit.mockReturnValue({ job: {

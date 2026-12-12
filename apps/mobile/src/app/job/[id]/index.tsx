@@ -54,7 +54,8 @@ export default function JobDetailScreen() {
     : view.pendingCancel || view.pendingAbandon || view.pendingClose
       ? ({ label: view.pendingCancel ? 'Cancelling' : view.pendingAbandon ? 'Ending diagnosis' : 'Closing', tone: 'neutral', icon: 'clock-outline' } as const)
       : jobStatusLook(job.status);
-  const waiting = !view.rejectedChange && (view.local || view.pendingClose || view.pendingAbandon || view.pendingCancel || !!pendingAsset);
+  const ending = view.pendingClose || view.pendingAbandon || view.pendingCancel;
+  const showSaved = !view.rejectedChange && (ending ? !online : view.local || !!pendingAsset);
   const unitName = equipmentName(pendingAsset ?? asset);
   const hasUnit = !!job.asset_id || !!pendingAsset;
   const address = hasUnit ? (pendingAsset ?? asset)?.site_address : siteDraft?.address;
@@ -215,7 +216,7 @@ export default function JobDetailScreen() {
           <View style={styles.head}>
             <View style={styles.kicker}>
               <Tag label={status.label} tone={status.tone} icon={status.icon} />
-              {waiting ? <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /> : null}
+              {showSaved ? <Tag label={online ? 'Saved on this phone' : 'Waiting to send'} tone="dark" icon="cloud-upload-outline" /> : null}
               {job.external_ref ? <Text variant="kicker" tone="inverse">{`WO   /   ${job.external_ref}`}</Text> : null}
             </View>
             <Text variant={compact ? 'title1' : 'display'} accessibilityRole="header" tone="inverse">

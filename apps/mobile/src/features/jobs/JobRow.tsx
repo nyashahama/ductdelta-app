@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import type { JobDetail } from '@/api/schemas';
 import type { Cached } from '@/offline/cache';
+import { useOnline } from '@/offline/network';
 import { color, Icon, PressableScale, Skeleton, Tag, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { jobStatusLook } from '@/ui/format';
@@ -10,7 +11,7 @@ import { jobLabel } from './day';
 import type { JobListItem } from './queuedJobs';
 
 export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; detail?: Cached<JobDetail>; onPress: () => void; reference?: string }) {
-  const { site, title, subtitle, state: current } = jobLabel(job, detail);
+  const { site, title, subtitle, state: current } = jobLabel(job, detail, useOnline());
   const state = current ?? (reference ? jobStatusLook(job.status).label : null);
   return (
     <PressableScale testID={`job-${job.id}`} onPress={onPress} accessibilityRole="button"

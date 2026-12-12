@@ -32,6 +32,15 @@ it('identifies unfinished repairs until a pending or refused close takes priorit
   expect(jobLabel({ ...draft, local: 'rejected' }).state).toBe('Not accepted');
 });
 
+it('does not say a change is waiting while the phone is already sending it', () => {
+  for (const pending of ['abandon', 'close', 'cancel'] as const) {
+    const queued = { ...visit, pending };
+    expect(jobLabel(queued, visit, true).state).not.toMatch(/Waiting/);
+    expect(jobLabel(queued, visit, false).state).toMatch(/Waiting to send/);
+  }
+  expect(jobLabel({ ...visit, local: 'waiting' }, undefined, true).state).toBe('Saved on this phone');
+});
+
 it('names visits from the downloaded unit before opening each detail screen', () => {
   const downloaded = { ...visit, asset: { id: 'asset', site_id: 'site', site_name: 'Orchard',
     manufacturer_text: 'Aurora', model_text: 'A1', has_manuals: false, version: 2 } };
