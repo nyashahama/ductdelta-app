@@ -71,7 +71,10 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const gauge = readingGauge(card?.expected, reading, reading?.unit);
   const stamp = draft?.savedAt ?? events.at(-1)?.created_at;
   const sync = useSyncState();
-  const synced = online && !sync.pending && !sync.needsAttention;
+  const offline = !online || sync.phase === 'offline';
+  const synced = !offline && !sync.pending && !sync.needsAttention;
+  const offlineDetail = sync.pending ? `${sync.pending} waiting` : 'Saved on phone';
+  const attention = sync.needsAttention > 0 || !!current?.refusedReport;
   const equipment = equipmentName(job.asset);
   const name = job.asset?.site_name || equipment || 'Active visit';
   const number = card?.step_number;
@@ -87,7 +90,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     : Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12)));
   const content = (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} testID={`job-${job.id}`}>
-      <View style={[styles.hero, { minHeight: heroHeight, paddingTop: top + 8 }]}>
+      <View style={[styles.hero, small && styles.smallHero, { minHeight: heroHeight, paddingTop: top + 8 }]}>
         <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.sky} />
         <View style={styles.shade} />
@@ -100,11 +103,23 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
           </PressableScale>
         </View>
         <PressableScale style={styles.site} onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })}
-          accessibilityRole="button" accessibilityLabel={'Job details for ' + name}>
-          <View style={styles.meta}>
-            <View style={styles.online} />
-            <Text variant="kicker" tone="inverse" style={styles.shrink}>{online ? 'Visit in progress' : 'Offline'}{job.external_ref ? '    /    ' + job.external_ref : ''}</Text>
+          accessibilityRole="button" accessibilityLabel={[`Job details for ${name}`, equipment !== name && equipment,
+            job.external_ref, offline && `Offline. ${offlineDetail}`].filter(Boolean).join('. ')}>
+          <View style={[styles.meta, styles.status]} accessibilityLiveRegion="polite">
+            {offline ? (
+              <>
+                <Icon name="cloud-off-outline" size={16} tint={palette.white} />
+                <Text variant="kicker" tone="inverse" chrome>Offline</Text>
+                <Text variant="footnote" tone="inverse" chrome style={styles.shrink}>{offlineDetail}</Text>
+              </>
+            ) : (
+              <>
+                <View style={styles.online} />
+                <Text variant="kicker" tone="inverse" chrome style={styles.shrink}>Visit in progress</Text>
+              </>
+            )}
           </View>
+          {job.external_ref ? <Text variant="kicker" tone="inverse">{job.external_ref}</Text> : null}
           <Text variant={small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero'} tone="inverse" accessibilityRole="header">{name}</Text>
           <View style={styles.meta}>
             <Icon name="map-marker-outline" size={17} tint={palette.white} />
@@ -113,7 +128,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
         </PressableScale>
       </View>
       <View style={[styles.panel, (small || width < 375) && styles.compact]}>
-        <SyncBanner refusedReport={current?.refusedReport} />
+        {(!offline || attention) && <SyncBanner refusedReport={current?.refusedReport} />}
         {card && card.safety.length > 0 && <SafetyNote card={card} />}
         <PressableScale testID="visit-preview" style={[styles.task, small && { padding: 14, gap: 4 }]} onPress={draft
           ? () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: 'resume' } }) : proceed}
@@ -168,12 +183,14 @@ const styles = StyleSheet.create({
   action: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 10 },
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', flexGrow: 1 },
   hero: { backgroundColor: palette.blue900, justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 50, gap: 24 },
+  smallHero: { gap: 12 },
   sky: { position: 'absolute', left: 0, right: 0, top: 0, height: 84, backgroundImage: 'linear-gradient(to bottom, rgba(255,255,255,.93), rgba(255,255,255,.71) 42%, rgba(255,255,255,0))' },
   shade: { ...StyleSheet.absoluteFill, backgroundImage: 'linear-gradient(to bottom, rgba(18,25,41,0) 26%, rgba(18,25,41,.7) 56%, rgba(18,25,41,.91) 72%, #121929)' },
   tools: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   jobs: { minHeight: 48, backgroundColor: palette.white, paddingHorizontal: 14, gap: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 25 },
   avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center' },
   site: { paddingHorizontal: 4, gap: 5 },
+  status: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, backgroundColor: palette.blue900, borderRadius: 14 },
   online: { width: 8, height: 8, borderRadius: 4, backgroundColor: palette.aqua },
   meta: { minHeight: 25, flexDirection: 'row', alignItems: 'center', gap: 7 },
   panel: { backgroundColor: palette.white, flexGrow: 1, borderTopLeftRadius: 30, borderTopRightRadius: 30, marginTop: -37, paddingHorizontal: 24, paddingTop: 22, gap: 14 },
