@@ -68,6 +68,7 @@ export default function JobDetailScreen() {
   const ending = view.pendingClose || view.pendingAbandon || view.pendingCancel;
   const showSaved = !view.rejectedChange && (ending ? !online : view.local || !!pendingAsset);
   const unitName = equipmentName(pendingAsset ?? asset);
+  const serial = (pendingAsset ?? asset)?.serial;
   const hasUnit = !!job.asset_id || !!pendingAsset;
   const address = hasUnit ? (pendingAsset ?? asset)?.site_address : siteDraft?.address;
   const activeSession = !unavailable && session && (session.status === 'active' || session.status === 'concluded') ? session : null;
@@ -135,6 +136,7 @@ export default function JobDetailScreen() {
 
   const place = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName;
   const visitName = place || 'Job details';
+  const model = unitName !== visitName ? unitName : null;
   const savedAge = view.offlineCopy ? relativeTime(view.offlineCopy).toLowerCase() : null;
   const savedCopy = savedAge && tight && !online ? `Saved ${savedAge}`
     : savedAge ? `Showing the copy saved ${savedAge}.` : undefined;
@@ -241,7 +243,18 @@ export default function JobDetailScreen() {
               {heading}
             </Text>
             {place && issue && !longIssue ? <Text variant={tight ? 'subhead' : 'callout'} tone="inverse">{issue}</Text> : null}
-            {unitName && unitName !== visitName ? <Text variant="subhead" tone="inverse">{unitName}</Text> : null}
+            {model || serial ? (
+              <View style={styles.equipment}>
+                {model ? <Text variant="subhead" tone="inverse" style={styles.model}>{model}</Text> : null}
+                {serial ? (
+                  <View style={styles.serial}>
+                    <Text variant="footnote" tone="inverse" accessible={false}>S/N</Text>
+                    <Text selectable variant="smallStrong" tone="inverse" style={styles.number}
+                      accessibilityLabel={`Serial number ${serial}`}>{serial}</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </View>
         </View>
         <SiteAddress address={address} />
@@ -262,18 +275,12 @@ export default function JobDetailScreen() {
           <>
             <ListRow icon="layers-outline" title="Equipment" subtitle={unitName} onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })} />
             <Divider />
-            {asset.serial ? (
-              <View style={styles.serial}>
-                <Text variant="bodyStrong">Serial</Text>
-                <Text selectable tone="secondary">{asset.serial}</Text>
-              </View>
-            ) : null}
             {asset.refrigerant || asset.voltage ? <ListRow title="Nameplate" subtitle={[asset.refrigerant, asset.voltage].filter(Boolean).join(' · ')} /> : null}
             <ListRow title="Service manual" icon="book-open-variant" subtitle={asset.has_manuals ? 'On file' : 'No matching manual'} onPress={asset.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId: id } }) : undefined} />
             <ListRow title="Service history" icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history' } })} />
           </>
         ) : pendingAsset ? (
-          <ListRow icon="layers-outline" title={unitName || 'Equipment'} subtitle={pendingAsset.serial || 'Saved on this phone'} />
+          <ListRow icon="layers-outline" title={unitName || 'Equipment'} subtitle="Saved on this phone" />
         ) : job.asset_id ? (
           <ListRow icon="layers-outline" title="Equipment linked" subtitle="Reconnect to load the unit details." />
         ) : actions.identify ? (
@@ -345,7 +352,10 @@ const styles = StyleSheet.create({
   hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
   compact: { minHeight: 172 },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: color.photoShade },
-  serial: { gap: space.xs },
+  equipment: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: space.md, rowGap: space.xs },
+  serial: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs, maxWidth: '100%' },
+  model: { maxWidth: '100%' },
+  number: { flexShrink: 1, minWidth: 0 },
   issue: { gap: space.sm, alignItems: 'flex-start' },
   head: { gap: space.sm, padding: space.lg },
   tightHead: { gap: space.xs, padding: space.md },

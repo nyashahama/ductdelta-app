@@ -82,7 +82,7 @@ export default function Jobs() {
   if (!overview && target?.kind === 'session' && detail) {
     return <ActiveVisit key={target.id} job={detail} sessionId={target.id} />;
   }
-  const references = visitReferences(upcoming, clock, details);
+  const references = visitReferences(upcoming, clock, { details });
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
   const next = target?.kind === 'report' && scope === 'me' ? nextVisit(items) : undefined;
   const label = next && jobLabel(next, details.get(next.id), online);

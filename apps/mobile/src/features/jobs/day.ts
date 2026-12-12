@@ -74,8 +74,9 @@ export function jobLabel(job: JobListItem, detail?: JobDetail, online = false) {
 /** Only add a reference where visits share a heading. History already shows the day. */
 export function visitReferences(
   jobs: JobListItem[], clock: Pick<ReturnType<typeof workTime>, 'dateTime' | 'shortDate'>,
-  details?: ReadonlyMap<string, JobDetail | undefined>,
+  { details, separateLines }: { details?: ReadonlyMap<string, JobDetail | undefined>; separateLines?: boolean } = {},
 ) {
+  const separator = separateLines ? '\n' : ' · ';
   const groups = new Map<string, JobListItem[]>();
   for (const job of jobs) {
     const title = jobLabel(job, details?.get(job.id)).title.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -94,7 +95,7 @@ export function visitReferences(
       const order = job.external_ref?.trim();
       const address = (unit ? unit.site_address : job.draftAddress)?.trim();
       const serial = unit?.serial?.trim();
-      const reference = [order && `Work order ${order}`, address, serial && `S/N ${serial}`].filter(Boolean).join(' · ');
+      const reference = [order && `Work order ${order}`, address, serial && `S/N ${serial}`].filter(Boolean).join(separator);
       counts.set(reference, (counts.get(reference) ?? 0) + 1);
       result.set(job.id, reference);
     }
@@ -102,7 +103,7 @@ export function visitReferences(
       const reference = result.get(job.id);
       if (!reference || counts.get(reference) !== 1) {
         const opened = `Opened ${clock.dateTime(job.opened_at)}`;
-        result.set(job.id, reference ? `${reference} · ${opened}` : opened);
+        result.set(job.id, reference ? `${reference}${separator}${opened}` : opened);
       }
     }
   }

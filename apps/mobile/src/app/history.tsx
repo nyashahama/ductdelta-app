@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { describeError, recordUnavailable } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
@@ -77,7 +77,8 @@ export default function History() {
   const clock = useWorkTime();
   const failed = !!jobs.refusal || (jobs.isError && !jobs.isFetchNextPageError && !jobs.opening);
   const { history } = workday(failed ? [] : jobs.visits);
-  const references = visitReferences(history, clock);
+  const { width, fontScale } = useWindowDimensions();
+  const references = visitReferences(history, clock, { separateLines: width / fontScale < 380 });
   const checking = jobs.opening && jobs.isFetching;
   const available = jobs.saved ? reports.data ?? new Map<string, string>() : undefined;
   const retry = <Button label="Try again" variant="secondary" onPress={() => void jobs.refetch()} />;

@@ -114,7 +114,7 @@ describe('visits with the same name', () => {
     const current = { ...other, version: 2, asset: { ...other.asset, site_name: 'New address' } };
     expect(jobLabel(current, { ...first, id: current.id }).title).toBe('New address');
     expect(jobLabel(current, { ...first, version: 3 }).title).toBe('New address');
-    expect(visitReferences([first, current], clock, new Map([[current.id, { ...first, id: current.id }]])).size).toBe(0);
+    expect(visitReferences([first, current], clock, { details: new Map([[current.id, { ...first, id: current.id }]]) }).size).toBe(0);
   });
 
   it('uses a work order or the local opening time when there is no unit to tell visits apart', () => {

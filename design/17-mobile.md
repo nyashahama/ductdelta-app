@@ -679,6 +679,8 @@ selected for an unfinished job or the unit waiting to send. Do not pull an
 address or serial from an earlier assignment. If those details still match,
 add the opening time in the company time zone. Apply the same rule to
 History within each local completion date. Keep unique rows short.
+On narrow History screens put the serial on its own line so a short
+number stays together.
 
 Search jobs from Day or History by site name, address, work order, fault,
 make, model or serial. Keep the current assignment
@@ -1030,8 +1032,9 @@ For a job without equipment, keep one nameplate action and put the
 existing unit and manual entry options together. On short screens, reduce
 the job heading to keep Manage job in reach. Open its actions in a sheet
 with the work order, site or issue and opening time. Repeat that context
-when confirming cancellation. Let long serial numbers
-wrap and remain selectable on the job.
+when confirming cancellation. Show the selected unit's serial next to
+the equipment in the job header. Keep it selectable and allow long serial
+numbers to wrap, including when a different unit is waiting to send.
 
 Check a typed or corrected manufacturer and serial against units on file,
 including units saved on the phone when offline. Use the whole manufacturer

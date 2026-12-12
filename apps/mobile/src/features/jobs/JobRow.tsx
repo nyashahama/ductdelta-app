@@ -57,5 +57,5 @@ const styles = StyleSheet.create({
   heading: { width: '100%', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, rowGap: 3 },
   title: { maxWidth: '100%' },
   tile: { width: 56, height: 56, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: color.action.secondaryBg },
-  copy: { flex: 1, gap: 3, alignItems: 'flex-start' },
+  copy: { flex: 1, gap: 3 },
 });

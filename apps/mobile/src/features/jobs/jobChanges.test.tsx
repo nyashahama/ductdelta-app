@@ -110,6 +110,21 @@ it('keeps the unsent address usable without a map app and handles a blocked clip
   expect(mockToast).toHaveBeenLastCalledWith('Address copied');
 });
 
+it('reads the selectable serial with the job and updates it when the unit changes offline', async () => {
+  const unit = { manufacturer_text: 'Walkair', model_text: 'WT', site_name: 'Orchard Centre' };
+  const job = { id: 'job', status: 'open', asset_id: 'a', asset: { ...unit, id: 'a', serial: 'WT-201' } };
+  mockVisit.mockReturnValue({ job });
+  const view = await render(<JobDetailScreen />);
+  expect(screen.getByLabelText('Serial number WT-201')).toHaveProp('selectable', true);
+  expect(screen.getAllByText('WT-201')).toHaveLength(1);
+  mockOnline.mockReturnValue(false);
+  mockVisit.mockReturnValue({ job, pendingAsset: { ...unit, id: 'b', serial: 'WT-203' } });
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.queryByText(/WT-201/)).toBeNull();
+  expect(screen.getByLabelText('Serial number WT-203')).toHaveProp('selectable', true);
+  expect(screen.getAllByText('WT-203')).toHaveLength(1);
+});
+
 it('never directs a technician to the last unit when the new selection has no address', async () => {
   mockSiteDrafts.mockReturnValue({ data: { job: { name: 'Depot', address: '17 Old St' } } });
   mockVisit.mockReturnValue({
