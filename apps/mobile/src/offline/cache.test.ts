@@ -63,6 +63,31 @@ async function setup() {
 }
 
 describe('Cache library', () => {
+  it('skips only a recent, complete manual for this technician, including after reopening', async () => {
+    const cache = await setup();
+    expect(await cache.recentLibrary(model, null)).toBe(false);
+    const before = Date.now();
+    await cache.putLibrary('tech', model, [page(1), page(2)], [code]);
+    const reopened = new Cache(new LocalStore(cache.db), 'tech');
+    // The browser saves only the text. Phones also require both scans.
+    expect(await reopened.recentLibrary(model, null)).toBe(true);
+    expect(await reopened.recentLibrary('another', null)).toBe(false);
+    expect(await reopened.recentLibrary(model, new Set())).toBe(false);
+    await cache.setPageImage(page(1).id, 'file:///first', 10);
+    await cache.setPageImage(page(2).id, 'file:///second', 10);
+    const images = new Set(['file:///first', 'file:///second']);
+    expect(await reopened.recentLibrary(model, images)).toBe(true);
+    expect(await reopened.recentLibrary(model, images, Date.now() + 300_000)).toBe(false);
+    expect(await reopened.recentLibrary(model, images, before - 1)).toBe(false);
+    expect(await reopened.recentLibrary(model, new Set(['file:///second']))).toBe(false);
+    await cache.db.runAsync('DELETE FROM cached_pages WHERE id = ?', [page(2).id]);
+    expect(await reopened.recentLibrary(model, null)).toBe(false);
+    await cache.putLibrary('tech', model, [page(1)], []);
+    await cache.putMeta('owner_user_id', 'next-tech');
+    expect(await reopened.recentLibrary(model, null)).toBe(false);
+    expect(await new Cache(new LocalStore(cache.db), 'next-tech').recentLibrary(model, null)).toBe(false);
+  });
+
   it('fences delayed job lists, details, files and writes when another technician signs in', async () => {
     const { db } = await setup();
     const store = new LocalStore(db);

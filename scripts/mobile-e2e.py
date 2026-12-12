@@ -826,6 +826,13 @@ def field_day(page, context):
     shot(page, "03d-saved-warning")
     expect(page.get_by_role("button", name="Done reading", exact=True)).to_be_in_viewport(ratio=0.99)
     context.set_offline(False)
+    repeat_downloads = []
+
+    def count_downloads(request):
+        if request.url.startswith(base + "/v1/library/prefetch?"):
+            repeat_downloads.append(request.url)
+
+    page.on("request", count_downloads)
     page.goto(base + "/")
 
     step("find current and past jobs online and in saved copies")
@@ -838,6 +845,8 @@ def field_day(page, context):
     expect(target).to_be_visible(timeout=WAIT)
     expect(target).to_contain_text("Harbor View Dental", timeout=WAIT)
     expect(target).to_contain_text("AC2291047")
+    page.remove_listener("request", count_downloads)
+    assert not repeat_downloads, "Day downloaded a complete, recently saved model again"
     shot(page, "03a-find-job")
     audit(page, "find job")
     target.click()

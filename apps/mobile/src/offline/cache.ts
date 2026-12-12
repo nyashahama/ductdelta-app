@@ -288,7 +288,26 @@ export class Cache {
           [fc.id, equipmentModelId, fc.code, fc.meaning, JSON.stringify(fc.probable_causes), fc.page_id, fc.document_title, fc.page_number],
         );
       }
+      await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [
+        `manual:${userId}:${equipmentModelId}`, JSON.stringify({ refreshed: Date.now(), count: pages.length }),
+      ]);
       return retired.flatMap(page => page.local_image_uri ? [page.local_image_uri] : []);
+    });
+  }
+
+  /** Only automatic downloads may reuse a recent complete bundle. A null
+   * file list denotes the text-only browser build. */
+  async recentLibrary(model: string, images: ReadonlySet<string> | null, now = Date.now()): Promise<boolean> {
+    return this.store.write(async db => {
+      if (!this.userId || !await ownsData(db, this.userId)) return false;
+      const meta = await db.getFirstAsync<{ refreshed: number; count: number }>(
+        `SELECT json_extract(value, '$.refreshed') AS refreshed, json_extract(value, '$.count') AS count
+         FROM sync_meta WHERE key = ? AND json_valid(value)`, [`manual:${this.userId}:${model}`]);
+      if (!meta || !meta.count || !(now >= meta.refreshed && now - meta.refreshed < 300_000)) return false;
+      const pages = await db.getAllAsync<{ local_image_uri: string | null }>(
+        `SELECT p.local_image_uri FROM cached_model_pages m JOIN cached_pages p ON m.page_id = p.id
+         WHERE m.equipment_model_id = ?`, [model]);
+      return pages.length === meta.count && (!images || pages.every(p => p.local_image_uri && images.has(p.local_image_uri)));
     });
   }
 

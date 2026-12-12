@@ -241,6 +241,9 @@ CREATE TABLE sync_meta (
   prefetch (`GET /v1/library/prefetch`), download missing page images, then evict
   least-recently-accessed `cached_pages` images (ties by `id`) not belonging to currently
   open assigned jobs until under 250 MB. The web build keeps page text only.
+  After restarting, Day can reuse a complete model download from the last
+  five minutes for this technician. Check that all scans still exist on the
+  phone. Opening a manual can revalidate that saved copy immediately.
   Each model refresh replaces its fault codes and pages. Remove scans and text
   only when no other saved model references them. Retry failed downloads on
   reconnect. The unit manual offers a retry and warns about stale saved pages.

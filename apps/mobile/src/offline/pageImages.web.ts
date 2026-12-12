@@ -3,8 +3,8 @@ export async function downloadPageImage(): Promise<null> {
   return null;
 }
 
-export function localPageImages(): Set<string> {
-  return new Set();
+export function localPageImages(): null {
+  return null;
 }
 
 export function deletePageImages(): void {}

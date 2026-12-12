@@ -136,19 +136,23 @@ export function useAsset(id: string | null | undefined) {
  * Downloads page images while their signed URLs are fresh, then trims the
  * oldest images beyond the budget, keeping this bundle's pages.
  */
-async function savePageImages(cache: Cache, pages: Page[]): Promise<void> {
+async function savePageImages(cache: Cache, pages: Page[]): Promise<boolean> {
   const available = localPageImages();
+  if (!available) return true;
   const missing = new Set(await cache.pagesWithoutImages(pages.map((p) => p.id), uri => available.has(uri)));
   for (const page of pages) {
     if (!missing.has(page.id) || !page.image_url) {
       continue;
     }
     const saved = await downloadPageImage(page.id, page.image_url).catch(() => null);
-    if (saved && !await cache.setPageImage(page.id, saved.uri, saved.bytes)) {
+    if (saved && await cache.setPageImage(page.id, saved.uri, saved.bytes)) {
+      missing.delete(page.id);
+    } else if (saved) {
       deletePageImages([saved.uri]);
     }
   }
   deletePageImages(await cache.evictPageImages(pageImageBudgetBytes, new Set(pages.map((p) => p.id))));
+  return !missing.size;
 }
 
 export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): JobListItem[] {
@@ -157,7 +161,7 @@ export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): Job
 
 // The bundle has no per-page model IDs. Use one representative asset per
 // model and share the request between Day and the unit's manual screen.
-export function useLibraryPrefetch(assets: (Asset | null | undefined)[]) {
+export function useLibraryPrefetch(assets: (Asset | null | undefined)[], automatic = false) {
   const { user } = useSignedIn();
   const api = useApi();
   const { cache } = useData();
@@ -173,8 +177,11 @@ export function useLibraryPrefetch(assets: (Asset | null | undefined)[]) {
     queries: [...models].map(([model, id]) => ({
       queryKey: ['library-download', user.id, model],
       enabled: online,
-      staleTime: 5 * 60_000,
-      queryFn: async (): Promise<'changed' | 'saved' | null> => {
+      // Incomplete downloads retry on reconnect. Opening a manual explicitly
+      // can always revalidate a bundle restored after a restart.
+      staleTime: (query: { state: { data: unknown } }) => query.state.data === 'saved' ? 300_000 : 0,
+      queryFn: async (): Promise<'changed' | 'saved' | 'partial' | 'recent' | null> => {
+        if (automatic && await cache.recentLibrary(model, localPageImages())) return 'recent';
         const bundle = await prefetchLibrary(api, [id]);
         // The unit may have been corrected since this phone saved the job.
         if (bundle.equipment_model_id !== model) return 'changed';
@@ -184,8 +191,7 @@ export function useLibraryPrefetch(assets: (Asset | null | undefined)[]) {
         for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
           void client.invalidateQueries({ queryKey: [key] });
         }
-        await savePageImages(cache, bundle.pages);
-        return 'saved';
+        return await savePageImages(cache, bundle.pages) ? 'saved' : 'partial';
       },
     })),
   });
