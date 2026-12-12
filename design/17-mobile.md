@@ -87,6 +87,14 @@ src/app/
   origin (the e2e harness proxies `/v1/` to the server).
   `EXPO_PUBLIC_UPDATE_URL` is the store listing the 426 screen opens; without it the
   screen asks the technician to update from their store.
+  Use `com.ductdelta.mobile` on both platforms. The EAS production profile
+  reads the public address from the production environment at build time.
+  Reject a missing origin, HTTP, localhost, embedded credentials and API paths.
+  No cloud build or submission is needed to check the release configuration.
+  From `apps/mobile`, set the intended public origin and run
+  `DUCTDELTA_RELEASE=1 pnpm exec expo config --type public`.
+  Disable Android Auto Backup of the app's private data. Unsent work must
+  sync before moving phones or reinstalling.
 
 ## 3. On-device SQLite schema (`src/offline/database.ts`)
 

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 type NativeOutput = {
   ios: { infoPlist: Record<string, unknown> };
-  android: { manifest: { manifest: { 'uses-permission': { $: Record<string, string> }[] } } };
+  android: { manifest: { manifest: { application: { $: Record<string, string> }[]; 'uses-permission': { $: Record<string, string> }[] } } };
 };
 
 // Expo Go has its own permissions. A plugin can remove a permission requested
@@ -13,11 +13,14 @@ it('allows foreground camera and voice capture without requesting location or ba
     cwd: join(__dirname, '..'), encoding: 'utf8', timeout: 30_000, maxBuffer: 8 * 1024 * 1024,
   });
   const { ios, android }: NativeOutput = JSON.parse(config)._internal.modResults;
+  // SQLite contains saved jobs and media. SecureStore excludes only its own files.
+  expect(android.manifest.manifest.application[0]?.$['android:allowBackup']).toBe('false');
   const permissions = android.manifest.manifest['uses-permission']
     .filter(entry => entry.$['tools:node'] !== 'remove')
     .map(entry => entry.$['android:name']);
   expect(permissions).toEqual(expect.arrayContaining(['android.permission.CAMERA', 'android.permission.RECORD_AUDIO']));
   expect(permissions).not.toContain('android.permission.FOREGROUND_SERVICE_MICROPHONE');
+  expect(permissions).not.toContain('android.permission.SYSTEM_ALERT_WINDOW');
   expect(permissions.filter(name => name?.endsWith('_LOCATION'))).toEqual([]);
   for (const key of ['NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription', 'NSMicrophoneUsageDescription']) {
     expect(ios.infoPlist[key]).toEqual(expect.stringMatching(/\S/));

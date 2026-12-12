@@ -9,12 +9,15 @@
     "userInterfaceStyle": "light",
     "backgroundColor": "#FFFFFF",
     "ios": {
+      "bundleIdentifier": "com.ductdelta.mobile",
       "supportsTablet": true,
       "config": {
         "usesNonExemptEncryption": false
       }
     },
     "android": {
+      "package": "com.ductdelta.mobile",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#193FCD",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -23,6 +26,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_BACKGROUND_LOCATION"
