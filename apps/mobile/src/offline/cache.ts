@@ -6,7 +6,7 @@
 import { ApiError, NetworkError, retryableRead } from '@/api/errors';
 import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDetail, type FaultCode, type JobDetail, type Page, type Site } from '@/api/schemas';
 
-import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
+import { cacheOwnerKey, ownsData, type BindValue, type LocalStore, type SqlDatabase } from './database';
 import { remember, savedAssets, savedSites } from './directory';
 import { currentUnit, savedLocations } from './locations';
 import { readSiteChoice, siteDraftKey, type SiteChoice } from './siteDrafts';
@@ -24,6 +24,21 @@ export type VisitKey = readonly ['job' | 'session' | 'fix-record', string];
 export const pageImageBudgetBytes = 250 * 1024 * 1024;
 
 export { cacheOwnerKey };
+
+const pageBytes = 'SELECT COALESCE(SUM(image_bytes), 0) AS total FROM cached_pages WHERE local_image_uri IS NOT NULL';
+
+async function assignedModels(db: SqlDatabase, userId: string): Promise<string[]> {
+  const assigned = await db.getAllAsync<{ unit: string }>(`
+    SELECT DISTINCT json_extract(payload_json, '$.asset_id') AS unit
+    FROM cached_jobs WHERE json_extract(payload_json, '$.assigned_to') = ?
+      AND json_extract(payload_json, '$.status') IN ('open', 'in_progress')
+      AND json_type(payload_json, '$.asset_id') = 'text'`, [userId]);
+  if (!assigned.length) return [];
+  // A correction may live in a newer unit copy than the one on the job.
+  const { units } = await savedLocations(db);
+  const models = assigned.map(({ unit }) => units.get(unit)?.equipment_model_id);
+  return [...new Set(models.filter((id): id is string => !!id))];
+}
 
 export class Cache {
   constructor(private readonly store: LocalStore, private readonly userId: string | null) {}
@@ -353,23 +368,26 @@ export class Cache {
   }
 
   async pageImageBytes(): Promise<number> {
-    const row = await this.first<{ total: number | null }>('SELECT SUM(image_bytes) AS total FROM cached_pages WHERE local_image_uri IS NOT NULL');
+    const row = await this.first<{ total: number }>(pageBytes);
     return row?.total ?? 0;
   }
 
   /**
    * design/17-mobile.md §3: drops the least recently opened page images until
-   * the total fits `budget`, never touching pages in `keep` (today's jobs).
+   * the total fits `budget`, sparing active assignments and the current download.
    * Returns the files to delete.
    */
   async evictPageImages(budget: number, keep: Set<string>): Promise<string[]> {
     return this.store.transaction(async (db) => {
-      if (!await ownsData(db, this.userId)) return [];
-      const rows = await db.getAllAsync<{ id: string; local_image_uri: string; image_bytes: number }>(
-        'SELECT id, local_image_uri, image_bytes FROM cached_pages WHERE local_image_uri IS NOT NULL ORDER BY last_accessed_at ASC, id ASC',
-        [],
-      );
-      let total = rows.reduce((sum, r) => sum + r.image_bytes, 0);
+      if (!this.userId || !await ownsData(db, this.userId)) return [];
+      let total = (await db.getFirstAsync<{ total: number }>(pageBytes, []))?.total ?? 0;
+      if (total <= budget) return [];
+      const models = await assignedModels(db, this.userId);
+      const rows = await db.getAllAsync<{ id: string; local_image_uri: string; image_bytes: number }>(`
+        SELECT id, local_image_uri, image_bytes FROM cached_pages
+        WHERE local_image_uri IS NOT NULL AND id NOT IN (
+          SELECT page_id FROM cached_model_pages WHERE equipment_model_id IN (SELECT value FROM json_each(?))
+        ) ORDER BY last_accessed_at ASC, id ASC`, [JSON.stringify(models)]);
       const removed: string[] = [];
       for (const row of rows) {
         if (total <= budget) {

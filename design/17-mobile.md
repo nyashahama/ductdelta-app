@@ -246,7 +246,10 @@ CREATE TABLE sync_meta (
 - Cached manual page images capped at **250 MB** (`SUM(image_bytes)`). After each
   prefetch (`GET /v1/library/prefetch`), download missing page images, then evict
   least-recently-accessed `cached_pages` images (ties by `id`) not belonging to currently
-  open assigned jobs until under 250 MB. The web build keeps page text only.
+  open assigned jobs until under 250 MB. Protect both open and in-progress
+  work for the signed-in technician. Use the latest equipment revision and
+  all model links for a shared page. A closed or reassigned job no longer
+  protects its manual. The web build keeps page text only.
   After restarting, Day can reuse a complete model download from the last
   five minutes for this technician. Check that all scans still exist on the
   phone. Opening a manual can revalidate that saved copy immediately.

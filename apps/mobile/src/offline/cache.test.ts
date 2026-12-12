@@ -248,6 +248,45 @@ describe('Cache library', () => {
     expect(await cache.page(page(1).id)).toMatchObject({ image_url: null, text: 'Page 1 text', warnings: ['Disconnect power'] });
   });
 
+  it('keeps scans for every open assignment, even when another bundle includes the same page', async () => {
+    const cache = await setup();
+    const visit = async (unit: string, status: string, assigned_to = 'tech') =>
+      cache.put('cached_jobs', unit, { id: unit, status, assigned_to, asset_id: unit,
+        asset: { id: unit, equipment_model_id: unit, version: 1 } });
+    await visit('active', 'in_progress');
+    await visit('waiting', 'open');
+    await visit('past', 'closed');
+    await visit('team', 'open', 'coworker');
+    await cache.putLibrary('tech', 'active', [page(1), page(2)], []);
+    await cache.putLibrary('tech', 'waiting', [page(3)], []);
+    await cache.putLibrary('tech', 'past', [page(2), page(4)], []);
+    await cache.putLibrary('tech', 'team', [page(5)], []);
+    await cache.putLibrary('tech', 'latest', [page(6)], []);
+    for (let n = 1; n <= 6; n++) {
+      await cache.setPageImage(page(n).id, `file:///${n}`, 100);
+    }
+    const keep = new Set([page(6).id]);
+    expect((await cache.evictPageImages(100, keep)).sort()).toEqual(['file:///4', 'file:///5']);
+    expect(await cache.pageImageBytes()).toBe(400);
+    await visit('active', 'closed');
+    await visit('waiting', 'open', 'coworker');
+    expect((await cache.evictPageImages(100, keep)).sort()).toEqual(['file:///1', 'file:///2', 'file:///3']);
+    expect(await cache.pageImageBytes()).toBe(100);
+    expect((await cache.page(page(2).id))?.text).toBe('Page 2 text');
+  });
+
+  it('spares the corrected model of an assigned unit, without retaining obsolete scans', async () => {
+    const cache = await setup();
+    await cache.put('cached_jobs', 'mine', { id: 'mine', assigned_to: 'tech', status: 'open', asset_id: 'outdoor',
+      asset: { id: 'outdoor', version: 1, equipment_model_id: 'old' } });
+    await cache.put('cached_assets', 'outdoor', { id: 'outdoor', version: 2, equipment_model_id: 'corrected' });
+    await cache.putLibrary('tech', 'old', [page(1)], []);
+    await cache.putLibrary('tech', 'corrected', [page(2)], []);
+    await cache.setPageImage(page(1).id, 'file:///old', 100);
+    await cache.setPageImage(page(2).id, 'file:///corrected', 100);
+    expect(await cache.evictPageImages(0, new Set())).toEqual(['file:///old']);
+  });
+
   it('evicts least recently used images until under budget, sparing pages in use', async () => {
     const cache = await setup();
     await cache.putLibrary('tech', model, [page(1), page(2), page(3)], []);
