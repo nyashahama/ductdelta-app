@@ -21,6 +21,8 @@ it('allows foreground camera and voice capture without requesting location or ba
   expect(permissions).toEqual(expect.arrayContaining(['android.permission.CAMERA', 'android.permission.RECORD_AUDIO']));
   expect(permissions).not.toContain('android.permission.FOREGROUND_SERVICE_MICROPHONE');
   expect(permissions).not.toContain('android.permission.SYSTEM_ALERT_WINDOW');
+  // Imported photos come from the system picker. Captures stay in the app folder.
+  expect(permissions.filter(name => name?.endsWith('_EXTERNAL_STORAGE'))).toEqual([]);
   expect(permissions.filter(name => name?.endsWith('_LOCATION'))).toEqual([]);
   for (const key of ['NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription', 'NSMicrophoneUsageDescription']) {
     expect(ios.infoPlist[key]).toEqual(expect.stringMatching(/\S/));

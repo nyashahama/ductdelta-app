@@ -109,6 +109,8 @@ src/app/
     Reuse an uploaded clip when retrying transcription on this screen.
     Discarding or leaving deletes the temporary local copy.
   - Network state (`@react-native-community/netinfo` or `expo-network`): offline banner & sync trigger.
+  - The Android system photo picker grants access to the chosen image.
+    Do not request broad read or write access to shared device storage.
   - **Explicitly NOT requested:** location/GPS (`NSLocation*`, `ACCESS_FINE_LOCATION` omitted; `10-security.md`).
 - **Build-time configuration (`src/config.ts`):** `EXPO_PUBLIC_API_URL` is the API origin
   for phone builds; the web build uses relative URLs, so it is served from the API's
