@@ -25,7 +25,7 @@ export default function UpdateRequired() {
       <DetailIntro
         icon="cellphone"
         title={url ? 'Update DuctDelta' : 'Update required'}
-        message="Update DuctDelta to continue. Do not uninstall the app or clear its data. This would delete your unsent work."
+        message="Do not uninstall DuctDelta or clear its data. That would delete your unsent work."
       />
       {failed ? (
         <Banner tone="unverified">Couldn’t check for unsent changes. Keep the app installed.</Banner>
@@ -41,5 +41,5 @@ export default function UpdateRequired() {
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: space.xxl },
-  brand: { minHeight: 80, alignItems: 'flex-start', marginBottom: space.lg },
+  brand: { minHeight: space.huge, alignItems: 'flex-start' },
 });
