@@ -19,6 +19,10 @@ type ViewedPage = Awaited<ReturnType<typeof getPage>> | (Omit<Awaited<ReturnType
 /** A cited manual page: zoomable scan, its text, and its warnings first. */
 export default function PageScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <Reader key={id} id={id} />;
+}
+
+function Reader({ id }: { id: string }) {
   const api = useApi();
   const { cache } = useData();
   const online = useOnline();
@@ -29,11 +33,8 @@ export default function PageScreen() {
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const cachedPage = useQuery({
     queryKey: ['page-is-saved', id],
-    queryFn: async () => {
-      const copy = await cache.page(id);
-      return copy ? (copy.image_url ? 'scan' : 'text') : null;
-    },
-    enabled: online,
+    queryFn: () => cache.savedPagePosition(id),
+    staleTime: 0,
   });
   const page = useQuery({
     queryKey: ['page', id, online],
@@ -72,10 +73,14 @@ export default function PageScreen() {
 
   const data = recordUnavailable(page.error) ? undefined : page.data;
   const offline = !!data && 'offline' in data;
-  const saved = offline ? data.saved : !!cachedPage.data;
+  const position = data && cachedPage.data?.document_id === data.document_id && cachedPage.data.number === data.number
+    ? cachedPage.data : null;
+  const previous = position?.previous;
+  const next = position?.next;
+  const saved = offline ? data.saved : !!position;
   const scanFailed = !!failedImage && data?.image_url === failedImage;
   const image = scanFailed ? null : data?.image_url;
-  const scanSaved = offline ? !!image : cachedPage.data === 'scan';
+  const scanSaved = offline ? !!image : !!position?.has_scan;
   const shown = image ? tab ?? 'page' : 'text';
 
   async function retryScan() {
@@ -84,6 +89,11 @@ export default function PageScreen() {
       setFailedImage(null);
       setTab('page');
     }
+  }
+
+  function turnPage(pageId: string) {
+    // Replacing the page leaves Back pointing to the step, draft or search that opened it.
+    router.replace({ pathname: '/page/[id]', params: { id: pageId } });
   }
 
   function goBack() {
@@ -173,7 +183,19 @@ export default function PageScreen() {
             )}
           </ScrollView>
         ) : null}
-        {data ? <Button label={expanded ? 'Return to page' : 'Done reading'} size="large" block onPress={goBack} /> : null}
+        {data ? (
+          <View style={styles.actions}>
+            {!expanded && previous ? (
+              <IconButton icon="chevron-left" tone="tinted" label={`Previous page, page ${data.number - 1}`}
+                onPress={() => turnPage(previous)} />
+            ) : null}
+            <Button label={expanded ? 'Return to page' : 'Done reading'} size="large" style={styles.done} onPress={goBack} />
+            {!expanded && next ? (
+              <IconButton icon="chevron-right" tone="tinted" label={`Next page, page ${data.number + 1}`}
+                onPress={() => turnPage(next)} />
+            ) : null}
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -182,6 +204,8 @@ export default function PageScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.sunken },
   content: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: space.xxl, paddingTop: space.md, gap: space.md },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  done: { flex: 1, paddingHorizontal: space.sm },
   metadata: { minHeight: 34, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   mono: { fontFamily: 'GeistMono-500', fontWeight: 'normal', letterSpacing: 0.55 },
   reading: { flexGrow: 1, gap: space.md, paddingBottom: space.md },

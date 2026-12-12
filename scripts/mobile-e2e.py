@@ -950,6 +950,13 @@ def field_day(page, context):
     page_text.scroll_into_view_if_needed()
     expect(page_text).to_be_in_viewport(ratio=0.25)
     shot(page, "03d-saved-warning")
+    page.get_by_role("button", name="Next page, page 2", exact=True).click()
+    expect(page.get_by_text(re.compile("^Outdoor fan motor checks"))).to_be_visible(timeout=WAIT)
+    turn_back = page.get_by_role("button", name="Previous page, page 1", exact=True)
+    expect(turn_back).to_be_in_viewport(ratio=0.98)
+    shot(page, "03e-next-page-offline")
+    turn_back.click()
+    expect(page.get_by_text("Warnings on this page", exact=True)).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("button", name="Done reading", exact=True)).to_be_in_viewport(ratio=0.99)
     context.set_offline(False)
     repeat_downloads = []

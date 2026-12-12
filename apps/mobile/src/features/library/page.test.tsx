@@ -10,6 +10,7 @@ import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 let mockCache: Cache;
 let mockOnline = false;
 const mockFetch = jest.fn();
+const mockTurn = jest.fn();
 const page = {
   id: 'p2', document_id: 'manual', document_title: 'AR-48', kind: 'wiring' as const, number: 2,
   text: 'Outdoor fan', warnings: ['Disconnect power'], image_url: 'https://example.test/scan',
@@ -20,7 +21,7 @@ jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/auth/session', () => ({ useApi: () => ({ get: mockFetch }) }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: 'p2' }), router: {} }));
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: 'p2' }), router: { replace: (...args: unknown[]) => mockTurn(...args) } }));
 jest.mock('react-native-reanimated', () => ({
   createAnimatedComponent: (component: unknown) => component,
   useSharedValue: (value: number) => ({ value }),
@@ -39,6 +40,7 @@ jest.mock('./ZoomableImage', () => ({
 beforeEach(async () => {
   mockOnline = false;
   mockFetch.mockReset();
+  mockTurn.mockReset();
   mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
   await mockCache.putMeta('owner_user_id', 'tech');
   await mockCache.putLibrary('tech', 'model', [page], []);
@@ -114,4 +116,29 @@ it.each([403, 404, 410])('drops the saved page, scan and fault links after an au
   expect(screen.queryByText('file:///cached.png')).toBeNull();
   expect(await mockCache.pageImageBytes()).toBe(0);
   expect(await mockCache.savedFaultCodes('model')).toEqual([]);
+});
+
+it('turns to the exact next page offline without losing the route back to the job', async () => {
+  await mockCache.putLibrary('tech', 'model', [
+    page, { ...page, id: 'p3', number: 3 },
+    { ...page, id: 'other-1', number: 1, document_id: 'other' },
+    { ...page, id: 'other-3', number: 3, document_id: 'other' },
+  ], []);
+  await reader().open();
+  const next = await screen.findByRole('button', { name: 'Next page, page 3' });
+  expect(screen.queryByRole('button', { name: /Previous page/ })).toBeNull();
+  await fireEvent.press(next);
+  expect(mockTurn).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'p3' } });
+  expect(mockFetch).not.toHaveBeenCalled();
+});
+
+it('keeps the previous page but never jumps over a missing page', async () => {
+  await mockCache.putLibrary('tech', 'model', [
+    page, { ...page, id: 'p1', number: 1 }, { ...page, id: 'p4', number: 4 },
+  ], []);
+  await reader().open();
+  const previous = await screen.findByRole('button', { name: 'Previous page, page 1' });
+  expect(screen.queryByRole('button', { name: /Next page/ })).toBeNull();
+  await fireEvent.press(previous);
+  expect(mockTurn).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'p1' } });
 });

@@ -390,6 +390,19 @@ export class Cache {
     });
   }
 
+  /** Only link exact neighbours in the same saved document, even when titles repeat. */
+  savedPagePosition(id: string) {
+    return this.first<{
+      document_id: string; number: number; has_scan: 0 | 1; previous: string | null; next: string | null;
+    }>(
+      `SELECT p.document_id, p.number, p.local_image_uri IS NOT NULL AS has_scan,
+         (SELECT id FROM cached_pages WHERE document_id = p.document_id AND number = p.number - 1) AS previous,
+         (SELECT id FROM cached_pages WHERE document_id = p.document_id AND number = p.number + 1) AS next
+       FROM cached_pages p WHERE p.id = ?`,
+      [id],
+    );
+  }
+
   async page(id: string): Promise<(Omit<Page, 'image_url'> & { image_url: string | null }) | null> {
     const row = await this.first<{
       id: string;
