@@ -6,7 +6,6 @@ import type { JobDetail } from '@/api/schemas';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession, visitPreview } from '@/features/session/model';
-import { sessionDraftRoute } from '@/features/fix/repairIndex';
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { draftForCard } from '@/features/session/readingDraftStore';
 import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
@@ -49,7 +48,7 @@ function Scale({ gauge }: { gauge: ReturnType<typeof readingGauge> }) {
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
   const { time } = useWorkTime();
-  const { upcoming, jobs, current, repairs, rows, setOverview, resume } = useWorkday();
+  const { upcoming, jobs, current, repair, rows, setOverview } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
   const queueLabel = jobs.hasNextPage ? 'All jobs' : `${upcoming.length} ${upcoming.length === 1 ? 'job' : 'jobs'}`;
   const small = width <= 340 || height < 730;
@@ -83,10 +82,11 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const measurement = pressure ? (small ? 'Pressure' : 'Pressure test') : (small ? 'Test' : 'Measurement');
   const rowStyle = [styles.row, small && { minHeight: 49, gap: 6 }];
   const concluded = session.position === 'concluded';
-  const report = session.position !== 'closed' && sessionDraftRoute(repairs, sessionId);
+  const report = session.position !== 'closed' && repair;
   const proceed = session.position === 'closed'
     ? () => router.push({ pathname: '/job/[id]', params: { id: job.id } })
-    : session.accepted ? () => router.push({ pathname: '/session/[id]/close', params: { id: sessionId } }) : resume;
+    : session.accepted && !report ? () => router.push({ pathname: '/session/[id]/close', params: { id: sessionId } })
+      : () => router.push({ pathname: '/session/[id]', params: { id: sessionId } });
   const heroHeight = card?.safety.length ? (small ? 210 : 252)
     : Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12)));
   const titleSize = width / fontScale < 250 ? 'title3' : small ? 'title1'

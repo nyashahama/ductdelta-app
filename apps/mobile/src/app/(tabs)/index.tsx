@@ -16,8 +16,8 @@ import { Photo } from '@/ui/Photo';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
 
-function VisitSummary() {
-  const { target, detail, current, setOverview, resume } = useWorkday();
+function VisitSummary({ compact }: { compact: boolean }) {
+  const { target, detail, current, repair, setOverview, resume } = useWorkday();
   const online = useOnline();
   if (!current || !target) return null;
   const issue = issuePreview(current.reported_fault);
@@ -37,19 +37,19 @@ function VisitSummary() {
   return (
     <View style={{ gap: 12 }}>
       <PressableScale testID={`job-${current.id}`} accessibilityRole="button" accessibilityLabel={'Open visit at ' + name}
-        onPress={() => setOverview(false)} style={[styles.visit, !online && { minHeight: 180 }]}>
+        onPress={() => setOverview(false)} style={[styles.visit, compact && styles.compactVisit]}>
         <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.shade} />
-        <View style={styles.onSite}><Tag label={online ? "In progress" : "Offline"} tone="verified" icon="circle-medium" /></View>
+        <View style={styles.onSite}><Tag label={repair ? 'Repair draft' : 'In progress'} tone={repair ? 'brand' : 'verified'} icon={repair ? 'pencil-outline' : 'circle-medium'} /></View>
         <View style={styles.bottom}>
           <View style={styles.copy}>
-            <Text variant="title1" tone="inverse" numberOfLines={3}>{name}</Text>
+            <Text variant={compact ? 'title3' : 'title1'} tone="inverse" numberOfLines={3}>{name}</Text>
             <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{issue && issue !== name ? issue : 'Diagnosis in progress'}</Text>
           </View>
           <View style={styles.jump}><Icon name="arrow-top-right" size={22} /></View>
         </View>
       </PressableScale>
-      <Button size="large" block iconRight="arrow-right" label={online ? 'Continue visit' : 'Resume offline'} onPress={resume} />
+      <Button size="large" block iconRight="arrow-right" label={repair ? 'Resume repair draft' : online ? 'Continue visit' : 'Resume offline'} onPress={resume} />
     </View>
   );
 }
@@ -112,7 +112,7 @@ export default function Jobs() {
           action={<Button label="Try again" variant="ghost" onPress={() => void jobs.refetch()} />}>{describeError(jobs.error)}</Banner>}
         {failed && <Banner tone="danger" title="Could not read saved changes"
           action={<Button label="Try again" variant="ghost" onPress={retry} />}>Check the free space on this phone.</Banner>}
-        <VisitSummary />
+        <VisitSummary compact={compact || width / fontScale < 300} />
         {jobs.isPending && !jobs.data && <><JobRowSkeleton /><JobRowSkeleton /></>}
         {canBrowse && <View style={styles.between}>
           <Text accessibilityRole="header" variant="title3">{!hasVisits ? 'Jobs' : !online ? 'Saved jobs' : items.length ? 'Up next' : 'No more visits'}</Text>
@@ -125,7 +125,7 @@ export default function Jobs() {
         {draft && <ListRow icon="pencil-outline" title="Finish new job" testID="resume-new-job"
           subtitle={issuePreview(draft.site?.name || draft.fault)} onPress={() => router.push('/job/new')} />}
         {jobs.data && !hasVisits && !failed && !draft && <EmptyDay compact={compact} saved={!online || !!jobs.data._offline} team={scope === 'anyone'} />}
-        {next && label && <PressableScale style={[styles.next, compact && { gap: 18, minHeight: 147, padding: 10 }]} testID={`job-${next.id}`}
+        {next && label && <PressableScale style={[styles.next, compact && styles.compactVisit]} testID={`job-${next.id}`}
           onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
           accessibilityRole="button" accessibilityLabel={['Next visit', label.title, label.subtitle, label.state].filter(Boolean).join('. ')}>
           <Photo kind="site" backdrop style={StyleSheet.absoluteFill} />
@@ -169,6 +169,7 @@ const styles = StyleSheet.create({
   icon: { padding: 24, borderRadius: 26, backgroundColor: palette.white, ...shadow.raised },
   saved: { minHeight: 89, padding: 15, backgroundColor: color.verified.bg, borderRadius: 21, gap: 12, alignItems: 'center', flexDirection: 'row' },
   check: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.verified.text },
+  compactVisit: { gap: 18, minHeight: 147, padding: 10 },
   visit: { minHeight: 221, padding: 14, gap: 58, borderRadius: 22, overflow: 'hidden', backgroundColor: color.offline.bg, justifyContent: 'space-between' },
   shade: { ...StyleSheet.absoluteFill, backgroundImage: 'linear-gradient(to bottom, rgba(18,25,41,0) 11%, rgba(18,25,41,.75) 52%, rgba(18,25,41,.88) 75%, #121929)' },
   onSite: { alignSelf: 'flex-start', borderRadius: 17, backgroundColor: palette.white },

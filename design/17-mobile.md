@@ -652,6 +652,11 @@ workday as a list and keep the currently open visit up to date. Do this
 even when there is nothing to send. A network event takes precedence
 over an older connection check that finishes later.
 The other tabs keep a shortcut to the active visit or today’s latest report.
+If the current visit has a saved repair, the shortcut and the Day overview
+resume the same form as the active visit, including manual entry. Mark the
+report as a draft. Keep the diagnosis accessible through its step preview.
+In the overview, let the connection banner show offline status and use the
+job badge for visit status. Keep the site in view on compact screens.
 New job is always available from the dock. Online and offline, add or remove
 each common report on its own line without replacing the customer's words.
 A technician may change or clear an optional site before creating the job.

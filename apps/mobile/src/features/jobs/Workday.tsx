@@ -3,7 +3,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 
 import { useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
-import { useRepairIndex } from '@/features/fix/repairIndex';
+import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -51,12 +51,14 @@ function useDayData() {
   const current = loaded && !failed ? active ?? recent : undefined;
   const detail = current && details.get(current.id);
   const target = current && resumeTarget(current, detail, user.id);
+  const repair = target?.kind === 'session' && !current?.refusedReport ? sessionDraftRoute(repairs, target.id) : null;
   function resume() {
-    if (target?.kind === 'session') router.push({ pathname: '/session/[id]', params: { id: target.id } });
+    if (repair) router.push(repair);
+    else if (target?.kind === 'session') router.push({ pathname: '/session/[id]', params: { id: target.id } });
     else if (target?.kind === 'report') router.push({ pathname: '/fix/[id]', params: { id: target.id } });
     else if (current) router.push({ pathname: '/job/[id]', params: { id: current.id } });
   }
-  return { jobs, repairs, rows, failed, retry, upcoming, history, details, current, detail, target, resume, scope, setScope, canSeeAll, overview, setOverview };
+  return { jobs, repair, rows, failed, retry, upcoming, history, details, current, detail, target, resume, scope, setScope, canSeeAll, overview, setOverview };
 }
 
 const Context = createContext<ReturnType<typeof useDayData> | null>(null);

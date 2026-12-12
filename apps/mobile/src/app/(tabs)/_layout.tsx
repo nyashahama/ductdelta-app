@@ -15,21 +15,21 @@ const destinations = [
 ] as const;
 
 function VisitShortcut() {
-  const { current, target, resume, detail } = useWorkday();
+  const { current, target, repair, resume, detail } = useWorkday();
   if (!target || !current) return null;
   const report = target.kind === 'report';
   const title = detail?.asset?.site_name || current.reported_fault || 'Visit';
   return (
-    <PressableScale accessibilityRole="button" accessibilityLabel={(report ? 'View report for ' : 'Continue visit at ') + title}
+    <PressableScale accessibilityRole="button" accessibilityLabel={(report ? 'View report for ' : repair ? 'Resume repair draft for ' : 'Continue visit at ') + title}
       onPress={resume} style={styles.shortcut} testID="visit-shortcut">
       <Photo kind="unit" style={styles.unit} />
       <View style={styles.copy}>
         <Text variant="smallStrong" tone="inverse" numberOfLines={1}>{title}</Text>
         <Text style={{ color: report ? palette.aqua : palette.blue200 }} variant="footnote" numberOfLines={1}>
-          {report ? 'Closed   ·   View report' : 'Resume   ·   ' + (current.reported_fault || 'Diagnosis')}
+          {report ? 'Closed   ·   View report' : repair ? 'Repair draft' : 'Resume   ·   ' + (current.reported_fault || 'Diagnosis')}
         </Text>
       </View>
-      <Icon name={report ? 'file-check-outline' : 'arrow-top-right'} tint={palette.white} size={21} />
+      <Icon name={report ? 'file-check-outline' : repair ? 'file-document-outline' : 'arrow-top-right'} tint={palette.white} size={21} />
     </PressableScale>
   );
 }
