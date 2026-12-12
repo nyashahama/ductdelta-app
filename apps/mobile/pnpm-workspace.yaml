@@ -3,3 +3,8 @@
 # fallback source build stays disabled.
 allowBuilds:
   '@parcel/watcher': false
+
+# Fingerprint 0.22.0 pins minimatch 10. Keep its build-time path matcher
+# on the patched version already used by Expo. Remove when upstream updates.
+overrides:
+  '@expo/fingerprint@0.22.0>minimatch': 11.0.12
