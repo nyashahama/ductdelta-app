@@ -4,6 +4,7 @@ const input = { config: { name: 'Field', slug: 'field' }, projectRoot: '.', stat
 
 function resolve(api = '', store = '', release = true) {
   const env = jest.replaceProperty(process, 'env', {
+    NODE_ENV: 'test',
     EXPO_PUBLIC_API_URL: api,
     EXPO_PUBLIC_UPDATE_URL: store,
     DUCTDELTA_RELEASE: release ? '1' : '0',
