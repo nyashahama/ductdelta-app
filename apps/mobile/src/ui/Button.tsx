@@ -84,19 +84,18 @@ export function Button({
         style,
       ]}
     >
-      <View style={[styles.row, !!iconRight && block && styles.spread]}>
-        {loading ? (
-          <ActivityIndicator color={look.fg} />
-        ) : (
-          <>
-            {icon ? <Icon name={icon} size={22} tint={look.fg} /> : null}
-            <Text chrome variant={size === 'large' ? 'headline' : 'bodyStrong'} style={{ color: look.fg, flexShrink: 1 }} align="center">
-              {label}
-            </Text>
-            {iconRight ? <Icon name={iconRight} size={22} tint={look.fg} /> : null}
-          </>
-        )}
+      <View style={[styles.row, !!iconRight && block && styles.spread, loading && styles.hidden]}>
+        {icon ? <Icon name={icon} size={22} tint={look.fg} /> : null}
+        <Text chrome variant={size === 'large' ? 'headline' : 'bodyStrong'} style={{ color: look.fg, flexShrink: 1 }} align="center">
+          {label}
+        </Text>
+        {iconRight ? <Icon name={iconRight} size={22} tint={look.fg} /> : null}
       </View>
+      {loading ? (
+        <View style={[StyleSheet.absoluteFill, styles.icon]}>
+          <ActivityIndicator color={look.fg} />
+        </View>
+      ) : null}
     </PressableScale>
   );
 }
@@ -143,6 +142,7 @@ export function IconButton({
 const styles = StyleSheet.create({
   base: { borderRadius: radius.button, alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm },
   block: { alignSelf: 'stretch' },
+  hidden: { opacity: 0 },
   spread: { alignSelf: 'stretch', justifyContent: 'space-between' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   icon: { alignItems: 'center', justifyContent: 'center' },

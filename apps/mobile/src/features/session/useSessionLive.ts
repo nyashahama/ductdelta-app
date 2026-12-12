@@ -8,6 +8,7 @@ import { getSession } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { AbandonReason, ProgressStage, SessionEvent, SessionWithEvents, TechEventInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { useSubmit } from '@/features/jobs/useSubmit';
 import { useAppActive } from '@/offline/appState';
 import type { Cache, Cached } from '@/offline/cache';
 import { readVisit } from '@/offline/visitRead';
@@ -124,6 +125,7 @@ export function useSessionLive(id: string, { detached, rows, query }: {
 }) {
   const api = useApi();
   const { cache, engine } = useData();
+  const submit = useSubmit();
   const queryClient = useQueryClient();
   const online = useOnline();
   const focused = useIsFocused();
@@ -187,23 +189,25 @@ export function useSessionLive(id: string, { detached, rows, query }: {
   );
 
   const decide = useCallback(
-    async (decision: 'accept' | 'reject', cardSeq: number, reason?: string): Promise<MutationOutcome> => {
+    (decision: 'accept' | 'reject', cardSeq: number, reason?: string) => {
       const eventId = uuidv7();
-      return engine.submit({
+      // A quick acceptance unlocks the server draft. A late reply must not
+      // interrupt work on the report based on the locally accepted cause.
+      return submit({
         id: eventId,
         resourceId: id,
         method: 'POST',
         path: `/v1/sessions/${id}/conclusion`,
         body: { event_id: eventId, decision, card_seq: cardSeq, ...(reason ? { reason } : {}) },
-      });
+      }, { replyWithinMs: 1500 });
     },
-    [engine, id],
+    [submit, id],
   );
 
   const abandon = useCallback(
-    async (reason: AbandonReason, note?: string): Promise<MutationOutcome> => {
+    (reason: AbandonReason, note?: string) => {
       const eventId = uuidv7();
-      return engine.submit({
+      return submit({
         id: eventId,
         resourceId: id,
         method: 'POST',
@@ -211,7 +215,7 @@ export function useSessionLive(id: string, { detached, rows, query }: {
         body: note ? { event_id: eventId, reason, note } : { event_id: eventId, reason },
       });
     },
-    [engine, id],
+    [submit, id],
   );
 
   return {

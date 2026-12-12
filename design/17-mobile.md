@@ -460,7 +460,9 @@ a new, unsent job with no work or equipment changes in progress. Save
 the cancellation after creation, keep both through interruptions and show
 the confirmed cancellation in History. A pending close blocks resuming
 the visit, including when the close was submitted through the session endpoint.
-While an offline abandonment waits to send, show “Ending diagnosis” on Day
+Return from ending a diagnosis after the local transaction. A late reply
+must not pull the technician away from another visit. Until the server
+confirms, show “Ending diagnosis” on Day
 and on the job. The acknowledgement is the abandoned session itself. Keep
 its known events and match the session and job before clearing the queue.
 Restore job actions once the server confirms or refuses the change.
@@ -509,6 +511,9 @@ and refrigerant limits and two-decimal precision on the phone. A refrigerant
 entry needs a positive amount recovered or charged. Include the last typed
 fault code on save even when the technician has not pressed Add.
 
+Wait up to 1.5 seconds after the phone saves a decision for a server
+reply. Keep sending if the screen stops waiting. Use the reply when it
+arrives in time. Keep the busy indicator centred without resizing the action.
 When the acceptance is queued, use the accepted conclusion on this phone
 for the repair report. Request a server draft only after the server records
 acceptance for that same proposal. A blank draft cannot remove the accepted

@@ -234,6 +234,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     setDeciding(true);
     try {
       const outcome = await live.decide('accept', view.conclusion.cardSeq);
+      if (!outcome) return;
       if (outcome.state === 'rejected') {
         setError(outcome.message);
         return;
@@ -255,6 +256,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     setDeciding(true);
     try {
       const outcome = await live.decide('reject', view.conclusion.cardSeq, reason);
+      if (!outcome) return;
       if (outcome.state === 'rejected') setError(outcome.message);
       else toast(outcome.state === 'queued' ? 'Decision saved on this phone' : 'DuctDelta will keep diagnosing.');
     } catch (failure) {
@@ -271,11 +273,13 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     setSheet(null);
     try {
       const outcome = await live.abandon(reason, note || undefined);
+      if (!outcome) return;
       if (outcome.state === 'rejected') {
         setError(outcome.message);
         return;
       }
-      toast(outcome.state === 'applied' ? 'Diagnosis ended' : 'Saved on this phone. It will send when you are back online.');
+      if (outcome.state === 'applied') toast('Diagnosis ended');
+      else if (outcome.reason !== 'sending') toast('End of diagnosis saved on this phone');
       if (live.jobId) router.dismissTo({ pathname: '/job/[id]', params: { id: live.jobId } });
       else leave();
     } catch (failure) {

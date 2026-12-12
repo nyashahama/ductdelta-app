@@ -201,6 +201,38 @@ describe('SyncEngine', () => {
     expect((await outbox.get(note.id))?.status).toBe('needs_attention');
   });
 
+  it('continues sending a decision after the form stops waiting, without a duplicate attempt', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e, timers, applied } = engine(outbox, t);
+    const decision = mutation({ path: '/v1/sessions/s/conclusion', body: { decision: 'accept', card_seq: 4 } });
+    const gate = Promise.withResolvers<SyncResult[]>();
+    const started = Promise.withResolvers<void>();
+    t.sync = jest.fn(async () => { started.resolve(); return gate.promise; });
+    const saving = e.submit(decision, { replyWithinMs: 1500 });
+    await started.promise;
+    const timer = timers[0]!;
+    timer.task();
+    const result = await saving;
+    const pending = await outbox.get(decision.id);
+    gate.resolve([{ id: decision.id, status: 200, body: {} }]);
+    await e.trigger('enqueue');
+    expect(timer.delay).toBe(1500);
+    expect(result).toEqual({ state: 'queued', reason: 'sending' });
+    expect(pending?.status).toBe('syncing');
+    expect(t.sync).toHaveBeenCalledTimes(1);
+    expect(applied).toEqual([decision.id]);
+    expect(await outbox.all()).toEqual([]);
+  });
+
+  it('uses a timely decision reply and cancels the form timer', async () => {
+    const { outbox } = await setup();
+    const { e, timers } = engine(outbox, transport());
+    const item = mutation({ path: '/v1/sessions/s/conclusion' });
+    await expect(e.submit(item, { replyWithinMs: 1500 })).resolves.toMatchObject({ state: 'applied' });
+    expect(timers).toEqual([]);
+  });
+
   it('reports a failed local save before attempting to deliver evidence', async () => {
     const { outbox } = await setup();
     const t = transport();

@@ -47,6 +47,9 @@ export type MutationOutcome =
   | { state: 'queued'; reason: 'offline' | 'retrying' | 'sending' }
   | { state: 'rejected'; status: number; problem: Problem | null; message: string };
 
+/** Only bounds the screen's wait after the durable write. It never cancels delivery. */
+export type ReplyWait = 'server' | 'local' | { replyWithinMs: number };
+
 export type SyncEngineDeps = {
   outbox: Outbox;
   transport: SyncTransport;
@@ -199,7 +202,7 @@ export class SyncEngine {
    * as its local transaction commits. It still follows the same replay
    * and refusal path as other mutations.
    */
-  async submit(input: Submission, waitFor: 'server' | 'local' = 'server'): Promise<MutationOutcome> {
+  async submit(input: Submission, waitFor: ReplyWait = 'server'): Promise<MutationOutcome> {
     // Foreground sync can see the row as soon as its transaction commits.
     // Subscribe before enqueue so even that first acknowledgement reaches the form.
     let cancelDeadline: (() => void) | undefined;
@@ -227,7 +230,11 @@ export class SyncEngine {
       if (waitFor === 'local') {
         this.resolve(input.id, { state: 'queued', reason: 'sending' });
       } else {
-        cancelDeadline = this.schedule(() => this.resolve(input.id, { state: 'queued', reason: 'retrying' }), this.deps.waitMs ?? 25_000);
+        const shortWait = typeof waitFor === 'object';
+        const delay = shortWait ? waitFor.replyWithinMs : this.deps.waitMs ?? 25_000;
+        cancelDeadline = this.schedule(() => this.resolve(input.id, {
+          state: 'queued', reason: shortWait ? 'sending' : 'retrying',
+        }), delay);
       }
       void this.trigger('enqueue');
     }

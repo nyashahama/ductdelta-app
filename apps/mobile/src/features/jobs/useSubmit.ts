@@ -3,11 +3,11 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { useData } from '@/offline/DataProvider';
 import type { Submission } from '@/offline/outbox';
-import type { MutationOutcome } from '@/offline/sync';
+import type { MutationOutcome, ReplyWait } from '@/offline/sync';
 
 /**
- * Return once the phone has saved the change. Day and the job track the
- * server response. A departed screen no longer owns feedback or navigation.
+ * Normally return once the phone has saved the change. A screen can also
+ * wait for a reply. Leaving it transfers progress and feedback to the queue.
  */
 export function useSubmit() {
   const { engine } = useData();
@@ -15,11 +15,16 @@ export function useSubmit() {
   const visit = useRef(0);
   useEffect(() => () => { visit.current += 1; }, [focused]);
   return useCallback(
-    async (input: Submission): Promise<MutationOutcome | null> => {
+    async (input: Submission, waitFor: ReplyWait = 'local'): Promise<MutationOutcome | null> => {
       const origin = visit.current;
-      const outcome = await engine.submit(input, 'local');
-      if (!focused || visit.current !== origin) return null;
-      return outcome;
+      const current = () => focused && visit.current === origin;
+      try {
+        const outcome = await engine.submit(input, waitFor);
+        return current() ? outcome : null;
+      } catch (error) {
+        if (!current()) return null;
+        throw error;
+      }
     },
     [engine, focused],
   );

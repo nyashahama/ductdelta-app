@@ -1326,12 +1326,17 @@ def field_day(page, context):
             drafts.append(request.url)
 
     page.on("request", watch_draft)
-    page.route("**/v1/sync", lambda route: route.fulfill(
-        status=503, headers={"Retry-After": "3"}, json={"code": "unavailable"},
-    ))
-    page.get_by_test_id("accept-conclusion").click()
+    held = []
+    page.route("**/v1/sync", lambda route: held.append(route), times=1)
+    accept = page.get_by_test_id("accept-conclusion")
+    with page.expect_request("**/v1/sync", timeout=WAIT):
+        accept.click()
+    spinner = accept.get_by_role("progressbar")
+    expect(spinner).to_be_visible()
+    a, b = accept.bounding_box(), spinner.bounding_box()
+    assert abs((a["x"] + a["width"] / 2) - (b["x"] + b["width"] / 2)) < 2
     cause = page.get_by_test_id("fix-root-cause")
-    expect(cause).to_be_visible(timeout=WAIT)
+    expect(cause).to_be_visible(timeout=6000)
     _, server_visit = api("GET", f"/v1/sessions/{session_id}", token)
     assert not any(e["kind"] == "conclusion_accepted" for e in server_visit["events"])
     assert not drafts, "requested a server draft before the server had the accepted conclusion"
@@ -1340,9 +1345,9 @@ def field_day(page, context):
     work = page.get_by_test_id("fix-action")
     work.fill("Inspected the terminals before replacing CAP-4505")
     expect(page.get_by_test_id("repair-draft-status")).to_contain_text("Draft saved")
-    with page.expect_response("**/v1/sync", timeout=WAIT) as replay:
-        page.unroute("**/v1/sync")
-    assert replay.value.ok
+    assert len(held) == 1
+    with page.expect_response(lambda r: r.url == base + "/v1/sync" and r.ok, timeout=WAIT):
+        held.pop().fulfill(status=503, headers={"Retry-After": "3"}, json={"code": "unavailable"})
     _, updated = api("GET", f"/v1/sessions/{session_id}", token)
     assert sum(e["kind"] == "conclusion_accepted" for e in updated["events"]) == 1
     expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")
