@@ -136,11 +136,15 @@ function Reader({ id }: { id: string }) {
             accessibilityLabel={Platform.OS === 'web' ? 'Manual page' : undefined}>
             <View style={styles.metadata}>
               <Text variant="footnote" tone="secondary" style={styles.mono}>{`PAGE ${data.number}`}</Text>
-              {saved ? <Text variant="subhead" tone={scanSaved ? 'verified' : 'secondary'}>{scanSaved ? 'Saved to phone' : 'Text saved'}</Text> : null}
+              {saved ? (
+                <Text variant="subhead" tone={scanSaved ? 'verified' : 'secondary'}>
+                  {scanSaved ? (offline ? 'Saved offline' : 'Saved to phone') : 'Text saved'}
+                </Text>
+              ) : null}
             </View>
-            {offline ? (
-              <Banner tone="offline" icon="cloud-off-outline" title={!image ? 'Showing page text offline.' : undefined}>
-                {image ? 'Available offline.' : saved ? 'Only the text is available. Connect to view the scan.' : 'This copy is temporary. Reconnect before leaving the app to see the scan.'}
+            {offline && !image ? (
+              <Banner tone="offline" icon="cloud-off-outline" title="Showing page text offline.">
+                {saved ? 'Connect to view the scan.' : 'This copy is temporary. Reconnect before leaving the app to see the scan.'}
               </Banner>
             ) : scanFailed ? (
               <Banner tone="info" title="Scan unavailable">You can still read the page text.</Banner>
@@ -209,7 +213,7 @@ const styles = StyleSheet.create({
   metadata: { minHeight: 34, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   mono: { fontFamily: 'GeistMono-500', fontWeight: 'normal', letterSpacing: 0.55 },
   reading: { flexGrow: 1, gap: space.md, paddingBottom: space.md },
-  scan: { flexGrow: 1, minHeight: 240 },
+  scan: { flexGrow: 1, minHeight: 210 },
   textBox: { flexGrow: 1, padding: 22, gap: 13, backgroundColor: color.bg.canvas, borderRadius: 8, ...shadow.raised },
   paperRule: { height: 2, backgroundColor: color.text.primary },
   paperFoot: { marginTop: 'auto', paddingTop: space.md, borderTopColor: color.border.subtle, borderTopWidth: StyleSheet.hairlineWidth },

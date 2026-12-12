@@ -48,7 +48,11 @@ beforeEach(async () => {
 
 function reader() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, networkMode: 'always' } } });
-  const open = () => render(<QueryClientProvider client={client}><PageScreen /></QueryClientProvider>);
+  const open = async () => {
+    const view = await render(<QueryClientProvider client={client}><PageScreen /></QueryClientProvider>);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    return view;
+  };
   return { client, open };
 }
 
@@ -61,6 +65,8 @@ it('reads a newly recovered diagram when the same page is reopened offline withi
   await mockCache.setPageImage('p2', 'file:///recovered.png', 32);
   await open();
   expect(await screen.findByText('file:///recovered.png')).toBeVisible();
+  expect(screen.getByText('Saved offline')).toBeVisible();
+  expect(screen.queryByText('Available offline.')).toBeNull();
   expect(screen.getByText('Disconnect power')).toBeVisible();
   expect(mockFetch).not.toHaveBeenCalled();
 });

@@ -691,7 +691,8 @@ Show the whole nameplate during review. Let the technician enlarge it, zoom
 and return to the same corrections. Decode the source resolution in the
 zoom viewer for both pages and nameplates. The server bounds rendered pages
 at 1568 px and the phone bounds photos at 2048 px on the long edge.
-Keep zoom controls clear of the fitted image. Open manual detail at the
+For a complete scan on the phone, show one offline status beside the
+page number. Keep zoom controls clear of the fitted image. Open manual detail at the
 top of the page and keep that edge in view when enlarging from the top.
 Double-tap and pinch at the line or label being checked. Constrain panning
 to the edges of the image. Fit restores the whole page or photo.
