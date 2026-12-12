@@ -22,6 +22,7 @@ type Props = {
   /** "tab" for a segment of a SegmentedControl; `selected` then marks the current one. */
   role?: 'button' | 'tab';
   selected?: boolean;
+  expanded?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
@@ -47,6 +48,7 @@ export function Button({
   accessibilityHint,
   role = 'button',
   selected,
+  expanded,
   testID,
   style,
 }: Props) {
@@ -61,6 +63,7 @@ export function Button({
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: !!inactive, busy: !!loading, selected }}
+      aria-expanded={expanded}
       disabled={inactive}
       onPress={() => {
         if (variant === 'primary' || variant === 'danger') {

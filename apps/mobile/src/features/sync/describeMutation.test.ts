@@ -138,6 +138,35 @@ describe('readableFields', () => {
     ]);
   });
 
+  it('preserves a timestamp or serial pasted into free text and formats only recorded times', () => {
+    const pasted = '2026-12-11T14:41:15Z found a loose connection';
+    const serial = '0190a6e4-0000-7000-8000-000000000001';
+    expect(reportFields({ id: serial, notes: pasted, parts_used: [{ part_number: serial }] }, at)).toEqual([
+      ['Service notes', pasted], ['Part 1 › part number', serial],
+    ]);
+  });
+
+  it.each(['photo', 'audio'])('describes refused %s evidence without internal references', kind => {
+    for (const key of ['local://ref', 't/example/uploads/object.jpeg']) {
+      const fields = readableFields({
+        kind, id: '0190a6e4-0000-7000-8000-000000000001', payload: { v: 1, key, for_card_seq: 5 },
+        client_created_at: '2026-12-11T14:41:15Z',
+      }, at);
+      expect(fields).toEqual([['Kind', kind], ['Recorded', 'at 2026-12-11']]);
+    }
+  });
+
+  it('describes a saved nameplate on a rejected unit without displaying its storage path', () => {
+    expect(readableFields({ nameplate_photo_key: 't/example/uploads/plate.jpg', serial: 'AR48' }, at))
+      .toEqual([['Evidence', 'Nameplate photo'], ['Serial', 'AR48']]);
+  });
+
+  it('keeps the original reading together with the meter unit', () => {
+    expect(readableFields({
+      kind: 'reading', payload: { v: 1, quantity: { value: 4.2, unit: 'VAC' }, for_card_seq: 4, text: 'Prior to first start' },
+    }, at)).toEqual([['Kind', 'reading'], ['Reading', '4.2 V AC'], ['Text', 'Prior to first start']]);
+  });
+
   it('returns nothing for an empty change', () => {
     expect(readableFields({}, at)).toEqual([]);
   });

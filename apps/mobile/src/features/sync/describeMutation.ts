@@ -134,7 +134,10 @@ export function reportFields(fix: unknown, formatTime: (iso: string) => string):
   return readableFields(Object.fromEntries(Object.entries(record(fix)).map(([key, value]) => [labels[key] ?? key, value])), formatTime);
 }
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const metadata = new Set(['v', 'version', 'id', 'key', 'assigned_to', 'confirmed_by', 'reviewed_by', 'card_seq', 'for_card_seq', 'corrects_seq']);
+const evidence: Record<string, string> = {
+  nameplate_photo_key: 'Nameplate photo', photo_key: 'Photo', audio_key: 'Voice recording',
+};
 const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
 /**
@@ -152,11 +155,27 @@ export function readableFields(value: unknown, formatTime: (iso: string) => stri
       inner.forEach((item, index) => walk(item, [...path.slice(0, -1), `${key} ${index + 1}`.trim()]));
     } else if (typeof inner === 'object') {
       for (const [name, item] of Object.entries(inner as Record<string, unknown>)) {
-        walk(item, [...path, name]);
+        // Identify server fields by their name. A serial or a technician’s
+        // note can legitimately look like a UUID or start with a date.
+        if (metadata.has(name) || name.endsWith('_id') || name.endsWith('_ids')) continue;
+        if (name === 'payload') {
+          walk(item, path);
+        } else if (name === 'photo_keys' && Array.isArray(item)) {
+          if (item.length) out.push(['Photos', String(item.length)]);
+        } else if (name.endsWith('_key')) {
+          if (item && evidence[name]) out.push(['Evidence', evidence[name]]);
+        } else if (name === 'quantity' && item && typeof item === 'object') {
+          const reading = QuantitySchema.safeParse(item);
+          if (reading.success) walk(quantityText(reading.data), [...path, 'reading']);
+          else walk(item, [...path, name]);
+        } else {
+          walk(item, [...path, name]);
+        }
       }
-    } else if (key !== 'version' && !(typeof inner === 'string' && (uuid.test(inner) || inner === ''))) {
-      const label = path.map((part) => part.replaceAll('_', ' ')).join(' › ');
-      const text = typeof inner === 'boolean' ? (inner ? 'yes' : 'no') : typeof inner === 'string' && instant.test(inner) ? formatTime(inner) : String(inner);
+    } else if (inner !== '') {
+      const label = path.map(part => part === 'client_created_at' ? 'recorded' : part.replaceAll('_', ' ')).join(' › ');
+      const time = key.endsWith('_at') && typeof inner === 'string' && instant.test(inner);
+      const text = typeof inner === 'boolean' ? (inner ? 'yes' : 'no') : time ? formatTime(inner) : String(inner);
       out.push([label.charAt(0).toUpperCase() + label.slice(1), text]);
     }
   };

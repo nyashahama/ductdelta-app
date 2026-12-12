@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
+import Animated, { FadeOut } from 'react-native-reanimated';
 
 import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
@@ -24,12 +24,12 @@ function Details({ title, fields }: { title: string; fields: [string, string][] 
       <Text variant="kicker" tone="secondary">
         {title}
       </Text>
-      {fields.map(([key, text]) => (
-        <View key={key} style={styles.line}>
-          <Text variant="footnote" tone="secondary" style={styles.key}>
+      {fields.map(([key, text], index) => (
+        <View key={key + index} style={styles.line}>
+          <Text variant="footnote" tone="secondary">
             {key}
           </Text>
-          <Text variant="footnote" selectable style={styles.value}>
+          <Text variant="callout" selectable>
             {text}
           </Text>
         </View>
@@ -71,7 +71,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
   }
   const theirs = !open || current === null ? [] : readableFields(current, dateTime);
   return (
-    <Animated.View layout={LinearTransition.reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(160)} style={styles.card} testID={`attention-${row.id}`}>
+    <Animated.View exiting={FadeOut.duration(160)} style={styles.card} testID={`attention-${row.id}`}>
       <View style={styles.top}>
         <View style={[styles.icon, dependent && styles.iconMuted]}>
           <Icon name={dependent ? 'link-variant' : 'alert-circle-outline'} size={24} tint={dependent ? color.text.secondary : color.danger.text} />
@@ -87,6 +87,16 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
         </View>
       </View>
       <Text variant="body">{describeProblem(row)}</Text>
+      <Button
+        label={open ? 'Hide details' : 'Show details'}
+        iconRight={open ? 'chevron-up' : 'chevron-down'}
+        variant="quiet"
+        expanded={open}
+        onPress={() => setOpen(!open)}
+        style={styles.disclosure}
+        testID="attention-details"
+      />
+      {report.length > 0 && <Button label="Copy report" icon="content-copy" block onPress={() => void copyDetails()} />}
       {open ? (
         <View style={styles.open}>
           <Text variant="footnote" tone="secondary">{`Saved on this phone ${dateTime(row.created_at)}`}</Text>
@@ -99,16 +109,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
           {theirs.length > 0 ? <Details title="What the server has now" fields={theirs} /> : null}
         </View>
       ) : null}
-      <Button
-        label={open ? 'Hide details' : 'Show details'}
-        iconRight={open ? 'chevron-up' : 'chevron-down'}
-        variant="quiet"
-        onPress={() => setOpen(!open)}
-        style={styles.disclosure}
-        testID="attention-details"
-      />
-      {report.length > 0 && <Button label="Copy report" icon="content-copy" block onPress={() => void copyDetails()} />}
-      <View style={styles.row}>
+      <View style={styles.actions}>
         {retry ? (
           <Button
             label="Try again"
@@ -119,12 +120,12 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
               setBusy(true);
               void onRetry().catch((error: unknown) => toast(describeError(error), 'warning')).finally(() => setBusy(false));
             }}
-            style={styles.flex}
+            block
             testID="attention-retry"
           />
         ) : null}
-        {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyDetails()} style={styles.flex} /> : null}
-        <Button label={note ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" disabled={busy} onPress={onDiscard} style={styles.flex} testID="attention-discard" />
+        {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyDetails()} block /> : null}
+        <Button label={note ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" disabled={busy} onPress={onDiscard} block testID="attention-discard" />
       </View>
     </Animated.View>
   );
@@ -235,12 +236,10 @@ const styles = StyleSheet.create({
   iconMuted: { backgroundColor: color.bg.canvas },
   flex: { flex: 1, gap: 2 },
   open: { gap: space.md },
-  details: { gap: space.xs, backgroundColor: color.bg.canvas, borderRadius: radius.button, padding: space.md },
-  line: { flexDirection: 'row', gap: space.md },
-  key: { width: 120 },
-  value: { flex: 1 },
+  details: { gap: space.md, backgroundColor: color.bg.canvas, borderRadius: radius.button, padding: space.md },
+  line: { gap: space.xxs },
   disclosure: { alignSelf: 'flex-start', marginLeft: -space.sm },
-  row: { flexDirection: 'row', gap: space.sm },
+  actions: { gap: space.sm },
   sheetActions: { gap: space.sm },
   preview: { backgroundColor: color.bg.surface, borderRadius: radius.button, padding: space.md, gap: 2 },
 });

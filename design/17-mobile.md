@@ -421,6 +421,10 @@ stateDiagram-v2
      in a readable card so the lead can resolve it on site or in `/admin`. Fields are
      labelled in words; identifiers, versions and blank values are omitted, times are
      formatted, and the server's message is shown without its machine code.
+     Show an evidence description instead of a storage path. Keep readings
+     with their original unit and preserve free text and part numbers exactly.
+     Keep the details control in place when opening the card. Place the full
+     value below its label so a lead can read it on a narrow phone.
    - Use warning feedback on failed copy, retry, discard or sign-out.
      If copying fails, the technician can select the text in the details.
 

@@ -2375,9 +2375,17 @@ def field_day(page, context):
     attention.first.click()
     expect(page.get_by_test_id("attention-discard")).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("attention-retry")).to_have_count(0)  # a conflict would come back again
-    page.get_by_test_id("attention-details").click()
+    details = page.get_by_test_id("attention-details")
+    details.scroll_into_view_if_needed()
+    before = details.bounding_box()
+    details.click()
     card = page.get_by_test_id(re.compile(r"^attention-[0-9a-f]{8}-"))
-    expect(card.get_by_text("Front desk thermostat: customer called back")).to_be_visible()
+    fault = card.get_by_text("Front desk thermostat: customer called back", exact=True)
+    expect(fault).to_be_visible()
+    expect(details).to_have_attribute("aria-expanded", "true")
+    assert abs(details.bounding_box()["y"] - before["y"]) <= 2, "details button jumped"
+    assert fault.bounding_box()["width"] >= page.viewport_size["width"] * 0.6
+    fault.scroll_into_view_if_needed()
     shot(page, "25-needs-attention")
     audit(page, "needs attention")
     page.get_by_test_id("attention-discard").click()
