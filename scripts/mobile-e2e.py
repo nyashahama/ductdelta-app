@@ -401,22 +401,34 @@ def review_report(page, context, job_id, token):
     context.set_offline(False)
     expect(save).to_be_enabled(timeout=WAIT)
     keys = []
+    held = []
 
     def lost_patch(route):
         if route.request.method != "PATCH":
             return route.continue_()
         keys.append(route.request.headers["idempotency-key"])
         if len(keys) == 1:
-            response = route.fetch()
-            assert response.status == 200, response.status
-            return route.abort("connectionreset")
+            held.append(route)
+            return
         # Only the lost response needs interception. Let the actual retry
         # reach the server and browser without fulfilling it a second time.
         return route.continue_()
 
     page.route(base + path, lost_patch)
-    save.click()
+    with page.expect_request(lambda req: req.method == "PATCH" and req.url == base + path, timeout=WAIT):
+        save.click()
+    expect(action).not_to_be_editable()
+    expect(notes).not_to_be_editable()
+    expect(page.get_by_role("button", name="Remove follow-up reading")).to_be_disabled()
+    page.go_back()
+    expect(discard).to_have_count(0)
+    expect(action).to_have_value(changed)
+    response = held[0].fetch()
+    assert response.status == 200, response.status
+    held[0].abort("connectionreset")
     expect(page.get_by_text("No connection. Reconnect and try again.", exact=True)).to_be_visible(timeout=WAIT)
+    expect(action).to_be_editable()
+    expect(notes).to_be_editable()
     expect(action).to_have_value(changed)
     shot(page, "16d-retry-edit")
     save.click()

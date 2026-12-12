@@ -1019,7 +1019,9 @@ measurement separately from the text field. Let the technician change it,
 remove it or undo removal before saving. Save changes only when the report
 would differ from the opened version. Before leaving an edited report
 without saving, offer to keep editing or explicitly discard the changes.
-Keep the form on screen while saving. Leave immediately after success
+Keep the form on screen while saving. Hold the submitted values read-only
+during an edit submission so new typing cannot silently disappear.
+Restore editing after a failed save. Leave immediately after success
 or when no changes remain. A change to the text alone keeps the original
 check. A conflict preserves the technician's own reading in
 their copy and the updated report shows only the new version's evidence.

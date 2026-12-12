@@ -70,7 +70,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
   const [leaving, setLeaving] = useState(false);
   const allowExit = usePreventRemove(!unchanged && !leaving, ({ repeat }) => {
     if (sending.current) {
-      toast('Saving your edits. Wait for confirmation.');
+      toast('Saving your edits. Wait for confirmation.', 'info');
       return;
     }
     setExit({ repeat });
@@ -162,7 +162,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
             onPress={() => void queries.invalidateQueries({ queryKey: ['fix-record', fix.id] })} />
         ) : null}
         {initial.evidence && <FollowUpReading evidence={initial.evidence} after={after} changeAfter={setAfter} busy={busy} />}
-        <FixRecordForm onReveal={reveal} form={form} onChange={next => { if (!sending.current) setForm(next); }} errors={errors} symptom="hidden" mode="edit" />
+        <FixRecordForm busy={busy} onReveal={reveal} form={form} onChange={next => { if (!sending.current) setForm(next); }} errors={errors} symptom="hidden" mode="edit" />
         {tooLong && <Banner tone="danger">Shorten the service notes to leave room for the repair check.</Banner>}
         {user.role === 'tech' && allowed && !changed ? (
           <Banner tone="info">You can edit for 24 hours or until a lead reviews the report.</Banner>

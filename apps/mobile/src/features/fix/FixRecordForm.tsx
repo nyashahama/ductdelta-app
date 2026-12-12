@@ -9,6 +9,7 @@ import { enteredCodes, fixLimits, rowKey, validateFix, type FixErrors, type FixF
 
 type Props = {
   form: FixForm;
+  busy?: boolean;
   onReveal: Reveal;
   onChange: (form: FixForm) => void;
   errors: FixErrors;
@@ -20,7 +21,7 @@ type Props = {
 
 const layout = LinearTransition.duration(200).reduceMotion(ReduceMotion.System);
 
-export function FixRecordForm({ form, onChange, onReveal, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+export function FixRecordForm({ form, busy = false, onChange, onReveal, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
   const code = form.pendingCode ?? '';
   const first = useRef<TextInputInstance>(null);
   const formTop = useRef(0);
@@ -65,6 +66,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
     <View style={styles.root} onLayout={({ nativeEvent }) => { formTop.current = nativeEvent.layout.y; }}>
       {symptom !== 'hidden' ? (
         <TextField
+          editable={!busy}
           label="Symptom"
           value={form.symptom}
           onChangeText={(text) => set({ symptom: text })}
@@ -77,6 +79,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
         />
       ) : null}
       <TextField
+        editable={!busy}
         label="Confirmed cause"
         value={form.root_cause}
         onChangeText={(text) => set({ root_cause: text })}
@@ -89,6 +92,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
         testID="fix-root-cause"
       />
       <TextField
+        editable={!busy}
         label="Work completed"
         value={form.action}
         onChangeText={(text) => set({ action: text })}
@@ -118,11 +122,12 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {`Part ${index + 1}`}
                 </Text>
-                <IconButton icon="trash-can-outline" label={`Remove part ${index + 1}`} onPress={() => set({ parts: form.parts.filter((p) => p.key !== part.key) })} />
+                <IconButton disabled={busy} icon="trash-can-outline" label={`Remove part ${index + 1}`} onPress={() => set({ parts: form.parts.filter((p) => p.key !== part.key) })} />
               </View>
               <View style={styles.pair}>
                 <View style={styles.wide}>
                   <TextField
+                    editable={!busy}
                     label="Part number"
                     {...rowError('parts', part.key, 'part_number')}
                     value={part.part_number}
@@ -134,6 +139,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
                 </View>
                 <View style={styles.narrow}>
                   <TextField
+                    editable={!busy}
                     label="Qty"
                     {...rowError('parts', part.key, 'quantity')}
                     value={part.quantity}
@@ -144,6 +150,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
                 </View>
               </View>
               <TextField
+                editable={!busy}
                 label="Description"
                 value={part.description}
                 onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, description: text } : p)) })}
@@ -154,6 +161,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
           ))}
           {form.parts.length < fixLimits.parts ? (
             <Button
+              disabled={busy}
               label="Add part"
               variant="ghost"
               icon="plus"
@@ -181,9 +189,10 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {`Refrigerant ${index + 1}`}
                 </Text>
-                <IconButton icon="trash-can-outline" label={`Remove refrigerant ${index + 1}`} onPress={() => set({ refrigerant: form.refrigerant.filter((r) => r.key !== entry.key) })} />
+                <IconButton disabled={busy} icon="trash-can-outline" label={`Remove refrigerant ${index + 1}`} onPress={() => set({ refrigerant: form.refrigerant.filter((r) => r.key !== entry.key) })} />
               </View>
               <TextField
+                editable={!busy}
                 label="Type"
                 maxLength={20}
                 {...rowError('refrigerant', entry.key, 'refrigerant')}
@@ -196,6 +205,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
               <View style={styles.pair}>
                 <View style={styles.flex}>
                   <TextField
+                    editable={!busy}
                     label="Recovered (lb)"
                     {...rowError('refrigerant', entry.key, 'recovered')}
                     value={entry.recovered}
@@ -206,6 +216,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
                 </View>
                 <View style={styles.flex}>
                   <TextField
+                    editable={!busy}
                     label="Charged (lb)"
                     {...rowError('refrigerant', entry.key, 'charged')}
                     value={entry.charged}
@@ -219,6 +230,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
           ))}
           {form.refrigerant.length < fixLimits.refrigerant ? (
             <Button
+              disabled={busy}
               label="Add refrigerant"
               variant="ghost"
               icon="plus"
@@ -228,7 +240,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
         </View>
       </RepairSection>
 
-      {mode === 'repair' ? <TextField label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
+      {mode === 'repair' ? <TextField editable={!busy} label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
       <RepairSection
         icon="notebook-outline"
         title={mode === 'repair' ? 'Fault codes' : 'Codes & notes'}
@@ -244,6 +256,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
               {form.fault_codes.map((c) => (
                 <Animated.View key={c} entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} layout={layout}>
                   <PressableScale
+                    disabled={busy}
                     onPress={() => set({ fault_codes: form.fault_codes.filter((x) => x !== c) })}
                     accessibilityRole="button"
                     accessibilityLabel={`Remove fault code ${c}`}
@@ -261,6 +274,7 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
           <View style={styles.addRow}>
             <View style={styles.flex}>
               <TextField
+                editable={!busy}
                 label="Add a fault code"
                 value={code}
                 ref={firstKey === 'fault_codes' ? first : undefined}
@@ -274,9 +288,9 @@ export function FixRecordForm({ form, onChange, onReveal, errors: submitted, sym
                 placeholder="e.g. E4"
               />
             </View>
-            <Button label="Add" variant="secondary" onPress={addCode} disabled={!code.trim() || form.fault_codes.length >= fixLimits.faultCodes} style={styles.addButton} />
+            <Button label="Add" variant="secondary" onPress={addCode} disabled={busy || !code.trim() || form.fault_codes.length >= fixLimits.faultCodes} style={styles.addButton} />
           </View>
-          {mode !== 'repair' ? <TextField label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
+          {mode !== 'repair' ? <TextField editable={!busy} label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
         </View>
       </RepairSection>
     </View>
