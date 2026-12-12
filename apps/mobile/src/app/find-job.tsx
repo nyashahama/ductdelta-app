@@ -16,6 +16,7 @@ import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
+import { useListAccess } from '@/offline/useListAccess';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, EmptyState, Loading, space, Text } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
@@ -45,31 +46,34 @@ export default function FindJob() {
   const [search, setSearch] = useState('');
   const input = useRef<TextInputInstance>(null);
   const term = useDebounced(search.trim(), 250);
+  const settled = search.trim() === term;
   const local = useOutboxRows();
   const sites = useSiteDrafts();
   const saved = useQuery({
     queryKey: ['saved-visits', user.id, scope], queryFn: () => savedVisits(store, user, scope),
     staleTime: 0, gcTime: 0, retry: false,
   });
+  const access = useListAccess(['job-search', scope, term.toLowerCase()]);
   const lookup = useInfiniteQuery({
     queryKey: ['job-search', user.id, scope, term],
-    enabled: !!term && online,
+    enabled: settled && !!term && online,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       const startedAt = Date.now();
-      const page = await listJobs(api, { assigned: scope, cursor: pageParam, q: term }, signal);
+      const request = () => listJobs(api, { assigned: scope, cursor: pageParam, q: term }, signal);
+      const page = await (pageParam ? request() : access.read(signal, request));
       return saveJobPage(cache, client, null, page, startedAt, signal);
     },
     getNextPageParam: page => page.next_cursor || undefined,
     retry: false,
   });
   const delayedTerm = useDebounced(term, 400);
-  const checking = online && !!term && term === delayedTerm && lookup.isPending;
-  const offline = !online || (lookup.isError && !lookup.isFetchNextPageError && retryableRead(lookup.error));
+  const checking = !access.refusal && online && !!term && term === delayedTerm && lookup.isPending;
+  const offline = !access.refusal && (!online || (lookup.isError && !lookup.isFetchNextPageError && retryableRead(lookup.error)));
   const remote = offline || checking ? undefined : distinctJobs(lookup.data?.pages ?? []);
-  const matches = visitResults(term, remote, saved.data ?? [], local.rows, sites.data ?? {});
+  const matches = access.refusal ? [] : visitResults(term, remote, saved.data ?? [], local.rows, sites.data ?? {});
   const showingMatches = checking && !!matches.length;
-  const loading = search.trim() !== term || !local.loaded ||
+  const loading = !settled || !local.loaded ||
     (offline ? saved.isPending : !!term && lookup.isPending && !showingMatches);
   const { upcoming, history } = workday(matches);
   const count = `${matches.length}${lookup.hasNextPage ? '+' : ''}`;
@@ -77,7 +81,7 @@ export default function FindJob() {
   if (local.failed) return <StorageUnavailable retry={local.retry} />;
   if (offline && saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
 
-  const failed = !offline && lookup.isError && !lookup.isFetchNextPageError;
+  const failed = settled && (!!access.refusal || (!offline && lookup.isError && !lookup.isFetchNextPageError));
   return (
     <View style={styles.root}>
       <TopBar title={scope === 'anyone' ? 'Search team jobs' : 'Search jobs'} />
@@ -93,13 +97,16 @@ export default function FindJob() {
               action={online ? <Button label="Try again" variant="secondary" onPress={() => void lookup.refetch()} /> : undefined}>
               Only visits saved on this phone are available.
             </Banner>}
-            {failed && <Banner tone="danger" title="Could not search jobs"
-              action={<Button label="Try again" variant="ghost" onPress={() => void lookup.refetch()} />}>{describeError(lookup.error)}</Banner>}
+            {settled && access.refusal && lookup.isFetching ? <Loading label="Checking access" /> :
+              failed && <Banner tone="danger" title="Could not search jobs"
+                action={online ? <Button label="Try again" variant="ghost" onPress={() => void lookup.refetch()} /> : undefined}>
+                {describeError(access.refusal ?? lookup.error)}
+              </Banner>}
           </>}
           ListEmptyComponent={failed ? undefined : loading ? <Loading label="Searching jobs" /> : !term ?
             <Text tone="secondary">Find current and past visits by site, address, work order, fault, make, model or serial number.</Text> :
             <EmptyState icon="magnify" title="No matching jobs" message={offline ? 'Try another search or reconnect to search all jobs.' : 'Try a shorter name or part of the serial number.'} />}
-          ListFooterComponent={!offline && !loading && lookup.hasNextPage ?
+          ListFooterComponent={!offline && !failed && !loading && lookup.hasNextPage ?
             <Button label={lookup.isFetchNextPageError ? 'Retry loading more jobs' : 'Load more jobs'} variant="quiet"
               loading={lookup.isFetchingNextPage} onPress={() => void lookup.fetchNextPage()} /> : undefined}
           renderItem={({ item }) => <Match job={item} />} />

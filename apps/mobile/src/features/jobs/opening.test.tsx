@@ -20,6 +20,7 @@ const mockVisit = jest.fn();
 const mockSession = jest.fn();
 const mockReport = jest.fn();
 let mockCache: Cache;
+let mockOnline = true;
 let mockStore: Awaited<ReturnType<typeof prepare>>;
 jest.mock('expo-router', () => ({ useIsFocused: () => true, useFocusEffect: () => undefined }));
 jest.mock('@/api/endpoints', () => ({
@@ -34,7 +35,7 @@ jest.mock('@/offline/DataProvider', () => ({
   useSyncState: () => ({ pending: 0, needsAttention: 0 }),
 }));
 jest.mock('@/offline/pageImages', () => ({ localPageImages: () => mockScans(), deletePageImages: () => undefined }));
-jest.mock('@/offline/network', () => ({ useOnline: () => true }));
+jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 
 const job = {
   id: 'j', status: 'open' as const, assigned_to: 'tech', version: 1,
@@ -42,6 +43,7 @@ const job = {
 };
 
 async function setup() {
+  mockOnline = true;
   mockOutbox.all.mockReset();
   mockScans.mockReset();
   mockPrefetch.mockReset();
@@ -331,6 +333,33 @@ it('keeps previous History through a failed refresh but withdraws it after acces
   await act(async () => { await result.current.refetch(); });
   await waitFor(() => expect(result.current.error).toMatchObject({ status: 503 }));
   expect(result.current.visits).toEqual([]);
+});
+
+it('keeps a refused History hidden when signal drops until a fresh response allows this list', async () => {
+  const { wrapper } = await setup();
+  const closed = { ...job, version: 2, status: 'closed', closed_at: '2026-11-30T11:00:00Z' };
+  mockPage.mockResolvedValueOnce({ items: [closed] })
+    .mockRejectedValueOnce(new ApiError(403, null))
+    .mockRejectedValueOnce(new NetworkError('No connection'))
+    .mockResolvedValueOnce({ items: [closed] });
+  const { result, rerender } = await renderHook(() => usePastVisits('me'), { wrapper });
+  await waitFor(() => expect(result.current.visits).toEqual([closed]));
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 403 }));
+  mockOnline = false;
+  await rerender(undefined);
+  await waitFor(() => expect(result.current.isFetching).toBe(false));
+  expect(result.current.visits).toEqual([]);
+  mockOnline = true;
+  await rerender(undefined);
+  await waitFor(() => expect(mockPage).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(result.current.isFetching).toBe(false));
+  expect(result.current.visits).toEqual([]);
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.visits).toEqual([closed]));
+  mockOnline = false;
+  await rerender(undefined);
+  await waitFor(() => expect(result.current.visits).toEqual([closed]));
 });
 
 it('gets a changed assignment on reconnect even when the jobs list is recent and there is nothing to send', async () => {

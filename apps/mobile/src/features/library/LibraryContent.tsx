@@ -11,7 +11,8 @@ import type { useLibraryPrefetch } from '@/features/jobs/queries';
 import type { SavedPageSummary } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField, type } from '@/ui';
+import { useListAccess } from '@/offline/useListAccess';
+import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, Loading, PressableScale, Screen, Sheet, space, Text, TextField, type } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
@@ -74,6 +75,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const brief = typing || compact;
   const heading = brief ? 'footnote' : narrow ? 'bodyStrong' : 'title3';
   const term = useDebounced(q.trim(), 300);
+  const settled = q.trim() === term;
   const liveSearch = online && !savedOnly && !manual;
 
   useFocusEffect(useCallback(() => {
@@ -100,18 +102,20 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const incomplete = download?.data === 'partial' || full ||
     (Platform.OS !== 'web' && download?.data === 'saved' && pages.some(page => !page.has_scan));
 
+  const access = useListAccess(['library', term.toLowerCase(), model?.id ?? null, kind]);
+  const refusal = !manual && !savedOnly ? access.refusal : undefined;
   const onlineResults = useQuery({
     queryKey: ['library', term, model?.id ?? null, kind],
-    enabled: liveSearch && term.length >= 2,
-    queryFn: ({ signal }) => searchLibrary(api, term, model?.id, kind, signal),
-    staleTime: 60_000,
+    enabled: settled && liveSearch && term.length >= 2,
+    queryFn: ({ signal }) => access.read(signal, () => searchLibrary(api, term, model?.id, kind, signal)),
+    staleTime: refusal ? 0 : 60_000,
   });
-  const fallback = liveSearch && term.length >= 2 && onlineResults.isError && retryableRead(onlineResults.error);
+  const fallback = !refusal && liveSearch && term.length >= 2 && onlineResults.isError && retryableRead(onlineResults.error);
   const delayedTerm = useDebounced(term, 400);
-  const checking = liveSearch && term.length >= 2 && term === delayedTerm && onlineResults.isPending;
+  const checking = !refusal && liveSearch && term.length >= 2 && term === delayedTerm && onlineResults.isPending;
   const savedResults = useInfiniteQuery({
     queryKey: ['library-offline', term, model?.id ?? null, kind, manual?.id ?? null],
-    enabled: (!liveSearch || fallback || checking) && term.length >= 1,
+    enabled: settled && !refusal && (!liveSearch || fallback || checking) && term.length >= 1,
     initialPageParam: 0,
     queryFn: ({ pageParam }) => cache.searchOffline(term, model?.id, kind, {
       documentId: manual?.id, offset: pageParam,
@@ -122,15 +126,15 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
 
   // A saved match is useful while the request runs. A local miss cannot
   // rule out an online result, so keep searching until the server replies.
-  const searchSaved = !liveSearch || fallback || (checking && !!savedResults.data?.length);
-  const settled = q.trim() === term;
-  const onlineMatches = settled && !searchSaved && onlineResults.isSuccess && term.length >= 2 ? onlineResults.data : undefined;
+  const searchSaved = !refusal && (!liveSearch || fallback || (checking && !!savedResults.data?.length));
+  const onlineMatches = settled && !refusal && !searchSaved && onlineResults.isSuccess && term.length >= 2 ? onlineResults.data : undefined;
   const offlineMatches = settled && searchSaved && term ? savedResults.data : undefined;
   const resultCount = onlineMatches
     ? onlineMatches.fault_codes.length + onlineMatches.parts.length + onlineMatches.hits.length
     : offlineMatches?.length;
   const more = !!offlineMatches && savedResults.hasNextPage;
   const activeSearch = searchSaved ? savedResults : onlineResults;
+  const failure = settled && (refusal ?? activeSearch.error);
   const showManualFilter = !!manual || manuals.length > 1;
   const stackFilters = showManualFilter || compact || (!!kind && narrow);
 
@@ -216,9 +220,14 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
               <Button label="Retry online search" variant="quiet" icon="refresh" loading={onlineResults.isFetching} onPress={() => void onlineResults.refetch()} />
             </View>
           ) : null}
-          {(activeSearch.isFetching && !savedResults.isFetchingNextPage) || q.trim() !== term ? <ActivityIndicator color={color.action.primary} /> : null}
+          {refusal && onlineResults.isFetching && settled ? <Loading label="Checking access" /> :
+            (activeSearch.isFetching && !savedResults.isFetchingNextPage) || !settled ? <ActivityIndicator color={color.action.primary} /> : null}
           {!activeSearch.isFetching && liveSearch && term.length === 1 && settled ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
-          {activeSearch.error && !(searchSaved && savedResults.isFetchNextPageError) ? <Banner tone="danger">{describeError(activeSearch.error)}</Banner> : null}
+          {failure && !(refusal && onlineResults.isFetching) && !(searchSaved && savedResults.isFetchNextPageError) ? (
+            <Banner tone="danger" action={refusal && online ? (
+              <Button label="Retry online search" variant="quiet" onPress={() => void onlineResults.refetch()} />
+            ) : undefined}>{describeError(failure)}</Banner>
+          ) : null}
           {resultCount || ((kind || showManualFilter) && !typing) ? (
             <View style={stackFilters || typing ? styles.filters : styles.resultsRow}>
               {/* Keep both filters on their own row. A percentage flex basis

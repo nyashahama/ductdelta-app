@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
 import { Linking } from 'react-native';
 
+import { ApiError } from '@/api/errors';
 import { Cache } from '@/offline/cache';
 import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
@@ -20,13 +21,14 @@ beforeEach(() => {
   mockOpen.mockClear();
 });
 const mockOpen = jest.fn();
+const mockSearch = jest.fn(async () => ({ fault_codes: [], hits: [], parts: [] }));
 
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/ui/useKeyboardOpen', () => ({ useKeyboardOpen: () => mockTyping }));
 jest.mock('@/auth/session', () => ({ useApi: () => ({}), useSignedIn: () => ({ user: { role: mockRole } }) }));
 jest.mock('@/config', () => ({ apiBaseUrl: 'https://mobile.example.test' }));
-jest.mock('@/api/endpoints', () => ({ searchLibrary: async () => ({ fault_codes: [], hits: [], parts: [] }) }));
+jest.mock('@/api/endpoints', () => ({ searchLibrary: () => mockSearch() }));
 jest.mock('@/ui/Sheet', () => ({
   Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null,
 }));
@@ -188,6 +190,38 @@ async function searchLongLibrary() {
   await fireEvent.changeText(screen.getByTestId('library-search'), 'fan');
   return () => view.rerender(library());
 }
+
+it('keeps a refused manual search hidden through signal loss until the same search succeeds', async () => {
+  const refresh = await searchLongLibrary();
+  expect(await screen.findByText('20+ saved matches')).toBeVisible();
+  mockSearch.mockRejectedValueOnce(new ApiError(403, { code: 'forbidden' }));
+  mockOnline = true;
+  await refresh();
+  const reason = /Your role does not allow this/;
+  expect(await screen.findByText(reason)).toBeVisible();
+  expect(screen.queryByText(/saved matches/)).toBeNull();
+  mockOnline = false;
+  await refresh();
+  expect(screen.queryByText(/saved matches/)).toBeNull();
+  expect(screen.getByText(reason)).toBeVisible();
+  await fireEvent.changeText(screen.getByTestId('library-search'), 'wiring');
+  expect(await screen.findByText('20+ saved matches')).toBeVisible();
+  await fireEvent.changeText(screen.getByTestId('library-search'), 'FAN');
+  expect(await screen.findByText(reason)).toBeVisible();
+  expect(screen.queryByText(/saved matches/)).toBeNull();
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof mockSearch>>>();
+  mockSearch.mockReturnValueOnce(pending.promise);
+  mockOnline = true;
+  await refresh();
+  expect(await screen.findByText('Checking access')).toBeVisible();
+  expect(screen.queryByText(reason)).toBeNull();
+  expect(screen.queryByText(/saved matches/)).toBeNull();
+  pending.resolve({ hits: [], parts: [], fault_codes: [] });
+  expect(await screen.findByText('No matching pages')).toBeVisible();
+  mockOnline = false;
+  await refresh();
+  expect(await screen.findByText('20+ saved matches')).toBeVisible();
+});
 
 it('lets the technician retry later results without losing the first twenty or the search', async () => {
   await searchLongLibrary();

@@ -12,6 +12,7 @@ import { deletePageImages, localPageImages } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
+import { useListAccess } from '@/offline/useListAccess';
 import { useLastVisit, useOpeningCopy } from '@/offline/useOpeningCopy';
 import { readVisit } from '@/offline/visitRead';
 
@@ -73,17 +74,20 @@ export function usePastVisits(scope: Scope) {
   const api = useApi();
   const online = useOnline();
   const queryKey = ['jobs', scope, 'history', user.id, online];
+  const access = useListAccess(['history', scope]);
   const localHistory = async () => (await savedVisits(store, user, scope))
     .filter(job => job.status === 'closed' || job.status === 'cancelled');
   const query = useInfiniteQuery({
     queryKey,
+    enabled: online || !access.refusal,
     initialPageParam: null as string | null,
     staleTime: 0,
     queryFn: async ({ client, pageParam, signal }): Promise<JobPage & { saved?: boolean }> => {
       if (online) {
         try {
           const startedAt = Date.now();
-          const page = await listJobs(api, { assigned: scope, cursor: pageParam, view: 'history' }, signal);
+          const request = () => listJobs(api, { assigned: scope, cursor: pageParam, view: 'history' }, signal);
+          const page = await (pageParam ? request() : access.read(signal, request));
           return saveJobPage(cache, client, null, page, startedAt, signal);
         } catch (error) {
           if (!pageParam && !signal.aborted && recordUnavailable(error)) {
@@ -91,7 +95,7 @@ export function usePastVisits(scope: Scope) {
             client.setQueryData(queryKey, { pages: [], pageParams: [] });
             client.setQueriesData({ queryKey: [...queryKey, 'opening'] }, null);
           }
-          if (pageParam || !isOffline(error)) throw error;
+          if (pageParam || access.refusal || !isOffline(error)) throw error;
         }
       }
       // Include a just-accepted closure even if History has never been opened.
@@ -102,11 +106,11 @@ export function usePastVisits(scope: Scope) {
   const opening = useOpeningCopy(queryKey, query, async () => {
     const items = await localHistory();
     return items.length ? { pages: [{ items, saved: true }], pageParams: [null] } : null;
-  }, online);
-  const pages = query.data?.pages ?? opening?.pages;
+  }, online && !access.refusal);
+  const pages = access.refusal ? undefined : query.data?.pages ?? opening?.pages;
   const visits = useMemo(() => distinctJobs(pages ?? []), [pages]);
   const retained = query.isRefetchError && retryableRead(query.error) && visits.length > 0;
-  return { ...query, visits, saved: !online || !!pages?.[0]?.saved || retained, opening: !!opening || retained };
+  return { ...query, visits, refusal: access.refusal, saved: !online || !!pages?.[0]?.saved || retained, opening: !!opening || retained };
 }
 
 export function useSavedReports(enabled: boolean) {

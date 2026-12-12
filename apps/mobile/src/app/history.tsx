@@ -73,7 +73,7 @@ export default function History() {
   const online = useOnline();
   const jobs = usePastVisits(scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me');
   const reports = useSavedReports(jobs.saved);
-  const failed = jobs.isError && !jobs.isFetchNextPageError && !jobs.opening;
+  const failed = !!jobs.refusal || (jobs.isError && !jobs.isFetchNextPageError && !jobs.opening);
   const { history } = workday(failed ? [] : jobs.visits);
   const checking = jobs.opening && jobs.isFetching;
   const available = jobs.saved ? reports.data ?? new Map<string, string>() : undefined;
@@ -89,8 +89,9 @@ export default function History() {
         initialNumToRender={6} windowSize={7} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
         ListHeaderComponent={<View style={styles.heading}>
           <ResultsHeading title={checking ? 'Saved visits' : 'Past visits'} variant="display" checking={checking} />
-          {failed ? <Banner tone="danger" title="History unavailable" action={retry}>
-            {describeError(jobs.error)}
+          {jobs.refusal && jobs.isFetching ? <Loading label="Checking access" /> :
+          failed ? <Banner tone="danger" title="History unavailable" action={online || !jobs.refusal ? retry : undefined}>
+            {describeError(jobs.refusal ?? jobs.error)}
           </Banner> : jobs.saved && history.length > 0 && !checking ? (
             <Banner title="Saved visits" tone={online ? 'info' : 'offline'} action={online && !jobs.isFetching ? retry : undefined}>
               Only visits on this phone are shown. Reconnect for the full history.
