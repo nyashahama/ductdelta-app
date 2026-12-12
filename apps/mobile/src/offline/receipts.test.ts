@@ -125,6 +125,18 @@ it('saves a confirmed session event and a close-out with the repair, job and uni
   expect(client.getQueryData(['fix-record', 'fix'])).toMatchObject(fix);
 });
 
+it('updates the saved workday even if a detail read has already seen the close', async () => {
+  const { cache, replay } = await setup();
+  const closed = { ...job, asset_id: 'a', status: 'closed', version: 3, fix_record_id: 'fix', fix_record_ids: ['fix'] };
+  await cache.put('cached_jobs', 'j', closed);
+  await cache.putDoc('jobs:me', { items: [job] });
+  await cache.putMeta('draft:alex:repair:job:j', { notes: 'Replaced motor' });
+  const saved = await replay({ path: '/v1/jobs/j/close', resourceId: 'j' }, { ...fix, session_id: null });
+  expect(await saved.get('cached_jobs', 'j')).toMatchObject(closed);
+  expect(await saved.getMeta('draft:alex:repair:job:j')).toBeNull();
+  expect(await saved.getDoc('jobs:me')).toMatchObject({ items: [{ status: 'closed' }] });
+});
+
 it('acknowledges a lost close reply without closing a reopened visit or deleting its new draft', async () => {
   const { cache, client, outbox, replay } = await setup();
   const active = { ...job, asset_id: 'a', status: 'in_progress', version: 3,

@@ -422,7 +422,9 @@ after its own local commit. If a later receipt fails, still refresh the
 changes already saved. A replay can return the original close after a
 lead has edited the report, reopened the job or recorded another repair.
 Acknowledge that reply without replacing newer report versions, changing
-the active visit, retiring its drafts or reordering repairs.
+the active visit, retiring its drafts or reordering repairs. If a detail
+read has already seen the current close, still retire the matching draft
+and update the saved list when the receipt arrives.
 For a close or abandonment, refresh the queue and the affected job once.
 A refusal also refreshes the affected record so the technician can review
 the current state. Do not fetch unrelated job details for each saved step.

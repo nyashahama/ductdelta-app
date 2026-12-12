@@ -110,7 +110,11 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     if (latest === fix) await doc(`fix:${fix.id}`, fix);
     publish.push(() => client.setQueryData(['fix-record', fix.id], latest));
     const job = await read<JobDetail>(db, 'cached_jobs', fix.job_id);
-    const closing = action === 'close' && job?.fix_record_id !== fix.id && !job?.fix_record_ids?.includes(fix.id);
+    const alreadySeen = job?.fix_record_id === fix.id || job?.fix_record_ids?.includes(fix.id);
+    // A detail read may beat the close reply. Finish its list and draft
+    // cleanup only if this is still the job's current close.
+    const currentClose = job?.status === 'closed' && job.fix_record_id === fix.id;
+    const closing = action === 'close' && (!alreadySeen || currentClose);
     if (action === 'close' && fix.session_id) {
       const current = await read<SessionWithEvents>(db, 'cached_sessions', fix.session_id);
       if (current && current.job_id !== fix.job_id) throw invalid();
