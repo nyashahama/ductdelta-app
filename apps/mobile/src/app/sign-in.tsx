@@ -115,7 +115,7 @@ export default function SignIn() {
   const welcome = step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen && !compactEmail;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      {step === 'code' && <TopBar title="Sign in" onBack={changeEmail} />}
+      {step === 'code' && <TopBar title={keyboardOpen ? 'Check your email' : 'Sign in'} backLabel={keyboardOpen ? 'Change email' : 'Back'} onBack={changeEmail} />}
       <ScrollView style={[styles.root, step === 'email' && !welcome && { marginTop: insets.top }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {welcome && <Photo kind="unit" style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
         <View style={[styles.panel, (compactCode || compactEmail) && styles.compact, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : compactEmail ? 20 : 36 }]}>
@@ -146,10 +146,10 @@ export default function SignIn() {
             </>}
           </> : <>
             {!compactCode && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
-            <Text variant={compactCode ? 'title1' : 'display'} accessibilityRole="header">Check your email</Text>
+            {!keyboardOpen && <Text variant={compactCode ? 'title1' : 'display'} accessibilityRole="header">Check your email</Text>}
             <View style={{ gap: 3 }}>
               <Text variant="bodyStrong" selectable>{address}</Text>
-              <Text tone="secondary">If that address has an account, a code is on its way.</Text>
+              {!keyboardOpen && <Text tone="secondary">If that address has an account, a code is on its way.</Text>}
             </View>
             <CodeField value={code} busy={busy} error={!!error} onChange={digits => {
               setCode(digits);
@@ -159,10 +159,12 @@ export default function SignIn() {
             }} />
             {error ? <Text accessibilityLiveRegion="polite" tone="danger">{error}</Text>
               : <Text tone="secondary">Enter the six digits within 10 minutes.</Text>}
-            <ListRow title="Change email" icon="square-edit-outline" onPress={busy ? undefined : changeEmail} />
-            <View style={{ flex: 1 }} />
-            <Button label={verifyLabel} size="large" block
-              loading={busy} disabled={code.length !== 6 || !!verifyWait} onPress={() => void submit(code)} />
+            {!keyboardOpen && <ListRow title="Change email" icon="square-edit-outline" onPress={busy ? undefined : changeEmail} />}
+            {!keyboardOpen && <View style={{ flex: 1 }} />}
+            {(!keyboardOpen || code.length === 6 || !!verifyWait) && (
+              <Button label={verifyLabel} size="large" block
+                loading={busy} disabled={code.length !== 6 || !!verifyWait} onPress={() => void submit(code)} />
+            )}
             <Button label={cooldown ? 'Send a new code in ' + waitLabel(cooldown) : 'Send a new code'}
               variant="quiet" disabled={busy || !!cooldown} onPress={sendCode} />
           </>}

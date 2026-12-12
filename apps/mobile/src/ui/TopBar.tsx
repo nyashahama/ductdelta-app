@@ -7,12 +7,12 @@ import { IconButton } from './Button';
 import { Text } from './Text';
 import { color } from './tokens';
 
-export function TopBar({ title, onBack, trailing }: { title: string; onBack?: () => void; trailing?: ReactNode }) {
+export function TopBar({ title, onBack, backLabel = 'Back', trailing }: { title: string; onBack?: () => void; backLabel?: string; trailing?: ReactNode }) {
   const inset = useSafeAreaInsets();
   return (
     <View style={{ paddingTop: inset.top, backgroundColor: color.bg.canvas }}>
       <View style={styles.row}>
-        <IconButton icon="arrow-left" label="Back" onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace('/'))} />
+        <IconButton icon="arrow-left" label={backLabel} onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace('/'))} />
         <Text align="center" variant="headline" chrome accessibilityRole="header" style={styles.title}>{title}</Text>
         <View style={styles.action}>{trailing}</View>
       </View>

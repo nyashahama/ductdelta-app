@@ -94,6 +94,24 @@ it('keeps the address and primary action available while the keyboard is up and 
   expect(screen.getByTestId('email')).toHaveDisplayValue('Alex@example.test');
 });
 
+it('keeps the rejection beside the digits and resend while the keypad is open', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1 });
+  jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  mockVerify.mockRejectedValueOnce(new ApiError(401, { code: 'unauthorized' }));
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), 'Alex@example.test');
+  await fireEvent.press(screen.getByTestId('send-code'));
+  await fireEvent.changeText(screen.getByTestId('code'), '123456');
+  expect(screen.getByTestId('code')).toHaveDisplayValue('');
+  expect(screen.getByText('alex@example.test')).toBeVisible();
+  expect(screen.getByText(/Enter the newest code/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Verify & sign in' })).toBeNull();
+  expect(screen.getByRole('button', { name: /Send a new code/ })).toBeDisabled();
+  expect(screen.getAllByRole('header')).toHaveLength(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Change email' }));
+  expect(screen.getByTestId('email')).toHaveDisplayValue('Alex@example.test');
+});
+
 it('keeps the six digits for a connection retry and displays the normalized address', async () => {
   mockVerify.mockRejectedValueOnce(new NetworkError('lost signal', false)).mockResolvedValueOnce(undefined);
   await render(<SignIn />);

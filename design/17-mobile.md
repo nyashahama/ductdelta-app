@@ -538,7 +538,10 @@ the form below the system status bar. On Android, a second tap on a
 field must bring the keyboard back after Back or a failed submission,
 including for codes and search fields. Keep the text and leave a visible
 keyboard alone. Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
-and the resend action together on short screens. Short confirmations
+and the resend action together on short screens. While entering digits, use
+the header to change the address. Show manual verification when all six
+digits are present, while rate limited or with the keyboard closed.
+Short confirmations
 stay clear of the action footer.
 Use the same confirmation for all addresses. Count elapsed time while
 the technician reads email in another app. Respect the server's retry
