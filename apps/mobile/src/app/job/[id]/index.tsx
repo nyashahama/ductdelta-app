@@ -115,7 +115,6 @@ export default function JobDetailScreen() {
 
   const visitName = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName ?? 'Job details';
   function identify(mode?: 'manual') {
-    if (saving.current) return;
     router.push({
       pathname: '/job/[id]/identify',
       params: {
@@ -155,6 +154,10 @@ export default function JobDetailScreen() {
     primary = { label: 'View fix record', icon: 'file-document-outline', onPress: () => router.push({ pathname: '/fix/[id]', params: { id: fixId } }) };
   }
 
+  function pressPrimary() {
+    if (!saving.current && primary && !primary.disabled) primary.onPress();
+  }
+
   return (
     <>
       <Stack.Screen options={{ title: visitName }} />
@@ -167,11 +170,11 @@ export default function JobDetailScreen() {
             {resume ? (
               <>
                 <Button label="Resume repair draft" iconRight="file-document-outline" size="large" block disabled={busy} onPress={resume} testID="job-primary" />
-                {primary && !primary.disabled && <Button label={primary.label} variant="quiet" block onPress={primary.onPress} />}
+                {primary && !primary.disabled && <Button label={primary.label} variant="quiet" block disabled={busy} onPress={pressPrimary} />}
               </>
             ) : (
               <>
-                {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={busy || primary.disabled} onPress={primary.onPress} testID="job-primary" /> : null}
+                {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={busy || primary.disabled} onPress={pressPrimary} testID="job-primary" /> : null}
                 {actions.close ? <Button label="Close without diagnosis" variant="quiet" block disabled={busy} onPress={manualClose} testID="close-without-session" /> : null}
               </>
             )}
@@ -218,10 +221,10 @@ export default function JobDetailScreen() {
           <ListRow icon="layers-outline" title="Equipment linked" subtitle="Reconnect to load the unit details." />
         ) : actions.identify ? (
           <>
-            <ListRow icon="text-recognition" title="Identify equipment" subtitle="Scan the plate or select a saved unit" onPress={() => identify()} />
+            <ListRow icon="text-recognition" title="Identify equipment" subtitle="Scan the plate or select a saved unit" onPress={busy ? undefined : () => { if (!saving.current) identify(); }} />
             <Divider />
             <ListRow icon="history" title="Choose an existing unit" onPress={busy ? undefined : () => setPicking(true)} testID="choose-asset" />
-            <ListRow icon="pencil-outline" title="Enter details manually" onPress={() => identify('manual')} />
+            <ListRow icon="pencil-outline" title="Enter details manually" onPress={busy ? undefined : () => { if (!saving.current) identify('manual'); }} />
           </>
         ) : (
           <Text variant="callout" tone="secondary">No unit recorded.</Text>
@@ -249,6 +252,7 @@ export default function JobDetailScreen() {
       </Screen>
 
       <AssetPicker visible={picking} onClose={() => setPicking(false)} onPick={(a) => void chooseAsset(a)} onScan={() => {
+        if (saving.current) return;
         setPicking(false);
         identify();
       }} />
