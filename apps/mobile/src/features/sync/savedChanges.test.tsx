@@ -8,6 +8,7 @@ import SignOut from '@/app/profile/sign-out';
 import Attention from '@/app/sync/attention';
 import SyncStatus from '@/app/sync/index';
 import UpdateRequired from '@/app/update';
+import type { DraftSummary } from '@/offline/draftIndex';
 
 import { SyncBanner, VisitConnection } from './SyncBanner';
 
@@ -120,10 +121,10 @@ it('opens each kind of draft without accepting a proposal or sending a change', 
     [{ kind: 'new' }, 'New job', '/job/new'],
     [{ kind: 'site', id: 'j' }, 'Equipment', { pathname: '/job/[id]', params: { id: 'j' } }],
     [{ kind: 'job-repair', id: 'a' }, 'Repair report', { pathname: '/job/[id]/close', params: { id: 'a' } }],
-    [{ kind: 'reading', id: 'r' }, 'Reading', { pathname: '/session/[id]', params: { id: 'r', reading: 'resume' } }],
+    [{ kind: 'reading', id: 'r', cardSeq: 8 }, 'Reading', { pathname: '/session/[id]', params: { id: 'r', reading: '8' } }],
     [{ kind: 'session-repair', id: 's', manual: true }, 'Repair report', { pathname: '/session/[id]/close', params: { id: 's', manual: '1' } }],
     [{ kind: 'session-repair', id: 'g', manual: false }, 'Repair report', { pathname: '/session/[id]/close', params: { id: 'g' } }],
-  ] as const;
+  ] as const satisfies readonly [NonNullable<DraftSummary['target']>, string, unknown][];
   mockDrafts.mockResolvedValue([
     ...targets.map(([target], i) => ({ key: String(i), target, site: `Site ${i}`, step: target.kind === 'reading' ? 3 : null })),
     { key: 'damaged', target: null },
