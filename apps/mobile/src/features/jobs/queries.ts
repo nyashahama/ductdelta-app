@@ -5,7 +5,7 @@ import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { Asset, AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { cachedRead, pageImageBudgetBytes, type Cache } from '@/offline/cache';
-import { deletePageImages, downloadPageImage } from '@/offline/pageImages';
+import { deletePageImages, downloadPageImage, localPageImages } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
@@ -98,7 +98,8 @@ export function useAsset(id: string | null | undefined) {
  * oldest images beyond the budget, keeping this bundle's pages.
  */
 async function savePageImages(cache: Cache, pages: Page[]): Promise<void> {
-  const missing = new Set(await cache.pagesWithoutImages(pages.map((p) => p.id)));
+  const available = localPageImages();
+  const missing = new Set(await cache.pagesWithoutImages(pages.map((p) => p.id), uri => available.has(uri)));
   for (const page of pages) {
     if (!missing.has(page.id) || !page.image_url) {
       continue;

@@ -173,7 +173,18 @@ describe('Cache library', () => {
     const cache = await setup();
     await cache.putLibrary('tech', model, [page(1), page(2)], []);
     await cache.setPageImage(page(1).id, 'file:///cache/pages/1.png', 1000);
-    expect(await cache.pagesWithoutImages([page(1).id, page(2).id, 'missing'])).toEqual([page(2).id]);
+    expect(await cache.pagesWithoutImages([page(1).id, page(2).id, 'missing'], () => true)).toEqual([page(2).id]);
+  });
+
+  it('downloads a scan again after system cleanup removed it from the cache', async () => {
+    const cache = await setup();
+    await cache.putLibrary('tech', model, [page(1), page(2)], []);
+    await cache.setPageImage(page(1).id, 'file:///removed', 100);
+    await cache.setPageImage(page(2).id, 'file:///still-here', 200);
+    const needed = await cache.pagesWithoutImages([page(1).id, page(2).id], uri => uri === 'file:///still-here');
+    expect(needed).toEqual([page(1).id]);
+    expect(await cache.pageImageBytes()).toBe(200);
+    expect(await cache.page(page(1).id)).toMatchObject({ image_url: null, text: 'Page 1 text', warnings: ['Disconnect power'] });
   });
 
   it('evicts least recently used images until under budget, sparing pages in use', async () => {

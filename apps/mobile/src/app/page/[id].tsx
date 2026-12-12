@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { describeError, NetworkError } from '@/api/errors';
+import { describeError, NetworkError, recordUnavailable } from '@/api/errors';
 import { getPage } from '@/api/endpoints';
 import { useApi } from '@/auth/session';
 import { ZoomableImage } from '@/features/library/ZoomableImage';
@@ -13,7 +13,7 @@ import { useOnline } from '@/offline/network';
 import { Banner, Button, color, EmptyState, IconButton, Loading, SegmentedControl, shadow, space, Text } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
 
-type ViewedPage = Awaited<ReturnType<typeof getPage>> | (Omit<Awaited<ReturnType<typeof getPage>>, 'image_url'> & { image_url: string | null; offline: true });
+type ViewedPage = Awaited<ReturnType<typeof getPage>> | (Omit<Awaited<ReturnType<typeof getPage>>, 'image_url'> & { image_url: string | null; offline: true; saved: boolean });
 
 /** A cited manual page: zoomable scan, its text, and its warnings first. */
 export default function PageScreen() {
@@ -25,6 +25,7 @@ export default function PageScreen() {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<'page' | 'text' | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
   const cachedPage = useQuery({
     queryKey: ['page-is-saved', id],
     queryFn: async () => !!await cache.page(id),
@@ -41,20 +42,30 @@ export default function PageScreen() {
         }
       }
       const saved = await cache.page(id);
-      if (saved) return { ...saved, offline: true };
+      if (saved) return { ...saved, offline: true, saved: true };
       // A previously opened page may still be in memory even if the job's
       // prefetch did not include it. Only its text can be trusted offline.
       const opened = client.getQueryData<ViewedPage>(['page', id, true]);
-      if (opened) return { ...opened, image_url: null, offline: true };
+      if (opened) return { ...opened, image_url: null, offline: true, saved: false };
       throw new NetworkError('Page unavailable offline');
     },
     staleTime: 5 * 60_000,
   });
 
-  const data = page.data;
+  const data = recordUnavailable(page.error) ? undefined : page.data;
   const offline = !!data && 'offline' in data;
-  const image = data?.image_url;
-  const shown = tab ?? (image ? 'page' : 'text');
+  const saved = offline ? data.saved : cachedPage.data;
+  const scanFailed = !!failedImage && data?.image_url === failedImage;
+  const image = scanFailed ? null : data?.image_url;
+  const shown = image ? tab ?? 'page' : 'text';
+
+  async function retryScan() {
+    const result = await page.refetch();
+    if (result.isSuccess && !('offline' in result.data)) {
+      setFailedImage(null);
+      setTab('page');
+    }
+  }
 
   function goBack() {
     if (expanded) {
@@ -92,15 +103,20 @@ export default function PageScreen() {
           />
         ) : null}
         {data ? (
-          <>
+          <ScrollView contentContainerStyle={styles.reading}>
             <View style={styles.metadata}>
               <Text variant="footnote" tone="secondary" style={styles.mono}>{`PAGE ${data.number}`}</Text>
-              {offline || cachedPage.data ? <Text variant="subhead" tone="verified">Saved to phone</Text> : null}
+              {saved ? <Text variant="subhead" tone="verified">Saved to phone</Text> : null}
             </View>
             {offline ? (
               <Banner tone="offline" icon="cloud-off-outline" title={!image ? 'Showing page text offline.' : undefined}>
-                {image ? 'Available offline.' : 'Only the text is saved on this phone. Connect to view the scan.'}
+                {image ? 'Available offline.' : saved ? 'Only the text is available. Connect to view the scan.' : 'This copy is temporary. Reconnect before leaving the app to see the scan.'}
               </Banner>
+            ) : scanFailed ? (
+              <Banner tone="info" title="Scan unavailable">You can still read the page text.</Banner>
+            ) : null}
+            {online && (scanFailed || offline) ? (
+              <Button label="Retry scan" variant="quiet" icon="refresh" loading={page.isFetching} onPress={() => void retryScan()} />
             ) : null}
             {data.warnings.length > 0 ? (
               <Banner tone="safety" title="Warnings on this page">
@@ -119,9 +135,12 @@ export default function PageScreen() {
               />
             ) : null}
             {shown === 'page' && image ? (
-              <ZoomableImage source={offline ? { uri: image } : { uri: image, cacheKey: `page-${data.id}` }} label={`${data.document_title}, page ${data.number}`} expanded={expanded} />
+              <View style={styles.scan}>
+                <ZoomableImage source={offline ? { uri: image } : { uri: image, cacheKey: `page-${data.id}` }}
+                  label={`${data.document_title}, page ${data.number}`} expanded={expanded} onError={() => setFailedImage(image)} />
+              </View>
             ) : (
-              <ScrollView style={styles.textBox} contentContainerStyle={styles.textContent}>
+              <View style={styles.textBox}>
                 <Text variant="footnote" tone="action" style={styles.mono}>{data.document_title.toUpperCase()}</Text>
                 <View style={styles.paperRule} />
                 <Text variant={expanded ? 'title2' : 'callout'} selectable>
@@ -130,11 +149,11 @@ export default function PageScreen() {
                 <View style={styles.paperFoot}>
                   <Text variant="footnote" tone="secondary" style={styles.mono}>{`PAGE ${data.number}`}</Text>
                 </View>
-              </ScrollView>
+              </View>
             )}
-            <Button label={expanded ? 'Return to page' : 'Done reading'} size="large" block onPress={goBack} style={styles.action} />
-          </>
+          </ScrollView>
         ) : null}
+        {data ? <Button label={expanded ? 'Return to page' : 'Done reading'} size="large" block onPress={goBack} /> : null}
       </View>
     </View>
   );
@@ -145,9 +164,9 @@ const styles = StyleSheet.create({
   content: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: space.xxl, paddingTop: space.md, gap: space.md },
   metadata: { minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   mono: { fontFamily: 'GeistMono-500', fontWeight: 'normal', letterSpacing: 0.55 },
-  textBox: { flex: 1, backgroundColor: color.bg.canvas, borderRadius: 8, ...shadow.raised },
-  textContent: { flexGrow: 1, padding: 22, gap: 13 },
+  reading: { flexGrow: 1, gap: space.md, paddingBottom: space.md },
+  scan: { flexGrow: 1, minHeight: 240 },
+  textBox: { flexGrow: 1, padding: 22, gap: 13, backgroundColor: color.bg.canvas, borderRadius: 8, ...shadow.raised },
   paperRule: { height: 2, backgroundColor: color.text.primary },
   paperFoot: { marginTop: 'auto', paddingTop: space.md, borderTopColor: color.border.subtle, borderTopWidth: StyleSheet.hairlineWidth },
-  action: { marginTop: space.lg },
 });

@@ -164,16 +164,26 @@ export class Cache {
   }
 
   /** Of `ids`, the cached pages that have no image on the device yet. */
-  async pagesWithoutImages(ids: string[]): Promise<string[]> {
-    if (ids.length === 0) {
-      return [];
-    }
-    const rows = await this.store.all<{ id: string }>(
-      `SELECT id FROM cached_pages WHERE local_image_uri IS NULL AND id IN (${ids.map(() => '?').join(', ')})`,
-      ids,
-    );
-    const missing = new Set(rows.map((r) => r.id));
-    return ids.filter((id) => missing.has(id));
+  async pagesWithoutImages(ids: string[], exists: (uri: string) => boolean): Promise<string[]> {
+    if (!ids.length) return [];
+    return this.store.transaction(async db => {
+      if (!await ownsData(db, this.userId)) return [];
+      const missing = new Set<string>();
+      // Split large manuals so the query fits SQLite's bind limit.
+      for (let offset = 0; offset < ids.length; offset += 500) {
+        const batch = ids.slice(offset, offset + 500);
+        const rows = await db.getAllAsync<{ id: string; local_image_uri: string | null }>(
+          `SELECT id, local_image_uri FROM cached_pages WHERE id IN (${batch.map(() => '?').join(', ')})`, batch);
+        for (const row of rows) {
+          if (row.local_image_uri && exists(row.local_image_uri)) continue;
+          if (row.local_image_uri) {
+            await db.runAsync('UPDATE cached_pages SET local_image_uri = NULL, image_bytes = 0 WHERE id = ?', [row.id]);
+          }
+          missing.add(row.id);
+        }
+      }
+      return ids.filter(id => missing.has(id));
+    });
   }
 
   async setPageImage(id: string, uri: string, bytes: number): Promise<boolean> {

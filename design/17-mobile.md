@@ -427,7 +427,12 @@ details and local visit history. Label that history as incomplete.
 
 Manual results align fault codes and page numbers in the first column. Model filters
 apply to both online and saved results. Opening a page offline uses its local image
-or readable text, including when the online page was recently open. Safety notes use the full text column above
+or readable text, including when the online page was recently open. Keep the
+warnings and text readable when a scan fails. Offer to retry the scan online,
+distinguish a temporary in-memory copy from a saved page and restore missing
+scan files on the next download. Keep Done reading in reach at all text sizes.
+
+Safety notes use the full text column above
 the step and the conclusion. Day previews only the unanswered step, with
 safety notes above it. Do not repeat completed instructions while waiting for
 the next step or after an error. Keep the visit action above the tab bar

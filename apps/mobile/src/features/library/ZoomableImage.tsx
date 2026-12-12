@@ -20,7 +20,12 @@ function clamp(value: number, low: number, high: number): number {
  * A manual page you can pinch, drag and double-tap to zoom. Buttons do the
  * same for gloved hands and screen readers.
  */
-export function ZoomableImage({ source, label, expanded = false }: { source: ImageSource; label: string; expanded?: boolean }) {
+export function ZoomableImage({ source, label, expanded = false, onError }: {
+  source: ImageSource;
+  label: string;
+  expanded?: boolean;
+  onError: () => void;
+}) {
   const scale = useSharedValue(1);
   const startScale = useSharedValue(1);
   const x = useSharedValue(0);
@@ -116,6 +121,7 @@ export function ZoomableImage({ source, label, expanded = false }: { source: Ima
               contentFit="contain"
               accessibilityLabel={label}
               transition={150}
+              onError={onError}
               onLoad={(e) => setRatio(e.source.width > 0 && e.source.height > 0 ? e.source.width / e.source.height : null)}
             />
           </View>
