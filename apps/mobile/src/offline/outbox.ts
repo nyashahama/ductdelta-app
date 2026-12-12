@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { AssetSchema, type Problem } from '@/api/schemas';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
+import { siteDraftKey, type SiteChoice } from './siteDrafts';
 
 export type MutationMethod = 'POST' | 'PATCH';
 export type MutationStatus = 'pending' | 'syncing' | 'needs_attention';
@@ -38,6 +39,7 @@ export type MutationInput = {
 export type Submission = MutationInput & {
   /** Insert dependent writes in order, sharing the final change's resource. */
   before?: Omit<MutationInput, 'resourceId'>[];
+  siteDraft?: SiteChoice | null;
 };
 
 export type OutboxRow = {
@@ -83,7 +85,11 @@ export class Outbox {
   async enqueue(input: Submission): Promise<void> {
     const createdAt = this.now().toISOString();
     await this.store.transaction(async (db) => {
-      if (!await ownsData(db, this.userId)) throw new Error('Sign in again to save changes.');
+      if (!this.userId || !await ownsData(db, this.userId)) throw new Error('Sign in again to save changes.');
+      if (input.siteDraft && input.path === '/v1/jobs') {
+        await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)',
+          [siteDraftKey(this.userId, input.resourceId), JSON.stringify(input.siteDraft)]);
+      }
       for (const item of [...(input.before ?? []), input]) {
         await db.runAsync(
           `INSERT INTO outbox_mutations (user_id, id, resource_id, method, path, if_match, idempotency_key, body_json, unit_preview_json, created_at)
@@ -160,6 +166,11 @@ export class Outbox {
       if (saveResult) {
         const active = await db.getFirstAsync('SELECT 1 FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
         if (active) await saveResult(db);
+      } else if (this.userId) {
+        const job = await db.getFirstAsync<{ resource_id: string }>(
+          "SELECT resource_id FROM outbox_mutations WHERE user_id = ? AND id = ? AND path = '/v1/jobs'", [this.userId, id],
+        );
+        if (job) await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [siteDraftKey(this.userId, job.resource_id)]);
       }
       const files = await db.getAllAsync<{ local_uri: string }>('SELECT local_uri FROM local_attachments JOIN outbox_mutations ON mutation_id = id WHERE user_id = ? AND id = ?', [this.userId, id]);
       await db.runAsync('DELETE FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);

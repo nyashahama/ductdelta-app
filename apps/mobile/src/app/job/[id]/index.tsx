@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Asset } from '@/api/schemas';
 import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
-import { useSiteDraft } from '@/features/assets/siteDraft';
+import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
@@ -16,7 +16,7 @@ import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '
 
 export default function JobDetailScreen() {
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
-  const siteDraft = useSiteDraft(id);
+  const siteDraft = useSiteDrafts().data?.[id];
   const { query, view, actions, blocked } = useJobScreen(id);
   const online = useOnline();
   const submit = useSubmit();
@@ -92,7 +92,7 @@ export default function JobDetailScreen() {
     }
   }
 
-  const visitName = pendingAsset?.site_name ?? asset?.site_name ?? siteDraft?.name ?? unitName ?? 'Job details';
+  const visitName = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName ?? 'Job details';
   function identify(mode?: 'manual') {
     router.push({
       pathname: '/job/[id]/identify',

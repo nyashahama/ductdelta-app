@@ -8,6 +8,7 @@ import type { Asset, FaultCode, Page, Site } from '@/api/schemas';
 
 import { ownsData, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
+import { readSiteChoice, siteDraftKey, type SiteChoice } from './siteDrafts';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
@@ -58,6 +59,20 @@ export class Cache {
   async getMeta<T>(key: string): Promise<T | null> {
     const row = await this.store.first<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
     return row ? (JSON.parse(row.value) as T) : null;
+  }
+
+  siteDrafts(): Promise<Record<string, SiteChoice>> {
+    return this.store.write(async db => {
+      const sites: Record<string, SiteChoice> = {};
+      if (!this.userId || !await ownsData(db, this.userId)) return sites;
+      const prefix = siteDraftKey(this.userId);
+      const rows = await db.getAllAsync<{ key: string; value: string }>('SELECT key, value FROM sync_meta WHERE key GLOB ?', [prefix + '*']);
+      for (const row of rows) {
+        const choice = readSiteChoice(row.value);
+        if (choice) sites[row.key.slice(prefix.length)] = choice;
+      }
+      return sites;
+    });
   }
 
   async rememberDirectory(name: 'sites' | 'assets', items: Site[] | Asset[]) {

@@ -170,6 +170,45 @@ nameplate_video(video)
 if shots:
     os.makedirs(shots, exist_ok=True)
 
+def manual_visit(page, context):
+    step("keep a site through a restart and link equipment without signal")
+    page.goto(base + "/")
+    page.get_by_test_id("new-job").click(timeout=WAIT)
+    page.get_by_test_id("choose-site").click()
+    page.get_by_test_id("new-site").click()
+    site = "Orchard Lane Test Kitchen"
+    page.get_by_test_id("site-name").fill(site)
+    page.get_by_test_id("site-address").fill("2 Orchard Lane")
+    page.get_by_test_id("add-site").click()
+    page.get_by_test_id("reported-fault").fill("Poor airflow in kitchen")
+    page.get_by_test_id("create-job").click()
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    job_id = page.url.rsplit("/", 1)[-1]
+    page.reload()
+    expect(page.get_by_role("heading", name=site, exact=True).first).to_be_visible(timeout=WAIT)
+    context.set_offline(True)
+    page.get_by_role("button", name="Enter details manually").click()
+    expect(page.get_by_test_id("site-chosen")).to_contain_text(site, timeout=WAIT)
+    page.get_by_test_id("make").fill("Aurora")
+    page.get_by_test_id("model").fill("AR-48TC")
+    page.get_by_test_id("serial").fill("SYNTH-481")
+    page.get_by_test_id("save-unit").click()
+    expect(page.get_by_test_id("close-without-session")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("SYNTH-481", exact=True)).to_be_visible()
+    shot(page, "20c-manual-unit-offline")
+    audit(page, "manual unit offline")
+    page.go_back()
+    queued = page.get_by_test_id(f"job-{job_id}")
+    expect(queued).to_contain_text(site, timeout=WAIT)
+    expect(queued).to_contain_text("Waiting to send")
+    context.set_offline(False)
+    page.get_by_role("tab", name="Profile").click()
+    expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    _, job = api("GET", f"/v1/jobs/{job_id}", token)
+    assert job["asset"]["site_name"] == site and job["asset"]["serial"] == "SYNTH-481"
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -512,6 +551,8 @@ def field_day(page, context):
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
     shot(page, "20b-fix-record")
     audit(page, "fix record view")
+
+    manual_visit(page, context)
 
     step("create a job with no signal")
     page.goto(base + "/")

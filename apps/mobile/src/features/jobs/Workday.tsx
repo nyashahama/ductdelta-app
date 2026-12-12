@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
 import { useSignedIn } from '@/auth/session';
+import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { useOutboxRows } from '@/offline/useOutbox';
 
 import { resumeTarget, workday } from './day';
@@ -15,6 +16,7 @@ function useDayData() {
   const canSeeAll = user.role !== 'tech';
   const jobs = useJobs(canSeeAll ? scope : 'me');
   const { rows, loaded } = useOutboxRows();
+  const sites = useSiteDrafts();
   const merged = useMergedJobs(jobs.data?.items, rows);
   const { upcoming: scheduled, history } = workday(merged);
   const ids = [...scheduled.slice(0, 25), ...history.slice(0, 5)].filter(j => !j.local).map(j => j.id);
@@ -23,7 +25,9 @@ function useDayData() {
   useLibraryPrefetch(queries.map(q => q.data));
   const upcoming = scheduled.map(job => {
     const detail = details.get(job.id);
-    return detail && hasPendingClose(detail, rows) ? { ...job, pending: 'close' as const } : job;
+    const draftSite = !job.asset_id && !job.pendingAsset ? sites.data?.[job.id]?.name : undefined;
+    const item = draftSite ? { ...job, draftSite } : job;
+    return detail && hasPendingClose(detail, rows) ? { ...item, pending: 'close' as const } : item;
   });
   const active = loaded && upcoming.find(job => resumeTarget(job, details.get(job.id), user.id)?.kind === 'session');
   const last = history.find(job => job.status === 'closed' && job.assigned_to === user.id);

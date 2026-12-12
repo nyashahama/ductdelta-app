@@ -57,7 +57,7 @@ export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' |
   const keys: unknown[][] = [];
   switch (resource) {
     case 'jobs':
-      keys.push(['jobs'], ['job', id ?? row.resource_id]);
+      keys.push(['jobs'], ['job', id ?? row.resource_id], ['site-drafts']);
       break;
     case 'sessions':
       keys.push(['session', id ?? row.resource_id], ['job'], ['jobs']);

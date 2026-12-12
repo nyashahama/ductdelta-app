@@ -11,7 +11,8 @@ import { uuidv7 } from '@/api/ids';
 import type { AssetIdentification, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { matchesScan } from '@/features/assets/identification';
-import { useSiteDraft } from '@/features/assets/siteDraft';
+import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
@@ -19,7 +20,7 @@ import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import type { Submission, UnitPreview } from '@/offline/outbox';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, color, haptics, IconButton, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
+import { Banner, Button, Card, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
 type Phase =
@@ -32,7 +33,8 @@ const confident = 0.8;
 
 export default function Identify() {
   const { id, mode } = useLocalSearchParams<{ id: string; mode?: 'manual' }>();
-  const initialSite = useSiteDraft(id);
+  const sites = useSiteDrafts();
+  const initialSite = sites.data?.[id] ?? null;
   const api = useApi();
   const online = useOnline();
   const [saving, setSaving] = useState(false);
@@ -81,6 +83,8 @@ export default function Identify() {
   }
 
   if (!view) return blocked;
+  if (sites.isPending) return <Loading label="Checking site" />;
+  if (sites.isError && !sites.data) return <StorageUnavailable retry={() => void sites.refetch()} />;
 
   if (phase.step === 'camera') {
     return (

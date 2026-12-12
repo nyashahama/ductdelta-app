@@ -1,11 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
-import { siteDraftKey } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { useOnline } from '@/offline/network';
@@ -15,6 +14,7 @@ const quickFaults: [string, IconName][] = [['Not cooling', 'thermometer'], ['Poo
 
 export default function NewJob() {
   const submit = useSubmit();
+  const creating = useRef(false);
   const queries = useQueryClient();
   const online = useOnline();
   const [site, setSite] = useState<SiteChoice | null>(null);
@@ -23,24 +23,27 @@ export default function NewJob() {
   const [error, setError] = useState<string | null>(null);
 
   async function create() {
+    if (creating.current) return;
+    creating.current = true;
     setBusy(true);
     setError(null);
     const id = uuidv7();
     const reported = fault.trim();
     try {
       const outcome = await submit(
-        { id, resourceId: id, method: 'POST', path: '/v1/jobs', body: reported ? { id, reported_fault: reported } : { id } },
-        'Job saved on this phone. It will send when you are back online.',
+        { id, resourceId: id, method: 'POST', path: '/v1/jobs', siteDraft: site, body: reported ? { id, reported_fault: reported } : { id } },
+        'Job saved on this phone. Waiting to send.',
       );
       if (outcome.state === 'rejected') {
         setError(outcome.message);
         return;
       }
-      if (site) queries.setQueryData(siteDraftKey(id), site);
+      if (site) await queries.invalidateQueries({ queryKey: ['site-drafts'] });
       router.replace({ pathname: '/job/[id]', params: { id } });
     } catch (e) {
       setError(describeError(e));
     } finally {
+      creating.current = false;
       setBusy(false);
     }
   }
@@ -51,12 +54,11 @@ export default function NewJob() {
     }>
       {!online ? <Banner tone="offline">New work is saved on this phone.</Banner> : null}
       <Text variant="display" accessibilityRole="header">{online ? 'What’s happening?' : 'Reported issue'}</Text>
-      {online ? (
-        <View style={styles.site}>
-          <Text variant="subhead" tone="secondary">Site · optional</Text>
-          <SitePicker value={site} onChange={setSite} />
-        </View>
-      ) : null}
+      <View style={styles.site}>
+        <Text variant="subhead" tone="secondary">Site · optional</Text>
+        <SitePicker value={site} onChange={setSite} />
+        {site && <Text variant="footnote" tone="secondary">Saved on this phone with the job until you link equipment.</Text>}
+      </View>
       <TextField
         label="Reported issue"
         testID="reported-fault"

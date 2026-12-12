@@ -11,6 +11,7 @@ import { readingDraftKey } from '@/features/session/readingDraftStore';
 import type { DocumentTable } from './cache';
 import type { SqlDatabase } from './database';
 import { parseBody, type OutboxRow } from './outbox';
+import { siteDraftKey } from './siteDrafts';
 
 type Page<T> = { items: T[]; next_cursor?: string | null };
 type StoredPage<T> = { payload: Page<T>; savedAt: string };
@@ -55,6 +56,9 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
 
   async function saveJob(job: JobDetail, insert = false) {
     await put('cached_jobs', 'job', job);
+    if (job.asset_id || job.status === 'cancelled' || job.status === 'closed') {
+      await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [siteDraftKey(userId, job.id)]);
+    }
     const summary = JobSchema.parse(job);
     const mine = job.assigned_to === userId;
     const pages = await db.getAllAsync<{ key: string; value: string }>("SELECT key, value FROM sync_meta WHERE key GLOB 'doc:jobs:*'", []);

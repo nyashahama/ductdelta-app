@@ -4,12 +4,13 @@ import { StyleSheet, View } from 'react-native';
 import { listSites } from '@/api/endpoints';
 import type { Site } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import type { SiteChoice } from '@/offline/siteDrafts';
 import { useData } from '@/offline/DataProvider';
 import { Button, Card, color, Icon, PressableScale, radius, Sheet, space, Text, TextField } from '@/ui';
 
 import { DirectoryResults } from './DirectoryResults';
 
-export type SiteChoice = { kind: 'existing'; id: string; name: string; address?: string | null } | { kind: 'new'; name: string; address: string | null };
+export type { SiteChoice } from '@/offline/siteDrafts';
 
 /** Where the unit is installed: an existing site, or a new one made on this phone. */
 export function SitePicker({ value, onChange }: { value: SiteChoice | null; onChange: (site: SiteChoice) => void }) {

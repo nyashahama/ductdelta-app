@@ -5,7 +5,7 @@ import type { Asset, FixRecord, Job, JobDetail, SessionWithEvents } from '@/api/
 import { Cache } from './cache';
 import { cacheOwnerKey, prepare } from './database';
 import { nodeDatabase } from './nodeDatabase.testutil';
-import { Outbox, type MutationInput } from './outbox';
+import { Outbox, type Submission } from './outbox';
 import { saveReceipt } from './receipts';
 import { SyncEngine } from './sync';
 
@@ -21,7 +21,7 @@ async function setup() {
   await cache.putMeta(cacheOwnerKey, 'alex');
   const outbox = new Outbox(store, 'alex');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
-  async function replay(input: Partial<MutationInput>, body: unknown) {
+  async function replay(input: Partial<Submission>, body: unknown) {
     const engine = new SyncEngine({
       outbox, isOnline: () => true, schedule: () => () => undefined,
       transport: {
@@ -149,4 +149,32 @@ it('checks the created entity ID even when a site and a unit share the job’s d
   expect(await cache.getDoc('sites')).toMatchObject({ items: [{ name: 'Depot' }] });
   expect(await cache.get('cached_assets', 'a')).toMatchObject(asset);
   expect(await outbox.all()).toEqual([]);
+});
+
+it('preserves an unfinished site choice on this phone until the unit is linked or the job is cancelled', async () => {
+  const { store, cache, replay } = await setup();
+  const site = { kind: 'new' as const, name: 'Test Kitchen', address: '2 Orchard Lane' };
+  await replay({ siteDraft: site }, job);
+  const restored = new Cache(await prepare(store.db), 'alex');
+  expect(await restored.siteDrafts()).toEqual({ j: site });
+  expect(await cache.draftCount()).toBe(1);
+  expect(await new Cache(store, 'someone-else').siteDrafts()).toEqual({});
+  await replay({ method: 'PATCH', path: '/v1/jobs/j', body: { asset_id: 'a' } }, { ...job, version: 2, asset_id: 'a' });
+  expect(await restored.siteDrafts()).toEqual({});
+  await replay({ resourceId: 'second', body: { id: 'second' }, siteDraft: site }, { ...job, id: 'second' });
+  await replay({ path: '/v1/jobs/second/cancel', resourceId: 'second', body: {} },
+    { ...job, id: 'second', status: 'cancelled', version: 2 });
+  expect(await restored.siteDrafts()).toEqual({});
+  expect(await cache.draftCount()).toBe(0);
+});
+
+it('discards a rejected new job’s local site and keeps the other job’s site', async () => {
+  const { cache, outbox } = await setup();
+  const site = { kind: 'existing' as const, name: 'Bakery', id: 'b' };
+  for (const id of ['j', 'k']) {
+    await outbox.enqueue({ id, resourceId: id, method: 'POST', path: '/v1/jobs', body: { id }, siteDraft: site });
+  }
+  await outbox.needsAttention('j', 403, null, 'Rejected');
+  await outbox.discard('j');
+  expect(await cache.siteDrafts()).toEqual({ k: site });
 });

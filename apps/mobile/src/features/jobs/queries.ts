@@ -15,6 +15,7 @@ import { pendingUnits, type PendingAsset } from './jobView';
 export type JobListItem = Job & {
   local?: 'waiting' | 'rejected';
   pendingAsset?: PendingAsset;
+  draftSite?: string;
   /** A cancellation or close-out saved on this phone, still waiting to send. */
   pending?: 'cancel' | 'close';
 };

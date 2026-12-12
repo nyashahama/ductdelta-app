@@ -334,7 +334,11 @@ uses the same visit across Day, Library and Profile. The jobs selector shows
 the queue. The Day shortcut resumes the current diagnosis or opens its conclusion.
 History lists past visits. Each list can request more jobs in pages of 50.
 The other tabs keep a shortcut to the active visit or today’s latest report.
-New job is always available from the dock. Pending cancellations and closures
+New job is always available from the dock. Online or offline, a site
+choice is a local draft until equipment is linked. Save the choice with
+the job in one transaction, show it on Day and prefill it on the equipment
+form across restarts. Remove it on confirmed assignment or cancellation,
+discard of the new job, or explicit sign-out. Pending cancellations and closures
 stay in the queue until the server responds. A pending close blocks resuming
 the visit, including when the close was submitted through the session endpoint.
 A lead or admin can see team jobs. Only the assignee gets a shortcut to

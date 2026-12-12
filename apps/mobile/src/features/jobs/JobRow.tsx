@@ -10,7 +10,7 @@ import type { JobListItem } from './queries';
 
 export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Cached<JobDetail>; onPress: () => void }) {
   const unit = job.pendingAsset ?? detail?.asset;
-  const site = unit?.site_name;
+  const site = unit?.site_name ?? job.draftSite;
   const fault = job.reported_fault?.trim();
   const title = site || fault || equipmentName(unit) || 'New job';
   const subtitle = (site && fault) || equipmentName(unit) || (job.asset_id ? 'Equipment linked' : 'Unit not identified');
