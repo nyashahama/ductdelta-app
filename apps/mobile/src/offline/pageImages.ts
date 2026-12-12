@@ -55,14 +55,19 @@ export async function reconcilePageImages(store: LocalStore): Promise<void> {
     await store.transaction(async db => {
       const pages = await db.getAllAsync<{ id: string; local_image_uri: string }>(
         'SELECT id, local_image_uri FROM cached_pages WHERE local_image_uri IS NOT NULL', []);
+      // The OS may reclaim the whole folder. Avoid one native round trip
+      // per missing scan while Day is waiting for the database to open.
+      const repairs = new Map<string, string | null>();
       for (const { id, local_image_uri: old } of pages) {
         const uri = files.get(name(old));
-        if (!uri) {
-          await db.runAsync('UPDATE cached_pages SET local_image_uri = NULL, image_bytes = 0 WHERE id = ?', [id]);
-        } else {
-          files.delete(name(old));
-          if (uri !== old) await db.runAsync('UPDATE cached_pages SET local_image_uri = ? WHERE id = ?', [uri, id]);
-        }
+        files.delete(name(old));
+        if (uri !== old) repairs.set(id, uri ?? null);
+      }
+      if (repairs.size) {
+        await db.runAsync(`UPDATE cached_pages AS page
+          SET local_image_uri = repair.value,
+              image_bytes = CASE WHEN repair.value IS NULL THEN 0 ELSE page.image_bytes END
+          FROM json_each(?) AS repair WHERE page.id = repair.key`, [JSON.stringify(Object.fromEntries(repairs))]);
       }
     });
     deletePageImages([...files.values()]);

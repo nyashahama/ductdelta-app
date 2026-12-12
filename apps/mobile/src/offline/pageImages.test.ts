@@ -81,6 +81,22 @@ it('reconciles interrupted writes and moved or missing files before the cache op
   expect([...mockContents.keys()]).toEqual([dir + first + '.png', dir + 'another-file.txt', 'file:///cache/Camera/' + first + '.jpg']);
 });
 
+it('clears a large reclaimed cache in bulk before opening Day, retaining the text and warnings', async () => {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'tech');
+  await cache.putMeta('owner_user_id', 'tech');
+  const page = { document_id: 'manual', document_title: 'Fan', kind: 'procedure' as const, text: 'Service', warnings: ['Isolate'], image_url: '' };
+  const pages = Array.from({ length: 480 }, (_, i) => ({ ...page, id: `p${i + 1}`, number: i + 1 }));
+  await cache.putLibrary('tech', 'model', pages, []);
+  await store.db.runAsync("UPDATE cached_pages SET local_image_uri = 'file:///old/pages/' || id || '.png', image_bytes = 100000", []);
+  const writes = jest.spyOn(store.db, 'runAsync');
+  await reconcilePageImages(store);
+  const count = writes.mock.calls.length;
+  expect(await cache.pageImageBytes()).toBe(0);
+  expect(await cache.page('p480')).toMatchObject({ image_url: null, warnings: ['Isolate'], text: 'Service' });
+  expect(count).toBeLessThan(5);
+});
+
 it('keeps page text on a partial download and retries only the missing scan', async () => {
   const store = await prepare(nodeDatabase());
   const cache = new Cache(store, 'tech');

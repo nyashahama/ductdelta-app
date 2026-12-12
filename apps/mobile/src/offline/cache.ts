@@ -283,9 +283,8 @@ export class Cache {
       // Each response contains the full page and citation set for this model.
       await db.runAsync('DELETE FROM cached_model_pages WHERE equipment_model_id = ?', [equipmentModelId]);
       const pageIds = new Set([...pages.map((p) => p.id), ...faultCodes.map((c) => c.page_id)]);
-      for (const id of pageIds) {
-        await db.runAsync('INSERT OR IGNORE INTO cached_model_pages VALUES (?, ?)', [equipmentModelId, id]);
-      }
+      await db.runAsync('INSERT OR IGNORE INTO cached_model_pages SELECT ?, value FROM json_each(?)',
+        [equipmentModelId, JSON.stringify([...pageIds])]);
       // Codes belong to a page, including when two models share that page.
       // Replace the full set, including codes removed from a revised page.
       await db.runAsync(`DELETE FROM cached_fault_codes
@@ -293,20 +292,27 @@ export class Cache {
            OR page_id NOT IN (SELECT page_id FROM cached_model_pages)`, [equipmentModelId]);
       const retired = await db.getAllAsync<{ local_image_uri: string | null }>(
         'DELETE FROM cached_pages WHERE id NOT IN (SELECT page_id FROM cached_model_pages) RETURNING local_image_uri', []);
-      for (const page of pages) {
+      // Bound native round trips without binding more than 900 parameters
+      // or making another copy of a whole manual in memory.
+      const batchSize = 100;
+      for (let offset = 0; offset < pages.length; offset += batchSize) {
+        const batch = pages.slice(offset, offset + batchSize);
         await db.runAsync(
           `INSERT INTO cached_pages (id, document_id, equipment_model_id, document_title, number, kind, text, warnings_json, last_accessed_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           VALUES ${batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}
            ON CONFLICT (id) DO UPDATE SET text = excluded.text, warnings_json = excluded.warnings_json,
              document_title = excluded.document_title, kind = excluded.kind, number = excluded.number`,
-          [page.id, page.document_id, equipmentModelId, page.document_title, page.number, page.kind, page.text, JSON.stringify(page.warnings), now],
+          batch.flatMap(page => [page.id, page.document_id, equipmentModelId, page.document_title, page.number,
+            page.kind, page.text, JSON.stringify(page.warnings), now]),
         );
       }
-      for (const fc of faultCodes) {
+      for (let offset = 0; offset < faultCodes.length; offset += batchSize) {
+        const batch = faultCodes.slice(offset, offset + batchSize);
         await db.runAsync(
           `INSERT OR REPLACE INTO cached_fault_codes (id, equipment_model_id, code, meaning, probable_causes_json, page_id, document_title, page_number)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [fc.id, equipmentModelId, fc.code, fc.meaning, JSON.stringify(fc.probable_causes), fc.page_id, fc.document_title, fc.page_number],
+           VALUES ${batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
+          batch.flatMap(fc => [fc.id, equipmentModelId, fc.code, fc.meaning, JSON.stringify(fc.probable_causes),
+            fc.page_id, fc.document_title, fc.page_number]),
         );
       }
       await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [
@@ -458,16 +464,18 @@ export class Cache {
       meaning: string;
       probable_causes_json: string;
       page_id: string;
+      document_id: string | null;
       document_title: string;
       page_number: number;
     }>(
-      `SELECT * FROM cached_fault_codes WHERE (? IS NULL OR code LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\')
+      `SELECT c.*, (SELECT p.document_id FROM cached_pages p WHERE p.id = c.page_id) AS document_id
+       FROM cached_fault_codes c WHERE (? IS NULL OR code LIKE ? ESCAPE '\\' OR meaning LIKE ? ESCAPE '\\')
        AND (? IS NULL OR page_id IN (${modelPages})) ORDER BY code COLLATE NOCASE, page_number, id LIMIT ?`,
       [like, like, like, modelId, modelId, like === null ? -1 : 20],
     );
     return codes.map((c) => ({
       id: c.id,
-      document_id: '',
+      document_id: c.document_id ?? '',
       document_title: c.document_title,
       page_id: c.page_id,
       page_number: c.page_number,

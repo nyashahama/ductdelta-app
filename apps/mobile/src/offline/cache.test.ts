@@ -63,6 +63,24 @@ async function setup() {
 }
 
 describe('Cache library', () => {
+  it('saves a long manual without holding the phone queue for one native write per row', async () => {
+    const cache = await setup();
+    const pages = Array.from({ length: 480 }, (_, i) => page(i + 1, `Fan ${i + 1}: 5 µF at 25°C`));
+    const last = { ...pages[479]!, warnings: ['Check "A" first', 'Line 1\nLine 2'] };
+    pages[479] = last;
+    const codes = pages.map(p => ({
+      ...code, id: `fault-${p.number}`, code: `ERR-${p.number}`, page_id: p.id, page_number: p.number,
+    }));
+    const writes = jest.spyOn(cache.db, 'runAsync');
+    await cache.putLibrary('tech', model, pages, codes);
+    const count = writes.mock.calls.length;
+    expect(await cache.recentLibrary(model, null)).toBe(true);
+    expect(await cache.listSavedPages(model)).toHaveLength(480);
+    expect(await cache.page(last.id)).toMatchObject({ warnings: last.warnings, text: last.text });
+    expect((await cache.searchOffline('ERR-480', model)).faultCodes).toEqual([codes[479]]);
+    expect(count).toBeLessThan(24);
+  });
+
   it('skips only a recent, complete manual for this technician, including after reopening', async () => {
     const cache = await setup();
     expect(await cache.recentLibrary(model, null)).toBe(false);

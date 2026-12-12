@@ -277,7 +277,10 @@ CREATE TABLE sync_meta (
   only when no other saved model references them. Retry failed downloads on
   reconnect. Give concurrent downloads separate files, even if two models
   share the page. Keep one complete file for the page. On restart, clear
-  missing references and remove abandoned scans in the app's page folder.
+  missing references in bulk and remove abandoned scans in the app's page
+  folder. Save page text and fault codes in bounded batches in the same
+  transaction. Keep the source document ID with a saved code when its page
+  is available. Large manuals must not require a native call for each row.
   A failed or empty download must never mark a page as saved in full.
   The unit manual offers a retry and warns about stale saved pages.
 - Browse one saved manual at a time. Keep the selected title, page count
