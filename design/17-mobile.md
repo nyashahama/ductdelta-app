@@ -487,7 +487,10 @@ A report from History returns there. Other reports can open the linked job.
 Show transcript events only for the report's own session and job.
 If a review, edit deadline or newer report prevents a save, keep the current
 text on screen. Explain why and offer to copy the edits before opening the
-latest report. Never overwrite another editor’s changes. Retrying an unchanged
+latest report. When another editor has saved, show the newer report alongside
+the unsaved fields. A version conflict can supply the saved copy even when
+a follow-up read fails. Check that the job, unit, session and report match.
+Never overwrite another editor’s changes. Retrying an unchanged
 edit after a lost reply uses the same idempotency key.
 
 Open a direct link without previous screens and the back arrow returns to

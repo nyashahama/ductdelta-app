@@ -1,9 +1,19 @@
-import type { FixRecord, FixRecordInput, User } from '@/api/schemas';
+import { FixRecordSchema, type FixRecord, type FixRecordInput, type User } from '@/api/schemas';
 
 import { fixFromDraft, rowKey, toFixInput, type FixForm } from './fixForm';
 
 export type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
 export type FixPatch = Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>;
+
+// A 412 may include the current record even if the connection drops before a
+// refresh. Never copy a different visit's data into the report being edited.
+export function newerReport(original: FixRecord, response: unknown): FixRecord | undefined {
+  const parsed = FixRecordSchema.safeParse(response);
+  if (!parsed.success) return;
+  const next = parsed.data;
+  if (next.id === original.id && next.job_id === original.job_id && next.asset_id === original.asset_id
+    && (next.session_id ?? null) === (original.session_id ?? null) && next.version > original.version) return next;
+}
 
 export function canEditFix(record: EditAccess, user: Pick<User, 'id' | 'role'>, now = Date.now()): boolean {
   return user.role === 'lead' || user.role === 'admin'

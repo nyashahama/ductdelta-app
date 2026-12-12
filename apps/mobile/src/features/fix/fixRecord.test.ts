@@ -1,6 +1,6 @@
 import type { FixRecord } from '@/api/schemas';
 
-import { canEditFix, editSummary, fixFromRecord, toFixPatch } from './fixRecord';
+import { canEditFix, editSummary, fixFromRecord, newerReport, toFixPatch } from './fixRecord';
 
 const record = {
   id: 'record',
@@ -45,4 +45,15 @@ test('editing a report preserves the parts and refrigerant and leaves immutable 
     parts_used: record.parts_used,
     refrigerant: record.refrigerant,
   });
+});
+
+test('a conflict can only supply a newer complete copy of the report being edited', () => {
+  const original = { ...record, asset_id: 'unit', job_id: 'visit', session_id: 'session',
+    fsm_summary: 'Summary', confirmed_at: '2026-12-11T12:00:00Z', version: 1, outcome: 'unknown' } satisfies FixRecord;
+  const latest = { ...original, version: 2, action: 'Work added by another editor' };
+  expect(newerReport(original, latest)).toEqual(latest);
+  for (const invalid of [null, original, { ...latest, action: 1 }, { ...latest, id: 'another' },
+    { ...latest, job_id: 'other visit' }, { ...latest, asset_id: 'other unit' }, { ...latest, session_id: null }]) {
+    expect(newerReport(original, invalid)).toBeUndefined();
+  }
 });

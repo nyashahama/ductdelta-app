@@ -10,7 +10,7 @@ import { useApi, useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
 import { ServiceSummary, useServiceSummary } from '@/features/fix/ServiceSummary';
 import { RepairDetails } from '@/features/fix/RepairDetails';
-import { refForParts } from '@/features/fix/fixRecord';
+import { RepairFields } from '@/features/fix/RepairFields';
 import { useCanEditFix } from '@/features/fix/useCanEditFix';
 import { useAsset } from '@/features/jobs/queries';
 import { deriveSession } from '@/features/session/model';
@@ -19,21 +19,9 @@ import { useSessionQuery } from '@/features/session/useSessionLive';
 import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Divider, EmptyState, ListRow, Loading, Screen, SectionHeader, space, Tag, Text } from '@/ui';
+import { Banner, Button, color, EmptyState, ListRow, Loading, Screen, SectionHeader, space, Tag, Text } from '@/ui';
 import { equipmentName, outcomeLook } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
-
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <>
-      <View style={styles.field}>
-        <Text variant="subhead" tone="secondary" style={styles.label}>{label}</Text>
-        <Text variant="subhead" selectable style={styles.value}>{value}</Text>
-      </View>
-      <Divider />
-    </>
-  );
-}
 
 export default function FixRecordScreen() {
   const { calendarDate, relativeTime } = useWorkTime();
@@ -144,15 +132,7 @@ export default function FixRecordScreen() {
         </View>
         {evidence && <RepairEvidence evidence={evidence} notes={fix.notes} />}
         {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(fix._offline.savedAt).toLowerCase()}.`}</Banner> : null}
-        <View>
-          <Field label="Work completed" value={fix.action} />
-          {fix.parts_used.length ? <Field label="Parts" value={refForParts(fix.parts_used)} /> : null}
-          {fix.fault_codes?.length ? <Field label="Fault codes" value={fix.fault_codes.join(' · ')} /> : null}
-          {fix.refrigerant.map((entry, index) => (
-            <Field key={`${entry.refrigerant}-${index}`} label={entry.refrigerant} value={`${entry.recovered_lb} lb recovered · ${entry.charged_lb} lb charged`} />
-          ))}
-          {fix.notes ? <Field label="Service notes" value={fix.notes} /> : null}
-        </View>
+        <RepairFields fix={fix} />
         {fix.session_id ? (
           <ListRow icon="message-text-outline" title="Session transcript" subtitle={transcript ? `${steps.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}` : undefined} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
         ) : null}
@@ -166,9 +146,6 @@ export default function FixRecordScreen() {
 
 const styles = StyleSheet.create({
   head: { alignItems: 'flex-start', gap: space.md },
-  field: { flexDirection: 'row', alignItems: 'baseline', gap: space.lg, minHeight: 54, paddingVertical: space.lg },
-  label: { flex: 2 },
-  value: { flex: 3, fontFamily: 'Geist-600', textAlign: 'right' },
   step: { flexDirection: 'row', gap: space.md, borderBottomColor: color.border.subtle, borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: space.lg },
   stepNumber: { backgroundColor: color.info.bg, borderRadius: 12, width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   stepText: { flex: 1, gap: space.xs, alignItems: 'flex-start' },
