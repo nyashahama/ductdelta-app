@@ -595,7 +595,9 @@ taken by the technician are submitted as evidence.
 Retain camera alternatives when access is denied. Recheck access on return
 from system settings. Explain when the camera is still opening. Allow a
 retry in place on failure and keep Photos and manual entry available.
-The web camera shows the full, unmirrored frame.
+Release the camera and torch while choosing a saved photo. Wait for
+the camera to be ready again if the picker is cancelled. The web camera
+shows the full, unmirrored frame.
 Show the whole nameplate during review. Let the technician enlarge it, zoom
 and return to the same corrections. Decode the source resolution in the
 zoom viewer for both pages and nameplates. The server bounds rendered pages

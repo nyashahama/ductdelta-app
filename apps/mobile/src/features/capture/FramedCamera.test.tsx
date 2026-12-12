@@ -25,6 +25,8 @@ jest.mock('react-native-reanimated', () => ({
   useSharedValue: () => ({ set: jest.fn() }), useReducedMotion: () => true, useAnimatedStyle: () => ({}),
 }));
 
+beforeEach(() => { mockPermission.mockReturnValue({ granted: false, canAskAgain: true }); });
+
 it('explains a slow camera, keeps alternatives available and retries a failed start', async () => {
   mockPermission.mockReturnValue({ granted: true, canAskAgain: true });
   await render(<FramedCamera title="Scan" layout="nameplate" hint="Fit the label"
@@ -45,7 +47,22 @@ it('explains a slow camera, keeps alternatives available and retries a failed st
   expect(screen.getByText('Fit the label')).toBeVisible();
 });
 
-beforeEach(() => { mockPermission.mockReturnValue({ granted: false, canAskAgain: true }); });
+it('releases the lens while the gallery is open and restarts it when the picker is cancelled', async () => {
+  mockPermission.mockReturnValue({ granted: true, canAskAgain: true });
+  let cancel!: () => void;
+  jest.mocked(pickPhoto).mockImplementationOnce(() => new Promise(resolve => { cancel = () => resolve(null); }));
+  await render(<FramedCamera title="Scan" layout="nameplate" hint="Fit the label"
+    onManual={jest.fn()} onCaptured={jest.fn()} onClose={jest.fn()} />);
+  await fireEvent(screen.getByTestId('preview'), 'cameraReady');
+  await fireEvent.press(screen.getByLabelText('Photos'));
+  expect(screen.queryByTestId('preview')).toBeNull();
+  expect(screen.getByTestId('shutter')).toBeDisabled();
+  await act(async () => cancel());
+  expect(screen.getByTestId('preview')).toBeTruthy();
+  expect(screen.getByTestId('shutter')).toBeDisabled();
+  await fireEvent(screen.getByTestId('preview'), 'cameraReady');
+  expect(screen.getByTestId('shutter')).toBeEnabled();
+});
 
 it('releases the prepared copy if a photo finishes after the technician chose manual entry', async () => {
   let complete!: (photo: CapturedPhoto) => void;

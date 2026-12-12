@@ -33,7 +33,9 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const [permission, requestPermission, getPermission] = useCameraPermissions();
   const focused = useIsFocused();
   const foreground = useAppActive();
-  const visible = focused && foreground;
+  const [source, setSource] = useState<'camera' | 'library' | null>(null);
+  const busy = source !== null;
+  const visible = focused && foreground && source !== 'library';
   const refreshOnReturn = useRef(false);
   const [ready, setReady] = useState(false);
   const [mountFailed, setMountFailed] = useState(false);
@@ -43,7 +45,6 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     if (!instance) setReady(false);
   }, []);
   const [torch, setTorch] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
   const nameplate = layout === 'nameplate';
@@ -85,11 +86,17 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const onClose = () => { selecting.current = null; close(); };
   function onManual() { selecting.current = null; manual?.(); }
 
-  async function choosePhoto(acquire: () => Promise<CapturedPhoto | null>) {
+  async function choosePhoto(from: 'camera' | 'library', acquire: () => Promise<CapturedPhoto | null>) {
     if (!focused || selecting.current) return;
     const attempt = Symbol();
     selecting.current = attempt;
-    setBusy(true);
+    setSource(from);
+    // Some Android pickers leave the activity visible. Release the camera
+    // before opening the picker and while decoding the selected image.
+    if (from === 'library') {
+      setReady(false);
+      setTorch(false);
+    }
     setError(null);
     try {
       const photo = await acquire();
@@ -104,7 +111,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     } finally {
       if (!selecting.current || selecting.current === attempt) {
         selecting.current = null;
-        setBusy(false);
+        setSource(null);
       }
     }
   }
@@ -112,7 +119,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   function capture() {
     const lens = camera.current;
     if (!lens || !ready) return;
-    return choosePhoto(async () => {
+    return choosePhoto('camera', async () => {
       haptics.firm();
       flash.set(withSequence(withTiming(0.85, { duration: 60 }), withTiming(0, { duration: 260 })));
       const shot = await lens.takePictureAsync({ quality: 1, exif: false });
@@ -125,11 +132,11 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     });
   }
 
-  const library = () => choosePhoto(pickPhoto);
+  const library = () => choosePhoto('library', pickPhoto);
 
   const topBar = (
     <View style={[styles.topBar, nameplate && styles.nameplateTopBar, { paddingTop: insets.top + space.sm }]}>
-      {focused && <StatusBar style="light" />}
+      {focused && (Platform.OS === 'android' ? <StatusBar hidden style="dark" /> : <StatusBar style="light" />)}
       <IconButton icon={nameplate ? "arrow-left" : "close"} label="Close camera" tone="inverse" onPress={onClose} testID="camera-close" />
       <Text variant="headline" tone="inverse" chrome>
         {title}
