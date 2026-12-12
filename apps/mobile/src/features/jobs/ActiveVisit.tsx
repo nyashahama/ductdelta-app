@@ -14,7 +14,7 @@ import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Button, color, Icon, palette, PressableScale, Tag, Text } from '@/ui';
 import { equipmentName } from '@/ui/format';
-import { Photo } from '@/ui/Photo';
+import { captionShade, Photo } from '@/ui/Photo';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 import { useWorkday } from './Workday';
@@ -94,7 +94,6 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
       <View style={[styles.hero, small && styles.smallHero, { minHeight: heroHeight - top, paddingTop: 8 }]}>
         <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.sky} />
-        <View style={styles.shade} />
         <View style={styles.tools}>
           <PressableScale style={styles.jobs} accessibilityRole="button" accessibilityLabel="View all jobs" onPress={() => setOverview(true)}>
             <Icon name="layers" size={19} /><Text variant="smallStrong" chrome>{queueLabel}</Text><Icon name="chevron-down" size={17} />
@@ -106,6 +105,8 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
         <PressableScale style={styles.site} onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })}
           accessibilityRole="button" accessibilityLabel={[`Job details for ${name}`, equipment !== name && equipment,
             job.external_ref, offline ? `Offline. ${offlineDetail}` : savedVisit && 'Saved visit'].filter(Boolean).join('. ')}>
+          {/* The first 25 dp are already on the opaque status pill. */}
+          <View pointerEvents="none" style={[captionShade, { top: -40 }]} />
           <View style={[styles.meta, styles.status]} accessibilityLiveRegion="polite">
             {offline ? (
               <>
@@ -183,11 +184,10 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.white },
   action: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 10 },
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', flexGrow: 1 },
-  hero: { backgroundColor: palette.blue900, justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 50, gap: 24 },
+  hero: { overflow: 'hidden', backgroundColor: palette.blue900, justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 50, gap: 24 },
   smallHero: { gap: 12 },
   sky: { position: 'absolute', left: 0, right: 0, top: 0, height: 84, backgroundImage: 'linear-gradient(to bottom, rgba(255,255,255,.93), rgba(255,255,255,.71) 42%, rgba(255,255,255,0))' },
-  shade: { ...StyleSheet.absoluteFill, backgroundImage: 'linear-gradient(to bottom, rgba(18,25,41,0) 26%, rgba(18,25,41,.7) 56%, rgba(18,25,41,.91) 72%, #121929)' },
-  tools: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  tools: { zIndex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   jobs: { minHeight: 48, backgroundColor: palette.white, paddingHorizontal: 14, gap: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 25 },
   avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center' },
   site: { paddingHorizontal: 4, gap: 5 },

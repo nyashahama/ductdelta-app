@@ -557,6 +557,9 @@ Designed for direct outdoor rooftop sunlight and gloved hands (`03-quality.md`, 
 | `type.body` / `type.reading` / `type.title1` | 17 / 30 / 30 pt | Local Geist faces with Geist Mono for short labels. Fixed controls cap scaling at 1.5× |
 | `radius.card` / `radius.button` / `radius.sheet` | 20 / 16 / 24 dp | Corners |
 
+Keep white captions at 7:1 or higher even over the lightest part of a
+photo. Align the shading with the first line of text so a longer site or
+larger type does not move the letters into an unshaded area.
 `tokens.test.ts` fails the build if any text pair drops below 7:1. Motion uses
 Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
 Show the step, safety notices, sync state and matching unit immediately.

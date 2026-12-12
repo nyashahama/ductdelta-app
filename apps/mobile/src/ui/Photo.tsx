@@ -4,6 +4,13 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { color } from './tokens';
 
+// Anchor the fade to the caption. A percentage of the photo height can
+// leave wrapped headings over the brightest part of the picture.
+export const captionShade: ViewStyle = {
+  position: 'absolute', left: -32, right: -32, top: -64, bottom: -56,
+  backgroundImage: `linear-gradient(to bottom, rgba(18,25,41,0), ${color.photoShade} 64px, ${color.offline.bg})`,
+};
+
 // The Studio source artwork has four equal 3:2 panels. Keep the crop centred
 // on one panel even when the phone rotates or a card changes height.
 const offsets = { unit: [0, 0], filter: [1, 0], site: [1, 1] } as const;

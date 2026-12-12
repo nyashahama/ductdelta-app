@@ -31,6 +31,7 @@ export const color = {
   info: { bg: palette.blue50, border: palette.blue200, text: palette.blue900 },
   offline: { bg: '#121929', text: '#FFFFFF' },
   overlay: 'rgba(10, 20, 15, 0.45)',
+  photoShade: '#121929BD',
 } as const;
 
 export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32, huge: 48 } as const;

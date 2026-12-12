@@ -346,7 +346,7 @@ export default function JobDetailScreen() {
 const styles = StyleSheet.create({
   hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
   compact: { minHeight: 172 },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(18, 25, 41, 0.62)' },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: color.photoShade },
   serial: { gap: space.xs },
   issue: { gap: space.sm, alignItems: 'flex-start' },
   head: { gap: space.sm, padding: space.lg },

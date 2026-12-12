@@ -12,7 +12,7 @@ import { useWorkday } from '@/features/jobs/Workday';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Icon, IconButton, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
-import { Photo } from '@/ui/Photo';
+import { captionShade, Photo } from '@/ui/Photo';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -39,9 +39,9 @@ function VisitSummary({ compact }: { compact: boolean }) {
       <PressableScale testID={`job-${current.id}`} accessibilityRole="button" accessibilityLabel={'Open visit at ' + name}
         onPress={() => setOverview(false)} style={[styles.visit, compact && styles.compactVisit]}>
         <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
-        <View style={styles.shade} />
         <View style={styles.onSite}><Tag label={repair ? 'Repair draft' : 'In progress'} tone={repair ? 'brand' : 'verified'} icon={repair ? 'pencil-outline' : 'circle-medium'} /></View>
         <View style={styles.bottom}>
+          <View pointerEvents="none" style={captionShade} />
           <View style={styles.copy}>
             <Text variant={compact ? 'title3' : 'title1'} tone="inverse" numberOfLines={3}>{name}</Text>
             <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{issue && issue !== name ? issue : 'Diagnosis in progress'}</Text>
@@ -129,9 +129,9 @@ export default function Jobs() {
           onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
           accessibilityRole="button" accessibilityLabel={['Next visit', label.title, label.subtitle, label.state].filter(Boolean).join('. ')}>
           <Photo kind="site" backdrop style={StyleSheet.absoluteFill} />
-          <View style={styles.shade} />
           <View style={styles.onSite}><Tag label={label.state ?? 'Next visit'} tone="brand" /></View>
           <View style={styles.bottom}>
+            <View pointerEvents="none" style={captionShade} />
             <View style={styles.copy}>
               <Text variant={compact ? 'title3' : 'title2'} tone="inverse" numberOfLines={3}>{label.title}</Text>
               <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{label.subtitle}</Text>
@@ -171,8 +171,7 @@ const styles = StyleSheet.create({
   check: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.verified.text },
   compactVisit: { gap: 18, minHeight: 147, padding: 10 },
   visit: { minHeight: 221, padding: 14, gap: 58, borderRadius: 22, overflow: 'hidden', backgroundColor: color.offline.bg, justifyContent: 'space-between' },
-  shade: { ...StyleSheet.absoluteFill, backgroundImage: 'linear-gradient(to bottom, rgba(18,25,41,0) 11%, rgba(18,25,41,.75) 52%, rgba(18,25,41,.88) 75%, #121929)' },
-  onSite: { alignSelf: 'flex-start', borderRadius: 17, backgroundColor: palette.white },
+  onSite: { zIndex: 1, alignSelf: 'flex-start', borderRadius: 17, backgroundColor: palette.white },
   bottom: { padding: 4, flexDirection: 'row', alignItems: 'center', gap: 12 },
   jump: { width: 48, height: 48, borderRadius: 24, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center' },
   next: { minHeight: 190, gap: 54, justifyContent: 'space-between', backgroundColor: color.offline.bg, borderRadius: 22, overflow: 'hidden', padding: 14, marginBottom: 4 },
