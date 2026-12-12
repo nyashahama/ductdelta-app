@@ -1103,7 +1103,9 @@ value to its own line before breaking the step label.
 Leave instructions and warnings visible while looking for a saved reading.
 Open the keypad only once the phone can restore its value or has confirmed
 there is none. If the lookup fails, offer Check again and keep the draft
-intact. Never show Synced while the reading is still unknown.
+intact. If Day cannot read the draft, let the technician retry on the
+step preview. Continue visit still opens the instructions. Never show
+Synced while the reading is still unknown.
 
 The reading editor names the measurement above its blank readout. The unit
 selector sits below the digits. On short phones with large text, use a

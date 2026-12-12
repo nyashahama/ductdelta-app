@@ -62,7 +62,9 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     detail: isPending ? '' : 'Open the visit to retry.', action: 'Open visit',
   };
   const card = preview.card;
-  const { data: draft } = useReadingDraft(sessionId, card?.kind === 'test' ? card.seq : undefined);
+  const lookup = useReadingDraft(sessionId, card?.kind === 'test' ? card.seq : undefined);
+  const failed = card?.kind === 'test' && lookup.isError;
+  const draft = failed ? undefined : lookup.data;
   const value = draft ? parseReading(draft.text) : null;
   const reading = draft && value !== null ? { value, unit: draft.unit } : null;
   const gauge = readingGauge(card?.expected, reading, reading?.unit);
@@ -90,6 +92,12 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     : Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12)));
   const titleSize = visitHeading(name, (Math.min(width, 720) - 48) / fontScale,
     small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero');
+  const task = failed ? {
+    label: 'Check again for a reading draft', onPress: () => void lookup.refetch(),
+  } : draft ? {
+    label: 'Edit draft reading',
+    onPress: () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: String(draft.cardSeq) } }),
+  } : { label: preview.title + '. ' + preview.detail, onPress: proceed };
   const content = (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} testID={`job-${job.id}`}>
       <View style={[styles.hero, small && styles.smallHero, { minHeight: heroHeight - top, paddingTop: 8 }]}>
@@ -133,18 +141,19 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
       <View style={[styles.panel, (small || width < 375) && styles.compact]}>
         {(!offline || attention) && <SyncBanner refusedReport={current?.refusedReport} />}
         {card && card.safety.length > 0 && <SafetyNote card={card} />}
-        <PressableScale testID="visit-preview" style={[styles.task, small && { padding: 14, gap: 4 }]} onPress={draft
-          ? () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: String(draft.cardSeq) } }) : proceed}
-          accessibilityRole="button" accessibilityLabel={draft ? 'Edit draft reading' : preview.title + '. ' + preview.detail}>
+        <PressableScale testID="visit-preview" style={[styles.task, small && { padding: 14, gap: 4 }]} onPress={task.onPress}
+          disabled={card?.kind === 'test' && lookup.isPending} accessibilityRole="button" accessibilityLabel={task.label}
+          accessibilityHint={failed ? preview.title : undefined}>
           <View style={styles.line}>
-            <Text tone="action" variant="kicker" style={styles.shrink}>
-              {number ? String(number).padStart(2, '0') + '    /    ' : ''}{card?.kind === 'test' ? measurement : card?.kind ?? 'Diagnosis'}
+            <Text tone="action" variant="kicker">
+              {number ? String(number).padStart(2, '0') + ' / ' : ''}{card?.kind === 'test' ? measurement : card?.kind ?? 'Diagnosis'}
             </Text>
-            {draft ? <View style={styles.badge}><Icon name="pencil-outline" size={14} tint={color.action.primary} /><Text tone="action" variant="footnote">Draft</Text></View>
+            {failed ? <Tag tone="unverified" icon="refresh" label="Try again" />
+              : draft ? <View style={styles.badge}><Icon name="pencil-outline" size={14} tint={color.action.primary} /><Text tone="action" variant="footnote">Draft</Text></View>
               : <Tag tone="brand" label={concluded ? 'Ready' : 'In progress'} />}
           </View>
           <Text variant={small ? 'title3' : 'title2'}>{preview.title}</Text>
-          {draft && reading ? <>
+          {failed ? <Text tone="secondary">Couldn’t check for a draft on this phone.</Text> : draft && reading ? <>
             <View style={[styles.reading, small && { minHeight: 50 }]}>
               <Text variant="display" numberOfLines={1} adjustsFontSizeToFit style={styles.shrink}>{draft.text}</Text>
               <Text variant="smallStrong" tone="secondary">{unitLabel(draft.unit)}</Text>
@@ -206,7 +215,7 @@ const styles = StyleSheet.create({
   needle: { position: 'absolute', width: 4, height: 24, marginLeft: -2, top: 5, backgroundColor: color.action.primary },
   dot: { width: 10, height: 10, borderRadius: 5, marginLeft: -3, marginTop: -4, backgroundColor: color.action.primary },
   tickLabel: { position: 'absolute', width: 76, top: 32, marginLeft: -38 },
-  line: { flexDirection: 'row', gap: 8, justifyContent: 'space-between', alignItems: 'center' },
+  line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 4, justifyContent: 'space-between', alignItems: 'center' },
   row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 9 },
   grow: { flex: 1 },
   shrink: { flexShrink: 1 },
