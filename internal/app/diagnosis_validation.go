@@ -97,7 +97,7 @@ func validateTechPayload(kind domain.EventKind, data json.RawMessage) error {
 		}
 		bySeq := p.CorrectsSeq != nil && *p.CorrectsSeq > 0 && p.CorrectsEventID == nil
 		byID := p.CorrectsEventID != nil && validV7(*p.CorrectsEventID) && p.CorrectsSeq == nil
-		if bySeq || byID {
+		if (bySeq || byID) && (p.ExpectedResultID == nil || validV7(*p.ExpectedResultID)) {
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(p.Replacement, &fields); err != nil {
 				break

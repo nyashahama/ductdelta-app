@@ -26,6 +26,8 @@ func TestValidateTechEventBoundary(t *testing.T) {
 		{domain.EventConclusionAccepted, `{"v":1,"card_seq":-1}`, domain.ErrValidation},
 		{domain.EventConclusionRejected, `{"v":1,"card_seq":6}`, domain.ErrValidation},
 		{domain.EventCorrection, `{"v":1,"corrects_event_id":"01999724-7596-7707-8a20-fd53f31d5d08","replacement":{"v":1,"for_card_seq":2,"text":"Yes"}}`, nil},
+		{domain.EventCorrection, `{"v":1,"corrects_seq":3,"expected_result_id":"01999724-7596-7707-8a20-fd53f31d5d08","replacement":{"v":1,"for_card_seq":2,"text":"Yes"}}`, nil},
+		{domain.EventCorrection, `{"v":1,"corrects_seq":3,"expected_result_id":"00000000-0000-0000-0000-000000000000","replacement":{"v":1,"for_card_seq":2,"text":"Yes"}}`, domain.ErrValidation},
 		{domain.EventCorrection, `{"v":1,"corrects_seq":3,"replacement":{"v":1,"for_card_seq":2,"text":"Yes"}}`, nil},
 		{domain.EventCorrection, `{"v":1,"corrects_seq":3,"corrects_event_id":"01999724-7596-7707-8a20-fd53f31d5d08","replacement":{"v":1,"for_card_seq":2,"text":"Yes"}}`, domain.ErrValidation},
 		{domain.EventCorrection, `{"v":1,"corrects_event_id":"00000000-0000-0000-0000-000000000000","replacement":{"v":1,"for_card_seq":2,"text":"Yes"}}`, domain.ErrValidation},

@@ -97,6 +97,13 @@ client's types are generated from or tested against it.
 | Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
 
+A phone correcting a result sends the ID of the effective reading, answer or
+correction in `expected_result_id`. This is in addition to `corrects_seq` or
+`corrects_event_id`, which identifies the original result. The server checks
+the expectation under the session lock after recognizing exact retries.
+A changed result returns `409 invalid_transition` on direct writes and the
+corresponding item failure in a sync batch. Older clients may omit this field.
+
 `GET /v1/sessions/{id}/events/{event}/photos/{number}` returns an oriented
 JPEG or PNG with camera metadata removed. Number photos from 1, in the
 order of the symptom photos. A separate photo event has just photo 1.

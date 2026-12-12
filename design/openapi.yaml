@@ -1905,6 +1905,9 @@ components:
               description: Original reading or answer ID when its server sequence is not yet known.
       properties:
         v: { const: 1 }
+        expected_result_id:
+          $ref: '#/components/schemas/Id'
+          description: ID of the original result or most recent correction seen by the technician. A different current result returns 409.
         replacement:
           oneOf:
             - { $ref: '#/components/schemas/ReadingPayload' }

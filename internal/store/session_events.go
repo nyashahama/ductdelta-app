@@ -85,22 +85,30 @@ func resolveCorrection(event *domain.Event, events []domain.Event) error {
 	if err := json.Unmarshal(event.Payload, &input); err != nil {
 		return domain.ErrBadRequest
 	}
-	if input.CorrectsEventID == nil {
-		return nil
-	}
-	if input.CorrectsSeq != nil {
+	if (input.CorrectsSeq == nil) == (input.CorrectsEventID == nil) {
 		return domain.ErrValidation
 	}
-	for _, original := range events {
-		if original.ID == *input.CorrectsEventID && (original.Kind == domain.EventReading || original.Kind == domain.EventAnswer) {
-			payload, err := json.Marshal(domain.CorrectionPayload{
-				PayloadVersion: input.PayloadVersion, CorrectsSeq: original.Seq, Replacement: input.Replacement,
-			})
-			event.Payload = payload
-			return err
+	resolved := domain.CorrectionPayload{PayloadVersion: input.PayloadVersion, Replacement: input.Replacement}
+	if input.CorrectsSeq != nil {
+		resolved.CorrectsSeq = *input.CorrectsSeq
+	}
+	// Resolve references, but leave the current-value check to the reducer.
+	// An accepted write can be retried even after another correction.
+	for _, prior := range events {
+		if input.CorrectsEventID != nil && *input.CorrectsEventID == prior.ID &&
+			(prior.Kind == domain.EventReading || prior.Kind == domain.EventAnswer) {
+			resolved.CorrectsSeq = prior.Seq
+		}
+		if input.ExpectedResultID != nil && *input.ExpectedResultID == prior.ID {
+			resolved.ExpectedResultSeq = prior.Seq
 		}
 	}
-	return domain.ErrInvalidTransition
+	if resolved.CorrectsSeq <= 0 || (input.ExpectedResultID != nil && resolved.ExpectedResultSeq == 0) {
+		return domain.ErrInvalidTransition
+	}
+	payload, err := json.Marshal(resolved)
+	event.Payload = payload
+	return err
 }
 
 func conclusionCard(event *domain.Event, row sessionRow) error {

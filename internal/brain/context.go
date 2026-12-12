@@ -72,6 +72,7 @@ func labelResult(steps map[int64]json.RawMessage, event domain.Event, payload ma
 		payload["event_seq"], _ = json.Marshal(event.Seq)
 	case domain.EventCorrection:
 		ref = payload["corrects_seq"]
+		delete(payload, "expected_result_seq")
 	default:
 		return
 	}

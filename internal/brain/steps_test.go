@@ -60,7 +60,7 @@ func TestConversationIdentifiesTheCorrectedFindingAfterAnotherCheck(t *testing.T
 		{Seq: 6, Kind: domain.EventAnswer, Payload: json.RawMessage(`{"v":1,"for_card_seq":5,"choice":"Yes"}`)},
 		{Seq: 7, Kind: domain.EventStepCard, Payload: json.RawMessage(`{"step_number":3,"card":{"kind":"inspect"}}`)},
 		{Seq: 8, Kind: domain.EventCorrection, Payload: json.RawMessage(`{"v":1,"corrects_seq":3,"replacement":{"for_card_seq":2,"quantity":{"value":4,"unit":"uF"}}}`)},
-		{Seq: 9, Kind: domain.EventCorrection, Payload: json.RawMessage(`{"v":1,"corrects_seq":3,"replacement":{"for_card_seq":2,"quantity":{"value":4.5,"unit":"uF"}}}`)},
+		{Seq: 9, Kind: domain.EventCorrection, Payload: json.RawMessage(`{"v":1,"corrects_seq":3,"expected_result_seq":8,"replacement":{"for_card_seq":2,"quantity":{"value":4.5,"unit":"uF"}}}`)},
 		{Seq: 10, Kind: domain.EventCorrection, Payload: json.RawMessage(`{"v":1,"corrects_seq":6,"replacement":{"for_card_seq":5,"choice":"No"}}`)},
 	}
 	before := conversation(Context{}, events[:5])
@@ -88,6 +88,9 @@ func TestConversationIdentifiesTheCorrectedFindingAfterAnotherCheck(t *testing.T
 		var r result
 		if !ok || json.Unmarshal([]byte(raw), &r) != nil {
 			t.Fatalf("bad result: %q", after[i].Text)
+		}
+		if strings.Contains(raw, "expected_result_seq") {
+			t.Fatalf("included a write precondition as an observation: %s", raw)
 		}
 		return r
 	}

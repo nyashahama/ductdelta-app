@@ -362,4 +362,47 @@ func TestOfflineCorrectionTargetsTheOriginalEvent(t *testing.T) {
 			t.Fatalf("expected correction of event 4, got %s: %v", updated.Events[4].Payload, err)
 		}
 	}
+
+	// Another device was editing the original answer while the first
+	// correction was in flight. Do not let a stale retry overwrite it.
+	next := "01999724-7596-7707-8a20-fd53f31d5d10"
+	guarded := func(expected string) string {
+		return fmt.Sprintf(`{"v":1,"corrects_seq":4,"expected_result_id":"%s","replacement":{"v":1,"for_card_seq":2,"text":"Checked twice"}}`, expected)
+	}
+	nextID, _ := domain.ParseEventID(next)
+	request := domain.Event{ID: nextID, Kind: domain.EventCorrection, Payload: json.RawMessage(guarded(change))}
+	if _, err := f.sessions.Append(ctx, f.lead, session, request); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("non-owner edited a result: %v", err)
+	}
+	if _, err := f.sessions.Append(ctx, f.other, session, request); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign tenant edited a result: %v", err)
+	}
+	for _, stale := range []string{answer, note, next} {
+		if _, err := add(next, domain.EventCorrection, guarded(stale)); !errors.Is(err, domain.ErrInvalidTransition) {
+			t.Fatalf("stale result overwrote a correction: %v", err)
+		}
+	}
+	current, err := add(next, domain.EventCorrection, guarded(change))
+	if err != nil || !current.Created || len(current.Events) != 6 || current.State.EffectiveFindings()[0].Text != "Checked twice" {
+		t.Fatalf("correction after review: events=%d, %v", len(current.Events), err)
+	}
+	// Offline clients may know only the event IDs. A second correction
+	// depends on the first, while both still target the same original.
+	final := "01999724-7596-7707-8a20-fd53f31d5d11"
+	offline := func(expected string) string {
+		return fmt.Sprintf(`{"v":1,"corrects_event_id":"%s","expected_result_id":"%s","replacement":{"v":1,"for_card_seq":2,"text":"Final"}}`, answer, expected)
+	}
+	if _, err := add(final, domain.EventCorrection, offline(change)); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("stale offline correction: %v", err)
+	}
+	if _, err := add(final, domain.EventCorrection, offline(next)); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := add(next, domain.EventCorrection, guarded(change))
+	if err != nil || replay.Created || len(replay.Events) != 7 || replay.State.EffectiveFindings()[0].Text != "Final" {
+		t.Fatalf("an accepted retry must leave the newer value intact: %v", err)
+	}
+	if _, err := add(next, domain.EventCorrection, guarded(answer)); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("changed precondition on a retry: %v", err)
+	}
 }
