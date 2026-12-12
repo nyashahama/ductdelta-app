@@ -186,7 +186,10 @@ CREATE TABLE sync_meta (
   least-recently-accessed `cached_pages` images (ties by `id`) not belonging to currently
   open assigned jobs until under 250 MB. The web build keeps page text only.
   Each model refresh replaces its fault codes and pages. Remove scans and text
-  only when no other saved model references them.
+  only when no other saved model references them. Retry failed downloads on
+  reconnect. The unit manual offers a retry and warns about stale saved pages.
+  If live search fails temporarily, keep the model and search text, identify
+  results from this phone and allow the technician to retry online.
 - Lists that can grow without bound (jobs, unit service history) use `FlatList` with
   `windowSize` 7 for low-RAM devices. Library search (the API returns at most 20 hits)
   and a session's step history, which stays short in practice, render in a `ScrollView`.

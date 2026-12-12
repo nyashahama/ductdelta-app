@@ -3,10 +3,11 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 
-import { describeError } from '@/api/errors';
+import { describeError, retryableRead } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
-import type { EquipmentModel, FaultCode } from '@/api/schemas';
+import type { Asset, EquipmentModel, FaultCode } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { useLibraryPrefetch } from '@/features/jobs/queries';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, PressableScale, Screen, Sheet, space, Text, TextField } from '@/ui';
@@ -77,9 +78,10 @@ type LibraryProps = {
   savedOnly?: boolean;
   todaysModels?: Model[];
   fixedModel?: Model;
+  unit?: Asset;
 };
 
-export function LibraryContent({ savedOnly, todaysModels = [], fixedModel }: LibraryProps) {
+export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, unit }: LibraryProps) {
   const api = useApi();
   const { cache } = useData();
   const online = useOnline();
@@ -97,6 +99,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel }: Lib
     void client.invalidateQueries({ queryKey: ['library-saved'] });
   }, [client]));
 
+  const [download] = useLibraryPrefetch([unit]);
   const visitModel = todaysModels[0];
   const quickModels = !online || searchingView ? todaysModels : [];
   const browseModel = model ?? (savedOnly ? undefined : visitModel);
@@ -114,25 +117,26 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel }: Lib
     queryFn: ({ signal }) => searchLibrary(api, term, model?.id, signal),
     staleTime: 60_000,
   });
+  const fallback = liveSearch && term.length >= 2 && onlineResults.isError && retryableRead(onlineResults.error);
+  const searchSaved = !liveSearch || fallback;
   const savedResults = useQuery({
     queryKey: ['library-offline', term, model?.id ?? null],
-    enabled: !liveSearch && term.length >= 1,
+    enabled: searchSaved && term.length >= 1,
     queryFn: () => cache.searchOffline(term, model?.id),
   });
 
   const settled = q.trim() === term;
-  const onlineMatches = settled && liveSearch && term.length >= 2 ? onlineResults.data : undefined;
-  const offlineMatches = settled && !liveSearch && term ? savedResults.data : undefined;
+  const onlineMatches = settled && !searchSaved && onlineResults.isSuccess && term.length >= 2 ? onlineResults.data : undefined;
+  const offlineMatches = settled && searchSaved && term ? savedResults.data : undefined;
   const resultCount = onlineMatches
     ? onlineMatches.fault_codes.length + onlineMatches.parts.length + onlineMatches.hits.length
     : offlineMatches ? offlineMatches.faultCodes.length + offlineMatches.pages.length : undefined;
-  const activeSearch = liveSearch ? onlineResults : savedResults;
+  const activeSearch = searchSaved ? savedResults : onlineResults;
 
   function leaveSearch() {
     input.current?.blur();
     setSearchingView(false);
     setQ('');
-    if (savedOnly) router.setParams({ saved: '' });
   }
 
   return (
@@ -141,7 +145,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel }: Lib
         <Text variant="title2" accessibilityRole="header" testID="manual-model">{fixedModel.label}</Text>
       ) : searchingView || savedOnly ? (
         <View style={styles.searchHeader}>
-          <IconButton icon="arrow-left" label="Back to library" onPress={leaveSearch} />
+          <IconButton icon="arrow-left" label="Back to library" onPress={() => savedOnly ? router.setParams({ saved: '' }) : leaveSearch()} />
           <Text accessibilityRole="header" variant="bodyStrong" align="center" style={styles.flex}>{savedOnly ? 'Saved pages' : 'Search'}</Text>
           <View style={styles.trailing}>
             {online ? <IconButton icon="tune-variant" label="Filter by model" onPress={() => setPicking(true)} testID="model-filter" /> : null}
@@ -172,8 +176,24 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel }: Lib
         <Banner tone="offline" title="Offline">Searching the pages and fault codes saved on this phone.</Banner>
       ) : null}
 
+      {online && download?.isError && !q.trim() ? (
+        <View>
+          <Banner tone="info" title="Manual download failed">
+            {first ? 'These saved pages may be out of date.' : 'You can still search online. Retry to keep a copy on this phone.'}
+          </Banner>
+          {retryableRead(download.error) ? (
+            <Button label="Retry download" variant="quiet" icon="refresh" loading={download.isFetching} onPress={() => void download.refetch()} />
+          ) : null}
+        </View>
+      ) : null}
       {q.trim() ? (
         <View style={styles.results}>
+          {settled && fallback ? (
+            <View>
+              <Banner tone="info" title="Online search unavailable">Showing results from saved pages on this phone.</Banner>
+              <Button label="Retry online search" variant="quiet" icon="refresh" loading={onlineResults.isFetching} onPress={() => void onlineResults.refetch()} />
+            </View>
+          ) : null}
           {activeSearch.isFetching || q.trim() !== term ? <ActivityIndicator color={color.action.primary} /> : null}
           {!activeSearch.isFetching && liveSearch && term.length === 1 ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
           {activeSearch.error ? <Banner tone="danger">{describeError(activeSearch.error)}</Banner> : null}
@@ -227,9 +247,9 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel }: Lib
             <Button label="View saved pages" variant="quiet" block onPress={() => router.setParams({ saved: '1' })} />
           ) : null}
         </View>
-      ) : references.isPending ? (
+      ) : references.isPending || (online && download?.isFetching) ? (
         <ActivityIndicator color={color.action.primary} />
-      ) : references.error ? (
+      ) : online && download?.isError ? null : references.error ? (
         <Banner tone="danger">{describeError(references.error)}</Banner>
       ) : (
         <EmptyState

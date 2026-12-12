@@ -22,7 +22,7 @@ function useDayData() {
   const ids = [...scheduled.slice(0, 25), ...history.slice(0, 5)].filter(j => !j.local).map(j => j.id);
   const queries = useJobDetails(ids);
   const details = new Map(queries.map((q, i) => [ids[i]!, q.data]));
-  useLibraryPrefetch(queries.map(q => q.data));
+  useLibraryPrefetch(queries.map(q => q.data?.asset));
   const upcoming = scheduled.map(job => {
     const detail = details.get(job.id);
     const draftSite = !job.asset_id && !job.pendingAsset ? sites.data?.[job.id]?.name : undefined;

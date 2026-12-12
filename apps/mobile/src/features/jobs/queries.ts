@@ -1,12 +1,13 @@
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
-import type { AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
+import type { Asset, AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { cachedRead, pageImageBudgetBytes, type Cache } from '@/offline/cache';
 import { deletePageImages, downloadPageImage } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
+import { useOnline } from '@/offline/network';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 
 import { distinctJobs } from './day';
@@ -152,49 +153,36 @@ export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): Job
   return useMemo(() => mergeJobs(server, rows), [server, rows]);
 }
 
-/**
- * Saves manual pages and fault codes for the units on today's jobs, so the
- * library works on a roof with no signal. Runs once per set of units.
- */
-export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
+// The bundle has no per-page model IDs. Use one representative asset per
+// model and share the request between Day and the unit's manual screen.
+export function useLibraryPrefetch(assets: (Asset | null | undefined)[]) {
   const { user } = useSignedIn();
   const api = useApi();
   const { cache } = useData();
+  const online = useOnline();
   const client = useQueryClient();
-  const done = useRef(new Set<string>());
-  const assets = details
-    .map((d) => d?.asset)
-    .filter((a): a is NonNullable<JobDetail['asset']> => !!a && !!a.equipment_model_id && a.has_manuals);
-  const key = assets
-    .map((a) => a.id)
-    .sort()
-    .join(',');
-  useEffect(() => {
-    const fresh = assets.filter((a) => !done.current.has(a.id)).slice(0, 50);
-    if (fresh.length === 0) {
-      return;
+  const models = new Map<string, string>();
+  for (const asset of assets) {
+    if (asset?.equipment_model_id && asset.has_manuals && !models.has(asset.equipment_model_id)) {
+      models.set(asset.equipment_model_id, asset.id);
     }
-    fresh.forEach((a) => done.current.add(a.id));
-    // The bundle does not say which model a page belongs to, so ask per model.
-    const byModel = new Map<string, string[]>();
-    for (const a of fresh) {
-      byModel.set(a.equipment_model_id!, [...(byModel.get(a.equipment_model_id!) ?? []), a.id]);
-    }
-    for (const [model, ids] of byModel) {
-      prefetchLibrary(api, ids)
-        .then(async (bundle) => {
-          const retired = await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes);
-          if (retired) {
-            deletePageImages(retired);
-            void client.invalidateQueries({ queryKey: ['library-offline'] });
-            void client.invalidateQueries({ queryKey: ['library-saved'] });
-            void client.invalidateQueries({ queryKey: ['page-is-saved'] });
-            await savePageImages(cache, bundle.pages);
-          }
-        })
-        .catch(() => ids.forEach((id) => done.current.delete(id)));
-    }
-    // `key` captures the asset set; `assets` is rebuilt each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, api, cache, client, user.id]);
+  }
+  return useQueries({
+    queries: [...models].map(([model, id]) => ({
+      queryKey: ['library-download', user.id, model],
+      enabled: online,
+      staleTime: 5 * 60_000,
+      queryFn: async () => {
+        const bundle = await prefetchLibrary(api, [id]);
+        const retired = await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes);
+        if (!retired) return 0;
+        deletePageImages(retired);
+        for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
+          void client.invalidateQueries({ queryKey: [key] });
+        }
+        await savePageImages(cache, bundle.pages);
+        return bundle.pages.length;
+      },
+    })),
+  });
 }

@@ -21,5 +21,5 @@ export default function Manual() {
     return <RecordUnavailable title="Manual not available" message="Check the unit details for a matching manual." jobId={jobId} />;
   }
   const model = { id: asset.equipment_model_id, label: equipmentName(asset) || 'Unit manual' };
-  return <LibraryContent key={model.id} fixedModel={model} />;
+  return <LibraryContent key={model.id} fixedModel={model} unit={asset} />;
 }

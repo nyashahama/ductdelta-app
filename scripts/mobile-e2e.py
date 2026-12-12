@@ -279,6 +279,8 @@ def field_day(page, context):
     page.get_by_test_id("code").fill(wrong_code)
     expect(page.get_by_text("Enter the newest code sent to the address above.")).to_be_visible()
     expect(page.get_by_text(day["tech_email"], exact=True)).to_be_visible()
+    prefetch = "**/v1/library/prefetch?*"
+    page.route(prefetch, lambda route: route.abort("internetdisconnected"))
     page.get_by_test_id("code").fill(newest_code)
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
     closed_job = page.get_by_text("Weak cooling in the afternoon", exact=True)
@@ -295,6 +297,12 @@ def field_day(page, context):
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="Service manual", exact=True).click()
     expect(page.get_by_test_id("manual-model")).to_contain_text("Aurora Comfort AR-48", timeout=WAIT)
+    retry_manual = page.get_by_role("button", name="Retry download", exact=True)
+    expect(retry_manual).to_be_visible(timeout=9000)
+    page.unroute(prefetch)
+    with page.expect_response(prefetch) as saved:
+        retry_manual.click()
+    assert saved.value.ok
     expect(page.get_by_text("AR-48 Service Manual", exact=True).first).to_be_visible(timeout=WAIT)
     with page.expect_request("**/v1/library/search?*") as requested:
         page.get_by_test_id("library-search").fill("E7")
@@ -306,6 +314,18 @@ def field_day(page, context):
     expect(fault_code).to_be_visible(timeout=WAIT)
     shot(page, "03a-unit-manual")
     audit(page, "manual for this equipment")
+    broken_search = "**/v1/library/search?*"
+    page.route(broken_search, lambda route: route.abort("internetdisconnected"))
+    page.get_by_test_id("library-search").fill("fan")
+    retry_search = page.get_by_role("button", name="Retry online search", exact=True)
+    expect(retry_search).to_be_visible(timeout=9000)
+    expect(fault_code).to_be_visible(timeout=WAIT)
+    shot(page, "03b-recovered-search")
+    page.unroute(broken_search)
+    with page.expect_response(broken_search) as recovered:
+        retry_search.click()
+    assert recovered.value.ok
+    expect(retry_search).to_have_count(0, timeout=WAIT)
     page.go_back()
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
     context.set_offline(True)

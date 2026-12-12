@@ -32,7 +32,7 @@ export function SearchField({ input, label, onFocus, onChange, ...props }: Props
 
 const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingLeft: 13, paddingRight: 6,
-    backgroundColor: color.bg.surface, borderWidth: 2, borderColor: 'transparent', borderRadius: 16 },
+    backgroundColor: color.bg.surface, borderWidth: 2, borderColor: 'transparent', borderRadius: 16, overflow: 'hidden' },
   focus: { borderColor: color.border.focus },
   input: { ...type.body, flex: 1, minWidth: 0, minHeight: 52, paddingVertical: space.sm, outlineWidth: 0, outlineColor: 'transparent', color: color.text.primary },
 });
