@@ -43,10 +43,12 @@ function useDayData() {
     if (detail && hasPendingAbandon(detail, rows)) return { ...item, pending: 'abandon' as const };
     return detail && hasPendingClose(detail, rows) ? { ...item, pending: 'close' as const } : item;
   });
-  const active = loaded && !failed && upcoming.find(job => resumeTarget(job, details.get(job.id), user.id)?.kind === 'session');
+  const active = upcoming.find(job => resumeTarget(job, details.get(job.id), user.id)?.kind === 'session');
   const last = history.find(job => job.status === 'closed' && job.assigned_to === user.id);
   const recent = last?.closed_at && isToday(last.closed_at) ? last : undefined;
-  const current = active || recent;
+  // A queued close can change which visit is current. Do not advertise a
+  // previous service report while the phone is still checking that queue.
+  const current = loaded && !failed ? active ?? recent : undefined;
   const detail = current && details.get(current.id);
   const target = current && resumeTarget(current, detail, user.id);
   function resume() {

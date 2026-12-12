@@ -9,9 +9,11 @@ import { Cache, cacheOwnerKey, type JobPage } from '@/offline/cache';
 import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
+import { useWorkday, WorkdayProvider } from './Workday';
 import { useDayManuals, useJob, useJobDetails, useJobs, usePastVisits } from './queries';
 
 const mockScans = jest.fn();
+const mockOutbox = { all: jest.fn() };
 const mockPrefetch = jest.fn();
 const mockPage = jest.fn();
 const mockVisit = jest.fn();
@@ -19,7 +21,7 @@ const mockSession = jest.fn();
 const mockReport = jest.fn();
 let mockCache: Cache;
 let mockStore: Awaited<ReturnType<typeof prepare>>;
-jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+jest.mock('expo-router', () => ({ useIsFocused: () => true, useFocusEffect: () => undefined }));
 jest.mock('@/api/endpoints', () => ({
   prefetchLibrary: () => mockPrefetch(), listJobs: () => mockPage(), getJob: () => mockVisit(),
   getSession: () => mockSession(), getFixRecord: () => mockReport(),
@@ -27,7 +29,10 @@ jest.mock('@/api/endpoints', () => ({
 jest.mock('@/auth/session', () => ({
   useApi: () => ({}), useSignedIn: () => ({ user: { id: 'tech', role: 'tech' } }),
 }));
-jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache, store: mockStore }) }));
+jest.mock('@/offline/DataProvider', () => ({
+  useData: () => ({ cache: mockCache, store: mockStore, outbox: mockOutbox }),
+  useSyncState: () => ({ pending: 0, needsAttention: 0 }),
+}));
 jest.mock('@/offline/pageImages', () => ({ localPageImages: () => mockScans(), deletePageImages: () => undefined }));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
 
@@ -37,6 +42,7 @@ const job = {
 };
 
 async function setup() {
+  mockOutbox.all.mockReset();
   mockScans.mockReset();
   mockPrefetch.mockReset();
   mockPage.mockReset();
@@ -53,6 +59,29 @@ async function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   return { client, wrapper };
 }
+
+it('waits for saved changes before choosing between a current visit and an earlier report', async () => {
+  const { wrapper: Queries } = await setup();
+  const now = new Date().toISOString();
+  const earlier = { ...job, id: 'earlier', status: 'closed', closed_at: now, fix_record_id: 'report', fix_record_ids: ['report'] };
+  const active = { ...job, status: 'in_progress', session: { id: 'session', job_id: 'j', status: 'active', created_at: now } };
+  mockPage.mockResolvedValue({ items: [active, earlier] });
+  let fail!: () => void;
+  mockOutbox.all.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new Error('busy')); }))
+    .mockResolvedValueOnce([]);
+  const wrapper = ({ children }: { children: ReactNode }) => <Queries><WorkdayProvider>{children}</WorkdayProvider></Queries>;
+  const { result } = await renderHook(useWorkday, { wrapper });
+  await waitFor(() => expect(result.current.history[0]?.id).toBe('earlier'));
+  expect(result.current.target).toBeFalsy();
+  await act(async () => { fail(); });
+  await waitFor(() => expect(result.current.failed).toBe(true));
+  expect(result.current.target).toBeFalsy();
+  await act(async () => { result.current.retry(); });
+  await waitFor(() => expect(result.current.target).toEqual({ kind: 'session', id: 'session' }));
+  mockPage.mockResolvedValue({ items: [earlier] });
+  await act(async () => { await result.current.jobs.refetch(); });
+  await waitFor(() => expect(result.current.target).toEqual({ kind: 'report', id: 'report' }));
+});
 
 it('checks a full day of intact manuals with one listing of the page folder', async () => {
   const { client, wrapper } = await setup();
