@@ -36,7 +36,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
   const { user } = useSignedIn();
   const { cache } = useData();
   const online = useOnline();
-  const { scrollProps, reveal } = useRepairScroll();
+  const scroll = useRepairScroll();
   const queries = useQueryClient();
   // Keep the draft tied to the version we opened, even if a newer report
   // arrives while the technician is editing or copying their changes.
@@ -136,7 +136,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
   return (
     <>
       <Stack.Screen options={{ title: siteName ?? 'Repair report' }} />
-      <Screen scrollProps={scrollProps} topInset={false}
+      <Screen scrollProps={scroll.scrollProps} topInset={false}
         secondaryAction={<Button label={hasNewer ? 'View updated report' : changed || !allowed ? 'Back to report' : 'Cancel'} variant="quiet" block onPress={onDismiss} disabled={busy} />}
         footer={changed || !allowed
           ? <Button label="Copy my edits" size="large" icon="content-copy" block onPress={() => void copyEdits()} />
@@ -162,7 +162,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
             onPress={() => void queries.invalidateQueries({ queryKey: ['fix-record', fix.id] })} />
         ) : null}
         {initial.evidence && <FollowUpReading evidence={initial.evidence} after={after} changeAfter={setAfter} busy={busy} />}
-        <FixRecordForm busy={busy} onReveal={reveal} form={form} onChange={next => { if (!sending.current) setForm(next); }} errors={errors} symptom="hidden" mode="edit" />
+        <FixRecordForm busy={busy} scroll={scroll} form={form} onChange={next => { if (!sending.current) setForm(next); }} errors={errors} symptom="hidden" mode="edit" />
         {tooLong && <Banner tone="danger">Shorten the service notes to leave room for the repair check.</Banner>}
         {user.role === 'tech' && allowed && !changed ? (
           <Banner tone="info">You can edit for 24 hours or until a lead reviews the report.</Banner>

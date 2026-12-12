@@ -1,17 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View, type TextInputInstance, type ViewInstance } from 'react-native';
+import { useEffect, useState } from 'react';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch } from '@/ui';
-import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
-import { RepairSection, useNewEntry, type Reveal } from './RepairSection';
+import { RepairSection, useNewEntry, type useRepairScroll } from './RepairSection';
 import { enteredCodes, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm } from './fixForm';
 
 type Props = {
   form: FixForm;
   busy?: boolean;
-  onReveal: Reveal;
+  scroll: ReturnType<typeof useRepairScroll>;
   onChange: (form: FixForm) => void;
   errors: FixErrors;
   /** Show the symptom field: required when the job has none. */
@@ -30,14 +29,13 @@ function useSection(attempt: FixErrors, field: 'parts' | 'refrigerant' | 'fault_
   return { expanded, toggle: () => choose({ expanded: !expanded, attempt }) };
 }
 
-export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+export function FixRecordForm({ form, busy = false, onChange, scroll, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
   const { fontScale } = useWindowDimensions();
-  const keyboard = useKeyboardOpen();
+  const { reveal, invalid } = scroll;
   // Leave room for 99999999.99, both input borders and the text padding.
   const column = { flexBasis: 112 * fontScale + 2 * space.lg + 4, flexGrow: 1, flexShrink: 1 };
   const code = form.pendingCode ?? '';
-  const first = useRef<TextInputInstance>(null);
-  const firstField = useRef<ViewInstance>(null);
+  const { ref: first, fieldRef: firstField } = invalid;
   const lastPart = useNewEntry(form.parts.length, reveal);
   const lastGas = useNewEntry(form.refrigerant.length, reveal);
   const errors = remainingFixErrors(form, submitted);
@@ -45,25 +43,19 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
   useEffect(() => {
     // Focus only on a save attempt. Typing must not jump to the next field.
     if (!Object.keys(submitted).length) return;
-    first.current?.focus();
-    reveal(firstField.current);
-  }, [submitted, reveal]);
-
-  useEffect(() => {
-    // On Android the keyboard can resize the form after the initial focus.
-    if (!keyboard) return;
+    // A collapsed section must finish mounting before requesting focus.
     const frame = requestAnimationFrame(() => {
-      if (first.current?.isFocused()) reveal(firstField.current);
+      first.current?.focus();
+      reveal(firstField.current);
     });
     return () => cancelAnimationFrame(frame);
-  }, [keyboard, reveal]);
+  }, [submitted, reveal, first, firstField]);
 
   function rowError(section: 'parts' | 'refrigerant', key: string, field: string) {
     const error = errors[section];
     if (error?.key !== key || error.field !== field) return {};
     return {
-      ref: firstKey === section ? first : undefined,
-      fieldRef: firstKey === section ? firstField : undefined,
+      ...(firstKey === section ? invalid : {}),
       error: error.message,
     };
   }
@@ -99,8 +91,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
           multiline
           maxLength={fixLimits.symptom}
           hint={symptom === 'optional' ? (symptomHint ?? 'Optional') : undefined}
-          ref={firstKey === 'symptom' ? first : undefined}
-          fieldRef={firstKey === 'symptom' ? firstField : undefined}
+          {...(firstKey === 'symptom' ? invalid : {})}
           error={errors.symptom}
           testID="fix-symptom"
         />
@@ -113,8 +104,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
         multiline
         maxLength={fixLimits.root_cause}
         placeholder={errors.root_cause ? undefined : 'e.g. Run capacitor failed open'}
-        ref={firstKey === 'root_cause' ? first : undefined}
-        fieldRef={firstKey === 'root_cause' ? firstField : undefined}
+        {...(firstKey === 'root_cause' ? invalid : {})}
         error={errors.root_cause}
         style={styles.causeInput}
         testID="fix-root-cause"
@@ -127,8 +117,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
         multiline
         maxLength={fixLimits.action}
         placeholder={errors.action ? undefined : 'e.g. Replaced the capacitor and confirmed amp draw'}
-        ref={firstKey === 'action' ? first : undefined}
-        fieldRef={firstKey === 'action' ? firstField : undefined}
+        {...(firstKey === 'action' ? invalid : {})}
         error={errors.action}
         style={errors.action ? styles.causeInput : styles.actionInput}
         testID="fix-action"
@@ -300,8 +289,7 @@ export function FixRecordForm({ form, busy = false, onChange, onReveal: reveal, 
                 editable={!busy}
                 label="Add a fault code"
                 value={code}
-                ref={firstKey === 'fault_codes' ? first : undefined}
-                fieldRef={firstKey === 'fault_codes' ? firstField : undefined}
+                {...(firstKey === 'fault_codes' ? invalid : {})}
                 error={errors.fault_codes}
                 onChangeText={pendingCode => set({ pendingCode })}
                 onSubmitEditing={addCode}

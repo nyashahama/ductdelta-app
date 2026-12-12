@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
-import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
+import { View, type ScrollViewInstance, type TextInputInstance, type ViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { color, Icon, ListRow, space } from '@/ui';
@@ -22,7 +22,18 @@ export function useRepairScroll() {
     const delta = Math.min(start, Math.max(0, end));
     if (Math.abs(delta) > 1) scroll.scrollTo({ y: Math.max(0, scroll.scrollTop + delta), animated: !reduced });
   }, [reduced]);
-  return { scrollProps: { ref }, reveal };
+  // Android scrolls the input into view on focus, then the keyboard can
+  // resize the scroller again. Include its label and reason at both points.
+  const input = useRef<TextInputInstance>(null);
+  const field = useRef<ViewInstance>(null);
+  const showFeedback = useCallback(() => {
+    if (input.current?.isFocused()) reveal(field.current);
+  }, [reveal]);
+  return {
+    scrollProps: { ref, onLayout: showFeedback },
+    invalid: { ref: input, fieldRef: field, onFocus: showFeedback },
+    reveal,
+  };
 }
 
 /** Only reveal a new row, never scroll in response to editing one. */

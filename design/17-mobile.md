@@ -814,7 +814,9 @@ refrigerant entry, show the new row. If the row is taller than the
 available space, prioritise its first field. On a failed save, show the
 first invalid input with its label and explanation when they fit. Remove
 deleted inputs immediately so the next edit goes to the replacement.
-When the keyboard opens, recheck the space for the focused field. Give
+When a collapsed row opens on Save, move focus after it appears. Recheck
+that its correction is visible after focus and whenever the space above
+the keyboard changes. Give
 part and refrigerant fields separate lines when the largest valid amounts
 would be cut off. Keep the view still while the technician types.
 Use short summaries on collapsed sections only.
