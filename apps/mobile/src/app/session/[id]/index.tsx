@@ -22,7 +22,7 @@ import { adjustReading, checkReading, parseReading, readingInputText, unitLabel 
 import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
-import { VisitNotes } from '@/features/session/VisitNotes';
+import { VisitIssue, VisitNotes } from '@/features/session/VisitNotes';
 import { VisitGallery } from '@/features/session/VisitPhoto';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
@@ -655,6 +655,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       <MenuSheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title="Diagnosis" items={menu} />
       <VisitGallery sessionId={id} log={{ visible: showHistory, onClose: () => setShowHistory(false), subtitle: site ?? unitName }}>
         <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); openCorrection(); }} />
+        {view.symptom ? (
+          <VisitIssue text={view.symptom} equipment={equipmentName(job.data?.asset)} serial={job.data?.asset?.serial} />
+        ) : null}
         <VisitNotes entries={entries} />
         {!lastStep && !entries.length ? <Text variant="body" tone="secondary">Your answers, notes and photos will appear here.</Text> : null}
       </VisitGallery>

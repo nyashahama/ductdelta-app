@@ -220,7 +220,7 @@ def attach_issue_photos(page):
     expect(remove).to_have_count(2)
 
 
-def check_visit_photos(page, context):
+def check_visit_photos(page, context, confirmed_issue):
     step("inspect a visit photo offline, then reopen the confirmed photos")
     history = page.get_by_test_id("session-history")
     log = page.get_by_test_id("visit-notes")
@@ -241,6 +241,10 @@ def check_visit_photos(page, context):
     capture_visit_photo(page)
     history.click()
     expect(log).to_contain_text("Saved on this phone", timeout=WAIT)
+    issue = page.get_by_test_id("visit-issue")
+    expect(issue.get_by_text(confirmed_issue, exact=True)).to_be_visible(timeout=6000)
+    expect(issue).to_contain_text("AC2291047")
+    shot(page, "10c-visit-issue")
     open_visit.click(timeout=6000)
     expect(log).not_to_be_visible()
     verify_image("Visit photo")
@@ -1366,6 +1370,8 @@ def field_day(page, context):
     expect(page.get_by_test_id("symptom")).to_be_in_viewport(ratio=0.97)
     shot(page, "09-start")
     audit(page, "start diagnosis")
+    confirmed_issue = page.get_by_test_id("symptom").input_value() + " Worse after lunch."
+    page.get_by_test_id("symptom").fill(confirmed_issue)
     attach_issue_photos(page)
     page.get_by_test_id("start-session").click()
     page.wait_for_timeout(500)
@@ -1374,7 +1380,7 @@ def field_day(page, context):
     session_url = page.url
     expect(page.get_by_role("heading", name="Harbor View Dental", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="More actions", exact=True)).to_be_visible()
-    check_visit_photos(page, context)
+    check_visit_photos(page, context, confirmed_issue)
     step("keep a team viewer out of another technician's active tools and close form")
     team = context.browser.new_context(viewport=page.viewport_size, is_mobile=True, has_touch=True)
     try:

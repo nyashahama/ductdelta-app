@@ -1,10 +1,28 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Divider, space, Text } from '@/ui';
+import { issuePreview } from '@/features/jobs/day';
+import { Button, Divider, space, Text } from '@/ui';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 import type { VisitEntry } from './visitEvidence';
 import { VisitPhoto } from './VisitPhoto';
+
+export function VisitIssue({ text, equipment, serial }: { text: string; equipment?: string | null; serial?: string | null }) {
+  const [expanded, setExpanded] = useState(false);
+  const preview = issuePreview(text);
+  const unit = [equipment, serial && `S/N ${serial}`].filter(Boolean).join(' · ');
+  return (
+    <View style={styles.entry} testID="visit-issue">
+      <Text variant="kicker" tone="secondary" accessibilityRole="header">Reported symptom</Text>
+      <Text selectable>{expanded ? text : preview}</Text>
+      {text !== preview ? (
+        <Button label={expanded ? 'Show less' : 'Show full symptom'} variant="quiet" onPress={() => setExpanded(!expanded)} />
+      ) : null}
+      {unit ? <Text variant="footnote" tone="secondary" selectable>{unit}</Text> : null}
+    </View>
+  );
+}
 
 export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
   const { dateTime } = useWorkTime();
