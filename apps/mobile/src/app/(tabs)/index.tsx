@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
 import { ActiveVisit } from '@/features/jobs/ActiveVisit';
-import { jobLabel, nextVisit } from '@/features/jobs/day';
+import { issuePreview, jobLabel, nextVisit } from '@/features/jobs/day';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useWorkday } from '@/features/jobs/Workday';
@@ -19,7 +19,8 @@ function VisitSummary() {
   const { target, detail, current, setOverview, resume } = useWorkday();
   const online = useOnline();
   if (!current || !target) return null;
-  const name = detail?.asset?.site_name || current.reported_fault || 'Visit';
+  const issue = issuePreview(current.reported_fault);
+  const name = detail?.asset?.site_name || issue || 'Visit';
   if (target.kind === 'report') {
     return (
       <PressableScale accessibilityRole="button" testID="latest-report" onPress={resume} style={styles.saved}>
@@ -41,8 +42,8 @@ function VisitSummary() {
         <View style={styles.onSite}><Tag label={online ? "In progress" : "Offline"} tone="verified" icon="circle-medium" /></View>
         <View style={styles.bottom}>
           <View style={styles.copy}>
-            <Text variant="title1" tone="inverse">{name}</Text>
-            <Text variant="smallStrong" tone="inverse">{current.reported_fault || 'Diagnosis in progress'}</Text>
+            <Text variant="title1" tone="inverse" numberOfLines={3}>{name}</Text>
+            <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{issue && issue !== name ? issue : 'Diagnosis in progress'}</Text>
           </View>
           <View style={styles.jump}><Icon name="arrow-top-right" size={22} /></View>
         </View>

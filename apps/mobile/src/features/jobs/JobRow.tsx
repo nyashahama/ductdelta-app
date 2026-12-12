@@ -18,8 +18,8 @@ export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; 
       style={styles.row}>
       {site ? <Photo kind="site" style={styles.tile} /> : <View style={styles.tile}><Icon name="office-building-outline" tint={color.action.primary} /></View>}
       <View style={styles.copy}>
-        <Text variant="headline">{title}</Text>
-        <Text variant="subhead" tone="secondary">{subtitle}</Text>
+        <Text variant="headline" numberOfLines={3}>{title}</Text>
+        <Text variant="subhead" tone="secondary" numberOfLines={3}>{subtitle}</Text>
         {reference ? <Text variant="footnote" tone="secondary">{reference}</Text> : null}
         {state ? <Tag label={state} tone={job.local === 'rejected' || (job.refusedReport && !job.pending) ? 'danger' : job.pending || job.local || job.pendingAsset ? 'dark' : 'brand'} /> : null}
       </View>

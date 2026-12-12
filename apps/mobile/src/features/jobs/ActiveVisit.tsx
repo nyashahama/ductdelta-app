@@ -106,7 +106,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
           <Text variant={small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero'} tone="inverse" accessibilityRole="header">{name}</Text>
           <View style={styles.meta}>
             <Icon name="map-marker-outline" size={17} tint={palette.white} />
-            <Text variant="smallStrong" tone="inverse" style={styles.shrink}>{equipment && equipment !== name ? equipment : job.reported_fault || 'Job details'}</Text>
+            <Text variant="smallStrong" tone="inverse" numberOfLines={2} style={styles.shrink}>{equipment && equipment !== name ? equipment : job.reported_fault || 'Job details'}</Text>
           </View>
         </PressableScale>
       </View>

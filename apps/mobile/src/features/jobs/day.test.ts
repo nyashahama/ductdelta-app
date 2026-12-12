@@ -62,3 +62,13 @@ it('promotes the next actionable visit once and never sends someone to a closing
   });
   expect(jobLabel({ ...open, reported_fault: null, external_ref: 'WO-123' }).title).toContain('WO-123');
 });
+
+it('keeps multi-paragraph symptoms compact in lists and intact on the source visit', () => {
+  const report = 'Only at opening.\n\n' + 'Listen at the fan. '.repeat(75) + 'Contact reception.';
+  const job = { ...visit, reported_fault: report };
+  const preview = jobLabel(job).title;
+  expect(preview).toMatch(/^Only at opening. Listen at the fan[^\n]+…$/);
+  expect(preview.length).toBeLessThanOrEqual(120);
+  expect(jobLabel({ ...job, draftSite: 'North' }).subtitle).toBe(preview);
+  expect(job.reported_fault).toBe(report);
+});

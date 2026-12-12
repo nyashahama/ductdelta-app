@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AssetDetail } from '@/api/schemas';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { recordUnavailable } from '@/api/errors';
+import { issuePreview } from '@/features/jobs/day';
 import { useAsset } from '@/features/jobs/queries';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
 import { equipmentName, jobStatusLook, outcomeLook } from '@/ui/format';
@@ -36,14 +37,15 @@ function HistoryEntry({ item, full }: { item: AssetDetail['history'][number]; fu
   const status = jobStatusLook(item.status);
   const outcome = item.outcome ? outcomeLook(item.outcome) : null;
   const date = calendarDate(item.opened_at);
-  const title = item.reported_fault ?? item.root_cause ?? status.label;
+  const cause = issuePreview(item.root_cause);
+  const title = issuePreview(item.reported_fault) || cause || status.label;
   return (
     <View style={styles.entry}>
       {full && outcome ? <Tag label={outcome.label} tone={item.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} /> : null}
       <ListRow
         icon={item.status === 'closed' ? 'wrench-outline' : 'clipboard-text-outline'}
-        title={full ? `${date} · ${title}` : item.root_cause ?? title}
-        subtitle={full && item.root_cause && item.root_cause !== title ? item.root_cause : full ? undefined : date}
+        title={full ? `${date} · ${title}` : cause || title}
+        subtitle={full && cause && cause !== title ? cause : full ? undefined : date}
         onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.job_id, ...(full ? { fromHistory: 'true' } : {}) } })}
       />
     </View>

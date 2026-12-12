@@ -1394,7 +1394,10 @@ def field_day(page, context):
     expect(page.get_by_test_id("new-job")).to_be_visible(timeout=WAIT)
     context.set_offline(True)
     page.get_by_test_id("new-job").click()
-    customer = "Walk-in cooler alarm at the bakery"
+    customer = ("Walk-in cooler alarm at the bakery.\n"
+                "The manager only hears it after opening the loading doors. "
+                "The alarm stops by the time the morning delivery leaves.\n"
+                "Use the service entrance and check in with reception.")
     field = page.get_by_test_id("reported-fault")
     field.fill(customer)
     page.get_by_test_id("choose-site").click()
@@ -1415,9 +1418,17 @@ def field_day(page, context):
     shot(page, "21-new-job-offline")
     page.get_by_test_id("create-job").click()
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
-    bakery = page.url.rsplit("/", 1)[-1]
+    bakery_id = page.url.rsplit("/", 1)[-1]
     shot(page, "22-offline-job")
+    page.get_by_role("button", name="Show full issue", exact=True).click()
+    full_issue = page.get_by_text(customer + "\nUnusual noise", exact=True).filter(visible=True)
+    expect(full_issue).to_be_visible()
+    assert full_issue.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
+    page.get_by_role("button", name="Show less", exact=True).click()
     page.go_back()
+    visit = page.get_by_test_id(f"job-{bakery_id}")
+    expect(visit).to_be_visible(timeout=WAIT)
+    assert visit.bounding_box()["height"] < page.viewport_size["height"] * 0.6
 
     step("cancel a job offline after dispatch changed it")
     page.get_by_test_id(f"job-{day['cancel_job']}").click()
@@ -1435,7 +1446,7 @@ def field_day(page, context):
     context.set_offline(False)
     attention = page.get_by_role("button", name=re.compile("need.*attention", re.I))
     expect(attention.first).to_be_visible(timeout=WAIT)
-    _, created = api("GET", f"/v1/jobs/{bakery}", token)
+    _, created = api("GET", f"/v1/jobs/{bakery_id}", token)
     assert created["reported_fault"] == customer + "\nUnusual noise"
     shot(page, "24-needs-attention-banner")
     attention.first.click()

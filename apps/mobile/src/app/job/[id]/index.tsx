@@ -7,6 +7,7 @@ import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
+import { issuePreview } from '@/features/jobs/day';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import { SyncBanner } from '@/features/sync/SyncBanner';
@@ -31,6 +32,7 @@ export default function JobDetailScreen() {
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [cancelError, setCancelError] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   const historicFix = fromHistory === 'true' ? view?.job.fix_record_id : null;
   useEffect(() => {
@@ -115,7 +117,11 @@ export default function JobDetailScreen() {
     }
   }
 
-  const visitName = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName ?? 'Job details';
+  const place = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName;
+  const visitName = place || 'Job details';
+  const issue = job.reported_fault?.trim();
+  const preview = issuePreview(issue);
+  const longIssue = !!issue && issue !== preview && (issue.length > 96 || issue.split('\n').length > 3);
   function identify(mode?: 'manual') {
     router.push({
       pathname: '/job/[id]/identify',
@@ -199,11 +205,21 @@ export default function JobDetailScreen() {
               {waiting ? <Tag label="Waiting to send" tone="dark" icon="cloud-upload-outline" /> : null}
               {job.external_ref ? <Text variant="kicker" tone="inverse">{`WO   /   ${job.external_ref}`}</Text> : null}
             </View>
-            <Text variant="display" accessibilityRole="header" tone="inverse">{visitName === 'Job details' ? (job.reported_fault || 'Job details') : visitName}</Text>
-            {visitName !== 'Job details' && job.reported_fault ? <Text variant="callout" tone="inverse">{job.reported_fault}</Text> : null}
+            <Text variant="display" accessibilityRole="header" tone="inverse">
+              {place || (longIssue ? 'Reported issue' : issue) || visitName}
+            </Text>
+            {place && issue && !longIssue ? <Text variant="callout" tone="inverse">{issue}</Text> : null}
             {unitName && unitName !== visitName ? <Text variant="subhead" tone="inverse">{unitName}</Text> : null}
           </View>
         </View>
+        {longIssue ? (
+          <View style={styles.issue}>
+            {place ? <Text variant="headline">Reported issue</Text> : null}
+            <Text selectable numberOfLines={expanded ? undefined : 4}>{expanded ? issue : preview}</Text>
+            <Button label={expanded ? 'Show less' : 'Show full issue'} variant="quiet"
+              iconRight={expanded ? 'chevron-up' : 'chevron-down'} onPress={() => setExpanded(value => !value)} />
+          </View>
+        ) : null}
         {!actions.mine && (job.status === 'open' || job.status === 'in_progress') ? (
           <Banner tone="info" icon="account-outline">This visit is assigned to another technician. They can work on the diagnosis and close the job.</Banner>
         ) : null}
@@ -281,6 +297,7 @@ export default function JobDetailScreen() {
 const styles = StyleSheet.create({
   hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(18, 25, 41, 0.62)' },
+  issue: { gap: space.sm, alignItems: 'flex-start' },
   head: { gap: space.sm, padding: space.lg },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
 });

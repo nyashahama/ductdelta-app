@@ -3,7 +3,7 @@ import { FlatList, StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
-import { workday } from '@/features/jobs/day';
+import { issuePreview, workday } from '@/features/jobs/day';
 import { useJobs, useListedJob } from '@/features/jobs/queries';
 import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { Button, color, EmptyState, Icon, IconButton, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
@@ -39,7 +39,7 @@ function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
             <Icon name="arrow-top-right" size={22} tint={palette.white} />
           </View>
           <View style={styles.rule} />
-          <Text variant="headline" tone="inverse">{job.reported_fault || status}</Text>
+          <Text variant="headline" tone="inverse" numberOfLines={3}>{issuePreview(job.reported_fault) || status}</Text>
           <Text variant="smallStrong" style={styles.mint}>{report ? 'View service report' : 'View visit'}</Text>
         </PressableScale>
       </View>
@@ -53,7 +53,7 @@ function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
       </View>
       <View style={styles.copy}>
         <Text variant="headline">{title}</Text>
-        {job.reported_fault && <Text variant="subhead" tone="secondary">{job.reported_fault}</Text>}
+        {job.reported_fault && <Text variant="subhead" tone="secondary" numberOfLines={3}>{issuePreview(job.reported_fault)}</Text>}
         <Text variant="footnote" tone="secondary">{status}   ·   {year}</Text>
       </View>
       <Icon name="chevron-right" size={18} />

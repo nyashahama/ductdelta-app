@@ -550,6 +550,11 @@ long form reachable while typing. The shared form scroller adjusts to the
 iOS keyboard. Android resizes the activity. Behind white visit text,
 keep a dark surface while a photo loads or is unavailable.
 
+Use short previews of long reports in Day, search and history. A long
+reported issue must not fill the job heading or push the equipment actions
+several screens down. Keep its full text and paragraph breaks on the job.
+Search the complete issue even when only part of it fits in a list.
+
 The images bundled with Studio are illustrative artwork. The API supplies
 the signed-in user, site, equipment and visit data. Only photos selected or
 taken by the technician are submitted as evidence.

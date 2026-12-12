@@ -45,10 +45,19 @@ export function nextVisit(jobs: JobListItem[]) {
   return jobs.find(job => job.status === 'open' && !job.pending && job.local !== 'rejected');
 }
 
+// Keep the full customer report on the job. A list item also announces this
+// shorter version, so a voice reader can get to the next job quickly.
+export function issuePreview(issue?: string | null): string {
+  const text = issue?.trim().replace(/\s+/g, ' ') ?? '';
+  if (text.length <= 96) return text;
+  const characters = Array.from(text);
+  return characters.length > 96 ? characters.slice(0, 95).join('').trimEnd() + '…' : text;
+}
+
 export function jobLabel(job: JobListItem, detail?: JobDetail) {
   const unit = job.pendingAsset ?? detail?.asset ?? job.asset;
   const site = unit?.site_name ?? job.draftSite;
-  const fault = job.reported_fault?.trim();
+  const fault = issuePreview(job.reported_fault);
   const title = site || fault || equipmentName(unit) || job.external_ref || 'New job';
   const equipment = equipmentName(unit);
   const subtitle = (site && fault) || (equipment !== title && equipment) || (job.asset_id || unit ? 'Equipment linked' : 'Unit not identified');
