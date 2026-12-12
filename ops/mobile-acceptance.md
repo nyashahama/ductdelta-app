@@ -54,7 +54,7 @@ text, VoiceOver or TalkBack and the keyboard open.
 | Simulate an assistant outage in an isolated test environment | Retry, use the unit manual or record the repair directly. A stopped assistant must leave the technician a way to finish the visit. |
 | Close a visit offline and reconnect | The phone distinguishes a saved report from a confirmed close. Verify the unit, parts, refrigerant, readings and summary in History. Check the paste result in a test field. |
 | Change the assigned unit before a queued repair sends | No repair attaches to the replacement unit. Review and copy the refused report in Needs attention. Check retry and discard separately. |
-| Edit a report on the phone and change it as a lead before saving | Both versions remain readable. Copy the unsaved edits. The other version remains intact. |
+| Edit a report on the phone and change it as a lead before saving | Keep the follow-up reading while revising service notes. Remove and restore it. Copy the unsaved edits after the conflict. Only the lead’s version should be on the server. |
 | Revoke the phone from another session while a change waits | The next authenticated request expires access. A different technician cannot view or send the first user's work. Sign the first user back in and verify one accepted change. |
 | Stop the app during sign-out and restart offline | The previous account stays locked. After cleanup, sign in as a different technician and check that records, queued work and media do not cross accounts. |
 | Retire a test app version with unsent work and install the update over it | The old build blocks further use after HTTP 426. The updated build recovers the queue. Never uninstall or clear app storage during this test. |

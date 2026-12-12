@@ -7,8 +7,10 @@ function prefix(seq: number, before: Quantity) {
   return `Repair check (step ${seq}): ${readingInputText(before.value)} ${unitLabel(before.unit)} before, `;
 }
 
-export function encodeRecheck(notes: string, seq: number, before: Quantity, after: number) {
-  const line = prefix(seq, before) + readingInputText(after) + ' ' + unitLabel(before.unit) + ' after.';
+export function encodeRecheck(notes: string, seq: number, before: Quantity, after: number, original?: string | null) {
+  const line = original && readRecheck(original, seq, before) === after
+    ? original.split('\n', 1)[0]
+    : prefix(seq, before) + readingInputText(after) + ' ' + unitLabel(before.unit) + ' after.';
   return [line, notes.trim()].filter(Boolean).join('\n');
 }
 
@@ -21,4 +23,12 @@ export function readRecheck(notes: string | undefined | null, seq: number, befor
   const value = parseReading(input);
   if (value === null || checkReading(input, before.unit).kind === 'impossible') return null;
   return value;
+}
+
+// Only take the first line out of the text field if the reading can be
+// presented and edited separately with its original step and unit.
+export function splitRecheck(notes: string | null | undefined, seq: number, before: Quantity) {
+  const after = readRecheck(notes, seq, before);
+  const text = notes ?? '';
+  return { after, notes: after === null ? text : text.split('\n').slice(1).join('\n') };
 }

@@ -207,6 +207,18 @@ def review_report(page, context, job_id, token):
     expect(action).to_have_value(original["action"], timeout=WAIT)
     changed = original["action"] + ". Confirmed with the site manager."
     action.fill(changed)
+    check = page.get_by_test_id("recheck")
+    expect(check).to_contain_text("5 µF after repair")
+    page.get_by_role("button", name="Remove follow-up reading").click()
+    expect(check).to_contain_text("Add a follow-up reading")
+    page.get_by_role("button", name="Restore follow-up reading").click()
+    expect(check).to_contain_text("5 µF after repair")
+    page.get_by_role("button", name=re.compile("^Codes & notes")).click()
+    notes = page.get_by_label("Service notes", exact=True)
+    expect(notes).to_have_value("")
+    added = "Checked with the site manager after the repair."
+    notes.fill(added)
+    shot(page, "16ca-edit-check")
     context.set_offline(True)
     expect(save).to_be_disabled(timeout=WAIT)
     expect(action).to_have_value(changed)
@@ -237,7 +249,7 @@ def review_report(page, context, job_id, token):
     assert len(keys) == 2 and keys[0] == keys[1]
     _, edited = api("GET", path, token)
     assert edited["version"] == original["version"] + 1 and edited["action"] == changed
-    assert edited["notes"] == original["notes"]
+    assert edited["notes"] == original["notes"] + "\n" + added
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
     shot(page, "16e-report")
     audit(page, "edited repair")
@@ -264,6 +276,7 @@ def review_report(page, context, job_id, token):
     page.get_by_role("button", name="View updated report", exact=True).click()
     expect(saved).to_have_count(0, timeout=WAIT)
     expect(page.get_by_text(latest, exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
 
     step("compare both reports after a stale save even if the next request fails")
     page.get_by_role("button", name="Edit report").click()
@@ -280,7 +293,7 @@ def review_report(page, context, job_id, token):
     expect(save).to_have_count(0)
     page.get_by_role("button", name="Copy my edits").click()
     copied = page.evaluate("navigator.clipboard.readText()")
-    assert draft in copied and note not in copied
+    assert draft in copied and note not in copied and edited["notes"] in copied
     shot(page, "16g-conflict")
     audit(page, "repair conflict")
     page.unroute(base + path)
@@ -1477,7 +1490,14 @@ def field_day(page, context):
     page.get_by_test_id("job-primary").click()
     expect(page.get_by_test_id("copy-fsm")).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("CAP-4505").first).to_be_visible()
-    expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
+    # The lead explicitly replaced the entire service note. The technician's
+    # superseded follow-up must not be attributed to the saved report.
+    expect(page.get_by_text("Checked again by the service lead", exact=True)).to_be_visible()
+    evidence = page.get_by_test_id("repair-evidence")
+    expect(evidence).to_contain_text("Before", timeout=WAIT)
+    expect(evidence).to_contain_text("2.1")
+    expect(evidence).not_to_contain_text("After")
+    expect(evidence).not_to_contain_text("Within range")
     shot(page, "20b-fix-record")
     audit(page, "fix record view")
 

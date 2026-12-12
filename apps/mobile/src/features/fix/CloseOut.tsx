@@ -7,8 +7,6 @@ import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { FixRecordSchema, type FixRecord, type FixRecordInput } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
-import { ReadingSheet } from '@/features/session/ReadingSheet';
-import { readingInputText, unitLabel } from '@/features/session/units';
 import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
@@ -21,6 +19,7 @@ import { FixRecordForm } from './FixRecordForm';
 import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm } from './fixForm';
 import { refForParts } from './fixRecord';
 import { useCanEditFix } from './useCanEditFix';
+import { FollowUpReading } from './FollowUpReading';
 import { encodeRecheck } from './recheck';
 import { RepairDraftGate, useRepairDraft, type Restored } from './RepairDraft';
 import type { RepairContext } from './repairDraftStore';
@@ -64,7 +63,6 @@ export function CloseOut(props: Props) {
 
 function Report({ context, restored, initial, symptom, symptomHint, unitName, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
   const { form, after, changeForm, changeAfter, status } = useRepairDraft(context, initial, restored);
-  const [rechecking, setRechecking] = useState(false);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
   const [error, setError] = useState<string | null>(null);
@@ -135,25 +133,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
           {status === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}
         </Text>}
         {restored?.changedReading && after === null && <Banner tone="unverified">The original reading changed. Add a new follow-up reading.</Banner>}
-        {evidence && <View style={styles.recheck}>
-          <PressableScale accessibilityRole="button" testID="recheck" disabled={busy} style={styles.evidence}
-            onPress={() => setRechecking(true)}>
-            <Icon name="gauge" size={22} tint={color.action.onSecondary} />
-            <View style={styles.flex}>
-              <Text variant="headline" style={styles.blue}>{readingInputText(evidence.quantity.value)} {unitLabel(evidence.quantity.unit)} before repair</Text>
-              <Text variant="footnote" style={styles.blue}>
-                {after === null ? 'Add a follow-up reading' : readingInputText(after) + ' ' + unitLabel(evidence.quantity.unit) + ' after repair'}
-              </Text>
-            </View>
-            <Icon name="chevron-right" size={18} tint={color.action.onSecondary} />
-          </PressableScale>
-          {after !== null && <Button variant="quiet" label="Remove follow-up reading" disabled={busy} onPress={() => changeAfter(null)} />}
-          {rechecking && <ReadingSheet visible card={evidence.card} title="After repair"
-            context={evidence.card.title} fixedUnit={evidence.quantity.unit}
-            initial={after !== null ? { unit: evidence.quantity.unit, value: after } : null}
-            onClose={() => setRechecking(false)}
-            onSubmit={(quantity) => { changeAfter(quantity.value); setRechecking(false); }} />}
-        </View>}
+        {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
         {!online ? <Banner tone="offline">The report will send when you’re back online.</Banner> : null}
         <FixRecordForm form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
@@ -240,9 +220,6 @@ function FixDone({ id, record, form, summary: preview, unitName, siteName, exter
 }
 
 const styles = StyleSheet.create({
-  recheck: { gap: 4 },
-  blue: { color: color.action.onSecondary },
-  evidence: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: color.action.secondaryBg, borderRadius: 15, minHeight: 65 },
   receipt: { gap: space.lg, borderRadius: 23, padding: 19, marginTop: space.xs, ...shadow.raised },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
   edit: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: space.sm, paddingHorizontal: space.xs },

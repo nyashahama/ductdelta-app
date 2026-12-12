@@ -73,7 +73,9 @@ export default function FixRecordScreen() {
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
 
   if (view === 'edit') {
-    return <RepairDetails fix={fix} siteName={asset.data?.site_name} unitRefrigerant={asset.data?.refrigerant ?? null} onDismiss={viewRepair} />;
+    if (fix.session_id && session.isPending) return <Loading label="Loading repair readings" />;
+    return <RepairDetails key={id} fix={fix} evidence={evidence} siteName={asset.data?.site_name}
+      unitRefrigerant={asset.data?.refrigerant ?? null} onDismiss={viewRepair} />;
   }
 
   if (view === 'transcript') {

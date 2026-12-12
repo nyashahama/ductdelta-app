@@ -1,4 +1,4 @@
-import { encodeRecheck, readRecheck } from './recheck';
+import { encodeRecheck, readRecheck, splitRecheck } from './recheck';
 
 const before = { value: 165, unit: 'Pa' } as const;
 
@@ -18,4 +18,21 @@ it('does not infer a measurement from unrelated notes or invalid data', () => {
   expect(readRecheck(null, 4, before)).toBeNull();
   expect(readRecheck(encodeRecheck('', 4, before, 5000000), 4, before)).toBeNull();
   expect(readRecheck(encodeRecheck('', 4, before, 0), 4, before)).toBe(0);
+});
+
+it('edits only the service notes while preserving the exact matching measurement', () => {
+  const header = 'Repair check (step 4): 165 Pa before, 75.00 Pa after.';
+  const original = header + '\nFilter replaced.\nReturn in July.';
+  const edit = splitRecheck(original, 4, before);
+  expect(edit).toEqual({ after: 75, notes: 'Filter replaced.\nReturn in July.' });
+  expect(encodeRecheck('New notes', 4, before, 75, original)).toBe(header + '\nNew notes');
+  expect(encodeRecheck('', 4, before, 0, original)).toBe(encodeRecheck('', 4, before, 0));
+  expect(splitRecheck(header, 4, before)).toEqual({ after: 75, notes: '' });
+});
+
+it('keeps all text editable if a check is missing, invalid or belongs to a different step', () => {
+  expect(splitRecheck(null, 4, before)).toEqual({ after: null, notes: '' });
+  for (const notes of ['Service notes', encodeRecheck('', 3, before, 100), encodeRecheck('', 4, before, 5000000)]) {
+    expect(splitRecheck(notes, 4, before)).toEqual({ after: null, notes });
+  }
 });

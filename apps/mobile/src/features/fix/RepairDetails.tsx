@@ -13,20 +13,42 @@ import { useOnline } from '@/offline/network';
 import { Banner, Button, Card, Screen, SectionHeader, Text, useToast } from '@/ui';
 
 import { RepairFields } from './RepairFields';
+import { FollowUpReading } from './FollowUpReading';
 import { FixRecordForm } from './FixRecordForm';
-import { validateFix, type FixErrors } from './fixForm';
+import { fixLimits, validateFix, type FixErrors } from './fixForm';
 import { canEditFix, editSummary, fixFromRecord, newerReport, toFixPatch } from './fixRecord';
+import { encodeRecheck, splitRecheck } from './recheck';
+import type { Evidence } from './RepairEvidence';
 import { useCanEditFix } from './useCanEditFix';
 
-export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { fix: FixRecord; siteName?: string; unitRefrigerant: string | null; onDismiss: () => void }) {
+type Props = {
+  fix: FixRecord;
+  evidence?: Evidence | null;
+  siteName?: string;
+  unitRefrigerant: string | null;
+  onDismiss: () => void;
+};
+
+export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDismiss }: Props) {
   const api = useApi();
   const toast = useToast();
   const { user } = useSignedIn();
   const { cache } = useData();
   const online = useOnline();
   const queries = useQueryClient();
-  const [form, setForm] = useState(() => fixFromRecord(fix, unitRefrigerant));
-  const [version] = useState(fix.version);
+  // Keep the draft tied to the version we opened, even if a newer report
+  // arrives while the technician is editing or copying their changes.
+  const [initial] = useState(() => ({
+    evidence, version: fix.version, original: fix.notes,
+    ...(evidence ? splitRecheck(fix.notes, evidence.card.seq, evidence.quantity) : { after: null, notes: fix.notes ?? '' }),
+  }));
+  const { version } = initial;
+  const [form, setForm] = useState(() => ({ ...fixFromRecord(fix, unitRefrigerant), notes: initial.notes }));
+  const [after, setAfter] = useState(initial.after);
+  const report = initial.evidence && after !== null
+    ? { ...form, notes: encodeRecheck(form.notes, initial.evidence.card.seq, initial.evidence.quantity, after, initial.original) }
+    : form;
+  const tooLong = report.notes.length > fixLimits.notes;
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<FixErrors>({});
   const [busy, setBusy] = useState(false);
@@ -38,7 +60,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { f
   const allowed = useCanEditFix(fix, user);
 
   async function copyEdits() {
-    const copied = await Clipboard.setStringAsync(editSummary(form), { android: { isSensitive: true } }).catch(() => false);
+    const copied = await Clipboard.setStringAsync(editSummary(report), { android: { isSensitive: true } }).catch(() => false);
     toast(copied ? 'Edits copied' : 'Could not copy the edits. Select the text in each field.', copied ? 'success' : 'warning');
   }
 
@@ -52,14 +74,14 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { f
   }
 
   async function save() {
-    if (sending.current || changed || !online || !canEditFix(fix, user)) return;
+    if (sending.current || changed || tooLong || !online || !canEditFix(fix, user)) return;
     const errors = validateFix(form, { symptomRequired: false });
     setErrors(errors);
     if (Object.keys(errors).length) return;
     sending.current = true;
     setBusy(true);
     setError(null);
-    const patch = toFixPatch(form);
+    const patch = toFixPatch(report);
     const fingerprint = JSON.stringify(patch);
     if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: uuidv7() };
     try {
@@ -94,7 +116,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { f
         <>
           {changed || !allowed ?
             <Button label="Copy my edits" size="large" icon="content-copy" block onPress={() => void copyEdits()} /> :
-            <Button label="Save changes" size="large" block loading={busy} disabled={!online} onPress={() => void save()} testID="save-report" />}
+            <Button label="Save changes" size="large" block loading={busy} disabled={!online || tooLong} onPress={() => void save()} testID="save-report" />}
           <Button label={hasNewer ? 'View updated report' : changed || !allowed ? 'Back to report' : 'Cancel'} variant="quiet" block onPress={onDismiss} disabled={busy} />
         </>
       }>
@@ -117,7 +139,9 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, onDismiss }: { f
           <Button label="Reload saved report" variant="ghost" icon="refresh" disabled={!online}
             onPress={() => void queries.invalidateQueries({ queryKey: ['fix-record', fix.id] })} />
         ) : null}
+        {initial.evidence && <FollowUpReading evidence={initial.evidence} after={after} changeAfter={setAfter} busy={busy} />}
         <FixRecordForm form={form} onChange={next => { if (!sending.current) setForm(next); }} errors={errors} symptom="hidden" mode="edit" />
+        {tooLong && <Banner tone="danger">Shorten the service notes to leave room for the repair check.</Banner>}
         {user.role === 'tech' && allowed && !changed ? (
           <Banner tone="info">You can edit for 24 hours or until a lead reviews the report.</Banner>
         ) : null}

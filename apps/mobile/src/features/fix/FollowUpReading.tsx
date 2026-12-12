@@ -1,0 +1,52 @@
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { ReadingSheet } from '@/features/session/ReadingSheet';
+import { readingInputText, unitLabel } from '@/features/session/units';
+import { Button, color, Icon, PressableScale, Text } from '@/ui';
+
+import type { Evidence } from './RepairEvidence';
+
+type Props = {
+  evidence: Evidence;
+  after: number | null;
+  changeAfter: (value: number | null) => void;
+  busy: boolean;
+};
+
+export function FollowUpReading({ evidence, after, changeAfter, busy }: Props) {
+  const [rechecking, setRechecking] = useState(false);
+  const [removed, setRemoved] = useState<number | null>(null);
+  return (
+    <View style={styles.recheck}>
+      <PressableScale accessibilityRole="button" testID="recheck" disabled={busy} style={styles.evidence}
+        onPress={() => setRechecking(true)}>
+        <Icon name="gauge" size={22} tint={color.action.onSecondary} />
+        <View style={styles.flex}>
+          <Text variant="headline" style={styles.blue}>{readingInputText(evidence.quantity.value)} {unitLabel(evidence.quantity.unit)} before repair</Text>
+          <Text variant="footnote" style={styles.blue}>
+            {after === null ? 'Add a follow-up reading' : readingInputText(after) + ' ' + unitLabel(evidence.quantity.unit) + ' after repair'}
+          </Text>
+        </View>
+        <Icon name="chevron-right" size={18} tint={color.action.onSecondary} />
+      </PressableScale>
+      {after !== null ? (
+        <Button variant="quiet" label="Remove follow-up reading" disabled={busy} onPress={() => { setRemoved(after); changeAfter(null); }} />
+      ) : removed !== null ? (
+        <Button variant="quiet" label="Restore follow-up reading" disabled={busy} onPress={() => changeAfter(removed)} />
+      ) : null}
+      {rechecking && <ReadingSheet visible card={evidence.card} title="After repair"
+        context={evidence.card.title} fixedUnit={evidence.quantity.unit}
+        initial={after !== null ? { unit: evidence.quantity.unit, value: after } : null}
+        onClose={() => setRechecking(false)}
+        onSubmit={(quantity) => { changeAfter(quantity.value); setRechecking(false); }} />}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  recheck: { gap: 4 },
+  blue: { color: color.action.onSecondary },
+  evidence: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: color.action.secondaryBg, borderRadius: 15, minHeight: 65 },
+  flex: { flex: 1 },
+});
