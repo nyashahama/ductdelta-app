@@ -66,6 +66,12 @@ src/app/
   if their responses arrive after the next technician has signed in.
   Only store the token after its matching profile and device proof are safe.
   An incomplete sign-in requires a new code and never opens an old account.
+  A locked keystore offers a retry before another sign-in. Lock the app
+  during sign-out. Save a temporary cleanup marker in the keystore before
+  removing credentials. It identifies whose work to remove on a confirmed
+  sign-out and never names an account on expiry. After a storage error or
+  restart, finish cleanup before opening records or accepting a new code.
+  Clear the marker last.
   If local storage fails to open or recover interrupted writes, dismiss
   the launch screen and offer a retry. Keep the queue and drafts intact.
   Show no visits until recovery and the account check both succeed.

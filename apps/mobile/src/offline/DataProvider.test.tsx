@@ -10,13 +10,16 @@ import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
 const mockAuth = {
-  api: {}, refreshProfile: jest.fn(async () => undefined), state: { status: 'signedIn', user: { id: 'tech' } }, onSignOut: () => () => undefined,
+  api: {}, refreshProfile: jest.fn(async () => undefined), state: { status: 'signedIn', user: { id: 'tech' } },
 };
 let mockReachable: (online: boolean) => void;
 let mockDb: SqlDatabase;
 let mockOpenFailure = false;
 
-jest.mock('@/auth/session', () => ({ useSession: () => mockAuth }));
+jest.mock('@/auth/session', () => ({
+  useSession: () => mockAuth,
+  SessionProvider: ({ children }: { children: ReactNode }) => children,
+}));
 jest.mock('./network', () => ({
   watchNetwork: () => undefined, onlineNow: () => false, subscribeNetwork: (listener: (online: boolean) => void) => {
     mockReachable = listener;

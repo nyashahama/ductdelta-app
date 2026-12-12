@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { ApiClient } from '@/api/client';
 import { getMe, signOut as revokeSession, startSignIn, verifySignIn } from '@/api/endpoints';
-import { MeSchema, type Tenant, type User } from '@/api/schemas';
+import { TenantSchema, UserSchema, type Tenant, type User } from '@/api/schemas';
 import { apiBaseUrl, appVersion } from '@/config';
 
 import { credentialStore } from './credentials';
@@ -11,16 +11,21 @@ import { credentialStore } from './credentials';
 const tokenKey = 'dd.token';
 const profileKey = 'dd.profile';
 const deviceKey = 'dd.device';
+const exitKey = 'dd.pendingExit';
 
-const profileSchema = MeSchema.pick({ user: true, tenant: true }).extend({ expiresAt: z.iso.datetime({ offset: true }).nullable() })
-  .refine(({ user, tenant }) => user.active && user.id.trim() !== '' && tenant.id.trim() !== '');
+const profileSchema = z.object({
+  user: UserSchema.extend({ id: z.uuid(), active: z.literal(true) }),
+  tenant: TenantSchema.extend({ id: z.uuid() }),
+  expiresAt: z.iso.datetime({ offset: true }).nullable(),
+});
 type Profile = z.infer<typeof profileSchema>;
 
 export type SignOutReason = 'expired' | 'signedOut';
-export type SignOutCleanup = (reason: SignOutReason) => Promise<void> | void;
+type ClearPhone = (discardFor: string | null) => Promise<void>;
+const interruptedExit = z.strictObject({ discardFor: z.uuid().nullable() });
 
 export type SessionState =
-  | { status: 'loading' }
+  | { status: 'loading' | 'cleaningUp' | 'cleanupFailed' | 'restoreFailed' }
   | { status: 'signedOut'; reason: 'expired' | 'signedOut' | null }
   | ({ status: 'signedIn' } & Profile);
 
@@ -32,11 +37,7 @@ type SessionContextValue = {
   verifyCode: (email: string, code: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
-  /**
-   * Registers work to run when someone signs out ('signedOut') or the server
-   * ends the session ('expired').
-   */
-  onSignOut: (cleanup: SignOutCleanup) => () => void;
+  retryStorage: () => Promise<void>;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -60,6 +61,14 @@ export function useSignedIn(): { user: User; tenant: Tenant } {
     throw new Error('useSignedIn used while signed out');
   }
   return state;
+}
+
+function parseStored(value: string | null): unknown {
+  try {
+    return value && JSON.parse(value);
+  } catch {
+    return null;
+  }
 }
 
 async function readDeviceProof(email: string): Promise<string | null> {
@@ -87,17 +96,24 @@ class AuthCore {
   private active: { token: string; profile: Profile } | null = null;
   private writingProfile: Promise<void> | null = null;
   readonly api: ApiClient;
-  private readonly cleanups = new Set<SignOutCleanup>();
+  private discardFor: string | null = null;
   private ending = false;
 
-  constructor(private readonly events: { ready: (profile: Profile) => void; ended: (reason: SignOutReason) => void; upgradeRequired: () => void }) {
+  constructor(private readonly events: {
+    ready: (profile: Profile) => void;
+    ended: (reason: SignOutReason) => void;
+    cleaning: () => void;
+    cleanupFailed: () => void;
+    clearPhone: ClearPhone;
+    upgradeRequired: () => void;
+  }) {
     this.api = new ApiClient({
       baseUrl: apiBaseUrl,
       appVersion,
       getToken: () => this.active?.token ?? null,
       onUnauthorized: () => {
         if (this.active) {
-          void this.end('expired');
+          void this.end(null);
         }
       },
       onUpgradeRequired: () => this.events.upgradeRequired(),
@@ -113,17 +129,17 @@ class AuthCore {
     const current = this.active;
     if (!current || this.ending) return;
     const { user, tenant, expiresAt } = current.profile;
-    if (expiresAt && Date.parse(expiresAt) <= Date.now()) return this.end('expired');
+    if (expiresAt && Date.parse(expiresAt) <= Date.now()) return this.end(null);
 
     const me = await getMe(this.api);
     if (this.active !== current || this.ending) return;
     // Team history and reports can be cached under the old permissions.
     // Lock those reads before showing any changes in access.
     if (!me.user.active || user.id !== me.user.id || user.role !== me.user.role || tenant.id !== me.tenant.id) {
-      return this.end('expired');
+      return this.end(null);
     }
     const fresh = profileSchema.parse({ user: me.user, tenant: me.tenant, expiresAt: me.expires_at ?? expiresAt });
-    if (fresh.expiresAt && Date.parse(fresh.expiresAt) <= Date.now()) return this.end('expired');
+    if (fresh.expiresAt && Date.parse(fresh.expiresAt) <= Date.now()) return this.end(null);
     const value = JSON.stringify(fresh);
     if (this.writingProfile || value === JSON.stringify(current.profile)) return;
     this.writingProfile = credentialStore.set(profileKey, value);
@@ -135,37 +151,54 @@ class AuthCore {
     }
   }
 
-  async end(reason: SignOutReason): Promise<void> {
-    if (this.ending) {
-      return;
-    }
+  signOut() {
+    return this.end(this.active?.profile.user.id ?? null);
+  }
+
+  async end(discardFor = this.discardFor): Promise<void> {
+    if (this.ending) return;
     this.ending = true;
+    this.discardFor = discardFor;
+    // Start revocation with the old bearer, then reject any late replies.
+    const revoke = discardFor && this.active ? revokeSession(this.api).catch(() => undefined) : null;
+    this.active = null;
+    this.events.cleaning();
     try {
-      if (reason === 'signedOut') await revokeSession(this.api).catch(() => undefined);
-      this.active = null;
-      // A late keychain write must finish before credentials are removed.
       await this.writingProfile?.catch(() => undefined);
-      await Promise.allSettled([credentialStore.remove(tokenKey), credentialStore.remove(profileKey)]);
-      await Promise.allSettled([...this.cleanups].map(async (cleanup) => cleanup(reason)));
-      this.events.ended(reason);
+      // A restart must finish this exact exit, even after the token is gone.
+      // Only an explicit confirmation can name an account to discard.
+      const marker = JSON.stringify({ discardFor });
+      try {
+        await credentialStore.set(exitKey, marker);
+      } catch {
+        // Even a full keystore may still let us remove the old bearer.
+        await credentialStore.remove(tokenKey);
+        await credentialStore.set(exitKey, marker);
+      }
+      await credentialStore.remove(tokenKey);
+      await credentialStore.remove(profileKey);
+      await this.events.clearPhone(discardFor);
+      await credentialStore.remove(exitKey);
+      await revoke;
+      this.discardFor = null;
+      this.events.ended(discardFor ? 'signedOut' : 'expired');
+    } catch {
+      this.events.cleanupFailed();
     } finally {
       this.ending = false;
     }
   }
-
-  onSignOut(cleanup: SignOutCleanup): () => void {
-    this.cleanups.add(cleanup);
-    return () => {
-      this.cleanups.delete(cleanup);
-    };
-  }
 }
 
-export function SessionProvider({ children }: { children: ReactNode }) {
+export function SessionProvider({ children, clearPhone }: { children: ReactNode; clearPhone: ClearPhone }) {
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SessionState>({ status: 'loading' });
   const [upgradeRequired, setUpgradeRequired] = useState(false);
   const [core] = useState(
     () => new AuthCore({
+      clearPhone,
+      cleaning: () => setState({ status: 'cleaningUp' }),
+      cleanupFailed: () => setState({ status: 'cleanupFailed' }),
       ready: profile => setState({ status: 'signedIn', ...profile }),
       ended: reason => setState({ status: 'signedOut', reason }),
       upgradeRequired: () => setUpgradeRequired(true),
@@ -176,29 +209,38 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [storedToken, storedProfile] = await Promise.all([credentialStore.get(tokenKey), credentialStore.get(profileKey)]);
-      if (cancelled) {
-        return;
+      const [storedToken, storedProfile, exit] = await Promise.all([
+        credentialStore.get(tokenKey), credentialStore.get(profileKey), credentialStore.get(exitKey),
+      ]);
+      if (cancelled) return;
+      if (exit !== null) {
+        const pending = interruptedExit.safeParse(parseStored(exit));
+        return core.end(pending.success ? pending.data.discardFor : null);
       }
       if (!storedToken) {
         setState({ status: 'signedOut', reason: null });
         return;
       }
-      try {
-        const profile = profileSchema.parse(storedProfile && JSON.parse(storedProfile));
-        if (profile.expiresAt && Date.parse(profile.expiresAt) <= Date.now()) {
-          await core.end('expired');
-          return;
-        }
-        core.begin(storedToken, profile);
-      } catch {
-        await core.end('expired');
+      const profile = profileSchema.safeParse(parseStored(storedProfile));
+      if (!profile.success || (profile.data.expiresAt && Date.parse(profile.data.expiresAt) <= Date.now())) {
+        return core.end(null);
       }
-    })().catch(() => setState({ status: 'signedOut', reason: null }));
+      core.begin(storedToken, profile.data);
+    })().catch(() => {
+      if (!cancelled) setState({ status: 'restoreFailed' });
+    });
     return () => {
       cancelled = true;
     };
-  }, [core]);
+  }, [core, attempt]);
+
+  const retryStorage = useCallback(async () => {
+    if (state.status === 'cleanupFailed') return core.end();
+    if (state.status === 'restoreFailed') {
+      setState({ status: 'loading' });
+      setAttempt(value => value + 1);
+    }
+  }, [core, state.status]);
 
   const requestCode = useCallback(
     async (email: string) => {
@@ -226,7 +268,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [api, core],
   );
 
-  const signOut = useCallback(() => core.end('signedOut'), [core]);
+  const signOut = useCallback(() => core.signOut(), [core]);
 
   const refreshProfile = useCallback(() => core.refreshProfile(), [core]);
   const expiresAt = state.status === 'signedIn' ? state.expiresAt : null;
@@ -244,11 +286,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [core, expiresAt]);
 
-  const onSignOut = useCallback((cleanup: SignOutCleanup) => core.onSignOut(cleanup), [core]);
 
   const value = useMemo(
-    () => ({ state, api, upgradeRequired, requestCode, verifyCode, signOut, refreshProfile, onSignOut }),
-    [state, api, upgradeRequired, requestCode, verifyCode, signOut, refreshProfile, onSignOut],
+    () => ({ state, api, upgradeRequired, requestCode, verifyCode, signOut, refreshProfile, retryStorage }),
+    [state, api, upgradeRequired, requestCode, verifyCode, signOut, refreshProfile, retryStorage],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

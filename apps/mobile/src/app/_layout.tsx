@@ -11,9 +11,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ApiError, ContractError } from '@/api/errors';
-import { SessionProvider, useSession } from '@/auth/session';
+import { useSession } from '@/auth/session';
 import { DataProvider } from '@/offline/DataProvider';
-import { color, IconButton, iconFont, ToastProvider, type } from '@/ui';
+import { color, EmptyState, IconButton, iconFont, Loading, Screen, ToastProvider, type } from '@/ui';
 import { useWorkCalendar, WorkTimeContext } from '@/ui/useWorkTime';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -59,13 +59,11 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg.canvas }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
-          <SessionProvider>
-            <DataProvider>
-              <ToastProvider>
-                <RootNavigator ready={fontsLoaded || !!fontError} />
-              </ToastProvider>
-            </DataProvider>
-          </SessionProvider>
+          <DataProvider>
+            <ToastProvider>
+              <RootNavigator ready={fontsLoaded || !!fontError} />
+            </ToastProvider>
+          </DataProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -73,7 +71,7 @@ export default function RootLayout() {
 }
 
 function RootNavigator({ ready }: { ready: boolean }) {
-  const { state, upgradeRequired } = useSession();
+  const { state, upgradeRequired, retryStorage } = useSession();
   const calendar = useWorkCalendar(state.status === 'signedIn' ? state.tenant.time_zone : 'UTC');
   const loaded = ready && state.status !== 'loading';
   useEffect(() => {
@@ -87,6 +85,20 @@ function RootNavigator({ ready }: { ready: boolean }) {
         <StatusBar style="light" />
         <Image source={require('../../assets/splash-icon.png')} style={{ width: 210, height: 210 }} accessibilityLabel="DuctDelta Field service" />
       </View>
+    );
+  }
+  if (state.status === 'cleaningUp') return <Loading label="Signing out" />;
+  if (state.status === 'cleanupFailed' || state.status === 'restoreFailed') {
+    const leaving = state.status === 'cleanupFailed';
+    return (
+      <Screen scrollLabel="Account recovery">
+        <EmptyState icon="lock-outline"
+          title={leaving ? 'Couldn’t finish signing out' : 'Couldn’t open your sign-in'}
+          message={leaving
+            ? 'Keep this phone with you. Unlock it and check for free space, then try again before handing it over.'
+            : 'Unlock this phone and try again. Keep the app installed to protect unsent work.'}
+          actionLabel="Try again" onAction={() => void retryStorage()} />
+      </Screen>
     );
   }
   const signedIn = state.status === 'signedIn';

@@ -7,7 +7,7 @@ import { AppState } from 'react-native';
 import type { ApiClient } from '@/api/client';
 import { createUpload } from '@/api/endpoints';
 import { SyncResponseSchema } from '@/api/schemas';
-import { useSession } from '@/auth/session';
+import { SessionProvider, useSession } from '@/auth/session';
 import { EmptyState, Screen } from '@/ui';
 
 import { Cache, cacheOwnerKey } from './cache';
@@ -104,13 +104,31 @@ async function clearPhone(store: LocalStore, discardFor: string | null) {
   deletePageImages(pages);
 }
 
-function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: () => void }) {
+type LayerProps = { children: ReactNode; onFailure: () => void };
+
+// The account opens only after SQLite can finish an interrupted sign-out.
+function Accounts({ children, onFailure }: LayerProps) {
   const db = useSQLiteContext();
-  const queryClient = useQueryClient();
-  const { api, onSignOut, state, refreshProfile } = useSession();
-  const [readyFor, setReadyFor] = useState<string | null>(null);
-  const userId = state.status === 'signedIn' ? state.user.id : null;
   const store = useMemo(() => new LocalStore(db), [db]);
+  const queryClient = useQueryClient();
+  const clear = useCallback(async (discardFor: string | null) => {
+    queryClient.clear();
+    await clearPhone(store, discardFor);
+  }, [queryClient, store]);
+
+  return (
+    <SessionProvider clearPhone={clear}>
+      <DataLayer store={store} onFailure={onFailure}>{children}</DataLayer>
+    </SessionProvider>
+  );
+}
+
+function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalStore }) {
+  const queryClient = useQueryClient();
+  const { api, state, refreshProfile } = useSession();
+  // A new sign-in by the same person must also wait for queue recovery.
+  const [readyFor, setReadyFor] = useState<Outbox | null>(null);
+  const userId = state.status === 'signedIn' ? state.user.id : null;
 
   const data = useMemo<Data>(() => {
     const outbox = new Outbox(store, userId);
@@ -127,20 +145,6 @@ function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: ()
     return { store, outbox, cache, engine };
   }, [store, userId, api, queryClient]);
 
-  // Leaving on purpose clears this phone for the next person. An expired
-  // session keeps unsent work so the same person can send it after signing in.
-  useEffect(
-    () =>
-      onSignOut(async (reason) => {
-        data.engine.pause();
-        queryClient.clear();
-        await clearPhone(data.store, reason === 'signedOut' ? userId : null);
-        await data.engine.refreshCounts();
-        setReadyFor(null);
-      }),
-    [onSignOut, queryClient, data, userId],
-  );
-
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
@@ -156,7 +160,7 @@ function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: ()
       await data.engine.refreshCounts();
       if (!cancelled) {
         data.engine.unblock();
-        setReadyFor(userId);
+        setReadyFor(data.outbox);
         void data.engine.trigger('start');
       }
     })().catch(() => {
@@ -170,7 +174,7 @@ function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: ()
 
   useEffect(() => {
     watchNetwork();
-    if (!userId || readyFor !== userId) return;
+    if (!userId || readyFor !== data.outbox) return;
     // A temporary network failure leaves the last verified expiry in force.
     const checkAccess = () => void refreshProfile().catch(() => undefined);
     if (onlineNow()) checkAccess();
@@ -194,7 +198,7 @@ function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: ()
     };
   }, [data, readyFor, userId, refreshProfile]);
 
-  const gated = userId !== null && readyFor !== userId;
+  const gated = userId !== null && readyFor !== data.outbox;
   return <DataContext.Provider value={data}>{gated ? null : children}</DataContext.Provider>;
 }
 
@@ -219,7 +223,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }
   return (
     <SQLiteProvider databaseName="ductdelta.db" onInit={initialize} onError={onFailure}>
-      <DataLayer onFailure={onFailure}>{children}</DataLayer>
+      <Accounts onFailure={onFailure}>{children}</Accounts>
     </SQLiteProvider>
   );
 }
