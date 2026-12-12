@@ -170,6 +170,62 @@ nameplate_video(video)
 if shots:
     os.makedirs(shots, exist_ok=True)
 
+def review_report(page, context, job_id, token):
+    step("read a transcript link, edit the completed report and recover a lost save reply")
+    _, job = api("GET", f"/v1/jobs/{job_id}", token)
+    path = "/v1/fix-records/" + job["fix_record_id"]
+    report = base + "/fix/" + job["fix_record_id"]
+    _, original = api("GET", path, token)
+    page.goto(report + "?view=transcript")
+    expect(page.get_by_text("Session transcript", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text(re.compile("Measure the fan side")).first).to_be_visible(timeout=WAIT)
+    shot(page, "16c-transcript")
+    audit(page, "session transcript")
+    page.get_by_role("button", name="View repair", exact=True).click()
+    expect(page).to_have_url(report, timeout=8000)
+    expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
+    page.get_by_role("button", name="Edit report").click()
+    save = page.get_by_test_id("save-report")
+    action = page.get_by_test_id("fix-action")
+    expect(action).to_have_value(original["action"], timeout=WAIT)
+    changed = original["action"] + ". Confirmed with the site manager."
+    action.fill(changed)
+    context.set_offline(True)
+    expect(save).to_be_disabled(timeout=WAIT)
+    expect(action).to_have_value(changed)
+    context.set_offline(False)
+    expect(save).to_be_enabled(timeout=WAIT)
+    keys = []
+
+    def lost_patch(route):
+        if route.request.method != "PATCH":
+            return route.continue_()
+        keys.append(route.request.headers["idempotency-key"])
+        response = route.fetch()
+        assert response.status == 200, response.status
+        if len(keys) == 1:
+            return route.abort("connectionreset")
+        route.fulfill(response=response)
+
+    page.route(base + path, lost_patch)
+    save.click()
+    expect(page.get_by_text("No connection. Reconnect and try again.", exact=True)).to_be_visible(timeout=WAIT)
+    expect(action).to_have_value(changed)
+    shot(page, "16d-retry-edit")
+    save.click()
+    expect(page.get_by_text(changed, exact=True)).to_be_visible(timeout=WAIT)
+    page.unroute(base + path)
+    assert len(keys) == 2 and keys[0] == keys[1]
+    _, edited = api("GET", path, token)
+    assert edited["version"] == original["version"] + 1 and edited["action"] == changed
+    assert edited["notes"] == original["notes"]
+    expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
+    shot(page, "16e-report")
+    audit(page, "edited repair")
+    page.get_by_role("button", name=re.compile("^Back to (history|job)")).click()
+    expect(page.get_by_text("Past visits", exact=True).or_(page.get_by_test_id("job-primary")).first).to_be_visible(timeout=WAIT)
+
+
 def manual_visit(page, context):
     step("keep a site through a restart and link equipment without signal")
     page.goto(base + "/")
@@ -901,6 +957,8 @@ def field_day(page, context):
     expect(page.get_by_test_id("copied-summary")).to_have_text(summary)
     page.get_by_test_id("summary-jobs").click()
     expect(page.get_by_test_id(f"job-{day['cancel_job']}")).to_be_visible(timeout=WAIT)
+
+    review_report(page, context, day["diagnose_job"], token)
 
     step("keep a completed visit closed when opening an old close link")
     page.goto(f"{base}/session/{session_id}/close")

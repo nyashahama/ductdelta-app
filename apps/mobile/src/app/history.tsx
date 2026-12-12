@@ -19,7 +19,7 @@ function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
   const title = site || equipmentName(data?.asset) || 'Visit';
   const status = job.status === 'cancelled' ? 'Cancelled' : 'Closed';
   function open() {
-    if (report) router.push({ pathname: '/fix/[id]', params: { id: report } });
+    if (report) router.push({ pathname: '/fix/[id]', params: { id: report, fromHistory: 'true' } });
     else router.push({ pathname: '/job/[id]', params: { id: job.id } });
   }
   if (first && job.status === 'closed' && when.toDateString() === new Date().toDateString()) {

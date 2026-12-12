@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { describeError } from '@/api/errors';
+import { describeError, recordUnavailable } from '@/api/errors';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { getFixRecord } from '@/api/endpoints';
 import type { FixRecord } from '@/api/schemas';
@@ -34,7 +34,7 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 export default function FixRecordScreen() {
-  const { id, view } = useLocalSearchParams<{ id: string; view?: 'edit' | 'transcript' }>();
+  const { id, view, fromHistory } = useLocalSearchParams<{ id: string; view?: 'edit' | 'transcript'; fromHistory?: string }>();
   const api = useApi();
   const { user } = useSignedIn();
   const { cache } = useData();
@@ -52,34 +52,49 @@ export default function FixRecordScreen() {
   const session = useSessionQuery(record.data?.session_id ?? undefined);
 
   if (record.isPending) return <Loading label="Loading fix record" />;
-  if (!record.data) {
+  if (!record.data || recordUnavailable(record.error)) {
     return <RecordUnavailable title="Fix record not available" error={record.error} retry={() => void record.refetch()} />;
   }
 
   const fix = record.data;
+  function viewRepair() {
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/fix/[id]', params: { id } });
+  }
+
+  function returnToVisit() {
+    if (fromHistory === 'true') {
+      if (router.canGoBack()) router.back();
+      else router.replace('/history');
+    } else {
+      router.dismissTo({ pathname: '/job/[id]', params: { id: fix.job_id } });
+    }
+  }
   const unit = equipmentName(asset.data);
   const header = asset.data?.model_text || unit || 'Repair report';
   const outcome = outcomeLook(fix.outcome);
-  const diagnosis = session.data && deriveSession(session.data.events, session.data.status);
+  const transcript = !recordUnavailable(session.error) && session.data?.job_id === fix.job_id && session.data.id === fix.session_id
+    ? session.data : undefined;
+  const diagnosis = transcript && deriveSession(transcript.events, transcript.status);
   const steps = diagnosis?.steps ?? [];
   const evidence = diagnosis && lastRepairReading(diagnosis);
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
 
   if (view === 'edit') {
-    return <RepairDetails fix={fix} siteName={asset.data?.site_name} unitRefrigerant={asset.data?.refrigerant ?? null} onDismiss={() => router.back()} />;
+    return <RepairDetails fix={fix} siteName={asset.data?.site_name} unitRefrigerant={asset.data?.refrigerant ?? null} onDismiss={viewRepair} />;
   }
 
   if (view === 'transcript') {
     return (
       <>
         <Stack.Screen options={{ title: header }} />
-        <Screen topInset={false} footer={<Button label="View repair" size="large" block onPress={() => router.back()} />}>
+        <Screen topInset={false} footer={<Button label="View repair" size="large" block onPress={viewRepair} />}>
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
           <Text variant="display" accessibilityRole="header">Session transcript</Text>
           {session.isPending && fix.session_id ? <Loading label="Loading transcript" /> : null}
-          {!session.isPending && !session.data ? <EmptyState icon="message-text-outline" title="Transcript unavailable" message={session.error ? describeError(session.error) : undefined} /> : null}
-          {session.data?._offline ? <Banner tone="info">Showing the saved transcript.</Banner> : null}
-          {session.data ? (
+          {(!session.isPending || !fix.session_id) && !transcript ? <EmptyState icon="message-text-outline" title="Transcript unavailable" message={session.error ? describeError(session.error) : undefined} /> : null}
+          {transcript?._offline ? <Banner tone="info">Showing the saved transcript.</Banner> : null}
+          {transcript ? (
             <>
               <ListRow icon="check" title="Repair recorded" subtitle={fix.action} />
               {[...steps].reverse().map((step) => (
@@ -117,7 +132,7 @@ export default function FixRecordScreen() {
       <Screen topInset={false} refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
         <>
           <Button label="Copy summary" size="large" block onPress={() => void handoff.copy(fix.fsm_summary)} testID="copy-fsm" />
-          <Button label={asset.data ? 'Back to history' : 'Back to job'} variant="quiet" block onPress={() => router.back()} />
+          <Button label={fromHistory === 'true' ? 'Back to history' : 'Back to job'} variant="quiet" block onPress={returnToVisit} />
         </>
       }>
         <View style={styles.head}>
@@ -138,7 +153,7 @@ export default function FixRecordScreen() {
           {fix.notes ? <Field label="Service notes" value={fix.notes} /> : null}
         </View>
         {fix.session_id ? (
-          <ListRow icon="message-text-outline" title="Session transcript" subtitle={session.data ? `${steps.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}` : undefined} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
+          <ListRow icon="message-text-outline" title="Session transcript" subtitle={transcript ? `${steps.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}` : undefined} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
         ) : null}
         {online && !fix._offline && canEditFix(fix, user) ? <ListRow icon="pencil-outline" title="Edit report" onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
         <SectionHeader title="Service summary" />

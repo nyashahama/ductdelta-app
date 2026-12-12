@@ -452,6 +452,10 @@ job, assignment and saved changes, including on direct links. A different
 technician, a superseded or ended diagnosis, or a pending close or abandonment
 leads back to the job. Let the current submission finish and show its receipt.
 
+Transcript and edit links return to their repair report when opened directly.
+A report from History returns there. Other reports can open the linked job.
+Show transcript events only for the report's own session and job.
+
 Missing or inaccessible records give a route back to Day, including when
 opened from a direct link. If a read fails temporarily and there is no
 offline copy, offer retry. Only confirm a local save once it has succeeded.
