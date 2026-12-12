@@ -96,6 +96,26 @@ describe('Cache library', () => {
     expect((await cache.searchOffline('pressure', model)).pages.map(p => p.id)).toEqual([shared.id]);
   });
 
+  it('retires superseded pages and codes while keeping manuals used by another model', async () => {
+    const cache = await setup();
+    const remaining = { ...page(2, 'motor'), document_id: 'other' };
+    const retired = { ...page(3, 'retired'), document_id: 'obsolete' };
+    await cache.putLibrary('tech', model, [page(1), remaining, retired], [code]);
+    await cache.putLibrary('tech', 'second', [page(1)], [code]);
+    await cache.setPageImage(retired.id, 'file:///old', 120);
+    await cache.setPageImage(page(1).id, 'file:///shared', 100);
+    const evicted = await cache.putLibrary('tech', model, [remaining], []);
+    expect(await cache.page(retired.id)).toBeNull();
+    expect(evicted).toEqual(['file:///old']);
+    expect(await cache.searchOffline('retired')).toEqual({ pages: [], faultCodes: [] });
+    expect((await cache.page(page(1).id))?.image_url).toBe('file:///shared');
+    expect((await cache.searchOffline('E4')).faultCodes).toHaveLength(1);
+    // Same page, but the corrected publication no longer contains E4.
+    await cache.putLibrary('tech', 'second', [page(1)], []);
+    expect((await cache.searchOffline('E4')).faultCodes).toHaveLength(0);
+    expect(await cache.pageCount()).toBe(2);
+  });
+
   it('lists real saved pages, grouped by manual and filtered by model', async () => {
     const cache = await setup();
     const secondModel = 'second-model';
@@ -136,7 +156,7 @@ describe('Cache library', () => {
   it('discards a library response that arrives after the account changes', async () => {
     const cache = await setup();
     await cache.putMeta('owner_user_id', 'next-tech');
-    expect(await cache.putLibrary('tech', model, [page(1)], [code])).toBe(false);
+    expect(await cache.putLibrary('tech', model, [page(1)], [code])).toBeNull();
     expect(await cache.pageCount()).toBe(0);
     expect((await cache.searchOffline(code.code)).faultCodes).toEqual([]);
   });

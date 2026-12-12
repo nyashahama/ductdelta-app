@@ -183,7 +183,10 @@ export function useLibraryPrefetch(details: (JobDetail | undefined)[]) {
     for (const [model, ids] of byModel) {
       prefetchLibrary(api, ids)
         .then(async (bundle) => {
-          if (await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes)) {
+          const retired = await cache.putLibrary(user.id, model, bundle.pages, bundle.fault_codes);
+          if (retired) {
+            deletePageImages(retired);
+            void client.invalidateQueries({ queryKey: ['library-offline'] });
             void client.invalidateQueries({ queryKey: ['library-saved'] });
             void client.invalidateQueries({ queryKey: ['page-is-saved'] });
             await savePageImages(cache, bundle.pages);

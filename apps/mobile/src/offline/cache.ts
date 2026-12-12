@@ -123,11 +123,12 @@ export class Cache {
     return this.store.write(async db => await ownsData(db, this.userId) ? savedAssets(db, term) : null);
   }
 
-  async putLibrary(userId: string, equipmentModelId: string, pages: Page[], faultCodes: FaultCode[]): Promise<boolean> {
+  /** Returns the image files retired by this refresh, or null after an account change. */
+  async putLibrary(userId: string, equipmentModelId: string, pages: Page[], faultCodes: FaultCode[]): Promise<string[] | null> {
     const now = new Date().toISOString();
     return this.store.transaction(async (db) => {
       // A response can arrive after sign-out. Check ownership in the write transaction.
-      if (userId !== this.userId || !await ownsData(db, userId)) return false;
+      if (userId !== this.userId || !await ownsData(db, userId)) return null;
 
       // Each response contains the full page and citation set for this model.
       await db.runAsync('DELETE FROM cached_model_pages WHERE equipment_model_id = ?', [equipmentModelId]);
@@ -135,11 +136,19 @@ export class Cache {
       for (const id of pageIds) {
         await db.runAsync('INSERT OR IGNORE INTO cached_model_pages VALUES (?, ?)', [equipmentModelId, id]);
       }
+      // Codes belong to a page, including when two models share that page.
+      // Replace the full set, including codes removed from a revised page.
+      await db.runAsync(`DELETE FROM cached_fault_codes
+        WHERE page_id IN (SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?)
+           OR page_id NOT IN (SELECT page_id FROM cached_model_pages)`, [equipmentModelId]);
+      const retired = await db.getAllAsync<{ local_image_uri: string | null }>(
+        'DELETE FROM cached_pages WHERE id NOT IN (SELECT page_id FROM cached_model_pages) RETURNING local_image_uri', []);
       for (const page of pages) {
         await db.runAsync(
           `INSERT INTO cached_pages (id, document_id, equipment_model_id, document_title, number, kind, text, warnings_json, last_accessed_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (id) DO UPDATE SET text = excluded.text, warnings_json = excluded.warnings_json, document_title = excluded.document_title`,
+           ON CONFLICT (id) DO UPDATE SET text = excluded.text, warnings_json = excluded.warnings_json,
+             document_title = excluded.document_title, kind = excluded.kind, number = excluded.number`,
           [page.id, page.document_id, equipmentModelId, page.document_title, page.number, page.kind, page.text, JSON.stringify(page.warnings), now],
         );
       }
@@ -150,7 +159,7 @@ export class Cache {
           [fc.id, equipmentModelId, fc.code, fc.meaning, JSON.stringify(fc.probable_causes), fc.page_id, fc.document_title, fc.page_number],
         );
       }
-      return true;
+      return retired.flatMap(page => page.local_image_uri ? [page.local_image_uri] : []);
     });
   }
 
