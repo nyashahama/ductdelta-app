@@ -226,7 +226,7 @@ export default function JobDetailScreen() {
         {!actions.mine && (job.status === 'open' || job.status === 'in_progress') ? (
           <Banner tone="info" icon="account-outline">This visit is assigned to another technician. They can work on the diagnosis and close the job.</Banner>
         ) : null}
-        {view.rejectedChange ? <Text tone="danger">The server could not accept this job. Review the details before continuing.</Text> : view.local ? <Text variant="callout" tone="secondary">Saved on this phone. Your team sees it once it sends.</Text> : null}
+        {view.rejectedChange ? <Text tone="danger">The server could not accept this job. Review the details before continuing.</Text> : view.local && !view.pendingCancel ? <Text variant="callout" tone="secondary">Saved on this phone. Your team sees it once it sends.</Text> : null}
 
         {asset ? (
           <>
@@ -287,7 +287,9 @@ export default function JobDetailScreen() {
         visible={confirmCancel}
         onClose={() => { if (!saving.current) setConfirmCancel(false); }}
         title="Cancel this job?"
-        subtitle="Use this when the job is not needed. To record work you did, close the job instead."
+        subtitle={view.local
+          ? 'Once the changes send, this job will appear as cancelled in History.'
+          : 'Use this when the job is not needed. To record work you did, close the job instead.'}
         footer={
           <>
             <Button label="Cancel job" variant="danger" size="large" block loading={busy} onPress={cancelJob} testID="confirm-cancel" />

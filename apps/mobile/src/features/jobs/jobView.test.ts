@@ -173,6 +173,17 @@ describe('jobActions', () => {
   const session = { id: 's1', job_id: jobId, status: 'active' as const, created_at: server.opened_at };
   const actionsFor = (job: JobDetail, rows: OutboxRow[] = []) => jobActions(jobView(jobId, job, rows)!, self);
 
+  it('can queue one cancellation for a new unsent visit, including while its first receipt is on the way', () => {
+    const created = row(1, 'POST', '/v1/jobs', { id: jobId });
+    const queued = row(2, 'POST', `/v1/jobs/${jobId}/cancel`, {});
+    const local = (rows: OutboxRow[]) => jobActions(jobView(jobId, undefined, rows)!, self);
+    expect(local([created]).cancel).toBe(true);
+    expect(local([{ ...created, status: 'syncing' }]).cancel).toBe(true);
+    expect(local([created, queued])).toMatchObject({ cancel: false, identify: false, close: false });
+    expect(local([{ ...created, status: 'needs_attention' }]).cancel).toBe(false);
+    expect(local([created, row(2, 'PATCH', `/v1/jobs/${jobId}`, { asset_id: assetId })]).cancel).toBe(false);
+  });
+
   it('keeps another technician’s diagnosis and close-out out of the team viewer', () => {
     expect(actionsFor({ ...assigned, assigned_to: 'other', session })).toMatchObject({ mine: false, open: false, start: false, close: false, identify: false });
     expect(actionsFor({ ...assigned, session })).toMatchObject({ mine: true, open: true, start: false, close: false, identify: false });

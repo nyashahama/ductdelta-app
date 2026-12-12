@@ -121,7 +121,7 @@ export function jobActions(view: JobView, user: Pick<User, 'id' | 'role'>) {
     // A failed reassignment must never attach a repair to the previous unit.
     close: available && !replacing && (!!job.asset_id || !!pendingAsset),
     identify: available && !pendingAsset && !hasRepair && (!job.session || job.session.status === 'abandoned'),
-    cancel: available && !pendingAsset && !local && job.status === 'open' && !job.session && !hasRepair,
+    cancel: available && !pendingAsset && job.status === 'open' && !job.session && !hasRepair,
   };
 }
 

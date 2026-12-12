@@ -449,7 +449,10 @@ A site choice is a local draft until equipment is linked. Save the choice with
 the job in one transaction, show it on Day and prefill it on the equipment
 form across restarts. Remove it on confirmed assignment or cancellation,
 discard of the new job, or explicit sign-out. Pending cancellations and closures
-stay in the queue until the server responds. A pending close blocks resuming
+stay in the queue until the server responds. Allow a technician to cancel
+a new, unsent job with no work or equipment changes in progress. Save
+the cancellation after creation, keep both through interruptions and show
+the confirmed cancellation in History. A pending close blocks resuming
 the visit, including when the close was submitted through the session endpoint.
 While an offline abandonment waits to send, show “Ending diagnosis” on Day
 and on the job. The acknowledgement is the abandoned session itself. Keep

@@ -1448,6 +1448,17 @@ def field_day(page, context):
     expect(visit).to_be_visible(timeout=WAIT)
     assert visit.bounding_box()["height"] < page.viewport_size["height"] * 0.6
 
+    step("cancel an accidental booking before it has been sent")
+    page.get_by_test_id("new-job").click()
+    page.get_by_test_id("reported-fault").fill("Duplicate booking at the bakery")
+    page.get_by_test_id("create-job").click()
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    duplicate = page.url.rsplit("/", 1)[-1]
+    page.get_by_role("button", name="Manage job", exact=True).click()
+    page.get_by_text("Cancel job", exact=True).click()
+    page.get_by_test_id("confirm-cancel").click()
+    expect(page.get_by_test_id(f"job-{duplicate}")).to_contain_text("Cancelling", timeout=WAIT)
+
     step("cancel a job offline after dispatch changed it")
     page.get_by_test_id(f"job-{day['cancel_job']}").click()
     page.get_by_role("button", name="Manage job").click()
@@ -1466,6 +1477,9 @@ def field_day(page, context):
     expect(attention.first).to_be_visible(timeout=WAIT)
     _, created = api("GET", f"/v1/jobs/{bakery_id}", token)
     assert created["reported_fault"] == customer + "\nUnusual noise"
+    _, cancelled_copy = api("GET", f"/v1/jobs/{duplicate}", token)
+    assert cancelled_copy["status"] == "cancelled"
+    expect(page.get_by_test_id(f"job-{duplicate}")).to_have_count(0, timeout=WAIT)
     shot(page, "24-needs-attention-banner")
     attention.first.click()
     expect(page.get_by_test_id("attention-discard")).to_be_visible(timeout=WAIT)
