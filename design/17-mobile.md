@@ -575,8 +575,13 @@ when the only available actions are in its footer. Keep the last field of a
 long form reachable while typing. The shared form scroller adjusts to the
 iOS keyboard. On Android, keep the stack above the keyboard even when
 the system draws the activity edge to edge. Adjust sheets separately
-because they use their own window. Behind white visit text,
+because they use their own window. Focus a typed answer, a note or a
+model search when its sheet opens so the keyboard appears without a
+second tap. Behind white visit text,
 keep a dark surface while a photo loads or is unavailable.
+
+In a diagnosis, identify the site as the heading and show the unit below it.
+Keep the visit log and More actions visible as separate buttons.
 
 Use short previews of long reports in Day, search and history. A long
 reported issue must not fill the job heading or push the equipment actions

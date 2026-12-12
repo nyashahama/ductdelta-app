@@ -112,11 +112,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const bar = (
     <View style={[styles.bar, { paddingTop: insets.top + 7 }, dark && styles.barDark]}>
       <RoundAction icon="chevron-down" label={editReading ? 'Back to check' : 'Back to visit'} onPress={editReading ? () => setSheet(null) : leave} dark={dark} />
-      <PressableScale accessibilityRole="button" accessibilityLabel="More actions" onPress={() => setSheet('menu')} style={styles.barText} testID="session-menu">
-        <Text variant="headline" align="center" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
-        {site && site !== unitName ? <Text variant="footnote" align="center" style={dark && styles.barDetail} tone="secondary" numberOfLines={2}>{unitName}</Text> : null}
-      </PressableScale>
+      <View style={styles.barText}>
+        <Text variant="headline" chrome accessibilityRole="header" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
+        {site && site !== unitName ? <Text variant="footnote" chrome style={dark && styles.barDetail} tone="secondary" numberOfLines={2}>{unitName}</Text> : null}
+      </View>
       <RoundAction icon="history" label="Visit log" onPress={() => setShowHistory(true)} dark={dark} testID="session-history" />
+      <RoundAction icon="dots-horizontal" label="More actions" onPress={() => setSheet('menu')} dark={dark} testID="session-menu" />
     </View>
   );
 

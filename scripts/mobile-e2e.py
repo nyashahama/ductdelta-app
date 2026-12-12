@@ -590,6 +590,7 @@ def add_observations(page, context):
     for text in notes:
         page.get_by_test_id("tool-note").click()
         entry = page.get_by_test_id("note-input")
+        expect(entry).to_be_focused()
         expect(entry).to_have_value("")
         expect(page.get_by_test_id("note-submit")).to_be_disabled()
         entry.fill(text)
@@ -1130,6 +1131,8 @@ def field_day(page, context):
     shot(page, "10-thinking")
     expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
     session_url = page.url
+    expect(page.get_by_role("heading", name="Harbor View Dental", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="More actions", exact=True)).to_be_visible()
     step("keep a team viewer out of another technician's active tools and close form")
     team = context.browser.new_context(viewport=page.viewport_size, is_mobile=True, has_touch=True)
     try:

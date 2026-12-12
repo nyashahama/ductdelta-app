@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import type { ReactNode, RefObject } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 import Animated, { ReduceMotion, SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,6 +11,7 @@ import { color, radius, space } from './tokens';
 export function Sheet({
   visible,
   onClose,
+  focusOnShow,
   title,
   subtitle,
   expanded,
@@ -20,6 +21,7 @@ export function Sheet({
 }: {
   visible: boolean;
   onClose: () => void;
+  focusOnShow?: RefObject<TextInputInstance | null>;
   title: string;
   subtitle?: string;
   expanded?: boolean;
@@ -28,8 +30,22 @@ export function Sheet({
   testID?: string;
 }) {
   const insets = useSafeAreaInsets();
+  function focusField() {
+    const field = focusOnShow?.current;
+    if (!field) return;
+    if (Platform.OS !== 'android') {
+      field.focus();
+      return;
+    }
+    // The Android dialog can report onShow before its window has focus.
+    // Let it draw before asking the keyboard to serve this particular field.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (focusOnShow.current === field) field.focus();
+    }));
+  }
+
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose} onShow={focusOnShow ? focusField : undefined}>
       <KeyboardAvoidingView style={[styles.fill, expanded && { paddingTop: insets.top }]} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         <Animated.View
