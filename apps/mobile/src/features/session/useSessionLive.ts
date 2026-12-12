@@ -217,6 +217,7 @@ export function useSessionLive(id: string, { detached, rows, query }: {
   return {
     query,
     view,
+    queued,
     jobId: query.data?.job_id ?? null,
     queuedCount: queued.length,
     progress: view?.pending ? progress : [],

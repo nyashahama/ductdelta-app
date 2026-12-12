@@ -191,6 +191,10 @@ def review_report(page, context, job_id, token):
     page.goto(report + "?view=transcript")
     expect(page.get_by_text("Session transcript", exact=True)).to_be_visible(timeout=WAIT)
     expect(page.get_by_text(re.compile("Measure the fan side")).first).to_be_visible(timeout=WAIT)
+    saved = page.get_by_test_id("visit-notes")
+    expect(saved).to_contain_text("Spare key with reception")
+    expect(saved).to_contain_text("The page covers another part")
+    expect(saved).not_to_contain_text("Saved on this phone")
     shot(page, "16c-transcript")
     audit(page, "session transcript")
     page.get_by_role("button", name="View repair", exact=True).click()
@@ -571,6 +575,16 @@ def add_observations(page, context):
     expect(send).to_be_disabled()
     page.get_by_test_id("feedback").get_by_role("button", name="Close sheet", exact=True).click()
     expect(send).to_have_count(0)
+    page.get_by_test_id("session-history").click()
+    log = page.get_by_test_id("visit-notes")
+    for text in notes:
+        expect(log.get_by_text(text, exact=True)).to_be_visible()
+    expect(log).to_contain_text("Saved on this phone")
+    expect(log).to_contain_text("The page covers another part")
+    shot(page, "13a-notes")
+    audit(page, "offline visit log")
+    page.get_by_role("button", name="Close sheet", exact=True).click()
+    expect(log).to_have_count(0)
     context.set_offline(False)
     return notes
 

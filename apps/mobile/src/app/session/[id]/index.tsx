@@ -21,6 +21,8 @@ import { draftForCard } from '@/features/session/readingDraftStore';
 import { adjustReading, checkReading, parseReading, readingInputText, unitLabel } from '@/features/session/units';
 import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
+import { visitEvidence } from '@/features/session/visitEvidence';
+import { VisitNotes } from '@/features/session/VisitNotes';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
 import { useSessionLive } from '@/features/session/useSessionLive';
@@ -136,6 +138,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const lead = leadingHypothesis(view.hypotheses);
   const lastStep = [...view.steps].reverse().find((s) => s.response);
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
+  const entries = showHistory ? visitEvidence([...(query.data?.events ?? []), ...live.queued]) : [];
 
   function answer(event: TechEventInput, attachments: AttachmentInput[] = [], onSaved?: (online: boolean) => void) {
     if (submitting.current) {
@@ -635,11 +638,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       <HypothesesSheet visible={sheet === 'hypotheses'} onClose={() => setSheet(null)} hypotheses={view.hypotheses} />
       <MenuSheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title="Diagnosis" items={menu} />
       <Sheet visible={showHistory} onClose={() => setShowHistory(false)} title="Visit log" subtitle={site ?? unitName}>
-        {view.steps.some((step) => step.response) ? (
-          <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); openCorrection(); }} />
-        ) : (
-          <Text variant="body" tone="secondary">Recorded answers will appear here.</Text>
-        )}
+        <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); openCorrection(); }} />
+        <VisitNotes entries={entries} />
+        {!lastStep && !entries.length ? <Text variant="body" tone="secondary">Your answers, notes and photos will appear here.</Text> : null}
       </Sheet>
       <MenuSheet visible={sheet === 'differentFinding'} onClose={() => setSheet(null)} title="I found something else" items={[
         { icon: 'clipboard-check-outline', label: 'Write what I found', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) },

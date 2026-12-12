@@ -15,6 +15,8 @@ import { useCanEditFix } from '@/features/fix/useCanEditFix';
 import { useAsset } from '@/features/jobs/queries';
 import { deriveSession } from '@/features/session/model';
 import { responseText } from '@/features/session/StepHistory';
+import { visitEvidence } from '@/features/session/visitEvidence';
+import { VisitNotes } from '@/features/session/VisitNotes';
 import { useSessionQuery } from '@/features/session/useSessionLive';
 import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
@@ -66,6 +68,7 @@ export default function FixRecordScreen() {
     ? session.data : undefined;
   const diagnosis = transcript && deriveSession(transcript.events, transcript.status);
   const steps = diagnosis?.steps ?? [];
+  const entries = transcript ? visitEvidence(transcript.events) : [];
   const evidence = diagnosis && lastRepairReading(diagnosis);
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
 
@@ -106,6 +109,7 @@ export default function FixRecordScreen() {
                   </View>
                 </View>
               ))}
+              <VisitNotes entries={entries} />
               <ListRow icon="note-text-outline" title="Reported symptom" subtitle={fix.symptom} />
             </>
           ) : null}
@@ -134,7 +138,7 @@ export default function FixRecordScreen() {
         {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(fix._offline.savedAt).toLowerCase()}.`}</Banner> : null}
         <RepairFields fix={fix} />
         {fix.session_id ? (
-          <ListRow icon="message-text-outline" title="Session transcript" subtitle={transcript ? `${steps.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}` : undefined} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
+          <ListRow icon="message-text-outline" title="Session transcript" subtitle={transcript ? `${steps.length + entries.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}` : undefined} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
         ) : null}
         {online && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title="Edit report" onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
         <SectionHeader title="Service summary" />

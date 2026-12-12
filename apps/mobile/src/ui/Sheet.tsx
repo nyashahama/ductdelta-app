@@ -52,7 +52,14 @@ export function Sheet({
             </View>
             <IconButton icon="close" label="Close sheet" onPress={onClose} tone="tinted" />
           </View>
-          <ScrollView style={styles.body} contentContainerStyle={[styles.bodyContent, expanded && styles.expandedBody]} keyboardShouldPersistTaps="handled" bounces={false}>
+          <ScrollView
+            style={styles.body}
+            tabIndex={Platform.OS === 'web' ? 0 : undefined}
+            accessibilityLabel={Platform.OS === 'web' ? title : undefined}
+            contentContainerStyle={[styles.bodyContent, expanded && styles.expandedBody]}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+          >
             {children}
           </ScrollView>
           {footer ? <View style={styles.footer}>{footer}</View> : null}
