@@ -1,7 +1,7 @@
 import { ApiError, ContractError } from '@/api/errors';
 import type { FaultCode, Page } from '@/api/schemas';
 
-import { Cache, cachedRead } from './cache';
+import { Cache, cachedRead, pageImageBudgetBytes } from './cache';
 import { LocalStore, migrate, wipeTenantData } from './database';
 import { savedLocations } from './locations';
 import { migrations } from './migrations';
@@ -246,6 +246,42 @@ describe('Cache library', () => {
     expect(needed).toEqual([page(1).id]);
     expect(await cache.pageImageBytes()).toBe(200);
     expect(await cache.page(page(1).id)).toMatchObject({ image_url: null, text: 'Page 1 text', warnings: ['Disconnect power'] });
+  });
+
+  it('keeps a single complete copy when two concurrent manuals share a page', async () => {
+    const cache = await setup();
+    await cache.putLibrary('tech', model, [page(1)], []);
+    const [first, duplicate] = await Promise.all([
+      cache.setPageImage(page(1).id, 'file:///first.png', 44),
+      cache.setPageImage(page(1).id, 'file:///second.png', 66),
+    ]);
+    expect(first).toEqual({ state: 'saved', remove: [] });
+    expect(duplicate).toEqual({ state: 'present', remove: ['file:///second.png'] });
+    expect((await cache.page(page(1).id))?.image_url).toBe('file:///first.png');
+    expect(await cache.pageImageBytes()).toBe(44);
+    await cache.putMeta('owner_user_id', 'somebody-else');
+    expect(await cache.setPageImage(page(1).id, 'file:///late.png', 22))
+      .toEqual({ state: 'retired', remove: ['file:///late.png'] });
+  });
+
+  it('never exceeds the scan limit or removes an assigned page to make room for another', async () => {
+    const cache = await setup();
+    await cache.putLibrary('tech', model, [page(1), page(2), page(3)], []);
+    await cache.put('cached_jobs', 'work', { id: 'work', assigned_to: 'tech', status: 'open', asset_id: 'unit',
+      asset: { id: 'unit', equipment_model_id: model, version: 1 } });
+    await cache.setPageImage(page(1).id, 'file:///active', pageImageBudgetBytes - 10);
+    const [second, full] = await Promise.all([
+      cache.setPageImage(page(2).id, 'file:///fits', 10),
+      cache.setPageImage(page(3).id, 'file:///extra', 11),
+    ]);
+    expect(await cache.pageImageBytes()).toBe(pageImageBudgetBytes);
+    expect(second).toEqual({ state: 'saved', remove: [] });
+    expect(full).toEqual({ state: 'full', remove: ['file:///extra'] });
+    expect(await cache.page(page(3).id)).toMatchObject({ image_url: null, text: 'Page 3 text' });
+    await cache.put('cached_jobs', 'work', { id: 'work', status: 'closed' });
+    expect(await cache.setPageImage(page(3).id, 'file:///later', 11, new Set([page(2).id])))
+      .toEqual({ state: 'saved', remove: ['file:///active'] });
+    expect(await cache.pageImageBytes()).toBe(21);
   });
 
   it('keeps scans for every open assignment, even when another bundle includes the same page', async () => {

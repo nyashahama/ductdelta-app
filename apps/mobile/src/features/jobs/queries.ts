@@ -3,11 +3,12 @@ import { useMemo } from 'react';
 
 import type { ApiClient } from '@/api/client';
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
-import type { Asset, AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
+import type { Asset, AssetDetail, Job, JobDetail } from '@/api/schemas';
 import { isOffline } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
-import { cachedRead, pageImageBudgetBytes, type Cache, type JobPage } from '@/offline/cache';
-import { deletePageImages, downloadPageImage, localPageImages } from '@/offline/pageImages';
+import { cachedRead, type Cache, type JobPage } from '@/offline/cache';
+import { savePageImages, type ManualDownload } from '@/offline/manualImages';
+import { deletePageImages, localPageImages } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
@@ -143,30 +144,6 @@ export function useAsset(id: string | null | undefined) {
   });
 }
 
-/**
- * Downloads page images while their signed URLs are fresh, then trims the
- * oldest images beyond the budget, keeping this bundle's pages.
- */
-async function savePageImages(cache: Cache, pages: Page[], signal: AbortSignal): Promise<boolean> {
-  const available = localPageImages();
-  if (!available) return true;
-  const missing = new Set(await cache.pagesWithoutImages(pages.map((p) => p.id), uri => available.has(uri)));
-  for (const page of pages) {
-    if (signal.aborted) return false;
-    if (!missing.has(page.id) || !page.image_url) {
-      continue;
-    }
-    const saved = await downloadPageImage(page.id, page.image_url, signal).catch(() => null);
-    if (saved && await cache.setPageImage(page.id, saved.uri, saved.bytes)) {
-      missing.delete(page.id);
-    } else if (saved) {
-      deletePageImages([saved.uri]);
-    }
-  }
-  deletePageImages(await cache.evictPageImages(pageImageBudgetBytes, new Set(pages.map((p) => p.id))));
-  return !missing.size;
-}
-
 export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): JobListItem[] {
   return useMemo(() => mergeJobs(server, rows), [server, rows]);
 }
@@ -174,7 +151,7 @@ export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): Job
 function manualQuery(api: ApiClient, cache: Cache, userId: string, model: string, id: string) {
   return {
     queryKey: ['library-download', userId, model],
-    queryFn: async ({ signal, client }: QueryFunctionContext): Promise<'changed' | 'saved' | 'partial' | null> => {
+    queryFn: async ({ signal, client }: QueryFunctionContext): Promise<'changed' | ManualDownload | null> => {
       const bundle = await prefetchLibrary(api, [id], signal);
       // The unit may have been corrected since this phone saved the job.
       if (bundle.equipment_model_id !== model) return 'changed';
@@ -184,7 +161,12 @@ function manualQuery(api: ApiClient, cache: Cache, userId: string, model: string
       for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
         void client.invalidateQueries({ queryKey: [key] });
       }
-      return await savePageImages(cache, bundle.pages, signal) ? 'saved' : 'partial';
+      try {
+        return await savePageImages(cache, bundle.pages, signal);
+      } finally {
+        // Scans finish after the searchable text, and can displace old scans.
+        if (!signal.aborted) void client.invalidateQueries({ queryKey: ['library-saved'] });
+      }
     },
   };
 }

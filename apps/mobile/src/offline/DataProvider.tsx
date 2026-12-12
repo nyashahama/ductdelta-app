@@ -16,7 +16,7 @@ import { LocalStore, migrate, wipeTenantData } from './database';
 import { captureFiles, deleteFiles, uploadFile } from './files';
 import { onlineNow, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
-import { deletePageImages } from './pageImages';
+import { deletePageImages, reconcilePageImages } from './pageImages';
 import { saveReceipt } from './receipts';
 import { SyncEngine, type SyncSnapshot, type SyncTransport } from './sync';
 
@@ -45,7 +45,9 @@ async function initialize(db: SQLiteDatabase): Promise<void> {
   try {
     await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     await migrate(db);
-    await deleteUnusedCaptures(new LocalStore(db), captureFiles());
+    const store = new LocalStore(db);
+    await deleteUnusedCaptures(store, captureFiles());
+    await reconcilePageImages(store);
   } catch (error) {
     // SQLiteProvider only takes ownership after onInit succeeds.
     await db.closeAsync().catch(() => undefined);

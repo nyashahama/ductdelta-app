@@ -6,8 +6,9 @@
 import { ApiError, NetworkError, retryableRead } from '@/api/errors';
 import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDetail, type FaultCode, type JobDetail, type Page, type Site } from '@/api/schemas';
 
-import { cacheOwnerKey, ownsData, type BindValue, type LocalStore, type SqlDatabase } from './database';
+import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
+import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
 import { readSiteChoice, siteDraftKey, type SiteChoice } from './siteDrafts';
 
@@ -15,30 +16,12 @@ export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
 export type Cached<T> = T & { readonly _offline?: { savedAt: string; partial?: boolean } };
 
-export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title' | 'number' | 'kind'>;
+export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title' | 'number' | 'kind'> & { has_scan: 0 | 1 };
 
 export type JobPage = { items: JobDetail[]; next_cursor?: string | null };
 export type VisitKey = readonly ['job' | 'session' | 'fix-record', string];
 
-/** Cap on cached manual page images; least recently opened pages go first. */
-export const pageImageBudgetBytes = 250 * 1024 * 1024;
-
-export { cacheOwnerKey };
-
-const pageBytes = 'SELECT COALESCE(SUM(image_bytes), 0) AS total FROM cached_pages WHERE local_image_uri IS NOT NULL';
-
-async function assignedModels(db: SqlDatabase, userId: string): Promise<string[]> {
-  const assigned = await db.getAllAsync<{ unit: string }>(`
-    SELECT DISTINCT json_extract(payload_json, '$.asset_id') AS unit
-    FROM cached_jobs WHERE json_extract(payload_json, '$.assigned_to') = ?
-      AND json_extract(payload_json, '$.status') IN ('open', 'in_progress')
-      AND json_type(payload_json, '$.asset_id') = 'text'`, [userId]);
-  if (!assigned.length) return [];
-  // A correction may live in a newer unit copy than the one on the job.
-  const { units } = await savedLocations(db);
-  const models = assigned.map(({ unit }) => units.get(unit)?.equipment_model_id);
-  return [...new Set(models.filter((id): id is string => !!id))];
-}
+export { cacheOwnerKey, pageImageBudgetBytes };
 
 export class Cache {
   constructor(private readonly store: LocalStore, private readonly userId: string | null) {}
@@ -360,10 +343,20 @@ export class Cache {
     });
   }
 
-  async setPageImage(id: string, uri: string, bytes: number): Promise<boolean> {
-    return this.store.transaction(async (db) => {
-      if (!await ownsData(db, this.userId)) return false;
-      return (await db.runAsync('UPDATE cached_pages SET local_image_uri = ?, image_bytes = ? WHERE id = ?', [uri, bytes, id])).changes > 0;
+  /** Reserve space and record the completed scan in the same transaction.
+   * Delete files returned in remove only after SQLite commits. */
+  async setPageImage(id: string, uri: string, bytes: number, keep = new Set<string>()): Promise<ImageAllocation> {
+    return this.store.transaction<ImageAllocation>(async db => {
+      const retired: ImageAllocation = { state: 'retired', remove: [uri] };
+      if (!this.userId || !await ownsData(db, this.userId) || !(bytes > 0)) return retired;
+      const page = await db.getFirstAsync<{ local_image_uri: string | null }>(
+        'SELECT local_image_uri FROM cached_pages WHERE id = ?', [id]);
+      if (!page) return retired;
+      if (page.local_image_uri) return { state: 'present', remove: page.local_image_uri === uri ? [] : [uri] };
+      const remove = await trimImages(db, this.userId, pageImageBudgetBytes, keep, bytes);
+      if (!remove) return { state: 'full', remove: [uri] };
+      await db.runAsync('UPDATE cached_pages SET local_image_uri = ?, image_bytes = ? WHERE id = ?', [uri, bytes, id]);
+      return { state: 'saved', remove };
     });
   }
 
@@ -380,27 +373,7 @@ export class Cache {
   async evictPageImages(budget: number, keep: Set<string>): Promise<string[]> {
     return this.store.transaction(async (db) => {
       if (!this.userId || !await ownsData(db, this.userId)) return [];
-      let total = (await db.getFirstAsync<{ total: number }>(pageBytes, []))?.total ?? 0;
-      if (total <= budget) return [];
-      const models = await assignedModels(db, this.userId);
-      const rows = await db.getAllAsync<{ id: string; local_image_uri: string; image_bytes: number }>(`
-        SELECT id, local_image_uri, image_bytes FROM cached_pages
-        WHERE local_image_uri IS NOT NULL AND id NOT IN (
-          SELECT page_id FROM cached_model_pages WHERE equipment_model_id IN (SELECT value FROM json_each(?))
-        ) ORDER BY last_accessed_at ASC, id ASC`, [JSON.stringify(models)]);
-      const removed: string[] = [];
-      for (const row of rows) {
-        if (total <= budget) {
-          break;
-        }
-        if (keep.has(row.id)) {
-          continue;
-        }
-        await db.runAsync('UPDATE cached_pages SET local_image_uri = NULL, image_bytes = 0 WHERE id = ?', [row.id]);
-        total -= row.image_bytes;
-        removed.push(row.local_image_uri);
-      }
-      return removed;
+      return await trimImages(db, this.userId, budget, keep) ?? [];
     });
   }
 
@@ -488,7 +461,7 @@ export class Cache {
   /** Lists the references available on this device, including text-only copies. */
   async listSavedPages(modelId: string | null = null): Promise<SavedPageSummary[]> {
     return this.all<SavedPageSummary>(
-      `SELECT id, document_id, document_title, number, kind FROM cached_pages
+      `SELECT id, document_id, document_title, number, kind, local_image_uri IS NOT NULL AS has_scan FROM cached_pages
        WHERE ? IS NULL OR id IN (SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?)
        ORDER BY document_title, document_id, number`,
       [modelId, modelId],

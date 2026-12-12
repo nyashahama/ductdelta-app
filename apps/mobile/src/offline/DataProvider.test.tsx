@@ -28,7 +28,7 @@ jest.mock('./network', () => ({
   },
 }));
 jest.mock('./files', () => ({ captureFiles: () => [], deleteFiles: jest.fn() }));
-jest.mock('./pageImages', () => ({ deletePageImages: jest.fn() }));
+jest.mock('./pageImages', () => ({ deletePageImages: jest.fn(), reconcilePageImages: jest.fn() }));
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined) }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));

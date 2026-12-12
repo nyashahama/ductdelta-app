@@ -8,3 +8,5 @@ export function localPageImages(): null {
 }
 
 export function deletePageImages(): void {}
+
+export async function reconcilePageImages(): Promise<void> {}

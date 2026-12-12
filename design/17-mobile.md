@@ -249,7 +249,9 @@ CREATE TABLE sync_meta (
   open assigned jobs until under 250 MB. Protect both open and in-progress
   work for the signed-in technician. Use the latest equipment revision and
   all model links for a shared page. A closed or reassigned job no longer
-  protects its manual. The web build keeps page text only.
+  protects its manual. Reserve space before committing a scan. When a scan
+  will not fit, keep the text and explain which pages need a connection.
+  The web build keeps page text only.
   After restarting, Day can reuse a complete model download from the last
   five minutes for this technician. Check that all scans still exist on the
   phone. Opening a manual can revalidate that saved copy immediately.
@@ -259,7 +261,11 @@ CREATE TABLE sync_meta (
   old list when assignments, account or connectivity change.
   Each model refresh replaces its fault codes and pages. Remove scans and text
   only when no other saved model references them. Retry failed downloads on
-  reconnect. The unit manual offers a retry and warns about stale saved pages.
+  reconnect. Give concurrent downloads separate files, even if two models
+  share the page. Keep one complete file for the page. On restart, clear
+  missing references and remove abandoned scans in the app's page folder.
+  A failed or empty download must never mark a page as saved in full.
+  The unit manual offers a retry and warns about stale saved pages.
   If live search fails temporarily, keep the model and search text, identify
   results from this phone and allow the technician to retry online.
 - Lists that can grow without bound (jobs, unit service history) use `FlatList` with
