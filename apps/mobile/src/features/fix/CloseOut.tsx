@@ -10,8 +10,10 @@ import { useSignedIn } from '@/auth/session';
 import { ReadingSheet } from '@/features/session/ReadingSheet';
 import { readingInputText, unitLabel } from '@/features/session/units';
 import { useOnline } from '@/offline/network';
+import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
-import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, PressableScale, Screen, shadow, space, Tag, Text } from '@/ui';
+import { useOutboxRows } from '@/offline/useOutbox';
+import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, Loading, PressableScale, Screen, shadow, space, Tag, Text } from '@/ui';
 import { outcomeLook } from '@/ui/format';
 
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
@@ -23,7 +25,12 @@ import { RepairDraftGate, useRepairDraft, type Restored } from './RepairDraft';
 import type { RepairContext } from './repairDraftStore';
 import { RepairEvidence, type Evidence } from './RepairEvidence';
 
-type Done = { kind: 'applied'; record: FixRecord } | { kind: 'queued'; summary: string; form: FixForm };
+type Receipt = Pick<Props, 'unitName' | 'siteName' | 'externalRef' | 'evidence'> & {
+  id: string;
+  record?: FixRecord;
+  form: FixForm;
+  summary: string;
+};
 
 type Props = {
   context: RepairContext;
@@ -42,22 +49,25 @@ type Props = {
 };
 
 export function CloseOut(props: Props) {
+  // A sync response can change the job's unit or session, remounting the form.
+  // Keep the receipt and the equipment that was reviewed outside the draft gate.
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  if (receipt) return <FixDone {...receipt} />;
   return (
     <RepairDraftGate context={props.context}>
       {saved => !saved && props.loadingInitial ? props.loadingInitial :
-        <Report key={JSON.stringify(props.context)} {...props} restored={saved} />}
+        <Report key={JSON.stringify(props.context)} {...props} restored={saved} onDone={setReceipt} />}
     </RepairDraftGate>
   );
 }
 
-function Report({ context, restored, initial, symptom, symptomHint, unitName, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit }: Props & { restored: Restored | null }) {
+function Report({ context, restored, initial, symptom, symptomHint, unitName, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
   const { form, after, changeForm, changeAfter, status } = useRepairDraft(context, initial, restored);
   const [rechecking, setRechecking] = useState(false);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<Done | null>(null);
   const online = useOnline();
 
   async function submit() {
@@ -80,17 +90,15 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
     setBusy(true);
     setError(null);
     try {
-      const outcome = await onSubmit(toFixInput(report, { id: uuidv7(), accepted }));
-      if (outcome.state === 'rejected') {
-        setError(outcome.message);
-        haptics.error();
-        return;
-      }
+      const id = uuidv7();
+      const outcome = await onSubmit(toFixInput(report, { id, accepted }));
       const record = outcome.state === 'applied' ? FixRecordSchema.safeParse(outcome.body) : null;
-      haptics.success();
-      setDone(record?.success
-        ? { kind: 'applied', record: record.data }
-        : { kind: 'queued', form: report, summary: fsmPreview(report, unitName) });
+      if (outcome.state === 'rejected') haptics.error();
+      else haptics.success();
+      onDone({
+        id, record: record?.success ? record.data : undefined, form: report, summary: fsmPreview(report, unitName),
+        unitName, siteName, externalRef, evidence,
+      });
     } catch (e) {
       setError(describeError(e));
     } finally {
@@ -99,9 +107,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
     }
   }
 
-  if (done) {
-    return <FixDone done={done} unitName={unitName} siteName={siteName} externalRef={externalRef} evidence={evidence} />;
-  }
+  if (busy) return <Loading label="Saving repair report" />;
 
   const guided = symptom === 'hidden';
   function keepOpen() {
@@ -154,31 +160,44 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
   );
 }
 
-function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Done; unitName: string | null; siteName?: string | null; externalRef?: string | null; evidence?: Evidence | null }) {
+function FixDone({ id, record, form, summary: preview, unitName, siteName, externalRef, evidence }: Receipt) {
   const handoff = useServiceSummary();
   const { user } = useSignedIn();
   const online = useOnline();
-  const initial = done.kind === 'applied' ? done.record : undefined;
-  const { data: updated } = useQuery({ queryKey: ['fix-record', initial?.id], initialData: initial, enabled: false });
-  const fix = done.kind === 'applied' ? updated ?? done.record : null;
-  const notes = done.kind === 'applied' ? (fix ?? done.record).notes : done.form.notes;
-  const summary = done.kind === 'applied' ? (fix ?? done.record).fsm_summary : done.summary;
-  const { root_cause, action } = done.kind === 'applied' ? (fix ?? done.record) : done.form;
+  const { data: fix } = useQuery<FixRecord>({ queryKey: ['fix-record', id], initialData: record, enabled: false });
+  const { rows, loaded, failed } = useOutboxRows();
+  const waiting = !fix && rows.find(row => {
+    if (!row.path.endsWith('/close')) return false;
+    const report = parseBody(row).fix_record;
+    return report && typeof report === 'object' && 'id' in report && report.id === id;
+  });
+  const refused = waiting && waiting.status === 'needs_attention' ? waiting.id : null;
+  const summary = fix?.fsm_summary ?? preview;
+  const { root_cause, action, notes } = fix ?? form;
   const parts = fix ? refForParts(fix.parts_used) : '';
+  if (!fix && !loaded && !failed) return <Loading label="Checking saved report" />;
+  const title = fix ? 'Job closed' : refused ? 'Report needs review' : waiting ? 'Saved on this phone' : 'Check report status';
+  const detail = fix ? (fix.outcome === 'pending' ? 'Outcome pending review' : outcomeLook(fix.outcome).label)
+    : refused ? 'The server couldn’t accept this report. Review it before recording the repair again.'
+    : waiting ? 'Waiting for the server to confirm this report.'
+    : 'Check saved changes and the job before recording the repair again.';
+  const canCopy = !!fix || (!!waiting && !refused);
 
   return (
     <>
       <ServiceSummary {...handoff} site={siteName} unit={unitName} />
-      <Stack.Screen options={{ title: fix ? 'Visit complete' : 'Report saved', headerRight: () => <IconButton icon="content-copy" label="Copy service summary" onPress={() => void handoff.copy(summary)} /> }} />
+      <Stack.Screen options={{ title: fix ? 'Visit complete' : 'Repair report', headerRight: () => canCopy ? <IconButton icon="content-copy" label="Copy service summary" onPress={() => void handoff.copy(summary)} /> : null }} />
       <Screen topInset={false} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
-          <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
+          {canCopy ? <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
+            <Button label={refused ? 'Review unsent report' : 'View sync status'} size="large" block onPress={() => router.replace(refused
+              ? { pathname: '/sync/attention', params: { change: refused } } : '/sync')} />}
           <Button label="Back to jobs" variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" />
         </>
       }>
         <Card tone="canvas" style={styles.receipt} testID="fix-done">
           <View style={styles.row}>
-            <Tag label={fix ? 'Job closed' : 'Saved on this phone'} tone={fix ? 'verified' : 'dark'} icon={fix ? 'check' : 'cloud-check-outline'} />
+            <Tag label={title} tone={fix ? 'verified' : canCopy ? 'dark' : 'danger'} icon={fix ? 'check' : canCopy ? 'clock-outline' : 'alert-circle-outline'} />
             {externalRef ? <Text variant="kicker" tone="secondary">{`WO   /   ${externalRef}`}</Text> : null}
           </View>
           <View>
@@ -197,7 +216,7 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
             </View>
           ) : null}
           <Divider />
-          <Text variant="subhead" tone="secondary">{fix ? (fix.outcome === 'pending' ? 'Outcome pending review' : outcomeLook(fix.outcome).label) : 'The repair will send when you’re back online.'}</Text>
+          <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
         {fix && online && canEditFix(fix, user) ? (
           <PressableScale
