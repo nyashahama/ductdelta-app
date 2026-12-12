@@ -1300,6 +1300,36 @@ def check_status_bar(page, item):
                            arg=[scroller, initial], timeout=3000)
 
 
+def resume_local_reading(page, context):
+    step("find the draft separately from the empty sync queue and resume it offline")
+    page.get_by_role("tab", name="Profile").click()
+    link = page.get_by_role("button", name="1 unfinished draft", exact=True).filter(visible=True)
+    expect(link).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Everything synced", exact=True).filter(visible=True)).to_have_count(0)
+    context.set_offline(True)
+    status = page.get_by_role("button", name=re.compile("^Sync status: .*Waiting, 0.*Needs attention, 0"))
+    status.click()
+    link.click()
+    reading = page.get_by_role("button", name=re.compile("Reading.*Harbor View Dental.*Step 1"))
+    expect(reading).to_be_in_viewport(ratio=0.98, timeout=WAIT)
+    shot(page, "12ca-unfinished-work")
+    audit(page, "drafts")
+    reading.click()
+    expect(page.get_by_test_id("reading-value")).to_have_text("2.1", timeout=WAIT)
+    page.get_by_role("button", name="Back to diagnosis", exact=True).click()
+    page.go_back()
+    expect(reading).to_be_visible()
+    page.go_back()
+    page.get_by_role("button", name="Done", exact=True).click()
+    page.get_by_test_id("sign-out").click()
+    page.get_by_text("1 unsent draft", exact=True).click()
+    expect(reading).to_be_visible()
+    page.go_back()
+    expect(page.get_by_test_id("sign-out")).to_be_visible()
+    expect(page.get_by_test_id("confirm-sign-out")).to_have_count(0)
+    context.set_offline(False)
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -2205,8 +2235,8 @@ def field_day(page, context):
     draft = page.get_by_role("button", name="Edit draft reading")
     expect(draft).to_contain_text("2.1", timeout=WAIT)
     shot(page, "12c-draft-day")
+    resume_local_reading(page, context)
     step("warn before deleting an unsubmitted draft")
-    page.get_by_role("tab", name="Profile").click()
     page.get_by_test_id("sign-out").click()
     expect(page.get_by_test_id("confirm-sign-out")).to_have_text("Delete and sign out")
     expect(page.get_by_role("heading", name="Delete 1 draft?", exact=True)).to_be_in_viewport(ratio=0.99)

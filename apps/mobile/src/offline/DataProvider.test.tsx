@@ -108,7 +108,11 @@ it('refreshes a replayed answer without fetching every job in the workday', () =
   client.setQueryData(['jobs', 'me'], { pages: [] });
   client.setQueryData(['job', 'job'], { id: 'job' });
   client.setQueryData(['job', 'other'], { id: 'other' });
+  client.setQueryData(['drafts', 'me', 'count'], 1);
+  client.setQueryData(['drafts', 'me', 'list'], [{ kind: 'reading' }]);
   invalidateFor(client, [{ row: { path: '/v1/sessions/visit/events', resource_id: 'visit' } }]);
+  expect(client.getQueryState(['drafts', 'me', 'count'])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(['drafts', 'me', 'list'])?.isInvalidated).toBe(true);
   expect(client.getQueryState(['session', 'visit'])?.isInvalidated).toBe(true);
   for (const key of [['jobs', 'me'], ['job', 'job'], ['job', 'other']]) {
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import Me from '@/app/(tabs)/me';
+import Drafts from '@/app/profile/drafts';
 import SignOut from '@/app/profile/sign-out';
 import Attention from '@/app/sync/attention';
 import SyncStatus from '@/app/sync/index';
@@ -20,6 +21,8 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: (message: string) => mockCo
 const mockRetry = jest.fn();
 const mockRows = jest.fn();
 const mockDraftCount = jest.fn();
+const mockDrafts = jest.fn();
+jest.mock('@/offline/draftIndex', () => ({ readDraftIndex: () => mockDrafts() }));
 jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
 const mockOnline = jest.fn();
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
@@ -31,7 +34,8 @@ jest.mock('@/auth/session', () => ({
   useSignedIn: () => ({ user: { id: 'tech', name: 'Tech', role: 'tech' }, tenant: { name: 'Field service' } }), useSession: () => ({ signOut: mockLeave }),
 }));
 const mockDismissTo = jest.fn();
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), router: { push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
+const mockReplace = jest.fn();
+jest.mock('expo-router', () => ({ useIsFocused: () => true, useLocalSearchParams: () => ({}), router: { replace: (path: string) => mockReplace(path), push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
 jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
@@ -55,6 +59,7 @@ beforeEach(() => {
   mockCopy.mockReset();
   mockOpen.mockReset();
   mockSync.mockReturnValue({ pending: 0, needsAttention: 0, phase: 'idle' });
+  mockReplace.mockReset();
   mockDismissTo.mockReset();
   mockToast.mockReset();
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
@@ -68,6 +73,60 @@ it('announces both counts on the Profile action and opens the saved work offline
   await fireEvent.press(status);
   expect(mockOpen).toHaveBeenCalledWith('/sync');
   expect(screen.getByTestId('needs-attention')).toBeVisible();
+});
+
+it.each([Me, SyncStatus])('lists unfinished work separately from a clear queue in %p', async Page => {
+  mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
+  mockDraftCount.mockResolvedValue(2);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><Page /></QueryClientProvider>);
+  const link = await screen.findByRole('button', { name: '2 unfinished drafts' });
+  expect(screen.queryByText(/Everything synced|All caught up/)).toBeNull();
+  await fireEvent.press(link);
+  expect(mockOpen).toHaveBeenCalledWith('/profile/drafts');
+});
+
+it.each([Me, SyncStatus])('keeps a draft check reachable after local storage fails in %p', async Page => {
+  mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
+  mockDraftCount.mockRejectedValue(new Error('Busy'));
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><Page /></QueryClientProvider>);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Check saved drafts' }));
+  expect(screen.queryByText(/Everything synced|All caught up/)).toBeNull();
+  expect(mockOpen).toHaveBeenCalledWith('/profile/drafts');
+});
+
+it('opens each kind of draft without accepting a proposal or sending a change', async () => {
+  const targets = [
+    [{ kind: 'new' }, 'New job', '/job/new'],
+    [{ kind: 'site', id: 'j' }, 'Equipment', { pathname: '/job/[id]', params: { id: 'j' } }],
+    [{ kind: 'job-repair', id: 'a' }, 'Repair report', { pathname: '/job/[id]/close', params: { id: 'a' } }],
+    [{ kind: 'reading', id: 'r' }, 'Reading', { pathname: '/session/[id]', params: { id: 'r', reading: 'resume' } }],
+    [{ kind: 'session-repair', id: 's', manual: true }, 'Repair report', { pathname: '/session/[id]/close', params: { id: 's', manual: '1' } }],
+    [{ kind: 'session-repair', id: 'g', manual: false }, 'Repair report', { pathname: '/session/[id]/close', params: { id: 'g' } }],
+  ] as const;
+  mockDrafts.mockResolvedValue([
+    ...targets.map(([target], i) => ({ key: String(i), target, site: `Site ${i}`, step: target.kind === 'reading' ? 3 : null })),
+    { key: 'damaged', target: null },
+  ]);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><Drafts /></QueryClientProvider>);
+  expect(await screen.findByText('Draft unavailable')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Draft unavailable/ })).toBeNull();
+  expect(screen.getByText(/Step 3/)).toBeVisible();
+  for (const [i, [, title, href]] of targets.entries()) {
+    await fireEvent.press(screen.getByRole('button', { name: new RegExp(`${title}.*Site ${i}`) }));
+    expect(mockOpen).toHaveBeenLastCalledWith(href);
+  }
+  expect(mockLeave).not.toHaveBeenCalled();
+});
+
+it('distinguishes unavailable draft storage from an empty phone and retries', async () => {
+  mockDrafts.mockRejectedValueOnce(new Error('Busy')).mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><Drafts /></QueryClientProvider>);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('No unfinished drafts')).toBeVisible();
 });
 
 it('shows a saved job time once with offline status and keeps refused work actionable', async () => {
@@ -168,7 +227,7 @@ it('rechecks drafts after a failed read and lets the technician return to them w
   await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('header', { name: 'Delete 2 drafts?' })).toBeVisible();
   await fireEvent.press(screen.getByText('2 unsent drafts'));
-  expect(mockDismissTo).toHaveBeenCalledWith('/');
+  expect(mockReplace).toHaveBeenCalledWith('/profile/drafts');
   expect(mockLeave).not.toHaveBeenCalled();
 });
 

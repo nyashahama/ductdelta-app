@@ -4,6 +4,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSignedIn } from '@/auth/session';
 import { appVersion } from '@/config';
 import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
+import { draftLink, useDraftCount } from '@/features/me/draftCount';
 import { roleLabels } from '@/features/me/ProfileDetails';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -19,10 +20,14 @@ export default function Me() {
   const compact = width / fontScale < 290;
   const sync = useSyncState();
   const savedPages = useSavedPageCount();
+  const drafts = useDraftCount();
+  const unfinished = draftLink(drafts);
   const attention = sync.needsAttention;
   const queued = sync.pending;
   const busy = sync.phase === 'uploading' || sync.phase === 'replaying' || sync.phase === 'reconciling';
-  const title = !online ? (compact ? 'Offline' : 'Saved on this phone') : busy ? 'Sending changes' : attention ? 'Needs attention' : queued ? 'Waiting to send' : 'Everything synced';
+  const clearQueue = drafts.isPending || drafts.isFetching ? 'Checking saved work' : drafts.isError ? 'Check saved work'
+    : unfinished ? 'Nothing waiting' : 'Everything synced';
+  const title = !online ? (compact ? 'Offline' : 'Saved on this phone') : busy ? 'Sending changes' : attention ? 'Needs attention' : queued ? 'Waiting to send' : clearQueue;
   const statusColor = !online ? color.safety.text : color.text.inverse;
   const detailColor = !online ? color.safety.text : '#C6D0E2';
   const showCounts = !online || attention > 0 || queued > 0;
@@ -83,6 +88,12 @@ export default function Me() {
               onPress={() => router.push('/sync/attention')}
               testID="needs-attention"
             />
+            <Divider />
+          </>
+        ) : null}
+        {unfinished ? (
+          <>
+            <ListRow icon="pencil-outline" title={unfinished} onPress={() => router.push('/profile/drafts')} />
             <Divider />
           </>
         ) : null}

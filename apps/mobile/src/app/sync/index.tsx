@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
+import { draftLink, useDraftCount } from '@/features/me/draftCount';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
 import { backToProfile, DetailIntro, DetailLine } from '@/features/me/ProfileDetails';
@@ -21,6 +22,8 @@ export default function SyncStatus() {
   const online = useOnline();
   const { rows, failed, loaded, retry } = useOutboxRows();
   const cached = useSavedPageCount();
+  const drafts = useDraftCount();
+  const unfinished = draftLink(drafts);
   const now = useNow(sync.phase === 'backoff');
   if (failed) return <StorageUnavailable retry={retry} />;
   if (!loaded) return <Loading label="Checking saved changes" />;
@@ -40,6 +43,12 @@ export default function SyncStatus() {
     status = { title: 'Needs attention', message: 'Review the changes the server could not accept. They stay on this phone until you resolve them.', icon: 'alert-circle-outline', tone: 'danger' };
   } else if (queued.length) {
     status = { title: 'Waiting to send', message: 'Your changes stay on this phone until the server confirms it has received them.', icon: 'cloud-upload-outline' };
+  } else if (drafts.isError) {
+    status = { title: 'Check saved work', message: 'Couldn’t count your drafts. Open drafts to try again.', icon: 'alert-circle-outline' };
+  } else if (drafts.isPending || drafts.isFetching) {
+    status = { title: 'Checking saved work', message: 'Looking for drafts on this phone.', icon: 'clock-outline' };
+  } else if (unfinished) {
+    status = { title: 'Drafts on this phone', message: 'No changes are waiting to send. Open a draft to finish it.', icon: 'pencil-outline' };
   } else {
     status = { title: 'All caught up', message: 'Changes from this phone are saved to your account.', icon: 'check-all', tone: 'verified' };
   }
@@ -65,6 +74,7 @@ export default function SyncStatus() {
         }
       >
         <DetailIntro {...status} />
+        {unfinished ? <ListRow icon="pencil-outline" title={unfinished} onPress={() => router.push('/profile/drafts')} /> : null}
         {queued.length ? (
           <View>
             <Text variant="kicker" tone="secondary">{busy && online ? 'Awaiting confirmation' : 'Waiting to send'}</Text>

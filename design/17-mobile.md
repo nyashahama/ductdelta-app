@@ -22,6 +22,7 @@ src/app/
 ├── history.tsx                  Past visits with a shortcut to the saved report
 ├── profile/
 │   ├── devices.tsx              Review sessions and revoke access
+│   ├── drafts.tsx               Resume work saved on this phone
 │   ├── about.tsx                App version and account details
 │   └── sign-out.tsx             Check pending work and confirm sign-out
 ├── job/
@@ -98,6 +99,14 @@ src/app/
   Read the queue before declaring work synced or offering sign-out.
   On a read failure show a retry and warn about unsent work on sign-out.
   Include the draft and unsent change counts in the confirmation heading.
+  Profile and On this phone distinguish unfinished drafts from changes
+  waiting to send. Show a link to the drafts when present or if the count
+  failed. Never claim all work has synced while the draft check is incomplete.
+  Opening the drafts list from sign-out replaces the confirmation and keeps
+  the technician signed in. Return to the new job, equipment, reading or
+  repair report through its regular access checks. Preserve manual entry.
+  Opening a draft never accepts a suggestion or sends a measurement.
+  Refresh after leaving a form and when replay confirms changes.
   The draft list reads the same owner and API namespace as that count.
   Show a saved site or work order only for a matching assignment, a new
   job or a job still being created on the phone. Use the latest saved site

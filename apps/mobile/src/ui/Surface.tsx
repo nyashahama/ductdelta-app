@@ -119,6 +119,7 @@ export function SectionHeader({ title, action }: { title: string; action?: React
 
 export function ListRow({
   title,
+  accessibilityLabel,
   subtitle,
   icon,
   trailing,
@@ -128,6 +129,7 @@ export function ListRow({
   danger,
 }: {
   title: string;
+  accessibilityLabel?: string;
   subtitle?: string | null;
   icon?: IconName;
   trailing?: ReactNode;
@@ -164,7 +166,7 @@ export function ListRow({
     );
   }
   return (
-    <PressableScale testID={testID} depth={0.985} accessibilityRole="button" accessibilityLabel={title} aria-expanded={expanded} onPress={onPress} style={styles.row}>
+    <PressableScale testID={testID} depth={0.985} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} aria-expanded={expanded} onPress={onPress} style={styles.row}>
       {content}
     </PressableScale>
   );

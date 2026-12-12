@@ -1,11 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 
 import { describeError } from '@/api/errors';
 import { useSession, useSignedIn } from '@/auth/session';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
-import { useData } from '@/offline/DataProvider';
+import { useDraftCount } from '@/features/me/draftCount';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Button, ListRow, Loading, Screen, space, useToast } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
@@ -22,8 +21,7 @@ export default function SignOut() {
   const { user } = useSignedIn();
   const { signOut } = useSession();
   const { rows, loaded, failed, retry } = useOutboxRows();
-  const { cache } = useData();
-  const drafts = useQuery({ queryKey: ['draft-count', user.id], queryFn: () => cache.draftCount(), gcTime: 0, staleTime: 0, retry: false });
+  const drafts = useDraftCount('sign-out');
   const toast = useToast();
   const [leaving, setLeaving] = useState(false);
   const unsent = rows.length;
@@ -43,7 +41,7 @@ export default function SignOut() {
     }
   }
 
-  if (drafts.isPending || (!loaded && !failed)) return <Loading label="Checking for unsent work" />;
+  if (drafts.isPending || drafts.isFetching || (!loaded && !failed)) return <Loading label="Checking for unsent work" />;
 
   return (
     <>
@@ -71,7 +69,7 @@ export default function SignOut() {
               if (failed) retry();
               if (drafts.isError) void drafts.refetch();
             }} />}
-            {!drafts.isError && !!drafts.data && <ListRow icon="pencil-outline" title={`${drafts.data} unsent ${drafts.data === 1 ? 'draft' : 'drafts'}`} subtitle="Return to Day to finish your work" onPress={() => router.dismissTo('/')} />}
+            {!drafts.isError && !!drafts.data && <ListRow icon="pencil-outline" title={`${drafts.data} unsent ${drafts.data === 1 ? 'draft' : 'drafts'}`} subtitle="Review drafts and stay signed in" onPress={() => router.replace('/profile/drafts')} />}
             {!failed && unsent > 0 && <ListRow icon="cloud-upload-outline" title="Review unsent work" subtitle={`${unsent - refused} waiting · ${refused} ${refused === 1 ? 'needs' : 'need'} attention`} onPress={() => router.push('/sync')} />}
           </>
         ) : (

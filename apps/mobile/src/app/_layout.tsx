@@ -154,6 +154,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
           <Stack.Screen name="sync/attention" options={{ headerShown: false }} />
           <Stack.Screen name="sync/index" options={{ headerShown: false }} />
           <Stack.Screen name="history" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/drafts" options={{ headerShown: false }} />
           <Stack.Screen name="profile/devices" options={{ headerShown: false }} />
           <Stack.Screen name="profile/about" options={{ headerShown: false }} />
           <Stack.Screen name="profile/sign-out" options={{ headerShown: false }} />

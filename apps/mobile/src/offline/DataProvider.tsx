@@ -68,6 +68,7 @@ type Change = { row: Pick<OutboxRow, 'path' | 'resource_id'>; receipt?: unknown 
 function affectedQueries(client: QueryClient, { row, receipt }: Change): string[][] {
   const [, , resource, id, action] = row.path.split('/');
   const keys: string[][] = [];
+  if (resource === 'jobs' || resource === 'sessions' || resource === 'assets' || resource === 'sites') keys.push(['drafts']);
   if (action === 'close' || resource === 'fix-records') keys.push(['saved-reports']);
   if (action === 'abandon' || action === 'cancel' || action === 'close') keys.push(['repair-index']);
   switch (resource) {
