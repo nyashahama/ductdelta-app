@@ -94,6 +94,7 @@ async function streamLoop({ api, queryClient, key, signal, onStatus, onFrame }: 
     attempt += 1;
     onStatus('reconnecting');
     await sleep(reconnectDelayMs(attempt), signal);
+    if (signal.aborted) return;
     void queryClient.invalidateQueries({ queryKey: key });
   }
 }
@@ -116,16 +117,11 @@ export function useSessionQuery(id: string | undefined) {
   });
 }
 
-/**
- * A session as the step screen sees it: the server's events, cards from the
- * live stream, and answers still waiting in the outbox, folded together.
- */
-export function useSessionLive(id: string, { detached, rows, query }: {
-  detached: boolean; rows: OutboxRow[]; query: ReturnType<typeof useSessionQuery>;
-}) {
+// Day and the open visit both need a card that arrives after the last
+// snapshot. Only the visible screen listens, and only while an answer is due.
+export function usePendingStep(id: string, pending: boolean) {
   const api = useApi();
-  const { cache, engine } = useData();
-  const submit = useSubmit();
+  const { cache } = useData();
   const queryClient = useQueryClient();
   const online = useOnline();
   const focused = useIsFocused();
@@ -133,10 +129,6 @@ export function useSessionLive(id: string, { detached, rows, query }: {
   const key = useMemo<SessionKey>(() => ['session', id], [id]);
   const [streamStatus, setStreamStatus] = useState<Exclude<StreamStatus, 'idle'>>('connecting');
   const [progress, setProgress] = useState<ProgressStep[]>([]);
-
-  const serverEvents = query.data?.events;
-  const queued = useMemo(() => queuedEvents(rows, id, serverEvents ?? []), [rows, id, serverEvents]);
-  const view = useMemo(() => (query.data ? deriveSession([...query.data.events, ...queued], query.data.status) : null), [query.data, queued]);
 
   const learn = useCallback((events: SessionEvent[]) => saveEvents(queryClient, cache, key, events), [queryClient, cache, key]);
 
@@ -161,7 +153,7 @@ export function useSessionLive(id: string, { detached, rows, query }: {
     [learn],
   );
 
-  const wantStream = focused && foreground && online && !detached && !!view?.pending;
+  const wantStream = focused && foreground && online && pending;
   useEffect(() => {
     if (!wantStream) {
       return;
@@ -170,6 +162,23 @@ export function useSessionLive(id: string, { detached, rows, query }: {
     void streamLoop({ api, queryClient, key, signal: controller.signal, onStatus: setStreamStatus, onFrame });
     return () => controller.abort();
   }, [wantStream, api, queryClient, key, onFrame]);
+
+  return { progress, stream: wantStream ? streamStatus : ('idle' as const) };
+}
+
+/**
+ * A session as the step screen sees it: the server's events, cards from the
+ * live stream, and answers still waiting in the outbox, folded together.
+ */
+export function useSessionLive(id: string, { detached, rows, query }: {
+  detached: boolean; rows: OutboxRow[]; query: ReturnType<typeof useSessionQuery>;
+}) {
+  const { engine } = useData();
+  const submit = useSubmit();
+  const serverEvents = query.data?.events;
+  const queued = useMemo(() => queuedEvents(rows, id, serverEvents ?? []), [rows, id, serverEvents]);
+  const view = useMemo(() => (query.data ? deriveSession([...query.data.events, ...queued], query.data.status) : null), [query.data, queued]);
+  const { progress, stream } = usePendingStep(id, !detached && !!view?.pending);
 
   const send = useCallback(
     async (event: TechEventInput, attachments: AttachmentInput[] = []): Promise<MutationOutcome> => {
@@ -225,7 +234,7 @@ export function useSessionLive(id: string, { detached, rows, query }: {
     jobId: query.data?.job_id ?? null,
     queuedCount: queued.length,
     progress: view?.pending ? progress : [],
-    stream: wantStream ? streamStatus : ('idle' as const),
+    stream,
     send,
     decide,
     abandon,

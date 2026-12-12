@@ -633,6 +633,25 @@ def add_observations(page, context):
     return notes
 
 
+def resume_live_day(page, session_url):
+    # Return the snapshot just before the first card. Day must recover the
+    # actual stored card from the session stream, without a second tap.
+    session_id = session_url.split("/session/")[1].split("?")[0]
+    path = base + "/v1/sessions/" + session_id
+
+    def before_card(route):
+        result = route.fetch()
+        data = result.json()
+        assert data["events"][0]["kind"] == "symptom"
+        data["events"] = data["events"][:1]
+        route.fulfill(response=result, json=data)
+
+    page.route(path, before_card, times=1)
+    with page.expect_request(path + "/stream", timeout=WAIT) as stream:
+        page.goto(base + "/")
+    assert stream.value.headers.get("last-event-id") == "1"
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -1150,7 +1169,7 @@ def field_day(page, context):
             expect(viewer.get_by_test_id("session-menu")).to_have_count(0)
     finally:
         team.close()
-    page.goto(base + "/")
+    resume_live_day(page, session_url)
     resume = page.get_by_test_id(f"resume-{day['diagnose_job']}")
     expect(resume).to_be_visible(timeout=WAIT)
     preview = page.get_by_test_id("visit-preview")

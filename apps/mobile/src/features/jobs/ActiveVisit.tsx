@@ -11,7 +11,7 @@ import { useReadingDraft } from '@/features/session/readingDraft';
 import { draftForCard } from '@/features/session/readingDraftStore';
 import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
 import { SafetyNote } from '@/features/session/StepCardView';
-import { useSessionQuery } from '@/features/session/useSessionLive';
+import { usePendingStep, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -59,6 +59,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const online = useOnline();
   const events = data?.events ?? [];
   const session = deriveSession([...events, ...queuedEvents(rows, sessionId, events)], data?.status);
+  usePendingStep(sessionId, session.pending);
   const preview = data ? visitPreview(session, online) : {
     card: null, title: isPending ? 'Checking visit…' : 'Visit details unavailable',
     detail: isPending ? '' : 'Open the visit to retry.', action: 'Open visit',

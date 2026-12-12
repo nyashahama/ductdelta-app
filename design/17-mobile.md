@@ -378,7 +378,10 @@ Never display attachment keys. Reason choices announce the selected option.
 ## 5. SSE session streaming on mobile (`src/features/session/useSessionLive.ts`)
 
 - Opens `GET /v1/sessions/{id}/stream` with `Authorization: Bearer` and `Last-Event-ID`
-  (last received `seq`) whenever `position == 'pending'`.
+  (last received `seq`) whenever `position == 'pending'`. The visible
+  screen owns the connection. A technician waiting on Day sees the next
+  step, conclusion or error without opening the visit. Stop listening when
+  the result arrives, another screen opens or the app backgrounds.
 - **Heartbeat watchdog:** if no event (including `heartbeat`) arrives for **45 s**, close
   and reconnect with exponential backoff (1 s → 2 s → 4 s → 8 s, max 15 s) sending the
   last `seq` in `Last-Event-ID`.
