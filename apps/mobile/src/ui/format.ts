@@ -4,6 +4,13 @@ import { formatNumber, unitLabel } from '@/features/session/units';
 import type { ChipTone } from './Chip';
 import type { IconName } from './Icon';
 
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/);
+  const first = Array.from(words[0] ?? '')[0] ?? '';
+  const last = words.length > 1 ? Array.from(words.at(-1) ?? '')[0] ?? '' : '';
+  return (first + last).toUpperCase();
+}
+
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;

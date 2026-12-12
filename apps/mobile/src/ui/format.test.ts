@@ -1,4 +1,4 @@
-import { calendarDate, equipmentName, jobStatusLook, percent, quantityText, relativeTime } from './format';
+import { initials, calendarDate, equipmentName, jobStatusLook, percent, quantityText, relativeTime } from './format';
 
 describe('format', () => {
   const now = new Date(2026, 11, 11, 15, 0, 0).getTime();
@@ -33,4 +33,11 @@ describe('format', () => {
     // Parsed as UTC midnight, 2021-04-12 would be 11 April west of Greenwich.
     expect(calendarDate('2021-04-12', { year: 'always' })).toMatch(/12/);
   });
+});
+
+it('identifies the signed-in technician by first and last initials, including single names', () => {
+  expect(initials('  Alex   Sam Rivera ')).toBe('AR');
+  expect(initials('éloïse d’Arcy')).toBe('ÉD');
+  expect(initials('李')).toBe('李');
+  expect(initials('   ')).toBe('');
 });

@@ -1,5 +1,7 @@
 import type { Job, JobDetail } from '@/api/schemas';
 
+import { equipmentName, jobStatusLook } from '@/ui/format';
+
 import type { JobListItem } from './queries';
 
 export function distinctJobs(pages: { items: Job[] }[]) {
@@ -37,4 +39,21 @@ export function resumeTarget(job: JobListItem, detail: JobDetail | undefined, us
     return { kind: 'session', id: session.id } as const;
   }
   return null;
+}
+
+export function nextVisit(jobs: JobListItem[]) {
+  return jobs.find(job => job.status === 'open' && !job.pending && job.local !== 'rejected');
+}
+
+export function jobLabel(job: JobListItem, detail?: JobDetail) {
+  const unit = job.pendingAsset ?? detail?.asset;
+  const site = unit?.site_name ?? job.draftSite;
+  const fault = job.reported_fault?.trim();
+  const title = site || fault || equipmentName(unit) || job.external_ref || 'New job';
+  const equipment = equipmentName(unit);
+  const subtitle = (site && fault) || (equipment !== title && equipment) || (job.asset_id || unit ? 'Equipment linked' : 'Unit not identified');
+  const state = job.local === 'rejected' ? 'Not accepted' :
+    job.pending === 'cancel' ? 'Cancelling · Waiting to send' : job.pending ? 'Closing · Waiting to send' :
+    job.local || job.pendingAsset ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
+  return { title, subtitle, state, site };
 }

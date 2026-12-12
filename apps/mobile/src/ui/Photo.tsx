@@ -6,7 +6,7 @@ import { color } from './tokens';
 
 // The Studio source artwork has four equal 3:2 panels. Keep the crop centred
 // on one panel even when the phone rotates or a card changes height.
-const offsets = { unit: [0, 0], filter: [1, 0], avatar: [0, 1], site: [1, 1] } as const;
+const offsets = { unit: [0, 0], filter: [1, 0], site: [1, 1] } as const;
 export function Photo({ kind, style }: { kind: keyof typeof offsets; style: StyleProp<ViewStyle> }) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [column, row] = offsets[kind];

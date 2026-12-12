@@ -246,6 +246,15 @@ def manual_visit(page, context):
     assert fix["asset_id"] == job["asset_id"] and fix["root_cause"] == "Clogged filter"
     assert fix["parts_used"][0]["quantity"] == 2 and fix["notes"] == "Checked airflow"
     assert fix["fault_codes"] == ["E9"], fix
+    expect(page.get_by_test_id("profile-initials").last).to_have_text("AR")
+    page.get_by_role("tab", name="Day").click()
+    expect(page.get_by_test_id("latest-report")).to_contain_text(site, timeout=WAIT)
+    next_job = page.get_by_role("button", name=re.compile("^Next visit"))
+    expect(next_job).to_have_count(1)
+    expect(next_job).to_contain_text("Next visit")
+    assert len(next_job.inner_text()) > len("Next visit") + 5
+    shot(page, "20e-next-visit")
+    audit(page, "next visit")
 
 
 def field_day(page, context):
@@ -280,6 +289,16 @@ def field_day(page, context):
     expect(closed_job).to_have_count(0)
     shot(page, "03-jobs")
     audit(page, "jobs")
+
+    step("keep controls visible when artwork cannot load")
+    page.route("**/assets/icons/*", lambda route: route.abort("internetdisconnected"))
+    page.reload()
+    add = page.get_by_test_id("new-job")
+    expect(add).to_be_visible(timeout=WAIT)
+    expect(add).not_to_be_empty()
+    expect(add).to_have_text(re.compile(r"\S"))
+    shot(page, "03b-blocked-icons")
+    page.unroute("**/assets/icons/*")
 
     step("recover from missing records and blocked job reads without navigation history")
     missing = "01999724-7596-7707-8a20-fd53f31d5999"
@@ -697,6 +716,7 @@ def field_day(page, context):
         expect(page.get_by_role("tab", name="Profile")).to_be_visible(timeout=WAIT)
 
     sign_in_again("dispatch@example.test")
+    expect(page.get_by_test_id("profile-initials").first).to_have_text("SD")
     expect(page.get_by_text(pending_fault, exact=True)).to_have_count(0)
     page.get_by_role("tab", name="Profile").click()
     expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)

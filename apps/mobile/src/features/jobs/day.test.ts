@@ -1,6 +1,6 @@
 import type { JobDetail } from '@/api/schemas';
 
-import { workday, resumeTarget, distinctJobs } from './day';
+import { jobLabel, nextVisit, workday, resumeTarget, distinctJobs } from './day';
 
 const visit: JobDetail = {
   id: 'visit', assigned_to: 'me', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
@@ -34,4 +34,17 @@ it('only offers to resume an assigned diagnosis in the team list', () => {
   expect(resumeTarget(teamVisit, teamVisit, 'me')).toBeNull();
   expect(resumeTarget(teamVisit, { ...teamVisit, assigned_to: 'me' }, 'me')).toBeNull();
   expect(resumeTarget(teamVisit, teamVisit, 'other')).toEqual({ kind: 'session', id: 'step' });
+});
+
+it('promotes the next actionable visit once and never sends someone to a closing or refused job', () => {
+  const open = { ...visit, id: 'next', status: 'open' as const, session: null, reported_fault: 'Filter noise' };
+  const ending = { ...visit, pending: 'close' as const };
+  const refused = { ...open, id: 'bad', local: 'rejected' as const };
+  expect(nextVisit([ending, refused])).toBeUndefined();
+  expect(nextVisit([ending, refused, open])).toBe(open);
+  expect(jobLabel(open)).toMatchObject({ title: 'Filter noise', subtitle: 'Unit not identified' });
+  expect(jobLabel({ ...open, draftSite: 'Main office', local: 'waiting' })).toMatchObject({
+    title: 'Main office', subtitle: 'Filter noise', state: 'Waiting to send',
+  });
+  expect(jobLabel({ ...open, reported_fault: null, external_ref: 'WO-123' }).title).toContain('WO-123');
 });

@@ -3,23 +3,16 @@ import { StyleSheet, View } from 'react-native';
 import type { JobDetail } from '@/api/schemas';
 import type { Cached } from '@/offline/cache';
 import { color, Icon, PressableScale, Skeleton, Tag, Text } from '@/ui';
-import { equipmentName, jobStatusLook } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
 
+import { jobLabel } from './day';
 import type { JobListItem } from './queries';
 
 export function JobRow({ job, detail, onPress }: { job: JobListItem; detail?: Cached<JobDetail>; onPress: () => void }) {
-  const unit = job.pendingAsset ?? detail?.asset;
-  const site = unit?.site_name ?? job.draftSite;
-  const fault = job.reported_fault?.trim();
-  const title = site || fault || equipmentName(unit) || 'New job';
-  const subtitle = (site && fault) || equipmentName(unit) || (job.asset_id ? 'Equipment linked' : 'Unit not identified');
-  const state = job.local === 'rejected' ? 'Not accepted' :
-    job.pending === 'cancel' ? 'Cancelling · Waiting to send' : job.pending ? 'Closing · Waiting to send' :
-    job.local || job.pendingAsset ? 'Waiting to send' : job.status !== 'open' ? jobStatusLook(job.status).label : null;
+  const { site, title, subtitle, state } = jobLabel(job, detail);
   return (
     <PressableScale testID={`job-${job.id}`} onPress={onPress} accessibilityRole="button"
-      accessibilityLabel={[fault, site, subtitle, state].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
+      accessibilityLabel={[title, subtitle, state].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
       style={styles.row}>
       {site ? <Photo kind="site" style={styles.tile} /> : <View style={styles.tile}><Icon name="office-building-outline" tint={color.action.primary} /></View>}
       <View style={styles.copy}>

@@ -7,7 +7,7 @@ import { openSavedPages, roleLabels, useSavedPageCount } from '@/features/me/Pro
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { color, Divider, Icon, IconButton, LargeHeader, ListRow, PressableScale, Screen, space, Text } from '@/ui';
-import { Photo } from '@/ui/Photo';
+import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 
 export default function Me() {
   const { user, tenant } = useSignedIn();
@@ -38,7 +38,7 @@ export default function Me() {
         }
       />
       <View style={styles.profile}>
-        <Photo kind="avatar" style={styles.avatar} />
+        <ProfileAvatar large />
         <View style={styles.flex}>
           <Text variant="title2">{user.name}</Text>
           <Text tone="secondary">{roleLabels[user.role]}</Text>
@@ -93,7 +93,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space.xxl, gap: 15 },
   signOut: { borderRadius: 24, backgroundColor: color.bg.surface, alignSelf: 'center' },
   profile: { flexDirection: 'row', alignItems: 'center', gap: 17, marginBottom: space.sm },
-  avatar: { width: 86, height: 86, borderRadius: 28, overflow: 'hidden' },
   flex: { flex: 1, gap: space.xs },
   syncCard: { minHeight: 126, paddingHorizontal: 17, paddingVertical: 15, backgroundColor: color.offline.bg, borderRadius: 20, gap: space.sm },
   offline: { backgroundColor: color.safety.bg },

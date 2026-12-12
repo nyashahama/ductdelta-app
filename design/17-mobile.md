@@ -380,7 +380,13 @@ Missing or inaccessible records give a route back to Day, including when
 opened from a direct link. If a read fails temporarily and there is no
 offline copy, offer retry. Only confirm a local save once it has succeeded.
 
-The four images bundled with Studio are illustrative artwork. The API supplies
+Day promotes a single actionable visit after a completed report, with its
+site and reported fault visible even if the artwork is unavailable. A pending
+end or a refused job remains in the list for review. Use the signed-in
+technician’s initials on Day and Profile. If a control’s artwork cannot load,
+show the matching glyph from the bundled icon font.
+
+The images bundled with Studio are illustrative artwork. The API supplies
 the signed-in user, site, equipment and visit data. Only photos selected or
 taken by the technician are submitted as evidence.
 

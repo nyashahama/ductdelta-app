@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image, type ImageSource } from 'expo-image';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 
 import { color } from './tokens';
 
@@ -26,8 +26,11 @@ const artwork: Partial<Record<IconName, ImageSource>> = {
 };
 
 export function Icon({ name, size = 24, tint = color.text.primary }: { name: IconName; size?: number; tint?: string }) {
+  // The web build may mount a new control after connectivity was lost.
+  // Its matching glyph is already loaded with the app.
+  const [failed, setFailed] = useState<IconName | null>(null);
   const source = artwork[name];
-  if (source) return <Image source={source} accessible={false} accessibilityLabel="" tintColor={tint} style={{ width: size, height: size }} />;
+  if (source && failed !== name) return <Image source={source} onError={() => setFailed(name)} accessible={false} accessibilityLabel="" tintColor={tint} style={{ width: size, height: size }} />;
   return <MaterialCommunityIcons name={name} size={size} color={tint} accessible={false} importantForAccessibility="no" />;
 }
 

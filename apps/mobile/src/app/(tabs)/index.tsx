@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
 import { ActiveVisit } from '@/features/jobs/ActiveVisit';
+import { jobLabel, nextVisit } from '@/features/jobs/day';
+import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useWorkday } from '@/features/jobs/Workday';
 import { SyncBanner } from '@/features/sync/SyncBanner';
@@ -35,7 +37,7 @@ function VisitSummary() {
         onPress={() => setOverview(false)} style={[styles.visit, !online && { minHeight: 180 }]}>
         <Photo kind="unit" style={StyleSheet.absoluteFill} />
         <View style={styles.shade} />
-        <View style={styles.onSite}><Tag label="On site" tone="verified" icon="circle-medium" /></View>
+        <View style={styles.onSite}><Tag label={online ? "In progress" : "Offline"} tone="verified" icon="circle-medium" /></View>
         <View style={styles.bottom}>
           <View style={styles.copy}>
             <Text variant="title1" tone="inverse">{name}</Text>
@@ -65,26 +67,29 @@ function FirstVisit() {
 export default function Jobs() {
   const { jobs, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
   const { top } = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const compact = height < 700 || width < 360;
   const online = useOnline();
   if (!overview && target?.kind === 'session' && detail) {
     return <ActiveVisit key={target.id} job={detail} sessionId={target.id} />;
   }
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
+  const next = target?.kind === 'report' && scope === 'me' ? nextVisit(items) : undefined;
+  const label = next && jobLabel(next, details.get(next.id));
   const today = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
   return (
-    <FlatList style={styles.root} data={items} keyExtractor={job => job.id}
+    <FlatList style={styles.root} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}
       contentContainerStyle={[styles.content, { paddingTop: top + 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
       refreshControl={<RefreshControl refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()} tintColor={color.action.primary} />}
-      ListHeaderComponent={<View style={styles.header}>
+      ListHeaderComponent={<View style={[styles.header, compact && { gap: 9 }]}>
         <View style={styles.tools}>
           <View style={styles.flex}><Wordmark /></View>
           <PressableScale style={styles.status} accessibilityRole="button" accessibilityLabel="Sync status" onPress={() => router.push('/sync')}>
             <Icon name={online ? 'cloud-outline' : 'wifi-off'} size={21} />
           </PressableScale>
           <PressableScale style={styles.person} accessibilityRole="button" accessibilityLabel="View profile" onPress={() => router.navigate('/me')}>
-            <Photo kind="avatar" style={styles.portrait} />
+            <ProfileAvatar />
           </PressableScale>
         </View>
         <View style={styles.between}>
@@ -104,10 +109,19 @@ export default function Jobs() {
           <Text accessibilityRole="header" variant="title3">{online ? (items.length ? 'Up next' : 'No more visits') : 'Saved jobs'}</Text>
           <Button label={online ? 'History' : 'Offline log'} variant="quiet" testID="finished-jobs" onPress={online ? openHistory : () => router.push('/sync')} />
         </View>}
-        {target?.kind === 'report' && items[0] && <PressableScale style={styles.next} onPress={() => router.push({ pathname: '/job/[id]', params: { id: items[0]!.id } })}
-          accessibilityRole="button" accessibilityLabel="Open next job">
+        {next && label && <PressableScale style={[styles.next, compact && { gap: 18, minHeight: 147, padding: 10 }]} testID={`job-${next.id}`}
+          onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
+          accessibilityRole="button" accessibilityLabel={['Next visit', label.title, label.subtitle, label.state].filter(Boolean).join('. ')}>
           <Photo kind="site" style={StyleSheet.absoluteFill} />
-          <View style={styles.onSite}><Tag label="Next visit" tone="brand" /></View>
+          <View style={styles.shade} />
+          <View style={styles.onSite}><Tag label={label.state ?? 'Next visit'} tone="brand" /></View>
+          <View style={styles.bottom}>
+            <View style={styles.copy}>
+              <Text variant={compact ? 'title3' : 'title2'} tone="inverse" numberOfLines={3}>{label.title}</Text>
+              <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{label.subtitle}</Text>
+            </View>
+            <View style={styles.jump}><Icon name="arrow-top-right" size={22} /></View>
+          </View>
         </PressableScale>}
       </View>}
       renderItem={({ item }) => <JobRow job={item} detail={details.get(item.id)}
@@ -129,7 +143,6 @@ const styles = StyleSheet.create({
   header: { gap: 13 },
   between: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   person: { height: 48, width: 48, alignItems: 'center', justifyContent: 'center' },
-  portrait: { width: 44, height: 44, borderRadius: 22 },
   status: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.surface },
   copy: { flex: 1, gap: 4 },
   first: { gap: 14, paddingTop: 42 },
@@ -142,5 +155,5 @@ const styles = StyleSheet.create({
   onSite: { alignSelf: 'flex-start', borderRadius: 17, backgroundColor: palette.white },
   bottom: { padding: 4, flexDirection: 'row', alignItems: 'center', gap: 12 },
   jump: { width: 48, height: 48, borderRadius: 24, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center' },
-  next: { height: 177, borderRadius: 22, overflow: 'hidden', padding: 14, marginBottom: 4 },
+  next: { minHeight: 190, gap: 54, justifyContent: 'space-between', backgroundColor: color.offline.bg, borderRadius: 22, overflow: 'hidden', padding: 14, marginBottom: 4 },
 });

@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { JobDetail, Quantity, StoredStepCard } from '@/api/schemas';
+import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession } from '@/features/session/model';
 import { useReadingDraft } from '@/features/session/readingDraft';
@@ -82,14 +83,14 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
             <Icon name="layers" size={19} /><Text variant="smallStrong" chrome>{upcoming.length} {upcoming.length === 1 ? 'job' : 'jobs'}</Text><Icon name="chevron-down" size={17} />
           </PressableScale>
           <PressableScale style={styles.avatar} accessibilityLabel="Profile" accessibilityRole="button" onPress={() => router.navigate('/me')}>
-            <Photo kind="avatar" style={{ width: 43, height: 43, borderRadius: 22 }} />
+            <ProfileAvatar />
           </PressableScale>
         </View>
         <PressableScale style={styles.site} onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })}
           accessibilityRole="button" accessibilityLabel={'Job details for ' + name}>
           <View style={styles.meta}>
             <View style={styles.online} />
-            <Text variant="kicker" tone="inverse" style={styles.shrink}>{online ? 'On site' : 'Offline'}{job.external_ref ? '    /    ' + job.external_ref : ''}</Text>
+            <Text variant="kicker" tone="inverse" style={styles.shrink}>{online ? 'Visit in progress' : 'Offline'}{job.external_ref ? '    /    ' + job.external_ref : ''}</Text>
           </View>
           <Text variant={small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero'} tone="inverse" accessibilityRole="header">{name}</Text>
           <View style={styles.meta}>
