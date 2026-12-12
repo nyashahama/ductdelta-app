@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -30,6 +31,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/providers/embed"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
@@ -477,29 +479,55 @@ type streamBlock struct {
 	text  string
 }
 
+// The field scenario has one meter reading and one fan check. Follow the
+// technician's results in order, including corrections after a new card.
+type fieldObservations struct {
+	reading *float64
+	answer  string
+}
+
+func (f *fieldObservations) observe(text string) {
+	kind, data, ok := strings.Cut(text, ": ")
+	if !ok || (kind != "reading" && kind != "answer" && kind != "correction") {
+		return
+	}
+	raw := json.RawMessage(data)
+	if kind == "correction" {
+		var correction domain.CorrectionPayload
+		if json.Unmarshal(raw, &correction) != nil {
+			return
+		}
+		raw = correction.Replacement
+	}
+	var result struct {
+		Quantity *domain.Quantity `json:"quantity"`
+		Choice   string           `json:"choice"`
+		Text     string           `json:"text"`
+	}
+	if json.Unmarshal(raw, &result) != nil {
+		return
+	}
+	if result.Quantity != nil {
+		f.reading = &result.Quantity.Value
+	} else {
+		f.answer = cmp.Or(result.Choice, result.Text)
+	}
+}
+
 func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRequest) {
 	if m.down.Load() {
 		http.Error(w, "Test assistant unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	cards, toolResults, reading := 0, false, math.NaN()
+	var results fieldObservations
+	toolResults := false
 	for i, message := range req.Messages {
 		for _, block := range message.Content {
-			if message.Role == "assistant" && block.Type == "text" {
-				cards++
-			}
 			if i == len(req.Messages)-1 && block.Type == "tool_result" {
 				toolResults = true
 			}
-			if message.Role == "user" && strings.HasPrefix(block.Text, "reading: ") {
-				var event struct {
-					Quantity struct {
-						Value float64 `json:"value"`
-					} `json:"quantity"`
-				}
-				if json.Unmarshal([]byte(strings.TrimPrefix(block.Text, "reading: ")), &event) == nil {
-					reading = event.Quantity.Value
-				}
+			if message.Role == "user" && block.Type == "text" {
+				results.observe(block.Text)
 			}
 		}
 	}
@@ -507,7 +535,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 	if len(req.Tools) > 0 && !toolResults {
 		pause(r, 700*time.Millisecond)
 		blocks := []streamBlock{{tool: "read_pages", input: map[string]any{"page_ids": []string{capacitor, fan}, "include_images": false}}}
-		if cards == 0 {
+		if results.reading == nil {
 			blocks = append([]streamBlock{{tool: "search_manual", input: map[string]any{"query": "outdoor fan does not start capacitor"}}}, blocks...)
 		}
 		m.write(w, req.Model, blocks, "tool_use")
@@ -523,7 +551,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 	}
 	var card map[string]any
 	switch {
-	case cards == 0:
+	case results.reading == nil:
 		card = map[string]any{
 			"kind": "test", "title": "Measure the fan side of the run capacitor",
 			"instruction": "Turn off power at the disconnect and discharge the capacitor. Remove the FAN wire and measure FAN to C on the capacitance range.",
@@ -532,7 +560,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"citations":   cite(capacitor, "The fan section is rated 5 µF, 4.7 to 5.3 µF in range."),
 			"hypotheses":  hypotheses,
 		}
-	case cards == 1:
+	case results.answer == "":
 		card = map[string]any{
 			"kind": "ask", "title": "Does the fan blade spin freely by hand?",
 			"instruction": "With power still off, give the fan blade a firm spin. A healthy motor turns freely and coasts.",
@@ -541,7 +569,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"citations":   cite(fan, "A healthy fan turns freely and coasts when spun by hand."),
 			"hypotheses":  hypotheses,
 		}
-	case !math.IsNaN(reading) && reading < 4.7:
+	case *results.reading < 4.7 && results.answer == "Spins freely":
 		card = map[string]any{
 			"kind": "conclude", "title": "Replace the dual run capacitor",
 			"instruction": "The fan section of the capacitor is below its rated range, and the fan turns freely, so the motor is not seized.",
@@ -549,12 +577,12 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"citations":   cite(capacitor, "Replace the capacitor if either section reads outside its range."),
 			"hypotheses":  []map[string]any{{"cause": "Failed fan run capacitor", "likelihood": 0.88}, {"cause": "Open fan motor winding", "likelihood": 0.08}},
 			"conclusion": map[string]any{
-				"cause":  fmt.Sprintf("Failed fan run capacitor: the fan section reads %s µF against a 5 µF rating.", strconv.FormatFloat(reading, 'f', -1, 64)),
+				"cause":  fmt.Sprintf("Failed fan run capacitor: the fan section reads %s µF against a 5 µF rating.", strconv.FormatFloat(*results.reading, 'f', -1, 64)),
 				"action": "Replace the 45/5 µF dual run capacitor, then confirm the outdoor fan starts with the compressor.", "confidence": 0.88,
 				"parts": []map[string]any{{"part_number": "CAP-4505", "description": "Dual run capacitor 45/5 µF 440 VAC"}},
 			},
 		}
-	default:
+	case *results.reading >= 4.7 && *results.reading <= 5.3 && results.answer == "Stiff or seized":
 		card = map[string]any{
 			"kind": "conclude", "title": "Replace the outdoor fan motor",
 			"instruction": "The capacitor reads in range, so the motor is the likely fault.",
@@ -565,6 +593,13 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 				"cause": "Outdoor fan motor has failed.", "action": "Replace the outdoor fan motor and confirm it runs at rated current.", "confidence": 0.7,
 				"parts": []map[string]any{{"part_number": "MTR-1081", "description": "Outdoor fan motor 1/4 HP 825 RPM"}},
 			},
+		}
+	default:
+		card = map[string]any{
+			"kind": "ask", "title": "Review the findings with the lead technician",
+			"instruction": "These checks do not establish a cause. Ask for a second assessment.",
+			"choices":     []string{"Contact lead", "Record my own finding"},
+			"safety":      []string{}, "citations": []string{}, "hypotheses": hypotheses,
 		}
 	}
 	text, _ := json.Marshal(card)

@@ -828,7 +828,8 @@ def add_observations(page, context):
     expect(log).to_contain_text("Saved on this phone")
     expect(log).to_contain_text("The page covers another part")
     history = page.get_by_test_id("step-history")
-    expect(history).to_contain_text(re.compile("Previously 3[.]1"))
+    expect(history).to_contain_text("3.1 µF")
+    expect(history).to_contain_text("Previously 2.1 µF")
     title = history.get_by_text(re.compile("Measure the fan side"))
     assert title.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
     shot(page, "13a-notes")
@@ -2059,10 +2060,19 @@ def field_day(page, context):
     expect(warning).to_be_in_viewport()
     expect(warning.get_by_text("Safety first", exact=True)).to_be_visible()
     shot(page, "13-step-ask")
+    step("correct after the follow-up appears and answer the outstanding check")
+    page.get_by_test_id("correct-last").click()
+    page.get_by_role("button", name="Increase corrected reading").click()
+    expect(page.get_by_test_id("save-correction")).to_contain_text("3.1")
+    page.get_by_test_id("save-correction").click()
+    expect(page.get_by_text("3.1 µF saved", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("step-title")).to_contain_text("spin freely")
+    expect(page.get_by_test_id("conclusion")).to_have_count(0)
+    shot(page, "13b-ask-after-correction")
     notes = add_observations(page, context)
     page.get_by_test_id("choice-Spins freely").click()
     expect(page.get_by_test_id("conclusion")).to_be_visible(timeout=WAIT)
-    expect(page.get_by_test_id("conclusion-cause")).to_contain_text("2.1")
+    expect(page.get_by_test_id("conclusion-cause")).to_contain_text("3.1")
     page.get_by_test_id("session-history").click()
     page.get_by_test_id("step-history").get_by_test_id("correct-last").click()
     corrected_answer = page.get_by_label("Corrected answer", exact=True)
@@ -2091,8 +2101,8 @@ def field_day(page, context):
     assert len(feedback) == 1 and not feedback[0]["request_alternative"], feedback
     reading_event = next(e for e in diagnosis["events"] if e["kind"] == "reading")
     corrections = [e["payload"] for e in diagnosis["events"] if e["kind"] == "correction"]
-    assert [c["corrects_seq"] for c in corrections] == [reading_event["seq"]] * 2, corrections
-    assert [c["replacement"]["quantity"]["value"] for c in corrections] == [3.1, 2.1], corrections
+    assert [c["corrects_seq"] for c in corrections] == [reading_event["seq"]] * 3, corrections
+    assert [c["replacement"]["quantity"]["value"] for c in corrections] == [3.1, 2.1, 3.1], corrections
     check_stale_conclusion(token, session_id, 2)
 
     step("review a saved conclusion while the server is unable to accept it")
@@ -2163,7 +2173,7 @@ def field_day(page, context):
     audit(page, "service summary")
     summary = page.evaluate("navigator.clipboard.readText()")
     assert "CAP-4505" in summary, summary
-    assert "2.1 µF before, 5 µF after" in summary, summary
+    assert "3.1 µF before, 5 µF after" in summary, summary
     expect(page.get_by_test_id("copied-summary")).to_have_text(summary)
     page.get_by_test_id("summary-jobs").click()
     expect(page.get_by_test_id(f"job-{day['cancel_job']}")).to_be_visible(timeout=WAIT)
@@ -2254,7 +2264,7 @@ def field_day(page, context):
     expect(page.get_by_text("Checked again by the service lead", exact=True)).to_be_visible()
     evidence = page.get_by_test_id("repair-evidence")
     expect(evidence).to_contain_text("Before", timeout=WAIT)
-    expect(evidence).to_contain_text("2.1")
+    expect(evidence).to_contain_text("3.1")
     expect(evidence).not_to_contain_text("After")
     expect(evidence).not_to_contain_text("Within range")
     shot(page, "20b-fix-record")
@@ -2295,7 +2305,7 @@ def field_day(page, context):
     page.unroute(session_path)
     page.get_by_role("button", name="Retry transcript", exact=True).click()
     expect(transcript).to_be_visible(timeout=WAIT)
-    expect(page.get_by_test_id("repair-evidence")).to_contain_text("2.1")
+    expect(page.get_by_test_id("repair-evidence")).to_contain_text("3.1")
 
     replacement = manual_visit(page, context)
     review_refused_report(page, context, replacement)

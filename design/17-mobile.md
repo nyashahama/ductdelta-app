@@ -1023,7 +1023,9 @@ screens against a real server in Chromium. It is a verification target, not a pr
   real server with a scripted model provider and an in-memory object store, seeds one
   synthetic tenant, then `scripts/mobile-e2e.py` drives Chromium through a field day:
   sign in with an emailed code; identify a unit from a fake-camera nameplate; diagnose
-  with a reading resumed after reload and a question to a conclusion; add a follow-up reading
+  with a reading resumed after reload, correct it offline and again with the next
+  check open. Require an answer to that check and use the latest reading in the
+  conclusion, handoff and saved report. Add a follow-up reading
   and copy the FSM summary; look up a fault code and zoom its page; read the unit's
   history; create a job and cancel another with no signal; settle the resulting conflict
   under Needs attention; check Profile and sign out. The scripted checkpoints are checked with axe
