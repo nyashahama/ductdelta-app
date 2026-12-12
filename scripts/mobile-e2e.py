@@ -1696,6 +1696,28 @@ def field_day(page, context):
     audit(page, "saved equipment history")
     context.set_offline(False)
 
+    step("keep a readable report useful when its transcript is unavailable")
+    _, completed = api("GET", f"/v1/jobs/{day['diagnose_job']}", token)
+    session_path = f"{base}/v1/sessions/{session_id}"
+    page.route(session_path, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
+    with page.expect_response(session_path) as refused:
+        page.goto(f"{base}/fix/{completed['fix_record_id']}")
+    assert refused.value.status == 403
+    expect(page.get_by_test_id("copy-fsm")).to_be_visible(timeout=WAIT)
+    transcript = page.get_by_role("button", name=re.compile("Session transcript"))
+    expect(transcript).to_have_count(0)
+    expect(page.get_by_test_id("repair-evidence")).to_have_count(0)
+    audit(page, "report without access to transcript")
+    page.unroute(session_path)
+    page.route(session_path, lambda route: route.abort("internetdisconnected"))
+    page.reload()
+    expect(page.get_by_text("Reconnect to load the transcript.", exact=True)).to_be_visible(timeout=WAIT)
+    expect(transcript).to_have_count(0)
+    page.unroute(session_path)
+    page.get_by_role("button", name="Retry transcript", exact=True).click()
+    expect(transcript).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("repair-evidence")).to_contain_text("2.1")
+
     replacement = manual_visit(page, context)
     review_refused_report(page, context, replacement)
 

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { describeError, recordUnavailable } from '@/api/errors';
+import { describeError, isOffline, recordUnavailable } from '@/api/errors';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { getFixRecord } from '@/api/endpoints';
 import type { FixRecord } from '@/api/schemas';
@@ -71,8 +71,12 @@ export default function FixRecordScreen() {
   const unit = equipmentName(asset.data);
   const header = asset.data?.model_text || unit || 'Repair report';
   const outcome = outcomeLook(fix.outcome);
-  const transcript = !recordUnavailable(session.error) && session.data?.job_id === fix.job_id && session.data.id === fix.session_id
+  const refused = recordUnavailable(session.error);
+  const transcript = !refused && session.data?.job_id === fix.job_id && session.data.id === fix.session_id
     ? session.data : undefined;
+  const retryTranscript = !refused && session.error && online ? () => void session.refetch() : undefined;
+  const transcriptError = isOffline(session.error)
+    ? 'Reconnect to load the transcript.' : session.error ? describeError(session.error) : undefined;
   const diagnosis = transcript && deriveSession(transcript.events, transcript.status);
   const steps = diagnosis?.steps ?? [];
   const entries = transcript ? visitEvidence(transcript.events) : [];
@@ -94,7 +98,10 @@ export default function FixRecordScreen() {
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
           <Text variant="display" accessibilityRole="header">Session transcript</Text>
           {session.isPending && fix.session_id ? <Loading label="Loading transcript" /> : null}
-          {(!session.isPending || !fix.session_id) && !transcript ? <EmptyState icon="message-text-outline" title="Transcript unavailable" message={session.error ? describeError(session.error) : undefined} /> : null}
+          {(!session.isPending || !fix.session_id) && !transcript ? (
+            <EmptyState icon="message-text-outline" title="Transcript unavailable" message={transcriptError}
+              actionLabel="Retry transcript" onAction={retryTranscript} />
+          ) : null}
           {transcript?._offline ? <Banner tone="info">Showing the saved transcript.</Banner> : null}
           {transcript ? (
             <VisitGallery key={transcript.id} sessionId={transcript.id}>
@@ -154,8 +161,15 @@ export default function FixRecordScreen() {
         {evidence && <RepairEvidence evidence={evidence} notes={fix.notes} />}
         {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(fix._offline.savedAt).toLowerCase()}.`}</Banner> : null}
         <RepairFields fix={{ ...fix, notes }} />
-        {fix.session_id ? (
-          <ListRow icon="message-text-outline" title="Session transcript" subtitle={transcript ? `${steps.length + entries.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}` : undefined} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
+        {transcript ? (
+          <ListRow icon="message-text-outline" title="Session transcript"
+            subtitle={`${steps.length + entries.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}`}
+            onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
+        ) : fix.session_id && !refused && transcriptError ? (
+          <Banner tone="info" title="Transcript unavailable"
+            action={retryTranscript && <Button label="Retry transcript" variant="secondary" loading={session.isFetching} onPress={retryTranscript} />}>
+            {transcriptError}
+          </Banner>
         ) : null}
         {online && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title="Edit report" onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
         <SectionHeader title="Service summary" />

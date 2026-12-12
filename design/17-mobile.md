@@ -587,7 +587,10 @@ leads back to the job. Let the current submission finish and show its receipt.
 
 Transcript and edit links return to their repair report when opened directly.
 A report from History returns there. Other reports can open the linked job.
-Show transcript events only for the report's own session and job.
+Show transcript events only for the report's own session and job. Link to
+the transcript only when that session is readable. Do not offer a denied
+link. Keep the rest of the report available when the transcript cannot
+load. Explain when to reconnect and allow a retry after a failed read.
 If a review, edit deadline or newer report prevents a save, keep the current
 text on screen. Explain why and offer to copy the edits before opening the
 latest report. When another editor has saved, show the newer report alongside
