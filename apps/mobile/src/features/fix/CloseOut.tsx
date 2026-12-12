@@ -16,7 +16,7 @@ import { outcomeLook } from '@/ui/format';
 
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
 import { FixRecordForm } from './FixRecordForm';
-import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm } from './fixForm';
+import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
 import { refForParts } from './fixRecord';
 import { useCanEditFix } from './useCanEditFix';
 import { FollowUpReading } from './FollowUpReading';
@@ -32,13 +32,12 @@ type Receipt = Pick<Props, 'unitName' | 'siteName' | 'externalRef' | 'evidence'>
   summary: string;
 };
 
-type Props = {
+type Props = HandoffContext & {
   context: RepairContext;
   loadingInitial?: ReactNode;
   initial: FixForm;
   symptom: 'required' | 'optional' | 'hidden';
   symptomHint?: string;
-  unitName: string | null;
   siteName?: string | null;
   externalRef?: string | null;
   evidence?: Evidence | null;
@@ -61,7 +60,7 @@ export function CloseOut(props: Props) {
   );
 }
 
-function Report({ context, restored, initial, symptom, symptomHint, unitName, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
+function Report({ context, restored, initial, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
   const { form, after, changeForm, changeAfter, status } = useRepairDraft(context, initial, restored);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
@@ -95,7 +94,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, si
       if (outcome.state === 'rejected') haptics.error();
       else haptics.success();
       onDone({
-        id, record: record?.success ? record.data : undefined, form: report, summary: fsmPreview(report, unitName),
+        id, record: record?.success ? record.data : undefined, form: report, summary: fsmPreview(report, { unitName, serial, defaultSymptom }),
         unitName, siteName, externalRef, evidence,
       });
     } catch (e) {

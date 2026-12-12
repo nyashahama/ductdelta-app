@@ -137,18 +137,35 @@ export function toFixInput(form: FixForm, { id, accepted }: { id: string; accept
   };
 }
 
-/** A local stand-in for the server's fsm_summary, for copying before it syncs. */
-export function fsmPreview(form: FixForm, unitName: string | null): string {
+export type HandoffContext = {
+  unitName: string | null;
+  serial?: string | null;
+  defaultSymptom: string | null | undefined;
+};
+
+function singleLine(value?: string | null) {
+  return (value ?? '').replace(/[\s\u0085]+/g, ' ').trim();
+}
+
+/** Match domain.FormatFSMSummary while the report waits for sync (design/14 §6). */
+export function fsmPreview(form: FixForm, { unitName, serial, defaultSymptom }: HandoffContext): string {
   const input = toFixInput(form, { id: '', accepted: false });
-  const lines = [
-    unitName ? `Unit: ${unitName}` : null,
-    input.symptom ? `Symptom: ${input.symptom}` : null,
-    `Cause: ${input.root_cause}`,
-    `Action: ${input.action}`,
-    input.fault_codes.length ? `Fault codes: ${input.fault_codes.join(', ')}` : null,
-    input.parts_used.length ? `Parts: ${input.parts_used.map((p) => `${p.part_number} ×${p.quantity}${p.description ? ` (${p.description})` : ''}`).join('; ')}` : null,
-    input.refrigerant.length ? `Refrigerant: ${input.refrigerant.map((r) => `${r.refrigerant} recovered ${r.recovered_lb} lb, charged ${r.charged_lb} lb`).join('; ')}` : null,
-    input.notes ? `Notes: ${input.notes}` : null,
-  ];
-  return lines.filter(Boolean).join('\n');
+  const parts = input.parts_used.map(part => {
+    const description = singleLine(part.description);
+    return `${singleLine(part.part_number)}${description ? ' (' + description + ')' : ''} x${part.quantity}`;
+  });
+  const refrigerant = input.refrigerant.map(r => `${r.refrigerant} recovered ${r.recovered_lb} lb / charged ${r.charged_lb} lb`);
+  const notes = singleLine(input.notes);
+  const summary = [
+    `Unit: ${singleLine(unitName)} (S/N ${singleLine(serial) || 'N/A'})`,
+    `Symptom: ${singleLine(input.symptom || defaultSymptom)}`,
+    input.fault_codes.length ? `Fault codes: ${singleLine(input.fault_codes.join(', '))}` : null,
+    `Root cause: ${singleLine(input.root_cause)}`,
+    `Action taken: ${singleLine(input.action)}`,
+    parts.length ? `Parts used: ${parts.join('; ')}` : null,
+    refrigerant.length ? `Refrigerant: ${refrigerant.join('; ')}` : null,
+    notes ? `Notes: ${notes}` : null,
+  ].filter(Boolean).join('\n');
+  const characters = Array.from(summary);
+  return characters.length > 1500 ? characters.slice(0, 1499).join('') + '…' : summary;
 }

@@ -999,7 +999,10 @@ Keep the matched comparison out of the free-text notes on the report.
 Allow the full width for each service detail and its value. If the source
 cannot be verified, leave the complete text available.
 
-Copying the service summary
+Use the same [job-note format](14-domain.md#6-deterministic-fsm-job-note-summary-fixgo)
+on the phone and the server. Before sync, include the reviewed unit and serial.
+Use the entered symptom, then the diagnosis symptom or the reported fault.
+Prefer the confirmed summary once available. Copying the service summary
 displays the copied text and offers a return to the report or the queue.
 Mark the summary sensitive on Android. When clipboard access fails, leave
 the full summary selectable for manual copying.

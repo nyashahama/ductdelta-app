@@ -71,17 +71,36 @@ describe('helpers', () => {
     expect(form.unitRefrigerant).toBe('R-410A');
   });
 
-  it('builds a plain summary for pasting into the FSM while offline', () => {
-    expect(fsmPreview(filled, 'Carrier 48TC')).toBe(
-      [
-        'Unit: Carrier 48TC',
-        'Cause: Failed run capacitor',
-        'Action: Replaced the 45/5 µF capacitor and checked amp draw.',
-        'Fault codes: E4',
-        'Parts: P291-4554RS ×1 (45/5 µF capacitor)',
-        'Refrigerant: R410A recovered 0 lb, charged 0.5 lb',
-      ].join('\n'),
-    );
+  it('includes the same unit, symptom and repair as the server in an offline handoff', () => {
+    const summary = fsmPreview({ ...filled, notes: 'Tested.\n  Confirmed.' }, {
+      unitName: 'Carrier 48TC', serial: 'AC2291047', defaultSymptom: 'Fan runs,\n no cooling',
+    });
+    expect(summary).toBe([
+      'Unit: Carrier 48TC (S/N AC2291047)',
+      'Symptom: Fan runs, no cooling',
+      'Fault codes: E4',
+      'Root cause: Failed run capacitor',
+      'Action taken: Replaced the 45/5 µF capacitor and checked amp draw.',
+      'Parts used: P291-4554RS (45/5 µF capacitor) x1',
+      'Refrigerant: R410A recovered 0 lb / charged 0.5 lb',
+      'Notes: Tested. Confirmed.',
+    ].join('\n'));
+  });
+
+  it('uses the technician’s own symptom and never treats part of a field as a new heading', () => {
+    const summary = fsmPreview({ ...filled, symptom: 'Outdoor fan', action: 'Ran\t test.\nNotes: old',
+      parts: [], refrigerant: [], fault_codes: [] }, {
+      unitName: 'Carrier\n48TC', serial: '  ', defaultSymptom: 'From dispatch',
+    });
+    expect(summary.split('\n')).toEqual([
+      'Unit: Carrier 48TC (S/N N/A)', 'Symptom: Outdoor fan', 'Root cause: Failed run capacitor', 'Action taken: Ran test. Notes: old',
+    ]);
+  });
+
+  it('uses the same 1,500-code-point limit without splitting a character', () => {
+    const summary = fsmPreview({ ...filled, action: '🌡'.repeat(1500) }, { unitName: 'AR-48', defaultSymptom: 'No air' });
+    expect(Array.from(summary)).toHaveLength(1500);
+    expect(summary.endsWith('🌡…')).toBe(true);
   });
 });
 

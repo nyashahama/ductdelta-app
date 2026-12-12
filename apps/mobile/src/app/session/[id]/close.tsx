@@ -95,6 +95,8 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
       initial={initial}
       symptom="hidden"
       unitName={unitName}
+      serial={job.asset?.serial}
+      defaultSymptom={view.symptom?.trim() || job.reported_fault}
       siteName={job.asset?.site_name}
       externalRef={job.external_ref}
       evidence={evidence}

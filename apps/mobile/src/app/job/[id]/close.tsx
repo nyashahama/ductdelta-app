@@ -44,6 +44,8 @@ export default function CloseJob() {
       symptom={job.reported_fault ? 'optional' : 'required'}
       symptomHint={job.reported_fault ? `Optional. Leave blank to use “${job.reported_fault}”.` : undefined}
       unitName={equipmentName(asset)}
+      serial={asset?.serial}
+      defaultSymptom={job.reported_fault}
       siteName={asset?.site_name}
       externalRef={job.external_ref}
       accepted={false}
