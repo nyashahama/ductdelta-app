@@ -8,10 +8,10 @@ import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDe
 
 import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
-import { unfinishedDrafts } from './draftIndex';
 import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
 import { newJobDraftKey, newJobDraftSchema, readSiteChoice, siteDraftKey, type NewJobDraft, type SiteChoice } from './siteDrafts';
+import { unfinishedDrafts } from './unfinishedDrafts';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 

@@ -113,7 +113,9 @@ src/app/
   Show a saved site or work order only for a matching assignment, a new
   job or a job still being created on the phone. Use the latest saved site
   name. Leave readings, addresses, faults and notes inside their forms.
-  A damaged draft must not hide other work or produce a navigation link.
+  Validate each saved form before routing to it, including the unit and
+  step of a reading. A damaged draft must not hide other work or produce
+  a navigation link. Never count a failed read as a successful submission.
   On short screens, put the warning before any decorative artwork. Keep
   Stay signed in above the destructive action even if sync finishes. Keep
   that exit available while rechecking the totals. Disable sign-out until the
@@ -1110,6 +1112,9 @@ Resume the draft from Day or Profile only on the original card. While a
 reading or skip for that card is in the outbox, count it once as a change,
 including during retry or review. Keep the draft recoverable if the change
 is refused and discarded. Confirmation retires that copy.
+When a different phone completes the step, allow review of the earlier
+draft beside the recorded response. Only the owner may remove it after
+confirmation. Check that the draft has not changed before deleting it.
 A compact phone uses a horizontal scale
 in place of the dial. Only an explicit record action submits the value.
 The keypad, instrument and correction editor require a unit compatible with

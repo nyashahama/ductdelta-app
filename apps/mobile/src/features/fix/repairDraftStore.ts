@@ -19,7 +19,7 @@ export const repairDraftKey = (userId: string, kind: RepairContext['kind'], id: 
 
 // Keep text inputs verbatim, including incomplete decimal values. Row keys have
 // meaning only for this render and must be fresh after a process restart.
-const stored = z.object({
+export const savedRepair = z.object({
   assetId: z.string().nullable(), proposal: z.number().nullable(), evidence: z.string().nullable(),
   after: z.number().nullable(),
   form: z.object({
@@ -58,7 +58,7 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
     const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?',
       [repairDraftKey(userId, context.kind, context.id)]);
     if (!row) return null;
-    const draft = stored.parse(JSON.parse(row.value));
+    const draft = savedRepair.parse(JSON.parse(row.value));
     const sameUnit = draft.assetId === context.assetId;
     const changed = !sameUnit || draft.proposal !== context.proposal;
     const manual = sameUnit && context.kind === 'session' && draft.proposal === null && context.proposal !== null;
@@ -100,7 +100,7 @@ export async function carrySymptom(
     if (!await ownsData(db, userId)) return { kind: 'unavailable' };
     const key = repairDraftKey(userId, 'job', jobId);
     const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
-    const saved = row ? stored.parse(JSON.parse(row.value)) : null;
+    const saved = row ? savedRepair.parse(JSON.parse(row.value)) : null;
     if (saved && (saved.assetId !== assetId || saved.proposal !== null)) return { kind: 'changed' };
     const previous = saved?.form.symptom;
     if (previous?.trim() === symptom) return { kind: 'ready' };

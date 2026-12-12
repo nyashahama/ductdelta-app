@@ -58,7 +58,7 @@ it('lists the owner’s unfinished forms after restart without exposing readings
 
 it('drops old site and work order labels after reassignment or expiry and never reads another account’s drafts', async () => {
   const { cache, store } = await setup();
-  await cache.putMeta(siteDraftKey('me', job), { kind: 'new', name: 'Former site' });
+  await cache.putMeta(siteDraftKey('me', job), { kind: 'new', name: 'Former site', address: null });
   await cache.put('cached_jobs', job, { id: job, session: { id: session, job_id: job }, external_ref: 'WO-110', assigned_to: 'other', status: 'in_progress' });
   const index = await readDraftIndex(store, 'me');
   expect(index).toHaveLength(2);
@@ -124,4 +124,16 @@ it('keeps a new owner’s draft separate from a queued answer with the same sess
   expect(await cache.draftCount()).toBe(0);
   expect(await otherCache.draftCount()).toBe(1);
   expect(await readDraftIndex(store, 'other')).toMatchObject([{ target: { kind: 'reading', id: session }, step: 3 }]);
+});
+
+it('never opens a damaged reading or an empty object as a recoverable draft', async () => {
+  const { cache, store } = await setup();
+  await cache.putMeta(draftPrefix('me') + session, { text: '7', unit: 'bad', cardSeq: 5, savedAt: '2026-12-11T11:00:00Z' });
+  await cache.putMeta(draftPrefix('me') + 'new-job', {});
+  await cache.putMeta(draftPrefix('me') + 'site:' + job, {});
+  await cache.putMeta(draftPrefix('me') + 'repair:job:' + job, {});
+  const drafts = await readDraftIndex(store, 'me');
+  expect(drafts).toHaveLength(4);
+  expect(drafts.every(draft => !draft.target)).toBe(true);
+  expect(await cache.draftCount()).toBe(4);
 });

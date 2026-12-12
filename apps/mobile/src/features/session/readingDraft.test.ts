@@ -2,7 +2,7 @@ import { Cache, cacheOwnerKey } from '@/offline/cache';
 import { prepare, wipeTenantData } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
-import { draftForCard, readReadingDraft, writeReadingDraft } from './readingDraftStore';
+import { discardReadingDraft, draftForCard, readingDraftKey, readReadingDraft, writeReadingDraft } from './readingDraftStore';
 
 it('keeps an unfinished reading for the same session and card across store instances', async () => {
   const db = nodeDatabase();
@@ -32,4 +32,34 @@ it('rejects a late write after the signed-in owner leaves the device', async () 
   await wipeTenantData(store, 'next-tech');
   await next.putMeta(cacheOwnerKey, 'next-tech');
   expect(await readReadingDraft(next, 'next-tech', 'first')).toBeNull();
+});
+
+it('never opens a damaged saved value in the instrument', async () => {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'tech');
+  await cache.putMeta(cacheOwnerKey, 'tech');
+  const draft = { cardSeq: 7, text: '8', unit: 'unknown', savedAt: '2026-12-11T10:00:00Z' };
+  await cache.putMeta(readingDraftKey('tech', 's'), draft);
+  await expect(readReadingDraft(cache, 'tech', 's')).rejects.toThrow();
+  expect(await cache.draftCount()).toBe(1);
+});
+
+it('only discards the exact reading reviewed by the current owner', async () => {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'tech');
+  await cache.putMeta(cacheOwnerKey, 'tech');
+  await writeReadingDraft(store, 'tech', 's', { cardSeq: 4, text: '3.5', unit: 'uF' });
+  const old = (await readReadingDraft(cache, 'tech', 's'))!;
+  await writeReadingDraft(store, 'tech', 's', { cardSeq: 7, text: '82', unit: 'Pa' });
+  expect(await discardReadingDraft(store, 'tech', 's', old)).toBe(false);
+  const latest = (await readReadingDraft(cache, 'tech', 's'))!;
+  expect(latest.text).toBe('82');
+  await wipeTenantData(store, null);
+  await new Cache(store, 'other').putMeta(cacheOwnerKey, 'other');
+  expect(await discardReadingDraft(store, 'tech', 's', latest)).toBe(false);
+  await wipeTenantData(store, null);
+  await cache.putMeta(cacheOwnerKey, 'tech');
+  expect(await cache.draftCount()).toBe(1);
+  expect(await discardReadingDraft(store, 'tech', 's', latest)).toBe(true);
+  expect(await cache.draftCount()).toBe(0);
 });
