@@ -240,7 +240,7 @@ it.each(['tech', 'lead', 'admin'])('offers appropriate help for an empty library
     expect(screen.getByText(/Ask your lead to add/)).toBeVisible();
     expect(uploader()).toBeNull();
   } else {
-    const open = jest.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error('No browser')).mockResolvedValueOnce(true);
+    const open = jest.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error('No browser')).mockResolvedValueOnce(undefined);
     try {
       await fireEvent.press(screen.getByRole('button', { name: 'Upload manual on web' }));
       expect(open).toHaveBeenCalledWith('https://mobile.example.test/admin/documents/new');
