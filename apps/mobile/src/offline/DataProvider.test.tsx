@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { Text } from 'react-native';
@@ -10,18 +10,19 @@ import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
 const mockAuth = {
-  api: {}, refreshProfile: jest.fn(async () => undefined), state: { status: 'signedIn', user: { id: 'tech' } },
+  api: { post: jest.fn() }, refreshProfile: jest.fn(async () => undefined), state: { status: 'signedIn', user: { id: 'tech' } },
 };
 let mockReachable: (online: boolean) => void;
 let mockDb: SqlDatabase;
 let mockOpenFailure = false;
+let mockOnline = false;
 
 jest.mock('@/auth/session', () => ({
   useSession: () => mockAuth,
   SessionProvider: ({ children }: { children: ReactNode }) => children,
 }));
 jest.mock('./network', () => ({
-  watchNetwork: () => undefined, onlineNow: () => false, subscribeNetwork: (listener: (online: boolean) => void) => {
+  watchNetwork: () => undefined, onlineNow: () => mockOnline, subscribeNetwork: (listener: (online: boolean) => void) => {
     mockReachable = listener;
     return () => undefined;
   },
@@ -50,13 +51,53 @@ jest.mock('expo-sqlite', () => ({
   },
 }));
 
-async function start() {
+async function start(client = new QueryClient()) {
   await render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <DataProvider><Text>Jobs ready</Text></DataProvider>
     </QueryClientProvider>,
   );
 }
+
+it('reads an observed visit once after saving a whole offline batch, then refreshes it on the next batch', async () => {
+  mockDb = nodeDatabase();
+  const store = await prepare(mockDb);
+  await new Cache(store, 'tech').putMeta(cacheOwnerKey, 'tech');
+  const outbox = new Outbox(store, 'tech');
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  const queryKey = ['session', 'visit'];
+  const session = { id: 'visit', job_id: 'job', created_at: '2026-12-12T10:00:00Z', status: 'active', step_count: 1 };
+  const fetchVisit = jest.fn(async () => client.getQueryData(queryKey));
+  client.setQueryData(queryKey, { ...session, events: [] });
+  const observer = new QueryObserver(client, { queryKey, queryFn: fetchVisit, staleTime: Infinity });
+  const unsubscribe = observer.subscribe(() => undefined);
+  await start(client);
+  expect(await screen.findByText('Jobs ready')).toBeTruthy();
+  try {
+    let seq = 0;
+    for (const size of [20, 1]) {
+      const results = [];
+      for (let idx = 0; idx < size; idx++) {
+        const id = 'note-' + ++seq;
+        const event = { id, kind: 'note', seq, actor: 'tech', created_at: session.created_at, payload: { v: 1, text: id } };
+        await outbox.enqueue({ id, resourceId: session.id, method: 'POST', path: '/v1/sessions/visit/events', body: event });
+        results.push({ id, status: 201, body: { session, event, position: 'pending' } });
+      }
+      mockAuth.api.post.mockResolvedValueOnce({ results });
+      mockOnline = true;
+      await act(async () => { mockReachable(true); });
+      await waitFor(async () => expect((await outbox.counts()).pending).toBe(0));
+      await waitFor(() => expect(fetchVisit).toHaveBeenCalled());
+      expect(fetchVisit).toHaveBeenCalledTimes(1);
+      expect(client.getQueryData<{ events: unknown[] }>(queryKey)?.events).toHaveLength(seq);
+      fetchVisit.mockClear();
+    }
+  } finally {
+    mockOnline = false;
+    unsubscribe();
+    client.clear();
+  }
+});
 
 it('refreshes a replayed answer without fetching every job in the workday', () => {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
@@ -64,7 +105,7 @@ it('refreshes a replayed answer without fetching every job in the workday', () =
   client.setQueryData(['jobs', 'me'], { pages: [] });
   client.setQueryData(['job', 'job'], { id: 'job' });
   client.setQueryData(['job', 'other'], { id: 'other' });
-  invalidateFor(client, { path: '/v1/sessions/visit/events', resource_id: 'visit' });
+  invalidateFor(client, [{ row: { path: '/v1/sessions/visit/events', resource_id: 'visit' } }]);
   expect(client.getQueryState(['session', 'visit'])?.isInvalidated).toBe(true);
   for (const key of [['jobs', 'me'], ['job', 'job'], ['job', 'other']]) {
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
@@ -77,7 +118,7 @@ it.each(['abandon', 'close'])('refreshes the list and the affected job after %s'
   client.setQueryData(['job', 'job'], { id: 'job' });
   client.setQueryData(['job', 'other'], { id: 'other' });
   client.setQueryData(['jobs', 'me'], { pages: [] });
-  invalidateFor(client, { path: `/v1/sessions/visit/${action}`, resource_id: 'visit' });
+  invalidateFor(client, [{ row: { path: `/v1/sessions/visit/${action}`, resource_id: 'visit' } }]);
   expect(client.getQueryState(['job', 'job'])?.isInvalidated).toBe(true);
   expect(client.getQueryState(['jobs', 'me'])?.isInvalidated).toBe(true);
   expect(client.getQueryState(['job', 'other'])?.isInvalidated).toBe(false);
@@ -88,7 +129,7 @@ it('does not refresh unrelated units or jobs for a unit waiting to be linked', (
   client.setQueryData(['asset', 'other'], { id: 'other' });
   client.setQueryData(['job', 'other'], { id: 'other' });
   client.setQueryData(['assets', 'list'], []);
-  invalidateFor(client, { path: '/v1/assets', resource_id: 'unit' });
+  invalidateFor(client, [{ row: { path: '/v1/assets', resource_id: 'unit' } }]);
   expect(client.getQueryState(['assets', 'list'])?.isInvalidated).toBe(true);
   expect(client.getQueryState(['asset', 'other'])?.isInvalidated).toBe(false);
   expect(client.getQueryState(['job', 'other'])?.isInvalidated).toBe(false);

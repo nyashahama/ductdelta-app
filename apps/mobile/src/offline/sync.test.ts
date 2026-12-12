@@ -159,6 +159,33 @@ describe('Outbox', () => {
 });
 
 describe('SyncEngine', () => {
+  it('refreshes committed changes when a later receipt fails, then recovers the rest', async () => {
+    const { outbox } = await setup();
+    const first = mutation();
+    const second = mutation();
+    await outbox.enqueue(first);
+    await outbox.enqueue(second);
+    const committed: string[] = [];
+    const refreshes: string[][] = [];
+    let broken = true;
+    const engine = new SyncEngine({
+      outbox, transport: transport(), isOnline: () => true,
+      schedule: () => () => undefined,
+      saveResult: async (_, row) => {
+        if (broken && row.id === second.id) throw new Error('Storage unavailable');
+        return () => committed.push(row.id);
+      },
+      onBatchEnd: () => refreshes.push(committed.splice(0)),
+    });
+    await engine.trigger('start');
+    expect(refreshes).toEqual([[first.id]]);
+    expect((await outbox.counts()).pending).toBe(1);
+    broken = false;
+    await engine.trigger('manual');
+    expect(refreshes).toEqual([[first.id], [second.id]]);
+    expect((await outbox.counts()).pending).toBe(0);
+  });
+
   it('cannot send an old queue after leaving the account during an upload', async () => {
     const { outbox } = await setup();
     const t = transport();

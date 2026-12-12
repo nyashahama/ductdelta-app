@@ -161,7 +161,7 @@ export default function AttentionScreen() {
       return;
     }
     deleteFiles(files);
-    invalidateFor(queryClient, row);
+    invalidateFor(queryClient, [{ row }]);
     await engine.refreshCounts();
     haptics.warning();
     toast('Change discarded');

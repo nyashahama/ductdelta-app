@@ -355,7 +355,10 @@ stateDiagram-v2
    - Use warning feedback on failed copy, retry, discard or sign-out.
      If copying fails, the technician can select the text in the details.
 
-After replay, refresh the changed session for answers and decisions.
+After replay, refresh each changed session once per batch, including
+when many notes or readings were saved together. Publish each receipt
+after its own local commit. If a later receipt fails, still refresh the
+changes already saved.
 For a close or abandonment, refresh the queue and the affected job once.
 A refusal also refreshes the affected record so the technician can review
 the current state. Do not fetch unrelated job details for each saved step.

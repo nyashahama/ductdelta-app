@@ -61,10 +61,11 @@ function transport(api: ApiClient): SyncTransport {
   };
 }
 
-/** Refreshes the screens a replayed mutation affects. */
-export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' | 'resource_id'>, receipt?: unknown): void {
+type Change = { row: Pick<OutboxRow, 'path' | 'resource_id'>; receipt?: unknown };
+
+function affectedQueries(client: QueryClient, { row, receipt }: Change): string[][] {
   const [, , resource, id, action] = row.path.split('/');
-  const keys: unknown[][] = [];
+  const keys: string[][] = [];
   if (action === 'close' || resource === 'fix-records') keys.push(['saved-reports']);
   if (action === 'abandon' || action === 'cancel' || action === 'close') keys.push(['repair-index']);
   switch (resource) {
@@ -94,9 +95,17 @@ export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' |
       keys.push(['fix-record', id ?? row.resource_id]);
       break;
   }
-  for (const queryKey of keys) {
-    void client.invalidateQueries({ queryKey });
+  return keys;
+}
+
+/** Starting a new fetch cancels the previous one. Refresh each affected
+ * query once, after all available receipts have reached the local cache. */
+export function invalidateFor(client: QueryClient, changes: Change[]): void {
+  const queries = new Map<string, string[]>();
+  for (const change of changes) {
+    for (const key of affectedQueries(client, change)) queries.set(JSON.stringify(key), key);
   }
+  for (const queryKey of queries.values()) void client.invalidateQueries({ queryKey });
 }
 
 async function clearPhone(store: LocalStore, discardFor: string | null) {
@@ -135,13 +144,15 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
   const data = useMemo<Data>(() => {
     const outbox = new Outbox(store, userId);
     const cache = new Cache(store, userId);
+    const changes: Change[] = [];
     const engine = new SyncEngine({
       outbox,
       transport: transport(api),
       isOnline: onlineNow,
       saveResult: userId ? (db, row, result) => saveReceipt(queryClient, userId, db, row, result) : undefined,
-      onApplied: (row, result) => invalidateFor(queryClient, row, result.body),
-      onRejected: (row) => invalidateFor(queryClient, row),
+      onApplied: (row, result) => changes.push({ row, receipt: result.body }),
+      onRejected: (row) => changes.push({ row }),
+      onBatchEnd: () => invalidateFor(queryClient, changes.splice(0)),
       onFilesReleased: deleteFiles,
     });
     return { store, outbox, cache, engine };
