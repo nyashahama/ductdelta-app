@@ -3,7 +3,7 @@ import { FlatList, StyleSheet, View } from 'react-native';
 
 import { describeError, recordUnavailable } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
-import { issuePreview, workday } from '@/features/jobs/day';
+import { issuePreview, visitReferences, workday } from '@/features/jobs/day';
 import { useListedJob, usePastVisits, useSavedReports } from '@/features/jobs/queries';
 import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { useOnline } from '@/offline/network';
@@ -14,8 +14,8 @@ import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
 
-function PastVisit({ job, first, reports }: {
-  job: JobListItem; first: boolean; reports?: ReadonlyMap<string, string>;
+function PastVisit({ job, first, reports, reference }: {
+  job: JobListItem; first: boolean; reports?: ReadonlyMap<string, string>; reference?: string;
 }) {
   const { visitDay, isToday } = useWorkTime();
   const detail = useListedJob(job);
@@ -40,7 +40,7 @@ function PastVisit({ job, first, reports }: {
             <Photo kind="unit" style={styles.thumb} />
             <View style={styles.copy}>
               <Text variant="title3" tone="inverse">{title}</Text>
-              <Text variant="footnote" style={styles.secondary}>{job.external_ref || equipmentName(data.asset) || status}</Text>
+              <Text variant="footnote" style={styles.secondary}>{reference || job.external_ref || equipmentName(data.asset) || status}</Text>
             </View>
             <Icon name="arrow-top-right" size={22} tint={palette.white} />
           </View>
@@ -59,6 +59,7 @@ function PastVisit({ job, first, reports }: {
       </View>
       <View style={styles.copy}>
         <Text variant="headline">{title}</Text>
+        {reference && <Text variant="footnote" tone="secondary">{reference}</Text>}
         {job.reported_fault && <Text variant="subhead" tone="secondary" numberOfLines={3}>{issuePreview(job.reported_fault)}</Text>}
         <Text variant="footnote" tone="secondary">{status}   ·   {year}</Text>
       </View>
@@ -73,8 +74,10 @@ export default function History() {
   const online = useOnline();
   const jobs = usePastVisits(scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me');
   const reports = useSavedReports(jobs.saved);
+  const clock = useWorkTime();
   const failed = !!jobs.refusal || (jobs.isError && !jobs.isFetchNextPageError && !jobs.opening);
   const { history } = workday(failed ? [] : jobs.visits);
+  const references = visitReferences(history, clock);
   const checking = jobs.opening && jobs.isFetching;
   const available = jobs.saved ? reports.data ?? new Map<string, string>() : undefined;
   const retry = <Button label="Try again" variant="secondary" onPress={() => void jobs.refetch()} />;
@@ -98,7 +101,7 @@ export default function History() {
             </Banner>
           ) : null}
         </View>}
-        renderItem={({ item, index }) => <PastVisit job={item} first={index === 0} reports={available} />}
+        renderItem={({ item, index }) => <PastVisit job={item} first={index === 0} reports={available} reference={references.get(item.id)} />}
         ListFooterComponent={!failed && jobs.hasNextPage ? <Button label={jobs.isFetchNextPageError ? 'Retry loading visits' : 'Load earlier visits'}
           variant="quiet" loading={jobs.isFetchingNextPage} onPress={() => void jobs.fetchNextPage()} /> : undefined}
         ListEmptyComponent={failed || jobs.hasNextPage ? undefined : jobs.isPending ? <Loading label="Loading visits" /> :

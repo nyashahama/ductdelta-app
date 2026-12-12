@@ -38,12 +38,12 @@ function useDayData() {
   }
   const upcoming = scheduled.map(job => {
     const detail = details.get(job.id);
-    const draftSite = !job.asset_id && !job.pendingAsset ? sites.data?.[job.id]?.name : undefined;
+    const draft = !job.asset_id && !job.pendingAsset ? sites.data?.[job.id] : undefined;
     const session = detail?.session;
     const active = session?.status === 'active' || session?.status === 'concluded';
     const mine = job.local || (job.assigned_to === user.id && (!detail || detail.assigned_to === user.id));
     const hasRepairDraft = !!mine && !!(active ? repairs?.session[session.id] : repairs?.job[job.id]);
-    const item = { ...job, draftSite, hasRepairDraft, refusedReport: refusedReport(detail ?? job, rows) };
+    const item = { ...job, draftSite: draft?.name, draftAddress: draft?.address, hasRepairDraft, refusedReport: refusedReport(detail ?? job, rows) };
     if (detail && hasPendingAbandon(detail, rows)) return { ...item, pending: 'abandon' as const };
     return detail && hasPendingClose(detail, rows) ? { ...item, pending: 'close' as const } : item;
   });

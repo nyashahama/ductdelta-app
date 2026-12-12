@@ -7,7 +7,7 @@ import { listJobs } from '@/api/endpoints';
 import { describeError, recordUnavailable, retryableRead } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
-import { distinctJobs, workday } from '@/features/jobs/day';
+import { distinctJobs, visitEquipment, workday } from '@/features/jobs/day';
 import { JobRow } from '@/features/jobs/JobRow';
 import { saveJobPage } from '@/features/jobs/jobPage';
 import { savedVisits, visitResults } from '@/features/jobs/jobSearch';
@@ -29,7 +29,7 @@ function Match({ job, term }: { job: JobListItem; term: string }) {
   const { shortDate } = useWorkTime();
   const detail = useListedJob(job);
   if (recordUnavailable(detail.error)) return null;
-  const unit = job.pendingAsset ?? detail.data?.asset ?? job.asset;
+  const unit = visitEquipment(job, detail.data);
   const date = shortDate(job.closed_at ?? job.opened_at).replaceAll(' ', '\u00a0');
   const model = equipmentName(unit);
   const matchedModel = model?.toLowerCase().includes(term.toLowerCase()) ? model : null;

@@ -672,6 +672,14 @@ Keep Search and History within reach on an empty Day or when the list
 is temporarily unavailable. Leave room to create a job on a small phone.
 Distinguish no saved visits from an empty live schedule.
 
+When two visits have the same visible name on Day, show the work order,
+street and unit serial if known. Include that context in the button name,
+including on the next visit and the current visit in the list. Use the site
+selected for an unfinished job or the unit waiting to send. Do not pull an
+address or serial from an earlier assignment. If those details still match,
+add the opening time in the company time zone. Apply the same rule to
+History within each local completion date. Keep unique rows short.
+
 Search jobs from Day or History by site name, address, work order, fault,
 make, model or serial. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly

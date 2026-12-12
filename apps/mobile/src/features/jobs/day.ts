@@ -1,6 +1,7 @@
 import type { JobDetail } from '@/api/schemas';
 
 import { equipmentName, jobStatusLook } from '@/ui/format';
+import type { workTime } from '@/ui/workTime';
 
 import type { JobListItem } from './queuedJobs';
 
@@ -54,14 +55,58 @@ export function issuePreview(issue?: string | null): string {
   return characters.length > 96 ? characters.slice(0, 95).join('').trimEnd() + '…' : text;
 }
 
+export function visitEquipment(job: JobListItem, detail?: JobDetail) {
+  if (job.pendingAsset) return job.pendingAsset;
+  if (!detail || detail.id !== job.id || detail.version < job.version) return job.asset;
+  return detail.asset ?? (detail.asset_id === job.asset_id ? job.asset : undefined);
+}
+
 export function jobLabel(job: JobListItem, detail?: JobDetail, online = false) {
-  const unit = job.pendingAsset ?? detail?.asset ?? job.asset;
+  const unit = visitEquipment(job, detail);
   const site = unit?.site_name ?? job.draftSite;
   const fault = issuePreview(job.reported_fault);
   const title = site || fault || equipmentName(unit) || job.external_ref || 'New job';
   const equipment = equipmentName(unit);
   const subtitle = (site && fault) || (equipment !== title && equipment) || (job.asset_id || unit ? 'Equipment linked' : 'Unit not identified');
   return { title, subtitle, state: changeLabel(job, online), site };
+}
+
+/** Only add a reference where visits share a heading. History already shows the day. */
+export function visitReferences(
+  jobs: JobListItem[], clock: Pick<ReturnType<typeof workTime>, 'dateTime' | 'shortDate'>,
+  details?: ReadonlyMap<string, JobDetail | undefined>,
+) {
+  const groups = new Map<string, JobListItem[]>();
+  for (const job of jobs) {
+    const title = jobLabel(job, details?.get(job.id)).title.toLowerCase().trim().replace(/\s+/g, ' ');
+    const key = job.closed_at ? `${clock.shortDate(job.closed_at)} · ${title}` : title;
+    const group = groups.get(key);
+    if (group) group.push(job);
+    else groups.set(key, [job]);
+  }
+
+  const result = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const counts = new Map<string, number>();
+    for (const job of group) {
+      const unit = visitEquipment(job, details?.get(job.id));
+      const order = job.external_ref?.trim();
+      const address = (unit ? unit.site_address : job.draftAddress)?.trim();
+      const serial = unit?.serial?.trim();
+      const reference = [order && `Work order ${order}`, address, serial && `S/N ${serial}`].filter(Boolean).join(' · ');
+      counts.set(reference, (counts.get(reference) ?? 0) + 1);
+      result.set(job.id, reference);
+    }
+    for (const job of group) {
+      const reference = result.get(job.id);
+      if (!reference || counts.get(reference) !== 1) {
+        const opened = `Opened ${clock.dateTime(job.opened_at)}`;
+        result.set(job.id, reference ? `${reference} · ${opened}` : opened);
+      }
+    }
+  }
+  return result;
 }
 
 function changeLabel(job: JobListItem, online: boolean) {

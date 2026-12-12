@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError, retryableRead } from '@/api/errors';
 import { ActiveVisit } from '@/features/jobs/ActiveVisit';
-import { issuePreview, jobLabel, nextVisit } from '@/features/jobs/day';
+import { issuePreview, jobLabel, nextVisit, visitReferences } from '@/features/jobs/day';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
@@ -18,7 +18,7 @@ import { InlineConfirmation } from '@/ui/ToastProvider';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
 
-function VisitSummary({ compact }: { compact: boolean }) {
+function VisitSummary({ compact, reference }: { compact: boolean; reference?: string }) {
   const { target, detail, current, repair, setOverview, resume, review } = useWorkday();
   const online = useOnline();
   if (!current || !target) return null;
@@ -38,7 +38,7 @@ function VisitSummary({ compact }: { compact: boolean }) {
   }
   return (
     <View style={{ gap: 12 }}>
-      <PressableScale testID={`job-${current.id}`} accessibilityRole="button" accessibilityLabel={'Open visit at ' + name}
+      <PressableScale testID={`job-${current.id}`} accessibilityRole="button" accessibilityLabel={['Open visit at ' + name, reference].filter(Boolean).join('. ')}
         onPress={() => setOverview(false)} style={[styles.visit, compact && styles.compactVisit]}>
         <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.onSite}><Tag label={repair ? 'Repair draft' : 'In progress'} tone={repair ? 'brand' : 'verified'} icon={repair ? 'pencil-outline' : 'circle-medium'} /></View>
@@ -46,6 +46,7 @@ function VisitSummary({ compact }: { compact: boolean }) {
           <View pointerEvents="none" style={captionShade} />
           <View style={styles.copy}>
             <Text variant={compact ? 'title3' : 'title1'} tone="inverse" numberOfLines={3}>{name}</Text>
+            {reference ? <Text variant="footnote" tone="inverse">{reference}</Text> : null}
             <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{issue && issue !== name ? issue : 'Diagnosis in progress'}</Text>
           </View>
           <View style={styles.jump}><Icon name="arrow-top-right" size={22} /></View>
@@ -70,7 +71,7 @@ function EmptyDay({ compact, saved, team }: { compact: boolean; saved: boolean; 
 }
 
 export default function Jobs() {
-  const { today } = useWorkTime();
+  const clock = useWorkTime();
   const [atTop, setAtTop] = useState(true);
   const { data: draft } = useNewJobDraft('day');
   const { jobs, failed, retry, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
@@ -81,9 +82,11 @@ export default function Jobs() {
   if (!overview && target?.kind === 'session' && detail) {
     return <ActiveVisit key={target.id} job={detail} sessionId={target.id} />;
   }
+  const references = visitReferences(upcoming, clock, details);
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
   const next = target?.kind === 'report' && scope === 'me' ? nextVisit(items) : undefined;
   const label = next && jobLabel(next, details.get(next.id), online);
+  const nextReference = next && references.get(next.id);
   const hasVisits = upcoming.length > 0 || history.length > 0;
   const canBrowse = hasVisits || !!jobs.data || (!!jobs.error && retryableRead(jobs.error));
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
@@ -107,7 +110,7 @@ export default function Jobs() {
         </View>
         <View style={styles.between}>
           <Text variant={width / fontScale < 250 ? 'display' : 'hero'} accessibilityRole="header">Today</Text>
-          <Text variant="smallStrong" tone="secondary">{today}</Text>
+          <Text variant="smallStrong" tone="secondary">{clock.today}</Text>
         </View>
         {canSeeAll && <SegmentedControl testID="assigned" value={scope} onChange={setScope}
           options={[{ value: 'me', label: 'Mine' }, { value: 'anyone', label: 'Everyone' }]} />}
@@ -119,7 +122,7 @@ export default function Jobs() {
           action={<Button label="Try again" variant="ghost" onPress={() => void jobs.refetch()} />}>{describeError(jobs.error)}</Banner>}
         {failed && <Banner tone="danger" title="Could not read saved changes"
           action={<Button label="Try again" variant="ghost" onPress={retry} />}>Check the free space on this phone.</Banner>}
-        <VisitSummary compact={compact || width / fontScale < 300} />
+        <VisitSummary compact={compact || width / fontScale < 300} reference={current && references.get(current.id)} />
         {jobs.isPending && !jobs.data && <><JobRowSkeleton /><JobRowSkeleton /></>}
         {canBrowse && <View style={styles.between}>
           <Text accessibilityRole="header" variant="title3">{!hasVisits ? 'Jobs' : !online ? 'Saved jobs' : items.length ? 'Up next' : 'No more visits'}</Text>
@@ -134,20 +137,21 @@ export default function Jobs() {
         {jobs.data && !hasVisits && !failed && !draft && <EmptyDay compact={compact} saved={!online || !!jobs.data._offline} team={scope === 'anyone'} />}
         {next && label && <PressableScale style={[styles.next, compact && styles.compactVisit]} testID={`job-${next.id}`}
           onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
-          accessibilityRole="button" accessibilityLabel={['Next visit', label.title, label.subtitle, label.state].filter(Boolean).join('. ')}>
+          accessibilityRole="button" accessibilityLabel={['Next visit', label.title, nextReference, label.subtitle, label.state].filter(Boolean).join('. ')}>
           <Photo kind="site" backdrop style={StyleSheet.absoluteFill} />
           <View style={styles.onSite}><Tag label={label.state ?? 'Next visit'} tone="brand" /></View>
           <View style={styles.bottom}>
             <View pointerEvents="none" style={captionShade} />
             <View style={styles.copy}>
               <Text variant={compact ? 'title3' : 'title2'} tone="inverse" numberOfLines={3}>{label.title}</Text>
+              {nextReference ? <Text variant="footnote" tone="inverse">{nextReference}</Text> : null}
               <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{label.subtitle}</Text>
             </View>
             <View style={styles.jump}><Icon name="arrow-top-right" size={22} /></View>
           </View>
         </PressableScale>}
       </View>}
-      renderItem={({ item }) => <JobRow job={item} detail={details.get(item.id)}
+      renderItem={({ item }) => <JobRow job={item} detail={details.get(item.id)} reference={references.get(item.id)}
         onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.id } })} />}
       ListFooterComponent={<View>
         {jobs.hasNextPage && <Button label={jobs.isFetchNextPageError ? 'Retry loading more jobs' : 'Load more jobs'} variant="quiet"

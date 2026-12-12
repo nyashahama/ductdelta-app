@@ -1,6 +1,8 @@
 import type { JobDetail } from '@/api/schemas';
 
-import { jobLabel, nextVisit, workday, resumeTarget, distinctJobs } from './day';
+import { workTime } from '@/ui/workTime';
+
+import { jobLabel, nextVisit, workday, resumeTarget, distinctJobs, visitReferences } from './day';
 
 const visit: JobDetail = {
   id: 'visit', assigned_to: 'me', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
@@ -80,4 +82,57 @@ it('keeps multi-paragraph symptoms compact in lists and intact on the source vis
   expect(preview.length).toBeLessThanOrEqual(120);
   expect(jobLabel({ ...job, draftSite: 'North' }).subtitle).toBe(preview);
   expect(job.reported_fault).toBe(report);
+});
+
+describe('visits with the same name', () => {
+  const clock = workTime('Africa/Johannesburg');
+  const asset = {
+    id: 'a', manufacturer_text: 'Walkair', model_text: 'WT', site_id: 'river',
+    site_name: 'Orchard Centre', site_address: '4 River Avenue', serial: 'WT-201', has_manuals: false, version: 1,
+  };
+  const first = { ...visit, reported_fault: 'No cold air', asset_id: asset.id, asset };
+  const other = { ...first, id: 'second', asset_id: 'b', asset: { ...asset, id: 'b', serial: 'WT-202' } };
+
+  it('adds the street and serial only where similar visits need distinguishing', () => {
+    const third = { ...other, id: 'third', asset: { ...other.asset, site_name: 'ORCHARD   CENTRE', site_address: '41 Market Street', serial: 'WT-203' } };
+    const references = visitReferences([first, other, third, { ...visit, id: 'unique', reported_fault: 'Leaking drain' }], clock);
+    expect(references.size).toBe(3);
+    expect(references.get(first.id)).toBe('4 River Avenue · S/N WT-201');
+    expect(references.get(other.id)).toBe('4 River Avenue · S/N WT-202');
+    expect(references.get(third.id)).toBe('41 Market Street · S/N WT-203');
+  });
+
+  it('uses the selected unit and unsent site without describing the previous equipment', () => {
+    const pendingAsset = { ...asset, id: 'c', serial: 'WT-301', site_address: '8 Park Road', pending: true as const };
+    const draft = { ...visit, id: 'draft', draftSite: 'Orchard Centre', draftAddress: '2 Edison Way' };
+    const references = visitReferences([{ ...first, pendingAsset }, draft], clock);
+    expect(references.get(first.id)).toBe('8 Park Road · S/N WT-301');
+    expect(references.get(draft.id)).toBe('2 Edison Way');
+  });
+
+  it('never borrows the site or serial from an earlier assignment or another job', () => {
+    const current = { ...other, version: 2, asset: { ...other.asset, site_name: 'New address' } };
+    expect(jobLabel(current, { ...first, id: current.id }).title).toBe('New address');
+    expect(jobLabel(current, { ...first, version: 3 }).title).toBe('New address');
+    expect(visitReferences([first, current], clock, new Map([[current.id, { ...first, id: current.id }]])).size).toBe(0);
+  });
+
+  it('uses a work order or the local opening time when there is no unit to tell visits apart', () => {
+    const call = { ...visit, reported_fault: 'Fan stopped' };
+    const otherCall = { ...call, id: 'rush', external_ref: '711-A' };
+    const references = visitReferences([call, otherCall], clock);
+    expect(references.get(call.id)).toBe('Opened 11 Dec 2026, 08:00');
+    expect(references.get('rush')).toBe('Work order 711-A');
+    const repeated = visitReferences([first, { ...first, id: 'again', opened_at: '2026-12-11T09:32:00Z' }], clock);
+    expect(repeated.get(first.id)).toContain('08:00');
+    expect(repeated.get('again')).toContain('11:32');
+  });
+
+  it('includes same-day history and avoids extra labels across different company dates', () => {
+    const evening = { ...first, status: 'cancelled' as const, closed_at: '2026-12-11T21:40:00Z' };
+    const morning = { ...other, status: 'closed' as const, closed_at: '2026-12-11T22:25:00Z' };
+    expect(visitReferences([evening, morning], clock).size).toBe(0);
+    const sameDay = visitReferences([evening, { ...morning, closed_at: '2026-12-11T21:58:00Z' }], clock);
+    expect(sameDay.get(other.id)).toContain('WT-202');
+  });
 });
