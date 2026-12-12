@@ -2310,6 +2310,23 @@ def field_day(page, context):
     assert [c["replacement"]["quantity"]["value"] for c in corrections] == [3.1, 2.1, 4.1, 3.1], corrections
     check_stale_conclusion(token, session_id, 2)
 
+    step("resume a manual draft without accepting the suggested cause")
+    page.get_by_test_id("other-finding").click()
+    page.get_by_role("button", name="Write what I found", exact=True).click()
+    cause = page.get_by_test_id("fix-root-cause")
+    expect(cause).to_have_value("")
+    cause.fill("Found a loose terminal")
+    expect(page.get_by_test_id("repair-draft-status")).to_contain_text("Draft saved")
+    page.go_back()
+    context.set_offline(True)
+    page.get_by_role("button", name="Resume repair draft", exact=True).filter(visible=True).click()
+    expect(cause).to_have_value("Found a loose terminal")
+    page.go_back()
+    context.set_offline(False)
+    expect(page.get_by_test_id("accept-conclusion")).to_have_accessible_name("Accept & review")
+    _, unchanged = api("GET", f"/v1/sessions/{session_id}", token)
+    assert not any(e["kind"] == "conclusion_accepted" for e in unchanged["events"])
+
     step("review a saved conclusion while the server is unable to accept it")
     drafts = []
 
@@ -2327,7 +2344,16 @@ def field_day(page, context):
     expect(spinner).to_be_visible()
     a, b = accept.bounding_box(), spinner.bounding_box()
     assert abs((a["x"] + a["width"] / 2) - (b["x"] + b["width"] / 2)) < 2
-    cause = page.get_by_test_id("fix-root-cause")
+    expect(page.get_by_text("Your repair draft is saved", exact=True)).to_be_visible(timeout=6000)
+    expect(page.get_by_text("Found a loose terminal", exact=True)).to_be_visible()
+    shot(page, "14a-manual-draft")
+    audit(page, "choose a repair draft")
+    replace = page.get_by_role("button", name="Start from suggestion", exact=True)
+    replace.click()
+    page.get_by_role("button", name="Keep draft", exact=True).click()
+    expect(page.get_by_text("Found a loose terminal", exact=True)).to_be_visible()
+    replace.click()
+    page.get_by_role("button", name="Discard draft", exact=True).click()
     expect(cause).to_be_visible(timeout=6000)
     _, server_visit = api("GET", f"/v1/sessions/{session_id}", token)
     assert not any(e["kind"] == "conclusion_accepted" for e in server_visit["events"])

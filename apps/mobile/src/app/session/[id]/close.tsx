@@ -27,7 +27,7 @@ export default function CloseSession() {
   const { events, status } = session.data;
   const view = deriveSession([...events, ...queuedEvents(rows, id, events)], status);
   const acceptedOnServer = events.some(e => e.kind === 'conclusion_accepted' && e.payload.card_seq === view.conclusion?.cardSeq);
-  return <ReviewSession id={id} view={view} job={job.data} manualEntry={manualParam === '1'}
+  return <ReviewSession key={JSON.stringify([id, manualParam])} id={id} view={view} job={job.data} manualEntry={manualParam === '1'}
     acceptedOnServer={acceptedOnServer} setSubmitting={setSubmitting} />;
 }
 

@@ -1060,7 +1060,12 @@ show the complete step title, current answer and most recently replaced
 answer. Keep all earlier answers in order in the completed transcript.
 Accepting or rejecting a proposal names its card sequence, even offline.
 Only an explicit acceptance of the current proposal counts on a repair.
-A technician can return to review without submitting the same decision twice.
+Name that action Accept & review. Returning to a saved repair from the
+conclusion or More actions must not submit a decision. A technician can
+return to review without submitting the same decision twice. If a manual
+draft for this unit exists when they choose the suggestion, show their
+notes and offer to resume the manual draft. Require confirmation before
+replacing it. A changed unit never gets that shortcut.
 
 A technician can enter a follow-up measurement in the original unit during
 repair review. The report encodes it as the first line of the service notes

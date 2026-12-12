@@ -47,6 +47,17 @@ it('restores notes, parts, refrigerant, pending codes and the exact follow-up af
   expect(await cache.draftCount()).toBe(1);
 });
 
+it('offers the original manual report only for the same unit when switching to a suggestion', async () => {
+  const { store } = await setup();
+  const manual = { ...visit, proposal: null };
+  await writeRepairDraft(store, 'me', manual, repair);
+  expect(await readRepairDraft(store, 'me', visit)).toMatchObject({
+    status: 'manual-draft', after: null, form: { action: 'Replaced it' },
+  });
+  expect(await readRepairDraft(store, 'me', { ...visit, assetId: 'new-unit' })).toMatchObject({ status: 'changed' });
+  expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ status: 'ready', after: 6.2 });
+});
+
 it('never carries a recheck over a corrected reading or submits an old proposal or unit', async () => {
   const { store } = await setup();
   expect(await readRepairDraft(store, 'me', { ...visit, evidence: 'replacement' })).toMatchObject({ status: 'ready', after: null, changedReading: true });

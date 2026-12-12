@@ -10,6 +10,7 @@ import type { FeedbackReason, Quantity, SkipReason, TechEventInput } from '@/api
 import { voiceSupported } from '@/config';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import type { CapturedPhoto } from '@/features/capture/photo';
+import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SavedFaultCodes } from '@/features/library/SavedFaultCodes';
 import { HypothesesSheet, MenuSheet, ReasonSheet, TextSheet } from '@/features/session/AnswerSheets';
 import { ConclusionCard } from '@/features/session/ConclusionCard';
@@ -68,6 +69,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [showHistory, setShowHistory] = useState(history === 'show');
   const resumeOpened = useRef(false);
   const draftQuery = useReadingDraft(id);
+  const repairs = useRepairIndex();
   const [recentInput, setRecentInput] = useState<{ cardSeq: number; text: string; unit: Quantity['unit'] } | null>(null);
   const [draftError, setDraftError] = useState(false);
   const draftWrite = useRef(0);
@@ -317,6 +319,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   }
 
   const active = view.status === 'active' || view.status === 'concluded';
+  const repair = active && sessionDraftRoute(repairs, id);
+  const manualDraft = repairs?.session[id] === 'manual';
   const asset = job.data?.asset;
   const jobId = live.jobId;
   const openManual = asset?.has_manuals && asset.equipment_model_id && jobId
@@ -330,7 +334,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: 'Correct my last answer', onPress: openCorrection }] : []),
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: 'Add a note', detail: 'Something DuctDelta should know', onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera('evidence') }] : []),
-    ...(active ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
+    ...(repair ? [{ icon: 'file-document-outline' as IconName, label: 'Resume repair draft', onPress: () => router.push(repair) }] : []),
+    ...(active && !manualDraft ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
     ...(openManual ? [{
       icon: 'book-open-variant' as IconName, label: 'Service manual', testID: 'menu-manual',
       onPress: openManual,
@@ -484,8 +489,14 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               <>
                 <ConclusionCard conclusion={view.conclusion} card={card ?? view.card} steps={view.steps} onEvidence={() => setShowHistory(true)} onAlternative={() => setSheet('reject')} />
                 <View style={styles.conclusionActions}>
-                  <Button label="Review repair" iconRight="arrow-right" size="large" block loading={deciding} onPress={() => void accept()} testID="accept-conclusion" />
-                  <Button label="I found something else" variant="quiet" size="large" block onPress={() => setSheet('differentFinding')} testID="other-finding" />
+                  {repair && <Button label="Resume repair draft" size="large" block disabled={deciding} onPress={() => router.push(repair)} />}
+                  {(!repair || manualDraft || !view.accepted) && (
+                    <Button label={!view.accepted ? 'Accept & review' : manualDraft ? 'Use suggested cause' : 'Review repair'}
+                      variant={repair ? 'secondary' : 'primary'} iconRight="arrow-right" size="large" block
+                      loading={deciding} onPress={() => void accept()} testID="accept-conclusion" />
+                  )}
+                  {!manualDraft && <Button label="I found something else" variant="quiet" size="large" block disabled={deciding}
+                    onPress={() => setSheet('differentFinding')} testID="other-finding" />}
                 </View>
               </>
             ) : null}

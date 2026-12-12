@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
 
 import { useSignedIn } from '@/auth/session';
@@ -27,7 +28,7 @@ export function RepairDraftGate({ context, children }: {
   });
   if (saved.isPending) return <Loading label="Opening report" />;
   if (saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
-  if (saved.data?.status !== 'changed') return children(saved.data);
+  if (!saved.data || saved.data.status === 'ready') return children(saved.data);
 
   async function discard() {
     setDiscarding(true);
@@ -39,11 +40,20 @@ export function RepairDraftGate({ context, children }: {
   }
 
   const { form } = saved.data;
+  const manual = saved.data.status === 'manual-draft';
   return (
     <Screen topInset={false}>
-      <Banner title="This draft belongs to a different repair" tone="unverified">
-        The unit or diagnosis changed. Review your previous notes before starting a new report.
-      </Banner>
+      {manual ? <>
+        <Banner title="Your repair draft is saved" tone="info">
+          Check your notes below. You can finish your report or start over with the suggested cause.
+        </Banner>
+        <Button label="Resume repair draft" disabled={discarding}
+          onPress={() => router.replace({ pathname: '/session/[id]/close', params: { id: context.id, manual: '1' } })} />
+      </> : (
+        <Banner title="This draft belongs to a different repair" tone="unverified">
+          Check the unit, diagnosis and previous notes before starting a new report.
+        </Banner>
+      )}
       <Card>
         {[form.symptom, form.root_cause, form.action, form.notes, enteredCodes(form).join(' · '),
           ...form.parts.map(p => `${p.quantity} × ${p.part_number} ${p.description}`),
@@ -51,7 +61,7 @@ export function RepairDraftGate({ context, children }: {
           .filter(Boolean).map((line, index) => <Text key={index} selectable>{line}</Text>)}
       </Card>
       {failed && <Banner tone="danger">Could not clear the old draft. Try again.</Banner>}
-      <Button label="Start a new report" onPress={() => setConfirm(true)} />
+      <Button label={manual ? 'Start from suggestion' : 'Start a new report'} variant={manual ? 'secondary' : 'primary'} onPress={() => setConfirm(true)} />
       <Sheet title="Discard the previous draft?" subtitle="The old draft will be removed from this phone."
         visible={confirm} onClose={() => setConfirm(false)}>
         <Button label="Discard draft" variant="danger" onPress={discard} loading={discarding} />

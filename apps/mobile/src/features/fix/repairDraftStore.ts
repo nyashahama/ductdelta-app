@@ -14,7 +14,7 @@ export type RepairContext = {
 };
 
 export type RepairDraft = { form: FixForm; after: number | null };
-type SavedRepair = RepairDraft & { status: 'ready' | 'changed'; changedReading: boolean };
+type SavedRepair = RepairDraft & { status: 'ready' | 'changed' | 'manual-draft'; changedReading: boolean };
 export const repairDraftKey = (userId: string, kind: RepairContext['kind'], id: string) => `${draftPrefix(userId)}repair:${kind}:${id}`;
 
 // Keep text inputs verbatim, including incomplete decimal values. Row keys have
@@ -59,10 +59,12 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
       [repairDraftKey(userId, context.kind, context.id)]);
     if (!row) return null;
     const draft = stored.parse(JSON.parse(row.value));
-    const changed = draft.assetId !== context.assetId || draft.proposal !== context.proposal;
+    const sameUnit = draft.assetId === context.assetId;
+    const changed = !sameUnit || draft.proposal !== context.proposal;
+    const manual = sameUnit && context.kind === 'session' && draft.proposal === null && context.proposal !== null;
     const changedReading = draft.after !== null && draft.evidence !== context.evidence;
     return {
-      status: changed ? 'changed' : 'ready',
+      status: manual ? 'manual-draft' : changed ? 'changed' : 'ready',
       changedReading,
       after: changed || changedReading ? null : draft.after,
       form: {
