@@ -1362,7 +1362,7 @@ with sync_playwright() as driver:
         field_day(page, context)
     except Exception:
         for message in errors:
-            if "Failed to load resource" not in message:
+            if not message.startswith("console: Failed to load resource:"):
                 print(message, flush=True)
         print(page.locator("body").inner_text()[:1400], flush=True)
         shot(page, "failure")
@@ -1372,9 +1372,11 @@ with sync_playwright() as driver:
 
 for name, found in issues:
     print(f"axe {name}: {found}")
-noise = [e for e in errors if "Failed to load resource" not in e]
-for error in noise:
+# Chromium reports the deliberately interrupted requests and refused operations
+# as resource failures. Never filter a JS exception, even with the same text.
+failures = [e for e in errors if not e.startswith("console: Failed to load resource:")]
+for error in failures:
     print(error)
-if issues or any(e.startswith("page error") for e in noise):
+if issues or failures:
     sys.exit(1)
 print("mobile field flow passed")

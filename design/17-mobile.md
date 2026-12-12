@@ -622,7 +622,9 @@ screens against a real server in Chromium. It is a verification target, not a pr
   and copy the FSM summary; look up a fault code and zoom its page; read the unit's
   history; create a job and cancel another with no signal; settle the resulting conflict
   under Needs attention; check Profile and sign out. The scripted checkpoints are checked with axe
-  (WCAG 2.2 A/AA), and any console or page error fails the run. It needs Chromium
+  (WCAG 2.2 A/AA). Fail on page exceptions and console errors. Exclude
+  Chromium’s resource errors for the interrupted requests and refused writes
+  the flow deliberately exercises. It needs Chromium
   (`google-chrome` or `CHROME_BIN`), Playwright, Pillow, `AXE_CORE_JS` and `PG_BINDIR`;
   set `MOBILE_E2E_SHOTS` to keep a screenshot of each step and `MOBILE_E2E_WIDTH` /
   `MOBILE_E2E_HEIGHT` to choose the viewport. CI runs it on every pull
