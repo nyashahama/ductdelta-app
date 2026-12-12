@@ -18,10 +18,11 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: (message: string) => mockCo
 
 const mockRetry = jest.fn();
 const mockRows = jest.fn();
+const mockDraftCount = jest.fn();
 jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
 jest.mock('@/offline/DataProvider', () => ({
-  useData: () => ({ cache: { pageCount: async () => 2, draftCount: async () => 0 } }),
+  useData: () => ({ cache: { pageCount: async () => 2, draftCount: () => mockDraftCount() } }),
   useSyncState: () => mockSync(),
 }));
 jest.mock('@/auth/session', () => ({
@@ -46,6 +47,8 @@ jest.mock('react-native-reanimated', () => ({
 
 beforeEach(() => {
   mockRetry.mockReset();
+  mockDraftCount.mockReset().mockResolvedValue(0);
+  mockLeave.mockReset();
   mockCopy.mockReset();
   mockOpen.mockReset();
   mockSync.mockReturnValue({ pending: 0, needsAttention: 0, phase: 'idle' });
@@ -130,6 +133,30 @@ it('warns on sign-out when the queue cannot be checked', async () => {
   await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SignOut /></QueryClientProvider>);
   expect(await screen.findByRole('button', { name: 'Delete and sign out' })).toBeTruthy();
   expect(screen.queryByText(/Your changes are synced/)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(mockRetry).toHaveBeenCalledTimes(1);
+  expect(mockLeave).not.toHaveBeenCalled();
+});
+
+it('counts waiting and refused changes with drafts before sign-out, then opens the queue for review', async () => {
+  mockRows.mockReturnValue({ rows: [{ status: 'pending' }, { status: 'needs_attention' }], loaded: true, failed: false });
+  mockDraftCount.mockResolvedValueOnce(1);
+  await render(<QueryClientProvider client={new QueryClient()}><SignOut /></QueryClientProvider>);
+  expect(await screen.findByRole('header', { name: 'Delete 1 draft and 2 unsent changes?' })).toBeVisible();
+  await fireEvent.press(screen.getByText('Review unsent work'));
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+  expect(mockLeave).not.toHaveBeenCalled();
+});
+
+it('rechecks drafts after a failed read and lets the technician return to them without signing out', async () => {
+  mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
+  mockDraftCount.mockRejectedValueOnce(new Error('Local storage busy')).mockResolvedValueOnce(2);
+  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SignOut /></QueryClientProvider>);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('header', { name: 'Delete 2 drafts?' })).toBeVisible();
+  await fireEvent.press(screen.getByText('2 unsent drafts'));
+  expect(mockDismissTo).toHaveBeenCalledWith('/');
+  expect(mockLeave).not.toHaveBeenCalled();
 });
 
 it('warns when a local change exists before the sync counters catch up', async () => {

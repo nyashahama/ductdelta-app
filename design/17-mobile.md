@@ -97,6 +97,9 @@ src/app/
   A screen from the previous account cannot read the new owner's records.
   Read the queue before declaring work synced or offering sign-out.
   On a read failure show a retry and warn about unsent work on sign-out.
+  Include the draft and unsent change counts in the confirmation heading.
+  On short screens, put the warning before any decorative artwork. Keep
+  Stay signed in above the destructive action even if sync finishes.
 - **Devices:** refresh the list when opened, after reconnect and on pull.
   Mark this phone and confirm before signing out another device. If the
   response is lost, check a fresh list with the normal read retries.

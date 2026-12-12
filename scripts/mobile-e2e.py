@@ -2209,6 +2209,7 @@ def field_day(page, context):
     page.get_by_role("tab", name="Profile").click()
     page.get_by_test_id("sign-out").click()
     expect(page.get_by_test_id("confirm-sign-out")).to_have_text("Delete and sign out")
+    expect(page.get_by_role("heading", name="Delete 1 draft?", exact=True)).to_be_in_viewport(ratio=0.99)
     expect(page.get_by_text("1 unsent draft", exact=True)).to_be_visible()
     shot(page, "12d-draft-sign-out")
     page.get_by_role("button", name="Stay signed in").click()
