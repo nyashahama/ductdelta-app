@@ -150,7 +150,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                 </Text>
               ) : null}
               {check.kind === 'unusual' ? (
-                <PressableScale onPress={() => setConfirmed((current) => !current)} accessibilityRole="checkbox" accessibilityState={{ checked: confirmed }} style={styles.confirm} testID="confirm-out-of-range">
+                <PressableScale onPress={() => setConfirmed((current) => !current)} accessibilityRole="checkbox" aria-checked={confirmed} style={styles.confirm} testID="confirm-out-of-range">
                   <Icon name={confirmed ? 'checkbox-marked' : 'checkbox-blank-outline'} size={24} tint={color.unverified.text} />
                   <View style={styles.flex}>
                     <Text variant="bodyStrong" tone="unverified">Unusual for HVAC work</Text>

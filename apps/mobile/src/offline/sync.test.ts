@@ -181,6 +181,35 @@ describe('SyncEngine', () => {
     expect(t.batches).toHaveLength(1);
   });
 
+  it('confirms evidence on the phone before a slow reply, then routes refusal to review', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e, rejected } = engine(outbox, t);
+    const note = mutation({ path: '/v1/sessions/s/events', body: { kind: 'note', payload: { text: 'No access' } } });
+    const gate = Promise.withResolvers<SyncResult[]>();
+    const started = Promise.withResolvers<void>();
+    t.sync = () => { started.resolve(); return gate.promise; };
+    const saved = e.submit(note, 'local');
+    await started.promise;
+    const result = await Promise.race([saved, Promise.resolve('still waiting')]);
+    const row = await outbox.get(note.id);
+    gate.resolve([{ id: note.id, status: 403, problem: { code: 'forbidden' } }]);
+    await e.trigger('enqueue');
+    expect(result).toEqual({ state: 'queued', reason: 'sending' });
+    expect(row?.status).toBe('syncing');
+    expect(rejected).toEqual([note.id]);
+    expect((await outbox.get(note.id))?.status).toBe('needs_attention');
+  });
+
+  it('reports a failed local save before attempting to deliver evidence', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e } = engine(outbox, t);
+    jest.spyOn(outbox, 'enqueue').mockRejectedValueOnce(new Error('No space'));
+    await expect(e.submit(mutation(), 'local')).rejects.toThrow('No space');
+    expect(t.batches).toHaveLength(0);
+  });
+
   it('sends a saved mutation and resolves with the server answer', async () => {
     const { outbox } = await setup();
     const t = transport();

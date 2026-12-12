@@ -539,6 +539,41 @@ def review_devices(page, context):
     page.get_by_role("button", name="Done", exact=True).click()
 
 
+def add_observations(page, context):
+    step("make two fresh notes and give feedback offline without replacing the step")
+    context.set_offline(True)
+    notes = ["Access from the yard", "Spare key with reception"]
+    for text in notes:
+        page.get_by_test_id("tool-note").click()
+        entry = page.get_by_test_id("note-input")
+        expect(entry).to_have_value("")
+        expect(page.get_by_test_id("note-submit")).to_be_disabled()
+        entry.fill(text)
+        page.get_by_test_id("note-submit").click()
+        expect(entry).to_have_count(0)
+        expect(page.get_by_text("Note saved on this phone")).to_be_visible()
+    page.get_by_test_id("session-menu").click()
+    page.get_by_test_id("menu-feedback").click()
+    send = page.get_by_test_id("feedback-submit")
+    expect(send).to_be_disabled()
+    page.get_by_test_id("feedback-inaccurate_citation").click()
+    expect(page.get_by_test_id("feedback-inaccurate_citation")).to_be_checked()
+    alternative = page.get_by_role("switch", name="Suggest a different step")
+    alternative.click()
+    page.get_by_label("Tell us more", exact=True).fill("The page covers another part")
+    audit(page, "step feedback")
+    send.click()
+    expect(page.get_by_text("Feedback saved on this phone")).to_be_visible()
+    page.get_by_test_id("session-menu").click()
+    page.get_by_test_id("menu-feedback").click()
+    expect(alternative).to_be_checked()
+    expect(send).to_be_disabled()
+    page.get_by_test_id("feedback").get_by_role("button", name="Close sheet", exact=True).click()
+    expect(send).to_have_count(0)
+    context.set_offline(False)
+    return notes
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -1068,7 +1103,10 @@ def field_day(page, context):
     for key in "1600":
         page.get_by_test_id(f"key-{key}").click()
     expect(page.get_by_test_id("record-reading")).to_be_disabled()
-    page.get_by_test_id("confirm-out-of-range").click()
+    unusual = page.get_by_test_id("confirm-out-of-range")
+    expect(unusual).not_to_be_checked()
+    unusual.click()
+    expect(unusual).to_be_checked()
     expect(page.get_by_test_id("record-reading")).to_be_enabled()
     page.get_by_role("button", name="Reading help", exact=True).click()
     expect(page.get_by_test_id("key-back")).to_have_count(0)
@@ -1076,6 +1114,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("record-reading")).to_be_enabled()
     page.get_by_test_id("key-back").click()
     page.get_by_test_id("key-0").click()
+    expect(unusual).not_to_be_checked()
     expect(page.get_by_test_id("record-reading")).to_be_disabled()
     for _ in "1600":
         page.get_by_test_id("key-back").click()
@@ -1161,6 +1200,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("step-title")).to_contain_text("spin freely", timeout=WAIT)
     expect(page.get_by_test_id("tool-type")).to_be_visible()
     shot(page, "13-step-ask")
+    notes = add_observations(page, context)
     page.get_by_test_id("choice-Spins freely").click()
     expect(page.get_by_test_id("conclusion")).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("conclusion-cause")).to_contain_text("2.1")
@@ -1171,6 +1211,9 @@ def field_day(page, context):
     _, diagnosed = api("GET", f"/v1/jobs/{day['diagnose_job']}", token)
     session_id = diagnosed["session"]["id"]
     _, diagnosis = api("GET", f"/v1/sessions/{session_id}", token)
+    assert [e["payload"]["text"] for e in diagnosis["events"] if e["kind"] == "note"] == notes
+    feedback = [e["payload"] for e in diagnosis["events"] if e["kind"] == "feedback"]
+    assert len(feedback) == 1 and not feedback[0]["request_alternative"], feedback
     reading_event = next(e for e in diagnosis["events"] if e["kind"] == "reading")
     corrections = [e["payload"] for e in diagnosis["events"] if e["kind"] == "correction"]
     assert [c["corrects_seq"] for c in corrections] == [reading_event["seq"]] * 2, corrections

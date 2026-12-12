@@ -44,7 +44,7 @@ export type SyncTransport = {
 
 export type MutationOutcome =
   | { state: 'applied'; status: number; body: unknown }
-  | { state: 'queued'; reason: 'offline' | 'retrying' }
+  | { state: 'queued'; reason: 'offline' | 'retrying' | 'sending' }
   | { state: 'rejected'; status: number; problem: Problem | null; message: string };
 
 export type SyncEngineDeps = {
@@ -195,9 +195,11 @@ export class SyncEngine {
   /**
    * Saves a mutation locally, then sends it when possible. Resolves with the
    * server's answer when it arrives in time, or `queued` when it will be sent
-   * later. The mutation is never dropped either way.
+   * later. Evidence that does not advance a diagnosis can return as soon
+   * as its local transaction commits. It still follows the same replay
+   * and refusal path as other mutations.
    */
-  async submit(input: Submission): Promise<MutationOutcome> {
+  async submit(input: Submission, waitFor: 'server' | 'local' = 'server'): Promise<MutationOutcome> {
     // Foreground sync can see the row as soon as its transaction commits.
     // Subscribe before enqueue so even that first acknowledgement reaches the form.
     let cancelDeadline: (() => void) | undefined;
@@ -222,7 +224,11 @@ export class SyncEngine {
     } else if (this.paused || this.state.phase === 'backoff' || this.state.phase === 'blocked') {
       this.resolve(input.id, { state: 'queued', reason: 'retrying' });
     } else {
-      cancelDeadline = this.schedule(() => this.resolve(input.id, { state: 'queued', reason: 'retrying' }), this.deps.waitMs ?? 25_000);
+      if (waitFor === 'local') {
+        this.resolve(input.id, { state: 'queued', reason: 'sending' });
+      } else {
+        cancelDeadline = this.schedule(() => this.resolve(input.id, { state: 'queued', reason: 'retrying' }), this.deps.waitMs ?? 25_000);
+      }
       void this.trigger('enqueue');
     }
     return outcome;

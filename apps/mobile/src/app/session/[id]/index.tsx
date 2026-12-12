@@ -67,6 +67,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [sentFor, setSentFor] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [alternative, setAlternative] = useState(true);
+  const [noteEntry, setNoteEntry] = useState(0);
+  const [feedbackEntry, setFeedbackEntry] = useState(0);
   const [deciding, setDeciding] = useState(false);
   const submitting = useRef(false);
 
@@ -139,8 +141,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     if (submitting.current) {
       if (attachments.length) {
         void deleteUnusedCaptures(store, attachments.map(file => file.localUri));
-        toast('Another change is saving. Try the capture again.', 'warning');
       }
+      toast(attachments.length ? 'Another change is saving. Try the capture again.' : 'Still saving the last change. Try again in a moment.', 'warning');
       return;
     }
     submitting.current = true;
@@ -184,7 +186,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     if (card && camera === 'answer') {
       answer({ id: uuidv7(), kind: 'photo', payload: { v: 1, key: captured.localRef, for_card_seq: card.seq } }, [captured]);
     } else {
-      answer({ id: uuidv7(), kind: 'photo', payload: { v: 1, key: captured.localRef } }, [captured]);
+      answer({ id: uuidv7(), kind: 'photo', payload: { v: 1, key: captured.localRef } }, [captured],
+        (sent) => toast(sent ? 'Photo added' : 'Photo saved on this phone'));
     }
   }
 
@@ -533,7 +536,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       ) : null}
       {card ? (
         <ReasonSheet<FeedbackReason>
-          key={`feedback-${card.seq}`}
+          key={`feedback-${card.seq}-${feedbackEntry}`}
           visible={sheet === 'feedback'}
           onClose={() => setSheet(null)}
           title="What’s wrong with this step?"
@@ -543,12 +546,19 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           noteMax={1000}
           confirmLabel={alternative ? 'Send and get another step' : 'Send feedback'}
           onSubmit={(reason, note) => {
-            answer({ id: uuidv7(), kind: 'feedback', payload: note ? { v: 1, for_card_seq: card.seq, reason, note, request_alternative: alternative } : { v: 1, for_card_seq: card.seq, reason, request_alternative: alternative } });
-            toast('Thanks. Feedback sent.');
+            answer({
+              id: uuidv7(),
+              kind: 'feedback',
+              payload: { v: 1, for_card_seq: card.seq, reason, ...(note ? { note } : {}), request_alternative: alternative },
+            }, [], (sent) => {
+              setFeedbackEntry(entry => entry + 1);
+              setAlternative(true);
+              toast(sent ? 'Feedback sent' : 'Feedback saved on this phone');
+            });
           }}
           testID="feedback"
         >
-          <PressableScale onPress={() => setAlternative((a) => !a)} accessibilityRole="switch" accessibilityState={{ checked: alternative }} style={styles.toggle}>
+          <PressableScale onPress={() => setAlternative((a) => !a)} accessibilityRole="switch" accessibilityLabel="Suggest a different step" aria-checked={alternative} style={styles.toggle}>
             <Icon name={alternative ? 'checkbox-marked' : 'checkbox-blank-outline'} size={26} tint={color.action.primary} />
             <Text variant="bodyStrong" style={styles.flex}>
               Suggest a different step
@@ -557,6 +567,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         </ReasonSheet>
       ) : null}
       <TextSheet
+        key={`note-${noteEntry}`}
         visible={sheet === 'note'}
         onClose={() => setSheet(null)}
         title="Add a note"
@@ -565,10 +576,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         placeholder="e.g. Customer says it started after a storm"
         maxLength={4000}
         confirmLabel="Add note"
-        onSubmit={(text) => {
-          answer({ id: uuidv7(), kind: 'note', payload: { v: 1, text } });
-          toast('Note added');
-        }}
+        onSubmit={(text) => answer({ id: uuidv7(), kind: 'note', payload: { v: 1, text } }, [], (sent) => {
+          setNoteEntry(entry => entry + 1);
+          toast(sent ? 'Note added' : 'Note saved on this phone');
+        })}
         testID="note"
       />
       <TextSheet

@@ -340,6 +340,12 @@ For a close or abandonment, refresh the queue and the affected job once.
 A refusal also refreshes the affected record so the technician can review
 the current state. Do not fetch unrelated job details for each saved step.
 
+Notes, extra photos and feedback without a replacement step do not need
+the next card. Confirm their save after SQLite commits and let the technician
+continue while they upload. Distinguish saved on this phone from sent.
+Clear a submitted note or feedback form only after that save. Refused
+changes still go to Needs attention.
+
 ## 5. SSE session streaming on mobile (`src/features/session/useSessionLive.ts`)
 
 - Opens `GET /v1/sessions/{id}/stream` with `Authorization: Bearer` and `Last-Event-ID`

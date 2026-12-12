@@ -129,7 +129,7 @@ export function SegmentedControl<T extends string>({
 }
 
 type ToastTone = 'success' | 'info' | 'warning';
-type ToastState = { id: number; message: string; tone: ToastTone } | null;
+type ToastState = { message: string; tone: ToastTone } | null;
 
 const ToastContext = createContext<(message: string, tone?: ToastTone) => void>(() => undefined);
 
@@ -149,7 +149,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (timer.current) {
       clearTimeout(timer.current);
     }
-    setToast({ id: Date.now(), message, tone });
+    setToast({ message, tone });
     if (tone === 'success') {
       haptics.success();
     } else if (tone === 'warning') {
@@ -164,7 +164,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {toast ? (
         <Animated.View
-          key={toast.id}
           entering={FadeInUp.springify().damping(18).reduceMotion(ReduceMotion.System)}
           exiting={FadeOutUp.duration(180)}
           pointerEvents="none"

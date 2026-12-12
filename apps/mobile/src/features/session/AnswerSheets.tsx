@@ -79,7 +79,7 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
         />
       }
     >
-      <View style={styles.options} accessibilityRole="radiogroup">
+      <View style={styles.options} accessibilityRole="radiogroup" accessibilityLabel={title}>
         {(Object.keys(reasons) as T[]).map((key) => {
           const selected = key === reason;
           return (
@@ -91,7 +91,8 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
                 setReason(key);
               }}
               accessibilityRole="radio"
-              accessibilityState={{ selected }}
+              accessibilityLabel={reasons[key]}
+              aria-checked={selected}
               style={[styles.option, selected && styles.optionOn]}
               testID={testID ? `${testID}-${key}` : undefined}
             >
