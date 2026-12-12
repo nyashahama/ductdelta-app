@@ -125,6 +125,51 @@ it('saves a confirmed session event and a close-out with the repair, job and uni
   expect(client.getQueryData(['fix-record', 'fix'])).toMatchObject(fix);
 });
 
+it('acknowledges a lost close reply without closing a reopened visit or deleting its new draft', async () => {
+  const { cache, client, outbox, replay } = await setup();
+  const active = { ...job, asset_id: 'a', status: 'in_progress', version: 3,
+    session: { ...session, id: 'next' }, fix_record_id: 'fix', fix_record_ids: ['fix'] };
+  const history = [{ job_id: 'j', opened_at: now, status: 'in_progress', fix_record_id: 'fix', session_id: 'next' }];
+  await cache.put('cached_jobs', 'j', active);
+  await cache.put('cached_assets', 'a', { ...asset, history });
+  client.setQueryData(['job', 'j'], active);
+  const draft = 'draft:alex:repair:job:j';
+  await cache.putMeta(draft, { notes: 'Visit after callback' });
+  const saved = await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
+  expect((await outbox.status()).pending).toBe(0);
+  expect(await saved.getDoc('fix:fix')).toMatchObject(fix);
+  expect(await saved.get('cached_jobs', 'j')).toMatchObject(active);
+  expect(client.getQueryData(['job', 'j'])).toMatchObject(active);
+  expect(await saved.get('cached_assets', 'a')).toMatchObject({ history });
+  expect(await saved.getMeta(draft)).toEqual({ notes: 'Visit after callback' });
+});
+
+it('leaves the latest repair first if a previous close is replayed after a second visit', async () => {
+  const { cache, replay } = await setup();
+  const latest = { ...job, asset_id: 'a', status: 'closed', version: 5, fix_record_id: 'last', fix_record_ids: ['last', 'fix'] };
+  const history = [{ job_id: 'j', opened_at: now, status: 'closed', fix_record_id: 'last', root_cause: 'Loose bracket' }];
+  await cache.put('cached_jobs', 'j', latest);
+  await cache.put('cached_assets', 'a', { ...asset, history });
+  const saved = await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
+  expect(await saved.getDoc('fix:fix')).toMatchObject(fix);
+  expect(await saved.get('cached_jobs', 'j')).toMatchObject(latest);
+  expect(await saved.get('cached_assets', 'a')).toMatchObject({ history });
+});
+
+it('keeps a later report revision when the server repeats the original close response', async () => {
+  const { cache, client, replay } = await setup();
+  const updated = { ...fix, root_cause: 'Loose pulley', version: 2 };
+  await cache.putDoc('fix:fix', updated);
+  client.setQueryData(['fix-record', 'fix'], updated);
+  await cache.put('cached_assets', 'a', { ...asset, history: [
+    { job_id: 'j', opened_at: now, status: 'closed', root_cause: updated.root_cause, fix_record_id: 'fix' },
+  ] });
+  const saved = await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
+  expect(await saved.getDoc('fix:fix')).toMatchObject(updated);
+  expect(client.getQueryData(['fix-record', 'fix'])).toMatchObject(updated);
+  expect(await saved.get('cached_assets', 'a')).toMatchObject({ history: [{ root_cause: 'Loose pulley' }] });
+});
+
 it('rolls the cache and deletion back together when local storage fails', async () => {
   const { store, cache, client, outbox, replay } = await setup();
   await store.db.execAsync("CREATE TRIGGER busy BEFORE DELETE ON outbox_mutations BEGIN SELECT RAISE(ABORT, 'busy'); END;");

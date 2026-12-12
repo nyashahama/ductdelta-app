@@ -99,9 +99,18 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
       if (expected_asset_id && expected_asset_id !== fix.asset_id) throw invalid();
       if (fix_record && (fix_record as { id?: string }).id !== fix.id) throw invalid();
     }
-    await doc(`fix:${fix.id}`, fix);
-    publish.push(() => client.setQueryData(['fix-record', fix.id], fix));
+    // Replay returns the original response, even after a lead edits the
+    // report or reopens the job. Keep any later accepted work on the phone.
+    const newer = await db.getFirstAsync<{ value: string }>(
+      `SELECT value FROM sync_meta WHERE key = ? AND json_valid(value)
+        AND json_extract(value, '$.payload.version') > ?`, [`doc:fix:${fix.id}`, fix.version]);
+    const stored = newer && FixRecordSchema.safeParse(JSON.parse(newer.value).payload);
+    const latest = stored?.success && stored.data.id === fix.id && stored.data.job_id === fix.job_id &&
+      stored.data.asset_id === fix.asset_id ? stored.data : fix;
+    if (latest === fix) await doc(`fix:${fix.id}`, fix);
+    publish.push(() => client.setQueryData(['fix-record', fix.id], latest));
     const job = await read<JobDetail>(db, 'cached_jobs', fix.job_id);
+    const closing = action === 'close' && job?.fix_record_id !== fix.id && !job?.fix_record_ids?.includes(fix.id);
     if (action === 'close' && fix.session_id) {
       const current = await read<SessionWithEvents>(db, 'cached_sessions', fix.session_id);
       if (current && current.job_id !== fix.job_id) throw invalid();
@@ -110,7 +119,7 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     }
     // Expiry clears job reads but keeps the queued close and the owner's drafts.
     if (!job && action === 'close') await clearJobDrafts(fix.job_id);
-    if (job && action === 'close') {
+    if (job && closing) {
       await saveJob({
         ...job, status: 'closed', closed_at: fix.confirmed_at, fix_record_id: fix.id,
         fix_record_ids: [...new Set([fix.id, ...(job.fix_record_ids ?? [])])],
@@ -119,13 +128,14 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     }
     const unit = await read<AssetDetail>(db, 'cached_assets', fix.asset_id);
     if (unit) {
-      const report = { root_cause: fix.root_cause, outcome: fix.outcome, fix_record_id: fix.id, session_id: fix.session_id };
+      const details = { root_cause: latest.root_cause, outcome: latest.outcome };
+      const report = { ...details, fix_record_id: fix.id, session_id: fix.session_id };
       const history = unit.history.map(entry => {
         if (entry.job_id !== fix.job_id) return entry;
-        if (action === 'close') return { ...entry, ...report, status: 'closed' as const };
-        return entry.fix_record_id === fix.id ? { ...entry, ...report } : entry;
+        if (closing && entry.fix_record_id !== fix.id) return { ...entry, ...report, status: 'closed' as const };
+        return entry.fix_record_id === fix.id ? { ...entry, ...details } : entry;
       });
-      if (action === 'close' && job && !history.some(entry => entry.job_id === job.id)) {
+      if (closing && job && !history.some(entry => entry.job_id === job.id)) {
         history.unshift({ job_id: job.id, opened_at: job.opened_at, status: 'closed', reported_fault: job.reported_fault, can_open_job: true, ...report });
         history.sort((a, b) => b.opened_at.localeCompare(a.opened_at) || b.job_id.localeCompare(a.job_id));
       }
