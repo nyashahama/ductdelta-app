@@ -992,7 +992,9 @@ title at large text sizes. Keep the Open manual action inside the cover.
 On the Library tab, show offline status in the header. Put the manual
 and page selectors directly below the cover so the first screen at
 320 × 568 and normal text size fits search, the current manual and the
-return to the active visit.
+return to the active visit. With enlarged text, use the visible model
+filter as the label when it names just one model. Keep the page count
+and download state on the cover and give the title the full width.
 Show Text saved separately from a complete download and mark pages that
 have only text offline. Retry only the missing scans. Keep the unit
 selected when narrowing matches to fault codes, wiring, parts,

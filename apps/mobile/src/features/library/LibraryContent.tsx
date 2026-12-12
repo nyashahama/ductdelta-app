@@ -103,6 +103,10 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const moreSaved = (preview && pages.length > 3) || (scoped && (total.data ?? 0) > pages.length);
 
   const textOnly = manualPages.some(page => !page.has_scan);
+  const savedLabel = textOnly ? 'Text saved' : 'Saved';
+  // With a single model chip the cover can share its label. With several
+  // unselected chips keep the model name next to its manual.
+  const sharedLabel = compact && (!!model || quickModels.length === 1);
   const full = download?.data === 'full';
   const incomplete = download?.data === 'partial' || full ||
     (Platform.OS !== 'web' && download?.data === 'saved' && pages.some(page => !page.has_scan));
@@ -157,7 +161,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   }
 
   const header = (
-    <View style={styles.content}>
+    <View style={[styles.content, compact && styles.tightContent]}>
       {typing ? null : fixedModel ? (
         <Text variant="title2" accessibilityRole="header" testID="manual-model">{fixedModel.label}</Text>
       ) : searchingView || savedOnly ? (
@@ -277,21 +281,28 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         <View style={!narrow && styles.browse}>
           {showCover ? (
             <>
-              <View style={[styles.eyebrow, narrow && styles.tightEyebrow]}>
-                <Text variant="footnote" tone="secondary" style={[styles.mono, styles.modelLabel]}>{fixedModel ? (compact ? 'MANUAL' : 'SERVICE MANUAL') : browseModel?.label.toUpperCase() ?? 'MANUALS'}</Text>
-                <Icon name={textOnly ? 'text-box-outline' : 'check-all'} size={17} tint={textOnly ? color.text.secondary : color.verified.text} />
-                <Text variant="footnote" tone={textOnly ? 'secondary' : 'verified'}>{textOnly ? 'Text saved' : 'Saved'}</Text>
-              </View>
-              <PressableScale accessibilityRole="button" accessibilityLabel={`Open ${first.document_title}`} depth={0.985} onPress={() => openPage(first.id)} style={styles.cover}>
-                <View style={styles.coverCopy}>
-                  <Text variant="footnote" style={[styles.mono, styles.onDark]}>{`${manualPages.length} ${manualPages.length === 1 ? 'PAGE' : 'PAGES'}`}</Text>
-                  <Text variant="title2" tone="inverse">{first.document_title}</Text>
-                  <View style={styles.coverLink}>
+              {!sharedLabel ? (
+                <View style={[styles.eyebrow, narrow && styles.tightEyebrow]}>
+                  <Text variant="footnote" tone="secondary" style={[styles.mono, styles.modelLabel]}>{fixedModel ? 'SERVICE MANUAL' : browseModel?.label.toUpperCase() ?? 'MANUALS'}</Text>
+                  <Icon name={textOnly ? 'text-box-outline' : 'check-all'} size={17} tint={textOnly ? color.text.secondary : color.verified.text} />
+                  <Text variant="footnote" tone={textOnly ? 'secondary' : 'verified'}>{savedLabel}</Text>
+                </View>
+              ) : null}
+              <PressableScale accessibilityRole="button" accessibilityLabel={`Open ${first.document_title}`}
+                accessibilityHint={sharedLabel ? savedLabel : undefined} depth={0.985} onPress={() => openPage(first.id)}
+                style={[styles.cover, compact && styles.tightCover]}>
+                <View style={[styles.coverCopy, compact && styles.tightCopy]}>
+                  <View style={styles.coverMeta}>
+                    <Text variant="footnote" style={[styles.mono, styles.onDark]}>{`${manualPages.length} ${manualPages.length === 1 ? 'PAGE' : 'PAGES'}`}</Text>
+                    {sharedLabel ? <Text variant="footnote" style={styles.onDark}>{savedLabel}</Text> : null}
+                  </View>
+                  <Text variant={compact ? 'headline' : 'title2'} tone="inverse">{first.document_title}</Text>
+                  <View style={[styles.coverLink, compact && styles.tightLink]}>
                     <Text variant="subhead" tone="inverse" style={styles.openLabel}>Open manual</Text>
                     <Icon name="arrow-top-right" size={17} tint="#91F5D0" />
                   </View>
                 </View>
-                <Photo kind="unit" style={narrow ? styles.compactPhoto : styles.coverPhoto} />
+                {!compact ? <Photo kind="unit" style={narrow ? styles.compactPhoto : styles.coverPhoto} /> : null}
               </PressableScale>
             </>
           ) : null}
@@ -409,6 +420,7 @@ const styles = StyleSheet.create({
   frame: { paddingHorizontal: 0, gap: 0 },
   list: { paddingHorizontal: space.xxl, paddingBottom: space.xxxl },
   content: { gap: space.md },
+  tightContent: { gap: space.sm },
   flex: { flex: 1 },
   offline: { alignSelf: 'center' },
   filterCircle: { borderRadius: 24, backgroundColor: color.bg.surface, alignSelf: 'center' },
@@ -426,7 +438,11 @@ const styles = StyleSheet.create({
   modelLabel: { flex: 1 },
   mono: { fontFamily: 'GeistMono-500', fontWeight: 'normal', letterSpacing: 0.45 },
   cover: { flexDirection: 'row', minHeight: 143, backgroundColor: color.offline.bg, borderRadius: 19, overflow: 'hidden', marginBottom: 18 },
+  tightCover: { minHeight: 124, marginBottom: space.sm },
+  coverMeta: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: space.sm },
   coverCopy: { flex: 11, padding: 17, gap: 5 },
+  tightCopy: { padding: space.md, gap: space.xs },
+  tightLink: { paddingTop: 0 },
   coverPhoto: { flex: 10 },
   compactPhoto: { flex: 5 },
   openLabel: { flexShrink: 1 },
