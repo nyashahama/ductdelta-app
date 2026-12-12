@@ -1101,6 +1101,19 @@ def check_unfinished_job(page, context):
     step("resume an unsubmitted site and issue after leaving the app, then start over")
     page.get_by_test_id("new-job").click()
     issue = page.get_by_test_id("reported-fault")
+    expect(issue).to_have_value("", timeout=WAIT)
+    offset = "el => {let y = 0; for (; el; el = el.offsetParent) y += el.offsetTop; return y;}"
+    start = issue.evaluate(offset)
+    context.set_offline(True)
+    create = page.get_by_test_id("create-job")
+    expect(create).to_have_text("Create job offline")
+    if page.viewport_size["height"] >= 568:
+        expect(issue).to_be_in_viewport(ratio=0.96, timeout=3000)
+    shot(page, "03-blank-job-offline")
+    assert issue.evaluate(offset) == start, "Losing signal moved the issue field"
+    context.set_offline(False)
+    expect(create).to_have_text("Create job")
+    assert issue.evaluate(offset) == start, "Reconnecting moved the issue field"
     note = "Back door rattles after 6 pm. Ask for Kai."
     issue.fill(note)
     page.get_by_role("checkbox", name="Poor airflow").click()

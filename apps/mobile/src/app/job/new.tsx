@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
@@ -30,6 +30,8 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   const creating = useRef(false);
   const queries = useQueryClient();
   const online = useOnline();
+  const { width, fontScale } = useWindowDimensions();
+  const textWidth = width / fontScale;
   const [draft, setDraft] = useState<NewJobDraft>(() => initial ?? { id: uuidv7(), fault: '', site: null });
   const { site, fault, id } = draft;
   const latest = useRef(draft);
@@ -119,12 +121,9 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
           <Text variant="title2" accessibilityRole="header">Job draft</Text>
           <Button label="Start over" variant="quiet" onPress={() => setConfirm(true)} disabled={busy} />
         </View>
-      ) : (
-        <>
-          {!online && <Banner tone="offline">Create the job here. It will send when you reconnect.</Banner>}
-          <Text variant="display" accessibilityRole="header">{online ? 'What’s happening?' : 'Reported issue'}</Text>
-        </>
-      )}
+      ) : textWidth >= 300 ? (
+        <Text variant={textWidth < 360 ? 'title2' : 'display'} accessibilityRole="header">What’s happening?</Text>
+      ) : null}
       <View style={styles.site}>
         <Text variant="subhead" tone="secondary">Site · optional</Text>
         <SitePicker value={site} onChange={site => change({ site })} onClear={() => change({ site: null })} disabled={busy} />
@@ -149,7 +148,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
         <Text tone="secondary" variant="footnote">{status === 'saving' ? 'Saving draft…' :
           status === 'saved' ? 'Draft saved on this phone' : 'Drafts stay on this phone'}</Text>
       )}
-      {restored && !online && <Banner tone="offline">Once you create the job, it will send when you reconnect.</Banner>}
+      {!online && <Banner tone="offline">Create the job to send it when you reconnect.</Banner>}
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <View>
         <Text variant="subhead" tone="secondary">Common reports</Text>
