@@ -667,6 +667,17 @@ saved details and keep the selection controls within thumb reach.
 Let technicians retry the full list online. A denied request must never
 use that fallback.
 
+On short screens, put the reported symptom ahead of decoration. If the
+technician edits it and then chooses Close without diagnosis, carry the
+edited text into the manual repair draft for that job and unit, including
+offline. Ask before replacing different text in a saved draft. Retain the
+rest of the report and keep the symptom out of navigation URLs. Explain
+that the photos and recording need a diagnosis before continuing without them.
+
+When searching for a site with the keyboard up, keep matches and their
+addresses directly under the search field. Move New site after the matches
+until the keyboard closes.
+
 For a job without equipment, keep one nameplate action and put the
 existing unit and manual entry options together. On short screens, reduce
 the job heading to keep Manage job in reach. Open its actions in a sheet

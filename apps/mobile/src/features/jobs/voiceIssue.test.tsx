@@ -4,21 +4,24 @@ import { ApiError } from '@/api/errors';
 import StartDiagnosis from '@/app/job/[id]/start';
 
 const mockStart = jest.fn();
+const mockPush = jest.fn();
+const mockCarry = jest.fn();
 const mockTranscript = jest.fn();
 const mockUpload = jest.fn();
 const mockRemove = jest.fn();
 const mockReplace = jest.fn();
 const mockApi = {};
 const mockClip = { uri: 'file:///issue.m4a', durationMs: 2000 };
-const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { model_text: '48TC', manufacturer_text: 'Aurora' } };
+const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', model_text: '48TC', manufacturer_text: 'Aurora' } };
 
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
-  router: { replace: (path: string) => mockReplace(path) },
+  router: { push: (path: unknown) => mockPush(path), replace: (path: string) => mockReplace(path) },
 }));
 jest.mock('expo-file-system', () => ({ File: class { size = 2345; } }));
-jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn() }) }));
-jest.mock('@/auth/session', () => ({ useApi: () => mockApi }));
+jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn(), removeQueries: jest.fn() }) }));
+jest.mock('@/auth/session', () => ({ useApi: () => mockApi, useSignedIn: () => ({ user: { id: 'tech' } }) }));
+jest.mock('@/features/fix/repairDraftStore', () => ({ carrySymptom: (...args: unknown[]) => mockCarry(...args) }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => 'session' }));
 jest.mock('@/config', () => ({ voiceSupported: true }));
 jest.mock('@/api/endpoints', () => ({
@@ -52,6 +55,7 @@ jest.mock('react-native-reanimated', () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockUpload.mockResolvedValue('clip-key');
+  mockCarry.mockResolvedValue({ kind: 'ready' });
   mockTranscript.mockResolvedValue({ text: 'A faint click', confidence: 0.97 });
   mockStart.mockResolvedValue({ session: { id: 'started' } });
 });
@@ -118,5 +122,25 @@ it('leads back to the job if its equipment changed while recording', async () =>
   await fireEvent.press(screen.getByTestId('talk'));
   expect(screen.getByTestId('check-start-unit')).toBeTruthy();
   expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  expect(mockStart).not.toHaveBeenCalled();
+});
+
+it('explains what happens to a recording before carrying just the confirmed words into the repair', async () => {
+  await render(<StartDiagnosis />);
+  await fireEvent.press(screen.getByTestId('talk'));
+  await fireEvent.press(screen.getByText('Replace issue'));
+  await fireEvent.press(screen.getByText('Close without diagnosis'));
+  expect(screen.getByText('Continue without attachments?')).toBeVisible();
+  expect(mockPush).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Back to the issue'));
+  expect(screen.getByText('Recording attached')).toBeVisible();
+  await fireEvent.press(screen.getByText('Close without diagnosis'));
+  mockCarry.mockRejectedValueOnce(new Error('storage full'));
+  await fireEvent.press(screen.getByText('Continue to report'));
+  expect(screen.getByText('Could not save the symptom')).toBeVisible();
+  expect(mockPush).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Try again'));
+  expect(mockCarry.mock.calls[1].slice(1)).toEqual(['tech', 'job', 'unit', null, 'A faint click', undefined]);
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/job/[id]/close', params: { id: 'job' } });
   expect(mockStart).not.toHaveBeenCalled();
 });

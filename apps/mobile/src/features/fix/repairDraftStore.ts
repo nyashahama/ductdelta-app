@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { ownsData, type LocalStore } from '@/offline/database';
 
-import { rowKey, type FixForm } from './fixForm';
+import { emptyFix, rowKey, type FixForm } from './fixForm';
 
 export type RepairContext = {
   kind: 'job' | 'session';
@@ -80,5 +80,33 @@ export async function writeRepairDraft(store: LocalStore, userId: string, contex
     if (!draft) await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [key]);
     else await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify({ ...context, ...draft })]);
     return true;
+  });
+}
+
+type SymptomResult = { kind: 'ready' | 'changed' | 'unavailable' } | { kind: 'choose'; previous: string };
+
+/** Hand the edited symptom to a manual report without putting it in a URL.
+ * Compare under the same write lock so a late choice cannot overwrite newer work. */
+export async function carrySymptom(
+  store: LocalStore, userId: string, jobId: string, assetId: string, refrigerant: string | null,
+  description: string, replace?: string,
+): Promise<SymptomResult> {
+  const symptom = description.trim();
+  if (!symptom) return { kind: 'ready' };
+  return store.transaction(async db => {
+    if (!await ownsData(db, userId)) return { kind: 'unavailable' };
+    const key = repairDraftKey(userId, 'job', jobId);
+    const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
+    const saved = row ? stored.parse(JSON.parse(row.value)) : null;
+    if (saved && (saved.assetId !== assetId || saved.proposal !== null)) return { kind: 'changed' };
+    const previous = saved?.form.symptom;
+    if (previous?.trim() === symptom) return { kind: 'ready' };
+    if (previous?.trim() && previous !== replace) return { kind: 'choose', previous };
+    const draft = {
+      kind: 'job', id: jobId, assetId, proposal: null, evidence: null, after: null,
+      form: { ...(saved?.form ?? emptyFix(refrigerant)), symptom },
+    };
+    await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(draft)]);
+    return { kind: 'ready' };
   });
 }

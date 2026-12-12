@@ -2,23 +2,24 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import { Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { startSession } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { SessionWithEvents } from '@/api/schemas';
-import { useApi } from '@/auth/session';
+import { useApi, useSignedIn } from '@/auth/session';
 import { voiceSupported } from '@/config';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
+import { carrySymptom } from '@/features/fix/repairDraftStore';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { VoiceIssue } from '@/features/jobs/VoiceIssue';
 import { cardEvent } from '@/features/session/events';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, SectionHeader, space, Text, TextField } from '@/ui';
+import { Banner, Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 
@@ -27,7 +28,10 @@ const maxPhotos = 3;
 export default function StartDiagnosis() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const api = useApi();
-  const { cache } = useData();
+  const { user } = useSignedIn();
+  const { cache, store } = useData();
+  const { height, fontScale } = useWindowDimensions();
+  const [handoff, setHandoff] = useState<'media' | 'changed' | 'failed' | { previous: string } | null>(null);
   const queryClient = useQueryClient();
   const online = useOnline();
   const [symptom, setSymptom] = useState<string | null>(null);
@@ -35,7 +39,7 @@ export default function StartDiagnosis() {
   const [photos, setPhotos] = useState<CapturedPhoto[]>([]);
   useTemporaryPhotos(photos);
   const [camera, setCamera] = useState(false);
-  const [stage, setStage] = useState<'idle' | 'photos' | 'starting'>('idle');
+  const [stage, setStage] = useState<'idle' | 'photos' | 'starting' | 'opening'>('idle');
   const [error, setError] = useState<string | null>(null);
 
   const [conflict, setConflict] = useState(false);
@@ -129,26 +133,58 @@ export default function StartDiagnosis() {
   }
 
   const asset = job.asset;
+  const previous = handoff && typeof handoff === 'object' ? handoff.previous : null;
+
+  function openReport() {
+    setHandoff(null);
+    router.push({ pathname: '/job/[id]/close', params: { id } });
+  }
+
+  async function manualReport() {
+    if (!asset || active.current) return;
+    if (!handoff && (photos.length || audioKey)) {
+      setHandoff('media');
+      return;
+    }
+    if (!text.trim() || text.trim() === job.reported_fault?.trim()) return openReport();
+    const controller = new AbortController();
+    active.current = controller;
+    setStage('opening');
+    try {
+      const saved = await carrySymptom(store, user.id, job.id, asset.id, asset.refrigerant ?? null, text, previous ?? undefined);
+      if (controller.signal.aborted) return;
+      if (saved.kind === 'choose') return setHandoff({ previous: saved.previous });
+      if (saved.kind !== 'ready') return setHandoff(saved.kind === 'changed' ? 'changed' : 'failed');
+      queryClient.removeQueries({ queryKey: ['repair-draft', user.id, { kind: 'job', id: job.id }], type: 'inactive' });
+      openReport();
+    } catch {
+      if (!controller.signal.aborted) setHandoff('failed');
+    } finally {
+      active.current = null;
+      if (!controller.signal.aborted) setStage('idle');
+    }
+  }
+
   return (
     <>
       <Stack.Screen options={{ title: asset?.site_name ?? 'Start diagnosis' }} />
       <Screen
         topInset={false}
-        secondaryAction={asset ? <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'} onPress={() => router.push({ pathname: '/job/[id]/close', params: { id } })} /> : null}
+        secondaryAction={asset ? <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'} loading={stage === 'opening'} onPress={() => void manualReport()} /> : null}
         footer={
           <Button
             label={stage === 'photos' ? 'Sending photos' : stage === 'starting' ? 'Finding a check' : 'Find the first check'}
             iconRight="arrow-right"
             size="large"
             block
-            loading={stage !== 'idle'}
-            disabled={!text.trim() || !online}
+            loading={stage === 'photos' || stage === 'starting'}
+            disabled={!text.trim() || !online || stage === 'opening'}
             onPress={start}
             testID="start-session"
           />
         }
       >
-        {asset ? <Photo kind="unit" style={styles.hero} /> : null}
+        {asset && height >= 700 && fontScale <= 1.2 ? <Photo kind="unit" style={styles.hero} /> : null}
         {!online ? (
           <Banner tone="offline" title="You are offline">
             The assistant needs a connection to start. You can still record the repair yourself.
@@ -195,6 +231,33 @@ export default function StartDiagnosis() {
         </Text>
         {error ? <Banner tone="danger">{error}</Banner> : null}
       </Screen>
+      <Sheet visible={!!handoff} onClose={() => setHandoff(null)}
+        title={previous ? 'Which symptom should the report use?' : handoff === 'media' ? 'Continue without attachments?' :
+          handoff === 'changed' ? 'Check the previous draft' : 'Could not save the symptom'}>
+        {previous ? (
+          <>
+            <SectionHeader title="Saved symptom" />
+            <Text selectable>{previous}</Text>
+            <SectionHeader title="Latest symptom" />
+            <Text selectable>{text.trim()}</Text>
+            <Button label="Use latest symptom" loading={stage === 'opening'} onPress={() => void manualReport()} />
+            <Button label="Keep saved symptom" variant="secondary" disabled={stage !== 'idle'} onPress={openReport} />
+          </>
+        ) : handoff === 'changed' ? (
+          <>
+            <Text>The saved report is for another unit. Your latest symptom is still here.</Text>
+            <Button label="Review saved draft" onPress={openReport} />
+          </>
+        ) : (
+          <>
+            <Text>{handoff === 'media'
+              ? 'The report can use the symptom text. Photos and recordings are only sent with a diagnosis.'
+              : 'Your changes are still here. Check storage on this phone and try again.'}</Text>
+            <Button label={handoff === 'media' ? 'Continue to report' : 'Try again'} loading={stage === 'opening'} onPress={() => void manualReport()} />
+          </>
+        )}
+        <Button label="Back to the issue" variant="quiet" disabled={stage !== 'idle'} onPress={() => setHandoff(null)} />
+      </Sheet>
       <Modal visible={camera} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setCamera(false)} statusBarTranslucent>
         <FramedCamera
           title="Fault photo"

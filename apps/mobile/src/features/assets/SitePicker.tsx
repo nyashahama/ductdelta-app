@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { listSites } from '@/api/endpoints';
 import type { Site } from '@/api/schemas';
@@ -7,6 +7,8 @@ import { useApi } from '@/auth/session';
 import type { SiteChoice } from '@/offline/siteDrafts';
 import { useData } from '@/offline/DataProvider';
 import { Button, Card, color, Icon, PressableScale, radius, Sheet, space, Text, TextField } from '@/ui';
+import { SearchField } from '@/ui/SearchField';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 import { DirectoryResults } from './DirectoryResults';
 
@@ -22,6 +24,8 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
 }) {
   const api = useApi();
   const { cache } = useData();
+  const keyboardOpen = useKeyboardOpen();
+  const input = useRef<TextInputInstance>(null);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [q, setQ] = useState('');
@@ -32,6 +36,20 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
     setQ('');
     setCreating(false);
   }
+
+  const siteActions = (
+    <>
+      <Button label="New site" icon="plus" variant="ghost" size="large" block onPress={() => setCreating(true)} testID="new-site" />
+      {value && onClear ? (
+        <Button label="Leave site blank" variant="quiet" block onPress={() => {
+          setName('');
+          setAddress('');
+          onClear();
+          close();
+        }} />
+      ) : null}
+    </>
+  );
 
   return (
     <>
@@ -62,7 +80,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
         visible={open}
         onClose={close}
         title={creating ? 'New site' : 'Choose site'}
-        subtitle={creating ? 'Saved with the unit, even offline.' : 'Where is this unit installed?'}
+        subtitle={keyboardOpen ? undefined : creating ? 'Saved with the unit, even offline.' : 'Where is this unit installed?'}
         footer={
           creating ? (
             <Button
@@ -77,17 +95,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
               testID="add-site"
             />
           ) : (
-            <>
-              <Button label="New site" icon="plus" variant="ghost" size="large" block onPress={() => setCreating(true)} testID="new-site" />
-              {value && onClear ? (
-                <Button label="Leave site blank" variant="quiet" block onPress={() => {
-                  setName('');
-                  setAddress('');
-                  onClear();
-                  close();
-                }} />
-              ) : null}
-            </>
+            keyboardOpen ? null : siteActions
           )
         }
       >
@@ -98,7 +106,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
           </>
         ) : (
           <>
-            <TextField label="Search sites" value={q} onChangeText={setQ} placeholder="Name or address" maxLength={200} autoCorrect={false} testID="site-search" />
+            <SearchField input={input} label="Search sites" value={q} onChange={setQ} placeholder="Name or address" maxLength={200} testID="site-search" />
             <DirectoryResults<Site> name="sites" visible={open} search={q}
               fetchPage={(term, cursor) => listSites(api, term || undefined, cursor)}
               readSaved={term => cache.savedSites(term)}
@@ -130,6 +138,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
                 </PressableScale>
               )}
             />
+            {keyboardOpen && siteActions}
           </>
         )}
       </Sheet>

@@ -4,7 +4,7 @@ import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 import { Outbox } from '@/offline/outbox';
 
 import { emptyFix, rowKey } from './fixForm';
-import { readRepairDraft, readRepairIndex, writeRepairDraft, type RepairContext } from './repairDraftStore';
+import { carrySymptom, readRepairDraft, readRepairIndex, writeRepairDraft, type RepairContext } from './repairDraftStore';
 
 const visit: RepairContext = { kind: 'session', id: 's', assetId: 'unit', proposal: 12, evidence: 'step-3-reading' };
 const repair = {
@@ -79,4 +79,39 @@ it('hands off to the queued report only after the local transaction commits', as
   await outbox.enqueue(closing);
   expect(await cache.draftCount()).toBe(0);
   expect(await outbox.pending(1)).toMatchObject([{ id: 'close' }]);
+});
+
+const manual: RepairContext = { kind: 'job', id: 'job', assetId: 'unit', proposal: null, evidence: null };
+
+it('carries the confirmed issue into a manual report even after reopening offline', async () => {
+  const { store } = await setup();
+  await expect(carrySymptom(store, 'me', manual.id, 'unit', 'R410A', ' Air stops ')).resolves.toEqual({ kind: 'ready' });
+  expect(await readRepairDraft(store, 'me', manual)).toMatchObject({
+    status: 'ready', after: null, form: { symptom: 'Air stops', unitRefrigerant: 'R410A', parts: [] },
+  });
+  expect(await readRepairIndex(store, 'me')).toEqual({ job: { job: 'manual' }, session: { s: 'guided' } });
+});
+
+it('requires a choice between descriptions and never replaces a newer symptom or the rest of the report', async () => {
+  const { store } = await setup();
+  await writeRepairDraft(store, 'me', manual, { ...repair, after: null });
+  const apply = (text: string, replace?: string) => carrySymptom(store, 'me', manual.id, 'unit', null, text, replace);
+  expect(await apply('Prior issue')).toEqual({ kind: 'ready' });
+  expect(await apply('Current issue')).toEqual({ kind: 'choose', previous: 'Prior issue' });
+  expect(await apply('Newer issue', 'Prior issue')).toEqual({ kind: 'ready' });
+  expect(await apply('Current issue', 'Prior issue')).toEqual({ kind: 'choose', previous: 'Newer issue' });
+  expect(await readRepairDraft(store, 'me', manual)).toMatchObject({
+    form: { symptom: 'Newer issue', notes: repair.form.notes, parts: [{ part_number: 'FL-123' }], pendingCode: 'E4' },
+  });
+});
+
+it('keeps the draft tied to one technician and unit during handoff', async () => {
+  const { store, cache } = await setup();
+  await writeRepairDraft(store, 'me', manual, { ...repair, after: null });
+  expect(await carrySymptom(store, 'me', manual.id, 'another', null, 'Different issue')).toEqual({ kind: 'changed' });
+  expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ form: { symptom: '' } });
+  await cache.putMeta(cacheOwnerKey, 'other');
+  expect(await carrySymptom(store, 'me', manual.id, 'unit', null, 'Different issue')).toEqual({ kind: 'unavailable' });
+  await cache.putMeta(cacheOwnerKey, 'me');
+  expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ form: { symptom: '' } });
 });
