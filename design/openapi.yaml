@@ -772,6 +772,38 @@ paths:
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/events/{event}/photos/{number}:
+    get:
+      tags: [sessions]
+      operationId: getVisitPhoto
+      summary: Open a photo in an authorized visit (UC6)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - name: event
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: number
+          in: path
+          required: true
+          description: Position in the symptom photos, or 1 for a single photo event.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Oriented image with camera metadata removed.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+          content:
+            image/jpeg: {}
+            image/png: {}
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /v1/sessions/{id}/stream:
     get:
       tags: [sessions]

@@ -85,6 +85,7 @@ Examples
 
 Examples
 - Given the card "Measure coil voltage A1–A2, expect 24 VAC ±3", when the tech enters 24.6 VAC, then the next card is about the contactor contacts.
+- Given a photo attached to a fault, a step or a visit note, the technician can reopen it from that visit, enlarge it and return to the same place. A reader without access to the session cannot retrieve the photo.
 - Given the tech entered 2.4 instead of 24, when they tap "Correct last answer" and enter 24, then both events are stored and the next card is based on 24.
 
 ### UC7 Conclude and close [I1]

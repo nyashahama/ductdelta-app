@@ -27,6 +27,7 @@ type Diagnosis struct {
 	root        context.Context
 	log         *slog.Logger
 	slots       chan struct{}
+	photoReads  chan struct{}
 	workers     sync.WaitGroup
 	tenantLimit int
 	speech      voice.Transcriber
@@ -42,7 +43,8 @@ func NewDiagnosisWithTenantLimit(repo *store.Sessions, engine *brain.Engine, roo
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12), tenantLimit: tenantLimit, media: firstMediaVerifier(media)}
+	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12),
+		photoReads: make(chan struct{}, 2), tenantLimit: tenantLimit, media: firstMediaVerifier(media)}
 }
 
 func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.StartSession) (store.SessionChange, error) {

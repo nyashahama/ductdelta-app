@@ -93,6 +93,14 @@ client's types are generated from or tested against it.
 | Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
 
+`GET /v1/sessions/{id}/events/{event}/photos/{number}` returns an oriented
+JPEG or PNG with camera metadata removed. Number photos from 1, in the
+order of the symptom photos. A separate photo event has just photo 1.
+Check session read access, event membership, original uploader and stored
+digest before serving the image. Return 404 for an absent photo and 429
+with a retry interval if both image processing slots are busy. Use
+`Cache-Control: private, no-store`.
+
 For a single asset, `GET /v1/library/prefetch` returns the visible unit's
 `equipment_model_id` with the pages and codes for that model. Hold the model
 stable during the read. An invisible or unmatched unit returns an empty

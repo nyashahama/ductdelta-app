@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -42,6 +43,7 @@ func RegisterSessions(mux *http.ServeMux, diagnosis *app.Diagnosis, hub SessionN
 	mux.HandleFunc("POST /v1/sessions", protect(s.start))
 	mux.HandleFunc("GET /v1/sessions/{id}", protect(s.get))
 	mux.HandleFunc("POST /v1/sessions/{id}/events", protect(s.append))
+	mux.HandleFunc("GET /v1/sessions/{id}/events/{event}/photos/{number}", protect(s.photo))
 	mux.HandleFunc("POST /v1/sessions/{id}/conclusion", protect(s.conclusion))
 	mux.HandleFunc("POST /v1/sessions/{id}/abandon", protect(s.abandon))
 	mux.HandleFunc("GET /v1/sessions/{id}/stream", protect(s.stream))
@@ -171,6 +173,31 @@ func (s sessionRoutes) get(w http.ResponseWriter, r *http.Request, p auth.Princi
 	}
 	return writeSessionJSON(w, http.StatusOK, result)
 }
+
+func (s sessionRoutes) photo(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	session, err := domain.ParseSessionID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	event, err := domain.ParseEventID(r.PathValue("event"))
+	if err != nil {
+		return err
+	}
+	number, err := strconv.ParseUint(r.PathValue("number"), 10, 31)
+	if err != nil || number == 0 {
+		return domain.ErrBadRequest
+	}
+	image, contentType, err := s.diagnosis.VisitPhoto(r.Context(), p, session, event, int(number))
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Type", contentType)
+	_, _ = w.Write(image)
+	return nil
+}
+
 func (s sessionRoutes) append(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	event, err := readSessionBody[struct {
 		ID              domain.EventID   `json:"id"`
