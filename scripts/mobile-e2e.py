@@ -2201,7 +2201,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("record-reading")).to_have_count(0)
     for _ in "1600":
         page.get_by_test_id("key-back").click()
-    # Exercise all nine digits, a sign and a decimal point on the narrow phone.
+    # Exercise nine digits, a sign and a decimal point on the narrow phone.
     for key in ("sign", ".", *"00001234"):
         page.get_by_test_id(f"key-{key}").click()
     readout = page.get_by_test_id("reading-value")

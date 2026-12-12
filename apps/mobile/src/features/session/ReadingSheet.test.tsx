@@ -107,6 +107,35 @@ it('keeps consecutive keypad events in order before the next frame and saves the
   expect(submit).toHaveBeenCalledWith({ value: 5.01, unit: 'degC' }, false);
 });
 
+it('shows the full resistance on the meter and confirmation before submission', async () => {
+  const resistance: StoredStepCard = { ...card, expected: { value: 10.5, tolerance: 1.5, unit: 'ohm' } };
+  const submit = jest.fn();
+  await render(<ReadingSheet visible card={resistance} initialText="100000000" onClose={jest.fn()} onSubmit={submit} />);
+  for (const digit of '0000') await fireEvent.press(screen.getByTestId('key-' + digit));
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('1000000000000');
+  const confirm = screen.getByTestId('confirm-out-of-range');
+  expect(confirm).toHaveTextContent(/Check 1000000000000 Ω on the meter/);
+  expect(screen.queryByTestId('record-reading')).toBeNull();
+  await fireEvent.press(confirm);
+  await fireEvent.press(screen.getByTestId('record-reading'));
+  expect(submit).toHaveBeenCalledWith({ value: 1e12, unit: 'ohm' }, true);
+});
+
+it('blocks an overlong entry until the technician corrects it', async () => {
+  const submit = jest.fn();
+  await render(<ReadingSheet visible card={card} initialText="0.12345678901234" onClose={jest.fn()} onSubmit={submit} />);
+  await fireEvent.press(screen.getByTestId('key-5'));
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('0.123456789012345');
+  const record = screen.getByTestId('record-reading');
+  expect(record).toBeDisabled();
+  expect(record).toHaveTextContent('Use up to 15 digits');
+  await fireEvent.press(record);
+  expect(submit).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('key-back'));
+  await fireEvent.press(screen.getByTestId('record-reading'));
+  expect(submit).toHaveBeenCalledWith({ value: 0.12345678901234, unit: 'degC' }, false);
+});
+
 it('does not submit the old reading before a new digit is displayed', async () => {
   const submit = jest.fn();
   await render(<ReadingSheet visible card={card} initialText="5" onClose={jest.fn()} onSubmit={submit} />);

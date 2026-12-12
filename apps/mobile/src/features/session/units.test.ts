@@ -75,6 +75,22 @@ describe('expected value comparison', () => {
 describe('reading pad keys', () => {
   const type = (keys: string[]) => keys.reduce(pressKey, '');
 
+  it('accepts the full resistance range without dropping any zeroes', () => {
+    const resistance = type([...String(1e12)]);
+    expect(resistance).toBe('1000000000000');
+    expect(checkReading(resistance, 'ohm').kind).toBe('unusual');
+    expect(checkReading(pressKey(resistance, '0'), 'ohm').kind).toBe('impossible');
+  });
+
+  it('retains a small nonzero value and makes excess digits visible without recording a prefix', () => {
+    expect(parseReading(type([...'0.000000001']))).toBe(1e-9);
+    const excess = type([...'0.12345678901234567']);
+    expect(excess).toBe('0.123456789012345');
+    expect(parseReading(excess)).toBeNull();
+    expect(checkReading(excess, 'uF').kind).toBe('invalid');
+    expect(parseReading(pressKey(excess, 'back'))).toBe(0.12345678901234);
+  });
+
   it('builds decimals and signs', () => {
     expect(type(['2', '4', '.', '6'])).toBe('24.6');
     expect(type(['.', '5'])).toBe('0.5');
@@ -89,10 +105,9 @@ describe('reading pad keys', () => {
     expect(type(['sign', '0', '7'])).toBe('-7');
   });
 
-  it('deletes and caps at nine digits', () => {
+  it('deletes a digit and ignores an unknown key', () => {
     expect(type(['1', '2', 'back'])).toBe('1');
     expect(type(['back'])).toBe('');
-    expect(type(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'])).toBe('123456789');
     expect(type(['x'])).toBe('');
   });
 });
@@ -125,6 +140,7 @@ describe('reading gauge', () => {
 
 it('nudges a pressure reading by the dial increment without rounding unrelated measurements', () => {
   expect(adjustReading({ value: 165, unit: 'Pa' }, -1)).toBe('160');
+  expect(adjustReading({ value: 1e-12, unit: 'VAC' }, 1)).toBe('1.000000000001');
   expect(adjustReading({ value: 165, unit: 'Pa' }, 1)).toBe('170');
   expect(adjustReading({ value: 0.12345, unit: 'inWC' }, 1)).toBe('0.13345');
   expect(adjustReading({ value: 0.000001, unit: 'VAC' }, -1)).toBeNull();

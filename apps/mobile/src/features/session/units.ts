@@ -37,6 +37,14 @@ export function compatibleUnits(unit: Unit): Unit[] {
   return allUnits.filter((u) => unitSpecs[u].dimension === dimension);
 }
 
+// Allow the server's full 13-digit resistance limit. Leave two more
+// decimal digits within the range that round-trips through a JSON number.
+export const maxReadingDigits = 15;
+
+function tooManyDigits(text: string) {
+  return text.replace(/[-.]/g, '').length > maxReadingDigits;
+}
+
 export type ReadingCheck =
   | { kind: 'incompatible' }
   | { kind: 'empty' }
@@ -47,7 +55,7 @@ export type ReadingCheck =
 
 /** Parses what the technician typed on the reading pad. */
 export function parseReading(text: string): number | null {
-  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(text)) {
+  if (tooManyDigits(text) || !/^-?(\d+\.?\d*|\.\d+)$/.test(text)) {
     return null;
   }
   const value = Number(text);
@@ -126,8 +134,9 @@ export function pressKey(text: string, key: string): string {
       if (!/^\d$/.test(key)) {
         return text;
       }
-      const digits = text.replace(/[-.]/g, '');
-      if (digits.length >= 9) {
+      // Keep the first excess digit in the draft so no shortened value
+      // can be submitted, including after the keypad is reopened.
+      if (tooManyDigits(text)) {
         return text;
       }
       if (text === '0') {
@@ -220,6 +229,9 @@ export function readingInputText(value: number): string {
 /** Nudges the displayed reading without crossing the unit's physical bounds. */
 export function adjustReading({ value, unit }: Quantity, direction: -1 | 1): string | null {
   const [amount, factor] = unit === 'Pa' ? [5, 1] : unit === 'inWC' ? [1, 100] : [1, 1];
-  const next = readingInputText(Number(((value * factor + direction * amount) / factor).toFixed(10)));
-  return checkReading(next, unit).kind === 'impossible' ? null : next;
+  const original = readingInputText(value);
+  if (tooManyDigits(original)) return null;
+  const decimals = Math.max(factor === 100 ? 2 : 0, original.split('.')[1]?.length ?? 0);
+  const next = readingInputText(Number(((value * factor + direction * amount) / factor).toFixed(decimals)));
+  return tooManyDigits(next) || checkReading(next, unit).kind === 'impossible' ? null : next;
 }

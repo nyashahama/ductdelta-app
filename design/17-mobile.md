@@ -1116,7 +1116,12 @@ title in Help and available to screen readers. Keep the whole quantity
 on the display. For a long reading at large text, shorten the action
 and include the full value and unit in its accessibility hint.
 Twelve keys occupy four fixed rows of three, with at least 64 dp per key. Process
-even rapid sequences of digits in order. A tap on Record while a new value
+even rapid sequences of digits in order. Allow 15 digits, enough for the
+full resistance range and small decimals. Keep the first excess digit
+visible, including in a reopened draft. Explain the limit and block
+recording until the technician corrects the value. A change by one dial
+increment must retain the reading’s decimal precision.
+A tap on Record while a new value
 is still being drawn must never send the previous reading. The expected
 value and an available range comparison stay beside the reading. Reserve
 space for the comparison. Show warnings below the keypad without shifting

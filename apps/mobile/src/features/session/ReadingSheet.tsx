@@ -10,7 +10,7 @@ import { Banner, Button, Chip, color, haptics, Icon, IconButton, PressableScale,
 
 import { rangeText } from './ReadingInstrument';
 import { CardNotices, Citations } from './StepCardView';
-import { allUnits, checkReading, compatibleUnits, formatNumber, parseReading, preferredUnit, pressKey, readingGauge, readingInputText, unitLabel } from './units';
+import { allUnits, checkReading, compatibleUnits, formatNumber, maxReadingDigits, parseReading, preferredUnit, pressKey, readingGauge, readingInputText, unitLabel } from './units';
 
 const keyRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['sign', '0', '.']] as const;
 const keyNames: Record<string, string> = { sign: 'Plus or minus', '.': 'Decimal point' };
@@ -250,7 +250,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
                   onPress={() => scroller.current?.scrollTo({ y: warningTop.current, animated: false })} /> :
               <Button
                 style={tight && styles.tightControl}
-                label={action}
+                label={check.kind === 'invalid' ? `Use up to ${maxReadingDigits} digits` : action}
                 accessibilityHint={shortAction && value !== null ? measurement : undefined}
                 iconRight={canSubmit ? 'arrow-right' : undefined}
                 size="large"
