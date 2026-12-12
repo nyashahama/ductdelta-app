@@ -1,9 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { User } from '@/api/schemas';
-import { useData } from '@/offline/DataProvider';
 import { color, Divider, Icon, type IconName, space, Text } from '@/ui';
 
 export const roleLabels: Record<User['role'], string> = { tech: 'Field technician', lead: 'Lead', admin: 'Admin' };
@@ -11,15 +9,6 @@ export const roleLabels: Record<User['role'], string> = { tech: 'Field technicia
 export function backToProfile() {
   if (router.canGoBack()) router.back();
   else router.replace('/me');
-}
-
-export function openSavedPages() {
-  router.navigate({ pathname: '/library', params: { saved: '1' } });
-}
-
-export function useSavedPageCount() {
-  const { cache } = useData();
-  return useQuery({ queryKey: ['library-saved', 'count'], queryFn: () => cache.pageCount() });
 }
 
 export function DetailIntro({ icon, title, message, tone = 'brand' }: { icon?: IconName; title: string; message: string; tone?: 'brand' | 'danger' | 'verified' }) {

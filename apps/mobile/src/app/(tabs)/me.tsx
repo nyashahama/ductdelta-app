@@ -3,7 +3,8 @@ import { StyleSheet, View } from 'react-native';
 
 import { useSignedIn } from '@/auth/session';
 import { appVersion } from '@/config';
-import { openSavedPages, roleLabels, useSavedPageCount } from '@/features/me/ProfileDetails';
+import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
+import { roleLabels } from '@/features/me/ProfileDetails';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { color, Divider, Icon, IconButton, LargeHeader, ListRow, PressableScale, Screen, space, Text } from '@/ui';

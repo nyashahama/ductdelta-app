@@ -3,7 +3,8 @@ import { View } from 'react-native';
 
 import { useSignedIn } from '@/auth/session';
 import { appVersion } from '@/config';
-import { backToProfile, DetailLine, roleLabels, useSavedPageCount } from '@/features/me/ProfileDetails';
+import { useSavedPageCount } from '@/features/library/savedPages';
+import { backToProfile, DetailLine, roleLabels } from '@/features/me/ProfileDetails';
 import { Button, ListRow, Screen, space, Text } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
 import { Wordmark } from '@/ui/Wordmark';

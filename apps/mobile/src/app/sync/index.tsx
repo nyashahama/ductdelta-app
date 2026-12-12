@@ -2,7 +2,8 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import { StorageUnavailable } from '@/features/RecordUnavailable';
-import { backToProfile, DetailIntro, DetailLine, openSavedPages, useSavedPageCount } from '@/features/me/ProfileDetails';
+import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
+import { backToProfile, DetailIntro, DetailLine } from '@/features/me/ProfileDetails';
 import { CheckConnection } from '@/features/sync/CheckConnection';
 import { describeMutation } from '@/features/sync/describeMutation';
 import { useData, useSyncState } from '@/offline/DataProvider';

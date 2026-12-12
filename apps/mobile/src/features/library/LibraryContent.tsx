@@ -23,6 +23,7 @@ import { groupManuals, ManualTools, SavedManualFilter, type ManualChoice } from 
 import { PageTypeFilter, pageTypeLabels } from './PageTypeFilter';
 import { FaultCodeRow, openPage, ReferenceRow, useCompactReferences } from './ReferenceRows';
 import { savedMatches, type SavedMatch } from './savedMatches';
+import { useSavedPageCount } from './savedPages';
 
 type Model = { id: string; label: string };
 
@@ -96,6 +97,10 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const first = manualPages[0];
   const preview = !savedOnly && !searchingView && !model;
   const showCover = !savedOnly && !searchingView;
+  // The preview can be empty even when manuals from other visits are on this phone.
+  const scoped = !fixedModel && !!browseModel && showCover;
+  const total = useSavedPageCount(scoped);
+  const moreSaved = (preview && pages.length > 3) || (scoped && (total.data ?? 0) > pages.length);
 
   const textOnly = manualPages.some(page => !page.has_scan);
   const full = download?.data === 'full';
@@ -190,7 +195,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           ))}
         </ScrollView>
       ) : null}
-      {!online && !q.trim() ? (
+      {!online && !q.trim() && first ? (
         <Banner tone="offline" icon="cloud-off-outline">Saved pages only</Banner>
       ) : null}
 
@@ -294,15 +299,19 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         <ActivityIndicator color={color.action.primary} accessibilityLabel="Loading manual pages" />
       ) : online && download?.isError ? null : references.error ? (
         <Banner tone="danger">{describeError(references.error)}</Banner>
+      ) : !online ? (
+        <Banner tone="offline" title={browseModel ? 'No saved pages for this model' : 'No saved pages'}>
+          Reconnect to check for manuals.
+        </Banner>
       ) : (
         <>
           <EmptyState
             compact={narrow}
             icon="book-search-outline"
-            title={savedOnly || !online ? 'No saved pages' : 'Search your manuals'}
-            message={!online ? 'Reconnect to download pages for this equipment.' : savedOnly ? 'Pages from the units on your jobs appear here when saved to this phone.' : 'Try a fault code, a part number or a symptom.'}
+            title={savedOnly ? 'No saved pages' : 'Search your manuals'}
+            message={savedOnly ? 'Pages from the units on your jobs appear here when saved to this phone.' : 'Try a fault code, a part number or a symptom.'}
           />
-          {online && !savedOnly && <ManualHelp />}
+          {!savedOnly && <ManualHelp />}
         </>
       )}
     </View>
@@ -350,7 +359,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             {online && !fixedModel ? <Button label="Change model" variant="secondary" block onPress={() => setPicking(true)} /> : null}
             <Button label="Clear search" variant="quiet" block onPress={leaveSearch} />
           </View>
-        ) : preview && pages.length > 3 ? (
+        ) : moreSaved ? (
           <Button label="View saved pages" variant="quiet" block onPress={() => router.setParams({ saved: '1' })} />
         ) : undefined}
       />

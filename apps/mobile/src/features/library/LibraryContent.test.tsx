@@ -19,8 +19,10 @@ beforeEach(() => {
   mockOnline = true;
   mockTyping = false;
   mockOpen.mockClear();
+  mockParams.mockClear();
 });
 const mockOpen = jest.fn();
+const mockParams = jest.fn();
 const mockSearch = jest.fn(async () => ({ fault_codes: [], hits: [], parts: [] }));
 
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
@@ -36,7 +38,7 @@ jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('expo-router', () => ({
-  router: { push: (...args: unknown[]) => mockOpen(...args) },
+  router: { push: (...args: unknown[]) => mockOpen(...args), setParams: (p: unknown) => mockParams(p) },
   useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]),
 }));
 jest.mock('react-native-reanimated', () => ({
@@ -70,6 +72,38 @@ it.each(['partial', 'full'])('opens saved text and offers retry when a manual do
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'w2' } });
   await fireEvent.press(screen.getByRole('button', { name: 'Retry download' }));
   expect(refetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([0, 1, 3, 4])('keeps other saved manuals reachable offline when the current model has %i pages', async count => {
+  mockOnline = false;
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const page = { document_id: 'manual', document_title: 'Outdoor unit', kind: 'wiring' as const, warnings: [], image_url: '', text: 'Power' };
+  if (count) await mockCache.putLibrary('tech', 'current', Array.from({ length: count }, (_, i) =>
+    ({ ...page, id: 'page' + i, number: i + 1 })), []);
+  await mockCache.putLibrary('tech', 'other', [
+    { ...page, id: 'saved', document_id: 'other-book', document_title: 'Indoor unit', number: 4 },
+  ], []);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
+  // Returning from the equipment page can start with a warm model query.
+  if (count > 3) client.setQueryData(['library-saved', 'current'], await mockCache.listSavedPages('current'));
+  const library = (savedOnly: boolean) => <QueryClientProvider client={client}>
+    <LibraryContent key={String(savedOnly)} savedOnly={savedOnly} todaysModels={[{ id: 'current', label: 'Outdoor unit' }]} />
+  </QueryClientProvider>;
+  const view = await render(library(false));
+  if (count > 3) {
+    await screen.findByText('For this visit');
+    await fireEvent.press(screen.getByRole('button', { name: 'Outdoor unit' }));
+    expect(await screen.findByText('Available offline')).toBeVisible();
+  }
+  const all = await screen.findByRole('button', { name: 'View saved pages' });
+  if (!count) expect(screen.getByText('No saved pages for this model')).toBeVisible();
+  expect(screen.queryByText('Indoor unit')).toBeNull();
+  await fireEvent.press(all);
+  expect(mockParams).toHaveBeenCalledWith({ saved: '1' });
+  await view.rerender(library(true));
+  await fireEvent.press(await screen.findByRole('button', { name: /^Wiring, page 4/ }));
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'saved' } });
 });
 
 it('opens the numbered page from the chosen manual without mounting both books', async () => {
