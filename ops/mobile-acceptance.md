@@ -57,6 +57,7 @@ without losing the edit.
 | Interrupt a diagram download or reach the 250 MB limit | Check for Text saved and the pages marked Text only offline. Read text, retry, check the diagrams, restart and verify that other open jobs kept their pages. |
 | Open a service manual and a fault code, then disconnect | Saved text, warnings and downloaded scans remain available. An interrupted scan download can be retried. |
 | Start a diagnosis with a photo and a spoken issue | Check and revise the transcript before starting. Confirm actual speech and upload providers work in staging. Test discard, background interruption and a typed answer. |
+| Reopen Equipment after confirming a scan | Compare the serial with the zoomed nameplate. Interrupt the first request and retry. Disconnect and check that the serial remains visible and the preview requires a connection. |
 | Reopen photos in the visit log and completed transcript | Zoom a pending photo offline. Reconnect, step through the fault photos and retry a failed preview. Check that the previous image clears and a different account cannot open it. |
 | Enter 5.01 in quick succession and repeat with enlarged text | All four taps register. The number and decimal keys stay in place when the range appears. A changed value requires a new confirmation before recording an unusual result. |
 | Enter a reading and return from Day | The draft, unit and safety notes remain. Review an unusual reading, correct it twice and check the visit log. Decline a suggestion, request another step and write a finding yourself. |

@@ -411,6 +411,10 @@ A pending photo can be opened from this technician's upload queue offline.
 Once confirmed, request a private preview by session, event and photo number
 only when opened. Do not save that preview in the image cache. On failure,
 clear the previous image, explain when a connection is needed and offer retry.
+Unit details offer View nameplate beside the serial when the unit has a
+confirmed scan. Retrieve it only on request, by unit ID, with the same zoom,
+retry and cache rules. A saved unit can still show its serial offline.
+Explain that the scan needs a connection. Do not show a stock photo in its place.
 Never display attachment keys. Reason choices announce the selected option.
 
 ## 5. SSE session streaming on mobile (`src/features/session/useSessionLive.ts`)

@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import expect, sync_playwright
@@ -1128,7 +1129,7 @@ def field_day(page, context):
     expect(photo).to_be_visible()
     assert photo.locator("img").evaluate("img => getComputedStyle(img).objectFit") == "contain"
     serial = page.get_by_test_id("serial")
-    original = serial.input_value()
+    label_serial = "AC2304418"
     serial.fill("Check this serial")
     photo.click()
     expect(page.get_by_role("button", name="Zoom in", exact=True)).to_be_visible(timeout=WAIT)
@@ -1172,7 +1173,7 @@ def field_day(page, context):
     different.click()
     expect(model).to_have_value("AR-47TC")
     model.fill("AR-48TC")
-    serial.fill(original)
+    serial.fill(label_serial)
     matched = page.get_by_text("Model matched", exact=True)
     expect(matched).to_be_visible()
     page.get_by_test_id("make").fill("Different manufacturer")
@@ -1225,6 +1226,47 @@ def field_day(page, context):
     expect(page.get_by_test_id("job-primary")).to_be_enabled(timeout=WAIT)
     expect(page.get_by_role("button", name="Open in Maps, 48 Maple Street")).to_be_visible()
     shot(page, "07-job-with-unit")
+
+    step("read the confirmed nameplate, recover an interrupted reply and keep it out of offline storage")
+    page.get_by_role("button", name="Equipment", exact=True).click()
+    label = page.get_by_role("button", name="View nameplate", exact=True)
+    expect(label).to_be_visible(timeout=WAIT)
+    unit = page.get_by_label("Unit information")
+    expect(unit.get_by_text(label_serial, exact=True)).to_be_visible(timeout=WAIT)
+    expect(unit.get_by_text("Aurora Comfort", exact=True)).to_be_visible()
+    expect(unit.get_by_role("heading", name="AR-48TC", exact=True)).to_be_visible()
+    shot(page, "07-unit-details")
+    src = "**/v1/assets/*/nameplate"
+    page.route(src, lambda route: route.abort("connectionreset"), times=1)
+    label.click()
+    expect(page.get_by_role("button", name="Retry photo", exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "07-unit-label-retry")
+    with page.expect_response(src, timeout=WAIT) as image:
+        page.get_by_role("button", name="Retry photo", exact=True).click()
+    reply = image.value
+    assert reply.status == 200 and reply.headers["cache-control"] == "private, no-store"
+    assert reply.headers["x-content-type-options"] == "nosniff"
+    assert page.request.get(reply.url).status == 401
+    scan = Image.open(BytesIO(reply.body()))
+    scan.load()
+    assert not scan.getexif()
+    expect(page.get_by_role("img", name="Nameplate", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("button", name="Fit photo", exact=True)).to_be_visible(timeout=WAIT)
+    shot(page, "07-unit-nameplate")
+    audit(page, "confirmed nameplate viewer")
+    page.get_by_role("button", name="Close photo", exact=True).click()
+    expect(label).to_be_visible(timeout=WAIT)
+    context.set_offline(True)
+    expect(page.get_by_text("Reconnect to view the nameplate.", exact=True)).to_be_visible(timeout=WAIT)
+    expect(label).to_have_count(0)
+    expect(unit.get_by_text(label_serial, exact=True)).to_be_visible()
+    shot(page, "07-unit-saved")
+    expect(page.get_by_role("img", name="Nameplate", exact=True)).to_have_count(0)
+    context.set_offline(False)
+    expect(label).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Back to visit", exact=True).click()
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+
     page.go_back()
 
     step("refuse a repair saved for a different unit")

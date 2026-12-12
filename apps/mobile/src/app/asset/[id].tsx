@@ -1,4 +1,5 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,9 +8,11 @@ import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { recordUnavailable } from '@/api/errors';
 import { SiteAddress } from '@/features/assets/SiteAddress';
 import { historyTarget, type SavedLinks } from '@/features/assets/historyTarget';
+import { PhotoModal, PhotoViewer } from '@/features/capture/PhotoViewer';
 import { issuePreview } from '@/features/jobs/day';
 import { useAsset, useSavedUnitLinks } from '@/features/jobs/queries';
 import { useOnline } from '@/offline/network';
+import { localRefPrefix } from '@/offline/outbox';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
 import { equipmentName, jobStatusLook, outcomeLook } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
@@ -70,7 +73,10 @@ export default function AssetScreen() {
   const { calendarDate, relativeTime } = useWorkTime();
   const { id, view } = useLocalSearchParams<{ id: string; view?: 'history' }>();
   const asset = useAsset(id);
-  const saved = !useOnline() || !!asset.data?._offline;
+  const online = useOnline();
+  const saved = !online || !!asset.data?._offline;
+  const [plate, setPlate] = useState<string | null>(null);
+  const closePlate = () => setPlate(null);
   const links = useSavedUnitLinks(id, saved);
   const insets = useSafeAreaInsets();
   if (asset.isPending) return <Loading label="Loading unit" />;
@@ -79,15 +85,16 @@ export default function AssetScreen() {
   }
   const unit = asset.data;
   const full = view === 'history';
+  const hasPlate = !!unit.nameplate_photo_key && !unit.nameplate_photo_key.startsWith(localRefPrefix);
   const history = full ? unit.history : unit.history.filter((item) => item.status === 'closed').slice(0, 2);
   const name = unit.model_text || equipmentName(unit) || 'Unit';
-  const family = [unit.manufacturer_text, unit.model_text].filter(Boolean).join('   /   ');
+  const family = full ? equipmentName(unit) : unit.model_text && unit.manufacturer_text;
   const serviceHistory = () => router.push({ pathname: '/asset/[id]', params: { id, view: 'history' } });
   const header = (
     <View style={styles.header}>
-      {!full ? <Photo kind="unit" style={styles.photo} /> : null}
+      {!full && !hasPlate ? <Photo kind="unit" style={styles.photo} /> : null}
       <View style={styles.heading}>
-        <Text variant="kicker" tone="action">{family}</Text>
+        {family ? <Text variant="kicker" tone="action">{family}</Text> : null}
         <Text variant="display" accessibilityRole="header">{full ? 'Service history' : name}</Text>
       </View>
       {unit._offline?.partial ? <Banner tone="offline" title="Saved job details">
@@ -104,6 +111,13 @@ export default function AssetScreen() {
         <Spec label="Serial" value={unit.serial || 'Not recorded'} />
         {!full ? (
           <>
+            {hasPlate ? (
+              <View style={styles.plate}>
+                {online ? (
+                  <Button label="View nameplate" icon="image-outline" variant="secondary" onPress={() => setPlate(unit.id)} />
+                ) : <Text tone="secondary" variant="subhead">Reconnect to view the nameplate.</Text>}
+              </View>
+            ) : null}
             {unit.site_name ? <Spec label="Location" value={unit.site_name} /> : null}
             <SiteAddress address={unit.site_address} />
             {unit.refrigerant ? <Spec label="Refrigerant" value={unit.refrigerant} /> : null}
@@ -150,6 +164,11 @@ export default function AssetScreen() {
       <ScreenFooter>
         <Button label={full ? 'Back to unit' : 'Back to visit'} size="large" block onPress={() => router.canGoBack() ? router.back() : router.replace(full ? { pathname: '/asset/[id]', params: { id } } : '/')} />
       </ScreenFooter>
+      {hasPlate && plate === unit.id ? (
+        <PhotoModal close={closePlate}>
+          <PhotoViewer entry={{ assetId: unit.id }} title="Nameplate" close={closePlate} />
+        </PhotoModal>
+      ) : null}
     </View>
   );
 }
@@ -161,6 +180,7 @@ const styles = StyleSheet.create({
   heading: { gap: space.sm },
   historyHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   historyTitle: { flexGrow: 1 },
+  plate: { paddingTop: space.md },
   photo: { width: '100%', height: 152, borderRadius: 20, overflow: 'hidden' },
   spec: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, minHeight: 53, paddingVertical: space.lg },
   label: { flex: 1 },
