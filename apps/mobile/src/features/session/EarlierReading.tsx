@@ -1,11 +1,36 @@
 import { useRef, useState } from 'react';
 
-import { Banner, Button, Sheet, Text } from '@/ui';
+import { Banner, Button, EmptyState, Loading, Screen, Sheet, Text } from '@/ui';
+import { TopBar } from '@/ui/TopBar';
 
 import type { StepRecord } from './model';
 import type { SavedReadingDraft } from './readingDraftStore';
 import { responseText } from './StepHistory';
 import { unitLabel } from './units';
+
+/** Keep the next question out of reach until the selected reading opens
+ * or the technician chooses to continue with the visit. */
+export function ReadingLookup({ step, status, retry, onClose }: {
+  step?: StepRecord;
+  status: 'pending' | 'error' | 'success';
+  retry: () => void;
+  onClose: () => void;
+}) {
+  const failed = status === 'error';
+  return <>
+    <TopBar title="Saved reading" />
+    <Screen topInset={false}>
+      {step && <Text align="center" variant="subhead" tone="secondary">{`Step ${step.card.step_number} · ${step.card.title}`}</Text>}
+      {status === 'pending' ? <Loading label="Opening saved reading" /> : (
+        <EmptyState compact icon="gauge" title={failed ? 'Couldn’t open the draft' : 'Draft unavailable'}
+          message={failed ? 'This phone couldn’t read the saved value. Check again to open it.'
+            : 'There’s no draft to open for this step. You can check the visit log for a recorded result.'} />
+      )}
+      {failed && <Button label="Check again" block icon="refresh" onPress={retry} />}
+      <Button label="View visit" block variant={status === 'success' ? 'primary' : 'quiet'} onPress={onClose} />
+    </Screen>
+  </>;
+}
 
 type Props = {
   step: StepRecord;

@@ -1150,7 +1150,10 @@ cannot replace one from an earlier check. Read older single-draft entries
 on their own card until edited, recorded or discarded. Check the owner on
 every write. Day resumes only the current card. Profile must open the
 selected step even when two readings belong to the same visit. Group
-those drafts together in check order. While a
+those drafts together in check order. When a technician follows a draft
+link, keep the next question out of reach until the reading opens or
+they choose to view the visit. Identify the step, offer a retry if the
+phone cannot read it and explain if no draft is available. While a
 reading or skip for that card is in the outbox, count it once as a change,
 including during retry or review. Keep the draft recoverable if the change
 is refused and discarded. Confirmation retires that copy.

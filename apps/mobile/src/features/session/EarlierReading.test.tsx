@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { EarlierReading } from './EarlierReading';
+import { EarlierReading, ReadingLookup } from './EarlierReading';
 import type { StepRecord } from './model';
 import type { SavedReadingDraft } from './readingDraftStore';
 
@@ -11,6 +11,8 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('@/ui/haptics', () => ({ haptics: { tap: jest.fn(), press: jest.fn() } }));
 jest.mock('react-native-reanimated', () => ({
+  View: jest.requireActual('react-native').View,
+  FadeIn: { duration: () => undefined },
   createAnimatedComponent: (component: unknown) => component,
   useSharedValue: () => ({ set: jest.fn() }),
   useReducedMotion: () => true,
@@ -30,6 +32,35 @@ const step: StepRecord = {
 };
 
 const button = (name: string) => screen.getByRole('button', { name });
+
+it('identifies the selected step and can retry or return to the visit if storage fails', async () => {
+  const retry = jest.fn();
+  const close = jest.fn();
+  const lookup = (status: 'pending' | 'error') =>
+    <ReadingLookup step={step} status={status} retry={retry} onClose={close} />;
+  const rendered = await render(lookup('pending'));
+  expect(screen.getByRole('progressbar', { name: 'Opening saved reading' })).toBeVisible();
+  expect(screen.queryByText('Check again')).toBeNull();
+  await rendered.rerender(lookup('error'));
+  expect(screen.getByText('Step 1 · Fan reading')).toBeVisible();
+  expect(screen.getByText('Couldn’t open the draft')).toBeVisible();
+  await fireEvent.press(button('Check again'));
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
+  await fireEvent.press(button('View visit'));
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('explains a stale draft link without offering a new reading or deletion', async () => {
+  const close = jest.fn();
+  await render(<ReadingLookup step={step} status="success" retry={jest.fn()} onClose={close} />);
+  expect(screen.getByText('Draft unavailable')).toBeVisible();
+  expect(screen.queryByText('Delete this draft')).toBeNull();
+  expect(screen.queryByText('Enter reading')).toBeNull();
+  expect(screen.queryByText('Check again')).toBeNull();
+  await fireEvent.press(button('View visit'));
+  expect(close).toHaveBeenCalledTimes(1);
+});
 
 it('compares the saved precision with the latest correction and allows cancelling deletion', async () => {
   const discard = jest.fn();

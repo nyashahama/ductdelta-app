@@ -19,7 +19,7 @@ import { ProgressFeed } from '@/features/session/ProgressFeed';
 import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingInstrument';
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { adjustReading, checkReading, maxReadingDigits, parseReading, readingInputText, unitLabel } from '@/features/session/units';
-import { EarlierReading } from '@/features/session/EarlierReading';
+import { EarlierReading, ReadingLookup } from '@/features/session/EarlierReading';
 import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
@@ -77,10 +77,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const unitName = equipmentName(job.data?.asset) || 'Diagnosis';
   const site = job.data?.asset?.site_name?.trim() || undefined;
   const card = view?.awaiting ?? null;
-  const draftQuery = useReadingDraft(id, card?.kind === 'test' ? card.seq : undefined);
+  const currentReading = card?.kind === 'test' ? card.seq : undefined;
+  const draftQuery = useReadingDraft(id, currentReading);
   const savedDraft = draftQuery.data;
-  const requested = Number(reading);
-  const reviewSeq = Number.isSafeInteger(requested) && requested > 0 && requested !== card?.seq ? requested : undefined;
+  const seq = Number(reading);
+  const requested = Number.isSafeInteger(seq) && seq > 0 ? seq : undefined;
+  const reviewSeq = requested !== currentReading ? requested : undefined;
   const review = useReadingDraft(id, reviewSeq);
   const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
   const showCard = view?.position === 'card' && card !== null && !waiting;
@@ -93,7 +95,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const instrument = showCard && card.kind === 'test' && !!draft?.text;
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
-  const resume = reading === 'resume' || requested === card?.seq || reviewSeq !== undefined;
+  const resume = reading === 'resume' || requested !== undefined;
   const { sheet, setSheet, dismiss: dismissCorrection, camera, setCamera, resuming } = useSessionTools(
     card, resume, reviewSeq === undefined ? draft?.cardSeq : undefined,
   );
@@ -139,16 +141,24 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         <Text variant="footnote" chrome style={[styles.flex, dark && styles.barDetail]} tone="secondary" numberOfLines={2}>
           {site && site !== unitName ? unitName : 'Current visit'}
         </Text>
-        <VisitConnection savedVisit={savedVisit} draft={checkingDraft || instrument || !!editReading} />
+        <VisitConnection savedVisit={savedVisit} draft={checkingDraft || instrument || !!editReading || resuming} />
       </View>
     </View>
   );
 
   if (blocked || !view) return blocked ?? <Loading label="Loading diagnosis" />;
 
-  const earlier = resuming && reviewSeq !== undefined ? review.data : null;
-  const previous = earlier
-    ? view.steps.find(step => step.card.seq === earlier.cardSeq && step.card.kind === 'test') : null;
+  const selected = resuming && requested !== undefined
+    ? view.steps.find(step => step.card.seq === requested && step.card.kind === 'test') : undefined;
+  const earlier = reviewSeq !== undefined ? review.data : null;
+  const previous = selected && earlier && (!selected.response || Number.isSafeInteger(selected.response.seq)) ? selected : null;
+  if (resuming && requested !== undefined && sheet !== 'reading' && !previous) {
+    const lookup = reviewSeq !== undefined ? review : draftQuery;
+    return <>
+      {header}
+      <ReadingLookup step={selected} status={lookup.status} retry={() => void lookup.refetch()} onClose={() => setSheet(null)} />
+    </>;
+  }
   const lead = leadingHypothesis(view.hypotheses);
   const lastStep = [...view.steps].reverse().find((s) => s.response);
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
@@ -567,7 +577,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         <Text>{input.leaving === 'saving' ? 'Waiting for this phone to save your reading.'
           : 'Your latest changes will be lost. Any earlier draft saved on this phone will stay as it was.'}</Text>
       </Sheet>}
-      {previous && earlier && (!previous.response || Number.isSafeInteger(previous.response.seq)) && (
+      {previous && earlier && (
         <EarlierReading key={earlier.savedAt} step={previous} draft={earlier}
           onClose={() => setSheet(null)} discard={review.discard} />
       )}
