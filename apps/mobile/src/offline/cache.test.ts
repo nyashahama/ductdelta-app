@@ -202,3 +202,25 @@ it('finds saved units by site, make, model and serial even if only a job was ope
   await cache.putMeta('owner_user_id', 'other');
   expect(await cache.savedAssets('')).toBeNull();
 });
+
+it('opens a unit from saved visits without inventing a complete service history', async () => {
+  const cache = await setup();
+  const asset = { id: 'u', site_id: 's', manufacturer_text: 'Aurora', model_text: 'AR-42',
+    equipment_model_id: 'm', serial: 'ACT-1047', has_manuals: true, version: 1 };
+  const job = { id: 'j1', asset_id: asset.id, status: 'closed', reported_fault: 'Weak cooling', asset,
+    opened_at: '2026-11-20T09:00:00Z', version: 1, fix_record_id: 'f1' };
+  await cache.put('cached_jobs', job.id, job);
+  await cache.putDoc('fix:f1', { root_cause: 'Filter', outcome: 'pending' });
+  await cache.put('cached_jobs', 'j2', { ...job, id: 'j2', opened_at: '2026-11-21T10:00:00Z', status: 'open',
+    asset: { ...asset, version: 2, model_text: 'AR-48' }, fix_record_id: null });
+  await cache.put('cached_jobs', 'j3', { ...job, id: 'j3', asset_id: 'different' });
+  expect(await cache.savedUnit('u')).toMatchObject({
+    model_text: 'AR-48', _offline: { partial: true },
+    history: [{ job_id: 'j2', status: 'open' }, { job_id: 'j1', root_cause: 'Filter', outcome: 'pending' }],
+  });
+  expect(await cache.savedUnit('different')).toBeNull();
+  await cache.put('cached_assets', 'u', { ...asset, version: 3, history: [] });
+  expect(await cache.savedUnit('u')).toMatchObject({ version: 3, history: [] });
+  await cache.putMeta('owner_user_id', 'someone-else');
+  expect(await cache.savedUnit('u')).toBeNull();
+});

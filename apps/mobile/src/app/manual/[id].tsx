@@ -1,0 +1,25 @@
+import { useLocalSearchParams } from 'expo-router';
+
+import { recordUnavailable } from '@/api/errors';
+import { RecordUnavailable } from '@/features/RecordUnavailable';
+import { useAsset, useJob } from '@/features/jobs/queries';
+import { LibraryContent } from '@/features/library/LibraryContent';
+import { Loading } from '@/ui';
+import { equipmentName } from '@/ui/format';
+
+export default function Manual() {
+  const { id, jobId } = useLocalSearchParams<{ id: string; jobId?: string }>();
+  const job = useJob(jobId);
+  const unit = useAsset(jobId ? undefined : id);
+  const source = jobId ? job : unit;
+  const asset = jobId ? job.data?.asset : unit.data;
+  if (source.isPending) return <Loading label="Loading manual" />;
+  if (!source.data || recordUnavailable(source.error)) {
+    return <RecordUnavailable title="Manual not available" error={source.error} retry={() => void source.refetch()} />;
+  }
+  if (asset?.id !== id || !asset.has_manuals || !asset.equipment_model_id) {
+    return <RecordUnavailable title="Manual not available" message="Check the unit details for a matching manual." jobId={jobId} />;
+  }
+  const model = { id: asset.equipment_model_id, label: equipmentName(asset) || 'Unit manual' };
+  return <LibraryContent key={model.id} fixedModel={model} />;
+}

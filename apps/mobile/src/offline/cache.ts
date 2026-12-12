@@ -4,7 +4,7 @@
  * when there is not.
  */
 import { NetworkError } from '@/api/errors';
-import type { Asset, FaultCode, Page, Site } from '@/api/schemas';
+import { AssetDetailSchema, JobDetailSchema, type Asset, type AssetDetail, type FaultCode, type Page, type Site } from '@/api/schemas';
 
 import { ownsData, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
@@ -12,7 +12,7 @@ import { readSiteChoice, siteDraftKey, type SiteChoice } from './siteDrafts';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
-export type Cached<T> = T & { readonly _offline?: { savedAt: string } };
+export type Cached<T> = T & { readonly _offline?: { savedAt: string; partial?: boolean } };
 
 export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title' | 'number' | 'kind'>;
 
@@ -37,6 +37,40 @@ export class Cache {
       return null;
     }
     return { ...(JSON.parse(row.payload_json) as T), _offline: { savedAt: row.updated_at } };
+  }
+
+  /** A job carries enough information to identify the unit even if its
+   * equipment screen was never opened while online. Mark that history as partial.
+   */
+  async savedUnit(id: string): Promise<Cached<AssetDetail> | null> {
+    return this.store.write(async db => {
+      if (!await ownsData(db, this.userId)) return null;
+      const saved = await db.getFirstAsync<{ payload_json: string; updated_at: string }>(
+        'SELECT payload_json, updated_at FROM cached_assets WHERE id = ?', [id]);
+      if (saved) return { ...AssetDetailSchema.parse(JSON.parse(saved.payload_json)), _offline: { savedAt: saved.updated_at } };
+
+      const visits = await db.getAllAsync<{ payload_json: string; updated_at: string; cause: string | null; outcome: string | null }>(`
+        SELECT j.payload_json, j.updated_at, json_extract(f.value, '$.payload.root_cause') AS cause,
+          json_extract(f.value, '$.payload.outcome') AS outcome
+        FROM cached_jobs j
+        LEFT JOIN sync_meta f ON f.key = 'doc:fix:' || json_extract(j.payload_json, '$.fix_record_id')
+        WHERE json_extract(j.payload_json, '$.asset_id') = ? AND json_extract(j.payload_json, '$.asset.id') = ?
+        ORDER BY json_extract(j.payload_json, '$.opened_at') DESC`, [id, id]);
+      let unit: Asset | null = null;
+      let savedAt = '';
+      const history = [];
+      for (const row of visits) {
+        const parsed = JobDetailSchema.safeParse(JSON.parse(row.payload_json));
+        if (!parsed.success || !parsed.data.asset) continue;
+        const { asset, id: job_id, opened_at, status, reported_fault } = parsed.data;
+        if (!unit || asset.version > unit.version) {
+          unit = asset;
+          savedAt = row.updated_at;
+        }
+        history.push({ job_id, opened_at, status, reported_fault, root_cause: row.cause, outcome: row.outcome });
+      }
+      return unit ? { ...AssetDetailSchema.parse({ ...unit, history }), _offline: { savedAt, partial: true } } : null;
+    });
   }
 
   /** Saves a whole response (a list page, say) under one key. */

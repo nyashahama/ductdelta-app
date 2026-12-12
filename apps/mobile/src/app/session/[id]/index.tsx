@@ -280,6 +280,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: 'Add a note', detail: 'Something DuctDelta should know', onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera('evidence') }] : []),
     ...(active ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
+    ...(job.data?.asset?.has_manuals && live.jobId ? [{
+      icon: 'book-open-variant' as IconName, label: 'Service manual', testID: 'menu-manual',
+      onPress: () => router.push({ pathname: '/manual/[id]', params: { id: job.data!.asset!.id, jobId: live.jobId! } }),
+    }] : []),
     ...(live.jobId ? [{ icon: 'briefcase-outline' as IconName, label: 'View job', onPress: () => router.push({ pathname: '/job/[id]', params: { id: live.jobId! } }) }] : []),
     ...(active ? [{ icon: 'close-octagon-outline' as IconName, label: 'End diagnosis', detail: 'Stop without a fix record', danger: true, onPress: () => setSheet('abandon'), testID: 'menu-abandon' }] : []),
   ];

@@ -120,6 +120,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
           <Stack.Screen name="session/[id]/close" options={{ title: 'Close out' }} />
           <Stack.Screen name="fix/[id]" options={{ title: 'Fix record' }} />
           <Stack.Screen name="asset/[id]" options={{ title: 'Unit' }} />
+          <Stack.Screen name="manual/[id]" options={{ title: 'Service manual' }} />
           <Stack.Screen name="page/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="sync/attention" options={{ headerShown: false }} />
           <Stack.Screen name="sync/index" options={{ headerShown: false }} />

@@ -37,6 +37,8 @@ src/app/
 │   └── [id].tsx                 Fix record with "Copy for FSM"
 ├── asset/
 │   └── [id].tsx                 Unit detail + service history newest first (UC17)
+├── manual/
+│   └── [id].tsx                 Service manual for the current unit, including saved pages
 ├── page/
 │   └── [id].tsx                 Pinch-zoomable citation/manual page viewer + warnings
 └── sync/
@@ -410,6 +412,11 @@ next 50 results. Offline, label the limited search clearly. Keep the latest
 Site names and addresses are searchable. Units match the site, manufacturer,
 model or serial. Changing the scanned make or model removes the suggested
 catalogue match until the equipment is checked again on save.
+
+From a job, diagnosis or unit, Service manual opens the matching model only.
+Back returns to the originating screen. Never substitute another model if the
+unit changed or is inaccessible. Offline, a saved job can supply the unit
+details and local visit history. Label that history as incomplete.
 
 Manual results align fault codes and page numbers in the first column. Model filters
 apply to both online and saved results. Opening a page offline uses its local image

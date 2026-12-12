@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AssetDetail } from '@/api/schemas';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
+import { recordUnavailable } from '@/api/errors';
 import { useAsset } from '@/features/jobs/queries';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
 import { calendarDate, equipmentName, jobStatusLook, outcomeLook, relativeTime } from '@/ui/format';
@@ -52,7 +53,7 @@ export default function AssetScreen() {
   const asset = useAsset(id);
   const insets = useSafeAreaInsets();
   if (asset.isPending) return <Loading label="Loading unit" />;
-  if (!asset.data) {
+  if (!asset.data || recordUnavailable(asset.error)) {
     return <RecordUnavailable title="Unit not available" error={asset.error} retry={() => void asset.refetch()} />;
   }
   const unit = asset.data;
@@ -68,7 +69,9 @@ export default function AssetScreen() {
         <Text variant="kicker" tone="action">{family}</Text>
         <Text variant="display" accessibilityRole="header">{full ? 'Service history' : name}</Text>
       </View>
-      {unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(unit._offline.savedAt).toLowerCase()}.`}</Banner> : null}
+      {unit._offline?.partial ? <Banner tone="offline" title="Saved job details">
+        Only visits saved on this phone are shown. Reconnect for the full service history.
+      </Banner> : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(unit._offline.savedAt).toLowerCase()}.`}</Banner> : null}
       <View>
         {full && unit.installed_on ? <Spec label="Installed" value={calendarDate(unit.installed_on, { year: 'always' })} /> : null}
         <Spec label="Serial" value={unit.serial || 'Not recorded'} />
@@ -77,7 +80,7 @@ export default function AssetScreen() {
             {unit.site_name ? <Spec label="Location" value={unit.site_name} /> : null}
             {unit.refrigerant ? <Spec label="Refrigerant" value={unit.refrigerant} /> : null}
             {unit.voltage ? <Spec label="Power supply" value={unit.voltage} /> : null}
-            <Spec label="Service manual" value={unit.has_manuals ? 'On file' : 'Unavailable'} onPress={unit.has_manuals ? () => router.push('/(tabs)/library') : undefined} />
+            <Spec label="Service manual" value={unit.has_manuals ? 'On file' : 'Unavailable'} onPress={unit.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: unit.id } }) : undefined} />
           </>
         ) : null}
       </View>
@@ -102,14 +105,14 @@ export default function AssetScreen() {
         ListHeaderComponent={header}
         renderItem={({ item }) => <HistoryEntry item={item} full={full} />}
         ItemSeparatorComponent={Divider}
-        ListEmptyComponent={<Text variant="callout" tone="secondary">{full ? 'No jobs on this unit yet.' : 'No previous repairs for this unit.'}</Text>}
+        ListEmptyComponent={<Text variant="callout" tone="secondary">{unit._offline?.partial ? 'No other visits saved on this phone.' : full ? 'No jobs on this unit yet.' : 'No previous repairs for this unit.'}</Text>}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
         refreshControl={<RefreshControl refreshing={asset.isRefetching} onRefresh={() => void asset.refetch()} tintColor={color.action.primary} colors={[color.action.primary]} />}
         windowSize={7}
         initialNumToRender={8}
       />
       <ScreenFooter>
-        <Button label={full ? 'Back to unit' : 'Back to visit'} size="large" block onPress={() => router.back()} />
+        <Button label={full ? 'Back to unit' : 'Back to visit'} size="large" block onPress={() => router.canGoBack() ? router.back() : router.replace(full ? { pathname: '/asset/[id]', params: { id } } : '/')} />
       </ScreenFooter>
     </View>
   );

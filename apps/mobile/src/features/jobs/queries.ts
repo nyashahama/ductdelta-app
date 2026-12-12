@@ -86,7 +86,7 @@ export function useAsset(id: string | null | undefined) {
     queryFn: () =>
       cachedRead<AssetDetail>(
         () => getAsset(api, id!),
-        () => cache.get<AssetDetail>('cached_assets', id!),
+        () => cache.savedUnit(id!),
         (asset) => cache.put('cached_assets', asset.id, asset),
       ),
   });
