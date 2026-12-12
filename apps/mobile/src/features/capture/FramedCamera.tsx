@@ -2,11 +2,10 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import { ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { describeError } from '@/api/errors';
 import { deleteFiles } from '@/offline/files';
 import { useAppActive } from '@/offline/appState';
 import { Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, space, Text, type IconName } from '@/ui';
@@ -103,9 +102,9 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       if (!photo) return;
       if (selecting.current === attempt) onCaptured(photo);
       else deleteFiles([photo.localUri]);
-    } catch (e) {
+    } catch {
       if (selecting.current === attempt) {
-        setError(describeError(e));
+        setError(from === 'library' ? 'Couldn’t open this photo. Try another photo.' : 'Couldn’t save the photo. Try again or choose a photo.');
         haptics.error();
       }
     } finally {
@@ -134,11 +133,13 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
 
   const library = () => choosePhoto('library', pickPhoto);
 
+  // Android temporarily shows the privacy indicator even in full screen.
+  const topInset = Platform.OS === 'android' ? Math.max(insets.top, space.xxl) : insets.top;
   const topBar = (
-    <View style={[styles.topBar, nameplate && styles.nameplateTopBar, { paddingTop: insets.top + space.sm }]}>
+    <View style={[styles.topBar, { paddingTop: topInset + space.sm }]}>
       {focused && (Platform.OS === 'android' ? <StatusBar hidden style="dark" /> : <StatusBar style="light" />)}
       <IconButton icon={nameplate ? "arrow-left" : "close"} label="Close camera" tone="inverse" onPress={onClose} testID="camera-close" />
-      <Text variant="headline" tone="inverse" chrome>
+      <Text variant="headline" tone="inverse" align="center" style={styles.title} chrome>
         {title}
       </Text>
       {nameplate ? (
@@ -167,7 +168,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       <View style={styles.nameplatePermissionRoot}>
         <View style={[styles.permissionHeader, { paddingTop: insets.top + space.sm }]}>
           <IconButton icon="arrow-left" label="Close camera" onPress={onClose} testID="camera-close" />
-          <Text variant="headline" chrome>{title}</Text>
+          <Text variant="headline" align="center" style={styles.title} chrome>{title}</Text>
           <View style={styles.spacer48} />
         </View>
         <Screen topInset={false} footer={
@@ -190,7 +191,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     return (
       <View style={styles.root}>
         {topBar}
-        <View style={styles.permission}>
+        <ScrollView contentContainerStyle={[styles.permission, { paddingBottom: insets.bottom + space.lg }]} bounces={false}>
           <View style={styles.permissionIcon}>
             <Icon name="camera-outline" size={40} tint={color.text.inverse} />
           </View>
@@ -206,7 +207,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
             <DarkAction icon="image-multiple-outline" label="Choose a photo" onPress={library} />
             {manual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} /> : null}
           </View>
-        </View>
+        </ScrollView>
       </View>
     );
   }
@@ -281,9 +282,9 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
 
   if (nameplate) {
     return (
-      <View style={styles.nameplateRoot}>
+      <View style={styles.root}>
         {topBar}
-        <View style={styles.nameplatePreview}>{preview}</View>
+        <View style={styles.preview}>{preview}</View>
         <View style={[styles.nameplateControls, { paddingBottom: insets.bottom + space.md }]}>
           <Text variant="subhead" tone="inverse" align="center" chrome>{error ?? (help ? 'Keep the camera close to the label and tilt it to avoid glare.' : hint)}</Text>
           <View style={styles.nameplateShutter}>
@@ -304,21 +305,16 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
 
   return (
     <View style={styles.root}>
-      {preview}
       {topBar}
-      <Animated.View entering={FadeIn.delay(150).reduceMotion(ReduceMotion.System)} style={styles.hint} pointerEvents="none">
-        <Text variant="title3" tone="inverse" align="center" chrome>
-          {hint}
-        </Text>
-        <Text variant="callout" tone="inverse" align="center" style={styles.soft} chrome>
-          {error ?? 'Get close enough to read the small print. Avoid glare.'}
-        </Text>
-      </Animated.View>
+      <Text variant="subhead" tone="inverse" align="center" style={styles.hint} chrome numberOfLines={3} accessibilityLiveRegion="polite">
+        {error ?? hint}
+      </Text>
+      <View style={styles.preview}>{preview}</View>
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.lg }]}>
         <DarkAction icon="image-multiple-outline" label="Photos" onPress={library} />
         {shutter}
-        {manual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} testID="manual-entry" /> : <View style={styles.spacer72} />}
+        {manual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} testID="manual-entry" /> : <View style={styles.actionSpace} />}
       </View>
     </View>
   );
@@ -339,7 +335,7 @@ function DarkAction({ icon, label, onPress, testID }: { icon: IconName; label: s
       <View style={styles.darkIcon}>
         <Icon name={icon} size={24} tint={color.text.inverse} />
       </View>
-      <Text variant="footnote" tone="inverse" chrome numberOfLines={1}>
+      <Text variant="footnote" tone="inverse" chrome align="center">
         {label}
       </Text>
     </PressableScale>
@@ -348,14 +344,13 @@ function DarkAction({ icon, label, onPress, testID }: { icon: IconName; label: s
 
 const veil = 'rgba(8, 14, 11, 0.62)';
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#050806' },
+  root: { flex: 1, backgroundColor: color.offline.bg },
   preparing: { borderRadius: 18, padding: space.md, gap: space.sm, backgroundColor: color.offline.bg },
-  nameplateRoot: { flex: 1, backgroundColor: color.offline.bg },
   nameplatePermissionRoot: { flex: 1, backgroundColor: color.bg.canvas },
   permissionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.md },
   permissionBadge: { width: 64, height: 64, backgroundColor: color.info.bg, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
-  nameplateTopBar: { position: 'relative', paddingBottom: space.sm },
-  nameplatePreview: { flex: 1, justifyContent: 'center', overflow: 'hidden' },
+  title: { flex: 1 },
+  preview: { flex: 1, justifyContent: 'center', overflow: 'hidden' },
   nameplateGuide: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 26 },
   nameplateFrame: { width: '100%', maxHeight: '84%', borderColor: '#FFFFFF', borderWidth: 1, borderRadius: 18 },
   nameplateControls: { paddingTop: 24, alignItems: 'center', gap: space.md },
@@ -364,9 +359,9 @@ const styles = StyleSheet.create({
   nameplateShutterButton: { width: 66, height: 66, borderRadius: 33 },
   nameplateManual: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.lg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md },
+  topBar: { paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md },
   spacer48: { width: 48 },
-  spacer72: { width: 72 },
+  actionSpace: { flex: 1 },
   mask: { flex: 1, backgroundColor: veil },
   maskBottom: { flex: 1.35 },
   middle: { flexDirection: 'row' },
@@ -380,13 +375,10 @@ const styles = StyleSheet.create({
   br: { bottom: -2, right: -2 },
   bl: { bottom: -2, left: -2 },
   flash: { backgroundColor: '#FFFFFF' },
-  hint: { position: 'absolute', left: space.xxl, right: space.xxl, top: '17%', gap: space.xs },
+  hint: { paddingHorizontal: space.xl, paddingBottom: space.md },
   soft: { opacity: 0.86 },
   bottomBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+    paddingHorizontal: space.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
@@ -395,9 +387,9 @@ const styles = StyleSheet.create({
   shutter: { width: 80, height: 80, borderRadius: 40, borderWidth: 5, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   shutterInner: { width: 62, height: 62, borderRadius: 31, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   shutterBusy: { opacity: 0.7 },
-  darkAction: { width: 72, alignItems: 'center', gap: space.xs, minHeight: 64 },
+  darkAction: { flex: 1, alignItems: 'center', gap: space.xs, minHeight: 64 },
   darkIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
-  permission: { flex: 1, justifyContent: 'center', paddingHorizontal: space.xxl, gap: space.lg },
+  permission: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: space.xxl, gap: space.lg },
   permissionIcon: {
     alignSelf: 'center',
     width: 88,

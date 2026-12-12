@@ -18,7 +18,7 @@ jest.mock('@/offline/appState', () => ({ useAppActive: () => true }));
 jest.mock('@/offline/files', () => ({ deleteFiles: jest.fn() }));
 jest.mock('./photo', () => ({ pickPhoto: jest.fn() }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
-jest.mock('@/ui/haptics', () => ({ haptics: { tap: jest.fn(), press: jest.fn() } }));
+jest.mock('@/ui/haptics', () => ({ haptics: { tap: jest.fn(), press: jest.fn(), error: jest.fn() } }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('react-native-reanimated', () => ({
   View: jest.requireActual('react-native').View, createAnimatedComponent: (component: unknown) => component,
@@ -45,6 +45,20 @@ it('explains a slow camera, keeps alternatives available and retries a failed st
   expect(screen.queryByText('Opening camera…')).toBeNull();
   expect(screen.getByTestId('shutter')).toBeEnabled();
   expect(screen.getByText('Fit the label')).toBeVisible();
+});
+
+it('offers another photo or a written note when a selected photo cannot be read', async () => {
+  const manual = jest.fn();
+  const confirm = jest.fn();
+  jest.mocked(pickPhoto).mockRejectedValueOnce(new Error('Cannot decode'));
+  await render(<FramedCamera title="Visit photo" hint="Photograph what you see" manualLabel="Write note"
+    onManual={manual} onCaptured={confirm} onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByLabelText('Choose a photo'));
+  expect(screen.getByText('Couldn’t open this photo. Try another photo.')).toBeVisible();
+  expect(screen.getByLabelText('Choose a photo')).toBeEnabled();
+  await fireEvent.press(screen.getByText('Write note'));
+  expect(manual).toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
 });
 
 it('releases the lens while the gallery is open and restarts it when the picker is cancelled', async () => {

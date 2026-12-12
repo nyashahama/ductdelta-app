@@ -602,7 +602,10 @@ Retain camera alternatives when access is denied. Recheck access on return
 from system settings. Explain when the camera is still opening. Allow a
 retry in place on failure and keep Photos and manual entry available.
 Release the camera and torch while choosing a saved photo. Wait for
-the camera to be ready again if the picker is cancelled. The web camera
+the camera to be ready again if the picker is cancelled. Keep camera
+controls clear of the device privacy indicator. Place text and controls
+outside the viewfinder and let labels wrap with larger text. If the
+selected photo cannot be opened, offer another selection. The web camera
 shows the full, unmirrored frame.
 Show the whole nameplate during review. Let the technician enlarge it, zoom
 and return to the same corrections. Decode the source resolution in the
