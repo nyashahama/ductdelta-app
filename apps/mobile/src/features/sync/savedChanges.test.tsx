@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { Dimensions } from 'react-native';
 
 import Me from '@/app/(tabs)/me';
 import Drafts from '@/app/profile/drafts';
@@ -63,6 +64,24 @@ beforeEach(() => {
   mockDismissTo.mockReset();
   mockToast.mockReset();
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
+});
+
+it('shows drafts alongside waiting and refused counts when large type pushes the list off screen', async () => {
+  const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
+  try {
+    mockOnline.mockReturnValue(false);
+    mockDraftCount.mockResolvedValue(2);
+    mockSync.mockReturnValue({ pending: 1, needsAttention: 0, phase: 'offline' });
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+    await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
+    await screen.findByRole('button', { name: '2 unfinished drafts' });
+    const status = screen.getByRole('button', { name: /Sync status: Offline.*Waiting, 1.*Needs attention, 0.*Drafts, 2/ });
+    expect(within(status).getByText('Drafts')).toBeVisible();
+    await fireEvent.press(status);
+    expect(mockOpen).toHaveBeenCalledWith('/sync');
+  } finally {
+    dimensions.mockRestore();
+  }
 });
 
 it('announces both counts on the Profile action and opens the saved work offline', async () => {
@@ -324,7 +343,8 @@ it('warns and keeps sign-out available if the phone cannot clear its data', asyn
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
   mockLeave.mockRejectedValueOnce(new Error('Storage unavailable'));
   await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SignOut /></QueryClientProvider>);
-  await fireEvent.press(await screen.findByTestId('confirm-sign-out'));
+  await waitFor(() => expect(screen.getByTestId('confirm-sign-out')).toBeEnabled());
+  await fireEvent.press(screen.getByTestId('confirm-sign-out'));
   expect(mockToast).toHaveBeenCalledWith(expect.any(String), 'warning');
   expect(screen.getByTestId('confirm-sign-out')).toBeEnabled();
 });

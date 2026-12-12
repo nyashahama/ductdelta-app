@@ -101,7 +101,9 @@ src/app/
   Include the draft and unsent change counts in the confirmation heading.
   Profile and On this phone distinguish unfinished drafts from changes
   waiting to send. Show a link to the drafts when present or if the count
-  failed. Never claim all work has synced while the draft check is incomplete.
+  failed. When text is large, show a nonzero draft count with the waiting
+  and attention counts so the technician can see all three before scrolling.
+  Never claim all work has synced while the draft check is incomplete.
   Opening the drafts list from sign-out replaces the confirmation and keeps
   the technician signed in. Return to the new job, equipment, reading or
   repair report through its regular access checks. Preserve manual entry.
