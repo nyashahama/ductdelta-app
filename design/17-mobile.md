@@ -1082,8 +1082,9 @@ Label the suggested cause with a visible Details action. Show the latest
 measurement and observation or answer, including corrections. Tap Your
 answer to read it in the visit log. Allow the full cause to wrap on a
 small screen. In the suggested repair, repeat the precautions and source
-warnings before the proposed work. Identify the assistant’s confidence
-separately from confirmation of a source.
+warnings before the proposed work. Give each part number a full line
+above its description so the technician can copy the exact identifier.
+Identify the assistant’s confidence separately from confirmation of a source.
 From there, a technician can open the cited manual page or past repair.
 Hide the sheet while that record is open.
 Back returns to the same suggestion without submitting a decision.

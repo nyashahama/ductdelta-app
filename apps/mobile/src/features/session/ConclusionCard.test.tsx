@@ -81,6 +81,15 @@ it('shows the latest corrected answer on the conclusion and opens its visit log'
   expect(router.push).not.toHaveBeenCalled();
 });
 
+it('lets a technician copy the exact part number separately from the description', async () => {
+  const parts = [{ part_number: 'CAP-4505', description: 'Fan capacitor' }];
+  await render(<ConclusionCard card={card} conclusion={{ ...conclusion, parts }} steps={[]} onEvidence={jest.fn()} onAlternative={jest.fn()} />);
+  await fireEvent.press(screen.getByText('Details'));
+  const details = within(screen.getByTestId('suggested-repair'));
+  expect(details.getByText('CAP-4505')).toHaveProp('selectable', true);
+  expect(details.getByText('Fan capacitor')).toBeVisible();
+});
+
 it('keeps precautions and source warnings with the action in the details sheet', async () => {
   const proposal = { ...card, safety: ['Review the site restrictions'] };
   await render(<ConclusionCard card={proposal} conclusion={conclusion} steps={[]} onEvidence={jest.fn()} onAlternative={jest.fn()} />);

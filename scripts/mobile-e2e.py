@@ -2311,6 +2311,7 @@ def field_day(page, context):
     audit(page, "suggested repair")
     part = repair.get_by_text("CAP-4505", exact=True)
     expect(part).to_be_visible()
+    assert part.evaluate("el => getComputedStyle(el).userSelect === 'text'")
     page.get_by_role("button", name="AR-48 Service Manual p.4", exact=True).click()
     expect(page).to_have_url(base + "/page/" + manual["id"])
     expect(close).to_have_count(0)

@@ -77,7 +77,13 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
         <Text variant="headline">{conclusion.cause}</Text>
         <Text variant="body">{conclusion.action}</Text>
         {conclusion.parts?.map((part, index) => (
-          <EvidenceRow key={`${part.part_number}-${index}`} icon="package-variant-closed" label={part.part_number} value={part.description} />
+          <View key={`${part.part_number}-${index}`} style={styles.evidence}>
+            <Icon name="package-variant-closed" tint={color.action.primary} size={20} />
+            <View style={styles.evidenceLabel}>
+              <Text variant="subhead" style={styles.bold} selectable>{part.part_number}</Text>
+              {part.description ? <Text variant="subhead" tone="secondary">{part.description}</Text> : null}
+            </View>
+          </View>
         ))}
         {card ? <Citations card={card} /> : null}
         <View style={styles.confidence}>
@@ -90,21 +96,16 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
 }
 
 function EvidenceRow({ icon, label, value, onPress, preview }: {
-  icon: IconName; label: string; value?: string | null; onPress?: () => void; preview?: boolean;
+  icon: IconName; label: string; value?: string | null; onPress: () => void; preview?: boolean;
 }) {
-  const content = (
-    <>
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLabel={[label, value].filter(Boolean).join(', ')} style={styles.evidence} onPress={onPress}>
       <Icon name={icon} tint={color.action.primary} size={20} />
       <Text variant="subhead" style={[styles.evidenceLabel, styles.bold]}>{label}</Text>
       {value ? <Text variant="subhead" tone="secondary" numberOfLines={preview ? 2 : undefined} align="right" style={styles.evidenceValue}>{value}</Text> : null}
-      {onPress ? <Icon name="chevron-right" tint={color.text.secondary} size={18} /> : null}
-    </>
-  );
-  return onPress ? (
-    <PressableScale accessibilityRole="button" accessibilityLabel={[label, value].filter(Boolean).join(', ')} style={styles.evidence} onPress={onPress}>
-      {content}
+      <Icon name="chevron-right" tint={color.text.secondary} size={18} />
     </PressableScale>
-  ) : <View style={styles.evidence}>{content}</View>;
+  );
 }
 
 const styles = StyleSheet.create({
