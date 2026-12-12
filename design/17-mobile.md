@@ -654,7 +654,10 @@ Day. Within the app, Back restores the previous screen and its search text.
 Missing or inaccessible records also give a route back to Day.
 After a job, session or report read returns 403, 404 or 410, remove that
 record from the saved copies. A refused job also removes its list entries,
-sessions and reports. Keep pending changes, drafts and newer receipts. A
+sessions and reports. Cancel older list, search, session and report reads
+that might restore the job. Refresh interrupted reads for visible screens
+and leave a different job’s known sessions and reports alone.
+Keep pending changes, drafts and newer receipts. A
 later network failure must not restore records the server has refused.
 If a read fails temporarily and there is no
 offline copy, offer retry. Only confirm a local save once it has succeeded.

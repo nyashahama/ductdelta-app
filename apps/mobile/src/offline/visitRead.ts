@@ -1,9 +1,18 @@
-import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query';
 
 import { ContractError, recordUnavailable } from '@/api/errors';
 import type { JobDetail } from '@/api/schemas';
 
 import { cachedRead, type Cache, type Cached, type JobPage, type VisitKey } from './cache';
+
+function mayIncludeJob(query: Query, id: string): boolean {
+  const [kind] = query.queryKey;
+  if (kind === 'jobs' || kind === 'job-search' || kind === 'saved-visits') return true;
+  if (kind !== 'session' && kind !== 'fix-record') return false;
+  // Until that first response lands we don't know the parent job.
+  const record = query.state.data as { job_id?: string } | undefined;
+  return !record?.job_id || record.job_id === id;
+}
 
 function removeFromScreens(client: QueryClient, key: VisitKey) {
   const [kind, id] = key;
@@ -40,11 +49,25 @@ export async function readVisit<T extends { id: string }>(
         return value;
       },
       () => kind === 'fix-record' ? cache.getDoc<T>(`fix:${id}`) : cache.get<T>(table, id),
-      value => kind === 'fix-record' ? cache.putDoc(`fix:${id}`, value) : cache.put(table, id, value),
+      async value => {
+        if (signal?.aborted) return;
+        if (kind === 'fix-record') await cache.putDoc(`fix:${id}`, value);
+        else await cache.put(table, id, value);
+      },
     );
   } catch (error) {
-    if (recordUnavailable(error) && await cache.forgetVisit(key, startedAt) && !signal?.aborted) {
-      removeFromScreens(client, key);
+    if (!recordUnavailable(error) || signal?.aborted) throw error;
+    // A read started before a reassignment may still return the old job.
+    // Stop it before clearing SQLite and the visible rows. Refresh only
+    // interrupted requests whose screens are still observing them.
+    const interrupted = kind === 'job' ? client.getQueryCache().findAll({
+      predicate: query => query.state.fetchStatus !== 'idle' && mayIncludeJob(query, id),
+    }) : [];
+    if (interrupted.length) await client.cancelQueries({ predicate: query => interrupted.includes(query) });
+    try {
+      if (await cache.forgetVisit(key, startedAt) && !signal?.aborted) removeFromScreens(client, key);
+    } finally {
+      if (interrupted.length) void client.invalidateQueries({ predicate: query => interrupted.includes(query) });
     }
     throw error;
   }

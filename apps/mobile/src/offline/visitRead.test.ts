@@ -1,6 +1,7 @@
-import { QueryClient } from '@tanstack/react-query';
+import { isCancelledError, QueryClient, QueryObserver } from '@tanstack/react-query';
 
 import { ApiError, ContractError, NetworkError } from '@/api/errors';
+import { saveJobPage } from '@/features/jobs/jobPage';
 
 import { Cache, cacheOwnerKey } from './cache';
 import { prepare } from './database';
@@ -8,7 +9,7 @@ import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 import { readVisit } from './visitRead';
 
-const job = { id: 'j', status: 'open', assigned_to: 'tech', version: 1, opened_at: '2026-01-10T10:00:00Z' };
+const job = { id: 'j', status: 'open' as const, assigned_to: 'tech', version: 1, opened_at: '2026-01-10T10:00:00Z' };
 const other = { ...job, id: 'other' };
 const page = { items: [job, other], next_cursor: 'next' };
 const offline = async () => { throw new NetworkError('Offline'); };
@@ -57,6 +58,97 @@ it.each([403, 404, 410])('removes a visit refused with %d from every saved list,
   expect(client.getQueryData(['saved-visits', 'tech', 'me'])).toEqual([other]);
   expect(await cache.getMeta('draft:tech:repair:job:j')).toEqual({ notes: 'Work in progress' });
   expect(await outbox.get('update')).toMatchObject({ resource_id: 'j', status: 'pending' });
+});
+
+it.each(['jobs', 'job-search'])('does not restore a refused job from a late %s response', async kind => {
+  const { cache, client } = await setup();
+  const key = [kind, 'me'];
+  const list = { items: [{ ...job, fix_record_ids: [] }, other] };
+  client.setQueryData(key, { pages: [page], pageParams: [null] });
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  let applied!: Promise<void>;
+  const request = client.fetchInfiniteQuery({
+    queryKey: key, initialPageParam: null,
+    queryFn: async ({ signal }) => {
+      const startedAt = Date.now();
+      await delayed;
+      applied = saveJobPage(cache, client, 'jobs:me', list, startedAt, signal);
+      await applied;
+      return list;
+    },
+  }).catch(error => {
+    if (!isCancelledError(error)) throw error;
+  });
+  expect(client.isFetching({ queryKey: key })).toBe(1);
+  const refused = new ApiError(403, null);
+  await expect(readVisit(cache, client, ['job', 'j'], async () => { throw refused; })).rejects.toBe(refused);
+  release();
+  await request;
+  await applied;
+  expect(await cache.get('cached_jobs', job.id)).toBeNull();
+  expect((await cache.savedJobPage('jobs:me'))?.items.map(item => item.id)).toEqual([other.id]);
+  expect(client.getQueryData(['job', job.id])).toBeFalsy();
+  expect(client.getQueryData(key)).toMatchObject({ pages: [{ items: [other] }] });
+});
+
+it.each([['session', 's'], ['fix-record', 'f']] as const)('drops an earlier %s response after its job was refused', async (kind, id) => {
+  const { cache, client } = await setup();
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  const key = [kind, id] as const;
+  let processed!: Promise<unknown>;
+  const read = client.fetchQuery({
+    queryKey: key,
+    retry: false,
+    queryFn: ({ signal }) => {
+      const result = readVisit(cache, client, key, async () => {
+        await delayed;
+        return { id, job_id: job.id };
+      }, signal);
+      processed = result;
+      return result;
+    },
+  }).catch(error => {
+    if (!isCancelledError(error)) throw error;
+  });
+  const refused = new ApiError(403, null);
+  await expect(readVisit(cache, client, ['job', job.id], async () => { throw refused; })).rejects.toBe(refused);
+  release();
+  await read;
+  await processed;
+  expect(client.getQueryData(key)).toBeFalsy();
+  await expect(readVisit(cache, client, key, offline)).rejects.toBeInstanceOf(NetworkError);
+});
+
+it('refreshes an interrupted workday and leaves an unrelated visit in flight', async () => {
+  const { cache, client } = await setup();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const key = ['jobs', 'me'];
+  const refresh = jest.fn().mockImplementationOnce(async () => {
+    await hold;
+    return { pages: [page], pageParams: [null] };
+  }).mockResolvedValue({ pages: [{ items: [other] }], pageParams: [null] });
+  const observer = new QueryObserver(client, { queryKey: key, queryFn: refresh });
+  const unsubscribe = observer.subscribe(() => undefined);
+  const unrelated = ['session', 'second'];
+  client.setQueryData(unrelated, { id: 'second', job_id: other.id });
+  const active = client.fetchQuery({ queryKey: unrelated, queryFn: async () => {
+    await hold;
+    return { id: 'second', job_id: other.id, step_count: 5 };
+  } });
+  try {
+    await expect(readVisit(cache, client, ['job', job.id], async () => { throw new ApiError(403, null); }))
+      .rejects.toBeInstanceOf(ApiError);
+    release();
+    await expect(active).resolves.toMatchObject({ step_count: 5 });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(key)).toMatchObject({ pages: [{ items: [other] }] });
+  } finally {
+    release();
+    unsubscribe();
+  }
 });
 
 it.each([['session', 's'], ['fix-record', 'f']] as const)('withdraws a refused %s without deleting its accessible job', async (kind, id) => {
