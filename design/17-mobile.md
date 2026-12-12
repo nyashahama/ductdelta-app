@@ -73,6 +73,10 @@ src/app/
   A screen from the previous account cannot read the new owner's records.
   Read the queue before declaring work synced or offering sign-out.
   On a read failure show a retry and warn about unsent work on sign-out.
+- **Devices:** refresh the list when opened, after reconnect and on pull.
+  Mark this phone and confirm before signing out another device. If the
+  response is lost, check the active list again. Report success only after
+  confirmation that the selected session is gone.
 - **Standard headers on every API call:** `Authorization: Bearer <token>`,
   `X-App-Version: <semver from expo-constants>`, `X-Request-ID: <uuidv7>`, and
   `Idempotency-Key: <uuidv7>` on all non-entity mutating actions (`cancel`, `reopen`,

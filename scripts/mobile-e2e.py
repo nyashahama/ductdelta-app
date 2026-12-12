@@ -486,6 +486,59 @@ def review_refused_report(page, context, replacement):
     expect(page.get_by_role("tab", name="Day")).to_be_visible(timeout=WAIT)
 
 
+def review_devices(page, context):
+    step("spot a new device, cancel, then verify sign-out even after losing the reply")
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    devices = page.get_by_role("button", name="Signed-in devices")
+    current = page.get_by_text("This phone", exact=True)
+    devices.click()
+    expect(current).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Done", exact=True).click()
+    expect(current).to_have_count(0)
+
+    email = day["tech_email"]
+    headers = {"Authorization": "", "User-Agent": "okhttp/4.9.2 (Android)"}
+    api("POST", "/v1/auth/email/start", "", {"email": email}, headers)
+    _, phone = api("POST", "/v1/auth/email/verify", "", {
+        "email": email, "code": sign_in_code(email), "client": "mobile",
+    }, headers)
+    _, sessions = api("GET", "/v1/auth/sessions", phone["token"])
+    device_id = next(session["id"] for session in sessions["items"] if session["current"])
+    devices.click()
+    expect(current).to_be_visible(timeout=WAIT)
+    other = page.get_by_role("button", name=re.compile("Android phone"))
+    expect(other).to_be_visible(timeout=6000)
+    shot(page, "26b-devices")
+    other.click()
+    page.get_by_role("button", name="Keep signed in").click()
+    api("GET", "/v1/me", phone["token"])
+    other.click()
+    confirm = page.get_by_role("button", name="Sign it out")
+    context.set_offline(True)
+    expect(confirm).to_be_disabled()
+    shot(page, "26c-confirm-device")
+    audit(page, "offline sign-out confirmation")
+    context.set_offline(False)
+
+    def drop_reply(route):
+        reply = route.fetch()
+        assert reply.status == 204
+        route.abort("connectionreset")
+
+    page.route(base + "/v1/auth/sessions/" + device_id, drop_reply, times=1)
+    confirm.click()
+    expect(current).to_be_visible(timeout=WAIT)
+    expect(other).to_have_count(0)
+    try:
+        api("GET", "/v1/me", phone["token"])
+    except urllib.error.HTTPError as error:
+        assert error.code == 401
+    else:
+        raise AssertionError("other device stayed signed in")
+    api("GET", "/v1/me", token)
+    page.get_by_role("button", name="Done", exact=True).click()
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -1305,10 +1358,7 @@ def field_day(page, context):
     expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
     shot(page, "26-me")
     audit(page, "me")
-    page.get_by_role("button", name="Signed-in devices").click()
-    expect(page.get_by_text("This phone", exact=True)).to_be_visible(timeout=WAIT)
-    shot(page, "26b-devices")
-    page.get_by_role("button", name="Done", exact=True).click()
+    review_devices(page, context)
     step("recover an unsent job after a revoked session and a different technician signing in")
     page.goto(base + "/")
     expect(page.get_by_test_id("new-job")).to_be_visible(timeout=WAIT)

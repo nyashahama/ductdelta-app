@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { describeError } from '@/api/errors';
+import { ApiError, describeError, NetworkError } from '@/api/errors';
 import { listDevices, revokeDevice } from '@/api/endpoints';
 import type { AuthSession } from '@/api/schemas';
 import { useApi } from '@/auth/session';
@@ -20,10 +20,22 @@ export default function Devices() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<AuthSession | null>(null);
-  const devices = useQuery({ queryKey: ['devices'], queryFn: () => listDevices(api), enabled: online, staleTime: 60_000 });
+  const devices = useQuery({ queryKey: ['devices'], queryFn: () => listDevices(api), enabled: online, staleTime: 0 });
   const revoke = useMutation({
-    mutationFn: (id: string) => revokeDevice(api, id),
-    onSuccess: () => {
+    mutationFn: async (id: string) => {
+      try {
+        await revokeDevice(api, id);
+      } catch (error) {
+        // The phone can lose the reply after the server has signed it out.
+        if (!(error instanceof NetworkError || (error instanceof ApiError && error.status === 404))) throw error;
+        const active = await listDevices(api);
+        if (active.items.some(session => session.id === id)) throw error;
+      }
+    },
+    onSuccess: (_, id) => {
+      void queryClient.cancelQueries({ queryKey: ['devices'] });
+      queryClient.setQueryData<{ items: AuthSession[] }>(['devices'], current =>
+        current && { items: current.items.filter(session => session.id !== id) });
       haptics.success();
       toast('Signed out of that device');
       void queryClient.invalidateQueries({ queryKey: ['devices'] });
@@ -43,6 +55,9 @@ export default function Devices() {
       <TopBar title="Devices" onBack={selected ? returnToList : backToProfile} />
       <Screen
         topInset={false}
+        scrollLabel={selected ? 'Device sign-out details' : 'Your devices'}
+        refreshing={devices.isRefetching}
+        onRefresh={online && !selected ? () => void devices.refetch() : undefined}
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={selected ? (
           <>
@@ -59,9 +74,10 @@ export default function Devices() {
               icon="logout"
               tone="danger"
               title={`Sign out ${deviceName(selected.kind, selected.user_agent)}?`}
-              message="This device will need a new code to sign in. Unsent work stays on that device until someone signs in there again."
+              message={online
+                ? 'This device will need a new code. Unsent work stays there until you sign back in.'
+                : 'Reconnect to sign out this device. Your unsent work stays there.'}
             />
-            {!online ? <Banner tone="offline">Connect to sign out this device.</Banner> : null}
             {revoke.error ? <Banner tone="danger">{describeError(revoke.error)}</Banner> : null}
           </>
         ) : !online ? (
