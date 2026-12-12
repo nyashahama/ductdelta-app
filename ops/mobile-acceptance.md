@@ -10,8 +10,8 @@ revision, device, OS, network conditions and result of each run.
 1. Release the matching API first. In particular the phone uses the detailed
    jobs list and search, in-progress jobs first on Day, history by completion
    date, site addresses and revisions, unit lookup by make and serial, manual
-   model IDs,
-   voice symptom preview, equipment checks at start and close, and references
+   model IDs, scoped nameplate and visit photo previews, history access
+   flags, voice symptom preview, equipment checks at start and close, and references
    to earlier answers and proposals during replay. Keep supporting the prior
    app while its users update. See [08 Interfaces](../design/08-interfaces.md).
 2. Use `com.ductdelta.mobile` for both the Android package and iOS bundle.
@@ -56,6 +56,9 @@ without losing the edit.
 | Return from the camera to typed details | Block access, cancel an in-progress scan and cancel a retake. The original edits, label and site stay intact. Complete a replacement scan and check that the old serial does not carry over. |
 | Scroll from Voice, then deliberately hold it | A swipe never opens the microphone. Slide away during a hold or interrupt the gesture. Check that nothing was queued. Hold again and release to send once. A tap or first permission prompt requires a separate send. |
 | Interrupt a diagram download or reach the 250 MB limit | Check for Text saved and the pages marked Text only offline. Read text, retry, check the diagrams, restart and verify that other open jobs kept their pages. |
+| Search the library for a fault with the keyboard open | On a small phone at 150% text, open a saved match above the keyboard. Return to the same query and model. Verify the likely causes and visit shortcut return. |
+| Choose between two long manuals for one unit | Jump to the same page number in each. A missing page must stay missing. Turn one page either way and return to the original search or reading in one step. |
+| Enlarge a saved diagram with a heading near the top | Check the warning first. Double-tap a line, pinch, pan to each edge, use Zoom in twice from the top, then Fit. Check that all controls are visible and the page footer is unobstructed. |
 | Open a service manual and a fault code, then disconnect | Saved text, warnings and downloaded scans remain available. An interrupted scan download can be retried. |
 | Start a diagnosis with a photo and a spoken issue | Check and revise the transcript before starting. Confirm actual speech and upload providers work in staging. Test discard, background interruption and a typed answer. |
 | Reopen Equipment after confirming a scan | Compare the serial with the zoomed nameplate. Interrupt the first request and retry. Disconnect and check that the serial remains visible and the preview requires a connection. |
