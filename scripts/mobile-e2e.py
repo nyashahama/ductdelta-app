@@ -106,8 +106,19 @@ def api(method, path, token, body=None, headers=None):
         method=method,
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "X-App-Version": "1.0.0", **(headers or {})},
     )
-    with urllib.request.urlopen(request, timeout=10) as reply:
-        return reply.headers, json.loads(reply.read() or b"null")
+    # Probes share the technician's allowance with the phone. Follow short
+    # Retry-After responses for reads only. Keep every app response intact.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with urllib.request.urlopen(request, timeout=10) as reply:
+                return reply.headers, json.loads(reply.read() or b"null")
+        except urllib.error.HTTPError as error:
+            if (method != "GET" or error.code != 429 or error.headers.get("Retry-After") != "1"
+                    or time.monotonic() + 1 > deadline):
+                raise
+            error.close()
+            time.sleep(1)
 
 
 def check_stale_conclusion(token, session_id, stale_card_seq):
@@ -878,6 +889,9 @@ def field_day(page, context):
     shot(page, "03a-saved-jobs")
     context.set_offline(False)
     page.get_by_role("button", name="Back", exact=True).click()
+
+    expect(page).to_have_url(base + "/", timeout=WAIT)
+    expect(page.get_by_test_id("new-job")).to_be_visible(timeout=WAIT)
 
     step("keep controls visible when artwork cannot load")
     page.route("**/assets/icons/*", lambda route: route.abort("internetdisconnected"))
