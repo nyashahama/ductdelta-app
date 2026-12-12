@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import SignOut from '@/app/profile/sign-out';
 import Attention from '@/app/sync/attention';
 import SyncStatus from '@/app/sync/index';
+import UpdateRequired from '@/app/update';
 
 const mockRetry = jest.fn();
 const mockRows = jest.fn();
@@ -52,4 +53,20 @@ it('warns when a local change exists before the sync counters catch up', async (
   mockRows.mockReturnValue({ rows: [{ id: 'queued', status: 'pending' }], loaded: true, failed: false, retry: mockRetry });
   await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SignOut /></QueryClientProvider>);
   expect(await screen.findByText('Review unsent work')).toBeTruthy();
+});
+
+it('explains how to keep unsent work through a required update, even before the counters refresh', async () => {
+  const saved = { created_at: '2026-12-02T12:30:00Z' };
+  mockRows.mockReturnValue({ rows: [{ ...saved, status: 'pending' }, { ...saved, status: 'needs_attention' }], loaded: true, failed: false });
+  await render(<UpdateRequired />);
+  expect(screen.getByText(/2 unsent changes/)).toBeTruthy();
+  expect(screen.getByText(/Do not uninstall/)).toBeTruthy();
+});
+
+it('warns about unsent work without confirming a stale queue during an update', async () => {
+  mockRows.mockReturnValue({ rows: [{ created_at: '2026-12-02T12:30:00Z' }], loaded: true, failed: true });
+  await render(<UpdateRequired />);
+  expect(screen.getByText(/Do not uninstall/)).toBeTruthy();
+  expect(screen.getByText(/couldn’t check/i)).toBeTruthy();
+  expect(screen.queryByText(/1 unsent change/)).toBeNull();
 });
