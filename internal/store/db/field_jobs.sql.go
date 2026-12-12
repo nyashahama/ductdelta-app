@@ -226,6 +226,7 @@ WITH ranked AS (
         SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
         WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
           AND (strpos(lower(s.name), lower($9)) > 0
+            OR strpos(lower(s.address), lower($9)) > 0
             OR strpos(lower(a.manufacturer_text), lower($9)) > 0
             OR strpos(lower(a.model_text), lower($9)) > 0
             OR strpos(lower(a.serial), lower($9)) > 0)

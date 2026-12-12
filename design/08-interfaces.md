@@ -19,7 +19,11 @@
   match in the caller’s company. Supply both values together, each 1–100
   characters. Trim surrounding whitespace. Ignore case for the manufacturer
   and require the exact serial. The other filters and cursor still apply.
-- `GET /v1/jobs?q=…` searches the caller's accessible visits by site name,
+- A unit includes its site name, optional street address and site version.
+  `site_version` changes when a site is edited independently of the unit.
+  `GET /v1/assets?q=…` matches site names and addresses as well as the
+  manufacturer, model and serial.
+- `GET /v1/jobs?q=…` searches the caller's accessible visits by site name, address,
   work order, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 200 characters. Apply assignment, asset and
   status filters before the existing cursor. Blank queries list all matches.

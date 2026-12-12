@@ -59,6 +59,8 @@ type AssetRecord struct {
 	AssetInput
 	EquipmentModel *EquipmentModel `json:"equipment_model"`
 	SiteName       string          `json:"site_name"`
+	SiteAddress    *string         `json:"site_address"`
+	SiteVersion    int             `json:"site_version"`
 	HasManuals     bool            `json:"has_manuals"`
 	ExternalRef    *string         `json:"external_ref"`
 	Version        int             `json:"version"`

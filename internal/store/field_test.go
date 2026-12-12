@@ -148,7 +148,8 @@ func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
 	f := openFieldTest(t)
 	ctx := t.Context()
 	siteID, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5cd1")
-	site := domain.SiteInput{ID: siteID, Name: "Synthetic site"}
+	address := "25 Cedar Road, Suite 32"
+	site := domain.SiteInput{ID: siteID, Name: "Synthetic site", Address: &address}
 	if _, created, err := f.app.CreateSite(ctx, f.tech, site); err != nil || !created {
 		t.Fatalf("site created = %t, %v", created, err)
 	}
@@ -160,13 +161,13 @@ func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
 	serial := "A-741"
 	input := domain.AssetInput{ID: first, SiteID: siteID, ManufacturerText: "Trane", ModelText: "YSC", Serial: &serial}
 	saved, created, err := f.app.CreateAsset(ctx, f.tech, input)
-	if err != nil || !created || saved.SiteName != site.Name || saved.HasManuals {
+	if err != nil || !created || saved.SiteName != site.Name || saved.SiteAddress == nil || *saved.SiteAddress != address || saved.SiteVersion != 1 || saved.HasManuals {
 		t.Fatalf("new asset = %+v, %t, %v", saved, created, err)
 	}
 	if _, created, err := f.app.CreateAsset(ctx, f.tech, input); err != nil || created {
 		t.Fatalf("asset retry created = %t, %v", created, err)
 	}
-	for _, query := range []string{"synthetic", "tRaNe", "ysc", "A-74"} {
+	for _, query := range []string{"synthetic", "tRaNe", "ysc", "A-74", "CEDAR ROAD"} {
 		found, err := f.app.Assets(ctx, f.tech, domain.AssetFilter{Query: query, Limit: 50})
 		if err != nil || len(found) != 1 || found[0].ID != first {
 			t.Errorf("find unit by %q: got %d matches, %v", query, len(found), err)
@@ -543,7 +544,8 @@ func TestJobSearchUsesTheWholeAssignmentAndPreservesScope(t *testing.T) {
 	ctx := t.Context()
 	siteID := mustSiteID(t, "01999724-7596-7707-8a20-fd53f31d5cd1")
 	assetID := mustAssetID(t, "01999724-7596-7707-8a20-fd53f31d5cd2")
-	if _, _, err := f.app.CreateSite(ctx, f.tech, domain.SiteInput{ID: siteID, Name: "Glasshouse Hotel"}); err != nil {
+	address := "21 Garden Lane"
+	if _, _, err := f.app.CreateSite(ctx, f.tech, domain.SiteInput{ID: siteID, Name: "Glasshouse Hotel", Address: &address}); err != nil {
 		t.Fatal(err)
 	}
 	serial := "Z-481"
@@ -577,6 +579,7 @@ func TestJobSearchUsesTheWholeAssignmentAndPreservesScope(t *testing.T) {
 		count int
 		want  domain.JobID
 	}{
+		{f.tech, "  Garden LANE  ", 1, linked.ID}, {f.other, address, 0, domain.JobID{}},
 		{f.tech, "  House hotel  ", 1, linked.ID}, {f.tech, "aurora", 1, linked.ID},
 		{f.tech, "arc-68", 1, linked.ID}, {f.tech, "z-48", 1, linked.ID},
 		{f.tech, "fan", 2, domain.JobID{}}, {f.tech, "WO_45", 1, noUnit.ID},
@@ -587,6 +590,14 @@ func TestJobSearchUsesTheWholeAssignmentAndPreservesScope(t *testing.T) {
 		if err != nil || len(got) != tc.count || (!tc.want.IsZero() && got[0].ID != tc.want) {
 			t.Errorf("search %q as %s returned %+v, %v", tc.query, tc.actor.Role, got, err)
 		}
+	}
+	rows, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Query: address, Limit: 1, Details: true})
+	if err != nil || len(rows) != 1 || rows[0].Details == nil || rows[0].Details.Asset == nil {
+		t.Fatalf("visit at matching address = %+v, %v", rows, err)
+	}
+	unit := rows[0].Details.Asset
+	if unit.SiteAddress == nil || *unit.SiteAddress != address || unit.SiteVersion != 1 {
+		t.Fatalf("visit location = %+v", unit)
 	}
 	first, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Query: " fan ", Limit: 1})
 	if err != nil || len(first) != 1 {

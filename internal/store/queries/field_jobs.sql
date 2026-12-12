@@ -35,6 +35,7 @@ WITH ranked AS (
         SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
         WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
           AND (strpos(lower(s.name), lower(sqlc.arg(query))) > 0
+            OR strpos(lower(s.address), lower(sqlc.arg(query))) > 0
             OR strpos(lower(a.manufacturer_text), lower(sqlc.arg(query))) > 0
             OR strpos(lower(a.model_text), lower(sqlc.arg(query))) > 0
             OR strpos(lower(a.serial), lower(sqlc.arg(query))) > 0)

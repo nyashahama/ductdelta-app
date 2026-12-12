@@ -268,7 +268,8 @@ func fieldAsset(row db.GetFieldAssetRow) domain.AssetRecord {
 			EquipmentModelID: fieldID[domain.EquipmentModelID](a.EquipmentModelID), ManufacturerText: a.ManufacturerText, ModelText: a.ModelText,
 			Serial: nullableFieldText(a.Serial), Refrigerant: nullableFieldText(a.Refrigerant), Voltage: nullableFieldText(a.Voltage),
 		},
-		SiteName: row.SiteName, HasManuals: row.HasManuals, ExternalRef: nullableFieldText(a.ExternalRef), Version: int(a.Version),
+		SiteName: row.SiteName, SiteAddress: nullableFieldText(row.SiteAddress), SiteVersion: int(row.SiteVersion),
+		HasManuals: row.HasManuals, ExternalRef: nullableFieldText(a.ExternalRef), Version: int(a.Version),
 	}
 	if a.NameplatePhotoKey.Valid {
 		key := domain.UploadKey(a.NameplatePhotoKey.String)
