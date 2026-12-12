@@ -31,6 +31,10 @@ function eventLabel(body: Record<string, unknown>): MutationLabel {
   if (kind === 'reading') {
     const quantity = QuantitySchema.safeParse(payload.quantity);
     detail = quantity.success ? quantityText(quantity.data) : null;
+  } else if (kind === 'correction') {
+    const replacement = record(payload.replacement);
+    const quantity = QuantitySchema.safeParse(replacement.quantity);
+    detail = quantity.success ? quantityText(quantity.data) : text(replacement.text) ?? text(replacement.choice);
   } else if (kind === 'answer') {
     detail = text(payload.choice) ?? text(payload.text);
   } else if (kind === 'note') {
@@ -84,7 +88,7 @@ export function describeMutation(row: Pick<OutboxRow, 'method' | 'path' | 'body_
 }
 
 /** Why the server refused it, and what that means for the technician. */
-export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_error'> & Partial<Pick<OutboxRow, 'path' | 'server_current'>>): string {
+export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_error'> & Partial<Pick<OutboxRow, 'path' | 'server_current' | 'body_json'>>): string {
   if (row.last_error?.startsWith('file_missing:')) {
     return 'The photo or recording is missing from this phone. Add it again from the visit.';
   }
@@ -93,6 +97,10 @@ export function describeProblem(row: Pick<OutboxRow, 'last_status_code' | 'last_
     case 412:
       if (row.path === '/v1/assets' && row.last_status_code === 409 && row.server_current) {
         return 'A unit with this manufacturer and serial number is already on file. Check the site below. Copy any pending report before dropping changes, then choose the existing unit on the job.';
+      }
+      if (row.last_error?.startsWith('invalid_transition:') && row.path?.endsWith('/events') &&
+          row.body_json && parseBody({ body_json: row.body_json }).kind === 'correction') {
+        return 'The diagnosis changed. Review the saved result before correcting it again. This edit stays on your phone until you discard it.';
       }
       if (row.path?.endsWith('/close')) {
         return 'The server couldn’t apply this report. Check the job and unit before recording the repair again. You can copy the report below.';

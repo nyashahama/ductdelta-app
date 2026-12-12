@@ -425,6 +425,10 @@ stateDiagram-v2
      with their original unit and preserve free text and part numbers exactly.
      Keep the details control in place when opening the card. Place the full
      value below its label so a lead can read it on a narrow phone.
+   - For a stale correction, show the technician's value and unit or
+     answer. Allow copying it and returning to the same diagnosis for
+     review. Keep the refused edit until explicitly discarded. Do not
+     offer to retry the stale write.
    - Use warning feedback on failed copy, retry, discard or sign-out.
      If copying fails, the technician can select the text in the details.
 

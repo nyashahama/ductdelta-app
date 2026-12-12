@@ -23,7 +23,8 @@ jest.mock('@/offline/DataProvider', () => ({
 jest.mock('@/auth/session', () => ({
   useSignedIn: () => ({ user: { id: 'tech', name: 'Tech' } }), useSession: () => ({ signOut: mockLeave }),
 }));
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), router: {} }));
+const mockDismissTo = jest.fn();
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), router: { dismissTo: (target: unknown) => mockDismissTo(target) } }));
 jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
@@ -41,6 +42,8 @@ jest.mock('react-native-reanimated', () => ({
 
 beforeEach(() => {
   mockRetry.mockReset();
+  mockCopy.mockReset();
+  mockDismissTo.mockReset();
   mockToast.mockReset();
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
 });
@@ -79,6 +82,27 @@ it('warns about unsent work without confirming a stale queue during an update', 
   expect(screen.getByText(/Do not uninstall/)).toBeTruthy();
   expect(screen.getByText(/couldn’t check/i)).toBeTruthy();
   expect(screen.queryByText(/1 unsent change/)).toBeNull();
+});
+
+it('recovers the refused correction and opens that diagnosis without replaying stale input', async () => {
+  const change = {
+    id: 'edit', status: 'needs_attention', last_status_code: 409, created_at: '2026-12-02T12:30:00Z',
+    last_error: 'invalid_transition: The diagnosis has moved on since this was sent.',
+    path: '/v1/sessions/visit/events', resource_id: 'visit',
+    body_json: JSON.stringify({ kind: 'correction', payload: { replacement: { quantity: { value: 3.1, unit: 'uF' } } } }),
+  };
+  mockRows.mockReturnValue({ rows: [change], loaded: true, failed: false });
+  mockCopy.mockResolvedValueOnce(true);
+  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  expect(screen.getByText('3.1 µF')).toBeTruthy();
+  expect(screen.getByText(/Review the saved result/)).toBeTruthy();
+  expect(screen.queryByTestId('attention-retry')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy correction' }));
+  expect(mockCopy).toHaveBeenCalledWith('3.1 µF');
+  expect(mockToast).toHaveBeenCalledWith('Correction copied', 'success');
+  await fireEvent.press(screen.getByRole('button', { name: 'Open diagnosis' }));
+  expect(mockDismissTo).toHaveBeenCalledWith({ pathname: '/session/[id]', params: { id: 'visit' } });
+  expect(mockRetry).not.toHaveBeenCalled();
 });
 
 it('warns if copying the only local copy of a refused note fails', async () => {

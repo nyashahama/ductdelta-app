@@ -55,16 +55,18 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
   const said = serverMessage(row.last_error);
   const body = parseBody(row);
   const note = body.kind === 'note' ? label.detail : null;
+  const correction = body.kind === 'correction' && row.path === `/v1/sessions/${row.resource_id}/events` ? label.detail : null;
   const report = row.path.endsWith('/close') ? reportFields(body.fix_record, dateTime) : [];
   const yours = open ? (report.length ? report : readableFields(body, dateTime)) : [];
 
   async function copyDetails() {
-    const text = note ?? report.map(([label, value]) => `${label}: ${value}`).join('\n');
+    const text = note ?? correction ?? report.map(([label, value]) => `${label}: ${value}`).join('\n');
     if (!text) return;
-    const failed = note ? 'Could not copy the note. Select the text in the details.' : 'Could not copy the report. Select the text in the details.';
+    const kind = note ? 'Note' : correction ? 'Correction' : 'Report';
+    const failed = `Could not copy the ${kind.toLowerCase()}. Select the text in the details.`;
     try {
       const copied = await Clipboard.setStringAsync(text, { android: { isSensitive: true } });
-      toast(copied ? (note ? 'Note copied' : 'Report copied') : failed, copied ? 'success' : 'warning');
+      toast(copied ? `${kind} copied` : failed, copied ? 'success' : 'warning');
     } catch {
       toast(failed, 'warning');
     }
@@ -124,6 +126,11 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
             testID="attention-retry"
           />
         ) : null}
+        {!retry && correction ? <>
+          {row.last_status_code === 409 && <Button label="Open diagnosis" iconRight="arrow-right" block
+            onPress={() => router.dismissTo({ pathname: '/session/[id]', params: { id: row.resource_id } })} />}
+          <Button label="Copy correction" icon="content-copy" variant="secondary" block onPress={() => void copyDetails()} />
+        </> : null}
         {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyDetails()} block /> : null}
         <Button label={note ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" disabled={busy} onPress={onDiscard} block testID="attention-discard" />
       </View>
