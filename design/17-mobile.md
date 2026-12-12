@@ -739,7 +739,10 @@ Offline, check both the job and report against the saved unit and signed-in
 account. Show the shared summary without a link when no destination is
 available. Indicate when reconnecting will restore access to more details.
 
-Manual results align fault codes and page numbers in the first column. Model filters
+Manual results keep page numbers beside the reference, or below the
+title at large text sizes. Keep the Open manual action inside the cover.
+Show Text saved separately from a complete download and mark pages that
+have only text offline. Retry only the missing scans. Model filters
 apply to both online and saved results. Opening a page offline uses its local image
 or readable text, including when the online page was recently open. Keep the
 warnings and text readable when a scan fails. Offer to retry the scan online,

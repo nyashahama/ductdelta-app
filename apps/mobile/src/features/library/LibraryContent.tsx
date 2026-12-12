@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { describeError, retryableRead } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
@@ -15,7 +15,7 @@ import { Photo } from '@/ui/Photo';
 import { SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 
-import { FaultCodeRow, openPage, ReferenceRow } from './ReferenceRows';
+import { FaultCodeRow, openPage, ReferenceRow, useCompactReferences } from './ReferenceRows';
 
 type Model = { id: string; label: string };
 
@@ -47,6 +47,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const online = useOnline();
   const client = useQueryClient();
   const input = useRef<TextInputInstance>(null);
+  const compact = useCompactReferences();
   const [q, setQ] = useState('');
   const [selection, setModel] = useState<Model | null>(null);
   const model = fixedModel ?? selection;
@@ -69,6 +70,11 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const pages = references.data ?? [];
   const first = pages[0];
   const manualPages = first ? pages.filter((page) => page.document_id === first.document_id) : [];
+
+  const textOnly = manualPages.some(page => !page.has_scan);
+  const full = download?.data === 'full';
+  const incomplete = download?.data === 'partial' || full ||
+    (Platform.OS !== 'web' && download?.data === 'saved' && pages.some(page => !page.has_scan));
 
   const onlineResults = useQuery({
     queryKey: ['library', term, model?.id ?? null],
@@ -121,7 +127,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         />
       )}
       <SearchField input={input} label="Search" testID="library-search" value={q}
-        placeholder={savedOnly ? 'Search saved pages and fault codes' : 'Search codes, parts or a symptom'}
+        placeholder={compact ? (fixedModel ? 'Search manual' : 'Search') : savedOnly ? 'Search saved pages and fault codes' : 'Search codes, parts or a symptom'}
         onFocus={() => setSearchingView(true)} onChange={value => { setQ(value); setSearchingView(true); }} />
       {!fixedModel && (model || quickModels.length > 0) ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} keyboardShouldPersistTaps="handled">
@@ -145,6 +151,14 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           ) : null}
         </View>
       ) : null}
+      {online && download && !download.isError && incomplete && !q.trim() ? (
+        <View>
+          <Banner tone="info" title={full ? 'Offline storage for manuals is full' : 'Some diagrams need a connection'}>
+            {full ? 'Text is saved. This phone keeps diagrams for open jobs. View the rest online.' : 'Page text is saved. Retry to save the missing diagrams on this phone.'}
+          </Banner>
+          <Button label="Retry download" variant="quiet" icon="refresh" loading={download.isFetching} onPress={() => void download.refetch()} />
+        </View>
+      ) : null}
       {q.trim() ? (
         <View style={styles.results}>
           {settled && fallback ? (
@@ -162,16 +176,16 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             <Text variant="title1" accessibilityRole="header">{`${resultCount} ${resultCount === 1 ? 'match' : 'matches'}`}</Text>
           ) : null}
           {offlineMatches?.faultCodes.length ? <Text variant="kicker" tone="secondary">Fault codes</Text> : null}
-          {(onlineMatches?.fault_codes ?? offlineMatches?.faultCodes ?? []).map((code) => <FaultCodeRow key={code.id} code={code} />)}
+          {(onlineMatches?.fault_codes ?? offlineMatches?.faultCodes ?? []).map((code) => <FaultCodeRow compact={compact} key={code.id} code={code} />)}
           {onlineMatches?.parts.map((part) => (
-            <ReferenceRow key={part.id} id={part.page_id} label={part.part_number} number={part.page_number} source={part.document_title} detail={part.description} icon="layers-outline" />
+            <ReferenceRow compact={compact} key={part.id} id={part.page_id} label={part.part_number} number={part.page_number} source={part.document_title} detail={part.description} icon="layers-outline" />
           ))}
           {onlineMatches?.hits.map((page) => (
-            <ReferenceRow key={page.page_id} id={page.page_id} label={page.document_title} number={page.number} detail={page.snippet} icon={referenceIcon(page.kind)} />
+            <ReferenceRow compact={compact} key={page.page_id} id={page.page_id} label={page.document_title} number={page.number} detail={page.snippet} icon={referenceIcon(page.kind)} />
           ))}
           {offlineMatches?.pages.length ? <Text variant="title3">Saved pages</Text> : null}
           {offlineMatches?.pages.map((page) => (
-            <ReferenceRow key={page.id} id={page.id} label={page.document_title} number={page.number} detail={page.snippet} icon="book-open-outline" />
+            <ReferenceRow compact={compact} key={page.id} id={page.id} label={page.document_title} number={page.number} detail={page.snippet} icon="book-open-outline" />
           ))}
           {online && !fixedModel ? <Button label="Change model" variant="secondary" block onPress={() => setPicking(true)} /> : null}
           <Button label="Clear search" variant="quiet" block onPress={leaveSearch} />
@@ -181,27 +195,34 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {!savedOnly && !searchingView ? (
             <>
               <View style={styles.eyebrow}>
-                <Text variant="footnote" tone="secondary" style={[styles.mono, styles.modelLabel]}>{fixedModel ? 'SERVICE MANUAL' : browseModel?.label.toUpperCase() ?? 'MANUALS'}</Text>
-                <Icon name="check-all" size={17} tint={color.verified.text} />
-                <Text variant="footnote" tone="verified">Saved</Text>
+                <Text variant="footnote" tone="secondary" style={[styles.mono, styles.modelLabel]}>{fixedModel ? (compact ? 'MANUAL' : 'SERVICE MANUAL') : browseModel?.label.toUpperCase() ?? 'MANUALS'}</Text>
+                <Icon name={textOnly ? 'text-box-outline' : 'check-all'} size={17} tint={textOnly ? color.text.secondary : color.verified.text} />
+                <Text variant="footnote" tone={textOnly ? 'secondary' : 'verified'}>{textOnly ? 'Text saved' : 'Saved'}</Text>
               </View>
               <PressableScale accessibilityRole="button" accessibilityLabel={`Open ${first.document_title}`} depth={0.985} onPress={() => openPage(first.id)} style={styles.cover}>
                 <View style={styles.coverCopy}>
-                  <Text variant="footnote" style={[styles.mono, styles.onDark]}>{`${manualPages.length} SAVED ${manualPages.length === 1 ? 'PAGE' : 'PAGES'}`}</Text>
+                  <Text variant="footnote" style={[styles.mono, styles.onDark]}>{`${manualPages.length} ${manualPages.length === 1 ? 'PAGE' : 'PAGES'}`}</Text>
                   <Text variant="title2" tone="inverse" numberOfLines={2} adjustsFontSizeToFit>{first.document_title}</Text>
                   <View style={styles.coverLink}>
-                    <Text variant="subhead" tone="inverse">Open manual</Text>
+                    <Text variant="subhead" tone="inverse" style={styles.openLabel}>Open manual</Text>
                     <Icon name="arrow-top-right" size={17} tint="#91F5D0" />
                   </View>
                 </View>
-                <Photo kind="unit" style={styles.coverPhoto} />
+                <Photo kind="unit" style={compact ? styles.compactPhoto : styles.coverPhoto} />
               </PressableScale>
             </>
           ) : null}
           <Text variant="title3" accessibilityRole="header">{!savedOnly && !searchingView && !model && visitModel ? 'For this visit' : 'Available offline'}</Text>
-          {(savedOnly || searchingView || model ? pages : pages.slice(0, 3)).map((page) => (
-            <ReferenceRow key={page.id} id={page.id} label={pageLabels[page.kind] ?? page.document_title} number={page.number} source={page.document_id === first.document_id && !savedOnly ? undefined : page.document_title} icon={referenceIcon(page.kind)} />
-          ))}
+          {(savedOnly || searchingView || model ? pages : pages.slice(0, 3)).map((page) => {
+            const label = pageLabels[page.kind] ?? page.document_title;
+            const noScan = Platform.OS !== 'web' && !page.has_scan;
+            return (
+              <ReferenceRow compact={compact} key={page.id} id={page.id} label={label} number={page.number} icon={referenceIcon(page.kind)}
+                source={page.document_id === first.document_id && !savedOnly ? undefined : page.document_title}
+                accessibilityLabel={noScan ? `${label}, page ${page.number}, text only offline` : undefined}
+                detail={noScan ? 'Text only offline' : undefined} />
+            );
+          })}
           {!savedOnly && !searchingView && !model && pages.length > 3 ? (
             <Button label="View saved pages" variant="quiet" block onPress={() => router.setParams({ saved: '1' })} />
           ) : null}
@@ -270,6 +291,8 @@ const styles = StyleSheet.create({
   cover: { flexDirection: 'row', minHeight: 143, backgroundColor: color.offline.bg, borderRadius: 19, overflow: 'hidden', marginBottom: 18 },
   coverCopy: { flex: 11, padding: 17, gap: 5 },
   coverPhoto: { flex: 10 },
+  compactPhoto: { flex: 5 },
+  openLabel: { flexShrink: 1 },
   coverLink: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 'auto', paddingTop: space.md },
   onDark: { color: '#C6D0E2' },
   thumbnail: { width: 43, height: 43, borderRadius: 13, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },

@@ -1,15 +1,24 @@
 import { router } from 'expo-router';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { FaultCode } from '@/api/schemas';
 import { color, Icon, type IconName, PressableScale, space, Text } from '@/ui';
+
+export function useCompactReferences() {
+  const { width, fontScale } = useWindowDimensions();
+  return width / fontScale < 310;
+}
 
 export function openPage(id: string) {
   Keyboard.dismiss();
   router.push({ pathname: '/page/[id]', params: { id } });
 }
 
-export function ReferenceRow({ id, label, number, icon, detail, source, accessibilityLabel }: { id: string; label: string; number: number; icon: IconName; detail?: string; source?: string; accessibilityLabel?: string }) {
+export function ReferenceRow({ id, label, number, icon, detail, source, accessibilityLabel, compact }: {
+  id: string; label: string; number: number; icon: IconName;
+  detail?: string; source?: string; accessibilityLabel?: string; compact: boolean;
+}) {
+  const page = <Text variant="footnote" tone="secondary" style={styles.mono}>{`p. ${number}`}</Text>;
   return (
     <PressableScale
       depth={0.985}
@@ -23,18 +32,20 @@ export function ReferenceRow({ id, label, number, icon, detail, source, accessib
       </View>
       <View style={styles.flex}>
         <Text variant="bodyStrong">{label}</Text>
+        {compact ? page : null}
         {source ? <Text variant="footnote" tone="secondary">{source}</Text> : null}
         {detail ? <Text variant="subhead" tone="secondary" numberOfLines={3}>{detail}</Text> : null}
       </View>
-      <Text variant="footnote" tone="secondary" style={styles.mono}>{`p. ${number}`}</Text>
+      {compact ? null : page}
       <Icon name="arrow-top-right" size={17} tint={color.text.secondary} />
     </PressableScale>
   );
 }
 
-export function FaultCodeRow({ code }: { code: FaultCode }) {
+export function FaultCodeRow({ code, compact }: { code: FaultCode; compact: boolean }) {
   return (
     <ReferenceRow
+      compact={compact}
       id={code.page_id}
       label={`${code.code} · ${code.meaning}`}
       accessibilityLabel={`Fault code ${code.code}: ${code.meaning}`}
