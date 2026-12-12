@@ -603,7 +603,7 @@ Short confirmations stay clear of the action footer. Keep the background
 opaque throughout so the next screen cannot wash out the message.
 Dismiss the message when leaving its screen. When cancelling a job or
 ending a diagnosis takes the technician back, confirm that action on
-the destination screen and clear it on the next move.
+the destination screen only, then clear it on the next move.
 Use the same confirmation for all addresses. Count elapsed time while
 the technician reads email in another app. Respect the server's retry
 time for requesting and verifying separately. A wait for one address

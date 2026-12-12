@@ -1,5 +1,5 @@
 import { usePathname } from 'expo-router';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, {
   FadeIn,
@@ -146,9 +146,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // A confirmation must not cover the next screen's controls. Only carry
   // it across a route change when the action itself leaves the screen.
-  useLayoutEffect(() => {
-    setToast(current => current?.destination === 'next' ? { ...current, destination: 'current' } : null);
-  }, [path]);
+  const [previousPath, setPreviousPath] = useState(path);
+  if (path !== previousPath) {
+    setPreviousPath(path);
+    if (toast) setToast(toast.destination === 'next' ? { ...toast, destination: 'current' } : null);
+  }
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
@@ -168,7 +170,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      {toast ? (
+      {toast?.destination === 'current' ? (
         <View
           pointerEvents="none"
           style={[styles.toast, { top: insets.top + space.sm }]}

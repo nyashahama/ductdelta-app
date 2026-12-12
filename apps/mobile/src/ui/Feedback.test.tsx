@@ -37,6 +37,7 @@ it('allows the destination to confirm a job action once', async () => {
   mockPath = '/job/32';
   const view = await render(provider());
   await fireEvent.press(screen.getByText('Cancel job'));
+  expect(screen.queryByText('Job cancelled')).toBeNull();
   mockPath = '/';
   await view.rerender(provider());
   expect(screen.getByText('Job cancelled')).toBeVisible();
