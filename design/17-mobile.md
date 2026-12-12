@@ -90,6 +90,12 @@ src/app/
     choice to send or discard. Leaving the step, backgrounding the app or
     an interruption stops recording without sending. Denied access offers
     Settings and an exit. A technician can always continue without voice.
+    Before starting a diagnosis, let the technician review and correct
+    a recording’s transcript, append it to the reported issue or replace it.
+    Never start from a recording alone. Show that audio will be attached
+    and let the technician remove it while keeping the approved text.
+    Reuse an uploaded clip when retrying transcription on this screen.
+    Discarding or leaving deletes the temporary local copy.
   - Network state (`@react-native-community/netinfo` or `expo-network`): offline banner & sync trigger.
   - **Explicitly NOT requested:** location/GPS (`NSLocation*`, `ACCESS_FINE_LOCATION` omitted; `10-security.md`).
 - **Build-time configuration (`src/config.ts`):** `EXPO_PUBLIC_API_URL` is the API origin
@@ -97,7 +103,8 @@ src/app/
   origin (the e2e harness proxies `/v1/` to the server).
   `EXPO_PUBLIC_UPDATE_URL` is the store listing the 426 screen opens; without it the
   screen asks the technician to update from their store.
-  Use `com.ductdelta.mobile` on both platforms. The EAS production profile
+  Use `com.ductdelta.mobile` on both platforms. Target iPhones for the
+  initial iOS release (03 §Supported devices). The EAS production profile
   reads the public address from the production environment at build time.
   Reject a missing origin, HTTP, localhost, embedded credentials, API paths
   and a prefilled preview email in release builds. On web, ignore the phone

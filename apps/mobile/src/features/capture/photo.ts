@@ -43,17 +43,17 @@ export async function pickPhoto(): Promise<CapturedPhoto | null> {
   return preparePhoto(asset.uri, asset.width, asset.height);
 }
 
-/** Uploads straight away, for features that need the key now (nameplate reading). */
-export async function uploadNow(api: ApiClient, photo: AttachmentInput, signal?: AbortSignal): Promise<string> {
+/** Upload immediately for identification or a diagnosis that needs a connection. */
+export async function uploadNow(api: ApiClient, file: Omit<AttachmentInput, 'localRef'>, signal?: AbortSignal): Promise<string> {
   if (signal?.aborted) throw new Error('Upload cancelled.');
-  const slot = await createUpload(api, { kind: photo.kind, content_type: photo.contentType, bytes: photo.bytes }, signal);
+  const slot = await createUpload(api, { kind: file.kind, content_type: file.contentType, bytes: file.bytes }, signal);
   if (signal?.aborted) throw new Error('Upload cancelled.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120_000);
   const cancel = () => controller.abort();
   signal?.addEventListener('abort', cancel);
   try {
-    await uploadFile(photo.localUri, slot.put_url, slot.required_headers, controller.signal);
+    await uploadFile(file.localUri, slot.put_url, slot.required_headers, controller.signal);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);

@@ -38,7 +38,7 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'GET', path: '/v1/me' },
   { method: 'GET', path: '/v1/sites', query: ['q', 'cursor', 'limit'] },
   { method: 'POST', path: '/v1/sites' },
-  { method: 'GET', path: '/v1/assets', query: ['site_id', 'q', 'cursor', 'limit'] },
+  { method: 'GET', path: '/v1/assets', query: ['site_id', 'q', 'manufacturer', 'serial', 'cursor', 'limit'] },
   { method: 'POST', path: '/v1/assets' },
   { method: 'POST', path: '/v1/assets/identify' },
   { method: 'GET', path: '/v1/assets/{id}' },
@@ -49,6 +49,7 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'PATCH', path: '/v1/jobs/{id}' },
   { method: 'POST', path: '/v1/jobs/{id}/cancel' },
   { method: 'POST', path: '/v1/jobs/{id}/close' },
+  { method: 'POST', path: '/v1/jobs/{id}/symptom-transcript' },
   { method: 'POST', path: '/v1/sessions' },
   { method: 'GET', path: '/v1/sessions/{id}' },
   { method: 'POST', path: '/v1/sessions/{id}/events' },
@@ -109,6 +110,9 @@ export const getJob = (api: ApiClient, id: string, signal?: AbortSignal) => api.
 
 export const getSession = (api: ApiClient, id: string, signal?: AbortSignal) =>
   api.get(`/v1/sessions/${id}`, SessionWithEventsSchema, { signal });
+export const transcribeSymptom = (api: ApiClient, job: string, asset: string, key: string, signal: AbortSignal) =>
+  api.post(`/v1/jobs/${job}/symptom-transcript`, { expected_asset_id: asset, audio_key: key },
+    z.object({ text: z.string().trim().min(1), confidence: z.number().min(0).max(1) }), { signal });
 export const startSession = (
   api: ApiClient,
   body: { id: string; job_id: string; expected_asset_id: string; symptom: string; source: 'typed' | 'voice'; audio_key?: string; photo_keys?: string[] },

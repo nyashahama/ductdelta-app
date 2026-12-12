@@ -9,10 +9,12 @@ import { startSession } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { SessionWithEvents } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { voiceSupported } from '@/config';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
+import { VoiceIssue } from '@/features/jobs/VoiceIssue';
 import { cardEvent } from '@/features/session/events';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -29,6 +31,7 @@ export default function StartDiagnosis() {
   const queryClient = useQueryClient();
   const online = useOnline();
   const [symptom, setSymptom] = useState<string | null>(null);
+  const [audioKey, setAudioKey] = useState<string | null>(null);
   const [photos, setPhotos] = useState<CapturedPhoto[]>([]);
   useTemporaryPhotos(photos);
   const [camera, setCamera] = useState(false);
@@ -80,7 +83,7 @@ export default function StartDiagnosis() {
         job_id: job.id,
         expected_asset_id: assetId,
         symptom: trimmed,
-        source: 'typed',
+        ...(audioKey ? { source: 'voice' as const, audio_key: audioKey } : { source: 'typed' as const }),
         ...(keys.length ? { photo_keys: keys } : {}),
       }, controller.signal);
       if (controller.signal.aborted) return;
@@ -156,6 +159,14 @@ export default function StartDiagnosis() {
         <Text variant="display" accessibilityRole="header">Confirm the issue</Text>
         <TextField label="Reported symptom" value={text} editable={stage === 'idle'}
           onChangeText={value => { setConfirmed(job.asset_id ?? null); setSymptom(value); }} multiline maxLength={4000} placeholder="Describe what you see and hear" testID="symptom" style={styles.symptom} />
+        {audioKey ? (
+          <ListRow icon="microphone-outline" title="Recording attached" subtitle="Remove recording and keep the text"
+            onPress={stage === 'idle' ? () => setAudioKey(null) : undefined} />
+        ) : voiceSupported && job.asset_id ? (
+          <VoiceIssue key={job.asset_id} job={id} unit={job.asset_id} issue={text}
+            disabled={!online || stage !== 'idle' || camera} onConflict={() => setConflict(true)}
+            onUse={(value, key) => { setConfirmed(job.asset_id ?? null); setSymptom(value); setAudioKey(key); }} />
+        ) : null}
         {asset ? (
           <ListRow
             icon="layers-outline"

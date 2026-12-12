@@ -15,7 +15,10 @@ function clock(ms: number): string {
 }
 
 /** Hold and release to send, or tap to record hands-free with a choice to discard. */
-export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk' }: { onRecorded: (clip: VoiceClip) => void; disabled?: boolean; label?: string }) {
+export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk', issue = false }: {
+  onRecorded: (clip: VoiceClip) => void; disabled?: boolean; label?: string; issue?: boolean;
+}) {
+  const recordingTitle = issue ? 'Recording the issue' : 'Recording voice answer';
   const toast = useToast();
   const { recorder, phase, start, release, send, discard, readyMs } = useVoiceRecorder(disabled, onRecorded);
   const status = useAudioRecorderState(recorder, 200);
@@ -42,9 +45,9 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
         disabled={disabled || phase === 'stopping'}
         depth={0.94}
         accessibilityRole="button"
-        accessibilityLabel={recording ? 'Recording voice answer' : 'Answer by voice'}
+        accessibilityLabel={recording ? recordingTitle : issue ? 'Describe by voice' : 'Answer by voice'}
         accessibilityHint="Tap to record hands-free. Or hold while you talk and release to send."
-        style={[styles.button, recording && styles.buttonOn, disabled && styles.disabled]}
+        style={[styles.button, issue && styles.issue, recording && styles.buttonOn, disabled && styles.disabled]}
         testID="talk"
       >
         <Icon name={recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
@@ -53,14 +56,14 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
         </Text>
       </PressableScale>
       {phase === 'handsFree' || ready ? (
-        <Sheet visible onClose={discard} title={ready ? 'Recording limit reached' : 'Recording voice answer'}>
+        <Sheet visible onClose={discard} title={ready ? 'Recording limit reached' : recordingTitle}>
           <Text variant="display" align="center" style={styles.tabular}>{clock(ready ? readyMs : status.durationMillis)}</Text>
-          <Button label="Send recording" onPress={send} block size="large" />
+          <Button label={issue ? 'Transcribe recording' : 'Send recording'} onPress={send} block size="large" />
           <Button label="Discard recording" onPress={discard} block variant="quiet" />
         </Sheet>
       ) : null}
       {phase === 'blocked' ? (
-        <Sheet visible onClose={discard} title="Microphone access is off" subtitle="Allow microphone access in Settings to record a voice answer. You can also continue without voice.">
+        <Sheet visible onClose={discard} title="Microphone access is off" subtitle="Allow microphone access in Settings to record. You can also continue without voice.">
           <Button label="Open settings" onPress={openSettings} block />
           <Button label="Continue without voice" variant="quiet" onPress={discard} block />
         </Sheet>
@@ -105,7 +108,7 @@ function RecordingPill({ durationMs, metering }: { durationMs: number; metering?
 const styles = StyleSheet.create({
   button: {
     flex: 1,
-    minWidth: 45,
+    minWidth: 48,
     minHeight: 55,
     paddingHorizontal: space.sm,
     borderRadius: radius.button,
@@ -114,6 +117,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
   },
+  issue: { flex: 0, flexDirection: 'row', gap: space.sm, backgroundColor: color.bg.surface },
   buttonOn: { backgroundColor: color.danger.solid },
   disabled: { opacity: 0.45 },
   label: { color: color.text.primary },

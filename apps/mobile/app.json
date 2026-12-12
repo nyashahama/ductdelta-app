@@ -10,7 +10,7 @@
     "backgroundColor": "#FFFFFF",
     "ios": {
       "bundleIdentifier": "com.ductdelta.mobile",
-      "supportsTablet": true,
+      "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false
       }
@@ -73,7 +73,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Record a voice answer for your visit. Hold and release to send, or tap to record hands-free and choose Send or Discard.",
+          "microphonePermission": "DuctDelta records your description of an issue or a voice answer and sends it for transcription. You can also type.",
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": false
         }
