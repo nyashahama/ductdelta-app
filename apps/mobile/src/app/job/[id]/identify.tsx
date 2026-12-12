@@ -10,6 +10,7 @@ import { identifyAsset } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { AssetIdentification, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { MatchingUnit } from '@/features/assets/MatchingUnit';
 import { NameplatePhoto } from '@/features/assets/NameplatePhoto';
 import { matchesScan } from '@/features/assets/identification';
 import { useMatchingUnit } from '@/features/assets/useMatchingUnit';
@@ -23,8 +24,7 @@ import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
 import type { Submission, UnitPreview } from '@/offline/outbox';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
-import { equipmentName } from '@/ui/format';
+import { Banner, Button, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
 
 type Phase =
   | { step: 'camera' }
@@ -268,6 +268,7 @@ function Review({
         <View style={styles.spacer48} />
       </View>
       <Screen
+        key={existing ? 'match' : 'form'}
         topInset={false}
         scrollLabel={existing ? 'Matching unit details' : undefined}
         footer={
@@ -292,20 +293,8 @@ function Review({
         {error ? <Banner tone="danger">{error}</Banner> : null}
 
         {existing ? (
-          <Animated.View entering={FadeInDown.duration(260).reduceMotion(ReduceMotion.System)}>
-            <Card style={[styles.existing, reviewedMatch.saved && styles.saved]}>
-              {reviewedMatch.saved
-                ? <Tag label="Saved on this phone" tone="unverified" icon="cloud-off-outline" />
-                : <Tag label="Already on file" tone="verified" icon="check-decagram" />}
-              <Text variant="title3">{equipmentName(existing)}</Text>
-              <Text variant="callout" tone="secondary">
-                {[existing.site_name, existing.serial ? `S/N ${existing.serial}` : null].filter(Boolean).join(' · ')}
-              </Text>
-              {site && (site.kind === 'new' || site.id !== existing.site_id) ? (
-                <Text variant="callout">This job will use the site on file instead of {site.name}.</Text>
-              ) : null}
-            </Card>
-          </Animated.View>
+          <MatchingUnit unit={existing} saved={reviewedMatch.saved} site={site} model={model} photo={photo?.previewUri}
+            checkLabel={!!flag('manufacturer', make) || !!flag('serial', serial)} />
         ) : (
           <>
             <TextField ref={makeInput} label="Manufacturer" returnKeyType="next" onSubmitEditing={() => modelInput.current?.focus()} value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
@@ -361,8 +350,6 @@ const styles = StyleSheet.create({
   reviewRoot: { flex: 1, backgroundColor: color.bg.canvas },
   reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.sm, paddingBottom: space.xs },
   spacer48: { width: 48 },
-  existing: { gap: space.sm, backgroundColor: color.verified.bg },
-  saved: { backgroundColor: color.bg.surface },
   pair: { flexDirection: 'row', gap: space.md },
   flex: { flex: 1 },
 });

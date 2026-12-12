@@ -577,7 +577,10 @@ use that fallback.
 Check a typed or corrected manufacturer and serial against units on file,
 including units saved on the phone when offline. Use the whole manufacturer
 (case-insensitive) and exact serial. Offer to review the matching unit and
-its site before recording a new one. Only explicit confirmation may link it.
+its site before recording a new one. Show its refrigerant and power supply
+when known. Keep the original label available to enlarge on the review
+screen. Flag an uncertain read or a different model before confirmation.
+Only explicit confirmation may link it.
 Keep the technician’s edits when returning to the form. A failed lookup
 must not block offline work. The server enforces uniqueness on sync. For a
 duplicate, show the saved unit and explain how to preserve a queued report.
