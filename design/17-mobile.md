@@ -98,7 +98,10 @@ src/app/
 - **Permissions (`app.json` config plugins):**
   - Camera (`expo-camera`): nameplate & equipment photos.
   - Microphone (`expo-audio`): hold and release to send or tap to record
-    hands-free. Hands-free recording and clips at the time limit require a
+    hands-free. Wait for a completed tap or a deliberate hold before asking
+    for access or recording. A scroll that starts on Voice does neither.
+    Cancel a hold if the finger slides off or lifts before recording starts.
+    Hands-free recording and clips at the time limit require a
     choice to send or discard. Leaving the step, backgrounding the app or
     an interruption stops recording without sending. Denied access offers
     Settings and an exit. A technician can always continue without voice.

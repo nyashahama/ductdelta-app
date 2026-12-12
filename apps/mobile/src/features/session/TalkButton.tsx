@@ -1,5 +1,5 @@
 import { useAudioRecorderState } from 'expo-audio';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
@@ -22,7 +22,6 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
   const toast = useToast();
   const { recorder, phase, start, release, send, discard, readyMs } = useVoiceRecorder(disabled, onRecorded);
   const status = useAudioRecorderState(recorder, 200);
-  const touched = useRef(false);
   const recording = phase === 'holding' || phase === 'handsFree';
   const ready = phase === 'ready';
 
@@ -35,24 +34,23 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
     <>
       {phase === 'holding' ? <RecordingPill durationMs={status.durationMillis} metering={status.metering} /> : null}
       <PressableScale
-        onPressIn={() => { touched.current = true; start(); }}
-        onPressOut={release}
-        onPress={() => {
-          // Some accessibility actions activate the control without a touch sequence.
-          if (!touched.current) start(true);
-          touched.current = false;
-        }}
+        delayLongPress={400}
+        onLongPress={() => start()}
+        onPress={() => start(true)}
+        // Press-out also fires when a scroll takes over or the finger slides away.
+        onPressOut={event => release(event.nativeEvent.touches.length !== 0)}
+        onTouchCancel={() => release(true)}
         disabled={disabled || phase === 'stopping'}
         depth={0.94}
         accessibilityRole="button"
         accessibilityLabel={recording ? recordingTitle : issue ? 'Describe by voice' : 'Answer by voice'}
-        accessibilityHint="Tap to record hands-free. Or hold while you talk and release to send."
+        accessibilityHint="Tap to record hands-free. When holding, release to send or slide away to cancel."
         style={[styles.button, issue && styles.issue, recording && styles.buttonOn, disabled && styles.disabled]}
         testID="talk"
       >
         <Icon name={recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
         <Text variant="footnote" style={[styles.label, recording && styles.labelOn]} chrome numberOfLines={1}>
-          {recording ? 'Release' : phase === 'starting' ? 'Starting' : label}
+          {recording ? 'Send' : phase === 'starting' ? 'Wait' : label}
         </Text>
       </PressableScale>
       {phase === 'handsFree' || ready ? (
@@ -98,7 +96,7 @@ function RecordingPill({ durationMs, metering }: { durationMs: number; metering?
       <View style={styles.level}>
         <View style={[styles.levelFill, { width: `${Math.round(level * 100)}%` }]} />
       </View>
-      <Text variant="footnote" tone="inverse" chrome>
+      <Text variant="footnote" tone="inverse" chrome style={styles.instruction}>
         {remaining < 10_000 ? `${Math.ceil(remaining / 1000)} s left` : 'Release to send'}
       </Text>
     </Animated.View>
@@ -124,20 +122,21 @@ const styles = StyleSheet.create({
   labelOn: { color: color.text.inverse },
   pill: {
     position: 'absolute',
-    left: space.xl,
-    right: space.xl,
+    left: 0,
+    right: 0,
     bottom: '100%',
     marginBottom: space.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
+    gap: space.sm,
     backgroundColor: color.offline.bg,
     borderRadius: radius.pill,
-    paddingHorizontal: space.xl,
+    paddingHorizontal: space.lg,
     paddingVertical: space.md,
   },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#FF5C4D' },
   tabular: { fontVariant: ['tabular-nums'] },
-  level: { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.2)', overflow: 'hidden' },
+  instruction: { flexShrink: 1, textAlign: 'right' },
+  level: { flex: 1, minWidth: 16, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.2)', overflow: 'hidden' },
   levelFill: { height: '100%', borderRadius: 3, backgroundColor: '#FFFFFF' },
 });

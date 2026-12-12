@@ -8,7 +8,6 @@ import { haptics, useToast } from '@/ui';
 
 const voicePreset = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 64_000, isMeteringEnabled: true };
 const minMs = 700;
-const tapMs = 400;
 // Let the user decide what to do with a full clip before the 120 s native limit.
 export const maxSeconds = 118;
 
@@ -19,7 +18,6 @@ type Action = 'discard' | 'send' | 'review';
 type Take = {
   deliver: (clip: VoiceClip) => void;
   interrupt: () => void;
-  pressedAt: number;
   asking: boolean;
   recording: boolean;
   handsFree: boolean;
@@ -146,7 +144,12 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
       if (take.discarded) return;
       await recorder.prepareToRecordAsync();
       if (take.discarded) {
-        await recorder.stop();
+        const uri = recorder.uri;
+        try {
+          await recorder.stop();
+        } finally {
+          if (uri) deleteFiles([uri]);
+        }
         return;
       }
       recorder.record({ forDuration: 120 });
@@ -167,7 +170,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
   function start(handsFree = false) {
     if (current.current || !focused.current || disabled) return;
     const take: Take = {
-      deliver: onRecorded, pressedAt: Date.now(), asking: false, recording: false, discarded: false, stopping: false, handsFree,
+      deliver: onRecorded, asking: false, recording: false, discarded: false, stopping: false, handsFree,
       interrupt: () => {
         void finish(take, 'discard');
         toast('Recording interrupted. Try again or type your answer.', 'warning');
@@ -178,16 +181,12 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
     void begin(take);
   }
 
-  function release() {
+  function release(cancelled: boolean) {
     const take = current.current;
-    if (!take || take.stopping || take.clip || take.handsFree || take.discarded) return;
-    // Measure the gesture independently of time in the system permission dialog.
-    if (!take.recording || Date.now() - take.pressedAt < tapMs) {
-      take.handsFree = true;
-      if (take.recording) setPhase('handsFree');
-    } else {
-      void finish(take, 'send');
-    }
+    if (!take || take.clip || take.handsFree || take.discarded) return;
+    // A hold must never turn into hands-free recording after the finger lifts.
+    if (!cancelled && !take.recording) toast('Hold until recording starts, or tap to record hands-free.', 'info');
+    void finish(take, cancelled || !take.recording ? 'discard' : 'send');
   }
 
   function send() {

@@ -49,9 +49,48 @@ afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); jest.clearAllMoc
 
 async function tapVoice() {
   const button = screen.getByTestId('talk');
-  await fireEvent(button, 'pressIn');
-  await fireEvent(button, 'pressOut');
+  await fireEvent.press(button);
 }
+
+const lifted = { nativeEvent: { touches: [] } };
+const moving = { nativeEvent: { touches: [{}] } };
+
+it('does not ask for permission or record when a scroll begins on Voice', async () => {
+  await render(<TalkButton onRecorded={mockSend} />);
+  const button = screen.getByTestId('talk');
+  await fireEvent(button, 'pressIn');
+  await fireEvent(button, 'pressOut', moving);
+  expect(mockCheck).not.toHaveBeenCalled();
+  expect(mockRecord).not.toHaveBeenCalled();
+  await tapVoice();
+  expect(screen.getByText('Send recording')).toBeTruthy();
+});
+
+it('discards a held clip when the finger drags away instead of releasing', async () => {
+  await render(<TalkButton onRecorded={mockSend} />);
+  const button = screen.getByTestId('talk');
+  await fireEvent(button, 'longPress');
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  await fireEvent(button, 'pressOut', moving);
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  expect(screen.queryByText('Send recording')).toBeNull();
+});
+
+it('cancels an unfinished start on release instead of recording after the finger lifts', async () => {
+  let resume!: () => void;
+  mockRecorder.prepareToRecordAsync.mockReturnValueOnce(new Promise<void>(resolve => { resume = resolve; }));
+  await render(<TalkButton onRecorded={mockSend} />);
+  const button = screen.getByTestId('talk');
+  await fireEvent(button, 'longPress');
+  await fireEvent(button, 'pressOut', lifted);
+  await act(async () => resume());
+  expect(mockRecord).not.toHaveBeenCalled();
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  expect(mockSend).not.toHaveBeenCalled();
+});
 
 it('gives a hands-free recording an explicit send and discard choice', async () => {
   await render(<TalkButton onRecorded={mockSend} />);
@@ -69,18 +108,15 @@ it('gives a hands-free recording an explicit send and discard choice', async () 
 });
 
 it('sends a held answer once on release and recovers from a failed stop', async () => {
-  const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
   await render(<TalkButton onRecorded={mockSend} />);
   const button = screen.getByTestId('talk');
   mockStop.mockRejectedValueOnce(new Error('interruption'));
-  await fireEvent(button, 'pressIn');
-  now.mockReturnValue(2400);
-  await fireEvent(button, 'pressOut');
+  await fireEvent(button, 'longPress');
+  await fireEvent(button, 'pressOut', lifted);
   expect(mockSend).not.toHaveBeenCalled();
   expect(mockMode).toHaveBeenLastCalledWith({ allowsRecording: false });
-  await fireEvent(button, 'pressIn');
-  now.mockReturnValue(3800);
-  await fireEvent(button, 'pressOut');
+  await fireEvent(button, 'longPress');
+  await fireEvent(button, 'pressOut', lifted);
   expect(mockSend).toHaveBeenCalledTimes(1);
   expect(mockSend).toHaveBeenCalledWith(mockClip);
 });
@@ -128,7 +164,7 @@ it('never starts a recording when permission resolves after leaving', async () =
   mockCheck.mockResolvedValueOnce({ granted: false, canAskAgain: true });
   mockPermission.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve({ granted: true }); }));
   const view = await render(<TalkButton onRecorded={mockSend} />);
-  await fireEvent(screen.getByTestId('talk'), 'pressIn');
+  await tapVoice();
   await view.unmount();
   await act(async () => allow());
   expect(mockRecord).not.toHaveBeenCalled();
