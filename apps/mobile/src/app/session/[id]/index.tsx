@@ -18,7 +18,7 @@ import { answersCurrentCard, leadingHypothesis } from '@/features/session/model'
 import { ProgressFeed } from '@/features/session/ProgressFeed';
 import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingInstrument';
 import { useReadingDraft } from '@/features/session/readingDraft';
-import { adjustReading, checkReading, parseReading, readingInputText, unitLabel } from '@/features/session/units';
+import { adjustReading, checkReading, maxReadingDigits, parseReading, readingInputText, unitLabel } from '@/features/session/units';
 import { EarlierReading } from '@/features/session/EarlierReading';
 import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
 import { responseText, StepHistory } from '@/features/session/StepHistory';
@@ -423,7 +423,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
         >
           {instrument && card.safety.length > 0 ? <View style={styles.instrumentSafety}><SafetyNote card={card} /></View> : null}
-          {instrument ? <ReadingInstrument card={card} reading={quantity} saved={!!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
+          {instrument ? <ReadingInstrument card={card} reading={quantity} draft={draft} saved={!!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
           <View style={[styles.content, compact && styles.compact, instrument && styles.answerPanel, { paddingBottom: insets.bottom + 16 }]}>
             {error ? <Banner tone="danger" title="That answer was not accepted">{error}</Banner> : null}
             {draftError ? <Banner tone="danger" title="Couldn’t save the reading draft">Keep this screen open until you record the reading.</Banner> : null}
@@ -440,6 +440,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                       <Button label="Enter value" icon="keyboard-outline" variant="secondary" style={[styles.flex, { paddingHorizontal: 8 }]} size="large" onPress={() => setSheet('reading')} testID="enter-reading" />
                       <RoundAction icon="plus" label="Increase reading" onPress={() => adjust(1)} testID="reading-plus" />
                     </View>
+                    {quantityCheck?.kind === 'invalid' && <Text tone="danger" accessibilityRole="alert">
+                      {`Use up to ${maxReadingDigits} digits before recording.`}
+                    </Text>}
                     {quantityCheck?.kind === 'incompatible' && card.expected && <Text variant="callout" tone="danger" accessibilityRole="alert">
                       {`Choose ${unitLabel(card.expected.unit)} or a compatible unit before recording.`}
                     </Text>}

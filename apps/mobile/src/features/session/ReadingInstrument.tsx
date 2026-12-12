@@ -4,7 +4,7 @@ import type { Quantity, StoredStepCard } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
 import { color, Icon, Text } from '@/ui';
 
-import { expectedIn, formatNumber, preferredUnit, readingGauge, readingInputText, unitLabel } from './units';
+import { expectedIn, formatNumber, gaugeMark, preferredUnit, readingGauge, readingInputText, unitLabel } from './units';
 
 const dial = {
   aqua: '#91F5D0',
@@ -13,6 +13,14 @@ const dial = {
   steel: '#CAD7F1',
   orange: '#FF6B29',
 };
+
+/** Reserve space for the unit. Tracking must shrink with the numerals,
+ * or a long series of zeroes runs together. */
+export function readoutStyle(value: string, space: number, maxSize: number, fontScale: number) {
+  const fit = space / Math.max(1, value.length * 0.67);
+  const fontSize = Math.min(maxSize, Math.max(14, fit) / fontScale);
+  return { fontSize, letterSpacing: -fontSize * 0.035 };
+}
 
 export function rangeText(expected: NonNullable<StoredStepCard['expected']>) {
   const range = expected.tolerance === undefined
@@ -38,7 +46,7 @@ function CompactScale({ gauge }: { gauge: NonNullable<ReturnType<typeof readingG
       <View style={styles.meta}>
         {Array.from({ length: 6 }, (_, i) => (
           <Text key={i} maxFontSizeMultiplier={1} variant="footnote" style={styles.light}>
-            {formatNumber(minimum + (maximum - minimum) * i / 5)}
+            {gaugeMark(minimum + (maximum - minimum) * i / 5)}
           </Text>
         ))}
       </View>
@@ -46,9 +54,10 @@ function CompactScale({ gauge }: { gauge: NonNullable<ReturnType<typeof readingG
   );
 }
 
-export function ReadingInstrument({ card, reading, saved, previous }: {
+export function ReadingInstrument({ card, reading, draft, saved, previous }: {
   card: StoredStepCard;
   reading: Quantity | null;
+  draft?: { text: string; unit: Quantity['unit'] } | null;
   saved: boolean;
   previous?: string;
 }) {
@@ -58,13 +67,15 @@ export function ReadingInstrument({ card, reading, saved, previous }: {
   const scale = size / 354;
   const { tenant } = useSignedIn();
   const target = card.expected && preferredUnit(card.expected.unit, tenant.unit_system);
-  const gauge = readingGauge(card.expected, reading, reading?.unit ?? target ?? undefined);
+  const unit = draft?.unit ?? reading?.unit;
+  const gauge = readingGauge(card.expected, reading, unit ?? target ?? undefined);
   const point = (fraction: number, radius: number) => {
     const angle = Math.PI * (1 + fraction);
     return { x: size / 2 + Math.cos(angle) * radius * scale, y: (188 + Math.sin(angle) * radius) * scale };
   };
   const marker = gauge && gauge.marker !== null ? point(gauge.marker, 173) : null;
-  const value = reading ? readingInputText(reading.value) : '—';
+  const value = draft?.text ?? (reading ? readingInputText(reading.value) : '—');
+  const unitSpace = unit ? 12 * unitLabel(unit).length * fontScale + 12 : 0;
   const status = previous ? `Was ${previous}` : saved ? 'Draft saved' : null;
 
   return (
@@ -77,8 +88,8 @@ export function ReadingInstrument({ card, reading, saved, previous }: {
       {compact ? <>
         <View style={[styles.inline, { justifyContent: 'center' }]}>
           <Text variant="display2" tone="inverse" testID="instrument-value" numberOfLines={1} adjustsFontSizeToFit
-            style={[styles.value, { fontSize: Math.min(60, 285 / value.length) }]}>{value}</Text>
-          {reading && <Text variant="headline" style={styles.light}>{unitLabel(reading.unit)}</Text>}
+            style={[styles.value, readoutStyle(value, width - 32 - unitSpace, 60, fontScale)]}>{value}</Text>
+          {unit && <Text variant="headline" style={styles.light}>{unitLabel(unit)}</Text>}
         </View>
         {gauge && <CompactScale gauge={gauge} />}
         {gauge?.status && <Text variant="smallStrong" tone="inverse" align="center">{gauge.status}</Text>}
@@ -98,15 +109,16 @@ export function ReadingInstrument({ card, reading, saved, previous }: {
             })}
             {Array.from({ length: 6 }, (_, index) => {
               const { x, y } = point(index / 5, 120);
-              return <Text key={index} style={[styles.axis, { left: x - 27, top: y - 9 }]} maxFontSizeMultiplier={1}>{formatNumber(gauge.minimum + (gauge.maximum - gauge.minimum) * index / 5)}</Text>;
+              return <Text key={index} style={[styles.axis, { left: x - 27, top: y - 9 }]} maxFontSizeMultiplier={1}>{gaugeMark(gauge.minimum + (gauge.maximum - gauge.minimum) * index / 5)}</Text>;
             })}
             {marker ? <View style={[styles.marker, { left: marker.x - 7, top: marker.y - 7, backgroundColor: gauge.outside ? dial.orange : dial.aqua }]} /> : null}
           </View>
         ) : null}
         <View style={[styles.amount, { top: (gauge ? 103 : 8) * scale }]}>
           <View style={styles.inline}>
-            <Text variant="display2" tone="inverse" testID="instrument-value" numberOfLines={1} style={[styles.value, { fontSize: Math.min(78 * scale, 245 / Math.max(1, value.length) / fontScale), lineHeight: 84 * scale }]}>{value}</Text>
-            {reading ? <Text variant="headline" style={styles.light}>{unitLabel(reading.unit)}</Text> : null}
+            <Text variant="display2" tone="inverse" testID="instrument-value" numberOfLines={1} adjustsFontSizeToFit
+              style={[styles.value, readoutStyle(value, size - 136 - unitSpace, 78 * scale, fontScale), { lineHeight: 84 * scale }]}>{value}</Text>
+            {unit ? <Text variant="headline" style={styles.light}>{unitLabel(unit)}</Text> : null}
           </View>
           {gauge?.status ? <Text variant="subhead" tone="inverse" align="center" style={styles.bold}>{gauge.status}</Text> : null}
         </View>
@@ -130,7 +142,7 @@ const styles = StyleSheet.create({
   axis: { position: 'absolute', color: dial.ghost, fontFamily: 'Geist-500', fontSize: 13, lineHeight: 18, textAlign: 'center', width: 54 },
   marker: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
   amount: { position: 'absolute', left: 40, right: 40, alignItems: 'center', gap: 0 },
-  value: { fontFamily: 'Geist-600', letterSpacing: -4, flexShrink: 1 },
+  value: { fontFamily: 'Geist-600', flexShrink: 1 },
   light: { color: dial.ghost, fontFamily: 'Geist-600', flexShrink: 1 },
   bold: { fontFamily: 'Geist-600' },
   expected: { justifyContent: 'center', minHeight: 24 },

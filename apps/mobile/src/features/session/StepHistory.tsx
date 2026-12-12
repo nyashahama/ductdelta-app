@@ -62,10 +62,10 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: {
               {effective?.kind === 'photo' ? (
                 <VisitPhoto eventId={effective.eventId} kind="step" />
               ) : <View style={styles.answer}>
-                <Icon name={look.icon} size={16} tint={color.text.muted} />
-                <Text variant="bodyStrong" style={styles.flex}>
-                  {responseText(effective, tenant.unit_system)}
-                </Text>
+                <View style={styles.result}>
+                  <Icon name={look.icon} size={16} tint={color.text.muted} />
+                  <Text variant="bodyStrong" style={styles.value}>{responseText(effective, tenant.unit_system)}</Text>
+                </View>
                 {correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
               </View>}
               {previous ? (
@@ -94,8 +94,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start', paddingVertical: space.xs },
   number: { width: 28, height: 28, borderRadius: 14, backgroundColor: color.bg.sunken, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
   bold: { fontWeight: '700' },
-  text: { flex: 1, gap: 2 },
-  answer: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  flex: { flex: 1 },
+  text: { flex: 1, minWidth: 0, gap: 2 },
+  answer: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: space.xs },
+  result: { flexDirection: 'row', alignItems: 'center', flexGrow: 1, maxWidth: '100%', gap: space.xs },
+  value: { flexShrink: 1, minWidth: 0 },
   more: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: touch.min },
 });

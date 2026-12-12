@@ -1,4 +1,4 @@
-import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, formatNumber, preferredUnit, parseReading, pressKey, readingGauge } from './units';
+import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, formatNumber, gaugeMark, preferredUnit, parseReading, pressKey, readingGauge } from './units';
 
 describe('reading checks mirror internal/domain/reading.go', () => {
   it.each([
@@ -121,6 +121,16 @@ describe('formatNumber', () => {
 });
 
 describe('reading gauge', () => {
+  it('keeps the six scale marks distinct for a large resistance without rounding the result', () => {
+    const gauge = readingGauge({ value: 10.5, tolerance: 1.5, unit: 'ohm' }, { value: 1e12, unit: 'ohm' })!;
+    expect(gauge.status).toBe('999999999988 Ω high');
+    expect(Array.from({ length: 6 }, (_, i) => gaugeMark(gauge.minimum + (gauge.maximum - gauge.minimum) * i / 5)))
+      .toEqual(['0', '200G', '400G', '600G', '800G', '1T']);
+    expect(gaugeMark(24.5)).toBe('24.5');
+    expect(gaugeMark(135000)).toBe('135k');
+    expect(gaugeMark(4500000)).toBe('4.5M');
+  });
+
   it('shows the expected band and the reading relative to it on one scale', () => {
     const gauge = readingGauge({ value: 80, tolerance: 40, unit: 'Pa' }, { value: 165, unit: 'Pa' });
     expect(gauge).toMatchObject({ minimum: 0, maximum: 200, expectedBand: [0.2, 0.6], marker: 0.825, status: '45 Pa high' });

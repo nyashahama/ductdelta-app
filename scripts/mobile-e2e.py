@@ -2210,7 +2210,21 @@ def field_day(page, context):
     assert readout.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "reading clipped"
     expect(page.get_by_test_id("record-reading")).to_contain_text("-0.00001234")
     expect(page.get_by_test_id("record-reading")).to_be_disabled()
-    for _ in "-0.00001234":
+    # Do not let an excess digit turn a long entry into a shorter result.
+    for key in "5678901":
+        page.get_by_test_id(f"key-{key}").click()
+    excess = "-0.000012345678901"
+    expect(readout).to_have_text(excess)
+    expect(page.get_by_test_id("record-reading")).to_contain_text("Use up to 15 digits")
+    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    page.get_by_role("button", name="Back to diagnosis", exact=True).click()
+    instrument = page.get_by_test_id("instrument-value")
+    expect(instrument).to_have_text(excess)
+    assert instrument.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "long draft clipped"
+    expect(page.get_by_test_id("record-instrument")).to_have_count(0)
+    page.get_by_test_id("enter-reading").click()
+    expect(readout).to_have_text(excess)
+    for _ in excess:
         page.get_by_test_id("key-back").click()
     for key in ("2", ".", "1"):
         page.get_by_test_id(f"key-{key}").click()

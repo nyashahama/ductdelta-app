@@ -95,7 +95,8 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   const fontSize = valueWidth && text ? Math.max(14, Math.min(maxFont, (valueWidth - 65) / (text.length * (2 / 3) * fontScale))) : maxFont;
 
   const measurement = `${text} ${unitLabel(unit)}`;
-  const shortAction = largeText && (measurement.length > 6 || width / fontScale < 205);
+  const shortAction = (largeText && (measurement.length > 6 || width / fontScale < 205))
+    || (measurement.length > 14 && width / fontScale < 370);
   const verb = check.kind === 'impossible' ? 'Invalid' : title ? 'Save' : 'Record';
   const action = value === null || shortAction ? `${verb} reading` : `${verb}${check.kind === 'impossible' ? ' ·' : ''} ${measurement}`;
 
@@ -132,11 +133,15 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
 
   // Reserve the comparison row before the first digit. Moving the decimal
   // point under a gloved finger can change the order of magnitude.
+  const statusWidth = short && !stacked ? Math.floor((width - 64) * 0.42) : undefined;
+  const abbreviated = statusWidth && gauge?.status && gauge.status.length * 7.5 * fontScale > statusWidth - 17;
+  const comparison = abbreviated ? (gauge.result === 'below' ? 'Low' : gauge.result === 'above' ? 'High' : 'In range') : gauge?.status;
   const status = gauge ? (
-    <View style={[styles.status, { minHeight: Math.max(tight ? 20 : 24, Math.ceil((short ? 17 : 20) * fontScale) + 1) }]}>
+    <View style={[styles.status, statusWidth ? { width: statusWidth, justifyContent: 'flex-end' } : null, { minHeight: Math.max(tight ? 20 : 24, Math.ceil((short ? 17 : 20) * fontScale) + 1) }]}>
       {gauge.status && <>
         <View style={[styles.dot, { backgroundColor: gauge.outside ? '#FF6B29' : '#91F5D0' }]} />
-        <Text variant={short ? 'footnote' : 'subhead'} tone="inverse" style={[styles.strong, styles.difference]}>{gauge.status}</Text>
+        <Text variant={short ? 'footnote' : 'subhead'} tone="inverse" accessibilityLabel={gauge.status}
+          style={[styles.strong, styles.difference]}>{comparison}</Text>
       </>}
     </View>
   ) : null;

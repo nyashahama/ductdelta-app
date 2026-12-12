@@ -1124,7 +1124,12 @@ increment must retain the reading’s decimal precision.
 A tap on Record while a new value
 is still being drawn must never send the previous reading. The expected
 value and an available range comparison stay beside the reading. Reserve
-space for the comparison. Show warnings below the keypad without shifting
+space for the comparison. On a short screen with a long difference, show
+High or Low. Keep the full difference on the instrument and in the
+accessible name. Abbreviate the scale marks where needed, never the
+reading. Keep the entered digits, including unfinished decimals, visible on
+Day and the instrument. In the log, let Correct wrap below a long value.
+Show warnings below the keypad without shifting
 the keys. Bring an unusual value and its confirmation into view on request.
 Require a fresh confirmation after any change to the digits or unit. On a compact
 phone all twelve keys fit with the readout at standard text size, including

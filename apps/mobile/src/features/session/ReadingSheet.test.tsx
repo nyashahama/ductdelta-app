@@ -4,6 +4,7 @@ import { Dimensions } from 'react-native';
 
 import type { StoredStepCard } from '@/api/schemas';
 
+import { ReadingInstrument } from './ReadingInstrument';
 import { EnterReading, ReadingSheet } from './ReadingSheet';
 
 const card: StoredStepCard = {
@@ -119,6 +120,15 @@ it('shows the full resistance on the meter and confirmation before submission', 
   await fireEvent.press(confirm);
   await fireEvent.press(screen.getByTestId('record-reading'));
   expect(submit).toHaveBeenCalledWith({ value: 1e12, unit: 'ohm' }, true);
+});
+
+it('keeps the typed precision and unit visible on an unfinished instrument', async () => {
+  const unfinished = { unit: 'degC', text: '0.123456789012345' } as const;
+  const view = await render(<ReadingInstrument card={card} draft={unfinished} reading={null} saved />);
+  expect(screen.getByTestId('instrument-value')).toHaveTextContent(unfinished.text);
+  expect(screen.getByText('°C')).toBeVisible();
+  await view.rerender(<ReadingInstrument card={card} draft={{ unit: 'degC', text: '2.00' }} reading={{ unit: 'degC', value: 2 }} saved />);
+  expect(screen.getByTestId('instrument-value')).toHaveTextContent('2.00');
 });
 
 it('blocks an overlong entry until the technician corrects it', async () => {

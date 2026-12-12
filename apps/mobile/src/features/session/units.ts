@@ -157,6 +157,17 @@ export function formatNumber(value: number): string {
   return String(Math.round(value * 1000) / 1000);
 }
 
+/** Abbreviate only the marks on the ruler. The measured number and unit
+ * always use the full quantity. */
+export function gaugeMark(value: number) {
+  const magnitude = Math.abs(value);
+  if (magnitude < 10_000) return formatNumber(value);
+  const [scale, prefix] = magnitude >= 1e12 ? [1e12, 'T'] as const
+    : magnitude >= 1e9 ? [1e9, 'G'] as const
+    : magnitude >= 1e6 ? [1e6, 'M'] as const : [1e3, 'k'] as const;
+  return Number((value / scale).toPrecision(3)) + prefix;
+}
+
 /** Matches domain.Quantity.Convert for the alternate units offered on the keypad. */
 export function readingIn(quantity: Quantity, target: Unit): number | null {
   if (quantity.unit === target) return quantity.value;
@@ -215,6 +226,7 @@ export function readingGauge(source: StoredStepCard['expected'], reading: Quanti
     maximum,
     expectedBand: [position(low), position(high)] as const,
     marker: converted === null ? null : position(converted),
+    result,
     status,
     outside,
   };

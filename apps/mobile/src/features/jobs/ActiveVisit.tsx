@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { JobDetail } from '@/api/schemas';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { visitPreview } from '@/features/session/model';
+import { readoutStyle } from '@/features/session/ReadingInstrument';
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
 import { SafetyNote } from '@/features/session/StepCardView';
@@ -68,6 +69,9 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const value = draft ? parseReading(draft.text) : null;
   const reading = draft && value !== null ? { value, unit: draft.unit } : null;
   const gauge = readingGauge(card?.expected, reading, reading?.unit);
+  const numberWidth = Math.min(width, 720) - (small || width < 375 ? 60 : 82)
+    - (draft ? unitLabel(draft.unit).length * 10 * fontScale + 14 : 0);
+  const scaleFits = gauge && draft && reading && fontScale < 1.4 && draft.text.length <= 6 && numberWidth >= 141 + draft.text.length * 14;
   const stamp = draft?.savedAt ?? events.at(-1)?.created_at;
   const sync = useSyncState();
   const offline = !online || sync.phase === 'offline';
@@ -153,13 +157,14 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
               : <Tag tone="brand" label={concluded ? 'Ready' : 'In progress'} />}
           </View>
           <Text variant={small ? 'title3' : 'title2'}>{preview.title}</Text>
-          {failed ? <Text tone="secondary">Couldn’t check for a draft on this phone.</Text> : draft && reading ? <>
+          {failed ? <Text tone="secondary">Couldn’t check for a draft on this phone.</Text> : draft ? <>
             <View style={[styles.reading, small && { minHeight: 50 }]}>
-              <Text variant="display" numberOfLines={1} adjustsFontSizeToFit style={styles.shrink}>{draft.text}</Text>
+              <Text variant="display" numberOfLines={1} adjustsFontSizeToFit
+                style={[styles.shrink, readoutStyle(draft.text, numberWidth - (scaleFits ? 141 : 0), 36, fontScale)]}>{draft.text}</Text>
               <Text variant="smallStrong" tone="secondary">{unitLabel(draft.unit)}</Text>
-              {card?.expected && fontScale < 1.4 && draft.text.length <= 6 && <Scale gauge={gauge} />}
+              {scaleFits && <Scale gauge={gauge} />}
             </View>
-            <Text variant="smallStrong" tone="secondary">{gauge?.status?.replace(/ high$/, ' above the expected range').replace(/ low$/, ' below the expected range') ?? 'Saved on this phone'}</Text>
+            <Text variant="smallStrong" tone="secondary">{!reading ? 'Finish entering the reading' : gauge?.status?.replace(/ high$/, ' above the expected range').replace(/ low$/, ' below the expected range') ?? 'Saved on this phone'}</Text>
           </> : <Text tone="secondary">{preview.detail}</Text>}
         </PressableScale>
         <View>
