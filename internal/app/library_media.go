@@ -32,10 +32,18 @@ func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.
 	return image, contentType, nil
 }
 
-// A visit can be read by a lead as well as the original technician. Keep
+// Unit and visit evidence can be read by an authorized colleague. Keep
 // the viewer's permissions separate from the recorded uploader, and never
 // create a new reference or pin a new digest while viewing evidence.
-func (s *Library) readVisitPhoto(ctx context.Context, viewer auth.Principal, uploader domain.UserID, key domain.UploadKey) ([]byte, string, error) {
+func (s *Library) readReferencedPhoto(ctx context.Context, viewer auth.Principal, uploader domain.UserID, key domain.UploadKey) ([]byte, string, error) {
+	// Each image can decode to 32 megapixels. Bound all previews together,
+	// separately from the diagnostic steps technicians are waiting on.
+	select {
+	case s.photoReads <- struct{}{}:
+		defer func() { <-s.photoReads }()
+	default:
+		return nil, "", &domain.RateLimitError{RetryAfter: time.Second}
+	}
 	data, slot, _, err := s.readMedia(ctx, viewer, uploader, key, "photo", media.MaxPhotoBytes)
 	if err != nil {
 		return nil, "", err

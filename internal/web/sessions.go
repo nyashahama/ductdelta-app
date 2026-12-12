@@ -191,10 +191,7 @@ func (s sessionRoutes) photo(w http.ResponseWriter, r *http.Request, p auth.Prin
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", contentType)
-	_, _ = w.Write(image)
+	writePrivatePhoto(w, image, contentType)
 	return nil
 }
 

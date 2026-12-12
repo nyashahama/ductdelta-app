@@ -172,6 +172,20 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 	return detail, err
 }
 
+// GetNameplate resolves the original uploader from the confirmed unit. The
+// caller provides only an asset ID. Session and unattached uploads stay private.
+func (f *Field) GetNameplate(ctx context.Context, actor auth.Principal, id domain.AssetID) (domain.UploadKey, domain.UserID, error) {
+	var key string
+	var uploader pgtype.UUID
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		return fieldNotFound(tx.QueryRow(ctx, `SELECT u.key, u.uploaded_by
+			FROM assets a JOIN uploads u ON u.tenant_id = a.tenant_id AND u.key = a.nameplate_photo_key
+			WHERE a.id = $1 AND u.kind = 'photo' AND u.referenced_at IS NOT NULL
+			  AND u.purged_at IS NULL AND u.uploaded_by IS NOT NULL`, pgUUID(id)).Scan(&key, &uploader))
+	})
+	return domain.UploadKey(key), domain.UserID(uploader.Bytes), err
+}
+
 func (f *Field) ListAssets(ctx context.Context, actor auth.Principal, filter domain.AssetFilter) ([]domain.AssetRecord, error) {
 	items := []domain.AssetRecord{}
 	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {

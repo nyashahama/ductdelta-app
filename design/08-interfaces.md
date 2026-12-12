@@ -90,7 +90,7 @@ client's types are generated from or tested against it.
 | Health | `/healthz`, `/readyz` |
 | Auth | `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/sign-out`, `/v1/auth/sessions[/{id}]`, `/v1/me` |
 | Users (admin) | `/v1/users[/{id}]` |
-| Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/equipment-models` |
+| Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/assets/{id}/nameplate`, `/v1/equipment-models` |
 | Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close` |
 | Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
 | Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
@@ -104,6 +104,11 @@ Check session read access, event membership, original uploader and stored
 digest before serving the image. Return 404 for an absent photo and 429
 with a retry interval if both image processing slots are busy. Use
 `Cache-Control: private, no-store`.
+
+`GET /v1/assets/{id}/nameplate` serves the confirmed equipment label under
+the same image and cache limits. Require permission to read the unit.
+Resolve the referenced upload in the caller's company. A missing unit or
+label returns 404. Never accept an object key from the viewer.
 
 For a single asset, `GET /v1/library/prefetch` returns the visible unit's
 `equipment_model_id` with the pages and codes for that model. Hold the model

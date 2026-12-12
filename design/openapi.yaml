@@ -467,6 +467,21 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /v1/assets/{id}/nameplate:
+    get:
+      tags: [assets]
+      operationId: getAssetNameplate
+      summary: View the confirmed nameplate of an accessible unit (UC17)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/PrivatePhoto' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /v1/equipment-models:
     get:
       tags: [assets]
@@ -789,14 +804,7 @@ paths:
           description: Position in the symptom photos, or 1 for a single photo event.
           schema: { type: integer, minimum: 1 }
       responses:
-        '200':
-          description: Oriented image with camera metadata removed.
-          headers:
-            Cache-Control:
-              schema: { type: string, const: 'private, no-store' }
-          content:
-            image/jpeg: {}
-            image/png: {}
+        '200': { $ref: '#/components/responses/PrivatePhoto' }
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -1470,6 +1478,14 @@ components:
       schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
 
   responses:
+    PrivatePhoto:
+      description: Oriented image with camera metadata removed.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: 'private, no-store' }
+      content:
+        image/jpeg: {}
+        image/png: {}
     Problem:
       description: Error (RFC 9457).
       content:

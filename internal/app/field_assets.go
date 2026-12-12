@@ -113,6 +113,23 @@ func (f *Field) Asset(ctx context.Context, actor auth.Principal, id domain.Asset
 	return f.repo.GetAsset(ctx, actor, id)
 }
 
+func (f *Field) Nameplate(ctx context.Context, actor auth.Principal, id domain.AssetID) ([]byte, string, error) {
+	if err := fieldAccess(actor); err != nil {
+		return nil, "", err
+	}
+	key, uploader, err := f.repo.GetNameplate(ctx, actor, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if !validFieldPhoto(actor.TenantID, key) || uploader.IsZero() {
+		return nil, "", domain.ErrNotFound
+	}
+	if f.media == nil {
+		return nil, "", mediaUnavailable()
+	}
+	return f.media.readReferencedPhoto(ctx, actor, uploader, key)
+}
+
 func (f *Field) Assets(ctx context.Context, actor auth.Principal, filter domain.AssetFilter) ([]domain.AssetRecord, error) {
 	if err := fieldAccess(actor); err != nil {
 		return nil, err

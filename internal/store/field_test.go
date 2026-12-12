@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
@@ -15,6 +16,7 @@ import (
 )
 
 type fieldTest struct {
+	pool              *pgxpool.Pool
 	app               *app.Field
 	owner             *pgx.Conn
 	sessions          *store.Sessions
@@ -66,7 +68,7 @@ func openFieldTest(t *testing.T) fieldTest {
 	tech := makeActor("field-tech@example.test", auth.Tech, domain.TenantID{})
 	lead := makeActor("field-lead@example.test", auth.Lead, tech.TenantID)
 	other := makeActor("field-other@example.test", auth.Tech, domain.TenantID{})
-	return fieldTest{app: app.NewField(store.NewField(pool)), owner: owner, sessions: store.NewSessions(pool), tech: tech, lead: lead, other: other}
+	return fieldTest{pool: pool, app: app.NewField(store.NewField(pool)), owner: owner, sessions: store.NewSessions(pool), tech: tech, lead: lead, other: other}
 }
 
 func TestFieldJobsScopeAndCreateReplay(t *testing.T) {

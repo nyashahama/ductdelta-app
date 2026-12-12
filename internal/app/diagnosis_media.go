@@ -10,10 +10,10 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
-// UploadMediaVerifier verifies owned uploads. Only the diagnosis service can
-// resolve another technician's photo after checking access to the visit.
+// UploadMediaVerifier verifies owned uploads. A preview requires the service
+// to resolve the photo and its uploader from an authorized visit or unit.
 type UploadMediaVerifier interface {
-	readVisitPhoto(context.Context, auth.Principal, domain.UserID, domain.UploadKey) ([]byte, string, error)
+	readReferencedPhoto(context.Context, auth.Principal, domain.UserID, domain.UploadKey) ([]byte, string, error)
 	ReadPhoto(context.Context, auth.Principal, domain.UploadKey) ([]byte, string, error)
 	ReadAudio(context.Context, auth.Principal, domain.UploadKey) ([]byte, string, time.Duration, error)
 }
@@ -90,15 +90,7 @@ func (d *Diagnosis) VisitPhoto(ctx context.Context, viewer auth.Principal, sessi
 		if d.media == nil {
 			return nil, "", mediaUnavailable()
 		}
-		// A single image can decode to 32 megapixels. Bound simultaneous
-		// previews separately from the steps technicians are waiting on.
-		select {
-		case d.photoReads <- struct{}{}:
-			defer func() { <-d.photoReads }()
-		default:
-			return nil, "", &domain.RateLimitError{RetryAfter: time.Second}
-		}
-		return d.media.readVisitPhoto(ctx, viewer, *entry.ActorUserID, key)
+		return d.media.readReferencedPhoto(ctx, viewer, *entry.ActorUserID, key)
 	}
 	return nil, "", domain.ErrNotFound
 }

@@ -26,6 +26,7 @@ type FieldRepository interface {
 	CreateAsset(context.Context, auth.Principal, domain.AssetInput) (domain.AssetRecord, bool, error)
 	ConfirmAssetForJob(context.Context, auth.Principal, domain.JobAction, domain.AssetInput) (domain.JobRecord, error)
 	GetAsset(context.Context, auth.Principal, domain.AssetID) (domain.AssetDetail, error)
+	GetNameplate(context.Context, auth.Principal, domain.AssetID) (domain.UploadKey, domain.UserID, error)
 	ListAssets(context.Context, auth.Principal, domain.AssetFilter) ([]domain.AssetRecord, error)
 	UpdateAsset(context.Context, auth.Principal, domain.AssetUpdate) (domain.AssetRecord, error)
 	CreateJob(context.Context, auth.Principal, domain.JobInput, string) (domain.JobRecord, bool, error)

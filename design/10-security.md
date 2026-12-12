@@ -51,9 +51,11 @@
 4. Object keys are `t/{tenant_id}/…`; presigned URLs are issued only after the same
    checks and expire in 10 minutes.
 5. Previewing a visit photo requires access to the session. Resolve the
-   attachment from the saved event. Check the tenant, event author, reference
-   and digest of the upload. Serve only re-encoded pixels, with no redirect
-   to storage and no shared or persistent preview cache.
+   attachment from the saved event and check its author. Previewing a
+   nameplate requires access to the unit. Resolve its confirmed reference
+   from the unit itself. Check the tenant, original uploader, reference
+   and digest. Serve only re-encoded pixels, with no redirect to storage
+   and no shared or persistent preview cache.
 
 ## Sensitive data
 
