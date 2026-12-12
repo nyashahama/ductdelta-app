@@ -686,8 +686,11 @@ record from the saved copies. A refused job also removes its list entries,
 sessions and reports. Cancel older list, search, session and report reads
 that might restore the job. Refresh interrupted reads for visible screens
 and leave a different job’s known sessions and reports alone.
-Keep pending changes, drafts and newer receipts. A
-later network failure must not restore records the server has refused.
+Keep pending changes, drafts and newer receipts. A late detail read must
+not undo a confirmed close or report edit on screen or in the saved copy.
+Keep acknowledged answers and merge streamed steps by sequence, filling any
+gaps from the read. A later network failure must not restore records the
+server has refused.
 If a read fails temporarily and there is no
 offline copy, offer retry. Only confirm a local save once it has succeeded.
 

@@ -1,7 +1,8 @@
 import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query';
 
 import { ContractError, recordUnavailable } from '@/api/errors';
-import type { JobDetail } from '@/api/schemas';
+import type { JobDetail, SessionEvent } from '@/api/schemas';
+import { mergeEvents } from '@/features/session/events';
 
 import { cachedRead, type Cache, type Cached, type JobPage, type VisitKey } from './cache';
 
@@ -35,27 +36,58 @@ function removeFromScreens(client: QueryClient, key: VisitKey) {
   client.setQueriesData<JobDetail[]>({ queryKey: ['saved-visits'] }, jobs => jobs?.filter(keep));
 }
 
-export async function readVisit<T extends { id: string }>(
+type Snapshot = { id: string; version?: number; status?: string; events?: SessionEvent[] };
+
+// Closing a visit can publish a receipt before its job version changes.
+// Session events are append-only. A delayed read can still fill a gap.
+function reconcile<T extends Snapshot>(fresh: T, previous: Cached<T> | undefined, current: Cached<T> | undefined): T {
+  if (!current || current._offline || current.id !== fresh.id) return fresh;
+  if (fresh.events && current.events) {
+    const finished = (value: T) => value.status === 'closed' || value.status === 'abandoned';
+    const ahead = (current.events.at(-1)?.seq ?? 0) > (fresh.events.at(-1)?.seq ?? 0);
+    const header = !finished(fresh) && (finished(current) || ahead) ? current : fresh;
+    return { ...header, events: mergeEvents(fresh.events, current.events) };
+  }
+  const difference = (current.version ?? 0) - (fresh.version ?? 0);
+  return difference > 0 || (difference === 0 && current !== previous) ? current : fresh;
+}
+
+export async function readVisit<T extends Snapshot>(
   cache: Cache, client: QueryClient, key: VisitKey, fetcher: () => Promise<T>,
   signal?: AbortSignal,
 ): Promise<Cached<T>> {
   const [kind, id] = key;
   const table = kind === 'job' ? 'cached_jobs' : 'cached_sessions';
   const startedAt = Date.now();
+  const latest = () => client.getQueryData<Cached<T>>(key);
+  const previous = latest();
+  let snapshot = previous;
+  const current = () => !signal?.aborted && latest() === snapshot;
   try {
-    return await cachedRead<T>(
+    const result = await cachedRead<T>(
       async () => {
         const value = await fetcher();
         if (value.id !== id) throw new ContractError(kind, 'Received a different record');
-        return value;
+        snapshot = latest();
+        return reconcile(value, previous, snapshot);
       },
       () => kind === 'fix-record' ? cache.getDoc<T>(`fix:${id}`) : cache.get<T>(table, id),
       async value => {
-        if (signal?.aborted) return;
-        if (kind === 'fix-record') await cache.putDoc(`fix:${id}`, value);
-        else await cache.put(table, id, value);
+        if (!current()) return;
+        if (kind === 'fix-record') await cache.putDoc(`fix:${id}`, value, current);
+        else await cache.put(table, id, value, current);
       },
     );
+    // A receipt can also commit while this write waits in the SQLite queue.
+    if (result._offline || signal?.aborted || current()) return result;
+    const updated = latest();
+    const merged = reconcile(result, snapshot, updated);
+    if (kind === 'session' && updated?.events && !updated._offline) {
+      // The stream queued its own copy before it knew about a gap this
+      // response filled. Save the union only while that copy is current.
+      await cache.put(table, id, merged, () => !signal?.aborted && latest() === updated).catch(() => undefined);
+    }
+    return merged;
   } catch (error) {
     if (!recordUnavailable(error) || signal?.aborted) throw error;
     // A read started before a reassignment may still return the old job.

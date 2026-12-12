@@ -8,6 +8,7 @@ import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox, type Submission } from './outbox';
 import { saveReceipt } from './receipts';
 import { SyncEngine } from './sync';
+import { readVisit } from './visitRead';
 
 const now = '2026-12-12T12:00:00Z';
 const job: Job = { id: 'j', reported_fault: 'Fan stopped', assigned_to: 'alex', status: 'open', opened_at: now, version: 1 };
@@ -152,6 +153,115 @@ it('retires the recorded reading draft but leaves a draft on a later card alone'
   await cache.putMeta(key, { cardSeq: 4, text: '6' });
   await answer();
   expect(await cache.getMeta(key)).toMatchObject({ cardSeq: 4 });
+});
+
+it('keeps a confirmed close when earlier job and session reads finish after replay', async () => {
+  const { cache, client, replay } = await setup();
+  const open = { ...job, asset_id: asset.id, session, status: 'in_progress', fix_record_ids: [] };
+  await cache.put('cached_jobs', 'j', open);
+  await cache.put('cached_sessions', 's', session);
+  client.setQueryData(['job', 'j'], open);
+  client.setQueryData(['session', 's'], session);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const readingJob = readVisit(cache, client, ['job', 'j'], async () => { await wait; return open; });
+  const readingSession = readVisit(cache, client, ['session', 's'], async () => { await wait; return session; });
+  const reopened = await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
+  expect(client.getQueryData(['job', 'j'])).toMatchObject({ status: 'closed' });
+  release();
+  const [visible, diagnosis] = await Promise.all([readingJob, readingSession]);
+  const closed = { status: 'closed', fix_record_id: 'fix', session: { status: 'closed' } };
+  expect(await reopened.get('cached_jobs', 'j')).toMatchObject(closed);
+  expect(await reopened.get('cached_sessions', 's')).toMatchObject({ status: 'closed' });
+  expect(visible).toMatchObject(closed);
+  expect(diagnosis.status).toBe('closed');
+});
+
+it('retains an acknowledged answer offline when a late session snapshot lacks it', async () => {
+  const { cache, client, replay } = await setup();
+  await cache.put('cached_sessions', 's', session);
+  client.setQueryData(['session', 's'], session);
+  const note = { ...session.events[0], seq: 2, id: 'note', kind: 'note', payload: { v: 1, text: 'Checked the filter' } };
+  const result = await readVisit(cache, client, ['session', 's'], async () => {
+    await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'note' } }, { session, event: note, position: 'pending' });
+    expect(client.getQueryData(['session', 's'])).toMatchObject({ events: [...session.events, note] });
+    return session;
+  });
+  expect((await cache.get<SessionWithEvents>('cached_sessions', 's'))?.events).toEqual([...session.events, note]);
+  expect(result.events).toEqual([...session.events, note]);
+});
+
+it('fills a stream gap from a late read without dropping the following card', async () => {
+  const { cache, client } = await setup();
+  client.setQueryData(['session', 's'], session);
+  const answer = { ...session.events[0]!, seq: 2, id: 'reading', kind: 'reading' as const };
+  const card = { ...session.events[0]!, seq: 3, id: 'stream-3', kind: 'step_card' as const };
+  const result = await readVisit(cache, client, ['session', 's'], async () => {
+    client.setQueryData(['session', 's'], { ...session, step_count: 2, events: [...session.events, card] });
+    return { ...session, events: [...session.events, answer] };
+  });
+  const expected = { ...session, step_count: 2, events: [...session.events, answer, card] };
+  expect(result).toEqual(expected);
+  expect(await cache.get('cached_sessions', 's')).toMatchObject(expected);
+});
+
+it('keeps the recovered event offline when a card is saved as the read waits to write', async () => {
+  const { cache, client } = await setup();
+  client.setQueryData(['session', 's'], session);
+  const answer = { ...session.events[0]!, seq: 2, id: 'answer', kind: 'note' as const };
+  const card = { ...session.events[0]!, seq: 3, id: 'stream-3', kind: 'step_card' as const };
+  const save = cache.put.bind(cache);
+  jest.spyOn(cache, 'put').mockImplementationOnce((...args) => {
+    const read = save(...args);
+    const streamed = { ...session, events: [...session.events, card] };
+    client.setQueryData(['session', 's'], streamed);
+    void save('cached_sessions', 's', streamed);
+    return read;
+  });
+  const result = await readVisit(cache, client, ['session', 's'], async () => ({
+    ...session, events: [...session.events, answer],
+  }));
+  const combined = [...session.events, answer, card];
+  expect(result.events).toEqual(combined);
+  expect((await cache.get<SessionWithEvents>('cached_sessions', 's'))?.events).toEqual(combined);
+});
+
+it('allows a later lead reopen to supersede a close while reading', async () => {
+  const { cache, client } = await setup();
+  client.setQueryData(['job', 'j'], job);
+  const reopened = { ...job, status: 'in_progress', version: 3 };
+  const latest = await readVisit(cache, client, ['job', 'j'], async () => {
+    client.setQueryData(['job', 'j'], { ...job, status: 'closed', version: 2 });
+    return reopened;
+  });
+  expect(latest).toEqual(reopened);
+  expect(await cache.get('cached_jobs', 'j')).toMatchObject(reopened);
+});
+
+it('preserves an edit committed while the old report is waiting to write', async () => {
+  const { cache, client } = await setup();
+  const edited = { ...fix, version: 2, root_cause: 'Worn motor bearing' };
+  client.setQueryData(['fix-record', fix.id], fix);
+  const save = cache.putDoc.bind(cache);
+  jest.spyOn(cache, 'putDoc').mockImplementationOnce((...args) => {
+    // Queue the receipt first. It publishes when its transaction commits.
+    void save('fix:fix', edited).then(() => client.setQueryData(['fix-record', fix.id], edited));
+    return save(...args);
+  });
+  expect(await readVisit(cache, client, ['fix-record', fix.id], async () => fix)).toEqual(edited);
+  expect(await cache.getDoc('fix:fix')).toMatchObject(edited);
+});
+
+it('does not undo a confirmed close when a newer step arrives before the close response', async () => {
+  const { cache, client } = await setup();
+  client.setQueryData(['session', 's'], session);
+  const card = { ...session.events[0]!, seq: 2, id: 'stream-2', kind: 'step_card' as const };
+  const result = await readVisit(cache, client, ['session', 's'], async () => {
+    client.setQueryData(['session', 's'], { ...session, events: [...session.events, card] });
+    return { ...session, status: 'closed' as const };
+  });
+  expect(result).toMatchObject({ status: 'closed', events: [...session.events, card] });
+  expect(await cache.get('cached_sessions', 's')).toMatchObject({ status: 'closed' });
 });
 
 it('never reopens a closed job when an old event is acknowledged again', async () => {

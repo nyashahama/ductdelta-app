@@ -36,9 +36,9 @@ export class Cache {
     return this.store.write(async db => await ownsData(db, this.userId) ? db.getAllAsync<T>(sql, params) : []);
   }
 
-  async put(table: DocumentTable, id: string, payload: unknown): Promise<void> {
+  async put(table: DocumentTable, id: string, payload: unknown, current?: () => boolean): Promise<void> {
     await this.store.transaction(async (db) => {
-      if (!await ownsData(db, this.userId)) return;
+      if (!await ownsData(db, this.userId) || current?.() === false) return;
       await db.runAsync(`INSERT OR REPLACE INTO ${table} (id, payload_json, updated_at) VALUES (?, ?, ?)`, [id, JSON.stringify(payload), new Date().toISOString()]);
     });
   }
@@ -196,9 +196,9 @@ export class Cache {
   }
 
   /** Saves a whole response (a list page, say) under one key. */
-  async putDoc(key: string, payload: object): Promise<void> {
+  async putDoc(key: string, payload: object, current?: () => boolean): Promise<void> {
     await this.store.transaction(async (db) => {
-      if (!await ownsData(db, this.userId)) return;
+      if (!await ownsData(db, this.userId) || current?.() === false) return;
       await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [`doc:${key}`, JSON.stringify({ payload, savedAt: new Date().toISOString() })]);
     });
   }
