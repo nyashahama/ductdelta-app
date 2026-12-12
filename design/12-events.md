@@ -130,6 +130,12 @@ map to messages in `seq` order and are never rewritten:
 | `resumed` | Nothing; the pending turn is simply retried |
 | `superseded_card`, `error`, `abandoned`, `conclusion_accepted` | Not sent |
 
+Results carry the originating card’s `step_number` and the result’s session-local
+`event_seq`. A correction names the original result in `corrects_seq` and uses
+that result’s step number, even if another question is open. Use only the last
+replacement for each original. A correction supplies no answer to another check.
+These labels go into model input only. Stored events and earlier messages stay intact.
+
 Consecutive technician events share one user message. Their text and photos stay in
 event order. The frozen asset context has its own block before the first observation.
 

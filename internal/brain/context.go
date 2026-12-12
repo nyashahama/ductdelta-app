@@ -15,6 +15,7 @@ func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
 	}
 	messages := []llm.TurnMessage{{Role: "user", Text: asset, Cached: true}}
 	previousTurnEnd := 0
+	steps := make(map[int64]json.RawMessage)
 	for _, event := range events {
 		message := llm.TurnMessage{Role: "user"}
 		var payload map[string]json.RawMessage
@@ -23,6 +24,7 @@ func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
 		}
 		switch event.Kind {
 		case domain.EventStepCard:
+			steps[event.Seq] = payload["step_number"]
 			if i := len(messages) - 1; messages[i].Role == "user" {
 				previousTurnEnd = i
 			}
@@ -46,6 +48,7 @@ func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
 			delete(cleaned, "photo_keys")
 			delete(cleaned, "audio_key")
 			delete(cleaned, "key")
+			labelResult(steps, event, cleaned)
 			wire, _ := json.Marshal(cleaned)
 			message.Text = string(event.Kind) + ": " + string(wire)
 		default:
@@ -57,4 +60,24 @@ func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
 		messages[previousTurnEnd].Cached = true
 	}
 	return messages
+}
+
+// A correction can arrive after several more questions. Keep the original
+// prompt prefix stable and identify which earlier result it supersedes.
+func labelResult(steps map[int64]json.RawMessage, event domain.Event, payload map[string]json.RawMessage) {
+	var ref json.RawMessage
+	switch event.Kind {
+	case domain.EventReading, domain.EventAnswer, domain.EventSkip:
+		ref = payload["for_card_seq"]
+		payload["event_seq"], _ = json.Marshal(event.Seq)
+	case domain.EventCorrection:
+		ref = payload["corrects_seq"]
+	default:
+		return
+	}
+	var seq int64
+	if json.Unmarshal(ref, &seq) == nil && steps[seq] != nil {
+		payload["step_number"] = steps[seq]
+		steps[event.Seq] = steps[seq]
+	}
 }

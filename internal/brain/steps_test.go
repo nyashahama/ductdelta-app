@@ -52,6 +52,60 @@ func TestConversationSeparatesTheAssetAndPreviousTechnicianTurn(t *testing.T) {
 	}
 }
 
+func TestConversationIdentifiesTheCorrectedFindingAfterAnotherCheck(t *testing.T) {
+	events := []domain.Event{
+		{Seq: 2, Kind: domain.EventStepCard, Payload: json.RawMessage(`{"step_number":1,"card":{"kind":"test"}}`)},
+		{Seq: 3, Kind: domain.EventReading, Payload: json.RawMessage(`{"v":1,"for_card_seq":2,"quantity":{"value":3.5,"unit":"uF"}}`)},
+		{Seq: 5, Kind: domain.EventStepCard, Payload: json.RawMessage(`{"step_number":2,"card":{"kind":"ask"}}`)},
+		{Seq: 6, Kind: domain.EventAnswer, Payload: json.RawMessage(`{"v":1,"for_card_seq":5,"choice":"Yes"}`)},
+		{Seq: 7, Kind: domain.EventStepCard, Payload: json.RawMessage(`{"step_number":3,"card":{"kind":"inspect"}}`)},
+		{Seq: 8, Kind: domain.EventCorrection, Payload: json.RawMessage(`{"v":1,"corrects_seq":3,"replacement":{"for_card_seq":2,"quantity":{"value":4,"unit":"uF"}}}`)},
+		{Seq: 9, Kind: domain.EventCorrection, Payload: json.RawMessage(`{"v":1,"corrects_seq":3,"replacement":{"for_card_seq":2,"quantity":{"value":4.5,"unit":"uF"}}}`)},
+		{Seq: 10, Kind: domain.EventCorrection, Payload: json.RawMessage(`{"v":1,"corrects_seq":6,"replacement":{"for_card_seq":5,"choice":"No"}}`)},
+	}
+	before := conversation(Context{}, events[:5])
+	after := conversation(Context{}, events)
+	if len(after) != len(events)+1 || len(before) != 6 {
+		t.Fatalf("expected one block per event: %v", after)
+	}
+	for i, original := range before {
+		if after[i].Text != original.Text || after[i].Role != original.Role {
+			t.Fatalf("correction rewrote message %d", i)
+		}
+	}
+	type result struct {
+		Seq         int64 `json:"event_seq"`
+		Step        int   `json:"step_number"`
+		Corrects    int64 `json:"corrects_seq"`
+		Replacement struct {
+			Quantity domain.Quantity `json:"quantity"`
+			Choice   string          `json:"choice"`
+		} `json:"replacement"`
+	}
+	read := func(i int) result {
+		t.Helper()
+		_, raw, ok := strings.Cut(after[i].Text, ": ")
+		var r result
+		if !ok || json.Unmarshal([]byte(raw), &r) != nil {
+			t.Fatalf("bad result: %q", after[i].Text)
+		}
+		return r
+	}
+	reading, answer := read(2), read(4)
+	if reading.Seq != 3 || reading.Step != 1 || answer.Seq != 6 || answer.Step != 2 {
+		t.Fatalf("cannot resolve the original results: %s, %s", after[2].Text, after[4].Text)
+	}
+	for i, value := range []float64{4, 4.5} {
+		correction := read(6 + i)
+		if correction.Corrects != reading.Seq || correction.Step != reading.Step || correction.Replacement.Quantity.Value != value {
+			t.Fatalf("lost reading correction: %+v", correction)
+		}
+	}
+	if correction := read(8); correction.Corrects != answer.Seq || correction.Step != answer.Step || correction.Replacement.Choice != "No" {
+		t.Fatalf("lost answer correction: %+v", correction)
+	}
+}
+
 func TestNextStepUsesToolEvidence(t *testing.T) {
 	calls := 0
 	tool := llm.ToolCall{ID: "call-one", Name: "search_manual", Input: json.RawMessage(`{"query":"synthetic"}`)}
