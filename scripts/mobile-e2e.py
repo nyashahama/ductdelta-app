@@ -891,6 +891,8 @@ def retire_with_unsent_work(page, context):
     page.route(api_routes, disconnected)
     page.goto(base + "/")
     expect(update).to_be_visible(timeout=WAIT)
+    page.goto(base + "/old/visit")
+    expect(update).to_be_visible(timeout=WAIT)
     expect(unsent).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("new-job")).to_have_count(0)
     assert base + "/v1/sync" not in attempted, "replayed work from a retired build"
@@ -923,6 +925,20 @@ def check_empty_day(page):
     page.go_back()
     page.get_by_test_id("assigned-me").click()
     expect(empty).to_be_visible(timeout=WAIT)
+
+
+def check_old_links(page):
+    step("get back to assigned work from an obsolete link without exposing its address")
+    for path in ("/old/visit?site=private-label", "/_sitemap"):
+        page.goto(base + path)
+        back = page.get_by_test_id("return-day")
+        expect(back).to_be_visible(timeout=8000)
+        expect(page.get_by_text("private-label", exact=False)).to_have_count(0)
+        if "visit" in path:
+            shot(page, "03-old-link")
+            audit(page, "old link")
+        back.click()
+        expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
 
 def field_day(page, context):
@@ -1234,6 +1250,7 @@ def field_day(page, context):
     page.get_by_test_id("retry-record").click()
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
 
+    check_old_links(page)
     step("recover from missing records and blocked job reads without navigation history")
     missing = "01999724-7596-7707-8a20-fd53f31d5999"
     for route in ("job/{}/start", "job/{}/close", "job/{}/identify", "job/{}", "session/{}", "session/{}/close", "fix/{}", "asset/{}"):

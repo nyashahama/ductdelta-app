@@ -45,6 +45,7 @@
       [
         "expo-router",
         {
+          "sitemap": false,
           "asyncRoutes": {
             "web": false
           }

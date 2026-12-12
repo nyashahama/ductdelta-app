@@ -696,6 +696,8 @@ edit after a lost reply uses the same idempotency key.
 Open a direct link without previous screens and the back arrow returns to
 Day. Within the app, Back restores the previous screen and its search text.
 Missing or inaccessible records also give a route back to Day.
+An unrecognised link offers the same way back without showing the address
+or internal routes. Sign-in and required updates still take priority.
 After a job, session or report read returns 403, 404 or 410, remove that
 record from the saved copies. A refused job also removes its list entries,
 sessions and reports. Cancel older list, search, session and report reads
