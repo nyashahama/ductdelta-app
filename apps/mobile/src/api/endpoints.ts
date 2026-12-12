@@ -103,7 +103,7 @@ export const searchModels = (api: ApiClient, q: string) =>
 
 export const listJobs = (api: ApiClient, assigned: 'me' | 'anyone', cursor?: string | null, q?: string, signal?: AbortSignal) =>
   api.get('/v1/jobs', pageOf(WorkdayJobSchema), { query: { assigned, cursor, q, include: 'details', limit: 50 }, signal });
-export const getJob = (api: ApiClient, id: string) => api.get(`/v1/jobs/${id}`, JobDetailSchema);
+export const getJob = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/jobs/${id}`, JobDetailSchema, { signal });
 
 export const getSession = (api: ApiClient, id: string, signal?: AbortSignal) =>
   api.get(`/v1/sessions/${id}`, SessionWithEventsSchema, { signal });

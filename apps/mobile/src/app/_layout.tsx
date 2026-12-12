@@ -2,7 +2,7 @@ import '@/features/capture/preview.css';
 
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -13,7 +13,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError, ContractError } from '@/api/errors';
 import { SessionProvider, useSession } from '@/auth/session';
 import { DataProvider } from '@/offline/DataProvider';
-import { color, iconFont, ToastProvider, type } from '@/ui';
+import { color, IconButton, iconFont, ToastProvider, type } from '@/ui';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -92,7 +92,13 @@ function RootNavigator({ ready }: { ready: boolean }) {
     <>
       <StatusBar style="dark" />
       <Stack
-        screenOptions={{
+        screenOptions={({ navigation }) => ({
+          // Preserve native back gestures and buttons. A direct link has
+          // no previous screen. Web also needs an icon bundled for offline use.
+          headerLeft: Platform.OS === 'web' || !navigation.canGoBack() ? ({ canGoBack }) => (
+            <IconButton icon="arrow-left" label={canGoBack ? 'Back' : 'Return to workday'}
+              onPress={() => canGoBack && router.canGoBack() ? router.back() : router.replace('/')} />
+          ) : undefined,
           headerTintColor: color.text.primary,
           headerTitleAlign: 'center',
           headerTitleStyle: { ...type.headline, color: color.text.primary },
@@ -100,7 +106,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
           headerStyle: { backgroundColor: color.bg.canvas },
           headerBackButtonDisplayMode: 'minimal',
           contentStyle: { backgroundColor: color.bg.canvas },
-        }}
+        })}
       >
         <Stack.Protected guard={upgradeRequired}>
           <Stack.Screen name="update" options={{ headerShown: false, gestureEnabled: false }} />

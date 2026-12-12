@@ -21,12 +21,12 @@ function useDayData() {
   const repairs = useRepairIndex();
   const merged = useMergedJobs(jobs.data?.items, rows);
   const { upcoming: scheduled, history } = workday(merged);
-  const ids = [...scheduled.slice(0, 25), ...history.slice(0, 5)].filter(j => !j.local).map(j => j.id);
-  const queries = useJobDetails(ids);
-  const details = new Map(queries.map((q, i) => [ids[i]!, q.data]));
+  const preview = [...scheduled.slice(0, 25), ...history.slice(0, 5)].filter(j => !j.local);
+  const queries = useJobDetails(preview);
+  const details = new Map(queries.map((q, i) => [preview[i]!.id, q.data]));
   useLibraryPrefetch(queries.map(q => q.data?.asset));
   const upcoming = scheduled.map(job => {
-    const detail = details.get(job.id);
+    const detail = details.get(job.id) ?? (job.fix_record_ids ? job : undefined);
     const draftSite = !job.asset_id && !job.pendingAsset ? sites.data?.[job.id]?.name : undefined;
     const session = detail?.session;
     const active = session?.status === 'active' || session?.status === 'concluded';

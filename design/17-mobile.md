@@ -390,7 +390,8 @@ and repair reference on that page, even for visits below the visible list.
 Keep a newer receipt or detail when a delayed page arrives. On older servers
 fetch missing job details individually. Searching and opening History use
 the same scoped records. Loading Day must not spend the API request allowance
-on a separate read of every row.
+on a separate read of every row. On return from the background, refresh
+the workday as a list and keep the currently open visit up to date.
 The other tabs keep a shortcut to the active visit or today’s latest report.
 New job is always available from the dock. Online or offline, a site
 choice is a local draft until equipment is linked. Save the choice with
@@ -470,8 +471,9 @@ Transcript and edit links return to their repair report when opened directly.
 A report from History returns there. Other reports can open the linked job.
 Show transcript events only for the report's own session and job.
 
-Missing or inaccessible records give a route back to Day, including when
-opened from a direct link. If a read fails temporarily and there is no
+Open a direct link without previous screens and the back arrow returns to
+Day. Within the app, Back restores the previous screen and its search text.
+Missing or inaccessible records also give a route back to Day. If a read fails temporarily and there is no
 offline copy, offer retry. Only confirm a local save once it has succeeded.
 
 Day promotes a single actionable visit after a completed report, with its

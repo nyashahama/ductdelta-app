@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import type { ApiClient } from '@/api/client';
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
 import type { Asset, AssetDetail, Job, JobDetail, Page } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
@@ -40,37 +41,41 @@ export function useJobs(assigned: 'me' | 'anyone') {
   return { ...query, data };
 }
 
-export function useJob(id: string | undefined) {
-  const api = useApi();
-  const { cache } = useData();
-  return useQuery({
+function jobQuery(api: ApiClient, cache: Cache, id: string | undefined, listed?: JobListItem) {
+  return {
     queryKey: ['job', id],
-    enabled: !!id,
-    queryFn: () =>
+    // A page already contains each visit. Watch for local receipts, but
+    // refresh these rows together on foreground, reconnect and pull-to-refresh.
+    enabled: !!id && !listed?.local && listed?.fix_record_ids === undefined,
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
       cachedRead<JobDetail>(
-        () => getJob(api, id!),
+        () => getJob(api, id!, signal),
         () => cache.get<JobDetail>('cached_jobs', id!),
         (job) => cache.put('cached_jobs', job.id, job),
       ),
+  };
+}
+
+export function useJob(id: string | undefined) {
+  return useQuery(jobQuery(useApi(), useData().cache, id));
+}
+
+/** Also supports compact responses from servers without expanded lists. */
+export function useJobDetails(jobs: JobListItem[]) {
+  const api = useApi();
+  const { cache } = useData();
+  const results = useQueries({
+    queries: jobs.map(job => ({ ...jobQuery(api, cache, job.id, job), staleTime: 60_000 })),
+  });
+  return results.map(({ data, error }, index) => {
+    const listed = jobs[index]!;
+    const detail = listed.fix_record_ids && (!data || listed.version > data.version) ? listed : data;
+    return { data: detail, error };
   });
 }
 
-/** Details for the jobs on screen: their units, and an offline copy of each. */
-export function useJobDetails(ids: string[]) {
-  const api = useApi();
-  const { cache } = useData();
-  return useQueries({
-    queries: ids.map((id) => ({
-      queryKey: ['job', id],
-      queryFn: () =>
-        cachedRead<JobDetail>(
-          () => getJob(api, id),
-          () => cache.get<JobDetail>('cached_jobs', id),
-          (job) => cache.put('cached_jobs', job.id, job),
-        ),
-      staleTime: 60_000,
-    })),
-  });
+export function useListedJob(job: JobListItem) {
+  return useJobDetails([job])[0]!;
 }
 
 export function useAsset(id: string | null | undefined) {

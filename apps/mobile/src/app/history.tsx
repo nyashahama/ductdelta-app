@@ -4,7 +4,7 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { describeError } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
 import { workday } from '@/features/jobs/day';
-import { useJob, useJobs } from '@/features/jobs/queries';
+import { useJobs, useListedJob } from '@/features/jobs/queries';
 import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { Button, color, EmptyState, Icon, IconButton, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
@@ -12,7 +12,7 @@ import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
 
 function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
-  const { data } = useJob(job.id);
+  const { data } = useListedJob(job);
   const when = new Date(job.closed_at ?? job.opened_at);
   const site = data?.asset?.site_name;
   const report = data?.fix_record_id;

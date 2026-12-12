@@ -433,6 +433,18 @@ def field_day(page, context):
     expect(closed_job).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="Today’s jobs").click()
     expect(closed_job).to_have_count(0)
+    # Age the cached queries, then return to the foreground. Only the list
+    # needs an automatic refresh. Keep the clock advanced until the query
+    # client finishes resuming paused mutations and checks its observers.
+    with page.expect_response(lambda response: response.url.startswith(base + "/v1/jobs?"), timeout=WAIT):
+        page.evaluate("""async () => {
+            const now = Date.now;
+            Date.now = () => now() + 91000;
+            try {
+                window.dispatchEvent(new Event("visibilitychange"));
+                await new Promise(requestAnimationFrame);
+            } finally { Date.now = now; }
+        }""")
     page.remove_listener("request", count_job_reads)
     assert not individual_reads, f"fetched {len(individual_reads)} individual jobs while loading Day and History"
     shot(page, "03-jobs")
@@ -541,7 +553,9 @@ def field_day(page, context):
     audit(page, "find job")
     target.click()
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
-    page.go_back()
+    back = page.get_by_role("button", name="Back", exact=True)
+    expect(back).to_be_in_viewport(ratio=0.99)
+    back.click()
     expect(lookup).to_have_value("AC2291047")
     clear = page.get_by_role("button", name="Clear search", exact=True)
     expect(clear).to_be_in_viewport(ratio=0.99)
@@ -584,6 +598,12 @@ def field_day(page, context):
     assert "token" not in account and "device_proof" not in account
     page.wait_for_function("end => JSON.parse(localStorage.getItem('dd.profile'))?.expiresAt === end",
                            arg=account["expires_at"], timeout=WAIT)
+    expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+
+    step("return to Day from a job opened without navigation history")
+    page.goto(f"{base}/job/{day['diagnose_job']}")
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Return to workday", exact=True).click(timeout=5000)
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
     step("recover from missing records and blocked job reads without navigation history")

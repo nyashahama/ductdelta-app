@@ -7,9 +7,9 @@ import { LibraryContent } from '@/features/library/LibraryContent';
 export default function Library() {
   const { saved } = useLocalSearchParams<{ saved?: string }>();
   const jobs = useJobs('me');
-  const activeIds = (jobs.data?.items ?? []).filter((job) => job.status === 'in_progress').map((job) => job.id);
-  const openIds = (jobs.data?.items ?? []).filter((job) => job.status === 'open').map((job) => job.id);
-  const details = useJobDetails([...activeIds, ...openIds].slice(0, 25));
+  const active = (jobs.data?.items ?? []).filter((job) => job.status === 'in_progress');
+  const open = (jobs.data?.items ?? []).filter((job) => job.status === 'open');
+  const details = useJobDetails([...active, ...open].filter((job, index) => index < 25 || job.fix_record_ids));
   const todaysModels = useMemo(() => {
     const seen = new Map<string, string>();
     for (const detail of details) {

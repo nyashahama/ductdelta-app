@@ -11,7 +11,7 @@ import { distinctJobs, workday } from '@/features/jobs/day';
 import { JobRow } from '@/features/jobs/JobRow';
 import { saveJobPage } from '@/features/jobs/jobPage';
 import { savedVisits, visitResults } from '@/features/jobs/jobSearch';
-import { useJob } from '@/features/jobs/queries';
+import { useListedJob } from '@/features/jobs/queries';
 import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useData } from '@/offline/DataProvider';
@@ -23,7 +23,7 @@ import { SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 
 function Match({ job }: { job: JobListItem }) {
-  const detail = useJob(job.local ? undefined : job.id);
+  const detail = useListedJob(job);
   if (recordUnavailable(detail.error)) return null;
   const unit = job.pendingAsset ?? detail.data?.asset;
   const date = new Date(job.closed_at ?? job.opened_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });

@@ -1,11 +1,11 @@
-import type { Job, JobDetail } from '@/api/schemas';
+import type { JobDetail } from '@/api/schemas';
 
 import { equipmentName, jobStatusLook } from '@/ui/format';
 
 import type { JobListItem } from './queuedJobs';
 
-export function distinctJobs(pages: { items: Job[] }[]) {
-  const unique = new Map<string, Job>();
+export function distinctJobs(pages: { items: JobDetail[] }[]) {
+  const unique = new Map<string, JobDetail>();
   for (const page of pages) {
     for (const job of page.items) {
       if (!unique.has(job.id)) unique.set(job.id, job);
