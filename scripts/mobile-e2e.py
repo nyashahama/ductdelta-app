@@ -927,6 +927,56 @@ def check_empty_day(page):
     expect(empty).to_be_visible(timeout=WAIT)
 
 
+def check_unfinished_job(page, context):
+    step("resume an unsubmitted site and issue after leaving the app, then start over")
+    page.get_by_test_id("new-job").click()
+    issue = page.get_by_test_id("reported-fault")
+    note = "Back door rattles after 6 pm. Ask for Kai."
+    issue.fill(note)
+    page.get_by_role("checkbox", name="Poor airflow").click()
+    page.get_by_test_id("choose-site").click()
+    page.get_by_test_id("new-site").click()
+    page.get_by_test_id("site-name").fill("West End Laundry")
+    page.get_by_test_id("site-address").fill("61 West Lane")
+    page.get_by_test_id("add-site").click()
+    expect(page.get_by_test_id("site-chosen")).to_contain_text("61 West Lane")
+    context.set_offline(True)
+    page.go_back()
+    draft = page.get_by_test_id("resume-new-job")
+    expect(draft).to_contain_text("West End Laundry", timeout=5000)
+    context.set_offline(False)
+    page.reload()
+    expect(draft).to_be_visible(timeout=WAIT)
+    shot(page, "03-unfinished-job")
+    draft.click()
+    expect(issue).to_have_value(note + "\nPoor airflow", timeout=WAIT)
+    expect(page.get_by_test_id("site-chosen")).to_contain_text("61 West Lane")
+    expect(page.get_by_role("checkbox", name="Poor airflow")).to_be_checked()
+    shot(page, "03-continue-job")
+    if page.viewport_size["height"] >= 568:
+        expect(issue).to_be_in_viewport(ratio=0.96)
+    audit(page, "resumed job form")
+    context.set_offline(True)
+    expect(page.get_by_test_id("create-job")).to_have_text("Create job offline", timeout=WAIT)
+    if page.viewport_size["height"] >= 568:
+        expect(issue).to_be_in_viewport(ratio=0.96)
+    context.set_offline(False)
+    reset = page.get_by_role("button", name="Start over", exact=True)
+    reset.click()
+    page.get_by_role("button", name="Keep draft", exact=True).click()
+    expect(issue).to_have_value(note + "\nPoor airflow")
+    reset.click()
+    page.get_by_role("button", name="Discard draft", exact=True).click()
+    expect(issue).to_have_value("")
+    expect(page.get_by_test_id("choose-site")).to_be_visible()
+    page.go_back()
+    expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+    expect(draft).to_have_count(0)
+    page.get_by_test_id("new-job").click()
+    expect(issue).to_have_value("")
+    page.go_back()
+
+
 def check_old_links(page):
     step("get back to assigned work from an obsolete link without exposing its address")
     for path in ("/old/visit?site=private-label", "/_sitemap"):
@@ -1251,6 +1301,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
 
     check_old_links(page)
+    check_unfinished_job(page, context)
     step("recover from missing records and blocked job reads without navigation history")
     missing = "01999724-7596-7707-8a20-fd53f31d5999"
     for route in ("job/{}/start", "job/{}/close", "job/{}/identify", "job/{}", "session/{}", "session/{}/close", "fix/{}", "asset/{}"):
@@ -2071,6 +2122,7 @@ def field_day(page, context):
                 "The alarm stops by the time the morning delivery leaves.\n"
                 "Use the service entrance and check in with reception.")
     field = page.get_by_test_id("reported-fault")
+    expect(field).to_have_value("")
     field.fill(customer)
     page.get_by_test_id("choose-site").click()
     page.get_by_test_id("new-site").click()
@@ -2098,6 +2150,7 @@ def field_day(page, context):
     assert full_issue.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
     page.get_by_role("button", name="Show less", exact=True).click()
     page.go_back()
+    expect(page.get_by_test_id("resume-new-job")).to_have_count(0)
     visit = page.get_by_test_id(f"job-{bakery_id}")
     expect(visit).to_be_visible(timeout=WAIT)
     assert visit.bounding_box()["height"] < page.viewport_size["height"] * 0.6

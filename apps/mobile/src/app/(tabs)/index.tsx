@@ -7,10 +7,11 @@ import { ActiveVisit } from '@/features/jobs/ActiveVisit';
 import { issuePreview, jobLabel, nextVisit } from '@/features/jobs/day';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
+import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
 import { useWorkday } from '@/features/jobs/Workday';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Icon, IconButton, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
+import { Banner, Button, color, Icon, IconButton, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
@@ -68,6 +69,7 @@ function EmptyDay({ compact, saved, team }: { compact: boolean; saved: boolean; 
 
 export default function Jobs() {
   const { today } = useWorkTime();
+  const { data: draft } = useNewJobDraft('day');
   const { jobs, failed, retry, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
   const { top } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -120,7 +122,9 @@ export default function Jobs() {
             <Button label="History" variant="quiet" testID="finished-jobs" onPress={openHistory} />
           </View>
         </View>}
-        {jobs.data && !hasVisits && !failed && <EmptyDay compact={compact} saved={!online || !!jobs.data._offline} team={scope === 'anyone'} />}
+        {draft && <ListRow icon="pencil-outline" title="Finish new job" testID="resume-new-job"
+          subtitle={issuePreview(draft.site?.name || draft.fault)} onPress={() => router.push('/job/new')} />}
+        {jobs.data && !hasVisits && !failed && !draft && <EmptyDay compact={compact} saved={!online || !!jobs.data._offline} team={scope === 'anyone'} />}
         {next && label && <PressableScale style={[styles.next, compact && { gap: 18, minHeight: 147, padding: 10 }]} testID={`job-${next.id}`}
           onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
           accessibilityRole="button" accessibilityLabel={['Next visit', label.title, label.subtitle, label.state].filter(Boolean).join('. ')}>

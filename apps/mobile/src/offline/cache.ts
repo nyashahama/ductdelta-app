@@ -10,7 +10,7 @@ import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './data
 import { remember, savedAssets, savedSites } from './directory';
 import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
-import { readSiteChoice, siteDraftKey, type SiteChoice } from './siteDrafts';
+import { newJobDraftKey, newJobDraftSchema, readSiteChoice, siteDraftKey, type NewJobDraft, type SiteChoice } from './siteDrafts';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
@@ -22,6 +22,11 @@ export type JobPage = { items: JobDetail[]; next_cursor?: string | null };
 export type VisitKey = readonly ['job' | 'session' | 'fix-record', string];
 
 export { cacheOwnerKey, pageImageBudgetBytes };
+
+function currentSite(choice: Extract<SiteChoice, { kind: 'existing' }>, sites: Map<string, Site>) {
+  const site = sites.get(choice.id);
+  return site && site.version > (choice.version ?? 0) ? { ...choice, ...site } : choice;
+}
 
 export class Cache {
   constructor(private readonly store: LocalStore, private readonly userId: string | null) {}
@@ -238,6 +243,35 @@ export class Cache {
     return row ? (JSON.parse(row.value) as T) : null;
   }
 
+  async newJobDraft(): Promise<NewJobDraft | null> {
+    return this.store.write(async db => {
+      if (!this.userId || !await ownsData(db, this.userId)) return null;
+      const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [newJobDraftKey(this.userId)]);
+      if (!row) return null;
+      const draft = newJobDraftSchema.parse(JSON.parse(row.value));
+      if (draft.site?.kind === 'existing') {
+        draft.site = currentSite(draft.site, (await savedLocations(db)).byId);
+      }
+      return draft;
+    });
+  }
+
+  saveNewJobDraft(draft: NewJobDraft): Promise<boolean> {
+    return this.store.write(async db => {
+      if (!this.userId || !await ownsData(db, this.userId)) return false;
+      const key = newJobDraftKey(this.userId);
+      // A late change in a second form must not replace a different draft.
+      if (!draft.site && !draft.fault.trim()) {
+        await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND json_extract(value, '$.id') = ?", [key, draft.id]);
+        return true;
+      }
+      const result = await db.runAsync(`INSERT INTO sync_meta (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE json_extract(sync_meta.value, '$.id') = ?`,
+      [key, JSON.stringify(draft), draft.id]);
+      return result.changes === 1;
+    });
+  }
+
   siteDrafts(): Promise<Record<string, SiteChoice>> {
     return this.store.write(async db => {
       const sites: Record<string, SiteChoice> = {};
@@ -246,12 +280,11 @@ export class Cache {
       const rows = await db.getAllAsync<{ key: string; value: string }>('SELECT key, value FROM sync_meta WHERE key GLOB ?', [prefix + '*']);
       let saved: Awaited<ReturnType<typeof savedLocations>> | undefined;
       for (const row of rows) {
-        const choice = readSiteChoice(row.value);
+        let choice = readSiteChoice(row.value);
         if (!choice) continue;
         if (choice.kind === 'existing') {
           saved ??= await savedLocations(db);
-          const site = saved.byId.get(choice.id);
-          if (site && site.version > (choice.version ?? 0)) Object.assign(choice, site);
+          choice = currentSite(choice, saved.byId);
         }
         sites[row.key.slice(prefix.length)] = choice;
       }

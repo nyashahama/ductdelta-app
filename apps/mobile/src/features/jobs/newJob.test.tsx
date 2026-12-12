@@ -2,34 +2,46 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import NewJob from '@/app/job/new';
+import { Cache } from '@/offline/cache';
+import { cacheOwnerKey, prepare } from '@/offline/database';
+import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
+
+const mockId = '01999724-7596-7707-8a20-fd53f31d5999';
+let mockCache: Cache;
 
 const mockSubmit = jest.fn();
 const mockToast = jest.fn();
 const mockReplace = jest.fn();
 let mockOnline = true;
 jest.mock('expo-router', () => ({ router: { replace: (route: unknown) => mockReplace(route) }, useIsFocused: () => true }));
-jest.mock('@/api/ids', () => ({ uuidv7: () => 'new-job' }));
-jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit: mockSubmit } }) }));
+jest.mock('@/api/ids', () => ({ uuidv7: () => mockId }));
+jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ user: { id: 'tech' } }) }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache, engine: { submit: mockSubmit } }) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
-jest.mock('@/ui/Feedback', () => ({ useToast: () => mockToast }));
+jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => mockToast }));
 jest.mock('@/features/assets/SitePicker', () => ({ SitePicker: () => null }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-jest.mock('react-native-reanimated', () => ({
-  createAnimatedComponent: (component: unknown) => component,
-  useSharedValue: (value: number) => ({ value }),
-  useReducedMotion: () => true,
-  useAnimatedStyle: () => ({}),
-}));
+jest.mock('react-native-reanimated', () => {
+  const View = jest.requireActual('react-native').View;
+  const transition = { duration: () => transition, reduceMotion: () => transition, springify: () => transition,
+    damping: () => transition, stiffness: () => transition };
+  return { createAnimatedComponent: (component: unknown) => component, View, SlideInDown: transition, ReduceMotion: { System: 'system' },
+    useSharedValue: () => ({ set: jest.fn() }), useReducedMotion: () => true, useAnimatedStyle: () => ({}) };
+});
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta(cacheOwnerKey, 'tech');
   mockOnline = true;
   mockSubmit.mockReset().mockResolvedValue({ state: 'queued', reason: 'sending' });
 });
 
-function openForm() {
-  return render(<QueryClientProvider client={new QueryClient()}><NewJob /></QueryClientProvider>);
+async function openForm() {
+  const view = await render(<QueryClientProvider client={new QueryClient()}><NewJob /></QueryClientProvider>);
+  await screen.findByTestId('reported-fault');
+  return view;
 }
 
 it.each([true, false])('adds and removes common issues without losing customer details (online %s)', async online => {
@@ -45,10 +57,24 @@ it.each([true, false])('adds and removes common issues without losing customer d
   expect(field).toHaveDisplayValue('Only upstairs\nUnusual noise');
   await fireEvent.press(screen.getByTestId('create-job'));
   expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({
-    body: { id: 'new-job', reported_fault: 'Only upstairs\nUnusual noise' },
+    body: { id: mockId, reported_fault: 'Only upstairs\nUnusual noise' },
   }), 'local');
   expect(mockReplace).toHaveBeenCalledTimes(1);
   expect(mockToast).not.toHaveBeenCalled();
+});
+
+it('keeps the text after a failed write and recovers the saved copy without creating a job', async () => {
+  const view = await openForm();
+  jest.spyOn(mockCache, 'saveNewJobDraft').mockRejectedValueOnce(new Error('disk full'));
+  await fireEvent.changeText(screen.getByTestId('reported-fault'), 'Check the north room');
+  expect(await screen.findByText('Could not save draft')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Try again'));
+  expect(await screen.findByText('Draft saved on this phone')).toBeTruthy();
+  await view.unmount();
+  mockOnline = false;
+  await openForm();
+  expect(screen.getByTestId('reported-fault')).toHaveDisplayValue('Check the north room');
+  expect(mockSubmit).not.toHaveBeenCalled();
 });
 
 it('never truncates a full report to insert a shortcut', async () => {

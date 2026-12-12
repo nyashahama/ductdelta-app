@@ -588,6 +588,11 @@ The other tabs keep a shortcut to the active visit or today’s latest report.
 New job is always available from the dock. Online and offline, add or remove
 each common report on its own line without replacing the customer's words.
 A technician may change or clear an optional site before creating the job.
+Keep an unfinished New job form on the phone under its technician’s account.
+Restore the selected site and reported issue from Day or the + button, even
+after an offline restart. Confirm before starting over. Only Create job
+or Create job offline puts the job in the queue. Remove that draft in the
+same transaction. If creation fails, keep the form available for retry.
 Open the job once the phone saves it. If the technician leaves in the
 meantime, keep them where they are and make the new job available on Day.
 

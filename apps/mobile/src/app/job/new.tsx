@@ -5,25 +5,70 @@ import { StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
-import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
+import { SitePicker } from '@/features/assets/SitePicker';
+import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
 import { useSubmit } from '@/features/jobs/useSubmit';
+import { useData } from '@/offline/DataProvider';
+import type { NewJobDraft } from '@/offline/siteDrafts';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Divider, Icon, ListRow, PressableScale, Screen, space, Text, TextField, type IconName } from '@/ui';
+import { Banner, Button, color, Divider, Icon, ListRow, Loading, PressableScale, Screen, Sheet, space, Text, TextField, type IconName } from '@/ui';
 
 const faultLimit = 2000;
 const quickFaults: [string, IconName][] = [['Not cooling', 'thermometer'], ['Poor airflow', 'pulse'], ['Unusual noise', 'waveform']];
 
 export default function NewJob() {
+  const saved = useNewJobDraft('form');
+  if (saved.isPending) return <Loading label="Opening job form" />;
+  if (saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
+  return <JobForm initial={saved.data} />;
+}
+
+function JobForm({ initial }: { initial: NewJobDraft | null }) {
+  const { cache } = useData();
   const submit = useSubmit();
   const creating = useRef(false);
   const queries = useQueryClient();
   const online = useOnline();
-  const [site, setSite] = useState<SiteChoice | null>(null);
-  const [fault, setFault] = useState('');
+  const [draft, setDraft] = useState<NewJobDraft>(() => initial ?? { id: uuidv7(), fault: '', site: null });
+  const { site, fault, id } = draft;
+  const latest = useRef(draft);
+  const [restored, setRestored] = useState(!!initial);
+  const [confirm, setConfirm] = useState(false);
+  const [status, setStatus] = useState<'clean' | 'saving' | 'saved' | 'failed'>(initial ? 'saved' : 'clean');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reports = fault ? fault.split('\n') : [];
+
+  function change(fields: Partial<Pick<NewJobDraft, 'site' | 'fault'>>) {
+    if (creating.current) return;
+    const next = { ...latest.current, ...fields };
+    latest.current = next;
+    setDraft(next);
+    setError(null);
+    setStatus('saving');
+    void cache.saveNewJobDraft(next).catch(() => false).then(ok => {
+      if (latest.current === next) setStatus(ok ? (next.site || next.fault.trim() ? 'saved' : 'clean') : 'failed');
+    });
+  }
+
+  async function discard() {
+    if (creating.current) return;
+    creating.current = true;
+    setBusy(true);
+    const removed = await cache.saveNewJobDraft({ id, site: null, fault: '' }).catch(() => false);
+    if (removed) {
+      latest.current = { id: uuidv7(), fault: '', site: null };
+      setDraft(latest.current);
+      setRestored(false);
+      setStatus('clean');
+      setError(null);
+    } else setError('Could not discard this draft. Try again.');
+    creating.current = false;
+    setBusy(false);
+    setConfirm(false);
+  }
 
   function toggleReport(label: string) {
     const next = [...reports];
@@ -35,8 +80,7 @@ export default function NewJob() {
       setError('Shorten the issue to fit 2,000 characters before adding a report.');
       return;
     }
-    setFault(issue);
-    setError(null);
+    change({ fault: issue });
   }
 
   async function create() {
@@ -44,7 +88,7 @@ export default function NewJob() {
     creating.current = true;
     setBusy(true);
     setError(null);
-    const id = uuidv7();
+    const { id, fault, site } = latest.current;
     const reported = fault.trim();
     try {
       const outcome = await submit({
@@ -68,26 +112,44 @@ export default function NewJob() {
 
   return (
     <Screen topInset={false} footer={
-      <Button label={online ? 'Create job' : 'Save on this phone'} size="large" block loading={busy} onPress={create} testID="create-job" />
+      <Button label={online ? 'Create job' : 'Create job offline'} size="large" block loading={busy} onPress={create} testID="create-job" />
     }>
-      {!online ? <Banner tone="offline">Save the job here. It will send when you reconnect.</Banner> : null}
-      <Text variant="display" accessibilityRole="header">{online ? 'What’s happening?' : 'Reported issue'}</Text>
+      {restored ? (
+        <View style={styles.heading}>
+          <Text variant="title2" accessibilityRole="header">Job draft</Text>
+          <Button label="Start over" variant="quiet" onPress={() => setConfirm(true)} disabled={busy} />
+        </View>
+      ) : (
+        <>
+          {!online && <Banner tone="offline">Create the job here. It will send when you reconnect.</Banner>}
+          <Text variant="display" accessibilityRole="header">{online ? 'What’s happening?' : 'Reported issue'}</Text>
+        </>
+      )}
       <View style={styles.site}>
         <Text variant="subhead" tone="secondary">Site · optional</Text>
-        <SitePicker value={site} onChange={setSite} onClear={() => setSite(null)} disabled={busy} />
-        {site && <Text variant="footnote" tone="secondary">Saved on this phone with the job until you link equipment.</Text>}
+        <SitePicker value={site} onChange={site => change({ site })} onClear={() => change({ site: null })} disabled={busy} />
+        {site && !restored && <Text variant="footnote" tone="secondary">Saved on this phone with the job until you link equipment.</Text>}
       </View>
       <TextField
         label="Reported issue"
         testID="reported-fault"
         value={fault}
-        onChangeText={text => { setFault(text); setError(null); }}
+        onChangeText={text => change({ fault: text })}
         editable={!busy}
         placeholder="Describe what the customer reported"
         multiline
         maxLength={faultLimit}
         style={styles.fault}
       />
+      {status === 'failed' ? (
+        <Banner tone="danger" title="Could not save draft" action={<Button label="Try again" variant="ghost" onPress={() => change({})} />}>
+          Keep this form open. Check the free space on this phone.
+        </Banner>
+      ) : (
+        <Text tone="secondary" variant="footnote">{status === 'saving' ? 'Saving draft…' :
+          status === 'saved' ? 'Draft saved on this phone' : 'Drafts stay on this phone'}</Text>
+      )}
+      {restored && !online && <Banner tone="offline">Once you create the job, it will send when you reconnect.</Banner>}
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <View>
         <Text variant="subhead" tone="secondary">Common reports</Text>
@@ -105,11 +167,17 @@ export default function NewJob() {
           );
         })}
       </View>
+      <Sheet visible={confirm} title="Discard this draft?" subtitle="This removes the site choice and issue from this form."
+        onClose={() => setConfirm(false)}>
+        <Button label="Discard draft" variant="danger" onPress={discard} loading={busy} />
+        <Button label="Keep draft" variant="quiet" onPress={() => setConfirm(false)} disabled={busy} />
+      </Sheet>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
   site: { gap: space.sm },
   fault: { minHeight: 86, backgroundColor: color.bg.surface, borderColor: color.border.subtle },
 });

@@ -5,7 +5,7 @@ import { AssetSchema, type Problem } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
-import { siteDraftKey, type SiteChoice } from './siteDrafts';
+import { newJobDraftKey, siteDraftKey, type SiteChoice } from './siteDrafts';
 
 export type MutationMethod = 'POST' | 'PATCH';
 export type MutationStatus = 'pending' | 'syncing' | 'needs_attention';
@@ -87,9 +87,13 @@ export class Outbox {
     const createdAt = this.now().toISOString();
     await this.store.transaction(async (db) => {
       if (!this.userId || !await ownsData(db, this.userId)) throw new Error('Sign in again to save changes.');
-      if (input.siteDraft && input.path === '/v1/jobs') {
-        await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)',
-          [siteDraftKey(this.userId, input.resourceId), JSON.stringify(input.siteDraft)]);
+      if (input.method === 'POST' && input.path === '/v1/jobs') {
+        await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND json_extract(value, '$.id') = ?",
+          [newJobDraftKey(this.userId), input.resourceId]);
+        if (input.siteDraft) {
+          await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)',
+            [siteDraftKey(this.userId, input.resourceId), JSON.stringify(input.siteDraft)]);
+        }
       }
       // Transfer the draft to durable queued work in the same transaction.
       const close = /^\/v1\/(jobs|sessions)\/([^/]+)\/close$/.exec(input.path);

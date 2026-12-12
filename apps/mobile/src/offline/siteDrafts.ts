@@ -5,6 +5,10 @@ const siteChoice = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('new'), name: z.string().min(1), address: z.string().nullable() }),
 ]);
 
+export const newJobDraftSchema = z.object({ id: z.string().uuid(), fault: z.string(), site: siteChoice.nullable() });
+export type NewJobDraft = z.infer<typeof newJobDraftSchema>;
+export const newJobDraftKey = (userId: string) => `draft:${userId}:new-job`;
+
 export type SiteChoice = z.infer<typeof siteChoice>;
 export const siteDraftKey = (userId: string, jobId = '') => `draft:${userId}:site:${jobId}`;
 
