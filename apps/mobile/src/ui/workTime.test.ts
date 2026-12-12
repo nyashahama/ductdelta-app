@@ -18,6 +18,14 @@ it('places visits on the company day even while travelling across midnight and N
   expect(pacific.calendarDate(instant, { now })).toContain('December 31, 2026');
 });
 
+it('includes the company time zone and the date of an earlier sync', () => {
+  const at = Date.parse('2026-12-31T23:35:00Z');
+  const now = Date.parse('2027-01-01T08:05:00Z');
+  expect(workTime('UTC').syncTime(at, now)).toBe('31 Dec 2026, 23:35 UTC');
+  expect(cape.syncTime(at, now)).toMatch(/^01:35 (GMT\+2|SAST)$/);
+  expect(workTime('Invalid/Timezone').syncTime(at, at)).toBe('23:35 UTC');
+});
+
 it('counts calendar days across short and long daylight-saving days', () => {
   // In Los Angeles, Sunday 8 March lasts 23 hours and 1 November lasts 25.
   expect(pacific.relativeTime('2026-03-08T07:45:00Z', Date.parse('2026-03-09T07:15:00Z'))).not.toBe('Yesterday');

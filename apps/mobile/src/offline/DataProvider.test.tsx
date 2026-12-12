@@ -86,7 +86,7 @@ it('reads an observed visit once after saving a whole offline batch, then refres
       mockAuth.api.post.mockResolvedValueOnce({ results });
       mockOnline = true;
       await act(async () => { mockReachable(true); });
-      await waitFor(async () => expect((await outbox.counts()).pending).toBe(0));
+      await waitFor(async () => expect((await outbox.status()).pending).toBe(0));
       await waitFor(() => expect(fetchVisit).toHaveBeenCalled());
       expect(fetchVisit).toHaveBeenCalledTimes(1);
       expect(client.getQueryData<{ events: unknown[] }>(queryKey)?.events).toHaveLength(seq);

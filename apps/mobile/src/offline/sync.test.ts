@@ -17,6 +17,29 @@ async function setup() {
   return { db, outbox };
 }
 
+it('shows only confirmed sends for the signed-in technician across a restart', async () => {
+  const { db, outbox } = await setup();
+  const reopened = () => engine(new Outbox(new LocalStore(db), 'tech'), transport()).e;
+  const refused = engine(outbox, transport(m => ({ id: m.id, status: 409, problem: { code: 'conflict' } }))).e;
+  await outbox.enqueue(mutation());
+  await refused.trigger('manual');
+  expect(refused.snapshot().lastSyncedAt).toBeNull();
+
+  const at = Date.parse('2026-11-09T17:24:00Z');
+  const sender = new Outbox(new LocalStore(db), 'tech', () => new Date(at));
+  await sender.enqueue(mutation());
+  await engine(sender, transport()).e.trigger('online');
+  const resumed = reopened();
+  await resumed.refreshCounts();
+  expect(resumed.snapshot()).toMatchObject({ lastSyncedAt: at, pending: 0, needsAttention: 1 });
+  await resumed.trigger('manual');
+  expect(resumed.snapshot().lastSyncedAt).toBe(at);
+
+  const colleague = engine(new Outbox(new LocalStore(db), 'other'), transport()).e;
+  await colleague.refreshCounts();
+  expect(colleague.snapshot().lastSyncedAt).toBeNull();
+});
+
 function mutation(overrides: Partial<MutationInput> = {}): MutationInput {
   const id = uuidv7();
   return { id, resourceId: id, method: 'POST', path: '/v1/jobs', body: { id }, ...overrides };
@@ -179,11 +202,11 @@ describe('SyncEngine', () => {
     });
     await engine.trigger('start');
     expect(refreshes).toEqual([[first.id]]);
-    expect((await outbox.counts()).pending).toBe(1);
+    expect((await outbox.status()).pending).toBe(1);
     broken = false;
     await engine.trigger('manual');
     expect(refreshes).toEqual([[first.id], [second.id]]);
-    expect((await outbox.counts()).pending).toBe(0);
+    expect((await outbox.status()).pending).toBe(0);
   });
 
   it('cannot send an old queue after leaving the account during an upload', async () => {
@@ -283,7 +306,7 @@ describe('SyncEngine', () => {
     // The per-item answer may precede the end of reconciliation.
     await idle.promise;
     unsubscribe();
-    expect(await outbox.counts()).toEqual({ pending: 0, needsAttention: 0 });
+    expect(await outbox.status()).toEqual({ pending: 0, needsAttention: 0, lastSyncedAt: expect.any(Number) });
     expect(e.snapshot().phase).toBe('idle');
   });
 
@@ -297,7 +320,7 @@ describe('SyncEngine', () => {
     online.value = true;
     await e.trigger('online');
     expect(t.batches).toHaveLength(1);
-    expect(await outbox.counts()).toEqual({ pending: 0, needsAttention: 0 });
+    expect(await outbox.status()).toEqual({ pending: 0, needsAttention: 0, lastSyncedAt: expect.any(Number) });
   });
 
   it('uploads attachments before replaying the mutation that references them', async () => {
@@ -348,7 +371,7 @@ describe('SyncEngine', () => {
     retry!.task();
     await e.trigger('manual');
     expect(t.batches.map((b) => b.map((x) => x.id))).toEqual([[m.id], [m.id]]);
-    expect(await outbox.counts()).toEqual({ pending: 0, needsAttention: 0 });
+    expect(await outbox.status()).toEqual({ pending: 0, needsAttention: 0, lastSyncedAt: expect.any(Number) });
   });
 
   it('stops when the server refuses the client and keeps the outbox', async () => {
@@ -359,7 +382,7 @@ describe('SyncEngine', () => {
     await e.submit(mutation());
     expect(blocked).toEqual([426]);
     expect(e.snapshot().phase).toBe('blocked');
-    expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
+    expect(await outbox.status()).toEqual({ pending: 1, needsAttention: 0, lastSyncedAt: null });
   });
 
   it('keeps observations together across an intervening job even when the next row is unrelated', async () => {
@@ -385,7 +408,7 @@ describe('SyncEngine', () => {
     const { e, timers } = engine(outbox, t);
     const job = mutation();
     await expect(e.submit(job)).resolves.toEqual({ state: 'queued', reason: 'retrying' });
-    expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
+    expect(await outbox.status()).toEqual({ pending: 1, needsAttention: 0, lastSyncedAt: null });
     expect(timers.map(t => t.delay)).toEqual([1000]);
     truncated = false;
     await e.trigger('manual');
@@ -419,7 +442,7 @@ describe('SyncEngine', () => {
     await outbox.enqueue(job);
     await outbox.enqueue(change);
     await e.trigger('start');
-    expect(await outbox.counts()).toEqual({ pending: 2, needsAttention: 0 });
+    expect(await outbox.status()).toEqual({ pending: 2, needsAttention: 0, lastSyncedAt: null });
     expect(e.snapshot().phase).toBe('backoff');
   });
 
@@ -562,7 +585,7 @@ it('does not tell the form to submit twice when only refreshing the count failed
   const { outbox } = await setup();
   const t = transport();
   const { e } = engine(outbox, t);
-  jest.spyOn(outbox, 'counts').mockRejectedValueOnce(new Error('busy'));
+  jest.spyOn(outbox, 'status').mockRejectedValueOnce(new Error('busy'));
   await expect(e.submit(mutation())).resolves.toMatchObject({ state: 'applied' });
   expect(t.batches.flat()).toHaveLength(1);
   expect(await outbox.all()).toEqual([]);

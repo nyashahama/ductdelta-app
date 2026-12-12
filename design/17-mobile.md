@@ -355,6 +355,11 @@ stateDiagram-v2
    - Use warning feedback on failed copy, retry, discard or sign-out.
      If copying fails, the technician can select the text in the details.
 
+Record the time of the last accepted change with its local receipt. Show
+the company time zone and, for earlier days, the date. A refused change or
+an empty queue never advances that time. Hide the time until there is a
+confirmation for this account. Offer manual send only for waiting changes.
+
 After replay, refresh each changed session once per batch, including
 when many notes or readings were saved together. Publish each receipt
 after its own local commit. If a later receipt fails, still refresh the

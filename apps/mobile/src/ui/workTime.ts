@@ -14,7 +14,9 @@ export function workTime(zone: string) {
   } catch {
     timeZone = 'UTC';
   }
-  const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const clockOptions = { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
+  const clock = new Intl.DateTimeFormat('en-GB', clockOptions);
+  const zonedClock = new Intl.DateTimeFormat('en-GB', { ...clockOptions, timeZoneName: 'short' });
   const date = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric' });
   const label = new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' });
   const parts = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric', month: 'numeric', year: 'numeric' });
@@ -57,6 +59,11 @@ export function workTime(zone: string) {
     return Number.isFinite(instant) && calendarDay(instant) === calendarDay(now);
   }
 
+  function syncTime(at: number, now = Date.now()) {
+    const prefix = calendarDay(at) === calendarDay(now) ? '' : date.format(at) + ', ';
+    return prefix + zonedClock.format(at);
+  }
+
   function relativeTime(iso: string, now = Date.now()) {
     const then = Date.parse(iso);
     if (!Number.isFinite(then)) return '';
@@ -84,5 +91,5 @@ export function workTime(zone: string) {
     }).format(stamp);
   }
 
-  return { calendarDate, dateTime, isToday, relativeTime, shortDate, time, todayLabel, visitDay };
+  return { calendarDate, dateTime, isToday, relativeTime, shortDate, syncTime, time, todayLabel, visitDay };
 }

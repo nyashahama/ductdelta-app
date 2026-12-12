@@ -72,7 +72,7 @@ export type AttachmentRow = {
   created_at: string;
 };
 
-export type OutboxCounts = { pending: number; needsAttention: number };
+type OutboxStatus = { pending: number; needsAttention: number; lastSyncedAt: number | null };
 
 export const localRefPrefix = 'local://';
 
@@ -170,10 +170,12 @@ export class Outbox {
   async complete(id: string, saveResult?: (db: SqlDatabase) => Promise<void>): Promise<string[]> {
     return this.store.transaction(async (db) => {
       if (!await ownsData(db, this.userId)) return [];
-      if (saveResult) {
-        const active = await db.getFirstAsync('SELECT 1 FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
-        if (active) await saveResult(db);
-      }
+      const active = await db.getFirstAsync('SELECT 1 FROM outbox_mutations WHERE user_id = ? AND id = ?', [this.userId, id]);
+      if (!active) return [];
+      await saveResult?.(db);
+      // A refusal or rolled-back transaction must not advance the last confirmation.
+      await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)',
+        [`last-sync:${this.userId}`, String(this.now().getTime())]);
       return this.remove(db, id);
     });
   }
@@ -272,20 +274,17 @@ export class Outbox {
     });
   }
 
-  async counts(): Promise<OutboxCounts> {
-    const rows = await this.store.all<{ status: MutationStatus; n: number }>(
-      'SELECT status, COUNT(*) AS n FROM outbox_mutations WHERE user_id = ? GROUP BY status', [this.userId],
+  async status(): Promise<OutboxStatus> {
+    const row = await this.store.first<{ pending: number; needsAttention: number; confirmed: string | null }>(
+      `SELECT COUNT(CASE WHEN status <> 'needs_attention' THEN 1 END) AS pending,
+              COUNT(CASE WHEN status = 'needs_attention' THEN 1 END) AS needsAttention,
+              (SELECT value FROM sync_meta WHERE key = ?) AS confirmed
+         FROM outbox_mutations WHERE user_id = ?`, [`last-sync:${this.userId}`, this.userId],
     );
-    let pending = 0;
-    let needsAttention = 0;
-    for (const row of rows) {
-      if (row.status === 'needs_attention') {
-        needsAttention += row.n;
-      } else {
-        pending += row.n;
-      }
-    }
-    return { pending, needsAttention };
+    if (!row) throw new Error('Could not check saved changes.');
+    const at = Number(row.confirmed);
+    const lastSyncedAt = at > 0 && Number.isFinite(new Date(at).getTime()) ? at : null;
+    return { pending: row.pending, needsAttention: row.needsAttention, lastSyncedAt };
   }
 }
 

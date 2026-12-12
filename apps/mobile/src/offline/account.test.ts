@@ -26,7 +26,7 @@ it('isolates unsent work, rejected changes and files across expiry, account chan
   expect(released.files).toEqual([]);
   await cache.putMeta(cacheOwnerKey, 'second');
   await second.recover();
-  expect(await second.counts()).toEqual({ pending: 0, needsAttention: 0 });
+  expect(await second.status()).toEqual({ pending: 0, needsAttention: 0, lastSyncedAt: null });
   expect(await second.all()).toEqual([]);
   expect(await second.pending(25)).toEqual([]);
   expect(await second.attachments(['photo'])).toEqual([]);
@@ -47,7 +47,7 @@ it('isolates unsent work, rejected changes and files across expiry, account chan
   await cache.putMeta(cacheOwnerKey, 'first');
   expect(await first.get('photo')).toMatchObject({ status: 'syncing' });
   await first.recover();
-  expect(await first.counts()).toEqual({ pending: 1, needsAttention: 1 });
+  expect(await first.status()).toEqual({ pending: 1, needsAttention: 1, lastSyncedAt: null });
   expect(await first.attachments(['photo'])).toMatchObject([{ local_uri: 'file:///one' }]);
   expect(await cache.draftCount()).toBe(1);
   expect(await readReadingDraft(cache, 'first', 'visit')).toMatchObject({ text: '10' });

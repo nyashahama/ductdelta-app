@@ -177,8 +177,7 @@ export class SyncEngine {
   }
 
   async refreshCounts(): Promise<void> {
-    const counts = await this.deps.outbox.counts();
-    this.set(counts);
+    this.set(await this.deps.outbox.status());
   }
 
   /** Stop replay before signing out, including a batch waiting on an upload. */
@@ -466,7 +465,7 @@ export class SyncEngine {
       return 'stop';
     }
     this.failures = 0;
-    this.set({ lastSyncedAt: this.now(), lastError: null });
+    this.set({ lastError: null });
     return 'next';
   }
 }

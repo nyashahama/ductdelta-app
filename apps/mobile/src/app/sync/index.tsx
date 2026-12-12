@@ -13,7 +13,7 @@ import { TopBar } from '@/ui/TopBar';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function SyncStatus() {
-  const { time } = useWorkTime();
+  const { syncTime } = useWorkTime();
   const sync = useSyncState();
   const { engine } = useData();
   const online = useOnline();
@@ -87,12 +87,11 @@ export default function SyncStatus() {
           </View>
         ) : null}
         <View>
-          <DetailLine label="Last sync" value={sync.lastSyncedAt ? time(sync.lastSyncedAt) : '—'} />
+          {sync.lastSyncedAt ? <DetailLine label="Last sync" value={syncTime(sync.lastSyncedAt)} /> : null}
           <DetailLine label="Waiting" value={queued.length ? `${queued.length} ${queued.length === 1 ? 'change' : 'changes'}` : 'None'} />
           <ListRow title="Saved manual pages" subtitle={cached.data !== undefined ? String(cached.data) : undefined} onPress={openSavedPages} />
           <Divider />
         </View>
-        {online && !queued.length ? <ListRow icon="refresh" title="Sync again" onPress={send} testID="sync-now" /> : null}
       </Screen>
     </>
   );

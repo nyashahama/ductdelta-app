@@ -11,7 +11,7 @@ import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function Me() {
-  const { time } = useWorkTime();
+  const { syncTime } = useWorkTime();
   const { user, tenant } = useSignedIn();
   const online = useOnline();
   const sync = useSyncState();
@@ -25,7 +25,7 @@ export default function Me() {
   const details = !online || attention || queued
     ? [{ title: busy && online ? 'Pending' : 'Waiting', value: String(queued) }, { title: 'Needs attention', value: String(attention) }]
     : [
-      { title: 'Last sync', value: sync.lastSyncedAt ? time(sync.lastSyncedAt) : '—' },
+      sync.lastSyncedAt ? { title: 'Last sync', value: syncTime(sync.lastSyncedAt) } : { title: 'Waiting', value: 'None' },
       { title: 'Available offline', value: savedPages.data === undefined ? '—' : `${savedPages.data} ${savedPages.data === 1 ? 'page' : 'pages'}` },
     ];
 

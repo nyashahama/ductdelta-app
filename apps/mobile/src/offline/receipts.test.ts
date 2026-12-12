@@ -126,14 +126,14 @@ it('rolls the cache and deletion back together when local storage fails', async 
   await replay({}, job);
   expect(await cache.get('cached_jobs', 'j')).toBeNull();
   expect(client.getQueryData(['job', 'j'])).toBeUndefined();
-  expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
+  expect(await outbox.status()).toEqual({ pending: 1, needsAttention: 0, lastSyncedAt: null });
 });
 
 it('does not drop the original mutation on a malformed or mismatched success receipt', async () => {
   const { cache, outbox, replay } = await setup();
   await replay({}, { ...job, id: 'wrong' });
   expect(await cache.get('cached_jobs', 'wrong')).toBeNull();
-  expect(await outbox.counts()).toEqual({ pending: 1, needsAttention: 0 });
+  expect(await outbox.status()).toEqual({ pending: 1, needsAttention: 0, lastSyncedAt: null });
 });
 
 it('retires the recorded reading draft but leaves a draft on a later card alone', async () => {
@@ -170,7 +170,7 @@ it.each([
   });
   expect(await cache.get('cached_jobs', job.id)).toMatchObject({ status: 'open' });
   expect(await cache.getDoc('fix:' + returned.id)).toBeNull();
-  expect(await outbox.counts()).toMatchObject({ pending: 1 });
+  expect(await outbox.status()).toMatchObject({ pending: 1 });
 });
 
 it('checks the created entity ID even when a site and a unit share the job’s dependency ID', async () => {
