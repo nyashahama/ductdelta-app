@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import type { Tenant } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
-import { Button, color, Icon, PressableScale, space, Text } from '@/ui';
+import { Button, color, Icon, PressableScale, space, Text, touch } from '@/ui';
 import { quantityText, skipReasonLabels } from '@/ui/format';
 
 import type { Response, StepRecord } from './model';
@@ -92,5 +92,5 @@ const styles = StyleSheet.create({
   answer: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   flex: { flex: 1 },
   struck: { textDecorationLine: 'line-through' },
-  more: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44 },
+  more: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: touch.min },
 });

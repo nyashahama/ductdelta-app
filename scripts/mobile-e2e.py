@@ -1206,6 +1206,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("conclusion")).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("conclusion-cause")).to_contain_text("2.1")
     shot(page, "14-conclusion")
+    assert page.get_by_test_id("reject-conclusion").evaluate("el => el.offsetHeight >= 48 && el.offsetWidth >= 48")
     audit(page, "conclusion")
 
     token = page.evaluate("localStorage.getItem('dd.token')")

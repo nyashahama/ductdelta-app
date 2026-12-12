@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import type { Conclusion, StoredStepCard } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
-import { color, Icon, Meter, PressableScale, Sheet, Text, type IconName } from '@/ui';
+import { color, Icon, Meter, PressableScale, Sheet, Text, touch, type IconName } from '@/ui';
 import { percent } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
 
@@ -94,5 +94,5 @@ const styles = StyleSheet.create({
   evidence: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 60, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border.subtle },
   evidenceLabel: { flex: 1 },
   evidenceValue: { flexShrink: 1, maxWidth: '48%' },
-  alternative: { flexDirection: 'row', minHeight: 46, gap: 10, alignItems: 'center' },
+  alternative: { flexDirection: 'row', minHeight: touch.min, gap: 10, alignItems: 'center' },
 });

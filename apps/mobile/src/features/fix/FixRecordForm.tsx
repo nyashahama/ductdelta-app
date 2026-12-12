@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type TextInputInstance } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
-import { Button, color, Icon, IconButton, ListRow, PressableScale, radius, SectionHeader, space, Text, TextField } from '@/ui';
+import { Button, color, Icon, IconButton, ListRow, PressableScale, radius, SectionHeader, space, Text, TextField, touch } from '@/ui';
 
 import { refForParts } from './fixRecord';
 import { enteredCodes, fixLimits, rowKey, validateFix, type FixErrors, type FixForm } from './fixForm';
@@ -277,7 +277,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
-    minHeight: 44,
+    minHeight: touch.min,
     paddingHorizontal: space.md,
     borderRadius: radius.pill,
     backgroundColor: color.bg.sunken,
