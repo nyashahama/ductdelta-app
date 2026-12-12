@@ -28,6 +28,28 @@ func (f jobWebFixture) ListAssets(_ context.Context, actor auth.Principal, filte
 	return []domain.AssetRecord{{AssetInput: domain.AssetInput{ID: domain.AssetID{1}, ManufacturerText: "Synthetic", ModelText: "Unit"}, SiteName: "Bench"}}, nil
 }
 
+func TestAssetSerialLookupRejectsIncompletePairs(t *testing.T) {
+	credentials, err := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterField(mux, app.NewField(jobWebFixture{}), credentials)
+	for _, query := range []string{
+		"serial=123", "manufacturer=Trane", "manufacturer=&serial=", "manufacturer=+++&serial=123",
+		"manufacturer=Trane&serial=" + strings.Repeat("A", 101), "manufacturer=Trane&serial=X%00",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/assets?"+query, nil)
+		actor := auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: auth.Tech}
+		req = req.WithContext(context.WithValue(req.Context(), authenticatedKey{}, auth.Session{Principal: actor}))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("invalid asset lookup %q returned %d", query, w.Code)
+		}
+	}
+}
+
 func TestBackOfficeAssetDiscoveryAndAuthorization(t *testing.T) {
 	creds, _ := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
 	mux := http.NewServeMux()

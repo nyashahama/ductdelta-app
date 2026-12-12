@@ -354,9 +354,12 @@ paths:
       parameters:
         - { name: site_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
         - { name: q, in: query, description: 'Matches manufacturer, model, serial or site name.', schema: { type: string, maxLength: 200 } }
+        - { name: manufacturer, in: query, description: 'Exact manufacturer ignoring case. Requires serial.', schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { name: serial, in: query, description: 'Exact serial, including case. Requires manufacturer.', schema: { type: string, minLength: 1, maxLength: 100 } }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
       responses:
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '200':
           description: Assets.

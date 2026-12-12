@@ -184,6 +184,25 @@ func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
 	if _, _, err := f.app.CreateAsset(ctx, f.other, input); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("asset linked to foreign site = %v", err)
 	}
+	// A newer unit from a different manufacturer has the same serial.
+	// The exact lookup must run before paging, and only inside this tenant.
+	input.ManufacturerText = "Another make"
+	if _, created, err := f.app.CreateAsset(ctx, f.tech, input); err != nil || !created {
+		t.Fatalf("different make created = %t, %v", created, err)
+	}
+	filter := domain.AssetFilter{Manufacturer: " trAne ", Serial: " " + serial, Limit: 1}
+	if found, err := f.app.Assets(ctx, f.tech, filter); err != nil || len(found) != 1 || found[0].ID != first {
+		t.Fatalf("exact serial lookup = %+v, %v", found, err)
+	}
+	if found, err := f.app.Assets(ctx, f.other, filter); err != nil || len(found) != 0 {
+		t.Fatalf("foreign serial lookup returned %d matches, %v", len(found), err)
+	}
+	for _, wrong := range []string{"A-74", "a-741"} {
+		filter.Serial = wrong
+		if found, err := f.app.Assets(ctx, f.tech, filter); err != nil || len(found) != 0 {
+			t.Fatalf("non-matching serial %q returned %d matches, %v", wrong, len(found), err)
+		}
+	}
 	detail, err := f.app.Asset(ctx, f.tech, first)
 	if err != nil || detail.ID != first || len(detail.History) != 0 {
 		t.Fatalf("asset detail = %+v, %v", detail, err)

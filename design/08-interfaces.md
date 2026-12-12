@@ -15,6 +15,10 @@
 - Pagination: list endpoints use opaque base64url keyset cursors (`cursor`, `limit`
   1–100 default 50) over a deterministic sort order (newest first by UUIDv7 `id`, or
   explicit priority order for Jobs); `next_cursor: null` marks the end.
+- `GET /v1/assets?manufacturer=…&serial=…` narrows a unit list to a nameplate
+  match in the caller’s company. Supply both values together, each 1–100
+  characters. Trim surrounding whitespace. Ignore case for the manufacturer
+  and require the exact serial. The other filters and cursor still apply.
 - `GET /v1/jobs?q=…` searches the caller's accessible visits by site name,
   work order, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 200 characters. Apply assignment, asset and

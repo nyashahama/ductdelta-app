@@ -120,6 +120,13 @@ func (f *Field) Assets(ctx context.Context, actor auth.Principal, filter domain.
 	if filter.Limit < 1 || filter.Limit > 101 || !optionalFieldText(&filter.Query, 200) {
 		return nil, domain.ErrBadRequest
 	}
+	if filter.Manufacturer != "" || filter.Serial != "" {
+		filter.Manufacturer, filter.Serial = strings.TrimSpace(filter.Manufacturer), strings.TrimSpace(filter.Serial)
+		if filter.Manufacturer == "" || filter.Serial == "" ||
+			!optionalFieldText(&filter.Manufacturer, 100) || !optionalFieldText(&filter.Serial, 100) {
+			return nil, domain.ErrBadRequest
+		}
+	}
 	return f.repo.ListAssets(ctx, actor, filter)
 }
 

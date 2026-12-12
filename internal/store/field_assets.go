@@ -175,9 +175,24 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 func (f *Field) ListAssets(ctx context.Context, actor auth.Principal, filter domain.AssetFilter) ([]domain.AssetRecord, error) {
 	items := []domain.AssetRecord{}
 	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
-		rows, err := db.New(tx).ListFieldAssets(ctx, db.ListFieldAssetsParams{
+		q := db.New(tx)
+		params := db.ListFieldAssetsParams{
 			BeforeID: pgUUID(filter.Before), SiteFilter: pgUUID(filter.Site), Query: filter.Query, PageSize: int64(filter.Limit),
-		})
+		}
+		if filter.Serial != "" {
+			// Use the same tenant-scoped key as photo identification and create conflicts.
+			id, err := q.FindAssetBySerial(ctx, db.FindAssetBySerialParams{
+				Manufacturer: filter.Manufacturer, Serial: fieldText(&filter.Serial),
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			params.SelectedIds = []pgtype.UUID{id}
+		}
+		rows, err := q.ListFieldAssets(ctx, params)
 		for _, row := range rows {
 			items = append(items, fieldAsset(db.GetFieldAssetRow(row)))
 		}

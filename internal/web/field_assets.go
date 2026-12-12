@@ -121,6 +121,13 @@ func (h fieldHandlers) listAssets(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	filter := domain.AssetFilter{Query: query.Get("q"), Limit: limit + 1}
+	if query.Has("manufacturer") || query.Has("serial") {
+		filter.Manufacturer, filter.Serial = query.Get("manufacturer"), query.Get("serial")
+		if filter.Manufacturer == "" || filter.Serial == "" {
+			WriteProblem(w, r, domain.ErrBadRequest)
+			return
+		}
+	}
 	if err := readFieldCursor(query.Get("cursor"), &filter.Before); err != nil {
 		WriteProblem(w, r, err)
 		return

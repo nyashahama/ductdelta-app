@@ -77,10 +77,12 @@ type EquipmentModelInput struct {
 }
 
 type AssetFilter struct {
-	Site   SiteID
-	Query  string
-	Before AssetID
-	Limit  int
+	Site         SiteID
+	Query        string
+	Manufacturer string
+	Serial       string
+	Before       AssetID
+	Limit        int
 }
 
 type AssetDetail struct {
