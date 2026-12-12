@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
   meterFill: { height: '100%', borderRadius: 4 },
   segmented: { flexDirection: 'row', backgroundColor: color.bg.surface, borderRadius: radius.button + 4, padding: 4, gap: 4 },
   segmentSlot: { flex: 1 },
-  segment: { minHeight: 44, borderRadius: radius.button },
+  segment: { borderRadius: radius.button },
   segmentSelected: { ...shadow.raised },
   toast: {
     position: 'absolute',

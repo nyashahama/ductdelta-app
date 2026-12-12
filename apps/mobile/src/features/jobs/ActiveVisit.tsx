@@ -86,7 +86,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const content = (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} testID={`job-${job.id}`}>
       <View style={[styles.hero, { minHeight: heroHeight, paddingTop: top + 8 }]}>
-        <Photo kind="unit" style={StyleSheet.absoluteFill} />
+        <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.sky} />
         <View style={styles.shade} />
         <View style={styles.tools}>

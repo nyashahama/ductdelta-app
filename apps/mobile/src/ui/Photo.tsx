@@ -7,13 +7,13 @@ import { color } from './tokens';
 // The Studio source artwork has four equal 3:2 panels. Keep the crop centred
 // on one panel even when the phone rotates or a card changes height.
 const offsets = { unit: [0, 0], filter: [1, 0], site: [1, 1] } as const;
-export function Photo({ kind, style }: { kind: keyof typeof offsets; style: StyleProp<ViewStyle> }) {
+export function Photo({ kind, style, backdrop = false }: { kind: keyof typeof offsets; style: StyleProp<ViewStyle>; backdrop?: boolean }) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [column, row] = offsets[kind];
   const width = Math.max(box.width, box.height * 1.5) * 1.015;
   const height = width / 1.5;
   return (
-    <View pointerEvents="none" style={[{ backgroundColor: color.bg.sunken }, style, { overflow: 'hidden' }]}
+    <View pointerEvents="none" style={[{ backgroundColor: backdrop ? color.offline.bg : color.bg.sunken }, style, { overflow: 'hidden' }]}
       onLayout={({ nativeEvent: { layout } }) => setBox({ width: layout.width, height: layout.height })}>
       {width > 0 ? <Image source={require('../../assets/studio.png')} accessible={false} accessibilityLabel=""
         style={{ position: 'absolute', width: width * 2, height: height * 2,

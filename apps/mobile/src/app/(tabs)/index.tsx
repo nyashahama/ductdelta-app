@@ -36,7 +36,7 @@ function VisitSummary() {
     <View style={{ gap: 12 }}>
       <PressableScale testID={`job-${current.id}`} accessibilityRole="button" accessibilityLabel={'Open visit at ' + name}
         onPress={() => setOverview(false)} style={[styles.visit, !online && { minHeight: 180 }]}>
-        <Photo kind="unit" style={StyleSheet.absoluteFill} />
+        <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.shade} />
         <View style={styles.onSite}><Tag label={online ? "In progress" : "Offline"} tone="verified" icon="circle-medium" /></View>
         <View style={styles.bottom}>
@@ -119,7 +119,7 @@ export default function Jobs() {
         {next && label && <PressableScale style={[styles.next, compact && { gap: 18, minHeight: 147, padding: 10 }]} testID={`job-${next.id}`}
           onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
           accessibilityRole="button" accessibilityLabel={['Next visit', label.title, label.subtitle, label.state].filter(Boolean).join('. ')}>
-          <Photo kind="site" style={StyleSheet.absoluteFill} />
+          <Photo kind="site" backdrop style={StyleSheet.absoluteFill} />
           <View style={styles.shade} />
           <View style={styles.onSite}><Tag label={label.state ?? 'Next visit'} tone="brand" /></View>
           <View style={styles.bottom}>
