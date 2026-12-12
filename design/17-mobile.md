@@ -696,7 +696,9 @@ Label the saved copy on Day and on the step itself. On an offline job,
 show the time of the saved copy and the number waiting in one notice.
 Keep a refused change actionable alongside the saved time. Keep the safety notes
 in view. Only show Synced when the live visit is available and the queue
-is clear. Keep the copy readable through a temporary service outage
+is clear. While editing a reading or displaying its unsent digits, show
+Online on the check and View sync on Day. Offline, retry and review
+notices still take priority. Keep the copy readable through a temporary service outage
 and replace it when the server responds, even with an empty list. If a
 refresh fails after a successful load, label the last good Day, job, visit,
 report, transcript or History as saved. Hide the edit action on that report.

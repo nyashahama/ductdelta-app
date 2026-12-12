@@ -78,11 +78,11 @@ function useSyncNotice(refusedReport?: string, savedCopy?: string) {
 }
 
 /** Keep the link in the header so a signal change cannot move an answer under a tap. */
-export function VisitConnection({ savedVisit }: { savedVisit: boolean }) {
+export function VisitConnection({ savedVisit, draft = false }: { savedVisit: boolean; draft?: boolean }) {
   const { sync, notice } = useSyncNotice();
-  const checking = savedVisit || sync.phase !== 'idle';
-  const content = notice?.content ?? (checking
-    ? { icon: 'cloud-outline' as const, title: savedVisit ? 'Saved visit' : 'Checking', detail: undefined, bg: color.info.bg, fg: color.info.text }
+  const info = savedVisit ? 'Saved visit' : sync.phase !== 'idle' ? 'Checking' : draft ? 'Online' : null;
+  const content = notice?.content ?? (info
+    ? { icon: 'cloud-outline' as const, title: info, detail: undefined, bg: color.info.bg, fg: color.info.text }
     : { icon: 'check-all' as const, title: 'Synced', detail: undefined, bg: color.verified.bg, fg: color.verified.text });
   const label = notice?.tone === 'attention' ? `${sync.needsAttention} to review`
     : notice?.tone === 'retry' && notice.delayed ? `${sync.pending} waiting`

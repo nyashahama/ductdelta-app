@@ -139,7 +139,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         <Text variant="footnote" chrome style={[styles.flex, dark && styles.barDetail]} tone="secondary" numberOfLines={2}>
           {site && site !== unitName ? unitName : 'Current visit'}
         </Text>
-        <VisitConnection savedVisit={savedVisit} />
+        <VisitConnection savedVisit={savedVisit} draft={instrument || !!editReading} />
       </View>
     </View>
   );

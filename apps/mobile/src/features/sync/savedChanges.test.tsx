@@ -191,6 +191,21 @@ it('keeps the saved visit distinct from confirmed, waiting and refused work', as
   expect(chip()).toHaveTextContent('Synced');
 });
 
+it('says Online while a reading is still a draft and keeps connection problems visible', async () => {
+  const view = await render(<VisitConnection savedVisit={false} draft />);
+  const link = screen.getByRole('button', { name: 'Online' });
+  expect(link).toBeVisible();
+  expect(screen.queryByText('Synced')).toBeNull();
+  await fireEvent.press(link);
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+  await view.rerender(<VisitConnection savedVisit draft />);
+  expect(screen.getByText('Saved visit')).toBeVisible();
+  mockSync.mockReturnValue({ pending: 2, needsAttention: 0, phase: 'offline' });
+  await view.rerender(<VisitConnection savedVisit={false} draft />);
+  expect(screen.getByText('Offline')).toBeVisible();
+  expect(screen.getByText('2 waiting')).toBeVisible();
+});
+
 it('offers a queue review instead of an early retry while the server is busy', async () => {
   const retryAt = Date.now() + 20_000;
   const snapshot = { phase: 'backoff', pending: 1, needsAttention: 0, nextAttemptAt: retryAt };
