@@ -289,6 +289,22 @@ def field_day(page, context):
     shot(page, "07-job-with-unit")
     page.go_back()
 
+    step("refuse a repair saved for a different unit")
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    path = f"/v1/jobs/{day['identify_job']}"
+    try:
+        api("POST", path + "/close", token, {
+            "expected_asset_id": day["asset"],
+            "fix_record": {"id": "01999724-7596-7707-8a20-fd53f31d57ab", "root_cause": "Filter",
+                           "action": "Replaced filter", "accepted_brain_conclusion": False},
+        })
+    except urllib.error.HTTPError as error:
+        assert error.code == 409, (error.code, error.read()[:256])
+    else:
+        raise AssertionError("attached the offline repair to the wrong unit")
+    _, still_open = api("GET", path, token)
+    assert still_open["status"] == "open" and still_open["asset_id"] != day["asset"]
+
     step("diagnose the fan that will not spin")
     page.get_by_test_id(f"job-{day['diagnose_job']}").click()
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)

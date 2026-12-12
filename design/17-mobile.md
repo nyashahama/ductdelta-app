@@ -341,6 +341,12 @@ the job update. While replacing a unit, wait for confirmation
 before starting a diagnosis or closing against it. A previous repair locks
 the unit. An abandoned diagnosis by itself does not.
 
+Closing without a diagnosis includes the reviewed unit as `expected_asset_id`.
+Check it against the locked job on the server. An absent or different unit
+returns 409 and keeps the report for review. Older requests without this
+optional field keep their previous replay identity. The phone verifies the
+unit and report IDs before removing the queued close.
+
 Missing or inaccessible records give a route back to Day, including when
 opened from a direct link. If a read fails temporarily and there is no
 offline copy, offer retry. Only confirm a local save once it has succeeded.

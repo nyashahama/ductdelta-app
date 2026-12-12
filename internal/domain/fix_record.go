@@ -27,10 +27,11 @@ type FixInput struct {
 }
 
 type FixClose struct {
-	JobID     JobID
-	SessionID SessionID
-	Key       IdempotencyKey
-	Fix       FixInput
+	JobID           JobID
+	SessionID       SessionID
+	Key             IdempotencyKey
+	Fix             FixInput
+	ExpectedAssetID *AssetID `json:",omitempty"`
 }
 
 type ConfirmedFix struct {

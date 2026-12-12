@@ -126,3 +126,18 @@ it('never reopens a closed job when an old event is acknowledged again', async (
   await replay({ path: '/v1/sessions/s/events', resourceId: 's' }, { session: { ...session, status: 'closed' }, position: 'closed' });
   expect(await cache.get('cached_jobs', 'j')).toMatchObject({ status: 'closed', fix_record_id: 'saved' });
 });
+
+it.each([
+  { asset_id: 'different-unit', id: 'fix' },
+  { asset_id: 'a', id: 'different-report' },
+])('cannot retire a close-out using another repair or unit: %p', async returned => {
+  const { cache, replay, outbox } = await setup();
+  await cache.put('cached_jobs', job.id, { ...job, asset_id: 'a' });
+  await replay({ path: '/v1/jobs/j/close', body: { expected_asset_id: 'a', fix_record: { id: 'fix' } } }, {
+    ...returned, job_id: 'j', root_cause: 'Worn bearing', action: 'Replaced fan', symptom: 'Noise',
+    confirmed_at: now, confirmed_by: 'alex', editable_until: now, outcome: 'pending', fsm_summary: 'Checked fan', parts_used: [], refrigerant: [], version: 1,
+  });
+  expect(await cache.get('cached_jobs', job.id)).toMatchObject({ status: 'open' });
+  expect(await cache.getDoc('fix:' + returned.id)).toBeNull();
+  expect(await outbox.counts()).toMatchObject({ pending: 1 });
+});

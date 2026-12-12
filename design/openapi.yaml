@@ -840,6 +840,9 @@ paths:
               additionalProperties: false
               required: [fix_record]
               properties:
+                expected_asset_id:
+                  allOf: [{ $ref: '#/components/schemas/Id' }]
+                  description: Unit reviewed on the phone. Return 409 if the job no longer refers to it.
                 fix_record: { $ref: '#/components/schemas/FixRecordInput' }
       responses:
         '201': { $ref: '#/components/responses/FixRecordCreated' }

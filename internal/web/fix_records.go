@@ -49,13 +49,18 @@ func (h fieldHandlers) closeFixAPI(w http.ResponseWriter, r *http.Request, input
 		return
 	}
 	var body struct {
-		Fix domain.FixInput `json:"fix_record"`
+		Fix             domain.FixInput `json:"fix_record"`
+		ExpectedAssetID *domain.AssetID `json:"expected_asset_id"`
 	}
 	if err := decodeIdentityBody(r, &body); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
-	input.Key, input.Fix = key, body.Fix
+	if body.ExpectedAssetID != nil && (body.ExpectedAssetID.IsZero() || !input.SessionID.IsZero()) {
+		WriteProblem(w, r, domain.ErrValidation)
+		return
+	}
+	input.Key, input.Fix, input.ExpectedAssetID = key, body.Fix, body.ExpectedAssetID
 	fix, status, err := h.service.CloseFix(r.Context(), fieldActor(r), input, requestID(r.Context()))
 	if err != nil {
 		WriteProblem(w, r, err)

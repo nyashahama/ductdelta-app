@@ -221,7 +221,7 @@ Example: given asset A had a contactor replaced 21 days ago, when a tech opens A
 |---|---|
 | Actor | Tech |
 | Inputs | Fix-record fields as in UC7 |
-| Rules | For jobs fixed without the assistant (simple jobs, offline, abandoned session). The fix record has no `session_id` and no brain proposal; it still counts for outcome labelling |
+| Rules | For jobs fixed without the assistant (simple jobs, offline, abandoned session). The fix record has no `session_id` and no brain proposal. It still counts for outcome labelling. A repair prepared for a specific unit cannot be recorded against a different unit on replay |
 | Result | Fix record saved; job closed |
 
 Example: given an offline tech replaces a belt without starting a session, when they close the job, then a fix record exists once the outbox syncs.

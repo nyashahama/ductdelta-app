@@ -30,7 +30,7 @@ export default function CloseJob() {
       method: 'POST',
       path: `/v1/jobs/${job.id}/close`,
       idempotencyKey: mutation,
-      body: { fix_record: fix },
+      body: { expected_asset_id: asset?.id ?? job.asset_id, fix_record: fix },
     }).catch((error: unknown) => {
       setSubmitting(false);
       throw error;

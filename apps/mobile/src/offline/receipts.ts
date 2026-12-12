@@ -10,7 +10,7 @@ import { readingDraftKey } from '@/features/session/readingDraftStore';
 
 import type { DocumentTable } from './cache';
 import type { SqlDatabase } from './database';
-import type { OutboxRow } from './outbox';
+import { parseBody, type OutboxRow } from './outbox';
 
 type Page<T> = { items: T[]; next_cursor?: string | null };
 type StoredPage<T> = { payload: Page<T>; savedAt: string };
@@ -80,6 +80,11 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     const fix = FixRecordSchema.parse(result.body);
     const expected = resource === 'jobs' ? fix.job_id : resource === 'sessions' ? fix.session_id : fix.id;
     if (target !== expected) throw invalid();
+    if (action === 'close') {
+      const { expected_asset_id, fix_record } = parseBody(row);
+      if (expected_asset_id && expected_asset_id !== fix.asset_id) throw invalid();
+      if (fix_record && (fix_record as { id?: string }).id !== fix.id) throw invalid();
+    }
     await doc(`fix:${fix.id}`, fix);
     publish.push(() => client.setQueryData(['fix-record', fix.id], fix));
     const job = await read<JobDetail>(db, 'cached_jobs', fix.job_id);

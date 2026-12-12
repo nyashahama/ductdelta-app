@@ -61,6 +61,11 @@ func requireOwnJob(actor auth.Principal, job db.Job) error {
 func closeFixInTx(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Principal, job db.Job, input domain.FixClose,
 	requestID string) (domain.ConfirmedFix, int, error) {
 	var none domain.ConfirmedFix
+	// The phone can be offline between reviewing the equipment and replaying
+	// the close. Check the technician's choice under the same lock as the fix.
+	if expected := input.ExpectedAssetID; expected != nil && job.AssetID != pgUUID(*expected) {
+		return none, 0, domain.ErrConflict
+	}
 	id := pgUUID(input.Fix.ID)
 	sessionID := pgUUID(input.SessionID)
 	fingerprint, err := fieldFingerprint(input.Fix)

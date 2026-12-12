@@ -153,3 +153,36 @@ func TestCloseFixRollsBackWholeTransaction(t *testing.T) {
 		t.Fatalf("retry after rollback = %d, %v", status, err)
 	}
 }
+
+func TestManualRepairRequiresTheUnitReviewedOnThePhone(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	jobID := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, jobID)
+	if err != nil || job.AssetID == nil {
+		t.Fatal("missing unit", err)
+	}
+	otherUnit, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5df0")
+	fixID, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5df1")
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5df2")
+	input := domain.FixClose{
+		JobID: jobID, ExpectedAssetID: &otherUnit, Key: key,
+		Fix: domain.FixInput{ID: fixID, RootCause: "Filter", Action: "Replaced filter"},
+	}
+	if _, _, err := f.app.CloseFix(ctx, f.tech, input, "stale"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("stale repair = %v", err)
+	}
+	if _, err := f.app.Fix(ctx, f.tech, fixID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("saved a repair for the wrong unit: %v", err)
+	}
+	input.ExpectedAssetID = job.AssetID
+	if _, _, err := f.app.CloseFix(ctx, f.other, input, "different tenant"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another tenant closed the job: %v", err)
+	}
+	for range 2 {
+		fix, status, err := f.app.CloseFix(ctx, f.tech, input, "match")
+		if err != nil || status != http.StatusCreated || fix.ID != fixID || fix.AssetID != *job.AssetID {
+			t.Fatalf("correct repair = %+v, %d, %v", fix, status, err)
+		}
+	}
+}
