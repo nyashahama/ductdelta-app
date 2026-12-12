@@ -47,7 +47,7 @@ export function useReadingInput(card: Step | null, save: (draft: ReadingDraft) =
   }
 
   return {
-    draft: current?.draft,
+    draft: status === 'saved' ? undefined : current?.draft,
     change,
     retry: active && current && status === 'failed' ? () => write(current.draft) : undefined,
     leaving: leaving && status !== 'saved' ? status : null,

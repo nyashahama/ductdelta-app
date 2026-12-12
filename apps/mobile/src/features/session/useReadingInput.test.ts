@@ -28,13 +28,30 @@ it('waits for the last digit before leaving and ignores a late failure for an ol
   await leave(repeat);
   expect(repeat).not.toHaveBeenCalled();
   expect(result.current.leaving).toBe('saving');
+  expect(result.current.draft?.text).toBe('3.56');
   await act(async () => last(true));
   expect(repeat).toHaveBeenCalledTimes(1);
   expect(lastGuard()[0]).toBe(false);
   await act(async () => old(false));
-  expect(result.current.draft?.text).toBe('3.56');
+  expect(result.current.draft).toBeUndefined();
   expect(result.current.retry).toBeUndefined();
   expect(repeat).toHaveBeenCalledTimes(1);
+});
+
+it('lets another view of the same visit update or clear a saved value', async () => {
+  const save = jest.fn().mockResolvedValue(true);
+  const { result, rerender } = await renderHook(({ saved }: { saved: string | null }) => {
+    const input = useReadingInput(step, save, true);
+    return { change: input.change, display: input.draft?.text ?? saved };
+  }, { initialProps: { saved: null } });
+  await act(async () => result.current.change('3.56', 'uF'));
+  await rerender({ saved: '3.56' });
+  expect(result.current.display).toBe('3.56');
+  await rerender({ saved: '3.567' });
+  expect(result.current.display).toBe('3.567');
+  await rerender({ saved: null });
+  expect(result.current.display).toBeNull();
+  expect(save).toHaveBeenCalledTimes(1);
 });
 
 it('keeps a failed edit on Back and retries the exact reading without leaving or sending it', async () => {

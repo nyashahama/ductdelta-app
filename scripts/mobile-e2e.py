@@ -1315,6 +1315,41 @@ def check_status_bar(page, item):
                            arg=[scroller, initial], timeout=3000)
 
 
+def edit_from_sync(page):
+    step("change a draft through On this phone and return to the original instrument")
+    page.get_by_test_id("visit-connection").click()
+    sync = page.get_by_role("heading", name="On this phone", exact=True)
+    expect(sync).to_be_visible()
+    page.get_by_role("button", name="1 unfinished draft", exact=True).click()
+    reading = page.get_by_role("button", name=re.compile("Reading.*Harbor View Dental.*Step 1"))
+    reading.click()
+    value = page.get_by_test_id("reading-value")
+    expect(value).to_have_text("2.1", timeout=WAIT)
+    for _ in "2.1":
+        page.get_by_test_id("key-back").click()
+    expect(value).to_have_text("—")
+    for digit in "2.17":
+        page.get_by_test_id(f"key-{digit}").click()
+    page.get_by_role("button", name="Back to diagnosis", exact=True).click()
+    instrument = page.get_by_test_id("instrument-value").filter(visible=True)
+    saved = page.get_by_text("Draft saved", exact=True).filter(visible=True)
+    expect(instrument).to_have_text("2.17")
+    expect(saved).to_be_visible()
+    page.go_back()
+    expect(reading).to_be_visible()
+    page.go_back()
+    expect(sync).to_be_visible()
+    page.go_back()
+    expect(instrument).to_have_text("2.17")
+    expect(page.get_by_test_id("record-instrument")).to_contain_text("2.17 µF")
+    page.get_by_test_id("enter-reading").click()
+    expect(value).to_have_text("2.17")
+    page.get_by_test_id("key-back").click()
+    page.get_by_role("button", name="Back to diagnosis", exact=True).click()
+    expect(instrument).to_have_text("2.1")
+    expect(saved).to_be_visible()
+
+
 def resume_local_reading(page, context):
     step("find the draft separately from the empty sync queue and resume it offline")
     page.get_by_role("tab", name="Profile").click()
@@ -2264,6 +2299,7 @@ def field_day(page, context):
     expect(page.get_by_text("Draft saved", exact=True)).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("visit-connection")).to_contain_text("Online", timeout=WAIT)
     shot(page, "12b-instrument")
+    edit_from_sync(page)
     page.goto(base + "/")
     draft = page.get_by_role("button", name="Edit draft reading")
     expect(draft).to_contain_text("2.1", timeout=WAIT)

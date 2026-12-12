@@ -9,12 +9,13 @@ it('keeps an unfinished reading for the same session and card across store insta
   const store = await prepare(db);
   await new Cache(store, 'tech').putMeta(cacheOwnerKey, 'tech');
   const draft = { cardSeq: 4, text: '165.', unit: 'Pa' as const };
-  await writeReadingDraft(store, 'tech', 'first', draft);
+  const written = await writeReadingDraft(store, 'tech', 'first', draft);
   const restored = await readReadingDraft(new Cache(await prepare(db), 'tech'), 'tech', 'first', 4);
   expect(draftForCard(restored, 4)).toMatchObject({ ...draft, savedAt: expect.any(String) });
+  expect(written).toEqual(restored);
   expect(draftForCard(restored, 5)).toBeNull();
   expect(await readReadingDraft(new Cache(store, 'tech'), 'tech', 'second', 4)).toBeNull();
-  await writeReadingDraft(store, 'tech', 'first', { ...draft, text: '' });
+  expect(await writeReadingDraft(store, 'tech', 'first', { ...draft, text: '' })).toBeNull();
   expect(await readReadingDraft(new Cache(store, 'tech'), 'tech', 'first', 4)).toBeNull();
 });
 

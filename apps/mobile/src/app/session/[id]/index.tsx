@@ -582,7 +582,13 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           onClose={() => setSheet(null)} discard={review.discard} />
       )}
       {card?.kind === 'test' && sheet === 'reading' ? (
-        <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName} initialText={draft?.text} initialUnit={draft?.unit} onChange={input.change} retrySave={input.retry} onSubmit={recordReading} />
+        <ReadingSheet key={`reading-${card.seq}`} visible onClose={() => setSheet(null)} card={card} context={unitName}
+          initialText={draft?.text} initialUnit={draft?.unit} retrySave={input.retry} onSubmit={recordReading}
+          onChange={(text, unit) => {
+            // Clearing the resumed value starts a fresh entry in the same editor.
+            if (resuming) setSheet('reading');
+            input.change(text, unit);
+          }} />
       ) : null}
       {card && card.kind !== 'test' ? (
         <TextSheet

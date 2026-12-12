@@ -1153,7 +1153,9 @@ selected step even when two readings belong to the same visit. Group
 those drafts together in check order. When a technician follows a draft
 link, keep the next question out of reach until the reading opens or
 they choose to view the visit. Identify the step, offer a retry if the
-phone cannot read it and explain if no draft is available. While a
+phone cannot read it and explain if no draft is available. If the same
+visit is open twice, show the latest saved edit or deletion in both views.
+Clearing a resumed value keeps the keypad open for the next entry. While a
 reading or skip for that card is in the outbox, count it once as a change,
 including during retry or review. Keep the draft recoverable if the change
 is refused and discarded. Confirmation retires that copy.

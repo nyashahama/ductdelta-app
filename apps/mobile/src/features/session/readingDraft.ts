@@ -27,11 +27,14 @@ export function useReadingDraft(sessionId: string, cardSeq?: number) {
       return removed;
     },
     async save(draft: ReadingDraft) {
-      if (cardSeq === draft.cardSeq && await writeReadingDraft(store, user.id, sessionId, draft)) {
-        await client.invalidateQueries({ queryKey });
-        return true;
-      }
-      return false;
+      if (cardSeq !== draft.cardSeq) return false;
+      const saved = await writeReadingDraft(store, user.id, sessionId, draft);
+      if (saved === false) return false;
+      // A read started before this commit must not overwrite it in another
+      // view of the same visit, even when the final digit was deleted.
+      await client.cancelQueries({ queryKey, exact: true });
+      client.setQueryData<SavedReadingDraft | null>(queryKey, saved);
+      return true;
     },
   };
 }

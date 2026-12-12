@@ -63,14 +63,13 @@ export async function clearReadingDraft(db: SqlDatabase, userId: string, session
 }
 
 export function writeReadingDraft(store: LocalStore, userId: string, sessionId: string, draft: ReadingDraft) {
-  return store.transaction(async db => {
+  return store.transaction<SavedReadingDraft | null | false>(async db => {
     if (!await ownsData(db, userId)) return false;
     await clearReadingDraft(db, userId, sessionId, draft.cardSeq);
-    if (draft.text) {
-      const key = readingDraftKey(userId, sessionId, draft.cardSeq);
-      const value = { ...draft, savedAt: new Date().toISOString() };
-      await db.runAsync('INSERT INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(value)]);
-    }
-    return true;
+    if (!draft.text) return null;
+    const key = readingDraftKey(userId, sessionId, draft.cardSeq);
+    const value = { ...draft, savedAt: new Date().toISOString() };
+    await db.runAsync('INSERT INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(value)]);
+    return value;
   });
 }
