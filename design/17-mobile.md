@@ -389,6 +389,11 @@ and refrigerant limits and two-decimal precision on the phone. A refrigerant
 entry needs a positive amount recovered or charged. Include the last typed
 fault code on save even when the technician has not pressed Add.
 
+When the acceptance is queued, use the accepted conclusion on this phone
+for the repair report. Request a server draft only after the server records
+acceptance for that same proposal. A blank draft cannot remove the accepted
+cause. Later sync must not replace an open form or the technician's edits.
+
 Starting diagnosis sends `expected_asset_id`. Under the job lock, refuse a new
 start if the linked unit has changed or disappeared. Prompt the technician to
 recheck the job. A replay of the accepted start still returns the same session.

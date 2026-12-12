@@ -1,4 +1,4 @@
-import type { FixRecordDraft, FixRecordInput } from '@/api/schemas';
+import type { Conclusion, FixRecordDraft, FixRecordInput } from '@/api/schemas';
 
 export type PartRow = { key: string; part_number: string; description: string; quantity: string };
 export type RefrigerantRow = { key: string; refrigerant: string; recovered: string; charged: string };
@@ -48,6 +48,18 @@ export function fixFromDraft(draft: FixRecordDraft, unitRefrigerant: string | nu
     fault_codes: draft.fault_codes ?? [],
     parts: (draft.parts_used ?? []).map((p) => ({ key: rowKey(), part_number: p.part_number, description: p.description ?? '', quantity: String(p.quantity) })),
   };
+}
+
+// The technician chose this proposal. A draft can add details, but cannot
+// change the accepted cause. A blank fallback must not erase the local proposal.
+export function fixFromAcceptedDraft(proposal: Conclusion, draft: FixRecordDraft | undefined, refrigerant: string | null): FixForm {
+  const populated = draft && (draft.root_cause.trim() || draft.action.trim() || draft.parts_used?.length);
+  return fixFromDraft({
+    root_cause: proposal.cause,
+    action: draft?.action.trim() || proposal.action,
+    fault_codes: draft?.fault_codes,
+    parts_used: populated ? draft.parts_used : proposal.parts?.map(part => ({ ...part, quantity: 1 })),
+  }, refrigerant);
 }
 
 export function normalizeRefrigerant(text: string): string {

@@ -5,13 +5,13 @@ import { StyleSheet, View } from 'react-native';
 
 import { getFixDraft } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
-import type { FixRecordInput } from '@/api/schemas';
+import type { FixRecordInput, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { lastRepairReading } from '@/features/fix/RepairEvidence';
-import { emptyFix, fixFromDraft, rowKey, type FixForm } from '@/features/fix/fixForm';
+import { emptyFix, fixFromAcceptedDraft } from '@/features/fix/fixForm';
 import { queuedEvents } from '@/features/session/events';
-import { deriveSession } from '@/features/session/model';
+import { deriveSession, type SessionView } from '@/features/session/model';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -21,18 +21,30 @@ import { equipmentName } from '@/ui/format';
 
 export default function CloseSession() {
   const { id, manual: manualParam } = useLocalSearchParams<{ id: string; manual?: string }>();
+  const [submitting, setSubmitting] = useState(false);
+  const { session, rows, job, blocked } = useVisitScreen(id, submitting ? 'receipt' : 'close');
+  if (blocked || !session.data || !job.data) return blocked ?? <Loading label="Loading diagnosis" />;
+  const { events, status } = session.data;
+  const view = deriveSession([...events, ...queuedEvents(rows, id, events)], status);
+  const acceptedOnServer = events.some(e => e.kind === 'conclusion_accepted' && e.payload.card_seq === view.conclusion?.cardSeq);
+  return <ReviewSession id={id} view={view} job={job.data} manualEntry={manualParam === '1'}
+    acceptedOnServer={acceptedOnServer} setSubmitting={setSubmitting} />;
+}
+
+function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmitting }: {
+  id: string; view: SessionView; job: JobDetail; manualEntry: boolean;
+  acceptedOnServer: boolean; setSubmitting: (value: boolean) => void;
+}) {
   const api = useApi();
   const { engine } = useData();
   const queryClient = useQueryClient();
   const online = useOnline();
-  const [submitting, setSubmitting] = useState(false);
-  const { session, rows, job, blocked } = useVisitScreen(id, submitting ? 'receipt' : 'close');
-  const [manual, setManual] = useState(manualParam === '1');
-  const [startedOnline] = useState(online);
-  const view = session.data && !blocked
-    ? deriveSession([...session.data.events, ...queuedEvents(rows, id, session.data.events)], session.data.status) : null;
-  const proposal = manual ? null : view?.conclusion?.cardSeq ?? null;
-  const requestDraft = !!view?.accepted && startedOnline && !manual;
+  const [manual, setManual] = useState(manualEntry);
+  const proposal = manual ? null : view.conclusion?.cardSeq ?? null;
+  // Decide once on entry. Sync catching up must not replace an editable report
+  // with a loading screen and a new draft while the technician is typing.
+  const [draftFor] = useState(online && acceptedOnServer ? proposal : null);
+  const requestDraft = view.accepted && draftFor !== null && draftFor === proposal;
   const draft = useQuery({
     queryKey: ['fix-draft', id, proposal],
     enabled: requestDraft,
@@ -42,26 +54,16 @@ export default function CloseSession() {
     retry: 0,
   });
 
-  if (blocked || !view || !job.data) return blocked ?? <Loading label="Loading diagnosis" />;
   const evidence = lastRepairReading(view);
   const accepted = !manual && view.accepted;
-  const unitRefrigerant = job.data?.asset?.refrigerant ?? null;
-  const unitName = equipmentName(job.data?.asset);
+  const unitRefrigerant = job.asset?.refrigerant ?? null;
+  const unitName = equipmentName(job.asset);
 
-  let initial: FixForm = emptyFix(unitRefrigerant);
-  let intro: 'draft' | 'fallback' | 'conclusion' | 'blank' = 'blank';
-  if (draft.data && !manual) {
-    initial = fixFromDraft(draft.data.draft, unitRefrigerant);
-    intro = draft.data.fallback ? 'fallback' : 'draft';
-  } else if (view.conclusion && !manual) {
-    initial = {
-      ...emptyFix(unitRefrigerant),
-      root_cause: view.conclusion.cause,
-      action: view.conclusion.action,
-      parts: (view.conclusion.parts ?? []).map((p) => ({ key: rowKey(), part_number: p.part_number, description: p.description, quantity: '1' })),
-    };
-    intro = 'conclusion';
-  }
+  const suggestion = requestDraft ? draft.data : undefined;
+  const initial = accepted && view.conclusion
+    ? fixFromAcceptedDraft(view.conclusion, suggestion?.draft, unitRefrigerant)
+    : emptyFix(unitRefrigerant);
+  const intro = !accepted ? 'blank' : !suggestion ? 'conclusion' : suggestion.fallback ? 'fallback' : 'draft';
 
   async function submit(fix: FixRecordInput) {
     const mutation = uuidv7();
@@ -82,16 +84,14 @@ export default function CloseSession() {
     } else {
       void queryClient.invalidateQueries({ queryKey: ['session', id] });
       void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-      if (session.data?.job_id) {
-        void queryClient.invalidateQueries({ queryKey: ['job', session.data.job_id] });
-      }
+      void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
     }
     return outcome;
   }
 
   return (
     <CloseOut
-      context={{ kind: 'session', id, assetId: job.data.asset_id ?? null, proposal,
+      context={{ kind: 'session', id, assetId: job.asset_id ?? null, proposal,
         evidence: evidence && JSON.stringify([evidence.card.seq, evidence.quantity.value, evidence.quantity.unit]) }}
       loadingInitial={requestDraft && draft.isPending && (
         <View style={styles.drafting}>
@@ -102,8 +102,8 @@ export default function CloseSession() {
       initial={initial}
       symptom="hidden"
       unitName={unitName}
-      siteName={job.data?.asset?.site_name}
-      externalRef={job.data?.external_ref}
+      siteName={job.asset?.site_name}
+      externalRef={job.external_ref}
       evidence={evidence}
       accepted={accepted}
       submitLabel="Close & save report"
@@ -113,8 +113,8 @@ export default function CloseSession() {
           <View style={styles.unit}>
             <Photo kind="unit" style={{ width: 52, height: 52, borderRadius: 14 }} />
             <View style={styles.flex}>
-              <Text variant="title3">{job.data?.asset?.site_name || unitName || 'This job'}</Text>
-              {unitName && job.data?.asset?.site_name && <Text variant="subhead" tone="secondary">{unitName}</Text>}
+              <Text variant="title3">{job.asset?.site_name || unitName || 'This job'}</Text>
+              {unitName && job.asset?.site_name && <Text variant="subhead" tone="secondary">{unitName}</Text>}
             </View>
           </View>
           {view.symptom && <Text variant="callout" tone="secondary">{view.symptom}</Text>}

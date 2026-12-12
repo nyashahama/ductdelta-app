@@ -1,4 +1,4 @@
-import { emptyFix, fixFromDraft, fsmPreview, normalizeRefrigerant, toFixInput, validateFix, type FixForm } from './fixForm';
+import { emptyFix, fixFromAcceptedDraft, fixFromDraft, fsmPreview, normalizeRefrigerant, toFixInput, validateFix, type FixForm } from './fixForm';
 
 const filled: FixForm = {
   ...emptyFix(),
@@ -104,4 +104,27 @@ it('accepts decimal keypad commas and keeps a final typed fault code even if Add
   expect(input.parts_used[0]?.quantity).toBe(99999999.99);
   expect(input.fault_codes).toEqual(['E4', 'E9']);
   expect(toFixInput({ ...form, pendingCode: 'e4' }, { id: 'repair', accepted: false }).fault_codes).toEqual(['E4']);
+});
+
+describe('reviewing an accepted conclusion', () => {
+  const proposal = { cause: 'Confirmed fan fault', action: 'Inspect the fan', confidence: 0.81,
+    parts: [{ part_number: 'F-22', description: 'Fan' }] };
+
+  it('uses the accepted evidence when the server has not received the decision yet', () => {
+    expect(fixFromAcceptedDraft(proposal, undefined, 'R-454B')).toMatchObject({
+      root_cause: proposal.cause, action: proposal.action, unitRefrigerant: 'R-454B',
+      parts: [{ part_number: 'F-22', quantity: '1' }],
+    });
+  });
+
+  it('cannot replace the accepted cause with a blank fallback or a different model answer', () => {
+    const incomplete = { root_cause: ' ', action: '', fault_codes: ['E9'], parts_used: [] };
+    expect(fixFromAcceptedDraft(proposal, incomplete, null)).toMatchObject({
+      root_cause: proposal.cause, action: proposal.action, parts: [{ part_number: 'F-22' }], fault_codes: ['E9'],
+    });
+    expect(fixFromAcceptedDraft(proposal, { ...incomplete, root_cause: 'Changed', action: 'Actual work',
+      parts_used: [{ part_number: 'F-22', quantity: 2 }] }, null)).toMatchObject({
+      root_cause: proposal.cause, action: 'Actual work', parts: [{ part_number: 'F-22', quantity: '2' }],
+    });
+  });
 });

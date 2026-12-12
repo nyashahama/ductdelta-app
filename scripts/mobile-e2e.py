@@ -733,9 +733,41 @@ def field_day(page, context):
     assert [c["replacement"]["quantity"]["value"] for c in corrections] == [3.1, 2.1], corrections
     check_stale_conclusion(token, session_id, 2)
 
-    step("close out with the drafted fix record")
+    step("review a saved conclusion while the server is unable to accept it")
+    drafts = []
+
+    def watch_draft(request):
+        if request.url.endswith("/fix-draft"):
+            drafts.append(request.url)
+
+    page.on("request", watch_draft)
+    page.route("**/v1/sync", lambda route: route.fulfill(
+        status=503, headers={"Retry-After": "3"}, json={"code": "unavailable"},
+    ))
     page.get_by_test_id("accept-conclusion").click()
-    expect(page.get_by_test_id("fix-root-cause")).to_have_value(re.compile("capacitor"), timeout=WAIT)
+    cause = page.get_by_test_id("fix-root-cause")
+    expect(cause).to_be_visible(timeout=WAIT)
+    _, server_visit = api("GET", f"/v1/sessions/{session_id}", token)
+    assert not any(e["kind"] == "conclusion_accepted" for e in server_visit["events"])
+    assert not drafts, "requested a server draft before the server had the accepted conclusion"
+    expect(cause).to_have_value(re.compile("capacitor"))
+    shot(page, "14b-pending-conclusion")
+    work = page.get_by_test_id("fix-action")
+    work.fill("Inspected the terminals before replacing CAP-4505")
+    expect(page.get_by_test_id("repair-draft-status")).to_contain_text("Draft saved")
+    with page.expect_response("**/v1/sync", timeout=WAIT) as replay:
+        page.unroute("**/v1/sync")
+    assert replay.value.ok
+    _, updated = api("GET", f"/v1/sessions/{session_id}", token)
+    assert sum(e["kind"] == "conclusion_accepted" for e in updated["events"]) == 1
+    expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")
+    assert not drafts, "replaced an open report when the acceptance synced"
+    page.remove_listener("request", watch_draft)
+
+    step("close out with the drafted fix record")
+    page.reload()
+    expect(cause).to_have_value(re.compile("capacitor"), timeout=WAIT)
+    expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")
     shot(page, "15-fix-record")
     audit(page, "fix record")
     page.get_by_test_id("recheck").click()
