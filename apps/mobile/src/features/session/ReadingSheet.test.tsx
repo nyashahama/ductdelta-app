@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { Dimensions } from 'react-native';
+
 import type { StoredStepCard } from '@/api/schemas';
 
 import { ReadingSheet } from './ReadingSheet';
@@ -22,6 +24,46 @@ jest.mock('react-native-reanimated', () => ({
   useReducedMotion: () => true,
   useAnimatedStyle: () => ({}),
 }));
+
+afterEach(() => jest.restoreAllMocks());
+
+it('lets a large-text user change the unit beside the value and return to all twelve keys', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
+  const submit = jest.fn();
+  await render(<ReadingSheet visible card={card} onClose={jest.fn()} onSubmit={submit} />);
+  expect(screen.getByRole('header', { name: card.title })).toBeVisible();
+  expect(screen.queryByTestId('unit-degF')).toBeNull();
+  await fireEvent.press(screen.getByTestId('key-6'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Change unit, °C', expanded: false }));
+  await fireEvent.press(screen.getByTestId('unit-degF'));
+  expect(screen.getByRole('button', { name: 'Change unit, °F', expanded: false })).toBeVisible();
+  expect(screen.queryByTestId('unit-degC')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Reading help' }));
+  expect(screen.getByText(card.instruction)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Back to keypad' }));
+  for (const key of '8.5') await fireEvent.press(screen.getByTestId('key-' + key));
+  await fireEvent.press(screen.getByTestId('record-reading'));
+  expect(submit).toHaveBeenCalledWith({ value: 68.5, unit: 'degF' }, false);
+});
+
+it('can dismiss unit choices and recover from an incompatible unit without losing digits', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 520, scale: 1.375, fontScale: 1.5 });
+  const back = jest.fn();
+  await render(<ReadingSheet visible card={card} initialText="21" onClose={back} onSubmit={jest.fn()} />);
+  const picker = () => screen.getByRole('button', { name: /Change unit/ });
+  await fireEvent.press(picker());
+  await fireEvent.press(screen.getByRole('button', { name: 'Close unit choices' }));
+  expect(back).not.toHaveBeenCalled();
+  await fireEvent.press(picker());
+  await fireEvent.press(screen.getByText('Other unit'));
+  await fireEvent.press(screen.getByTestId('unit-VAC'));
+  expect(screen.getByTestId('record-reading')).toBeDisabled();
+  expect(screen.getByText(/This step needs/)).toBeVisible();
+  await fireEvent.press(picker());
+  await fireEvent.press(screen.getByTestId('unit-degC'));
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('21');
+  expect(screen.getByTestId('record-reading')).toBeEnabled();
+});
 
 it('keeps consecutive keypad events in order before the next frame and saves the displayed amount', async () => {
   const submit = jest.fn();

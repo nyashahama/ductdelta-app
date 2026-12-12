@@ -49,6 +49,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   // latest input, but only allow submission of the value already on screen.
   const latest = useRef(entry);
   const [showAll, setShowAll] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [help, setHelp] = useState(false);
   const [valueWidth, setValueWidth] = useState(0);
   const check = checkReading(text, unit, expectedUnit);
@@ -67,9 +68,14 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   // 496 dp for the entire editor. Keep all 64 dp keys and 48 dp controls.
   const tight = available < 540;
   const stacked = short && width < 304 * fontScale;
+  // At large text the separate row can put the decimal key behind Record.
+  const largeText = short && fontScale > 1.15;
+  const inlineUnit = largeText && !fixedUnit;
+  const backLabel = help ? 'Close reading help' : inlineUnit && choosing ? 'Close unit choices'
+    : fixedUnit ? 'Back to repair' : 'Back to diagnosis';
   // At large text sizes or in a shallow window the display must also scroll.
   const pinned = available >= 470 && fontScale <= 1.35;
-  const maxFont = tight ? 38 : short ? 42 : compact ? 60 : 78;
+  const maxFont = largeText ? 30 : tight ? 38 : short ? 42 : compact ? 60 : 78;
   const fontSize = valueWidth && text ? Math.max(14, Math.min(maxFont, (valueWidth - 65) / (text.length * (2 / 3) * fontScale))) : maxFont;
 
   function change(next: string, nextUnit: Unit) {
@@ -86,6 +92,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   function chooseUnit(option: Unit) {
     change(latest.current.text, option);
     setShowAll(false);
+    setChoosing(false);
   }
 
   function toggleConfirmation() {
@@ -96,7 +103,10 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
 
   function back() {
     if (help) setHelp(false);
-    else onClose();
+    else if (choosing && inlineUnit) {
+      setChoosing(false);
+      setShowAll(false);
+    } else onClose();
   }
 
   // Reserve the comparison row before the first digit. Moving the decimal
@@ -122,7 +132,14 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
             numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite" accessibilityLabel={text || 'No reading entered'} testID="reading-value">
             {text || '—'}
           </Text>
-          <Text variant="title2" style={styles.light}>{unitLabel(unit)}</Text>
+          {inlineUnit && !help ? (
+            <PressableScale style={styles.unitPicker} accessibilityRole="button"
+              accessibilityLabel={`Change unit, ${unitLabel(unit)}`} accessibilityState={{ expanded: choosing }}
+              onPress={() => { setChoosing(!choosing); setShowAll(false); }}>
+              <Text variant="headline" tone="inverse">{unitLabel(unit)}</Text>
+              <Icon name={choosing ? 'chevron-up' : 'chevron-down'} size={18} tint={color.text.inverse} />
+            </PressableScale>
+          ) : <Text variant="title2" style={styles.light}>{unitLabel(unit)}</Text>}
         </View>
         {!help && <PressableScale onPress={() => press('back')} accessibilityRole="button" accessibilityLabel="Delete" style={[styles.delete, tight && styles.tightDelete]} testID="key-back">
           <Icon name="backspace-outline" size={24} tint={color.text.inverse} />
@@ -139,8 +156,11 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: Math.max(16, insets.bottom) }]} accessibilityViewIsModal testID="reading-sheet">
         <View style={styles.screen}>
           <View style={[styles.header, compact && { minHeight: tight ? 48 : 56 }]}>
-            <IconButton icon="arrow-left" label={help ? 'Close reading help' : fixedUnit ? 'Back to repair' : 'Back to diagnosis'} onPress={back} />
-            <Text variant="headline" align="center" accessibilityRole="header" numberOfLines={2} style={styles.flex}>{help ? 'Reading help' : title ?? card.title}</Text>
+            <IconButton icon="arrow-left" label={backLabel} onPress={back} />
+            <Text variant={largeText ? 'smallStrong' : 'headline'} align="center" accessibilityRole="header" numberOfLines={2} style={styles.flex}
+              accessibilityLabel={help ? 'Reading help' : title ?? card.title}>
+              {help ? 'Reading help' : title ?? (largeText && available < 510 ? `Step ${card.step_number}` : card.title)}
+            </Text>
             {help ? <View style={styles.spacer} /> :
               <IconButton icon="help-circle-outline" label="Reading help" onPress={() => setHelp(true)} />}
           </View>
@@ -154,7 +174,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
                 <Text>{card.instruction}</Text>
               </View>
             ) : <>
-              {!fixedUnit && <View style={styles.segments}>
+              {!fixedUnit && (!inlineUnit || choosing) && <View style={styles.segments}>
                 {units.map((option) => (
                   <PressableScale key={option} onPress={() => chooseUnit(option)} accessibilityRole="button" accessibilityState={{ selected: option === unit }} style={[styles.unit, tight && styles.tightControl, option === unit && styles.selected]} testID={`unit-${option}`}>
                     <Text variant="subhead" tone={option === unit ? 'inverse' : 'secondary'} style={styles.strong}>{unitLabel(option)}</Text>
@@ -164,7 +184,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
                   <Text variant="subhead" tone={incompatible ? 'inverse' : 'secondary'} style={styles.strong}>{incompatible ? unitLabel(unit) : 'Other unit'}</Text>
                 </PressableScale>
               </View>}
-              {showAll ? (
+              {showAll && (!inlineUnit || choosing) ? (
                 <View style={styles.units}>
                   {allUnits.filter((option) => !units.includes(option)).map((option) => (
                     <Chip key={option} label={unitLabel(option)} selected={option === unit} onPress={() => chooseUnit(option)} testID={`unit-${option}`} />
@@ -249,6 +269,8 @@ const styles = StyleSheet.create({
   display: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   amount: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   value: { flexShrink: 1, fontFamily: 'Geist-600' },
+  unitPicker: { minWidth: 52, minHeight: 48, paddingHorizontal: 8, borderRadius: 14, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', backgroundColor: '#343E50', gap: 3 },
   delete: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#343E50', alignItems: 'center', justifyContent: 'center' },
   status: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   difference: { flexShrink: 1 },
