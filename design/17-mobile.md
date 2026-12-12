@@ -1097,6 +1097,8 @@ status, retry a delayed send or review a rejected change. Losing a signal
 must not move a choice or swap the measurement screen for a blank dial.
 Show the instrument when the technician has entered a value. Show
 “Draft saved” only after the value and unit reach local storage.
+Keep the step number and test label together. Move a long previous
+value to its own line before breaking the step label.
 
 The reading editor names the measurement above its blank readout. The unit
 selector sits below the digits. On short phones with large text, use a

@@ -70,8 +70,8 @@ export function ReadingInstrument({ card, reading, saved, previous }: {
   return (
     <View style={[styles.root, compact && styles.compact]} testID="step-card">
       <View style={styles.meta}>
-        <Text style={styles.code} chrome>{`${String(card.step_number).padStart(2, '0')}    /    TEST`}</Text>
-        {status ? <View style={styles.inline}><Icon name="check-all" tint={dial.aqua} size={18} /><Text variant="subhead" style={styles.status}>{status}</Text></View> : null}
+        <Text style={styles.code} chrome>{`${String(card.step_number).padStart(2, '0')} / TEST`}</Text>
+        {status ? <View style={[styles.inline, { maxWidth: '100%' }]}><Icon name="check-all" tint={dial.aqua} size={18} /><Text variant="subhead" style={styles.status}>{status}</Text></View> : null}
       </View>
       <Text variant="title1" align="center" tone="inverse" accessibilityRole="header" testID="step-title" style={[styles.title, compact && { fontSize: 24, lineHeight: 29 }]}>{card.title}</Text>
       {compact ? <>
@@ -121,8 +121,8 @@ const styles = StyleSheet.create({
   rail: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', height: 36 },
   pointer: { position: 'absolute', bottom: -2, height: 38, width: 5, marginLeft: -2, borderRadius: 3 },
   root: { gap: 12, paddingHorizontal: 24, paddingBottom: 27 },
-  meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 30 },
-  code: { fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55, color: dial.ghost, flexShrink: 1 },
+  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 4, minHeight: 30 },
+  code: { fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55, color: dial.ghost },
   status: { fontFamily: 'Geist-600', color: dial.aqua, flexShrink: 1 },
   title: { fontSize: 30, lineHeight: 35, letterSpacing: -1.25 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 8 },
