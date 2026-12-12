@@ -17,13 +17,14 @@ function clamp(value: number, low: number, high: number): number {
 }
 
 /**
- * A manual page you can pinch, drag and double-tap to zoom. Buttons do the
+ * A manual page or equipment photo you can pinch, drag and double-tap to zoom. Buttons do the
  * same for gloved hands and screen readers.
  */
-export function ZoomableImage({ source, label, expanded = false, onError }: {
+export function ZoomableImage({ source, label, expanded = false, photo = false, onError }: {
   source: ImageSource;
   label: string;
   expanded?: boolean;
+  photo?: boolean;
   onError: () => void;
 }) {
   const scale = useSharedValue(1);
@@ -39,14 +40,14 @@ export function ZoomableImage({ source, label, expanded = false, onError }: {
   const paper = frame && ratio ? fitPage(frame, ratio, space.md) : null;
 
   useEffect(() => {
-    const next = expanded ? 1.6 : minScale;
+    const next = expanded && !photo ? 1.6 : minScale;
     scale.set(withTiming(next, { duration: 220 }));
     startScale.set(next);
     x.set(0);
     y.set(0);
     startX.set(0);
     startY.set(0);
-  }, [expanded, scale, startScale, startX, startY, x, y]);
+  }, [expanded, photo, scale, startScale, startX, startY, x, y]);
 
   function bound(value: number, size: number, s: number): number {
     'worklet';
@@ -112,7 +113,7 @@ export function ZoomableImage({ source, label, expanded = false, onError }: {
       }}
     >
       <GestureDetector gesture={gesture}>
-        <Animated.View style={[styles.stage, style]}>
+        <Animated.View style={[styles.stage, photo && styles.photo, style]}>
           {/* Sized to the page once it loads, like a sheet on a desk; the controls sit below it. */}
           <View style={[styles.paper, paper ?? styles.fill]}>
             <Image
@@ -130,7 +131,7 @@ export function ZoomableImage({ source, label, expanded = false, onError }: {
       {expanded ? (
         <View style={styles.controls}>
           <IconButton icon="magnify-minus-outline" label="Zoom out" tone="filled" onPress={() => zoomTo(scale.get() / 1.6)} />
-          <IconButton icon="fit-to-screen-outline" label="Fit page" tone="filled" onPress={() => zoomTo(1)} />
+          <IconButton icon="fit-to-screen-outline" label={photo ? 'Fit photo' : 'Fit page'} tone="filled" onPress={() => zoomTo(1)} />
           <IconButton icon="magnify-plus-outline" label="Zoom in" tone="filled" onPress={() => zoomTo(scale.get() * 1.6)} />
         </View>
       ) : null}
@@ -141,6 +142,7 @@ export function ZoomableImage({ source, label, expanded = false, onError }: {
 const styles = StyleSheet.create({
   frame: { flex: 1, overflow: 'hidden', backgroundColor: color.bg.sunken, borderRadius: radius.card },
   stage: { flex: 1, alignItems: 'center', paddingTop: space.md },
+  photo: { justifyContent: 'center', paddingTop: 0 },
   paper: { backgroundColor: color.bg.canvas, borderRadius: 4, ...shadow.raised },
   fill: { flex: 1, alignSelf: 'stretch' },
   controls: {

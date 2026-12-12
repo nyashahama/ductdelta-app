@@ -506,6 +506,9 @@ taken by the technician are submitted as evidence.
 
 Retain camera alternatives when access is denied. Recheck access on return
 from system settings. The web camera shows the full, unmirrored frame.
+Show the whole nameplate during review. Let the technician enlarge it, zoom
+and return to the same corrections. The next action leads to a missing
+manufacturer, model or site before offering to save the equipment.
 An attachment missing from the phone needs review and a new capture.
 Only a successful upload response permits the change to continue.
 

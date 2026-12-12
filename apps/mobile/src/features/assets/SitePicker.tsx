@@ -13,7 +13,7 @@ import { DirectoryResults } from './DirectoryResults';
 export type { SiteChoice } from '@/offline/siteDrafts';
 
 /** Where the unit is installed: an existing site, or a new one made on this phone. */
-export function SitePicker({ value, onChange }: { value: SiteChoice | null; onChange: (site: SiteChoice) => void }) {
+export function SitePicker({ value, onChange, primary = false }: { value: SiteChoice | null; onChange: (site: SiteChoice) => void; primary?: boolean }) {
   const api = useApi();
   const { cache } = useData();
   const [open, setOpen] = useState(false);
@@ -49,7 +49,7 @@ export function SitePicker({ value, onChange }: { value: SiteChoice | null; onCh
           </View>
         </Card>
       ) : (
-        <Button label="Choose site" icon="map-marker-plus-outline" variant="secondary" size="large" block onPress={() => setOpen(true)} testID="choose-site" />
+        <Button label="Choose site" icon="map-marker-plus-outline" variant={primary ? 'primary' : 'secondary'} size="large" block onPress={() => setOpen(true)} testID="choose-site" />
       )}
 
       <Sheet

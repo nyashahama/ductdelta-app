@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 import Animated, { Easing, FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,6 +10,7 @@ import { identifyAsset } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { AssetIdentification, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { NameplatePhoto } from '@/features/assets/NameplatePhoto';
 import { matchesScan } from '@/features/assets/identification';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
@@ -132,7 +133,7 @@ function Reading({ photo, stage, onCancel }: { photo: CapturedPhoto; stage: 'upl
   const line = useAnimatedStyle(() => ({ top: `${8 + sweep.value * 84}%` }));
   return (
     <View style={styles.reading}>
-      <Image source={{ uri: photo.previewUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+      <Image source={{ uri: photo.previewUri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel="Nameplate photo" />
       <View style={[StyleSheet.absoluteFill, styles.readingVeil]} />
       <Animated.View style={[styles.scanLine, line]} />
       <View style={[styles.readingBar, { paddingBottom: insets.bottom + space.xl }]}>
@@ -174,6 +175,8 @@ function Review({
   const [serial, setSerial] = useState(f?.serial.value ?? '');
   const [refrigerant, setRefrigerant] = useState(f?.refrigerant.value ?? '');
   const [voltage, setVoltage] = useState(f?.voltage.value ?? '');
+  const makeInput = useRef<TextInputInstance>(null);
+  const modelInput = useRef<TextInputInstance>(null);
   const [site, setSite] = useState(initialSite);
   const matched = matchesScan(f, make, model) ? result?.equipment_model : null;
   const [existing, setExisting] = useState(result?.existing_asset ?? null);
@@ -240,12 +243,21 @@ function Review({
     void assign({ ...unit, site_name: site.name }, before);
   }
 
-  const ready = !!site && !!make.trim() && !!model.trim();
+  const missing = !make.trim() ? 'manufacturer' : !model.trim() ? 'model' : null;
+  const chooseSite = !missing && !site;
+  const action = missing ? (
+    <Button label={missing === 'manufacturer' ? 'Enter manufacturer' : 'Enter model'} icon="keyboard-outline"
+      size="large" block onPress={() => (missing === 'manufacturer' ? makeInput : modelInput).current?.focus()} />
+  ) : chooseSite ? (
+    <SitePicker primary value={null} onChange={setSite} />
+  ) : (
+    <Button label={photo ? 'Confirm equipment' : 'Save equipment'} size="large" block loading={saving} onPress={save} testID="save-unit" />
+  );
   return (
     <View style={styles.reviewRoot}>
       <View style={[styles.reviewHeader, { paddingTop: insets.top + space.xs }]}>
         <IconButton icon="arrow-left" label="Close" disabled={saving} onPress={dismiss} />
-        <Text variant="headline">{photo ? 'Nameplate' : (initialSite?.name ?? 'Equipment')}</Text>
+        <Text variant="headline" align="center" style={styles.flex} numberOfLines={1}>{photo ? 'Nameplate' : (site?.name ?? 'Equipment')}</Text>
         <View style={styles.spacer48} />
       </View>
       <Screen
@@ -253,7 +265,7 @@ function Review({
         footer={
           existing ? undefined : (
             <>
-              <Button label={photo ? 'Confirm equipment' : 'Save equipment'} size="large" block loading={saving} disabled={!ready} onPress={save} testID="save-unit" />
+              {action}
               <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={onRetake} disabled={saving} />
             </>
           )
@@ -261,9 +273,7 @@ function Review({
       >
         <Text variant="display" accessibilityRole="header">{photo ? 'Check the scan' : 'Enter unit details'}</Text>
         {matched ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
-        {photo ? (
-          <Image source={{ uri: photo.previewUri }} style={styles.thumb} contentFit="cover" accessibilityLabel="Nameplate photo" />
-        ) : null}
+        {photo ? <NameplatePhoto uri={photo.previewUri} /> : null}
 
         {note ? <Banner tone="unverified">{note}</Banner> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
@@ -282,8 +292,8 @@ function Review({
           </Animated.View>
         ) : (
           <>
-            <TextField label="Manufacturer" value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
-            <TextField label="Model" value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
+            <TextField ref={makeInput} label="Manufacturer" returnKeyType="next" onSubmitEditing={() => modelInput.current?.focus()} value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
+            <TextField ref={modelInput} label="Model" value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
             <TextField label="Serial number" value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="serial" />
             <View style={styles.pair}>
               <View style={styles.flex}>
@@ -300,8 +310,10 @@ function Review({
                 <Tag label={result.equipment_model ? "Details changed · Match checked on save" : "No library match found"} tone="unverified" icon="book-off-outline" dashed />
               )
             ) : null}
-            <SectionHeader title="Site" />
-            <SitePicker value={site} onChange={setSite} />
+            {!chooseSite && <>
+              <SectionHeader title="Site" />
+              <SitePicker value={site} onChange={setSite} />
+            </>}
           </>
         )}
       </Screen>
@@ -330,7 +342,6 @@ const styles = StyleSheet.create({
   reviewRoot: { flex: 1, backgroundColor: color.bg.canvas },
   reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.sm, paddingBottom: space.xs },
   spacer48: { width: 48 },
-  thumb: { width: '100%', height: 136, borderRadius: 16, backgroundColor: color.bg.sunken },
   existing: { gap: space.sm, backgroundColor: color.verified.bg },
   pair: { flexDirection: 'row', gap: space.md },
   flex: { flex: 1 },
