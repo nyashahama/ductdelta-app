@@ -2841,6 +2841,8 @@ def field_day(page, context):
     page.get_by_test_id("attention-discard").click()
     page.get_by_test_id("confirm-discard").click()
     expect(page.get_by_text("Nothing needs you")).to_be_visible(timeout=WAIT)
+    discarded = page.get_by_role("alert").filter(has_text="Change discarded")
+    expect(discarded).to_be_in_viewport(ratio=1)
     page.go_back()
 
     step("check sync state and devices, then sign out")
@@ -2850,6 +2852,7 @@ def field_day(page, context):
     shot(page, "26-me")
     audit(page, "me")
     review_devices(page, context)
+    expect(discarded).to_have_count(0)
     step("recover an unsent job after a revoked session and a different technician signing in")
     page.goto(base + "/")
     expect(page.get_by_test_id("new-job")).to_be_visible(timeout=WAIT)

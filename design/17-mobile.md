@@ -592,8 +592,8 @@ With a short window or large text and the keypad open, use Email code,
 a short expiry hint and a resend countdown. While entering digits,
 use the header to change the address. Show manual verification when all six
 digits are present, while rate limited or with the keyboard closed.
-Short confirmations
-stay clear of the action footer.
+Short confirmations stay clear of the action footer. Keep the background
+opaque throughout so the next screen cannot wash out the message.
 Use the same confirmation for all addresses. Count elapsed time while
 the technician reads email in another app. Respect the server's retry
 time for requesting and verifying separately. A wait for one address

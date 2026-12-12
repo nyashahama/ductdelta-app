@@ -2,9 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ActivityIndicator, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, {
   FadeIn,
-  FadeInUp,
-  FadeOutUp,
-  ReduceMotion,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -165,9 +162,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       {toast ? (
-        <Animated.View
-          entering={FadeInUp.springify().damping(18).reduceMotion(ReduceMotion.System)}
-          exiting={FadeOutUp.duration(180)}
+        <View
           pointerEvents="none"
           style={[styles.toast, { top: insets.top + space.sm }]}
           accessibilityLiveRegion="polite"
@@ -177,7 +172,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <Text variant="bodyStrong" tone="inverse" style={styles.toastText}>
             {toast.message}
           </Text>
-        </Animated.View>
+        </View>
       ) : null}
     </ToastContext.Provider>
   );
