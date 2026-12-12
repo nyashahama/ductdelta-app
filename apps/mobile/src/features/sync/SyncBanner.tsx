@@ -35,6 +35,7 @@ function useSyncNotice(refusedReport?: string) {
   }
 
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
+  const delayed = (sync.retryAllowedAt ?? 0) > now;
   const content = {
     attention: {
       icon: 'alert-circle-outline' as const,
@@ -57,10 +58,11 @@ function useSyncNotice(refusedReport?: string) {
     retry: {
       icon: 'cloud-sync-outline' as const,
       title: `${plural(sync.pending, 'change')} waiting`,
-      detail: seconds > 0 ? `Trying again in ${seconds} s. Tap to send now.` : 'Tap to send now.',
+      detail: delayed ? `Trying again in ${seconds} s. View saved work.`
+        : seconds > 0 ? `Trying again in ${seconds} s. Tap to send now.` : 'Tap to send now.',
       bg: color.unverified.bg,
       fg: color.unverified.text,
-      onPress: () => void engine.trigger('manual'),
+      onPress: delayed ? () => router.push('/sync') : () => void engine.trigger('manual'),
     },
     sending: {
       icon: 'cloud-upload-outline' as const,
@@ -72,7 +74,7 @@ function useSyncNotice(refusedReport?: string) {
     },
   }[tone];
 
-  return { sync, notice: { tone, content } };
+  return { sync, notice: { tone, content, delayed } };
 }
 
 /** Keep the link in the header so a signal change cannot move an answer under a tap. */
@@ -83,6 +85,7 @@ export function VisitConnection({ savedVisit }: { savedVisit: boolean }) {
     ? { icon: 'cloud-outline' as const, title: savedVisit ? 'Saved visit' : 'Checking', detail: undefined, bg: color.info.bg, fg: color.info.text }
     : { icon: 'check-all' as const, title: 'Synced', detail: undefined, bg: color.verified.bg, fg: color.verified.text });
   const label = notice?.tone === 'attention' ? `${sync.needsAttention} to review`
+    : notice?.tone === 'retry' && notice.delayed ? `${sync.pending} waiting`
     : notice?.tone === 'retry' ? `Retry ${sync.pending}`
     : notice?.tone === 'sending' ? `Sending ${sync.pending}`
     : content.title;

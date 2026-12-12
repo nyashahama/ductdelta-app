@@ -39,6 +39,7 @@ export type SessionView = {
   card: StoredStepCard | null;
   awaiting: StoredStepCard | null;
   pending: boolean;
+  waitingToSend: boolean;
   lastError: { code: string; message: string } | null;
   hypotheses: Hypothesis[];
   conclusion: (Conclusion & { cardSeq: number }) | null;
@@ -267,6 +268,9 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
     card: latest,
     awaiting: position === 'card' || position === 'concluded' ? awaiting : null,
     pending,
+    // Only the event that advances the check matters. A local note can
+    // follow an answer the server has already acknowledged.
+    waitingToSend: pending && !Number.isInteger(lastTrigger),
     lastError,
     hypotheses,
     conclusion,
@@ -311,6 +315,9 @@ export function visitPreview(view: SessionView, online: boolean) {
   }
   if (view.position === 'card' && view.awaiting) {
     return { card: view.awaiting, title: view.awaiting.title, detail: 'Open the step for instructions and sources.', action: 'Continue visit' };
+  }
+  if (view.waitingToSend) {
+    return { card: null, title: 'Saved on this phone', detail: 'The next check will start when the server receives your answer.', action: 'View visit' };
   }
   if (view.pending) {
     return online

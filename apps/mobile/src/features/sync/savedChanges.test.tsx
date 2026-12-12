@@ -74,6 +74,28 @@ it('keeps the saved visit distinct from confirmed, waiting and refused work', as
   expect(chip()).toHaveTextContent('Synced');
 });
 
+it('offers a queue review instead of an early retry while the server is busy', async () => {
+  const retryAt = Date.now() + 20_000;
+  const snapshot = { phase: 'backoff', pending: 1, needsAttention: 0, nextAttemptAt: retryAt };
+  mockSync.mockReturnValue({ ...snapshot, retryAllowedAt: retryAt });
+  const view = await render(<VisitConnection savedVisit={false} />);
+  expect(screen.getByTestId('visit-connection')).toHaveTextContent('1 waiting');
+  await fireEvent.press(screen.getByTestId('visit-connection'));
+  expect(mockOpen).toHaveBeenLastCalledWith('/sync');
+  mockRows.mockReturnValue({ loaded: true, failed: false, rows: [
+    { id: 'work', status: 'pending', path: '/v1/jobs', method: 'POST', body_json: '{}' },
+  ] });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const status = () => <QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>;
+  await view.rerender(status());
+  expect(screen.getByTestId('sync-now')).toBeDisabled();
+  expect(screen.getByText(/Trying again in/)).toBeVisible();
+  // A local network error with no server delay can still be retried immediately.
+  mockSync.mockReturnValue({ ...snapshot, retryAllowedAt: null });
+  await view.rerender(status());
+  expect(screen.getByTestId('sync-now')).toBeEnabled();
+});
+
 it.each([SyncStatus, Attention])('offers recovery if the queue cannot be read on %p', async (Page) => {
   await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><Page /></QueryClientProvider>);
   expect(screen.queryByText('All caught up')).toBeNull();

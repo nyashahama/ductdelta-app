@@ -158,7 +158,7 @@ export default function AttentionScreen() {
     }
     await engine.refreshCounts();
     haptics.tap();
-    toast('Sending again', 'info');
+    toast('Queued to send again', 'info');
     void engine.trigger('manual');
   }
 

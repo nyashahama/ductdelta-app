@@ -24,7 +24,9 @@ const patienceMs = 10_000;
 type Props = {
   progress: ProgressStep[];
   stream: StreamStatus;
-  queued: number;
+  waitingToSend: boolean;
+  retrying: boolean;
+  retryAllowedAt: number | null;
   online: boolean;
   lastAnswer: string | null;
   lastCard: StoredStepCard | null;
@@ -45,25 +47,25 @@ function ProgressTitle({ title, copy, icon }: { title: string; copy?: string; ic
   );
 }
 
-export function ProgressFeed({ progress, stream, queued, online, lastAnswer, lastCard, detached, onStopWaiting, onResume, onSync, onViewQueue }: Props) {
+export function ProgressFeed({ progress, stream, waitingToSend, retrying, retryAllowedAt, online, lastAnswer, lastCard, detached, onStopWaiting, onResume, onSync, onViewQueue }: Props) {
   const now = useNow(true);
   const [since] = useState(now);
   const slow = now - since > patienceMs;
 
-  if (!online || queued > 0 && stream === 'idle') {
-    const copy = online
-      ? 'Your answer is saved. Keep this screen open to continue the visit.'
-      : queued > 0
-        ? 'Your answer will send automatically when you reconnect. The next check needs a connection.'
-        : 'Your earlier answers are saved. The next check needs a connection.';
+  if (!online || (waitingToSend && (stream === 'idle' || retrying))) {
+    const delayed = online && (retryAllowedAt ?? 0) > now;
+    const copy = delayed ? 'The server asked us to wait. Your answer will send automatically.'
+      : online ? 'Your answer is saved. Keep this screen open to continue the visit.'
+      : waitingToSend ? 'Your answer will send automatically when you reconnect. The next check needs a connection.'
+      : 'Your earlier answers are saved. The next check needs a connection.';
     return (
-      <View style={styles.root} testID={queued > 0 ? 'queued-answer' : 'offline-wait'} accessibilityLiveRegion="polite">
-        <ProgressTitle icon={online ? 'cloud-upload-outline' : 'wifi-off'} title={queued > 0 ? 'Saved on this phone' : 'Waiting for a connection'} copy={copy} />
+      <View style={styles.root} testID={waitingToSend ? 'queued-answer' : 'offline-wait'} accessibilityLiveRegion="polite">
+        <ProgressTitle icon={online ? 'cloud-upload-outline' : 'wifi-off'} title={waitingToSend ? 'Saved on this phone' : 'Waiting for a connection'} copy={copy} />
         {lastAnswer ? <SavedAnswer answer={lastAnswer} /> : null}
         {lastCard ? <Citations card={lastCard} compact /> : null}
         <View style={styles.actions}>
-          <Button label={online ? 'Send and continue' : 'Check connection'} iconRight="arrow-right" size="large" block onPress={onSync} />
-          <Button label="View saved work" size="large" block variant="quiet" onPress={onViewQueue} />
+          {!delayed && <Button label={online ? 'Send and continue' : 'Check connection'} iconRight="arrow-right" size="large" block onPress={onSync} />}
+          <Button label="View saved work" size="large" block variant={delayed ? 'primary' : 'quiet'} onPress={onViewQueue} />
         </View>
       </View>
     );
@@ -81,12 +83,13 @@ export function ProgressFeed({ progress, stream, queued, online, lastAnswer, las
     );
   }
 
+  const sending = waitingToSend && !progress.length;
   const steps: ProgressStep[] = progress.length > 0 ? progress : [{ stage: 'waiting', at: since }];
   const reconnecting = stream === 'reconnecting';
   return (
     <View style={styles.root} testID="progress-feed" accessibilityLiveRegion="polite">
       <ProgressTitle
-        title={reconnecting ? 'Reconnecting' : slow ? 'Still working' : 'Checking the manual'}
+        title={reconnecting ? 'Reconnecting' : slow ? 'Still working' : sending ? 'Sending your answer' : 'Preparing your check'}
         copy={reconnecting ? 'The connection dropped while preparing a check. Your saved answers are here.' : slow ? 'The next check is taking longer than usual. Your earlier answers are saved.' : undefined}
         icon={reconnecting ? 'refresh' : undefined}
       />
@@ -100,7 +103,7 @@ export function ProgressFeed({ progress, stream, queued, online, lastAnswer, las
                 {current ? <ActivityIndicator size="small" color={color.action.primary} /> : <Icon name="check" size={20} tint={color.verified.text} />}
               </View>
               <View style={styles.flex}>
-                <Text variant={current ? 'bodyStrong' : 'callout'} tone={current ? 'primary' : 'secondary'}>{stageLabels[step.stage]}</Text>
+                <Text variant={current ? 'bodyStrong' : 'callout'} tone={current ? 'primary' : 'secondary'}>{sending ? 'Waiting for confirmation' : stageLabels[step.stage]}</Text>
                 {step.detail ? <Text variant="footnote" tone="secondary">{step.detail}</Text> : null}
               </View>
             </View>

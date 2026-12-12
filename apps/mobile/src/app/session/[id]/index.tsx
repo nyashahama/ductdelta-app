@@ -466,7 +466,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               <ProgressFeed
                 progress={live.progress}
                 stream={live.stream}
-                queued={live.queuedCount}
+                waitingToSend={view.waitingToSend}
+                retrying={sync.phase === 'backoff'}
+                retryAllowedAt={sync.retryAllowedAt}
                 online={online}
                 lastAnswer={lastAnswerText}
                 lastCard={lastStep?.card ?? view.card}

@@ -26,13 +26,14 @@ export default function SyncStatus() {
   const queued = rows.filter((row) => row.status !== 'needs_attention');
   const rejected = rows.filter((row) => row.status === 'needs_attention');
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
+  const delayed = (sync.retryAllowedAt ?? 0) > now;
   let status: { title: string; message: string; icon: IconName; tone?: 'danger' | 'verified' };
   if (!online) {
     status = { title: 'Saved work', message: 'This phone keeps a copy until the server confirms it was received.', icon: 'wifi-off' };
   } else if (busy) {
     status = { title: 'Sending changes', message: queued.length ? `${queued.length} awaiting confirmation.` : 'Checking for updates.', icon: 'cloud-upload-outline' };
   } else if (sync.phase === 'backoff') {
-    status = { title: `Trying again in ${seconds}s`, message: sync.lastError ?? 'No response from the server. Your changes stay on this phone.', icon: 'clock-outline' };
+    status = { title: `Trying again in ${seconds}s`, message: delayed ? 'The server asked us to wait. Your changes stay on this phone.' : sync.lastError ?? 'No response from the server. Your changes stay on this phone.', icon: 'clock-outline' };
   } else if (rejected.length) {
     status = { title: 'Needs attention', message: 'Review the changes the server could not accept. They stay on this phone until you resolve them.', icon: 'alert-circle-outline', tone: 'danger' };
   } else if (queued.length) {
@@ -53,7 +54,10 @@ export default function SyncStatus() {
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={
           <>
-            {online && queued.length > 0 ? <Button label={sync.phase === 'backoff' ? 'Retry now' : 'Send waiting changes'} size="large" block loading={busy} onPress={send} testID="sync-now" /> : null}
+            {online && queued.length > 0 ? (
+              <Button label={delayed ? 'Waiting to retry' : sync.phase === 'backoff' ? 'Retry now' : 'Send waiting changes'}
+                size="large" block loading={busy} disabled={delayed} onPress={send} testID="sync-now" />
+            ) : null}
             <Button label="Done" variant={online && queued.length > 0 ? 'quiet' : 'primary'} size="large" block onPress={backToProfile} />
           </>
         }

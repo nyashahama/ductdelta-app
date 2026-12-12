@@ -76,7 +76,7 @@ function transport(answer: (m: WireMutation) => SyncResult | Error = (m) => ({ i
   };
 }
 
-function engine(outbox: Outbox, t: SyncTransport, online = { value: true }) {
+function engine(outbox: Outbox, t: SyncTransport, online = { value: true }, now = Date.now) {
   const timers: { delay: number; task: () => void }[] = [];
   const released: string[] = [];
   const applied: string[] = [];
@@ -85,6 +85,7 @@ function engine(outbox: Outbox, t: SyncTransport, online = { value: true }) {
     outbox,
     transport: t,
     isOnline: () => online.value,
+    now,
     random: () => 0.5,
     schedule: (task, delay) => {
       const entry = { delay, task };
@@ -321,6 +322,36 @@ describe('SyncEngine', () => {
     await e.trigger('online');
     expect(t.batches).toHaveLength(1);
     expect(await outbox.status()).toEqual({ pending: 0, needsAttention: 0, lastSyncedAt: expect.any(Number) });
+  });
+
+  it.each([429, 503])('waits out the server delay after %s across foreground, reconnect and retry', async status => {
+    const { outbox } = await setup();
+    let now = 10_000;
+    let limited = true;
+    const online = { value: true };
+    const t = transport(m => limited ? new ApiError(status, null, 8) : { id: m.id, status: 201, body: m.body });
+    const { e, timers } = engine(outbox, t, online, () => now);
+    const first = mutation(), second = mutation();
+    await outbox.enqueue(first);
+    await e.trigger('start');
+    expect(timers.map(timer => timer.delay)).toEqual([8_000]);
+    limited = false;
+    now += 700;
+    await e.trigger('foreground');
+    await e.trigger('manual');
+    online.value = false;
+    await expect(e.submit(second)).resolves.toEqual({ state: 'queued', reason: 'offline' });
+    online.value = true;
+    now = 17_999;
+    await e.trigger('online');
+    expect(t.batches).toHaveLength(1);
+    expect(e.snapshot()).toMatchObject({ pending: 2, phase: 'backoff', nextAttemptAt: 18_000 });
+    expect(timers).toHaveLength(1);
+    now++;
+    timers.shift()!.task();
+    await e.trigger('foreground');
+    expect(t.batches.map(batch => batch.map(row => row.id))).toEqual([[first.id], [first.id, second.id]]);
+    expect(e.snapshot()).toMatchObject({ pending: 0, phase: 'idle' });
   });
 
   it('uploads attachments before replaying the mutation that references them', async () => {

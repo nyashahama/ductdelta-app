@@ -48,6 +48,17 @@ describe('deriveSession', () => {
     expect(view.lastAnswer).toEqual({ seq: 3, cardSeq: 2, kind: 'reading', target: { corrects_seq: 3, expected_result_id: 'e3' } });
   });
 
+  it('distinguishes an unsent answer from a submitted answer with a later local note', () => {
+    const start = [event('symptom', { text: 'No cooling' }), card(1, 1)];
+    const answer = event('reading', { for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } });
+    const local = deriveSession([...start, { ...answer, seq: 2.5 }]);
+    expect(local).toMatchObject({ pending: true, waitingToSend: true });
+    expect(visitPreview(local, true)).toMatchObject({ title: 'Saved on this phone' });
+    const sent = deriveSession([...start, answer, { ...event('note', { text: 'Gate locked' }), seq: 3.5 }]);
+    expect(sent).toMatchObject({ pending: true, waitingToSend: false });
+    expect(visitPreview(sent, true)).toMatchObject({ title: 'Waiting for the next step' });
+  });
+
   it('shows the error and becomes pending again when resumed', () => {
     const events = [event('symptom', { text: 'x' }), event('error', { code: 'brain_unavailable', message: 'down' }, 'system')];
     expect(deriveSession(events)).toMatchObject({ position: 'unavailable', lastError: { code: 'brain_unavailable' } });

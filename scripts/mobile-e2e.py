@@ -2240,7 +2240,10 @@ def field_day(page, context):
     expect(page.get_by_test_id("repair-draft-status")).to_contain_text("Draft saved")
     assert len(held) == 1
     with page.expect_response(lambda r: r.url == base + "/v1/sync" and r.ok, timeout=WAIT):
+        started = time.monotonic()
         held.pop().fulfill(status=503, headers={"Retry-After": "3"}, json={"code": "unavailable"})
+        page.evaluate('window.dispatchEvent(new Event("visibilitychange"))')
+    assert time.monotonic() - started >= 2.98, "foreground skipped the server’s sync wait"
     _, updated = api("GET", f"/v1/sessions/{session_id}", token)
     assert sum(e["kind"] == "conclusion_accepted" for e in updated["events"]) == 1
     expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")

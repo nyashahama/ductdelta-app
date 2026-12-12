@@ -343,7 +343,12 @@ stateDiagram-v2
 **Exact rules:**
 1. **Triggers:** network transitions offline → online, app returns to foreground, new
    mutation enqueued while online, or user taps "Sync now". Single-flight lock prevents
-   overlapping sync runs.
+   overlapping sync runs. When an upload slot or batch response gives a
+   positive `Retry-After`, wait at least that many seconds before sending
+   again. Keep the wait when resuming the app, reconnecting or queuing more
+   work. Show the countdown and give access to saved work during the wait.
+   A technician can still interrupt the local retry delay for a network error
+   that carried no server wait.
 2. **Attachment phase:** for each `local_attachments` row where `uploaded_key IS NULL`
    belonging to the next batch of up to 25 `pending` mutations:
    - `POST /v1/uploads {kind, content_type, bytes}` → `PUT` file directly to R2 with
@@ -410,7 +415,7 @@ stateDiagram-v2
      for replay after the original audio is purged.
 5. **"Needs attention" actions (`src/app/sync/attention.tsx`):**
    - **Retry:** resets `status = 'pending'` (and for dependent `424` items resets them too)
-     and triggers sync immediately. Hold dependent changes until their earlier
+     and requests sync subject to any server wait. Hold dependent changes until their earlier
      refusal is resolved. Stop at the next independent refusal on the same record.
      Ignore stale retry and discard actions once a row leaves review.
      Not offered for `409`/`412`: the same `If-Match`
@@ -485,6 +490,10 @@ Never display attachment keys. Reason choices announce the selected option.
   screen owns the connection. A technician waiting on Day sees the next
   step, conclusion or error without opening the visit. Stop listening when
   the result arrives, another screen opens or the app backgrounds.
+  While a submitted answer waits for sync, distinguish saving it on
+  the phone, sending it and waiting for the next check. Only show
+  specific tasks such as checking a manual when the stream reports
+  that progress. Queuing an unrelated note does not hide real progress.
 - **Heartbeat watchdog:** if no event (including `heartbeat`) arrives for **45 s**, close
   and reconnect with exponential backoff (1 s → 2 s → 4 s → 8 s, max 15 s) sending the
   last `seq` in `Last-Event-ID`.

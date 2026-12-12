@@ -22,6 +22,8 @@ export type SyncSnapshot = {
   pending: number;
   needsAttention: number;
   nextAttemptAt: number | null;
+  /** Earliest retry requested by the server. Local backoff may be longer. */
+  retryAllowedAt: number | null;
   lastError: string | null;
   lastSyncedAt: number | null;
 };
@@ -141,7 +143,7 @@ function transient(error: unknown): boolean {
 type Waiter = (outcome: MutationOutcome) => void;
 
 export class SyncEngine {
-  private state: SyncSnapshot = { phase: 'idle', pending: 0, needsAttention: 0, nextAttemptAt: null, lastError: null, lastSyncedAt: null };
+  private state: SyncSnapshot = { phase: 'idle', pending: 0, needsAttention: 0, nextAttemptAt: null, retryAllowedAt: null, lastError: null, lastSyncedAt: null };
   private readonly listeners = new Set<(snapshot: SyncSnapshot) => void>();
   private readonly waiters = new Map<string, Waiter>();
   private running: Promise<void> | null = null;
@@ -261,6 +263,14 @@ export class SyncEngine {
     if (this.state.phase === 'blocked' && reason !== 'manual') {
       return this.running ?? Promise.resolve();
     }
+    // An app resume, a quick reconnect or a tap can interrupt local
+    // backoff, but must not shorten an explicit Retry-After.
+    const remaining = (this.state.retryAllowedAt ?? 0) - this.now();
+    if (remaining > 0) {
+      if (this.state.phase !== 'backoff') this.set({ phase: 'backoff' });
+      if (!this.cancelTimer) this.scheduleRetry(remaining);
+      return this.running ?? Promise.resolve();
+    }
     if (this.state.phase === 'backoff' && reason === 'enqueue') {
       return this.running ?? Promise.resolve();
     }
@@ -295,14 +305,19 @@ export class SyncEngine {
 
   private backoff(error: unknown): void {
     if (this.paused) return;
-    const message = describeError(error);
-    let delay = backoffDelayMs(this.failures, this.random);
-    if (error instanceof ApiError && error.retryAfterSeconds) {
-      delay = Math.max(delay, error.retryAfterSeconds * 1000);
-    }
-    this.failures++;
-    this.set({ phase: 'backoff', nextAttemptAt: this.now() + delay, lastError: message });
+    const now = this.now();
+    const requested = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
+    const delay = Math.max(backoffDelayMs(this.failures++, this.random), requested);
+    this.set({
+      phase: 'backoff', nextAttemptAt: now + delay,
+      retryAllowedAt: requested > 0 ? now + requested : null,
+      lastError: describeError(error),
+    });
     this.resolveAllQueued('retrying');
+    this.scheduleRetry(delay);
+  }
+
+  private scheduleRetry(delay: number) {
     this.cancelTimer = this.schedule(() => {
       this.cancelTimer = null;
       void this.trigger('timer');
@@ -338,7 +353,7 @@ export class SyncEngine {
       }
       const candidates = await outbox.pending(batchLimit * 2 - 1);
       if (candidates.length === 0) {
-        this.set({ phase: 'idle', nextAttemptAt: null, lastError: null });
+        this.set({ phase: 'idle', nextAttemptAt: null, retryAllowedAt: null, lastError: null });
         return;
       }
       try {
