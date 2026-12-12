@@ -9,10 +9,18 @@ import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 import { LibraryContent } from './LibraryContent';
 
 let mockCache: Cache;
+let mockOnline = true;
+let mockTyping = false;
+beforeEach(() => {
+  mockOnline = true;
+  mockTyping = false;
+  mockOpen.mockClear();
+});
 const mockOpen = jest.fn();
 
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
-jest.mock('@/offline/network', () => ({ useOnline: () => true }));
+jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
+jest.mock('@/ui/useKeyboardOpen', () => ({ useKeyboardOpen: () => mockTyping }));
 jest.mock('@/auth/session', () => ({ useApi: () => ({}) }));
 jest.mock('@/ui/Sheet', () => ({
   Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null,
@@ -56,7 +64,6 @@ it.each(['partial', 'full'])('opens saved text and offers retry when a manual do
 });
 
 it('opens the numbered page from the chosen manual without mounting both books', async () => {
-  mockOpen.mockClear();
   mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
   await mockCache.putMeta('owner_user_id', 'tech');
   const pages = ['Service manual', 'Wiring supplement'].flatMap((title, book) =>
@@ -86,4 +93,36 @@ it('opens the numbered page from the chosen manual without mounting both books',
   await fireEvent.changeText(field, '30');
   await fireEvent.press(screen.getByRole('button', { name: 'Open page' }));
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: '1-30' } });
+});
+
+it('keeps a saved fault actionable above the keyboard and restores its details when typing ends', async () => {
+  mockOnline = false;
+  mockTyping = true;
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const manual = { document_id: 'm', document_title: 'AR-48' };
+  await mockCache.putLibrary('tech', 'model', [{
+    ...manual, id: 'p', number: 3, kind: 'fault_table', text: 'Faults', warnings: [], image_url: '',
+  }], [{
+    ...manual, id: 'code', page_id: 'p', page_number: 3, code: 'E7', meaning: 'Outdoor fan overload',
+    probable_causes: ['Fan motor'],
+  }]);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
+  const library = () => (
+    <QueryClientProvider client={client}>
+      <LibraryContent todaysModels={[{ id: 'model', label: 'Aurora Comfort AR-48' }]} />
+    </QueryClientProvider>
+  );
+  const view = await render(library());
+  await fireEvent.changeText(screen.getByTestId('library-search'), 'E7');
+  const code = await screen.findByRole('button', { name: 'Fault code E7: Outdoor fan overload' });
+  expect(screen.getByText('1 saved match')).toBeVisible();
+  expect(screen.queryByText('Likely: Fan motor')).toBeNull();
+  await fireEvent.press(code);
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'p' } });
+  mockTyping = false;
+  await view.rerender(library());
+  expect(screen.getByText('1 saved match')).toBeVisible();
+  expect(screen.getByText('Likely: Fan motor')).toBeVisible();
+  expect(screen.getByText('Aurora Comfort AR-48')).toBeVisible();
 });

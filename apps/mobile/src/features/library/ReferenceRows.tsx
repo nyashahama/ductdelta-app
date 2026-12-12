@@ -42,7 +42,7 @@ export function ReferenceRow({ id, label, number, icon, detail, source, accessib
   );
 }
 
-export function FaultCodeRow({ code, compact }: { code: FaultCode; compact: boolean }) {
+export function FaultCodeRow({ code, compact, brief = false }: { code: FaultCode; compact: boolean; brief?: boolean }) {
   return (
     <ReferenceRow
       compact={compact}
@@ -51,7 +51,7 @@ export function FaultCodeRow({ code, compact }: { code: FaultCode; compact: bool
       accessibilityLabel={`Fault code ${code.code}: ${code.meaning}`}
       number={code.page_number}
       source={code.document_title}
-      detail={code.probable_causes.length ? `Likely: ${code.probable_causes.join(', ')}` : undefined}
+      detail={!brief && code.probable_causes.length ? `Likely: ${code.probable_causes.join(', ')}` : undefined}
       icon="alert-outline"
     />
   );

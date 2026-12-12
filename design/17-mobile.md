@@ -275,6 +275,9 @@ CREATE TABLE sync_meta (
   page forward or back only when that exact page is available. Always
   return to the original visit, reading or search in one step. Show the
   new page's warnings before its text or diagram.
+  Hide the bottom tabs and visit shortcut while the keyboard is open.
+  Keep the selected model, the first result and whether it came from
+  saved pages in view. Restore filters and likely causes when typing ends.
   If live search fails temporarily, keep the model and search text, identify
   results from this phone and allow the technician to retry online.
 - Lists that can grow without bound (jobs, unit service history) use `FlatList` with

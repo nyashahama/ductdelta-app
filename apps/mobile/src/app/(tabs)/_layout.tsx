@@ -6,6 +6,7 @@ import { useWorkday, WorkdayProvider } from '@/features/jobs/Workday';
 import { useSyncState } from '@/offline/DataProvider';
 import { color, Icon, palette, PressableScale, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 const destinations = [
   { name: 'index', path: '/', title: 'Day', icon: 'layers' },
@@ -37,6 +38,9 @@ function Dock({ active }: { active: string }) {
   const { needsAttention } = useSyncState();
   const { bottom } = useSafeAreaInsets();
   const { setOverview } = useWorkday();
+  // A custom tab bar has to relinquish its own space to the keyboard.
+  const typing = useKeyboardOpen();
+  if (typing) return null;
   return (
     <View style={[styles.dock, { paddingBottom: Math.max(12, bottom) }]}>
       {active !== 'index' && <VisitShortcut />}

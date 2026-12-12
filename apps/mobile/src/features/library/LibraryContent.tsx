@@ -14,6 +14,7 @@ import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconNam
 import { Photo } from '@/ui/Photo';
 import { SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 import { groupManuals, ManualTools } from './ManualTools';
 import { FaultCodeRow, openPage, ReferenceRow, useCompactReferences } from './ReferenceRows';
@@ -57,6 +58,8 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const model = fixedModel ?? selection;
   const [picking, setPicking] = useState(false);
   const [searchingView, setSearchingView] = useState(false);
+  const typing = useKeyboardOpen() && searchingView && !picking;
+  const brief = typing || compact;
   const term = useDebounced(q.trim(), 300);
   const liveSearch = online && !savedOnly;
 
@@ -65,7 +68,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   }, [client]));
 
   const visitModel = todaysModels[0];
-  const quickModels = !online || searchingView ? todaysModels : [];
+  const quickModels = !typing && (!online || searchingView) ? todaysModels : [];
   const browseModel = model ?? (savedOnly ? undefined : visitModel);
   const references = useQuery({
     queryKey: ['library-saved', browseModel?.id ?? null],
@@ -114,7 +117,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
 
   const header = (
     <View style={styles.content}>
-      {fixedModel ? (
+      {typing ? null : fixedModel ? (
         <Text variant="title2" accessibilityRole="header" testID="manual-model">{fixedModel.label}</Text>
       ) : searchingView || savedOnly ? (
         <View style={styles.searchHeader}>
@@ -137,7 +140,9 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
       <SearchField input={input} label="Search" testID="library-search" value={q}
         placeholder={narrow ? (compact ? 'Search' : 'Search manuals') : savedOnly ? 'Search saved pages' : 'Search codes, parts or symptoms'}
         onFocus={() => setSearchingView(true)} onChange={value => { setQ(value); setSearchingView(true); }} />
-      {!fixedModel && (model || quickModels.length > 0) ? (
+      {typing && model ? (
+        <Text variant="footnote" tone="secondary">{model.label}</Text>
+      ) : !fixedModel && (model || quickModels.length > 0) ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} keyboardShouldPersistTaps="handled">
           {model ? <Chip label={model.label} icon="close" selected onPress={() => setModel(null)} /> : null}
           {quickModels.filter((item) => item.id !== model?.id).map((item) => (
@@ -145,8 +150,8 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           ))}
         </ScrollView>
       ) : null}
-      {!online ? (
-        <Banner tone="offline" title="Offline">Searching the pages and fault codes saved on this phone.</Banner>
+      {!online && !q.trim() ? (
+        <Banner tone="offline" icon="cloud-off-outline">Saved pages only</Banner>
       ) : null}
 
       {online && download?.isError && !q.trim() ? (
@@ -168,7 +173,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         </View>
       ) : null}
       {q.trim() ? (
-        <View style={styles.results}>
+        <View style={brief ? styles.briefResults : styles.results}>
           {settled && fallback ? (
             <View>
               <Banner tone="info" title="Online search unavailable">Showing results from saved pages on this phone.</Banner>
@@ -179,12 +184,14 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {!activeSearch.isFetching && liveSearch && term.length === 1 ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
           {activeSearch.error ? <Banner tone="danger">{describeError(activeSearch.error)}</Banner> : null}
           {resultCount === 0 ? (
-            <EmptyState icon="magnify" title="No matching pages" message={`No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`} />
+            <EmptyState icon="magnify" title={searchSaved ? 'No saved matches' : 'No matching pages'} message={`No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`} />
           ) : resultCount ? (
-            <Text variant="title1" accessibilityRole="header">{`${resultCount} ${resultCount === 1 ? 'match' : 'matches'}`}</Text>
+            <Text variant={brief ? 'footnote' : 'title1'} accessibilityRole="header">
+              {`${resultCount} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`}
+            </Text>
           ) : null}
-          {offlineMatches?.faultCodes.length ? <Text variant="kicker" tone="secondary">Fault codes</Text> : null}
-          {(onlineMatches?.fault_codes ?? offlineMatches?.faultCodes ?? []).map((code) => <FaultCodeRow compact={compact} key={code.id} code={code} />)}
+          {!brief && offlineMatches?.faultCodes.length ? <Text variant="kicker" tone="secondary">Fault codes</Text> : null}
+          {(onlineMatches?.fault_codes ?? offlineMatches?.faultCodes ?? []).map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
           {onlineMatches?.parts.map((part) => (
             <ReferenceRow compact={compact} key={part.id} id={part.page_id} label={part.part_number} number={part.page_number} source={part.document_title} detail={part.description} icon="layers-outline" />
           ))}
@@ -311,6 +318,7 @@ const styles = StyleSheet.create({
   searchHeader: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -space.md },
   trailing: { width: 48 },
   filters: { gap: space.sm },
+  briefResults: { gap: space.xs },
   results: { gap: space.md, paddingVertical: space.md },
   browse: { paddingTop: space.md },
   eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: space.md, minHeight: 26 },
