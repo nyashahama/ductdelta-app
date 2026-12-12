@@ -18,6 +18,7 @@ import { useOnline } from '@/offline/network';
 import { Button, color, Icon, palette, PressableScale, Tag, Text } from '@/ui';
 import { equipmentName } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 import { useWorkday } from './Workday';
 
@@ -47,6 +48,7 @@ function Scale({ expected, reading }: { expected: NonNullable<StoredStepCard['ex
 }
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
+  const { time } = useWorkTime();
   const { upcoming, current, repairs, rows, setOverview, resume } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
   const small = width <= 340 || height < 730;
@@ -135,7 +137,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
           <PressableScale style={rowStyle} accessibilityRole="button" onPress={() => router.push({ pathname: '/session/[id]', params: { id: sessionId, history: 'show' } })}>
             <Icon name="history" size={21} tint={color.text.secondary} />
             <Text variant="smallStrong" style={styles.grow}>Visit log</Text>
-            {stamp && <Text variant="subhead" tone="secondary" style={styles.shrink}>{small ? 'Saved' : 'Last saved'} {new Date(stamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</Text>}
+            {stamp && <Text variant="subhead" tone="secondary" style={styles.shrink}>{small ? 'Saved' : 'Last saved'} {time(stamp)}</Text>}
             <Icon name="chevron-right" size={18} tint={color.text.secondary} />
           </PressableScale>
           <PressableScale style={[rowStyle, styles.divider]} accessibilityRole="button" onPress={() => router.push('/sync')}>

@@ -5,12 +5,14 @@ import { useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { useRepairIndex } from '@/features/fix/repairIndex';
 import { useOutboxRows } from '@/offline/useOutbox';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 import { resumeTarget, workday } from './day';
 import { hasPendingAbandon, hasPendingClose, refusedReport } from './jobView';
 import { useJobDetails, useJobs, useLibraryPrefetch, useMergedJobs } from './queries';
 
 function useDayData() {
+  const { isToday } = useWorkTime();
   const { user } = useSignedIn();
   const [scope, setScope] = useState<'me' | 'anyone'>('me');
   const [overview, setOverview] = useState(false);
@@ -38,7 +40,7 @@ function useDayData() {
   });
   const active = loaded && !failed && upcoming.find(job => resumeTarget(job, details.get(job.id), user.id)?.kind === 'session');
   const last = history.find(job => job.status === 'closed' && job.assigned_to === user.id);
-  const recent = last && last.closed_at && new Date(last.closed_at).toDateString() === new Date().toDateString() ? last : undefined;
+  const recent = last?.closed_at && isToday(last.closed_at) ? last : undefined;
   const current = active || recent;
   const detail = current && details.get(current.id);
   const target = current && resumeTarget(current, detail, user.id);

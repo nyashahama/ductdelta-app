@@ -10,8 +10,10 @@ import { useOutboxRows } from '@/offline/useOutbox';
 import { Button, Divider, type IconName, ListRow, Loading, Screen, space, Text } from '@/ui';
 import { useNow } from '@/ui/clock';
 import { TopBar } from '@/ui/TopBar';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function SyncStatus() {
+  const { time } = useWorkTime();
   const sync = useSyncState();
   const { engine } = useData();
   const online = useOnline();
@@ -85,7 +87,7 @@ export default function SyncStatus() {
           </View>
         ) : null}
         <View>
-          <DetailLine label="Last sync" value={sync.lastSyncedAt ? new Date(sync.lastSyncedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '—'} />
+          <DetailLine label="Last sync" value={sync.lastSyncedAt ? time(sync.lastSyncedAt) : '—'} />
           <DetailLine label="Waiting" value={queued.length ? `${queued.length} ${queued.length === 1 ? 'change' : 'changes'}` : 'None'} />
           <ListRow title="Saved manual pages" subtitle={cached.data !== undefined ? String(cached.data) : undefined} onPress={openSavedPages} />
           <Divider />

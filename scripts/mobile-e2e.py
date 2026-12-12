@@ -471,6 +471,11 @@ def field_day(page, context):
         resume_after_idle(page)
     page.remove_listener("request", count_job_reads)
     assert not individual_reads, f"fetched {len(individual_reads)} individual jobs while loading Day and History"
+    # The fixture operates in UTC, independently of the technician's phone.
+    company_today = page.evaluate("""() => new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short',
+    }).format(new Date())""")
+    expect(page.get_by_text(company_today, exact=True).first).to_be_visible(timeout=6000)
     shot(page, "03-jobs")
     audit(page, "jobs")
 
@@ -1263,7 +1268,9 @@ with sync_playwright() as driver:
     )
     context = browser.new_context(
         viewport={"width": int(os.environ.get("MOBILE_E2E_WIDTH", 390)), "height": int(os.environ.get("MOBILE_E2E_HEIGHT", 844))}, device_scale_factor=2, is_mobile=True, has_touch=True,
-        locale="en-US", timezone_id="UTC", permissions=["camera", "clipboard-read", "clipboard-write"],
+        # Put the phone on a different calendar day from the UTC company.
+        timezone_id="Pacific/Pago_Pago" if time.gmtime().tm_hour < 10 else "Pacific/Kiritimati",
+        locale="en-US", permissions=["camera", "clipboard-read", "clipboard-write"],
     )
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(f"page error: {error}"))

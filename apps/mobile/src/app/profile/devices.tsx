@@ -10,10 +10,11 @@ import { deviceName } from '@/features/me/deviceName';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Divider, haptics, ListRow, Loading, Screen, space, Tag, Text, useToast } from '@/ui';
-import { relativeTime } from '@/ui/format';
 import { TopBar } from '@/ui/TopBar';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function Devices() {
+  const { relativeTime } = useWorkTime();
   const api = useApi();
   const online = useOnline();
   const toast = useToast();

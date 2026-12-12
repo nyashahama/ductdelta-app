@@ -14,6 +14,7 @@ import { ApiError, ContractError } from '@/api/errors';
 import { SessionProvider, useSession } from '@/auth/session';
 import { DataProvider } from '@/offline/DataProvider';
 import { color, IconButton, iconFont, ToastProvider, type } from '@/ui';
+import { useWorkCalendar, WorkTimeContext } from '@/ui/useWorkTime';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -73,6 +74,7 @@ export default function RootLayout() {
 
 function RootNavigator({ ready }: { ready: boolean }) {
   const { state, upgradeRequired } = useSession();
+  const calendar = useWorkCalendar(state.status === 'signedIn' ? state.tenant.time_zone : 'UTC');
   const loaded = ready && state.status !== 'loading';
   useEffect(() => {
     if (loaded) {
@@ -89,7 +91,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
   }
   const signedIn = state.status === 'signedIn';
   return (
-    <>
+    <WorkTimeContext.Provider value={calendar}>
       <StatusBar style="dark" />
       <Stack
         screenOptions={({ navigation }) => ({
@@ -136,6 +138,6 @@ function RootNavigator({ ready }: { ready: boolean }) {
           <Stack.Screen name="profile/sign-out" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
-    </>
+    </WorkTimeContext.Provider>
   );
 }

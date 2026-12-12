@@ -7,9 +7,11 @@ import { useSyncState } from '@/offline/DataProvider';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, Screen, space, Text, useToast } from '@/ui';
 import { Wordmark } from '@/ui/Wordmark';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 /** Shown when the server answers 426. */
 export default function UpdateRequired() {
+  const { time } = useWorkTime();
   const sync = useSyncState();
   const { rows } = useOutboxRows();
   const toast = useToast();
@@ -29,7 +31,7 @@ export default function UpdateRequired() {
       />
       {unsent > 0 && latest ? (
         <Banner tone="verified" icon="check-all">
-          {`Last local save   ·   ${new Date(latest.created_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`}
+          {`Last local save   ·   ${time(latest.created_at)}`}
         </Banner>
       ) : null}
       {!url ? <Text tone="secondary">Get the update from your app store or contact your administrator.</Text> : null}

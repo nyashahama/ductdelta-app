@@ -1,0 +1,88 @@
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+
+function millis(value: string | number) {
+  return typeof value === 'string' ? Date.parse(value) : value;
+}
+
+/** One set of formatters per company. No part of a visit depends on the phone's time zone. */
+export function workTime(zone: string) {
+  let timeZone = zone;
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone });
+  } catch {
+    timeZone = 'UTC';
+  }
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const date = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric' });
+  const label = new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' });
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric', month: 'numeric', year: 'numeric' });
+
+  // Compare calendar dates, including across 23- and 25-hour days. This stamp is
+  // for arithmetic only. It is never saved as the time the visit took place.
+  function calendarDay(instant: number) {
+    const fields = parts.formatToParts(instant);
+    const number = (part: string) => Number(fields.find(field => field.type === part)?.value);
+    return Date.UTC(number('year'), number('month') - 1, number('day'));
+  }
+
+  function visitDay(iso: string) {
+    const instant = Date.parse(iso);
+    const fields = Number.isFinite(instant) ? date.formatToParts(instant) : [];
+    const get = (part: string) => fields.find(field => field.type === part)?.value ?? '';
+    return { day: get('day'), month: get('month'), year: get('year') };
+  }
+
+  function time(value: string | number) {
+    const instant = millis(value);
+    return Number.isFinite(instant) ? clock.format(instant) : '';
+  }
+
+  function shortDate(iso: string) {
+    const instant = Date.parse(iso);
+    return Number.isFinite(instant) ? date.format(instant) : '';
+  }
+
+  function dateTime(iso: string) {
+    return [shortDate(iso), time(iso)].filter(Boolean).join(', ');
+  }
+
+  function todayLabel(now = Date.now()) {
+    return label.format(now);
+  }
+
+  function isToday(iso: string, now = Date.now()) {
+    const instant = Date.parse(iso);
+    return Number.isFinite(instant) && calendarDay(instant) === calendarDay(now);
+  }
+
+  function relativeTime(iso: string, now = Date.now()) {
+    const then = Date.parse(iso);
+    if (!Number.isFinite(then)) return '';
+    const delta = now - then;
+    if (delta < minute) return 'Just now';
+    if (delta < hour) return `${Math.floor(delta / minute)} min ago`;
+    const today = calendarDay(now);
+    const visit = calendarDay(then);
+    const days = (today - visit) / day;
+    if (days === 0) return `${Math.floor(delta / hour)} h ago`;
+    if (days === 1) return 'Yesterday';
+    if (new Date(visit).getUTCFullYear() !== new Date(today).getUTCFullYear()) return date.format(then);
+    return days < 6 ? label.format(then) : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(then);
+  }
+
+  function calendarDate(value: string, { year = 'auto', now = Date.now() }: { year?: 'auto' | 'always'; now?: number } = {}) {
+    const instant = Date.parse(value);
+    if (!Number.isFinite(instant)) return '';
+    // An installation date already names a day. It is not an instant at midnight.
+    const stamp = /^\d{4}-\d{2}-\d{2}$/.test(value) ? instant : calendarDay(instant);
+    const withYear = year === 'always' || new Date(stamp).getUTCFullYear() !== new Date(calendarDay(now)).getUTCFullYear();
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC', day: 'numeric', month: 'long',
+      ...(withYear ? { year: 'numeric' } : { weekday: 'long' }),
+    }).format(stamp);
+  }
+
+  return { calendarDate, dateTime, isToday, relativeTime, shortDate, time, todayLabel, visitDay };
+}

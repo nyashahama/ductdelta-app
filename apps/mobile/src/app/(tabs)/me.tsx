@@ -8,8 +8,10 @@ import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { color, Divider, Icon, IconButton, LargeHeader, ListRow, PressableScale, Screen, space, Text } from '@/ui';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function Me() {
+  const { time } = useWorkTime();
   const { user, tenant } = useSignedIn();
   const online = useOnline();
   const sync = useSyncState();
@@ -23,7 +25,7 @@ export default function Me() {
   const details = !online || attention || queued
     ? [{ title: 'Waiting', value: String(queued) }, { title: 'Needs attention', value: String(attention) }]
     : [
-      { title: 'Last sync', value: sync.lastSyncedAt ? new Date(sync.lastSyncedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '—' },
+      { title: 'Last sync', value: sync.lastSyncedAt ? time(sync.lastSyncedAt) : '—' },
       { title: 'Available offline', value: savedPages.data === undefined ? '—' : `${savedPages.data} ${savedPages.data === 1 ? 'page' : 'pages'}` },
     ];
 

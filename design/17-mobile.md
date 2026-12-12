@@ -369,6 +369,12 @@ Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
 
 See the [Studio screen index](mobile-studio.md) for the design chapters and corresponding app components.
 
+Use the signed-in company’s time zone for Day, History, reports, search results,
+device activity and save times. Update the day when the app resumes or midnight
+passes. Count calendar days across daylight-saving changes. An installation
+date has no time of day and does not move. If the phone cannot recognise the
+company zone, use UTC.
+
 Sign-in uses the system email and one-time-code fields. The address stays visible
 beside Change email. With the keyboard open, make room for the field and
 the primary action by hiding the illustration. Back from the code returns to

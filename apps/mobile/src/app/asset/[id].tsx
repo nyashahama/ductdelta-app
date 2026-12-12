@@ -7,8 +7,9 @@ import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { recordUnavailable } from '@/api/errors';
 import { useAsset } from '@/features/jobs/queries';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
-import { calendarDate, equipmentName, jobStatusLook, outcomeLook, relativeTime } from '@/ui/format';
+import { equipmentName, jobStatusLook, outcomeLook } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 function Spec({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
   const fields = (
@@ -31,6 +32,7 @@ function Spec({ label, value, onPress }: { label: string; value: string; onPress
 }
 
 function HistoryEntry({ item, full }: { item: AssetDetail['history'][number]; full: boolean }) {
+  const { calendarDate } = useWorkTime();
   const status = jobStatusLook(item.status);
   const outcome = item.outcome ? outcomeLook(item.outcome) : null;
   const date = calendarDate(item.opened_at);
@@ -49,6 +51,7 @@ function HistoryEntry({ item, full }: { item: AssetDetail['history'][number]; fu
 }
 
 export default function AssetScreen() {
+  const { calendarDate, relativeTime } = useWorkTime();
   const { id, view } = useLocalSearchParams<{ id: string; view?: 'history' }>();
   const asset = useAsset(id);
   const insets = useSafeAreaInsets();

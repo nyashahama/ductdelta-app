@@ -15,8 +15,8 @@ import { useOnline } from '@/offline/network';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, haptics, Icon, Loading, radius, Screen, Sheet, space, Text, useToast } from '@/ui';
-import { dateTime, relativeTime } from '@/ui/format';
 import { TopBar } from '@/ui/TopBar';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 function Details({ title, fields }: { title: string; fields: [string, string][] }) {
   return (
@@ -39,6 +39,7 @@ function Details({ title, fields }: { title: string; fields: [string, string][] 
 }
 
 function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: OutboxRow; selected: boolean; retry: boolean; onRetry: () => Promise<void>; onDiscard: () => void }) {
+  const { dateTime, relativeTime } = useWorkTime();
   const [open, setOpen] = useState(selected);
   const [busy, setBusy] = useState(false);
   const online = useOnline();

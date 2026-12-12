@@ -1,4 +1,7 @@
-import { initials, calendarDate, equipmentName, jobStatusLook, percent, quantityText, relativeTime } from './format';
+import { initials, equipmentName, jobStatusLook, percent, quantityText } from './format';
+import { workTime } from './workTime';
+
+const { calendarDate, relativeTime } = workTime(Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 describe('format', () => {
   const now = new Date(2026, 11, 11, 15, 0, 0).getTime();

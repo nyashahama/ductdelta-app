@@ -20,7 +20,8 @@ import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, EmptyState, ListRow, Loading, Screen, SectionHeader, space, Tag, Text } from '@/ui';
-import { calendarDate, equipmentName, outcomeLook, relativeTime } from '@/ui/format';
+import { equipmentName, outcomeLook } from '@/ui/format';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -35,6 +36,7 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 export default function FixRecordScreen() {
+  const { calendarDate, relativeTime } = useWorkTime();
   const { id, view, fromHistory } = useLocalSearchParams<{ id: string; view?: 'edit' | 'transcript'; fromHistory?: string }>();
   const api = useApi();
   const { user } = useSignedIn();

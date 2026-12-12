@@ -13,6 +13,7 @@ import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Icon, IconButton, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { Wordmark } from '@/ui/Wordmark';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 function VisitSummary() {
   const { target, detail, current, setOverview, resume } = useWorkday();
@@ -65,6 +66,7 @@ function FirstVisit() {
 }
 
 export default function Jobs() {
+  const { today } = useWorkTime();
   const { jobs, failed, retry, upcoming, details, history, current, target, detail, overview, scope, setScope, canSeeAll } = useWorkday();
   const { top } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -76,7 +78,6 @@ export default function Jobs() {
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
   const next = target?.kind === 'report' && scope === 'me' ? nextVisit(items) : undefined;
   const label = next && jobLabel(next, details.get(next.id));
-  const today = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
   return (
     <FlatList style={styles.root} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}

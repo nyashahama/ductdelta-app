@@ -13,9 +13,11 @@ import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
-import { equipmentName, jobStatusLook, relativeTime, sessionStatusLabel } from '@/ui/format';
+import { equipmentName, jobStatusLook, sessionStatusLabel } from '@/ui/format';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function JobDetailScreen() {
+  const { relativeTime } = useWorkTime();
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
   const siteDraft = useSiteDrafts().data?.[id];
   const repairs = useRepairIndex();

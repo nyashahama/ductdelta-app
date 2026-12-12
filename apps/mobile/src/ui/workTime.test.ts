@@ -1,0 +1,33 @@
+import { workTime } from './workTime';
+
+const cape = workTime('Africa/Johannesburg');
+const pacific = workTime('America/Los_Angeles');
+
+it('places visits on the company day even while travelling across midnight and New Year', () => {
+  const instant = '2026-12-31T23:35:00Z';
+  const now = Date.parse('2027-01-01T08:05:00Z');
+  expect(cape.time(instant)).toBe('01:35');
+  expect(cape.isToday(instant, now)).toBe(true);
+  expect(cape.visitDay(instant)).toEqual({ day: '1', month: 'Jan', year: '2027' });
+  expect(cape.todayLabel(now)).toMatch(/^Fri,? 1 Jan$/);
+  expect(cape.calendarDate(instant, { now })).toContain('January 1');
+  expect(pacific.time(instant)).toBe('15:35');
+  expect(pacific.isToday(instant, now)).toBe(false);
+  expect(pacific.relativeTime(instant, now)).toBe('Yesterday');
+  expect(pacific.dateTime(instant)).toContain('31 Dec 2026');
+  expect(pacific.calendarDate(instant, { now })).toContain('December 31, 2026');
+});
+
+it('counts calendar days across short and long daylight-saving days', () => {
+  // In Los Angeles, Sunday 8 March lasts 23 hours and 1 November lasts 25.
+  expect(pacific.relativeTime('2026-03-08T07:45:00Z', Date.parse('2026-03-09T07:15:00Z'))).not.toBe('Yesterday');
+  expect(pacific.relativeTime('2026-11-01T07:05:00Z', Date.parse('2026-11-02T08:20:00Z'))).toBe('Yesterday');
+});
+
+it('never shifts a date-only installation or crashes on an unsupported zone or empty date', () => {
+  expect(pacific.calendarDate('2021-04-12', { year: 'always' })).toBe('April 12, 2021');
+  expect(workTime('Invalid/Timezone').time('2026-01-02T08:30:00Z')).toBe('08:30');
+  expect(cape.calendarDate('unknown')).toBe('');
+  expect(cape.time('')).toBe('');
+  expect(cape.isToday('')).toBe(false);
+});

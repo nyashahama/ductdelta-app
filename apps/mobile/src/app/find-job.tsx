@@ -21,12 +21,14 @@ import { Banner, Button, color, EmptyState, Loading, space, Text } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
 import { SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 function Match({ job }: { job: JobListItem }) {
+  const { shortDate } = useWorkTime();
   const detail = useListedJob(job);
   if (recordUnavailable(detail.error)) return null;
   const unit = job.pendingAsset ?? detail.data?.asset;
-  const date = new Date(job.closed_at ?? job.opened_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const date = shortDate(job.closed_at ?? job.opened_at);
   const reference = [date, job.external_ref, unit?.serial].filter(Boolean).join(' · ');
   return <JobRow job={job} detail={detail.data} reference={reference}
     onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} />;

@@ -10,10 +10,13 @@ import { Button, color, EmptyState, Icon, IconButton, Loading, palette, Pressabl
 import { Photo } from '@/ui/Photo';
 import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
+  const { visitDay, isToday } = useWorkTime();
   const { data } = useListedJob(job);
-  const when = new Date(job.closed_at ?? job.opened_at);
+  const when = job.closed_at ?? job.opened_at;
+  const { day, month, year } = visitDay(when);
   const site = data?.asset?.site_name;
   const report = data?.fix_record_id;
   const title = site || equipmentName(data?.asset) || 'Visit';
@@ -22,10 +25,10 @@ function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
     if (report) router.push({ pathname: '/fix/[id]', params: { id: report, fromHistory: 'true' } });
     else router.push({ pathname: '/job/[id]', params: { id: job.id } });
   }
-  if (first && job.status === 'closed' && when.toDateString() === new Date().toDateString()) {
+  if (first && job.status === 'closed' && isToday(when)) {
     return (
       <View style={{ gap: 10, marginBottom: 16 }}>
-        <Text variant="kicker" tone="secondary">Today    /    {when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</Text>
+        <Text variant="kicker" tone="secondary">Today    /    {day} {month}</Text>
         <PressableScale style={styles.latest} onPress={open} accessibilityRole="button" testID="history-latest">
           <View style={styles.site}>
             <Photo kind="unit" style={styles.thumb} />
@@ -45,13 +48,13 @@ function PastVisit({ job, first }: { job: JobListItem; first: boolean }) {
   return (
     <PressableScale style={styles.row} onPress={open} accessibilityRole="button">
       <View style={styles.date}>
-        <Text variant="title2">{when.getDate()}</Text>
-        <Text variant="kicker" tone="secondary">{when.toLocaleDateString('en-GB', { month: 'short' })}</Text>
+        <Text variant="title2">{day}</Text>
+        <Text variant="kicker" tone="secondary">{month}</Text>
       </View>
       <View style={styles.copy}>
         <Text variant="headline">{title}</Text>
         {job.reported_fault && <Text variant="subhead" tone="secondary">{job.reported_fault}</Text>}
-        <Text variant="footnote" tone="secondary">{status}   ·   {when.getFullYear()}</Text>
+        <Text variant="footnote" tone="secondary">{status}   ·   {year}</Text>
       </View>
       <Icon name="chevron-right" size={18} />
     </PressableScale>

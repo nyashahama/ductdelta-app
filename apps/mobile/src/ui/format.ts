@@ -11,65 +11,6 @@ export function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
-const minute = 60_000;
-const hour = 60 * minute;
-const day = 24 * hour;
-
-/** "Just now", "12 min ago", "3 h ago", "Yesterday", "Mon 8 Dec", "8 Dec 2025". */
-export function relativeTime(iso: string, now: number = Date.now()): string {
-  const then = Date.parse(iso);
-  if (Number.isNaN(then)) {
-    return '';
-  }
-  const delta = now - then;
-  if (delta < minute) {
-    return 'Just now';
-  }
-  if (delta < hour) {
-    return `${Math.floor(delta / minute)} min ago`;
-  }
-  const date = new Date(then);
-  const today = new Date(now);
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  if (then >= startOfToday) {
-    return `${Math.floor(delta / hour)} h ago`;
-  }
-  if (then >= startOfToday - day) {
-    return 'Yesterday';
-  }
-  const sameYear = date.getFullYear() === today.getFullYear();
-  return new Intl.DateTimeFormat(undefined, sameYear && delta < 6 * day ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' }).format(date);
-}
-
-/** A date-only value ("2021-04-12") stays on its day; anything else is an instant. */
-function parseDay(value: string): Date | null {
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (day) {
-    return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
-  }
-  const instant = Date.parse(value);
-  return Number.isNaN(instant) ? null : new Date(instant);
-}
-
-/** "Thursday, October 8" this year, "April 12, 2021" before then. */
-export function calendarDate(value: string, { year = 'auto', now = Date.now() }: { year?: 'auto' | 'always'; now?: number } = {}): string {
-  const date = parseDay(value);
-  if (!date) {
-    return '';
-  }
-  const showYear = year === 'always' || date.getFullYear() !== new Date(now).getFullYear();
-  return new Intl.DateTimeFormat(undefined, showYear ? { day: 'numeric', month: 'long', year: 'numeric' } : { weekday: 'long', day: 'numeric', month: 'long' }).format(date);
-}
-
-export function longDate(now: number = Date.now()): string {
-  return new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(now));
-}
-
-export function dateTime(iso: string): string {
-  const date = new Date(Date.parse(iso));
-  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date);
-}
-
 export function jobStatusLook(status: JobStatus): { label: string; tone: ChipTone; icon: IconName } {
   switch (status) {
     case 'open':
