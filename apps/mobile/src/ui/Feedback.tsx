@@ -56,8 +56,8 @@ export function EmptyState({
 
 export function Loading({ label }: { label?: string }) {
   return (
-    <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel={label ?? 'Loading'}>
-      <ActivityIndicator color={color.action.primary} size="large" />
+    <View style={styles.loading} accessible accessibilityRole="progressbar" accessibilityLabel={label ?? 'Loading'}>
+      <ActivityIndicator color={color.action.primary} size="large" aria-hidden />
       {label ? (
         <Text variant="callout" tone="secondary">
           {label}

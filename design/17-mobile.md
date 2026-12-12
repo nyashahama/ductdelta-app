@@ -606,6 +606,7 @@ unavailable, allow a retry. After an access refusal, keep that list or
 search filter hidden for the rest of this signed-in session until a fresh
 response allows it. Keep it hidden while offline and during retries.
 Do not store search terms on disk or erase unrelated saved work.
+Give each loading indicator one accessible name for the pending action.
 Keep progress in the heading so the same first match stays under the
 technician's finger as saved results give way to live results.
 Request job details with each page. Save every linked unit, session header

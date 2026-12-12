@@ -1558,7 +1558,9 @@ def field_day(page, context):
     page.route(retry_path, lambda route: held_retry.append(route), times=1)
     with page.expect_request(retry_path, timeout=WAIT):
         context.set_offline(False)
-    expect(page.get_by_text("Checking access", exact=True)).to_be_visible(timeout=WAIT)
+    checking = page.get_by_role("progressbar", name="Checking access", exact=True)
+    expect(checking).to_be_visible(timeout=WAIT)
+    expect(checking.get_by_role("progressbar")).to_have_count(0)
     expect(target).to_have_count(0)
     held_retry[0].continue_()
     expect(target).to_contain_text("1200 Harbor Way", timeout=WAIT)

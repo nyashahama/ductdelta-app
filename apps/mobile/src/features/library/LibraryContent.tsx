@@ -221,7 +221,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             </View>
           ) : null}
           {refusal && onlineResults.isFetching && settled ? <Loading label="Checking access" /> :
-            (activeSearch.isFetching && !savedResults.isFetchingNextPage) || !settled ? <ActivityIndicator color={color.action.primary} /> : null}
+            (activeSearch.isFetching && !savedResults.isFetchingNextPage) || !settled ? <ActivityIndicator color={color.action.primary} accessibilityLabel="Searching manuals" /> : null}
           {!activeSearch.isFetching && liveSearch && term.length === 1 && settled ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
           {failure && !(refusal && onlineResults.isFetching) && !(searchSaved && savedResults.isFetchNextPageError) ? (
             <Banner tone="danger" action={refusal && online ? (
@@ -291,7 +291,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {!showCover ? <Text variant="subhead" tone="secondary">{current.title}</Text> : null}
         </View>
       ) : references.isPending || (online && download?.isFetching) ? (
-        <ActivityIndicator color={color.action.primary} />
+        <ActivityIndicator color={color.action.primary} accessibilityLabel="Loading manual pages" />
       ) : online && download?.isError ? null : references.error ? (
         <Banner tone="danger">{describeError(references.error)}</Banner>
       ) : (
@@ -372,7 +372,7 @@ function ModelSheet({ visible, onClose, onPick }: { visible: boolean; onClose: (
       {!online ? (
         <Text variant="callout" tone="secondary">Model search needs a connection.</Text>
       ) : models.isFetching ? (
-        <ActivityIndicator color={color.action.primary} />
+        <ActivityIndicator color={color.action.primary} accessibilityLabel="Finding models" />
       ) : models.error ? (
         <Banner tone="danger">{describeError(models.error)}</Banner>
       ) : models.data?.items.length === 0 ? (
