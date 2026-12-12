@@ -24,7 +24,9 @@ import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function JobDetailScreen() {
   const { dateTime, relativeTime } = useWorkTime();
-  const compact = useWindowDimensions().height < 640;
+  const { height, width, fontScale } = useWindowDimensions();
+  const compact = height < 640;
+  const tight = width / fontScale < 290 && height / fontScale < 510;
   const { id, fromHistory } = useLocalSearchParams<{ id: string; fromHistory?: string }>();
   const siteDraft = useSiteDrafts().data?.[id];
   const repairs = useRepairIndex();
@@ -136,6 +138,9 @@ export default function JobDetailScreen() {
 
   const place = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName;
   const visitName = place || 'Job details';
+  const savedAge = view.offlineCopy ? relativeTime(view.offlineCopy).toLowerCase() : null;
+  const savedCopy = savedAge && tight && !online ? `Saved ${savedAge}`
+    : savedAge ? `Showing the copy saved ${savedAge}.` : undefined;
   const issue = job.reported_fault?.trim();
   const preview = issuePreview(issue);
   const longIssue = !!issue && issue !== preview && (issue.length > 96 || issue.split('\n').length > 3);
@@ -221,21 +226,20 @@ export default function JobDetailScreen() {
           </>
         }
       >
-        <SyncBanner refusedReport={view.refusedReport}
-          savedCopy={view.offlineCopy ? `Showing the copy saved ${relativeTime(view.offlineCopy).toLowerCase()}.` : undefined} />
+        <SyncBanner refusedReport={view.refusedReport} savedCopy={savedCopy} />
         <View style={[styles.hero, compact && styles.compact]}>
           <Photo kind={hasUnit ? 'unit' : 'site'} backdrop style={StyleSheet.absoluteFill} />
           <View style={styles.scrim} />
-          <View style={styles.head}>
+          <View style={[styles.head, tight && styles.tightHead]}>
             <View style={styles.kicker}>
               <Tag label={status.label} tone={status.tone} icon={status.icon} />
               {showSaved ? <Tag label={online ? 'Saved on this phone' : 'Waiting to send'} tone="dark" icon="cloud-upload-outline" /> : null}
               {job.external_ref ? <Text variant="kicker" tone="inverse">{`WO   /   ${job.external_ref}`}</Text> : null}
             </View>
-            <Text variant={compact ? 'title1' : 'display'} accessibilityRole="header" tone="inverse">
+            <Text variant={tight ? 'headline' : compact ? 'title1' : 'display'} accessibilityRole="header" tone="inverse">
               {place || (longIssue ? 'Reported issue' : issue) || visitName}
             </Text>
-            {place && issue && !longIssue ? <Text variant="callout" tone="inverse">{issue}</Text> : null}
+            {place && issue && !longIssue ? <Text variant={tight ? 'subhead' : 'callout'} tone="inverse">{issue}</Text> : null}
             {unitName && unitName !== visitName ? <Text variant="subhead" tone="inverse">{unitName}</Text> : null}
           </View>
         </View>
@@ -343,5 +347,6 @@ const styles = StyleSheet.create({
   serial: { gap: space.xs },
   issue: { gap: space.sm, alignItems: 'flex-start' },
   head: { gap: space.sm, padding: space.lg },
+  tightHead: { gap: space.xs, padding: space.md },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
 });

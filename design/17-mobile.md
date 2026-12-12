@@ -605,6 +605,9 @@ Keep the scrolling region below the phone’s status bar, including on
 Day, the active visit and Profile. Leave space between Today and the
 date at large text sizes. Use a smaller heading style on narrow screens
 to make room for the visit warnings without shrinking their text.
+On a short screen with enlarged text, use compact profile initials and
+headings so sync status stays in reach. Keep the fault and equipment
+near the top of a job. Keep the full site name readable.
 
 Keep Search and History within reach on an empty Day or when the list
 is temporarily unavailable. Leave room to create a job on a small phone.

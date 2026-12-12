@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { useSignedIn } from '@/auth/session';
 import { appVersion } from '@/config';
@@ -15,6 +15,8 @@ export default function Me() {
   const { syncTime } = useWorkTime();
   const { user, tenant } = useSignedIn();
   const online = useOnline();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 290;
   const sync = useSyncState();
   const savedPages = useSavedPageCount();
   const attention = sync.needsAttention;
@@ -40,12 +42,12 @@ export default function Me() {
           </View>
         }
       />
-      <View style={styles.profile}>
-        <ProfileAvatar large />
+      <View style={[styles.profile, compact && styles.compactProfile]}>
+        <ProfileAvatar large={!compact} />
         <View style={styles.flex}>
-          <Text variant="title2">{user.name}</Text>
-          <Text tone="secondary">{roleLabels[user.role]}</Text>
-          <Text variant="subhead" tone="action">{tenant.name}</Text>
+          <Text variant={compact ? 'headline' : 'title2'}>{user.name}</Text>
+          <Text variant={compact ? 'footnote' : 'body'} tone="secondary">{roleLabels[user.role]}</Text>
+          <Text variant={compact ? 'footnote' : 'subhead'} tone="action">{tenant.name}</Text>
         </View>
       </View>
       <PressableScale
@@ -56,7 +58,7 @@ export default function Me() {
       >
         <View style={styles.syncTop}>
           <Icon name={!online ? 'wifi-off' : busy || queued ? 'cloud-sync-outline' : attention ? 'alert-circle-outline' : 'check-all'} size={25} tint={!online ? statusColor : '#91F5D0'} />
-          <Text variant="title3" style={[styles.flex, { color: statusColor }]}>{title}</Text>
+          <Text variant={compact ? 'headline' : 'title3'} style={[styles.flex, { color: statusColor }]}>{title}</Text>
           <Icon name="arrow-top-right" size={19} tint={statusColor} />
         </View>
         <View style={[styles.syncDetails, { borderTopColor: !online ? color.safety.border : '#343E50' }]}>
@@ -96,6 +98,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space.xxl, gap: 15 },
   signOut: { borderRadius: 24, backgroundColor: color.bg.surface, alignSelf: 'center' },
   profile: { flexDirection: 'row', alignItems: 'center', gap: 17, marginBottom: space.sm },
+  compactProfile: { gap: space.sm, marginBottom: 0 },
   flex: { flex: 1, gap: space.xs },
   syncCard: { minHeight: 126, paddingHorizontal: 17, paddingVertical: 15, backgroundColor: color.offline.bg, borderRadius: 20, gap: space.sm },
   offline: { backgroundColor: color.safety.bg },

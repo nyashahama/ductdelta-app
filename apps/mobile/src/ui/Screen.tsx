@@ -9,10 +9,11 @@ import { color, space } from './tokens';
 
 /** Large-title header used at the top of each tab, in the style of iOS large titles. */
 export function LargeHeader({ title, subtitle, trailing }: { title: string; subtitle?: string; trailing?: ReactNode }) {
+  const { width, fontScale } = useWindowDimensions();
   return (
     <View style={styles.header}>
       <View style={styles.headerText}>
-        <Text variant="display" accessibilityRole="header">{title}</Text>
+        <Text variant={width / fontScale < 290 ? 'title2' : 'display'} accessibilityRole="header">{title}</Text>
         {subtitle ? <Text variant="callout" tone="secondary">{subtitle}</Text> : null}
       </View>
       {trailing}
