@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import Me from '@/app/(tabs)/me';
 import Drafts from '@/app/profile/drafts';
@@ -35,7 +35,7 @@ jest.mock('@/auth/session', () => ({
 }));
 const mockDismissTo = jest.fn();
 const mockReplace = jest.fn();
-jest.mock('expo-router', () => ({ useIsFocused: () => true, useLocalSearchParams: () => ({}), router: { replace: (path: string) => mockReplace(path), push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
+jest.mock('expo-router', () => ({ useFocusEffect: jest.requireActual('react').useEffect, useIsFocused: () => true, useLocalSearchParams: () => ({}), router: { replace: (path: string) => mockReplace(path), push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
 jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
@@ -199,6 +199,35 @@ it.each([SyncStatus, Attention])('offers recovery if the queue cannot be read on
   expect(screen.queryByText('Nothing needs you')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
   expect(mockRetry).toHaveBeenCalledTimes(1);
+});
+
+it.each([0, 2])('distinguishes an empty queue with %i drafts when offline', async count => {
+  mockOnline.mockReturnValue(false);
+  mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
+  mockDraftCount.mockResolvedValue(count);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  expect(await screen.findByRole('header', { name: count ? 'Drafts on this phone' : 'Offline' })).toBeVisible();
+  expect(screen.getByText(count ? /Open a draft to finish it/ : /Nothing is waiting to send/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
+  expect(screen.queryByText(/server confirms|All caught up/)).toBeNull();
+});
+
+it('keeps the safe exit available and pauses deletion while a receipt updates the draft count', async () => {
+  mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
+  let finish!: (n: number) => void;
+  mockDraftCount.mockResolvedValueOnce(1).mockImplementationOnce(() => new Promise<number>(resolve => { finish = resolve; }));
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><SignOut /></QueryClientProvider>);
+  expect(await screen.findByRole('header', { name: 'Delete 1 draft?' })).toBeVisible();
+  await act(async () => { void client.invalidateQueries({ queryKey: ['drafts'] }); });
+  await waitFor(() => expect(screen.getByTestId('confirm-sign-out')).toBeDisabled());
+  expect(screen.getByRole('button', { name: 'Stay signed in' })).toBeEnabled();
+  await fireEvent.press(screen.getByTestId('confirm-sign-out'));
+  expect(mockLeave).not.toHaveBeenCalled();
+  await act(async () => { finish(0); });
+  expect(await screen.findByText(/Your changes are synced/)).toBeVisible();
+  expect(screen.getByTestId('confirm-sign-out')).toBeEnabled();
 });
 
 it('warns on sign-out when the queue cannot be checked', async () => {

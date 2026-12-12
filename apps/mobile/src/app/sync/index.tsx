@@ -33,11 +33,11 @@ export default function SyncStatus() {
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
   const delayed = (sync.retryAllowedAt ?? 0) > now;
   let status: { title: string; message: string; icon: IconName; tone?: 'danger' | 'verified' };
-  if (!online) {
-    status = { title: 'Saved work', message: 'This phone keeps a copy until the server confirms it was received.', icon: 'wifi-off' };
-  } else if (busy) {
+  if (!online && queued.length) {
+    status = { title: 'Saved work', message: 'We’ll send queued changes when you reconnect.', icon: 'wifi-off' };
+  } else if (online && busy) {
     status = { title: 'Sending changes', message: queued.length ? `${queued.length} awaiting confirmation.` : 'Checking for updates.', icon: 'cloud-upload-outline' };
-  } else if (sync.phase === 'backoff') {
+  } else if (online && sync.phase === 'backoff') {
     status = { title: `Trying again in ${seconds}s`, message: delayed ? 'The server asked us to wait. Your changes stay on this phone.' : sync.lastError ?? 'No response from the server. Your changes stay on this phone.', icon: 'clock-outline' };
   } else if (rejected.length) {
     status = { title: 'Needs attention', message: 'Review the changes the server could not accept. They stay on this phone until you resolve them.', icon: 'alert-circle-outline', tone: 'danger' };
@@ -49,6 +49,8 @@ export default function SyncStatus() {
     status = { title: 'Checking saved work', message: 'Looking for drafts on this phone.', icon: 'clock-outline' };
   } else if (unfinished) {
     status = { title: 'Drafts on this phone', message: 'No changes are waiting to send. Open a draft to finish it.', icon: 'pencil-outline' };
+  } else if (!online) {
+    status = { title: 'Offline', message: 'Nothing is waiting to send. Reconnect to check for updates.', icon: 'wifi-off' };
   } else {
     status = { title: 'All caught up', message: 'Changes from this phone are saved to your account.', icon: 'check-all', tone: 'verified' };
   }

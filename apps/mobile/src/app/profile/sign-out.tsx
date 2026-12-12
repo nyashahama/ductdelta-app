@@ -27,11 +27,12 @@ export default function SignOut() {
   const unsent = rows.length;
   const refused = rows.filter(row => row.status === 'needs_attention').length;
   const unchecked = drafts.isError || failed;
+  const checking = drafts.isPending || drafts.isFetching || (!loaded && !failed);
   const hasWork = unsent > 0 || !!drafts.data || unchecked;
   const firstName = user.name.trim().split(/\s+/)[0];
 
   async function leave() {
-    if (leaving) return;
+    if (leaving || checking) return;
     setLeaving(true);
     try {
       await signOut();
@@ -41,8 +42,6 @@ export default function SignOut() {
     }
   }
 
-  if (drafts.isPending || drafts.isFetching || (!loaded && !failed)) return <Loading label="Checking for unsent work" />;
-
   return (
     <>
       <TopBar title="Sign out" onBack={backToProfile} />
@@ -51,13 +50,15 @@ export default function SignOut() {
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={
           <>
-            <Button label="Stay signed in" variant={hasWork ? 'primary' : 'quiet'} size="large" disabled={leaving} block onPress={backToProfile} />
-            <Button label={hasWork ? 'Delete and sign out' : 'Sign out'} variant="danger" size="large" block loading={leaving}
+            <Button label="Stay signed in" variant={hasWork || checking ? 'primary' : 'quiet'} size="large" disabled={leaving} block onPress={backToProfile} />
+            <Button label={hasWork ? 'Delete and sign out' : 'Sign out'} variant="danger" size="large" block loading={leaving} disabled={checking}
               onPress={() => void leave()} testID="confirm-sign-out" />
           </>
         }
       >
-        {hasWork ? (
+        {checking && !hasWork ? (
+          <Loading label="Checking for unsent work" />
+        ) : hasWork ? (
           <>
             <DetailIntro
               icon="alert-outline"

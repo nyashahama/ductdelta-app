@@ -113,7 +113,10 @@ src/app/
   name. Leave readings, addresses, faults and notes inside their forms.
   A damaged draft must not hide other work or produce a navigation link.
   On short screens, put the warning before any decorative artwork. Keep
-  Stay signed in above the destructive action even if sync finishes.
+  Stay signed in above the destructive action even if sync finishes. Keep
+  that exit available while rechecking the totals. Disable sign-out until the
+  check finishes. With no changes in the queue, distinguish drafts from an
+  empty phone while offline and never imply a draft will send by itself.
 - **Devices:** refresh the list when opened, after reconnect and on pull.
   Mark this phone and confirm before signing out another device. If the
   response is lost, check a fresh list with the normal read retries.
