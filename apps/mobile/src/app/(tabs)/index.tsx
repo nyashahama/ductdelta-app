@@ -12,8 +12,9 @@ import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
 import { useWorkday } from '@/features/jobs/Workday';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Icon, IconButton, InlineConfirmation, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
+import { Banner, Button, color, Icon, IconButton, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
 import { captionShade, Photo } from '@/ui/Photo';
+import { InlineConfirmation } from '@/ui/ToastProvider';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
 

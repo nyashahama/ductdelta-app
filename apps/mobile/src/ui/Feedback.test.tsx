@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
-import { InlineConfirmation, ToastProvider, useToast } from './Feedback';
+import { useToast } from './Feedback';
+import { InlineConfirmation, ToastProvider } from './ToastProvider';
 
 let mockPath = '/sync/attention';
 jest.mock('expo-router', () => ({ usePathname: () => mockPath, useFocusEffect: jest.requireActual('react').useEffect }));

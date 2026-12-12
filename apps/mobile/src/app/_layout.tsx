@@ -14,7 +14,8 @@ import { ApiError, ContractError, shortRateLimit } from '@/api/errors';
 import { useSession } from '@/auth/session';
 import { DataProvider } from '@/offline/DataProvider';
 import { onlineNow, subscribeNetwork } from '@/offline/network';
-import { color, EmptyState, IconButton, iconFont, Loading, Screen, Text, ToastProvider, touch, type } from '@/ui';
+import { color, EmptyState, IconButton, iconFont, Loading, Screen, Text, touch, type } from '@/ui';
+import { ToastProvider } from '@/ui/ToastProvider';
 import { useWorkCalendar, WorkTimeContext } from '@/ui/useWorkTime';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
