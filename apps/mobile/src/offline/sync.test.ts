@@ -57,6 +57,7 @@ function engine(outbox: Outbox, t: SyncTransport, online = { value: true }) {
   const timers: { delay: number; task: () => void }[] = [];
   const released: string[] = [];
   const applied: string[] = [];
+  const rejected: string[] = [];
   const e = new SyncEngine({
     outbox,
     transport: t,
@@ -69,8 +70,9 @@ function engine(outbox: Outbox, t: SyncTransport, online = { value: true }) {
     },
     onFilesReleased: (uris) => released.push(...uris),
     onApplied: (row) => applied.push(row.id),
+    onRejected: (row) => rejected.push(row.id),
   });
-  return { e, timers, released, applied };
+  return { e, timers, released, applied, rejected };
 }
 
 describe('migrations', () => {
@@ -231,13 +233,14 @@ describe('SyncEngine', () => {
     const t = transport((m) =>
       m.id === bad.id ? { id: m.id, status: 409, problem: { code: 'invalid_transition', current: { v: 2 } } } : { id: m.id, status: 201 },
     );
-    const { e } = engine(outbox, t, { value: false });
+    const { e, rejected } = engine(outbox, t, { value: false });
     await e.submit(bad);
     await e.submit(mutation());
     (e as unknown as { deps: { isOnline: () => boolean } }).deps.isOnline = () => true;
     await e.trigger('manual');
     const rows = await outbox.all();
     expect(rows).toHaveLength(1);
+    expect(rejected).toEqual([bad.id]);
     expect(rows[0]).toMatchObject({ id: bad.id, status: 'needs_attention', last_status_code: 409, server_current: '{"v":2}' });
     expect(e.snapshot().needsAttention).toBe(1);
   });

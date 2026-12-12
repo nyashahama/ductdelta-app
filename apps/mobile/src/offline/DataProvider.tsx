@@ -62,25 +62,35 @@ function transport(api: ApiClient): SyncTransport {
 }
 
 /** Refreshes the screens a replayed mutation affects. */
-export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' | 'resource_id'>): void {
-  const [, , resource, id] = row.path.split('/');
-  const keys: unknown[][] = [['job-search'], ['saved-visits']];
-  if (/\/(abandon|cancel|close)$/.test(row.path)) keys.push(['repair-index']);
+export function invalidateFor(client: QueryClient, row: Pick<OutboxRow, 'path' | 'resource_id'>, receipt?: unknown): void {
+  const [, , resource, id, action] = row.path.split('/');
+  const keys: unknown[][] = [];
+  if (action === 'abandon' || action === 'cancel' || action === 'close') keys.push(['repair-index']);
   switch (resource) {
     case 'jobs':
-      keys.push(['jobs'], ['job', id ?? row.resource_id], ['site-drafts']);
+      keys.push(['jobs'], ['job', id ?? row.resource_id], ['site-drafts'], ['job-search'], ['saved-visits']);
       break;
-    case 'sessions':
-      keys.push(['session', id ?? row.resource_id], ['job'], ['jobs']);
+    case 'sessions': {
+      const session = id ?? row.resource_id;
+      keys.push(['session', session]);
+      // A replay can contain many answers to one visit. The receipt updates
+      // its cached job. Never refetch the entire workday for each answer.
+      if (action === 'events' || action === 'conclusion') break;
+      const job = receipt && typeof receipt === 'object' && 'job_id' in receipt && typeof receipt.job_id === 'string'
+        ? receipt.job_id : client.getQueryData<{ job_id: string }>(['session', session])?.job_id;
+      if (job) keys.push(['job', job]);
+      keys.push(['jobs'], ['job-search'], ['saved-visits']);
       break;
+    }
     case 'assets':
-      keys.push(['asset'], ['assets'], ['job']);
+      keys.push(['assets']);
+      if (id) keys.push(['asset', id]);
       break;
     case 'sites':
       keys.push(['sites']);
       break;
     case 'fix-records':
-      keys.push(['fix-record'], ['job']);
+      keys.push(['fix-record', id ?? row.resource_id]);
       break;
   }
   for (const queryKey of keys) {
@@ -110,7 +120,8 @@ function DataLayer({ children, onFailure }: { children: ReactNode; onFailure: ()
       transport: transport(api),
       isOnline: onlineNow,
       saveResult: userId ? (db, row, result) => saveReceipt(queryClient, userId, db, row, result) : undefined,
-      onApplied: (row) => invalidateFor(queryClient, row),
+      onApplied: (row, result) => invalidateFor(queryClient, row, result.body),
+      onRejected: (row) => invalidateFor(queryClient, row),
       onFilesReleased: deleteFiles,
     });
     return { store, outbox, cache, engine };

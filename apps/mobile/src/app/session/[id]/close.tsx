@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -37,7 +37,6 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
 }) {
   const api = useApi();
   const { engine } = useData();
-  const queryClient = useQueryClient();
   const online = useOnline();
   const [manual, setManual] = useState(manualEntry);
   const proposal = manual ? null : view.conclusion?.cardSeq ?? null;
@@ -79,13 +78,7 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
       setSubmitting(false);
       throw error;
     });
-    if (outcome.state === 'rejected') {
-      setSubmitting(false);
-    } else {
-      void queryClient.invalidateQueries({ queryKey: ['session', id] });
-      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-      void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
-    }
+    if (outcome.state === 'rejected') setSubmitting(false);
     return outcome;
   }
 

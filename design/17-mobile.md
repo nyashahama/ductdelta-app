@@ -314,6 +314,11 @@ stateDiagram-v2
      labelled in words; identifiers, versions and blank values are omitted, times are
      formatted, and the server's message is shown without its machine code.
 
+After replay, refresh the changed session for answers and decisions.
+For a close or abandonment, refresh the queue and the affected job once.
+A refusal also refreshes the affected record so the technician can review
+the current state. Do not fetch unrelated job details for each saved step.
+
 ## 5. SSE session streaming on mobile (`src/features/session/useSessionLive.ts`)
 
 - Opens `GET /v1/sessions/{id}/stream` with `Authorization: Bearer` and `Last-Event-ID`

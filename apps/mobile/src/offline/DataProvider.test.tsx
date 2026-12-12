@@ -5,7 +5,7 @@ import { Text } from 'react-native';
 
 import { Cache, cacheOwnerKey } from './cache';
 import { type SqlDatabase, prepare } from './database';
-import { DataProvider } from './DataProvider';
+import { DataProvider, invalidateFor } from './DataProvider';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
@@ -50,6 +50,42 @@ async function start() {
     </QueryClientProvider>,
   );
 }
+
+it('refreshes a replayed answer without fetching every job in the workday', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  client.setQueryData(['session', 'visit'], { id: 'visit', job_id: 'job' });
+  client.setQueryData(['jobs', 'me'], { pages: [] });
+  client.setQueryData(['job', 'job'], { id: 'job' });
+  client.setQueryData(['job', 'other'], { id: 'other' });
+  invalidateFor(client, { path: '/v1/sessions/visit/events', resource_id: 'visit' });
+  expect(client.getQueryState(['session', 'visit'])?.isInvalidated).toBe(true);
+  for (const key of [['jobs', 'me'], ['job', 'job'], ['job', 'other']]) {
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  }
+});
+
+it.each(['abandon', 'close'])('refreshes the list and the affected job after %s', (action) => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  client.setQueryData(['session', 'visit'], { id: 'visit', job_id: 'job' });
+  client.setQueryData(['job', 'job'], { id: 'job' });
+  client.setQueryData(['job', 'other'], { id: 'other' });
+  client.setQueryData(['jobs', 'me'], { pages: [] });
+  invalidateFor(client, { path: `/v1/sessions/visit/${action}`, resource_id: 'visit' });
+  expect(client.getQueryState(['job', 'job'])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(['jobs', 'me'])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(['job', 'other'])?.isInvalidated).toBe(false);
+});
+
+it('does not refresh unrelated units or jobs for a unit waiting to be linked', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  client.setQueryData(['asset', 'other'], { id: 'other' });
+  client.setQueryData(['job', 'other'], { id: 'other' });
+  client.setQueryData(['assets', 'list'], []);
+  invalidateFor(client, { path: '/v1/assets', resource_id: 'unit' });
+  expect(client.getQueryState(['assets', 'list'])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(['asset', 'other'])?.isInvalidated).toBe(false);
+  expect(client.getQueryState(['job', 'other'])?.isInvalidated).toBe(false);
+});
 
 it('lets the technician retry opening local storage before rendering any visits', async () => {
   const db = nodeDatabase();

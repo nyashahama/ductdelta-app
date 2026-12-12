@@ -55,6 +55,7 @@ export type SyncEngineDeps = {
   random?: () => number;
   schedule?: (task: () => void, delayMs: number) => () => void;
   onApplied?: (row: OutboxRow, result: SyncResult) => void;
+  onRejected?: (row: OutboxRow) => void;
   /** Save in the outbox transaction, then publish to the UI after commit. */
   saveResult?: (db: SqlDatabase, row: OutboxRow, result: SyncResult) => Promise<() => void>;
   onFilesReleased?: (uris: string[]) => void;
@@ -304,6 +305,8 @@ export class SyncEngine {
     const setup = row.path === '/v1/sites' || row.path === '/v1/assets' || row.path === '/v1/jobs' ||
       (row.method === 'PATCH' && row.path === '/v1/jobs/' + row.resource_id);
     const skipped = await this.deps.outbox.needsAttention(row.id, status, problem, message, setup);
+    if (this.paused) return;
+    this.deps.onRejected?.(row);
     this.resolve(row.id, { state: 'rejected', status, problem, message });
     for (const id of skipped) {
       this.resolve(id, { state: 'rejected', status: 424, problem: { code: 'dependency_failed' }, message });

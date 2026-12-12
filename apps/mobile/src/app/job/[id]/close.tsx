@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
@@ -14,7 +13,6 @@ import { equipmentName } from '@/ui/format';
 export default function CloseJob() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { engine } = useData();
-  const queryClient = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
   const { view, blocked } = useJobScreen(id, submitting ? undefined : 'close');
   if (!view) return blocked;
@@ -35,12 +33,7 @@ export default function CloseJob() {
       setSubmitting(false);
       throw error;
     });
-    if (outcome.state === 'rejected') {
-      setSubmitting(false);
-    } else {
-      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-      void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
-    }
+    if (outcome.state === 'rejected') setSubmitting(false);
     return outcome;
   }
 
