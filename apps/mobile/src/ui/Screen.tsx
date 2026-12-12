@@ -1,7 +1,8 @@
-import type { ComponentProps, ReactNode } from 'react';
-import { Platform, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { revealInForm } from './reveal';
 import { useKeyboardOpen } from './useKeyboardOpen';
 import { Text } from './Text';
 import { color, space } from './tokens';
@@ -16,6 +17,19 @@ export function LargeHeader({ title, subtitle, trailing }: { title: string; subt
       </View>
       {trailing}
     </View>
+  );
+}
+
+/** Native stack modals and custom headers put the form below the window
+ * origin. Only the space above its parent is missing from its local frame. */
+function IOSForm({ children, style, testID }: { children: ReactNode; style: StyleProp<ViewStyle>; testID?: string }) {
+  const { height } = useWindowDimensions();
+  const [offset, setOffset] = useState(0);
+  return (
+    <KeyboardAvoidingView style={style} testID={testID} behavior="padding" keyboardVerticalOffset={offset}
+      onLayout={({ nativeEvent: { layout } }) => setOffset(height - layout.height - layout.y)}>
+      {children}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -47,24 +61,33 @@ export function Screen({
   contentStyle?: StyleProp<ViewStyle>;
   /** Make a text-only region keyboard scrollable when its controls are in the footer. */
   scrollLabel?: string;
-  scrollProps?: Pick<ComponentProps<typeof ScrollView>, 'ref' | 'onLayout' | 'onScroll' | 'scrollEventThrottle'>;
+  scrollProps?: { ref: RefObject<ScrollViewInstance | null>; showFeedback?: () => boolean };
   scroll?: boolean;
   testID?: string;
   banner?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   const padding = [styles.content, contentStyle];
+  const Frame = Platform.OS === 'ios' ? IOSForm : View;
+  const ownScroll = useRef<ScrollViewInstance>(null);
+  const scroller = scrollProps?.ref ?? ownScroll;
+  function resized() {
+    if (scrollProps?.showFeedback?.() || Platform.OS !== 'ios') return;
+    const input = TextInput.State.currentlyFocusedInput();
+    // A sheet or another route may own the first responder.
+    if (input && scroller.current?.contains(input)) revealInForm(scroller.current, input, false);
+  }
   return (
-    <View style={[styles.root, topInset && { paddingTop: insets.top }]} testID={testID}>
+    <Frame style={[styles.root, topInset && { paddingTop: insets.top }]} testID={testID}>
       {banner}
       {scroll ? (
         <ScrollView
-          {...scrollProps}
+          ref={scroller}
+          onLayout={scrollProps || Platform.OS === 'ios' ? resized : undefined}
           style={styles.root}
           tabIndex={Platform.OS === 'web' && scrollLabel ? 0 : undefined}
           accessibilityLabel={scrollLabel}
           contentContainerStyle={[padding, { paddingBottom: footer ? space.xxl : insets.bottom + space.xxxl }]}
-          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           keyboardShouldPersistTaps="handled"
           // On web even scrolling a programmatically focused input into view dismisses it.
           keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
@@ -76,14 +99,14 @@ export function Screen({
         <View style={[styles.root, padding]}>{children}</View>
       )}
       {footer ? <ScreenFooter secondaryAction={secondaryAction}>{footer}</ScreenFooter> : null}
-    </View>
+    </Frame>
   );
 }
 
 export function ScreenFooter({ children, secondaryAction }: { children: ReactNode; secondaryAction?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
-  const typing = useKeyboardOpen() && Platform.OS === 'android';
+  const typing = useKeyboardOpen();
   const compact = typing && (height < 700 || fontScale > 1.25);
   return (
     <View style={[styles.footer, typing ? { paddingVertical: space.sm } : { paddingBottom: Math.max(insets.bottom, space.lg) }]}>

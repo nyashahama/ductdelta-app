@@ -807,14 +807,18 @@ technician’s initials on Day and Profile. If a control’s artwork cannot load
 show the matching glyph from the bundled icon font. Manual Page and Text tabs
 keep the 48 dp minimum. Let keyboard users scroll the job information even
 when the only available actions are in its footer. Keep the last field of a
-long form reachable while typing. The shared form scroller adjusts to the
-iOS keyboard. On Android, keep the stack above the keyboard even when
+long form reachable while typing. On iOS, raise the form and its primary
+action together, including inside a sheet presented by the native stack.
+Allow for both the navigation bar and a header inside the screen. Reveal
+the focused entry when the form resizes, with priority for its validation
+message. Do not move another screen behind it. Keep the last job search
+result above the keyboard. On Android, keep the stack above the keyboard even when
 the system draws the activity edge to edge. Adjust sheets separately
 because they use their own window. Focus a typed answer, a note or a
 model search when its sheet opens so the keyboard appears without a
 second tap. On short screens, scroll the explanation with the sheet body
 and give the focused field and submit button priority above the keyboard.
-When a short Android screen or large text leaves too little room to type,
+When a short phone screen or large text leaves too little room to type,
 restore the second footer action when the keyboard closes.
 Expose the open or closed state of repair sections. When a technician opens
 a section, bring its fields above the footer. When they add another part or

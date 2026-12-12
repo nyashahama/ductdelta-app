@@ -49,7 +49,10 @@ Android window with three-button navigation. At standard size, check all
 twelve keys are visible together with the reading and submit action. With
 larger type, edit a long report with the keyboard open. The line being
 typed and Save must stay in view. Dismiss the keyboard and check Cancel
-without losing the edit.
+without losing the edit. On iPhone, also open New job and type the issue,
+switch between equipment fields with Next, then edit the last field of a
+report. Check the primary action sits above the keyboard with no second
+gap. Scroll to the last job search result while typing.
 
 | Technician action | What to verify |
 |---|---|

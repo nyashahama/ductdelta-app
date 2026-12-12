@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Dimensions, Keyboard, Platform, Text, TextInput } from 'react-native';
+import { Dimensions, Keyboard, Platform, Text, TextInput, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { Screen } from './Screen';
 
@@ -7,8 +7,8 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 
 afterEach(() => jest.restoreAllMocks());
 
-it('keeps an edit and the primary action in reach on a short Android screen while typing', async () => {
-  jest.replaceProperty(Platform, 'OS', 'android');
+it.each(['android', 'ios'] as const)('keeps an edit and the primary action in reach on a short %s screen while typing', async os => {
+  jest.replaceProperty(Platform, 'OS', os);
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
   const keyboard = jest.spyOn(Keyboard, 'addListener');
   await render(
@@ -29,4 +29,59 @@ it('keeps an edit and the primary action in reach on a short Android screen whil
   await act(() => { hide?.(event); });
   expect(screen.getByText('Cancel')).toBeVisible();
   expect(screen.getByLabelText('Work completed')).toHaveDisplayValue('Checked the fan');
+});
+
+it('raises the entire iOS form above the keyboard under both the stack and the screen header', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 1 });
+  const keyboard = jest.spyOn(Keyboard, 'addListener');
+  await render(
+    <Screen testID="repair" footer={<Text>Save</Text>}>
+      <TextInput accessibilityLabel="Work completed" />
+    </Screen>,
+  );
+  const form = screen.getByTestId('repair');
+  // The stack occupies 78 points and the local header another 48.
+  await fireEvent(form, 'layout', { persist: jest.fn(), nativeEvent: { layout: { x: 0, y: 48, width: 320, height: 442 } } });
+  const show = keyboard.mock.calls.find(([name]) => name === 'keyboardWillShow')?.[1];
+  const hide = keyboard.mock.calls.find(([name]) => name === 'keyboardWillHide')?.[1];
+  const frame = { screenX: 0, screenY: 273, width: 320, height: 295 };
+  const event = { startCoordinates: frame, endCoordinates: frame, easing: 'keyboard' as const, duration: 0, isEventFromThisApp: true };
+  await act(async () => { show?.(event); });
+  expect(form).toHaveStyle({ paddingBottom: 295 });
+  await act(async () => { hide?.(event); });
+  expect(form).toHaveStyle({ paddingBottom: 0 });
+});
+
+it('reveals the focused iOS input on resize without moving another form or a visible input', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const ref: { current: ScrollViewInstance | null } = { current: null };
+  const showFeedback = jest.fn().mockReturnValue(false);
+  await render(
+    <Screen scrollLabel="Report" scrollProps={{ ref, showFeedback }} footer={<Text>Save</Text>}>
+      <TextInput accessibilityLabel="Work completed" />
+    </Screen>,
+  );
+  const list = screen.getByLabelText('Report');
+  const scrollTo = jest.fn();
+  const contains = jest.fn().mockReturnValue(false);
+  const input = { getBoundingClientRect: () => ({ top: 238, bottom: 318, height: 80 }) } as ViewInstance;
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(input);
+  let height = 160;
+  ref.current = {
+    contains, scrollTo, scrollTop: 20,
+    getBoundingClientRect: () => ({ top: 80, bottom: 80 + height, height }),
+  } as unknown as ScrollViewInstance;
+  const resize = () => fireEvent(list, 'layout', { persist: jest.fn(), nativeEvent: { layout: { x: 0, y: 0, width: 320, height } } });
+  await resize();
+  expect(scrollTo).not.toHaveBeenCalled();
+  contains.mockReturnValue(true);
+  showFeedback.mockReturnValueOnce(true);
+  await resize();
+  expect(scrollTo).not.toHaveBeenCalled();
+  await resize();
+  expect(scrollTo).toHaveBeenCalledWith({ y: 114, animated: false });
+  height = 320;
+  await resize();
+  expect(scrollTo).toHaveBeenCalledTimes(1);
 });

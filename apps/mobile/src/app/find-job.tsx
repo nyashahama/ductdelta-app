@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { FlatList, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
+import { FlatList, Platform, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import { listJobs } from '@/api/endpoints';
 import { describeError, recordUnavailable, retryableRead } from '@/api/errors';
@@ -94,7 +94,7 @@ export default function FindJob() {
         <SearchField input={input} label="Search jobs" placeholder={width / fontScale < 320 ? 'Site or serial' : 'Site, work order or fault'} testID="job-search"
           autoFocus value={search} maxLength={200} onChange={setSearch} />
         <FlatList data={loading || failed ? [] : [...upcoming, ...history]} keyExtractor={item => item.id}
-          keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={styles.list}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={styles.list}
           ListHeaderComponent={<>
             {!offline && !failed && !loading && matches.length > 0 && <ResultsHeading variant="subhead" tone="secondary"
               title={showingMatches ? 'Searching saved jobs' : matchLabel} checking={showingMatches} />}

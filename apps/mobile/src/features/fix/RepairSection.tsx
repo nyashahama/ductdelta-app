@@ -3,6 +3,7 @@ import { View, type ScrollViewInstance, type TextInputInstance, type ViewInstanc
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { color, Icon, ListRow, space } from '@/ui';
+import { revealInForm } from '@/ui/reveal';
 
 export type Reveal = (target: ViewInstance | null) => void;
 
@@ -11,26 +12,19 @@ export function useRepairScroll() {
   const ref = useRef<ScrollViewInstance>(null);
   const reduced = useReducedMotion();
   const reveal = useCallback<Reveal>(target => {
-    const scroll = ref.current;
-    if (!scroll || !target) return;
-    const viewport = scroll.getBoundingClientRect();
-    const box = target.getBoundingClientRect();
-    if (!viewport.height || !box.height) return;
-    const spaceAround = Math.min(space.lg, Math.max(0, (viewport.height - box.height) / 2));
-    const start = box.top - viewport.top - spaceAround;
-    const end = box.bottom - viewport.bottom + spaceAround;
-    const delta = Math.min(start, Math.max(0, end));
-    if (Math.abs(delta) > 1) scroll.scrollTo({ y: Math.max(0, scroll.scrollTop + delta), animated: !reduced });
+    revealInForm(ref.current, target, !reduced);
   }, [reduced]);
   // Android scrolls the input into view on focus, then the keyboard can
   // resize the scroller again. Include its label and reason at both points.
   const input = useRef<TextInputInstance>(null);
   const field = useRef<ViewInstance>(null);
   const showFeedback = useCallback(() => {
-    if (input.current?.isFocused()) reveal(field.current);
+    if (!input.current?.isFocused()) return false;
+    reveal(field.current);
+    return true;
   }, [reveal]);
   return {
-    scrollProps: { ref, onLayout: showFeedback },
+    scrollProps: { ref, showFeedback },
     // The browser updates its focus and scroll position after onFocus.
     invalid: { ref: input, fieldRef: field, onFocus: () => requestAnimationFrame(showFeedback) },
     reveal,
