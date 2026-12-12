@@ -1,12 +1,15 @@
 import { QueryClient } from '@tanstack/react-query';
 
 import type { Asset, FixRecord, Job, JobDetail, SessionWithEvents } from '@/api/schemas';
+import { repairDraftKey } from '@/features/fix/repairDraftStore';
+import { readingDraftKey } from '@/features/session/readingDraftStore';
 
 import { Cache } from './cache';
 import { cacheOwnerKey, prepare, wipeTenantData } from './database';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox, type Submission } from './outbox';
 import { saveReceipt } from './receipts';
+import { siteDraftKey } from './siteDrafts';
 import { SyncEngine } from './sync';
 import { readVisit } from './visitRead';
 
@@ -130,10 +133,10 @@ it('updates the saved workday even if a detail read has already seen the close',
   const closed = { ...job, asset_id: 'a', status: 'closed', version: 3, fix_record_id: 'fix', fix_record_ids: ['fix'] };
   await cache.put('cached_jobs', 'j', closed);
   await cache.putDoc('jobs:me', { items: [job] });
-  await cache.putMeta('draft:alex:repair:job:j', { notes: 'Replaced motor' });
+  await cache.putMeta(repairDraftKey('alex', 'job', 'j'), { notes: 'Replaced motor' });
   const saved = await replay({ path: '/v1/jobs/j/close', resourceId: 'j' }, { ...fix, session_id: null });
   expect(await saved.get('cached_jobs', 'j')).toMatchObject(closed);
-  expect(await saved.getMeta('draft:alex:repair:job:j')).toBeNull();
+  expect(await saved.getMeta(repairDraftKey('alex', 'job', 'j'))).toBeNull();
   expect(await saved.getDoc('jobs:me')).toMatchObject({ items: [{ status: 'closed' }] });
 });
 
@@ -145,7 +148,7 @@ it('acknowledges a lost close reply without closing a reopened visit or deleting
   await cache.put('cached_jobs', 'j', active);
   await cache.put('cached_assets', 'a', { ...asset, history });
   client.setQueryData(['job', 'j'], active);
-  const draft = 'draft:alex:repair:job:j';
+  const draft = repairDraftKey('alex', 'job', 'j');
   await cache.putMeta(draft, { notes: 'Visit after callback' });
   const saved = await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
   expect((await outbox.status()).pending).toBe(0);
@@ -201,7 +204,7 @@ it('does not drop the original mutation on a malformed or mismatched success rec
 it('retires the recorded reading draft but leaves a draft on a later card alone', async () => {
   const { cache, replay } = await setup();
   await cache.put('cached_sessions', 's', session);
-  const key = 'draft:alex:s';
+  const key = readingDraftKey('alex', 's');
   const event = { ...session.events[0], id: 'answer', seq: 3, kind: 'reading', payload: { v: 1, for_card_seq: 2, quantity: { value: 5, unit: 'A' } } };
   const answer = () => replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'answer' } }, { session, event, position: 'pending' });
   await cache.putMeta(key, { cardSeq: 2, text: '5' });
@@ -393,14 +396,16 @@ it('discards a rejected new job’s local site and keeps the other job’s site'
 
 it('retires only the matching unfinished repair after abandoning a diagnosis or cancelling a job', async () => {
   const { cache, replay } = await setup();
-  for (const key of ['session:s', 'job:j', 'job:other']) await cache.putMeta(`draft:alex:repair:${key}`, { notes: 'unfinished' });
+  for (const [kind, id] of [['session', 's'], ['job', 'j'], ['job', 'other']] as const) {
+    await cache.putMeta(repairDraftKey('alex', kind, id), { notes: 'unfinished' });
+  }
   await replay({ resourceId: 's', path: '/v1/sessions/s/abandon' },
     { ...session, status: 'abandoned', events: null });
-  expect(await cache.getMeta('draft:alex:repair:session:s')).toBeNull();
+  expect(await cache.getMeta(repairDraftKey('alex', 'session', 's'))).toBeNull();
   expect(await cache.draftCount()).toBe(2);
   await replay({ resourceId: 'j', path: '/v1/jobs/j/cancel' }, { ...job, status: 'cancelled', version: 2 });
-  expect(await cache.getMeta('draft:alex:repair:job:j')).toBeNull();
-  expect(await cache.getMeta('draft:alex:repair:job:other')).toEqual({ notes: 'unfinished' });
+  expect(await cache.getMeta(repairDraftKey('alex', 'job', 'j'))).toBeNull();
+  expect(await cache.getMeta(repairDraftKey('alex', 'job', 'other'))).toEqual({ notes: 'unfinished' });
 });
 
 it('keeps the end request queued if the server answers for a different session or one that is still active', async () => {
@@ -417,10 +422,10 @@ it('keeps the end request queued if the server answers for a different session o
 it('clears finished job drafts when a queued diagnosis closes after sign-in expiry erased the job cache', async () => {
   const { cache, replay, store, outbox } = await setup();
   await cache.put('cached_jobs', job.id, { ...job, asset, session });
-  await cache.putMeta('draft:alex:repair:job:j', { symptom: 'Noise' });
-  await cache.putMeta('draft:alex:site:j', { name: 'Office' });
-  await cache.putMeta('draft:alex:repair:job:other', { symptom: 'Cold' });
-  await cache.putMeta('draft:blair:repair:job:j', { symptom: 'Unrelated' });
+  await cache.putMeta(repairDraftKey('alex', 'job', 'j'), { symptom: 'Noise' });
+  await cache.putMeta(siteDraftKey('alex', 'j'), { name: 'Office' });
+  await cache.putMeta(repairDraftKey('alex', 'job', 'other'), { symptom: 'Cold' });
+  await cache.putMeta(repairDraftKey('blair', 'job', 'j'), { symptom: 'Unrelated' });
   const reopened = await replay({
     path: '/v1/sessions/s/close', resourceId: 's', body: { fix_record: { id: fix.id } },
   }, fix, async () => {
@@ -432,9 +437,9 @@ it('clears finished job drafts when a queued diagnosis closes after sign-in expi
   expect(await outbox.all()).toEqual([]);
   expect(await reopened.getDoc('fix:fix')).toMatchObject(fix);
   expect(await reopened.draftCount()).toBe(1);
-  expect(await reopened.getMeta('draft:alex:repair:job:other')).toEqual({ symptom: 'Cold' });
+  expect(await reopened.getMeta(repairDraftKey('alex', 'job', 'other'))).toEqual({ symptom: 'Cold' });
   const blair = await store.db.getFirstAsync<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM sync_meta WHERE key = 'draft:blair:repair:job:j'", []);
+    "SELECT COUNT(*) AS n FROM sync_meta WHERE key = ?", [repairDraftKey('blair', 'job', 'j')]);
   expect(blair?.n).toBe(1);
 });
 
@@ -442,12 +447,12 @@ it('does not accept a session close that names a different job from the saved vi
   const { cache, replay, outbox } = await setup();
   await cache.put('cached_sessions', session.id, session);
   await cache.put('cached_jobs', 'other', { ...job, id: 'other' });
-  await cache.putMeta('draft:alex:repair:job:other', { symptom: 'Cold' });
+  await cache.putMeta(repairDraftKey('alex', 'job', 'other'), { symptom: 'Cold' });
   await replay({ path: '/v1/sessions/s/close', resourceId: 's', body: { fix_record: { id: fix.id } } },
     { ...fix, job_id: 'other' });
   expect(await outbox.status()).toMatchObject({ pending: 1 });
   expect(await cache.get('cached_sessions', session.id)).toMatchObject({ status: 'active' });
   expect(await cache.get('cached_jobs', 'other')).toMatchObject({ status: 'open' });
   expect(await cache.getDoc('fix:fix')).toBeNull();
-  expect(await cache.getMeta('draft:alex:repair:job:other')).toEqual({ symptom: 'Cold' });
+  expect(await cache.getMeta(repairDraftKey('alex', 'job', 'other'))).toEqual({ symptom: 'Cold' });
 });

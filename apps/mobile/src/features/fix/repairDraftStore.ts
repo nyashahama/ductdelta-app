@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ownsData, type LocalStore } from '@/offline/database';
+import { draftPrefix } from '@/offline/workOwner';
 
 import { emptyFix, rowKey, type FixForm } from './fixForm';
 
@@ -14,7 +15,7 @@ export type RepairContext = {
 
 export type RepairDraft = { form: FixForm; after: number | null };
 type SavedRepair = RepairDraft & { status: 'ready' | 'changed'; changedReading: boolean };
-export const repairDraftKey = (userId: string, kind: RepairContext['kind'], id: string) => `draft:${userId}:repair:${kind}:${id}`;
+export const repairDraftKey = (userId: string, kind: RepairContext['kind'], id: string) => `${draftPrefix(userId)}repair:${kind}:${id}`;
 
 // Keep text inputs verbatim, including incomplete decimal values. Row keys have
 // meaning only for this render and must be fresh after a process restart.
@@ -36,7 +37,7 @@ export async function readRepairIndex(store: LocalStore, userId: string): Promis
   return store.write(async db => {
     const index: RepairIndex = { job: {}, session: {} };
     if (!await ownsData(db, userId)) return index;
-    const prefix = `draft:${userId}:repair:`;
+    const prefix = `${draftPrefix(userId)}repair:`;
     const rows = await db.getAllAsync<{ key: string; proposal: number | null }>(
       `SELECT key, CASE WHEN json_valid(value) THEN json_extract(value, '$.proposal') END AS proposal
        FROM sync_meta WHERE key GLOB ?`, [`${prefix}*`],

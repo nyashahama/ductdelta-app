@@ -1,6 +1,7 @@
 import type { StoredStepCard, Unit } from '@/api/schemas';
 import type { Cache } from '@/offline/cache';
 import { ownsData, type LocalStore } from '@/offline/database';
+import { draftPrefix } from '@/offline/workOwner';
 
 export type ReadingDraft = {
   cardSeq: number;
@@ -13,7 +14,7 @@ export type ReadingDraft = {
 
 type SavedReadingDraft = ReadingDraft & { savedAt: string };
 
-export const readingDraftKey = (userId: string, sessionId: string) => `draft:${userId}:${sessionId}`;
+export const readingDraftKey = (userId: string, sessionId: string) => `${draftPrefix(userId)}${sessionId}`;
 
 export function draftForCard(draft: SavedReadingDraft | null | undefined, cardSeq: number | undefined) {
   return draft?.cardSeq === cardSeq ? draft ?? null : null;

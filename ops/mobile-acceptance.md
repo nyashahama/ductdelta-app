@@ -17,7 +17,11 @@ revision, device, OS, network conditions and result of each run.
 2. Use `com.ductdelta.mobile` for both the Android package and iOS bundle.
    The EAS `production` profile reads the production environment. Supply
    `EXPO_PUBLIC_API_URL` at build time as an HTTPS origin without a path,
-   credentials or query. The app adds `/v1`. Public build variables ship in
+   credentials or query. Keep the same origin for updates. Work waiting
+   on a phone stays tied to the server that recorded it. Before changing
+   the address, sync outstanding work on the original build. For the first
+   upgrade from a version that did not record its address, preserve the
+   existing address. The app adds `/v1`. Public build variables ship in
    the app. Remove `EXPO_PUBLIC_PREVIEW_EMAIL`. Set `EXPO_PUBLIC_UPDATE_URL`
    when there is an HTTPS store link for this build. Without a link the
    update screen directs users to their app store.

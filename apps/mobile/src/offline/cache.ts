@@ -11,6 +11,7 @@ import { remember, savedAssets, savedSites } from './directory';
 import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
 import { newJobDraftKey, newJobDraftSchema, readSiteChoice, siteDraftKey, type NewJobDraft, type SiteChoice } from './siteDrafts';
+import { draftPrefix } from './workOwner';
 
 export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
 
@@ -554,7 +555,7 @@ export class Cache {
 
   async draftCount(): Promise<number> {
     if (!this.userId) return 0;
-    const row = await this.first<{ n: number }>('SELECT COUNT(*) AS n FROM sync_meta WHERE key GLOB ?', [`draft:${this.userId}:*`]);
+    const row = await this.first<{ n: number }>('SELECT COUNT(*) AS n FROM sync_meta WHERE key GLOB ?', [`${draftPrefix(this.userId)}*`]);
     return row?.n ?? 0;
   }
 }

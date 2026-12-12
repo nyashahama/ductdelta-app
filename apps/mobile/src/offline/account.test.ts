@@ -1,7 +1,8 @@
+import { apiBaseUrl } from '@/config';
 import { readReadingDraft, writeReadingDraft } from '@/features/session/readingDraftStore';
 
 import { Cache } from './cache';
-import { cacheOwnerKey, prepare, wipeTenantData } from './database';
+import { bindLegacyWork, cacheOwnerKey, prepare, wipeTenantData } from './database';
 import { migrations } from './migrations';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
@@ -63,6 +64,7 @@ it('migrates an existing queue to its recorded owner before anyone else can repl
   await db.execAsync(`INSERT INTO outbox_mutations (id, resource_id, method, path, body_json, created_at)
                       VALUES ('new', 'job', 'POST', '/v1/jobs', '{}', '2026-01-01')`);
   const store = await prepare(db);
+  await bindLegacyWork(store, apiBaseUrl);
   expect(await new Outbox(store, 'first').pending(1)).toMatchObject([{ id: 'new' }]);
   expect(await new Outbox(store, 'another').pending(1)).toEqual([]);
   expect(await new Outbox(store, null).all()).toEqual([]);

@@ -1,6 +1,7 @@
 import { isCancelledError, QueryClient, QueryObserver } from '@tanstack/react-query';
 
 import { ApiError, ContractError, NetworkError } from '@/api/errors';
+import { repairDraftKey } from '@/features/fix/repairDraftStore';
 import { saveJobPage } from '@/features/jobs/jobPage';
 
 import { Cache, cacheOwnerKey } from './cache';
@@ -41,7 +42,7 @@ it.each([403, 404, 410])('removes a visit refused with %d from every saved list,
   client.setQueryData(['session', 's'], session);
   client.setQueryData(['fix-record', 'f'], fix);
   await outbox.enqueue({ id: 'update', resourceId: 'j', method: 'PATCH', path: '/v1/jobs/j', body: {} });
-  await cache.putMeta('draft:tech:repair:job:j', { notes: 'Work in progress' });
+  await cache.putMeta(repairDraftKey('tech', 'job', 'j'), { notes: 'Work in progress' });
   const refused = new ApiError(status, null);
   await expect(readVisit(cache, client, ['job', 'j'], async () => { throw refused; })).rejects.toBe(refused);
   for (const [kind, id] of [['job', 'j'], ['session', 's'], ['fix-record', 'f']] as const) {
@@ -56,7 +57,7 @@ it.each([403, 404, 410])('removes a visit refused with %d from every saved list,
     expect(client.getQueryData(key)).toEqual({ pages: [remaining], pageParams: [null] });
   }
   expect(client.getQueryData(['saved-visits', 'tech', 'me'])).toEqual([other]);
-  expect(await cache.getMeta('draft:tech:repair:job:j')).toEqual({ notes: 'Work in progress' });
+  expect(await cache.getMeta(repairDraftKey('tech', 'job', 'j'))).toEqual({ notes: 'Work in progress' });
   expect(await outbox.get('update')).toMatchObject({ resource_id: 'j', status: 'pending' });
 });
 

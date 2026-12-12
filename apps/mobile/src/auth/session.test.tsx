@@ -11,6 +11,7 @@ const mockRemoveDenied = new Set<string>();
 const mockFullOnce = new Set<string>();
 const mockDenied = new Set<string>();
 const clearPhone = jest.fn();
+const bindWork = jest.fn();
 let mockServer = 'https://service.test';
 let mockVersion = '1.0.0';
 let mockConfigured = true;
@@ -61,6 +62,7 @@ beforeEach(() => {
   mockConfigured = true;
   mockStart.mockReset().mockResolvedValue(undefined);
   clearPhone.mockReset().mockResolvedValue(undefined);
+  bindWork.mockReset().mockResolvedValue(undefined);
   mockStored.clear();
   mockReadDenied.clear();
   mockRemoveDenied.clear();
@@ -73,7 +75,7 @@ beforeEach(() => {
 
 async function openPhone() {
   const session = await renderHook(useSession, {
-    wrapper: ({ children }: { children: ReactNode }) => <SessionProvider clearPhone={clearPhone}>{children}</SessionProvider>,
+    wrapper: ({ children }: { children: ReactNode }) => <SessionProvider clearPhone={clearPhone} bindWork={bindWork}>{children}</SessionProvider>,
   });
   await waitFor(() => expect(session.result.current.state.status).not.toMatch(/^(loading|cleaningUp)$/));
   return session;
@@ -230,7 +232,7 @@ it.each([
   expect(phone.result.current.state).toEqual({ status: 'signedOut', reason });
   expect(mockStored.has('dd.token')).toBe(false);
   expect(mockStored.has('dd.profile')).toBe(false);
-  expect(clearPhone.mock.calls).toEqual([[userId]]);
+  expect(clearPhone.mock.calls).toEqual([[{ userId, apiOrigin: mockServer }]]);
 });
 
 it('uses the server’s renewed expiry and retains it if a later lookup cannot connect', async () => {
@@ -342,7 +344,41 @@ it('finishes an interrupted deletion for the confirmed technician before the nex
   const restarted = await openPhone();
   expect(restarted.result.current.state.status).toBe('signedOut');
   expect(clearPhone).toHaveBeenCalledTimes(2);
-  expect(clearPhone).toHaveBeenLastCalledWith(userId);
+  expect(clearPhone).toHaveBeenLastCalledWith({ userId, apiOrigin: mockServer });
+});
+
+it('ties pending work and an interrupted sign-out to the previous build address', async () => {
+  const apiOrigin = mockServer;
+  mockStored.set('dd.token', 'session');
+  mockStored.set('dd.profile', JSON.stringify({ ...profile, apiOrigin }));
+  mockServer = 'https://other.test';
+  const changed = await openPhone();
+  expect(bindWork).toHaveBeenCalledWith(apiOrigin);
+  expect(changed.result.current.state.status).toBe('signedOut');
+  await changed.unmount();
+
+  mockServer = apiOrigin;
+  const phone = await openPhone();
+  await act(() => phone.result.current.verifyCode('tech@example.test', '000000'));
+  clearPhone.mockRejectedValueOnce(new Error('Disk full'));
+  await act(() => phone.result.current.signOut());
+  await phone.unmount();
+  mockServer = 'https://other.test';
+  const restarted = await openPhone();
+  expect(restarted.result.current.state.status).toBe('signedOut');
+  expect(bindWork).toHaveBeenLastCalledWith(apiOrigin);
+  expect(clearPhone).toHaveBeenLastCalledWith({ userId, apiOrigin });
+});
+
+it('keeps credentials untouched if it cannot protect work during an update', async () => {
+  mockStored.set('dd.token', 'session');
+  mockStored.set('dd.profile', JSON.stringify({ ...profile, apiOrigin: mockServer }));
+  bindWork.mockRejectedValueOnce(new Error('Storage locked'));
+  const phone = await openPhone();
+  expect(phone.result.current.state.status).toBe('restoreFailed');
+  expect(mockStored.get('dd.token')).toBe('session');
+  await act(() => phone.result.current.retryStorage());
+  await waitFor(() => expect(phone.result.current.state.status).toBe('signedIn'));
 });
 
 it('retries a locked keychain before asking for a new code or replacing saved credentials', async () => {
@@ -366,7 +402,7 @@ it('frees space and completes sign-out if the first cleanup marker cannot be wri
   await phone.unmount();
   const reopened = await openPhone();
   expect(reopened.result.current.state.status).toBe('signedOut');
-  expect(clearPhone).toHaveBeenCalledWith(userId);
+  expect(clearPhone).toHaveBeenCalledWith({ userId, apiOrigin: mockServer });
 });
 
 it('retries expired-session cleanup without discarding the technician’s drafts', async () => {

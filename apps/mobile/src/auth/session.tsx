@@ -23,8 +23,10 @@ type Profile = z.infer<typeof profileSchema>;
 type Login = { token: string; profile: Profile };
 
 export type SignOutReason = 'expired' | 'signedOut' | 'unconfirmed';
-type ClearPhone = (discardFor: string | null) => Promise<void>;
-const interruptedExit = z.strictObject({ discardFor: z.uuid().nullable() });
+export type WorkAccount = { userId: string; apiOrigin: string };
+type ClearPhone = (discardFor: WorkAccount | null) => Promise<void>;
+const interruptedExit = z.strictObject({ discardFor: z.uuid().nullable(), apiOrigin: z.string().optional() });
+const issuer = z.object({ apiOrigin: z.string().min(1) });
 
 export type SessionState =
   | { status: 'loading' | 'cleaningUp' | 'cleanupFailed' | 'restoreFailed' }
@@ -104,7 +106,7 @@ class AuthCore {
   private writingProfile: Promise<void> | null = null;
   private retirement: symbol | null = null;
   readonly api: ApiClient;
-  private discardFor: string | null = null;
+  private discardFor: WorkAccount | null = null;
   private ending = false;
 
   constructor(private readonly events: {
@@ -193,7 +195,7 @@ class AuthCore {
   }
 
   signOut() {
-    return this.end(this.active?.profile.user.id ?? null);
+    return this.end(this.active ? { userId: this.active.profile.user.id, apiOrigin: apiBaseUrl } : null);
   }
 
   async end(discardFor = this.discardFor): Promise<void> {
@@ -210,7 +212,7 @@ class AuthCore {
       await this.writingProfile?.catch(() => undefined);
       // A restart must finish this exact exit, even after the token is gone.
       // Only an explicit confirmation can name an account to discard.
-      const marker = JSON.stringify({ discardFor });
+      const marker = JSON.stringify({ discardFor: discardFor?.userId ?? null, apiOrigin: discardFor?.apiOrigin ?? apiBaseUrl });
       try {
         await credentialStore.set(exitKey, marker);
       } catch {
@@ -235,7 +237,13 @@ class AuthCore {
   }
 }
 
-export function SessionProvider({ children, clearPhone }: { children: ReactNode; clearPhone: ClearPhone }) {
+type SessionProps = {
+  children: ReactNode;
+  clearPhone: ClearPhone;
+  bindWork: (previousOrigin: string) => Promise<void>;
+};
+
+export function SessionProvider({ children, clearPhone, bindWork }: SessionProps) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SessionState>({ status: 'loading' });
   const [upgradeRequired, setUpgradeRequired] = useState(false);
@@ -258,15 +266,22 @@ export function SessionProvider({ children, clearPhone }: { children: ReactNode;
         credentialStore.get(tokenKey), credentialStore.get(profileKey), credentialStore.get(exitKey),
       ]);
       if (cancelled) return;
+      const record = parseStored(storedProfile);
+      const previous = issuer.safeParse(record);
+      const pending = interruptedExit.safeParse(parseStored(exit));
+      // A prior build may have left only its cleanup marker. Bind old work
+      // before any sign-out can remove the last record of that server.
+      const apiOrigin = (pending.success && pending.data.apiOrigin) || (previous.success && previous.data.apiOrigin) || apiBaseUrl;
+      await bindWork(apiOrigin);
+      if (cancelled) return;
       if (exit !== null) {
-        const pending = interruptedExit.safeParse(parseStored(exit));
-        return core.end(pending.success ? pending.data.discardFor : null);
+        const userId = pending.success && pending.data.discardFor;
+        return core.end(userId ? { userId, apiOrigin } : null);
       }
       if (!storedToken) {
         setState({ status: 'signedOut', reason: null });
         return;
       }
-      const record = parseStored(storedProfile);
       const profile = profileSchema.safeParse(record);
       if (!issuedHere(record) || !profile.success || (profile.data.expiresAt && Date.parse(profile.data.expiresAt) <= Date.now())) {
         return core.end(null);
@@ -278,7 +293,7 @@ export function SessionProvider({ children, clearPhone }: { children: ReactNode;
     return () => {
       cancelled = true;
     };
-  }, [core, attempt]);
+  }, [core, attempt, bindWork]);
 
   const retryStorage = useCallback(async () => {
     if (state.status === 'cleanupFailed') return core.end();

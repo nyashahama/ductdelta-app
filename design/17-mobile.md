@@ -52,7 +52,9 @@ src/app/
   `expo-secure-store` (never `AsyncStorage`, never SQLite). On `401 unauthenticated` or
   sign-out, remove the token and profile, clear TanStack Query, and remove the shared
   SQLite read cache and page images. Stop replay and ignore replies from the old session.
-  On expiry, keep unsent work, pending files and drafts under the technician's user ID.
+  On expiry, keep unsent work, pending files and drafts under the technician's
+  user ID **and API origin**. Signing in on a different server with the same
+  user ID cannot expose, replay or delete the previous server’s work.
   Only the same account can list, send, retry or discard that work. Explicit sign-out
   removes that account's remaining work after confirmation. Switching accounts never
   transfers or deletes someone else's queue. When upgrading, bind the previous queue
@@ -61,8 +63,13 @@ src/app/
   time. When a phone's origin changes or an earlier profile has no issuer,
   require a new sign-in before a request can use a bearer token. Never send
   a device proof to a different origin or for a different email. Keep the
-  technician's unsent work as for session expiry. Browser storage already
-  belongs to the current website's origin.
+  technician's unsent work as for session expiry. Bind older unscoped
+  queues and drafts together before removing any credentials. Use the
+  origin from a pending sign-out or the previous profile. If the earlier
+  app recorded neither, use the configured origin and still require a
+  verified sign-in for the same user ID. Never claim an unowned row.
+  Changing back to the original server restores access to its work after
+  sign-in. Browser storage already belongs to the current website's origin.
   Validate the stored profile and its expiry before restoring a sign-in.
   Refresh the account on startup, foreground and reconnect. Use the last
   server-confirmed expiry if the phone loses connectivity, and lock an open
@@ -74,7 +81,7 @@ src/app/
   An incomplete sign-in requires a new code and never opens an old account.
   A locked keystore offers a retry before another sign-in. Lock the app
   during sign-out. Save a temporary cleanup marker in the keystore before
-  removing credentials. It identifies whose work to remove on a confirmed
+  removing credentials. It identifies the server and account on a confirmed
   sign-out and never names an account on expiry. After a storage error or
   restart, finish cleanup before opening records or accepting a new code.
   Share concurrent account checks for one sign-in. A short one-second
@@ -178,7 +185,7 @@ CREATE TABLE outbox_mutations (
   last_error       TEXT,
   server_current   TEXT,                   -- JSON of server's current record on 409/412
   created_at       TEXT NOT NULL,          -- RFC 3339 UTC
-  user_id          TEXT                    -- signed-in owner, null only for unowned legacy rows
+  user_id          TEXT                    -- local owner (server + account), null only for unowned legacy rows
 );
 CREATE INDEX outbox_user_seq ON outbox_mutations (user_id, seq);
 

@@ -7,12 +7,12 @@ import { AppState } from 'react-native';
 import type { ApiClient } from '@/api/client';
 import { createUpload } from '@/api/endpoints';
 import { SyncResponseSchema } from '@/api/schemas';
-import { SessionProvider, useSession } from '@/auth/session';
+import { SessionProvider, useSession, type WorkAccount } from '@/auth/session';
 import { EmptyState, Screen } from '@/ui';
 
 import { Cache, cacheOwnerKey } from './cache';
 import { deleteUnusedCaptures } from './captures';
-import { LocalStore, migrate, wipeTenantData } from './database';
+import { bindLegacyWork, LocalStore, migrate, wipeTenantData } from './database';
 import { captureFiles, deleteFiles, uploadFile } from './files';
 import { onlineNow, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
@@ -110,8 +110,8 @@ export function invalidateFor(client: QueryClient, changes: Change[]): void {
   for (const queryKey of queries.values()) void client.invalidateQueries({ queryKey });
 }
 
-async function clearPhone(store: LocalStore, discardFor: string | null) {
-  const { files, pages } = await wipeTenantData(store, discardFor);
+async function clearPhone(store: LocalStore, discardFor: WorkAccount | null) {
+  const { files, pages } = await wipeTenantData(store, discardFor?.userId ?? null, discardFor?.apiOrigin);
   deleteFiles(files);
   deletePageImages(pages);
   await deleteUnusedCaptures(store, captureFiles());
@@ -124,13 +124,14 @@ function Accounts({ children, onFailure }: LayerProps) {
   const db = useSQLiteContext();
   const store = useMemo(() => new LocalStore(db), [db]);
   const queryClient = useQueryClient();
-  const clear = useCallback(async (discardFor: string | null) => {
+  const bindWork = useCallback((origin: string) => bindLegacyWork(store, origin), [store]);
+  const clear = useCallback(async (discardFor: WorkAccount | null) => {
     queryClient.clear();
     await clearPhone(store, discardFor);
   }, [queryClient, store]);
 
   return (
-    <SessionProvider clearPhone={clear}>
+    <SessionProvider clearPhone={clear} bindWork={bindWork}>
       <DataLayer store={store} onFailure={onFailure}>{children}</DataLayer>
     </SessionProvider>
   );
