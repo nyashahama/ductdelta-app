@@ -34,6 +34,7 @@ function openForm() {
 
 it.each([true, false])('adds and removes common issues without losing customer details (online %s)', async online => {
   mockOnline = online;
+  if (!online) mockSubmit.mockResolvedValue({ state: 'queued', reason: 'offline' });
   await openForm();
   const field = screen.getByTestId('reported-fault');
   await fireEvent.changeText(field, 'Only upstairs');
@@ -47,6 +48,7 @@ it.each([true, false])('adds and removes common issues without losing customer d
     body: { id: 'new-job', reported_fault: 'Only upstairs\nUnusual noise' },
   }), 'local');
   expect(mockReplace).toHaveBeenCalledTimes(1);
+  expect(mockToast).not.toHaveBeenCalled();
 });
 
 it('never truncates a full report to insert a shortcut', async () => {

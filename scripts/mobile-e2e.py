@@ -960,7 +960,15 @@ def field_day(page, context):
     shot(page, "06b-site-search")
     bakery.click()
     expect(page.get_by_test_id("site-chosen")).to_be_visible()
-    page.get_by_test_id("save-unit").click()
+    # Keep the server waiting until the phone has shown the selected unit.
+    held = []
+    page.route("**/v1/sync", lambda route: held.append(route), times=1)
+    with page.expect_request("**/v1/sync", timeout=WAIT):
+        page.get_by_test_id("save-unit").click()
+    expect(page.get_by_test_id("job-primary")).to_contain_text("View sync status", timeout=8000)
+    expect(page.get_by_text("Maple Street Bakery", exact=True).filter(visible=True).first).to_be_visible()
+    assert len(held) == 1
+    held.pop().continue_()
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
     expect(page.get_by_test_id("job-primary")).to_be_enabled(timeout=WAIT)
     shot(page, "07-job-with-unit")

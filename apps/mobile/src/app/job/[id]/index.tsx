@@ -71,6 +71,7 @@ export default function JobDetailScreen() {
         body: { asset_id: selected.id },
         unitPreview: selected,
       });
+      if (!outcome) return;
       if (outcome.state === 'applied') {
         toast('Unit added to the job');
         void query.refetch();
@@ -102,10 +103,11 @@ export default function JobDetailScreen() {
         body: {},
       });
       setConfirmCancel(false);
+      if (!outcome) return;
       if (outcome.state === 'rejected') {
         toast(outcome.message, 'warning');
       } else {
-        toast(outcome.state === 'applied' ? 'Job cancelled' : 'Cancellation saved on this phone');
+        if (outcome.state === 'applied') toast('Job cancelled');
         if (router.canGoBack()) router.back();
         else router.replace('/');
       }

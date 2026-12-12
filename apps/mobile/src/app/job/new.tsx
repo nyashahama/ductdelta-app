@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { router, useIsFocused } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { router } from 'expo-router';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
@@ -15,9 +15,7 @@ const quickFaults: [string, IconName][] = [['Not cooling', 'thermometer'], ['Poo
 
 export default function NewJob() {
   const submit = useSubmit();
-  const focused = useIsFocused();
   const creating = useRef(false);
-  useEffect(() => () => { creating.current = false; }, [focused]);
   const queries = useQueryClient();
   const online = useOnline();
   const [site, setSite] = useState<SiteChoice | null>(null);
@@ -42,24 +40,23 @@ export default function NewJob() {
   }
 
   async function create() {
-    if (!focused || creating.current) return;
+    if (creating.current) return;
     creating.current = true;
     setBusy(true);
     setError(null);
     const id = uuidv7();
     const reported = fault.trim();
     try {
-      const outcome = await submit(
-        { id, resourceId: id, method: 'POST', path: '/v1/jobs', siteDraft: site, body: reported ? { id, reported_fault: reported } : { id } },
-        'Job saved on this phone. Waiting to send.',
-        'local',
-      );
-      if (outcome.state === 'rejected') {
+      const outcome = await submit({
+        id, resourceId: id, method: 'POST', path: '/v1/jobs', siteDraft: site,
+        body: reported ? { id, reported_fault: reported } : { id },
+      });
+      if (outcome?.state === 'rejected') {
         setError(outcome.message);
         return;
       }
       if (site) void queries.invalidateQueries({ queryKey: ['site-drafts'] });
-      if (!creating.current) return;
+      if (!outcome) return;
       router.replace({ pathname: '/job/[id]', params: { id } });
     } catch (e) {
       setError(describeError(e));

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 import JobDetailScreen from '@/app/job/[id]/index';
@@ -9,11 +9,11 @@ const mockBack = jest.fn();
 const mockReplace = jest.fn();
 const mockRefetch = jest.fn();
 jest.mock('expo-router', () => ({
-  Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
+  useIsFocused: () => true, Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
   router: { back: () => mockBack(), canGoBack: () => false, replace: (path: string) => mockReplace(path) },
 }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => 'mutation' }));
-jest.mock('@/features/jobs/useSubmit', () => ({ useSubmit: () => mockSubmit }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit: mockSubmit } }) }));
 jest.mock('@/features/jobs/useJobScreen', () => ({
   useJobScreen: () => ({
     view: { job: { id: 'job', version: 2, status: 'open', reported_fault: 'No cooling' } },
@@ -58,7 +58,7 @@ it('accepts one unit per selection even when the picker fires twice before it cl
   expect(mockSubmit).toHaveBeenCalledTimes(1);
   expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({
     path: '/v1/jobs/job', method: 'PATCH', ifMatch: '"2"', body: { asset_id: 'unit' },
-  }));
+  }), 'local');
   expect(mockRefetch).toHaveBeenCalledTimes(1);
 });
 
@@ -87,4 +87,19 @@ it('keeps a failed cancellation on screen and returns to Day after a successful 
   await fireEvent.press(screen.getByTestId('confirm-cancel'));
   expect(mockSubmit).toHaveBeenCalledTimes(2);
   expect(mockReplace).toHaveBeenCalledWith('/');
+});
+
+it('never leaves the next visit when an earlier cancellation finishes writing', async () => {
+  let complete!: () => void;
+  mockSubmit.mockReturnValue(new Promise(resolve => { complete = () => resolve({ state: 'queued', reason: 'sending' }); }));
+  const view = await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByText('Manage job'));
+  await fireEvent.press(screen.getByText('Cancel job'));
+  await fireEvent.press(screen.getByTestId('confirm-cancel'));
+  await view.unmount();
+  await act(async () => { complete(); });
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(mockToast).not.toHaveBeenCalled();
+  expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ path: '/v1/jobs/job/cancel' }), 'local');
 });

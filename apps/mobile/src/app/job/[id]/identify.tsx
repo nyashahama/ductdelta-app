@@ -208,6 +208,11 @@ function Review({
         before, id: mutation, resourceId: job.id, method: 'PATCH', path: `/v1/jobs/${job.id}`,
         ifMatch: `"${job.version}"`, idempotencyKey: mutation, body: { asset_id: unit.id }, unitPreview: unit,
       });
+      if (!outcome) {
+        submitting.current = false;
+        setSaving(false);
+        return;
+      }
       if (outcome.state === 'rejected') {
         haptics.error();
         // Keep the rejected changes in one place. Never queue the same

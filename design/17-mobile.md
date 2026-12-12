@@ -474,7 +474,11 @@ Day, job details and repair forms use the same pending unit and site, even
 if the assignment outlives the cached directory. Only the ID is sent in
 the job update. While replacing a unit, wait for confirmation
 before starting a diagnosis or closing against it. A single selection or
-cancellation creates one change, even on a repeated tap.
+cancellation creates one change, even on a repeated tap. Return to the job
+after saving a selection or to Day after saving a cancellation on the phone.
+Keep any later response from navigating away from another visit. Use the
+visible sync status for queued changes without covering the header with
+a second warning.
 If the phone cannot save it, keep the job open and offer another attempt.
 A previous repair locks the unit. An abandoned diagnosis by itself does not.
 
