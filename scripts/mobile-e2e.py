@@ -1234,11 +1234,23 @@ def field_day(page, context):
         assert a["x"] < b["x"] < c["x"]
         assert all(min(key["height"], key["width"]) >= 64 for key in (a, b, c)), (a, b, c)
     # Help is read-only. A confirmation belongs only to the exact reading.
+    decimal = page.get_by_test_id("key-.")
+    # offsetTop ignores the opening animation and press feedback.
+    key_top = "el => {let y = 0; for (; el; el = el.offsetParent) y += el.offsetTop; return y;}"
+    top = decimal.evaluate(key_top)
     for key in "1600":
         page.get_by_test_id(f"key-{key}").click()
-    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+        # New range information and warnings must not move the next key
+        # under the technician's finger while they type a measurement.
+        now = decimal.evaluate(key_top)
+        assert abs(now - top) <= 1, ("keypad moved", top, now)
+    expect(page.get_by_test_id("record-reading")).to_have_count(0)
     unusual = page.get_by_test_id("confirm-out-of-range")
+    page.get_by_role("button", name="Check unusual value").click()
+    expect(unusual).to_be_in_viewport(ratio=1)
+    expect(unusual).to_contain_text("1600 µF")
     expect(unusual).not_to_be_checked()
+    shot(page, "11c-unusual")
     unusual.click()
     expect(unusual).to_be_checked()
     expect(page.get_by_test_id("record-reading")).to_be_enabled()
@@ -1249,7 +1261,7 @@ def field_day(page, context):
     page.get_by_test_id("key-back").click()
     page.get_by_test_id("key-0").click()
     expect(unusual).not_to_be_checked()
-    expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    expect(page.get_by_test_id("record-reading")).to_have_count(0)
     for _ in "1600":
         page.get_by_test_id("key-back").click()
     # Exercise all nine digits, a sign and a decimal point on the narrow phone.

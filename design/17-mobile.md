@@ -707,7 +707,10 @@ The reading editor names the measurement above its blank readout. The unit selec
 keys occupy four fixed rows of three, with at least 64 dp per key. Process
 even rapid sequences of digits in order. A tap on Record while a new value
 is still being drawn must never send the previous reading. The expected
-value and an available range comparison stay beside the reading. On a compact
+value and an available range comparison stay beside the reading. Reserve
+space for the comparison. Show warnings below the keypad without shifting
+the keys. Bring an unusual value and its confirmation into view on request.
+Require a fresh confirmation after any change to the digits or unit. On a compact
 phone all twelve keys fit with the readout at standard text size. Keep the display
 in view while scrolling for help unless the window or text size requires the
 whole editor to scroll. Help replaces the keypad and submit action with safety

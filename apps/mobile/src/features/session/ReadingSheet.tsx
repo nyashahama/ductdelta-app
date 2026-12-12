@@ -33,7 +33,7 @@ type Props = {
 export function ReadingSheet({ visible, onClose, card, context, initial, initialText, initialUnit, fixedUnit, title, onChange, onSubmit }: Props) {
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
-  const { height, fontScale } = useWindowDimensions();
+  const { height, width, fontScale } = useWindowDimensions();
   const { tenant } = useSignedIn();
   const expectedUnit = card.expected?.unit;
   const suggestedUnit = expectedUnit ? preferredUnit(expectedUnit, tenant.unit_system) : 'VAC';
@@ -56,9 +56,11 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
   const incompatible = check.kind === 'incompatible';
   const canSubmit = check.kind === 'ok' || (check.kind === 'unusual' && confirmed);
   const scroller = useRef<ScrollViewInstance>(null);
+  const warningTop = useRef(0);
   const available = height - insets.top - Math.max(16, insets.bottom);
   const compact = available < 760;
   const short = available < 610;
+  const stacked = short && width < 304 * fontScale;
   // At large text sizes or in a shallow window the display must also scroll.
   const pinned = available >= 470 && fontScale <= 1.35;
   const maxFont = short ? 42 : compact ? 60 : 78;
@@ -91,15 +93,19 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
     else onClose();
   }
 
-  const status = gauge?.status ? (
-    <View style={styles.status}>
-      <View style={[styles.dot, { backgroundColor: gauge.outside ? '#FF6B29' : '#91F5D0' }]} />
-      <Text variant={short ? 'footnote' : 'subhead'} tone="inverse" style={styles.strong}>{gauge.status}</Text>
+  // Reserve the comparison row before the first digit. Moving the decimal
+  // point under a gloved finger can change the order of magnitude.
+  const status = gauge ? (
+    <View style={[styles.status, { minHeight: Math.max(24, (short ? 17 : 20) * fontScale) }]}>
+      {gauge.status && <>
+        <View style={[styles.dot, { backgroundColor: gauge.outside ? '#FF6B29' : '#91F5D0' }]} />
+        <Text variant={short ? 'footnote' : 'subhead'} tone="inverse" style={[styles.strong, styles.difference]}>{gauge.status}</Text>
+      </>}
     </View>
   ) : null;
   const instrument = (
     <View style={[styles.instrument, compact && styles.compactInstrument, short && styles.shortInstrument]}>
-      <View style={[styles.context, short && styles.shortContext]}>
+      <View style={[styles.context, stacked && styles.stacked]}>
         {!short && context ? <Text style={styles.code} numberOfLines={1}>{context}</Text> : null}
         {gauge ? <Text variant="footnote" style={styles.light}>{`${rangeText(gauge.expected)} expected`}</Text> : null}
         {short && status}
@@ -160,21 +166,6 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                 </View>
               ) : null}
               {incompatible ? <Text variant="callout" tone="danger" accessibilityRole="alert">{`This step needs ${units.map(unitLabel).join(' or ')}. Select the unit shown on your meter or add a note instead.`}</Text> : null}
-              {check.kind === 'impossible' ? (
-                <Text variant="callout" tone="danger" testID="reading-impossible">
-                  {`That is not a possible ${unitLabel(unit)} reading (${formatNumber(check.range[0])} to ${formatNumber(check.range[1])}).`}
-                </Text>
-              ) : null}
-              {check.kind === 'unusual' ? (
-                <PressableScale onPress={toggleConfirmation} accessibilityRole="checkbox" aria-checked={confirmed} style={styles.confirm} testID="confirm-out-of-range">
-                  <Icon name={confirmed ? 'checkbox-marked' : 'checkbox-blank-outline'} size={24} tint={color.unverified.text} />
-                  <View style={styles.flex}>
-                    <Text variant="bodyStrong" tone="unverified">Unusual for HVAC work</Text>
-                    <Text variant="footnote" tone="unverified">{`Usually ${formatNumber(check.range[0])} to ${formatNumber(check.range[1])} ${unitLabel(unit)}. Check the meter, then tick to record it anyway.`}</Text>
-                  </View>
-                </PressableScale>
-              ) : null}
-
               <View style={[styles.pad, compact && { paddingTop: 0, gap: short ? 4 : 6 }]}>
                 {keyRows.map((row) => (
                   <View style={styles.keyRow} key={row[0]}>
@@ -186,14 +177,32 @@ export function ReadingSheet({ visible, onClose, card, context, initial, initial
                   </View>
                 ))}
               </View>
+              {check.kind === 'impossible' ? (
+                <Text variant="callout" tone="danger" testID="reading-impossible">
+                  {`That is not a possible ${unitLabel(unit)} reading (${formatNumber(check.range[0])} to ${formatNumber(check.range[1])}).`}
+                </Text>
+              ) : null}
+              {check.kind === 'unusual' ? (
+                <PressableScale onPress={toggleConfirmation} accessibilityRole="checkbox" aria-checked={confirmed} style={styles.confirm}
+                  onLayout={({ nativeEvent }) => { warningTop.current = nativeEvent.layout.y; }} testID="confirm-out-of-range">
+                  <Icon name={confirmed ? 'checkbox-marked' : 'checkbox-blank-outline'} size={24} tint={color.unverified.text} />
+                  <View style={styles.flex}>
+                    <Text variant="bodyStrong" tone="unverified">Unusual for HVAC work</Text>
+                    <Text variant="footnote" tone="unverified">{`Usually ${formatNumber(check.range[0])} to ${formatNumber(check.range[1])} ${unitLabel(unit)}. Check ${text} ${unitLabel(unit)} on the meter, then tick to record it anyway.`}</Text>
+                  </View>
+                </PressableScale>
+              ) : null}
             </>}
             <Citations card={card} compact={!help} testIDPrefix="reading-source" />
           </ScrollView>
           <View style={[styles.footer, compact && { paddingHorizontal: 16, paddingTop: 6 }]}>
             {help ?
               <Button label="Back to keypad" icon="keyboard-outline" size="large" block onPress={back} /> :
+              check.kind === 'unusual' && !confirmed ?
+                <Button label="Check unusual value" iconRight="arrow-down" variant="secondary" size="large" block
+                  onPress={() => scroller.current?.scrollTo({ y: warningTop.current, animated: false })} /> :
               <Button
-                label={value !== null ? `${title ? 'Save' : 'Record'} ${text} ${unitLabel(unit)}` : 'Record reading'}
+                label={check.kind === 'impossible' ? `Invalid · ${text} ${unitLabel(unit)}` : value !== null ? `${title ? 'Save' : 'Record'} ${text} ${unitLabel(unit)}` : 'Record reading'}
                 iconRight={canSubmit ? 'arrow-right' : undefined}
                 size="large"
                 block
@@ -222,7 +231,7 @@ const styles = StyleSheet.create({
   compactInstrument: { minHeight: 138, paddingVertical: 8 },
   shortContent: { paddingTop: 4, gap: 4 },
   shortInstrument: { minHeight: 84, gap: 0, paddingVertical: 5 },
-  shortContext: { flexWrap: 'wrap', rowGap: 0 },
+  stacked: { flexDirection: 'column', alignItems: 'flex-start', gap: 0 },
   context: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 18 },
   code: { color: '#C6D0E2', fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55, textTransform: 'uppercase', flexShrink: 1 },
   light: { color: '#C6D0E2', flexShrink: 1 },
@@ -230,7 +239,8 @@ const styles = StyleSheet.create({
   amount: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   value: { flexShrink: 1, fontFamily: 'Geist-600' },
   delete: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#343E50', alignItems: 'center', justifyContent: 'center' },
-  status: { flexDirection: 'row', alignItems: 'center', minHeight: 24, gap: 8 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  difference: { flexShrink: 1 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   strong: { fontFamily: 'Geist-600' },
   confirm: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', padding: 12, borderRadius: 16, backgroundColor: color.unverified.bg },

@@ -51,6 +51,7 @@ text, VoiceOver or TalkBack and the keyboard open.
 | Open a service manual and a fault code, then disconnect | Saved text, warnings and downloaded scans remain available. An interrupted scan download can be retried. |
 | Start a diagnosis with a photo and a spoken issue | Check and revise the transcript before starting. Confirm actual speech and upload providers work in staging. Test discard, background interruption and a typed answer. |
 | Enter a reading and return from Day | The draft, unit and safety notes remain. Review an unusual reading, correct it twice and check the visit log. Decline a suggestion, request another step and write a finding yourself. |
+| Enter 5.01 in quick succession and repeat with enlarged text | All four taps register. The number and decimal keys stay in place when the range appears. A changed value requires a new confirmation before recording an unusual result. |
 | Simulate an assistant outage in an isolated test environment | Retry, use the unit manual or record the repair directly. A stopped assistant must leave the technician a way to finish the visit. |
 | Close a visit offline and reconnect | The phone distinguishes a saved report from a confirmed close. Verify the unit, parts, refrigerant, readings and summary in History. Check the paste result in a test field. |
 | Change the assigned unit before a queued repair sends | No repair attaches to the replacement unit. Review and copy the refused report in Needs attention. Check retry and discard separately. |
