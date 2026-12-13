@@ -159,6 +159,9 @@ src/app/
     hands-free. Wait for a completed tap or a deliberate hold before asking
     for access or recording. A scroll that starts on Voice does neither.
     Cancel a hold if the finger slides off or lifts before recording starts.
+    Let the technician cancel a pending start while the phone checks access
+    or prepares the microphone. A late reply cannot start a cancelled take
+    or interrupt a new one. Finish releasing the recorder before reusing it.
     Hands-free recording and clips at the time limit require a
     choice to send or discard. Leaving the step, backgrounding the app or
     an interruption stops recording without sending. Denied access offers

@@ -92,6 +92,58 @@ it('cancels an unfinished start on release instead of recording after the finger
   expect(mockSend).not.toHaveBeenCalled();
 });
 
+it('cancels a hands-free start while access is being checked and ignores stale grants', async () => {
+  let allow!: () => void;
+  mockCheck.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve({ granted: true }); }));
+  await render(<TalkButton issue label="Describe by voice" onRecorded={mockSend} />);
+  await tapVoice();
+  expect(screen.getByRole('button', { name: 'Cancel voice recording' })).toBeEnabled();
+  await tapVoice();
+  expect(screen.getByText('Describe by voice')).toBeVisible();
+  expect(mockRecord).not.toHaveBeenCalled();
+
+  // A second take can start even if the permission service lost the first reply.
+  await tapVoice();
+  expect(screen.getByText('Transcribe recording')).toBeVisible();
+  await act(async () => allow());
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  expect(mockStop).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Discard recording'));
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+it('does not start the microphone after cancelling a pending permission prompt', async () => {
+  let allow!: () => void;
+  mockCheck.mockResolvedValueOnce({ granted: false, canAskAgain: true });
+  mockPermission.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve({ granted: true }); }));
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  await tapVoice();
+  await act(async () => allow());
+  expect(mockMode).not.toHaveBeenCalled();
+  expect(mockRecord).not.toHaveBeenCalled();
+  expect(screen.getByText('Hold to talk')).toBeVisible();
+});
+
+it('releases a cancelled microphone before letting a second take use the recorder', async () => {
+  let prepared!: () => void;
+  mockRecorder.prepareToRecordAsync.mockReturnValueOnce(new Promise<void>(resolve => { prepared = resolve; }));
+  await render(<TalkButton onRecorded={mockSend} />);
+  await tapVoice();
+  await tapVoice();
+  expect(screen.getByTestId('talk')).toBeDisabled();
+  await tapVoice();
+  expect(mockRecorder.prepareToRecordAsync).toHaveBeenCalledTimes(1);
+  await act(async () => prepared());
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  expect(mockRecord).not.toHaveBeenCalled();
+  await tapVoice();
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByText('Discard recording'));
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
 it('gives a hands-free recording an explicit send and discard choice', async () => {
   await render(<TalkButton onRecorded={mockSend} />);
   await tapVoice();

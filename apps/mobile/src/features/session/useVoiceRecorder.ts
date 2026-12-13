@@ -19,6 +19,7 @@ type Take = {
   deliver: (clip: VoiceClip) => void;
   interrupt: () => void;
   asking: boolean;
+  preparing: boolean;
   recording: boolean;
   handsFree: boolean;
   discarded: boolean;
@@ -75,7 +76,11 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
         if (uri && !take.clip) deleteFiles([uri]);
       }
     } else if (!take.clip) {
-      // Permission or preparation is still in flight. begin() owns cleanup.
+      // A permission check can stay pending indefinitely. It owns no audio
+      // resources, so another take can start without waiting for its reply.
+      // During preparation, begin() must release the shared recorder first.
+      if (take.discarded && !take.preparing) done(take);
+      else if (take.discarded && focused.current) setPhase('stopping');
       return;
     }
     if (take.discarded || !focused.current || !take.clip) {
@@ -139,6 +144,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
         return;
       }
       if (!active.current) return;
+      take.preparing = true;
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       enabled = true;
       if (take.discarded) return;
@@ -153,6 +159,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
         return;
       }
       recorder.record({ forDuration: 120 });
+      take.preparing = false;
       take.recording = true;
       take.timer = setTimeout(() => void finish(take, 'review'), maxSeconds * 1000);
       setPhase(take.handsFree ? 'handsFree' : 'holding');
@@ -170,7 +177,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
   function start(handsFree = false) {
     if (current.current || !focused.current || disabled) return;
     const take: Take = {
-      deliver: onRecorded, asking: false, recording: false, discarded: false, stopping: false, handsFree,
+      deliver: onRecorded, asking: false, preparing: false, recording: false, discarded: false, stopping: false, handsFree,
       interrupt: () => {
         void finish(take, 'discard');
         toast('Recording interrupted. Try again or type your answer.', 'warning');

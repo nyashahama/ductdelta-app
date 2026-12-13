@@ -24,6 +24,7 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
   const status = useAudioRecorderState(recorder, 200);
   const recording = phase === 'holding' || phase === 'handsFree';
   const ready = phase === 'ready';
+  const starting = phase === 'starting';
 
   function openSettings() {
     discard();
@@ -36,21 +37,21 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
       <PressableScale
         delayLongPress={400}
         onLongPress={() => start()}
-        onPress={() => start(true)}
+        onPress={starting ? discard : () => start(true)}
         // Press-out also fires when a scroll takes over or the finger slides away.
         onPressOut={event => release(event.nativeEvent.touches.length !== 0)}
         onTouchCancel={() => release(true)}
         disabled={disabled || phase === 'stopping'}
         depth={0.94}
         accessibilityRole="button"
-        accessibilityLabel={recording ? recordingTitle : issue ? 'Describe by voice' : 'Answer by voice'}
-        accessibilityHint="Tap to record hands-free. When holding, release to send or slide away to cancel."
+        accessibilityLabel={starting ? 'Cancel voice recording' : recording ? recordingTitle : issue ? 'Describe by voice' : 'Answer by voice'}
+        accessibilityHint={starting ? 'Stop waiting for the microphone.' : 'Tap to record hands-free. When holding, release to send or slide away to cancel.'}
         style={[styles.button, issue && styles.issue, recording && styles.buttonOn, disabled && styles.disabled]}
         testID="talk"
       >
-        <Icon name={recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
+        <Icon name={starting ? 'close' : recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
         <Text variant="footnote" style={[styles.label, recording && styles.labelOn]} chrome numberOfLines={1}>
-          {recording ? 'Send' : phase === 'starting' ? 'Wait' : label}
+          {recording ? 'Send' : starting ? 'Cancel' : phase === 'stopping' ? 'Stopping…' : label}
         </Text>
       </PressableScale>
       {phase === 'handsFree' || ready ? (
