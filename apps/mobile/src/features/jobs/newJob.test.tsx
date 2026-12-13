@@ -67,6 +67,23 @@ it.each([true, false])('adds and removes common issues without losing customer d
   expect(mockToast).not.toHaveBeenCalled();
 });
 
+it('preserves the latest keystrokes and both issue shortcuts when input arrives in one batch', async () => {
+  await openForm();
+  const field = screen.getByTestId('reported-fault');
+  await act(async () => {
+    await fireEvent.changeText(field, 'East wing');
+    await fireEvent.press(screen.getByText('Poor airflow'));
+    await fireEvent.press(screen.getByText('Unusual noise'));
+  });
+  const issue = 'East wing\nPoor airflow\nUnusual noise';
+  expect(field).toHaveDisplayValue(issue);
+  expect(await mockCache.newJobDraft()).toMatchObject({ fault: issue });
+  await fireEvent.press(screen.getByTestId('create-job'));
+  expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({
+    body: { id: mockId, reported_fault: issue },
+  }), 'local');
+});
+
 it('reads fresh site and issue data before showing a form reopened from Day', async () => {
   const previous = { id: mockId, site: null, fault: 'First description' };
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });

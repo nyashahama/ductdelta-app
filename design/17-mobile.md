@@ -881,6 +881,7 @@ In the overview, let the connection banner show offline status and use the
 job badge for visit status. Keep the site in view on compact screens.
 New job is always available from the dock. Online and offline, add or remove
 each common report on its own line without replacing the customer's words.
+Keep the most recent keystrokes even when two taps arrive together.
 Keep the issue in reach at larger text sizes. Give the field a hint that
 reflects whether the draft has been saved on this phone. When the keyboard
 opens, keep the label and save status visible with the input if they fit.

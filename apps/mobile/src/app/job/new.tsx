@@ -19,7 +19,9 @@ import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, Icon, ListRow, Loading, PressableScale, Screen, Sheet, space, Text, TextField, type IconName } from '@/ui';
 
 const faultLimit = 2000;
-const quickFaults: [string, IconName][] = [['Not cooling', 'thermometer'], ['Poor airflow', 'pulse'], ['Unusual noise', 'waveform']];
+const quickFaults: [string, IconName][] = [
+  [jobText.notCooling, 'thermometer'], [jobText.poorAirflow, 'pulse'], [jobText.unusualNoise, 'waveform'],
+];
 
 export default function NewJob() {
   const saved = useNewJobDraft('form');
@@ -86,7 +88,9 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   }
 
   function toggleReport(label: string) {
-    const next = [...reports];
+    // A final key and several taps can arrive before the next render.
+    const current = latest.current.fault;
+    const next = current ? current.split('\n') : [];
     const selected = next.indexOf(label);
     if (selected < 0) next.push(label);
     else next.splice(selected, 1);
