@@ -7,6 +7,7 @@ import { getFixDraft } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { ReportUnit } from '@/features/fix/ReportUnit';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { lastRepairReading } from '@/features/fix/RepairEvidence';
 import { emptyFix, fixFromAcceptedDraft } from '@/features/fix/fixForm';
@@ -109,7 +110,7 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
             <Photo kind="unit" style={{ width: 52, height: 52, borderRadius: 14 }} />
             <View style={styles.flex}>
               <Text variant="title3">{job.asset?.site_name || unitName || 'This job'}</Text>
-              {unitName && job.asset?.site_name && <Text variant="subhead" tone="secondary">{unitName}</Text>}
+              <ReportUnit name={job.asset?.site_name ? unitName : null} serial={job.asset?.serial} order={job.external_ref} />
             </View>
           </View>
           {view.symptom && <Text variant="callout" tone="secondary">{view.symptom}</Text>}

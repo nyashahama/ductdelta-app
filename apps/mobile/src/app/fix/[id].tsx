@@ -6,6 +6,7 @@ import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
 import { ServiceSummary, useServiceSummary } from '@/features/fix/ServiceSummary';
+import { ReportUnit } from '@/features/fix/ReportUnit';
 import { RepairDetails } from '@/features/fix/RepairDetails';
 import { splitRecheck } from '@/features/fix/recheck';
 import { RepairFields } from '@/features/fix/RepairFields';
@@ -58,8 +59,10 @@ export default function FixRecordScreen() {
       router.dismissTo({ pathname: '/job/[id]', params: { id: fix.job_id } });
     }
   }
-  const unit = equipmentName(asset.data);
-  const header = asset.data?.model_text || unit || 'Repair report';
+  const equipment = !recordUnavailable(asset.error) && asset.data?.id === fix.asset_id ? asset.data : undefined;
+  const unit = equipmentName(equipment);
+  const header = equipment?.model_text || unit || 'Repair report';
+  const identification = <ReportUnit name={equipment?.site_name} serial={equipment?.serial} />;
   const outcome = outcomeLook(fix.outcome);
   const refused = recordUnavailable(session.error);
   const transcript = !refused && session.data?.job_id === fix.job_id && session.data.id === fix.session_id
@@ -76,8 +79,8 @@ export default function FixRecordScreen() {
 
   if (view === 'edit' && !record.opening) {
     if (fix.session_id && session.isPending) return <Loading label="Loading repair readings" />;
-    return <RepairDetails key={id} fix={fix} evidence={evidence} siteName={asset.data?.site_name}
-      unitRefrigerant={asset.data?.refrigerant ?? null} onDismiss={viewRepair} />;
+    return <RepairDetails key={id} fix={fix} evidence={evidence} siteName={equipment?.site_name}
+      unit={unit} serial={equipment?.serial} unitRefrigerant={equipment?.refrigerant ?? null} onDismiss={viewRepair} />;
   }
 
   if (view === 'transcript') {
@@ -87,6 +90,7 @@ export default function FixRecordScreen() {
         <Screen topInset={false} scrollLabel="Session transcript" footer={<Button label="View repair" size="large" block onPress={viewRepair} />}>
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
           <Text variant="display" accessibilityRole="header">Session transcript</Text>
+          {identification}
           {!transcript && session.isPending && fix.session_id ? <Loading label="Loading transcript" /> : null}
           {(!session.isPending || !fix.session_id) && !transcript ? (
             <EmptyState icon="message-text-outline" title="Transcript unavailable" message={transcriptError}
@@ -133,7 +137,7 @@ export default function FixRecordScreen() {
 
   return (
     <>
-      <ServiceSummary {...handoff} site={asset.data?.site_name} unit={unit} />
+      <ServiceSummary {...handoff} site={equipment?.site_name} unit={unit} />
       <Stack.Screen options={{ title: header }} />
       <Screen topInset={false} scrollLabel="Repair report" refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
         <>
@@ -146,6 +150,7 @@ export default function FixRecordScreen() {
         <View style={styles.head}>
           <Tag label={outcome.label} tone={fix.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} />
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
+          {identification}
           <Text variant="display" accessibilityRole="header">{fix.root_cause}</Text>
           <Text variant="body" tone="secondary">{fix.symptom}</Text>
         </View>

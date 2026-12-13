@@ -17,6 +17,7 @@ import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRo
 import { outcomeLook } from '@/ui/format';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
+import { ReportUnit } from './ReportUnit';
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
 import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
@@ -29,7 +30,7 @@ import { RepairDraftGate, useRepairDraft, type Restored } from './RepairDraft';
 import type { RepairContext } from './repairDraftStore';
 import { RepairEvidence, type Evidence } from './RepairEvidence';
 
-type Receipt = Pick<Props, 'unitName' | 'siteName' | 'externalRef' | 'evidence'> & {
+type Receipt = Pick<Props, 'unitName' | 'serial' | 'siteName' | 'externalRef' | 'evidence'> & {
   id: string;
   record?: FixRecord;
   form: FixForm;
@@ -102,7 +103,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
       else haptics.success();
       onDone({
         id, record: record?.success ? record.data : undefined, form: report, summary: fsmPreview(report, { unitName, serial, defaultSymptom }),
-        unitName, siteName, externalRef, evidence,
+        unitName, serial, siteName, externalRef, evidence,
       });
     } catch (e) {
       setError(describeError(e));
@@ -136,7 +137,12 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
           </>
         }
       >
-        {!guided ? <Text variant="display" accessibilityRole="header">Record the repair</Text> : null}
+        {!guided && (
+          <View style={{ gap: space.sm }}>
+            <Text variant={width / fontScale < 355 ? 'title1' : 'display'} accessibilityRole="header">Record the repair</Text>
+            <ReportUnit name={unitName} serial={serial} order={externalRef} />
+          </View>
+        )}
         {intro}
         {status !== 'clean' && status !== 'failed' && <Text variant="footnote" tone="secondary" testID="repair-draft-status">
           {status === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}
@@ -151,7 +157,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
   );
 }
 
-function FixDone({ id, record, form, summary: preview, unitName, siteName, externalRef, evidence }: Receipt) {
+function FixDone({ id, record, form, summary: preview, unitName, serial, siteName, externalRef, evidence }: Receipt) {
   const handoff = useServiceSummary();
   const { user } = useSignedIn();
   const online = useOnline();
@@ -194,7 +200,7 @@ function FixDone({ id, record, form, summary: preview, unitName, siteName, exter
           </View>
           <View>
             <Text variant="title1" accessibilityRole="header">{siteName ?? unitName ?? 'Service report'}</Text>
-            {siteName && unitName ? <Text variant="subhead" tone="secondary">{unitName}</Text> : null}
+            <ReportUnit name={siteName ? unitName : null} serial={serial} />
           </View>
           {evidence ? <RepairEvidence evidence={evidence} notes={notes} /> : null}
           <View style={styles.details}>

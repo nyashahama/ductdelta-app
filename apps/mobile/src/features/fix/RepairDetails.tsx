@@ -12,6 +12,7 @@ import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Card, Screen, SectionHeader, Sheet, Text, useToast } from '@/ui';
 
+import { ReportUnit } from './ReportUnit';
 import { RepairFields } from './RepairFields';
 import { FollowUpReading } from './FollowUpReading';
 import { useRepairScroll } from './RepairSection';
@@ -26,11 +27,13 @@ type Props = {
   fix: FixRecord;
   evidence?: Evidence | null;
   siteName?: string;
+  unit: string | null;
+  serial?: string | null;
   unitRefrigerant: string | null;
   onDismiss: () => void;
 };
 
-export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDismiss }: Props) {
+export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, evidence, onDismiss }: Props) {
   const api = useApi();
   const toast = useToast();
   const { user } = useSignedIn();
@@ -143,6 +146,7 @@ export function RepairDetails({ fix, siteName, unitRefrigerant, evidence, onDism
           : <Button label="Save changes" size="large" block loading={busy} disabled={!online || tooLong || unchanged} onPress={() => void save()} testID="save-report" />}
       >
         <Text variant="display" accessibilityRole="header">Repair details</Text>
+        <ReportUnit name={unit} serial={serial} />
         {changed || !allowed ? (
           <Banner tone="danger" title={changed ? 'This report changed while you were editing.' : 'The editing window has closed.'}>
             Copy your edits before leaving this screen. They won’t replace the saved report.

@@ -802,8 +802,11 @@ Show the report in field language. Let the technician copy their work
 without IDs. Copying neither discards the original nor submits a new one.
 A missing server record for a new, unsent job shows the local entry alone.
 Never reveal a cached server job after access is denied.
-Keep the original unit on the receipt through reconnect. Replace waiting
-status with the confirmed report or a link to the exact refusal. Never
+Identify the unit and work order when writing the repair. Give the full
+serial its own line when known. Keep the original unit on the receipt
+through reconnect. When reading or editing a completed report or viewing
+its transcript, use only the unit on that record if still accessible.
+Replace waiting status with the confirmed report or a link to the exact refusal. Never
 present a fresh form for another unit when that response arrives.
 A manual report opened directly can return to its job before submission
 and to Day from the receipt, even without navigation history.
