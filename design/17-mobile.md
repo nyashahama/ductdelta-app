@@ -1325,7 +1325,10 @@ removing either row.
 
 For an open job with no unit, let its assigned technician review this
 match. Require the original job version and a fresh check of the unit.
-Confirm the existing unit, site and any model difference. Explain that
+Confirm the existing unit, site and any model difference. Compare the site
+selected during identification, including its address when available.
+Use that selection only when its unit, site, make, model and serial match
+the saved entry. Fall back to the job's site for older queues. Explain that
 the unsent unit and link will be replaced and any local label photo
 removed. Allow zooming the saved label inside the same review sheet,
 even after upload. Check the local owner, job, rejected entry and file

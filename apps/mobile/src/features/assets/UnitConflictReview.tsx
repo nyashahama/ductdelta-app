@@ -12,6 +12,7 @@ import { commonText, syncText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { fileExists, previewUri } from '@/offline/files';
 import { useOnline } from '@/offline/network';
+import { parseBody, UnitPreviewSchema } from '@/offline/outbox';
 import type { UnitReview } from '@/offline/replaceUnit';
 import type { SiteChoice } from '@/offline/siteDrafts';
 import { Banner, Button, Loading, Sheet, space, Text } from '@/ui';
@@ -68,6 +69,18 @@ export function UnitConflictReview(props: Props) {
   );
 }
 
+// The technician can choose another site while identifying equipment.
+// Older phones only saved the site on the job.
+function selectedSite({ link, entered }: UnitReview, fallback: SiteChoice | null): SiteChoice | null {
+  if (!link.unit_preview_json) return fallback;
+  const preview = UnitPreviewSchema.safeParse(parseBody({ body_json: link.unit_preview_json }));
+  if (!preview.success) return fallback;
+  const unit = preview.data;
+  if (unit.id !== entered.id || unit.site_id !== entered.site_id || !unit.site_name?.trim() ||
+      unit.model_text !== entered.model_text || !sameUnit(unit, entered.manufacturer_text, entered.serial)) return fallback;
+  return { kind: 'existing', id: unit.site_id, name: unit.site_name, address: unit.site_address };
+}
+
 // Disconnecting unmounts this check. Reconnection must verify both records
 // again before the confirmation action can return.
 function CheckSelection({ review, site, refreshJob, busy, onConfirm, label, hasPhoto }: Props & { label: React.ReactNode; hasPhoto: boolean }) {
@@ -121,7 +134,7 @@ function CheckSelection({ review, site, refreshJob, busy, onConfirm, label, hasP
   const form = check.draft ?? queuedForm;
   return (
     <View style={{ gap: space.lg }}>
-      <MatchingUnit unit={check.unit} saved={false} site={site} model={model} checkLabel={false} />
+      <MatchingUnit unit={check.unit} saved={false} site={selectedSite(review, site)} model={model} checkLabel={false} />
       {label}
       {form && <>
         <Text variant="headline">{syncText.heldReport}</Text>

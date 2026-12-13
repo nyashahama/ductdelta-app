@@ -510,12 +510,12 @@ const entered = { id: 'provisional', manufacturer_text: 'Aurora', model_text: 'A
 const onFile = { id: 'unit', manufacturer_text: 'AURORA', model_text: 'AR20', serial: 'Ac12', site_id: 'b', site_name: 'Lake Clinic',
   site_address: '10 South Way', voltage: '208 V', version: 1, has_manuals: false };
 const myJob = { id: 'job', assigned_to: 'alex', status: 'open', version: 2, reported_fault: 'Rattling' };
-function pendingEquipment(report: boolean) {
+function pendingEquipment(report: boolean, preview?: unknown) {
   const common = { method: 'POST', resource_id: 'job', status: 'needs_attention', last_status_code: 424 };
   const rows = [
     { ...common, id: 'create', seq: 1, path: '/v1/assets', last_status_code: 409, body_json: JSON.stringify(entered),
       server_current: JSON.stringify(onFile) },
-    { ...common, id: 'link', seq: 2, method: 'PATCH', path: '/v1/jobs/job', body_json: '{"asset_id":"provisional"}', if_match: '"2"' },
+    { ...common, id: 'link', seq: 2, unit_preview_json: JSON.stringify(preview), method: 'PATCH', path: '/v1/jobs/job', body_json: '{"asset_id":"provisional"}', if_match: '"2"' },
     ...report ? [{ ...common, id: 'close', seq: 3, path: '/v1/jobs/job/close',
       body_json: JSON.stringify({ expected_asset_id: 'provisional', expected_fix_count: 0, fix_record: {
         id: 'report', root_cause: 'Split mount', action: 'Replaced mount', notes: 'Checked grille', accepted_brain_conclusion: false,
@@ -529,6 +529,26 @@ function pendingEquipment(report: boolean) {
   mockLabel.mockResolvedValue('pending/capture.jpg');
   mockSubmit.mockResolvedValue({ state: 'queued', reason: 'sending' });
 }
+
+it('compares the site saved during identification, including its address if names overlap', async () => {
+  pendingEquipment(false, { ...entered, site_name: 'Lake Clinic', site_address: '14 North Way' });
+  await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByTestId('job-primary'));
+  expect(screen.getByText('10 South Way')).toBeVisible();
+  expect(screen.getByText(/instead of Lake Clinic, 14 North Way/)).toBeVisible();
+  expect(screen.queryByText(/instead of Bay Office/)).toBeNull();
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
+
+it.each([{ id: 'other' }, { site_id: 'other' }, { serial: 'Other' }, { manufacturer_text: 'Other' }, { model_text: 'Other' }])(
+  'ignores site information from an unrelated selection %j', async other => {
+    pendingEquipment(false, { ...entered, site_name: 'Unrelated place', ...other });
+    await render(<JobDetailScreen />);
+    await fireEvent.press(screen.getByTestId('job-primary'));
+    expect(screen.queryByText(/Unrelated place/)).toBeNull();
+    expect(screen.getByText(/instead of Bay Office/)).toBeVisible();
+  },
+);
 
 it.each([false, true])('checks the matching unit and job before replacing the failed setup with report = %s', async report => {
   pendingEquipment(report);

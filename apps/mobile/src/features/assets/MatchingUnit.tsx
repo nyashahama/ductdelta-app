@@ -40,7 +40,7 @@ export function MatchingUnit({ unit, saved, site, model, photo, checkLabel }: Pr
         {unit.site_address ? <Text variant="callout" tone="secondary" selectable>{unit.site_address}</Text> : null}
         {specs ? <Text variant="callout" tone="secondary">{specs}</Text> : null}
         {site && (site.kind === 'new' || site.id !== unit.site_id) ? (
-          <Text variant="callout">This job will use the site on file instead of {site.name}.</Text>
+          <Text variant="callout">This job will use the site on file instead of {[site.name, site.address].filter(Boolean).join(', ')}.</Text>
         ) : null}
       </Card>
       {photo ? <NameplatePhoto uri={photo} /> : null}
