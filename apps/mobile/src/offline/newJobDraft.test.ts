@@ -32,6 +32,32 @@ it('recovers an unsubmitted job after restarting without ever queuing it', async
   expect(await restarted.draftCount()).toBe(0);
 });
 
+it('checks the saved address, site and current technician before starting over', async () => {
+  const { cache, outbox } = await setup();
+  await cache.saveNewJobDraft(draft);
+  const updated = { ...draft, site: { ...draft.site, address: '3 North Way' } };
+  await cache.saveNewJobDraft(updated);
+  expect(await cache.discardNewJobDraft(draft)).toEqual({ state: 'changed', draft: updated });
+  await cache.putMeta(cacheOwnerKey, 'other');
+  expect(await cache.discardNewJobDraft(updated)).toEqual({ state: 'unavailable' });
+  await cache.putMeta(cacheOwnerKey, 'alex');
+  expect(await cache.newJobDraft()).toEqual(updated);
+  expect(await cache.discardNewJobDraft(updated)).toEqual({ state: 'cleared' });
+  expect(await cache.newJobDraft()).toBeNull();
+  expect(await outbox.all()).toEqual([]);
+});
+
+it('refreshes an existing site before clearing the job whose address was reviewed', async () => {
+  const { cache } = await setup();
+  const site = { kind: 'existing' as const, id: 'west', name: 'Laundry', version: 1, address: '1 Old Street' };
+  await cache.saveNewJobDraft({ ...draft, site });
+  await cache.rememberDirectory('sites', [{ id: site.id, version: 2, name: 'Laundry', address: '23 Main Road' }]);
+  const current = (await cache.newJobDraft())!;
+  expect(await cache.discardNewJobDraft({ ...draft, site })).toEqual({ state: 'changed', draft: current });
+  expect(await cache.discardNewJobDraft(current)).toEqual({ state: 'cleared' });
+  expect(await cache.newJobDraft()).toBeNull();
+});
+
 it('transfers only the matching draft and site to a queued job in one transaction', async () => {
   const { store, cache, outbox } = await setup();
   await cache.saveNewJobDraft(draft);

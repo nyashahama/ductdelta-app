@@ -23,7 +23,7 @@ const quickFaults: [string, IconName][] = [['Not cooling', 'thermometer'], ['Poo
 
 export default function NewJob() {
   const saved = useNewJobDraft('form');
-  if (saved.isPending) return <Loading label={jobText.openingForm} />;
+  if (saved.isPending || !saved.isFetchedAfterMount) return <Loading label={jobText.openingForm} />;
   if (saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
   return <JobForm initial={saved.data} />;
 }
@@ -40,10 +40,10 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   const textWidth = width / fontScale;
   const compact = textWidth < 300;
   const [draft, setDraft] = useState<NewJobDraft>(() => initial ?? { id: uuidv7(), fault: '', site: null });
-  const { site, fault, id } = draft;
+  const { site, fault } = draft;
   const latest = useRef(draft);
   const [restored, setRestored] = useState(!!initial);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<NewJobDraft | null>(null);
   const [status, setStatus] = useState<'clean' | 'saving' | 'saved' | 'failed'>(initial ? 'saved' : 'clean');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,11 +64,16 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   }
 
   async function discard() {
-    if (creating.current) return;
+    if (!confirm || creating.current) return;
     creating.current = true;
     setBusy(true);
-    const removed = await cache.saveNewJobDraft({ id, site: null, fault: '' }).catch(() => false);
-    if (removed) {
+    const result = await cache.discardNewJobDraft(confirm).catch(() => null);
+    if (result?.state === 'changed') {
+      latest.current = result.draft;
+      setDraft(result.draft);
+      setStatus('saved');
+      setError(draftText.changedJob);
+    } else if (result?.state === 'cleared') {
       latest.current = { id: uuidv7(), fault: '', site: null };
       setDraft(latest.current);
       setRestored(false);
@@ -77,7 +82,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
     } else setError(jobText.discardFailed);
     creating.current = false;
     setBusy(false);
-    setConfirm(false);
+    setConfirm(null);
   }
 
   function toggleReport(label: string) {
@@ -130,7 +135,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
       {restored ? (
         <View style={styles.heading}>
           <Text variant={compact ? 'headline' : 'title2'} accessibilityRole="header">{draftText.titleJob}</Text>
-          <Button label={draftText.startOver} variant="quiet" onPress={() => setConfirm(true)} disabled={busy} />
+          <Button label={draftText.startOver} variant="quiet" onPress={() => setConfirm(draft)} disabled={busy} />
         </View>
       ) : !compact ? (
         <Text variant={textWidth < 360 ? 'title2' : 'display'} accessibilityRole="header">{jobText.happening}</Text>
@@ -173,10 +178,10 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
         })}
       </View>
       <DraftExitSheet kind="job" exit={exit} />
-      <Sheet visible={confirm} title={draftText.discardQuestion} subtitle={draftText.removeIssue}
-        onClose={() => setConfirm(false)}>
+      <Sheet visible={!!confirm} title={draftText.discardQuestion} subtitle={draftText.removeIssue}
+        onClose={() => { if (!creating.current) setConfirm(null); }}>
         <Button label={draftText.discard} variant="danger" onPress={discard} loading={busy} />
-        <Button label={draftText.keep} variant="quiet" onPress={() => setConfirm(false)} disabled={busy} />
+        <Button label={draftText.keep} variant="quiet" onPress={() => setConfirm(null)} disabled={busy} />
       </Sheet>
     </Screen>
   );

@@ -67,6 +67,37 @@ it.each([true, false])('adds and removes common issues without losing customer d
   expect(mockToast).not.toHaveBeenCalled();
 });
 
+it('reads fresh site and issue data before showing a form reopened from Day', async () => {
+  const previous = { id: mockId, site: null, fault: 'First description' };
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  client.setQueryData(['new-job-draft', 'tech', 'form'], previous);
+  await mockCache.saveNewJobDraft({ ...previous, fault: 'Latest measurements' });
+  const view = await render(<QueryClientProvider client={client}><NewJob /></QueryClientProvider>);
+  expect(await screen.findByTestId('reported-fault')).toHaveDisplayValue('Latest measurements');
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await view.unmount();
+  client.clear();
+});
+
+it('checks the latest saved description before clearing an older copy of the same draft', async () => {
+  const draft = { id: mockId, site: null, fault: 'Only upstairs' };
+  await mockCache.saveNewJobDraft(draft);
+  await openForm();
+  await fireEvent.press(screen.getByText('Start over'));
+  const discard = await screen.findByText('Discard draft');
+  const updated = { ...draft, fault: 'Upstairs, floor 4' };
+  await mockCache.saveNewJobDraft(updated);
+  await fireEvent.press(discard);
+  expect(await mockCache.newJobDraft()).toEqual(updated);
+  expect(screen.getByTestId('reported-fault')).toHaveDisplayValue(updated.fault);
+  expect(screen.getByText(/draft changed/i)).toBeVisible();
+  await fireEvent.press(screen.getByText('Start over'));
+  await fireEvent.press(await screen.findByText('Discard draft'));
+  expect(await mockCache.newJobDraft()).toBeNull();
+  expect(screen.getByTestId('reported-fault')).toHaveDisplayValue('');
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
+
 it('opens the saved job for review when foreground sync refuses it before the form closes', async () => {
   mockSubmit.mockResolvedValueOnce({ state: 'rejected', status: 409, message: 'Job already exists.' });
   await openForm();

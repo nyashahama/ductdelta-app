@@ -15,6 +15,7 @@ export const draftText = {
   checkUnit: 'Check unit',
   previewRepair: 'View repair draft',
   openingReport: 'Opening report',
+  changedJob: 'The draft changed. Check the latest site and issue before starting over.',
   changedReport: 'The draft changed. Check the latest notes before discarding.',
   clearFailed: 'Could not clear the old draft. Try again.',
   checkEquipment: 'Your notes are saved on this phone. Choose the right unit before continuing.',

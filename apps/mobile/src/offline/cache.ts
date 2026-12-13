@@ -6,7 +6,7 @@
 import { ApiError, NetworkError, retryableRead } from '@/api/errors';
 import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDetail, type FaultCode, type JobDetail, type Page, type Part, type Site } from '@/api/schemas';
 
-import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
+import { cacheOwnerKey, ownsData, type BindValue, type LocalStore, type SqlDatabase } from './database';
 import { remember, savedAssets, savedSites } from './directory';
 import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
@@ -35,6 +35,16 @@ export { cacheOwnerKey, pageImageBudgetBytes };
 function currentSite(choice: Extract<SiteChoice, { kind: 'existing' }>, sites: Map<string, Site>) {
   const site = sites.get(choice.id);
   return site && site.version > (choice.version ?? 0) ? { ...choice, ...site } : choice;
+}
+
+async function readNewJobDraft(db: SqlDatabase, key: string): Promise<NewJobDraft | null> {
+  const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
+  if (!row) return null;
+  const draft = newJobDraftSchema.parse(JSON.parse(row.value));
+  if (draft.site?.kind === 'existing') {
+    draft.site = currentSite(draft.site, (await savedLocations(db)).byId);
+  }
+  return draft;
 }
 
 function containsText(term: string): string {
@@ -276,13 +286,23 @@ export class Cache {
   async newJobDraft(): Promise<NewJobDraft | null> {
     return this.store.write(async db => {
       if (!this.userId || !await ownsData(db, this.userId)) return null;
-      const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [newJobDraftKey(this.userId)]);
-      if (!row) return null;
-      const draft = newJobDraftSchema.parse(JSON.parse(row.value));
-      if (draft.site?.kind === 'existing') {
-        draft.site = currentSite(draft.site, (await savedLocations(db)).byId);
+      return readNewJobDraft(db, newJobDraftKey(this.userId));
+    });
+  }
+
+  discardNewJobDraft(reviewed: NewJobDraft): Promise<
+    { state: 'cleared' | 'unavailable' } | { state: 'changed'; draft: NewJobDraft }
+  > {
+    return this.store.transaction(async db => {
+      if (!this.userId || !await ownsData(db, this.userId)) return { state: 'unavailable' };
+      const key = newJobDraftKey(this.userId);
+      const draft = await readNewJobDraft(db, key);
+      // Compare the site and issue as displayed, including directory updates.
+      if (draft && JSON.stringify(newJobDraftSchema.parse(draft)) !== JSON.stringify(newJobDraftSchema.parse(reviewed))) {
+        return { state: 'changed', draft };
       }
-      return draft;
+      await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [key]);
+      return { state: 'cleared' };
     });
   }
 

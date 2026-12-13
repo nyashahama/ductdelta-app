@@ -886,7 +886,10 @@ so that losing signal while typing does not move the form.
 A technician may change or clear an optional site before creating the job.
 Keep an unfinished New job form on the phone under its technician’s account.
 Restore the selected site and reported issue from Day or the + button, even
-after an offline restart. Confirm before starting over. Wait for the latest
+after an offline restart. Read from storage each time a form opens.
+Confirm before starting over. Recheck the account, draft, site and issue
+before clearing them. Show changes made since confirmation opened and
+let the technician review them before trying again. Wait for the latest
 site or issue on Back. If saving fails, keep the focused issue and Retry
 above the keyboard, separate from Create job. Allow Keep editing and retry
 or ask before leaving the latest edit behind. Leave any earlier draft intact.

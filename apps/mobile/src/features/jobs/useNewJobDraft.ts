@@ -14,6 +14,7 @@ export function useNewJobDraft(screen: 'day' | 'form') {
     queryKey: ['new-job-draft', user.id, screen],
     queryFn: () => cache.newJobDraft(),
     enabled: screen === 'form' || focused,
+    refetchOnMount: screen === 'form' ? 'always' : true,
     staleTime: screen === 'form' ? Infinity : 0,
     gcTime: 0, retry: false, networkMode: 'always',
   });
