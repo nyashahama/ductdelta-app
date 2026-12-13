@@ -7,7 +7,7 @@ import { listJobs } from '@/api/endpoints';
 import { describeError, recordUnavailable, retryableRead } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
-import { distinctJobs, visitEquipment, workday } from '@/features/jobs/day';
+import { distinctJobs, searchVisitDates, visitEquipment, workday } from '@/features/jobs/day';
 import { JobRow } from '@/features/jobs/JobRow';
 import { saveJobPage } from '@/features/jobs/jobPage';
 import { savedVisits, visitResults } from '@/features/jobs/jobSearch';
@@ -25,15 +25,13 @@ import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 import { useWorkTime } from '@/ui/useWorkTime';
 
-function Match({ job, term }: { job: JobListItem; term: string }) {
-  const { shortDate } = useWorkTime();
+function Match({ job, term, date }: { job: JobListItem; term: string; date: string }) {
   const detail = useListedJob(job);
   if (recordUnavailable(detail.error)) return null;
   const unit = visitEquipment(job, detail.data);
-  const date = shortDate(job.closed_at ?? job.opened_at).replaceAll(' ', '\u00a0');
   const model = equipmentName(unit);
   const matchedModel = model?.toLowerCase().includes(term.toLowerCase()) ? model : null;
-  const reference = [matchedModel, unit?.serial, unit?.site_address || job.draftAddress, job.external_ref, date]
+  const reference = [matchedModel, unit?.serial, unit?.site_address || job.draftAddress, job.external_ref, date.replaceAll(' ', '\u00a0')]
     .filter(Boolean).join(' · ');
   return <JobRow job={job} detail={detail.data} reference={reference}
     onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} />;
@@ -42,6 +40,7 @@ function Match({ job, term }: { job: JobListItem; term: string }) {
 export default function FindJob() {
   const params = useLocalSearchParams<{ scope?: string }>();
   const { user } = useSignedIn();
+  const clock = useWorkTime();
   const { width, fontScale } = useWindowDimensions();
   const scope = params.scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me';
   const { store, cache } = useData();
@@ -80,20 +79,22 @@ export default function FindJob() {
   const showingMatches = checking && !!matches.length;
   const loading = !settled || !local.loaded ||
     (offline ? saved.isPending : !!term && lookup.isPending && !showingMatches);
-  const { upcoming, history } = workday(matches);
   const count = `${matches.length}${lookup.hasNextPage ? '+' : ''}`;
   const matchLabel = matches.length === 1 && !lookup.hasNextPage ? '1 matching job' : count + ' matching jobs';
   if (local.failed) return <StorageUnavailable retry={local.retry} />;
   if (offline && saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
 
   const failed = settled && (!!access.refusal || (!offline && lookup.isError && !lookup.isFetchNextPageError));
+  const { upcoming, history } = workday(matches);
+  const results = loading || failed ? [] : [...upcoming, ...history];
+  const dates = searchVisitDates(results, clock);
   return (
     <View style={styles.root}>
       <TopBar title={scope === 'anyone' ? 'Search team jobs' : 'Search jobs'} />
       <View style={styles.content}>
         <SearchField input={input} label="Search jobs" placeholder={width / fontScale < 320 ? 'Site or serial' : 'Site, work order or fault'} testID="job-search"
           autoFocus value={search} maxLength={200} onChange={setSearch} />
-        <FlatList data={loading || failed ? [] : [...upcoming, ...history]} keyExtractor={item => item.id}
+        <FlatList data={results} keyExtractor={item => item.id}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={styles.list}
           ListHeaderComponent={<>
             {!offline && !failed && !loading && matches.length > 0 && <ResultsHeading variant="subhead" tone="secondary"
@@ -115,7 +116,7 @@ export default function FindJob() {
           ListFooterComponent={!offline && !failed && !loading && lookup.hasNextPage ?
             <Button label={lookup.isFetchNextPageError ? 'Retry loading more jobs' : 'Load more jobs'} variant="quiet"
               loading={lookup.isFetchingNextPage} onPress={() => void lookup.fetchNextPage()} /> : undefined}
-          renderItem={({ item }) => <Match job={item} term={term} />} />
+          renderItem={({ item }) => <Match job={item} term={term} date={dates.get(item.id)!} />} />
       </View>
     </View>
   );

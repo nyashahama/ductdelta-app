@@ -2,7 +2,7 @@ import type { JobDetail } from '@/api/schemas';
 
 import { workTime } from '@/ui/workTime';
 
-import { jobLabel, nextVisit, workday, resumeTarget, distinctJobs, visitReferences } from './day';
+import { jobLabel, nextVisit, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates } from './day';
 
 const visit: JobDetail = {
   id: 'visit', assigned_to: 'me', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
@@ -126,6 +126,27 @@ describe('visits with the same name', () => {
     const repeated = visitReferences([first, { ...first, id: 'again', opened_at: '2026-12-11T09:32:00Z' }], clock);
     expect(repeated.get(first.id)).toContain('08:00');
     expect(repeated.get('again')).toContain('11:32');
+  });
+
+  it('distinguishes same-day search hits by local time only where the identifying details match', () => {
+    const again = { ...first, id: 'again', opened_at: '2026-12-11T09:32:00Z' };
+    const later = { ...first, id: 'tomorrow', opened_at: '2026-12-11T22:25:00Z' };
+    const ordered = { ...first, id: 'ordered', external_ref: 'WO-72' };
+    expect(searchVisitDates([first], clock).get(first.id)).toBe('11 Dec 2026');
+    const dates = searchVisitDates([other, again, later, first, ordered], clock);
+    expect(dates.get(first.id)).toBe('Opened 11 Dec 2026, 08:00');
+    expect(dates.get('again')).toBe('Opened 11 Dec 2026, 11:32');
+    expect(dates.get('tomorrow')).toBe('12 Dec 2026');
+    expect(dates.get('ordered')).toBe('11 Dec 2026');
+    expect(dates.get(other.id)).toBe('11 Dec 2026');
+  });
+
+  it('distinguishes previous repairs by the time they finished on the company calendar', () => {
+    const earlier = { ...first, status: 'closed' as const, closed_at: '2026-12-11T23:12:00Z' };
+    const later = { ...earlier, id: 'later', closed_at: '2026-12-12T00:45:00Z' };
+    const dates = searchVisitDates([earlier, later], clock);
+    expect(dates.get(first.id)).toBe('Closed 12 Dec 2026, 01:12');
+    expect(dates.get('later')).toBe('Closed 12 Dec 2026, 02:45');
   });
 
   it('includes same-day history and avoids extra labels across different company dates', () => {

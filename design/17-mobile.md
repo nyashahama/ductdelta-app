@@ -731,7 +731,11 @@ Use a short offline heading so the first result is visible above the
 keyboard. Show the status beside the job name when it fits. Let longer
 statuses wrap, including the action waiting to send. Use the same colours
 as the job. Put identifying details before the fault preview. Show the
-make and model when they matched the search. On a narrow screen, give
+make and model when they matched the search. When the name, status,
+work order, address, serial and displayed day match, include the opening
+time in the company time zone on each result and in its accessible name.
+For past jobs use the time the job closed or was cancelled. Keep the same
+dates and times when searching saved jobs offline. On a narrow screen, give
 that space to the job details before decorative artwork. Back
 from the job restores the search. Each list can request more jobs in pages of 50.
 If a History, job search or manual search request is slow, show matching

@@ -71,23 +71,53 @@ export function jobLabel(job: JobListItem, detail?: JobDetail, online = false) {
   return { title, subtitle, state: changeLabel(job, online), site };
 }
 
-/** Only add a reference where visits share a heading. History already shows the day. */
-export function visitReferences(
-  jobs: JobListItem[], clock: Pick<ReturnType<typeof workTime>, 'dateTime' | 'shortDate'>,
-  { details, separateLines }: { details?: ReadonlyMap<string, JobDetail | undefined>; separateLines?: boolean } = {},
-) {
-  const separator = separateLines ? '\n' : ' · ';
+type VisitClock = Pick<ReturnType<typeof workTime>, 'dateTime' | 'shortDate'>;
+
+function visitGroups(jobs: JobListItem[], keyFor: (job: JobListItem) => string) {
   const groups = new Map<string, JobListItem[]>();
   for (const job of jobs) {
-    const title = jobLabel(job, details?.get(job.id)).title.toLowerCase().trim().replace(/\s+/g, ' ');
-    const key = job.closed_at ? `${clock.shortDate(job.closed_at)} · ${title}` : title;
+    const key = keyFor(job).trim().toLowerCase().replace(/\s+/g, ' ');
     const group = groups.get(key);
     if (group) group.push(job);
     else groups.set(key, [job]);
   }
+  return groups.values();
+}
+
+/** Search already lists the unit, work order and day. Add the time only
+ * when the technician could still mistake one call for another. */
+export function searchVisitDates(jobs: JobListItem[], clock: VisitClock) {
+  const dates = new Map<string, string>();
+  const groups = visitGroups(jobs, job => {
+    const unit = visitEquipment(job);
+    const date = clock.shortDate(job.closed_at ?? job.opened_at);
+    dates.set(job.id, date);
+    return JSON.stringify([job.status, date, jobLabel(job).title, unit?.serial,
+      unit?.site_address || job.draftAddress, job.external_ref]);
+  });
+  for (const group of groups) {
+    if (group.length < 2) continue;
+    for (const job of group) {
+      const label = job.closed_at ? jobStatusLook(job.status).label : 'Opened';
+      dates.set(job.id, label + ' ' + clock.dateTime(job.closed_at ?? job.opened_at));
+    }
+  }
+  return dates;
+}
+
+/** Only add a reference where visits share a heading. History already shows the day. */
+export function visitReferences(
+  jobs: JobListItem[], clock: VisitClock,
+  { details, separateLines }: { details?: ReadonlyMap<string, JobDetail | undefined>; separateLines?: boolean } = {},
+) {
+  const separator = separateLines ? '\n' : ' · ';
+  const groups = visitGroups(jobs, job => {
+    const title = jobLabel(job, details?.get(job.id)).title;
+    return job.closed_at ? `${clock.shortDate(job.closed_at)} · ${title}` : title;
+  });
 
   const result = new Map<string, string>();
-  for (const group of groups.values()) {
+  for (const group of groups) {
     if (group.length < 2) continue;
     const counts = new Map<string, number>();
     for (const job of group) {
