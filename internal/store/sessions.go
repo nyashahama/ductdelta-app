@@ -29,15 +29,24 @@ type StartSession struct {
 	PhotoKeys       []domain.UploadKey `json:"photo_keys,omitempty"`
 }
 
+// SessionEquipment identifies the unit on the original diagnosis.
+type SessionEquipment struct {
+	ID               domain.AssetID `json:"id"`
+	ManufacturerText string         `json:"manufacturer_text"`
+	ModelText        string         `json:"model_text"`
+	Serial           *string        `json:"serial,omitempty"`
+}
+
 type StoredSession struct {
-	ID        domain.SessionID     `json:"id"`
-	JobID     domain.JobID         `json:"job_id"`
-	Status    domain.SessionStatus `json:"status"`
-	CreatedAt time.Time            `json:"created_at"`
-	StepCount int                  `json:"step_count"`
-	Events    []domain.Event       `json:"events"`
-	State     domain.State         `json:"-"`
-	Pending   bool                 `json:"-"`
+	EquipmentAtStart *SessionEquipment    `json:"equipment_at_start,omitempty"`
+	ID               domain.SessionID     `json:"id"`
+	JobID            domain.JobID         `json:"job_id"`
+	Status           domain.SessionStatus `json:"status"`
+	CreatedAt        time.Time            `json:"created_at"`
+	StepCount        int                  `json:"step_count"`
+	Events           []domain.Event       `json:"events"`
+	State            domain.State         `json:"-"`
+	Pending          bool                 `json:"-"`
 }
 
 type SessionChange struct {
@@ -111,10 +120,42 @@ func (s *Sessions) Get(ctx context.Context, p auth.Principal, id domain.SessionI
 		if err := row.load(ctx, tx); err != nil {
 			return err
 		}
+		if row.Status == domain.SessionAbandoned {
+			row.EquipmentAtStart, err = sessionEquipmentAtStart(ctx, tx, p.TenantID, id)
+			if err != nil {
+				return err
+			}
+		}
 		result = row.StoredSession
 		return nil
 	})
 	return result, err
+}
+
+// A job can move to another unit after a diagnosis ends. Read only the
+// identifying label frozen at session start, never the wider prompt context
+// or a later reconstruction for a legacy session.
+func sessionEquipmentAtStart(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, id domain.SessionID) (*SessionEquipment, error) {
+	var equipment SessionEquipment
+	var asset string
+	err := tx.QueryRow(ctx, `
+		SELECT asset_id::text, context #>> '{nameplate,manufacturer}',
+		       context #>> '{nameplate,model}', context #>> '{nameplate,serial}'
+		  FROM session_prompt_contexts
+		 WHERE tenant_id=$1 AND session_id=$2 AND asset_id IS NOT NULL
+		   AND context->>'source'='session_start'`, tenant.String(), id.String()).
+		Scan(&asset, &equipment.ManufacturerText, &equipment.ModelText, &equipment.Serial)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	equipment.ID, err = domain.ParseAssetID(asset)
+	if err != nil {
+		return nil, err
+	}
+	return &equipment, nil
 }
 
 // Get and Replay use a consistent committed snapshot. A sync in progress

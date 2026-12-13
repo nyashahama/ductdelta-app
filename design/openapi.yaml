@@ -763,6 +763,15 @@ paths:
                   - type: object
                     required: [events]
                     properties:
+                      equipment_at_start:
+                        type: object
+                        description: Original unit on an abandoned diagnosis, when captured at session start.
+                        required: [id, manufacturer_text, model_text]
+                        properties:
+                          id: { $ref: '#/components/schemas/Id' }
+                          manufacturer_text: { type: string }
+                          model_text: { type: string }
+                          serial: { type: string }
                       events: { type: array, items: { $ref: '#/components/schemas/SessionEvent' } }
         '404': { $ref: '#/components/responses/Problem' }
   /v1/sessions/{id}/events:

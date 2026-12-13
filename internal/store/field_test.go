@@ -444,6 +444,7 @@ func TestFieldRelinkAfterWrongUnit(t *testing.T) {
 	f := openFieldTest(t)
 	ctx := t.Context()
 	id := createFixJob(t, f)
+	runSQL(t, ctx, f.owner, `UPDATE assets SET serial='ORIGINAL-017' WHERE id=(SELECT asset_id FROM jobs WHERE id=$1)`, id.String())
 	sid, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d06")
 	if _, err := f.sessions.Start(ctx, f.tech, store.StartSession{ID: sid, JobID: id, Symptom: "Fan stops", Source: "typed"}); err != nil {
 		t.Fatal(err)
@@ -477,6 +478,33 @@ func TestFieldRelinkAfterWrongUnit(t *testing.T) {
 		if err != nil || changed.AssetID == nil || *changed.AssetID != unit || changed.Version != job.Version+1 {
 			t.Fatalf("scan after abandonment: %+v, %v", changed, err)
 		}
+	}
+	original, err := f.sessions.Get(ctx, f.tech, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read struct {
+		Equipment map[string]string `json:"equipment_at_start"`
+	}
+	if err := json.Unmarshal(raw, &read); err != nil {
+		t.Fatal(err)
+	}
+	if len(read.Equipment) != 4 || read.Equipment["id"] != job.AssetID.String() ||
+		read.Equipment["manufacturer_text"] != "Trane" || read.Equipment["model_text"] != "YSC" ||
+		read.Equipment["serial"] != "ORIGINAL-017" {
+		t.Fatalf("ended diagnosis should identify the original unit only, got %v", read.Equipment)
+	}
+	if _, err := f.sessions.Get(ctx, f.other, sid); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign diagnosis: %v", err)
+	}
+	otherTech := f.lead
+	otherTech.Role = auth.Tech
+	if _, err := f.sessions.Get(ctx, otherTech, sid); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("other technician: %v", err)
 	}
 	// Picking an existing unit follows the same rule as scanning a new one.
 	patch := domain.JobUpdate{JobAction: domain.JobAction{ID: id, Version: job.Version + 1}, AssetID: job.AssetID}

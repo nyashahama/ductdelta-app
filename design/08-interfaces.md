@@ -122,6 +122,13 @@ the expectation under the session lock after recognizing exact retries.
 A changed result returns `409 invalid_transition` on direct writes and the
 corresponding item failure in a sync batch. Older clients may omit this field.
 
+For an abandoned diagnosis, `GET /v1/sessions/{id}` can return
+`equipment_at_start`. After checking session read access, return only the
+unit ID, make, model and available serial captured when the diagnosis
+started. A corrected job can point at another unit. Omit this field for
+older sessions with no original label, even if a later generation captured
+equipment details. Keep the rest of the model input private.
+
 `GET /v1/sessions/{id}/events/{event}/photos/{number}` returns an oriented
 JPEG or PNG with camera metadata removed. Number photos from 1, in the
 order of the symptom photos. A separate photo event has just photo 1.
