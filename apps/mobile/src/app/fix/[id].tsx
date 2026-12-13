@@ -7,6 +7,7 @@ import { useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
 import { ServiceSummary, useServiceSummary } from '@/features/fix/ServiceSummary';
 import { ReportUnit } from '@/features/fix/ReportUnit';
+import { ReportVisitLogs } from '@/features/fix/ReportVisitLogs';
 import { RepairDetails } from '@/features/fix/RepairDetails';
 import { splitRecheck } from '@/features/fix/recheck';
 import { RepairFields } from '@/features/fix/RepairFields';
@@ -165,6 +166,10 @@ export default function FixRecordScreen() {
             action={retryTranscript && <Button label="Retry transcript" variant="secondary" loading={session.isFetching} onPress={retryTranscript} />}>
             {transcriptError}
           </Banner>
+        ) : null}
+        {!recordUnavailable(asset.error) ? (
+          <ReportVisitLogs report={fix} userId={user.id}
+            permitted={equipment?.history.find(item => item.job_id === fix.job_id)?.can_open_job} />
         ) : null}
         {online && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title="Edit report" onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
         <SectionHeader title="Service summary" />

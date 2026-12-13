@@ -921,6 +921,10 @@ Identify the unit and work order when writing the repair. Give the full
 serial its own line when known. Keep the original unit on the receipt
 through reconnect. When reading or editing a completed report or viewing
 its transcript, use only the unit on that record if still accessible.
+Offer the assigned technician earlier visit logs from the completed report
+when the matching job still includes that report on that unit. Only include
+diagnoses that ended by the report time. A refusal in service history
+or on the job takes precedence over a saved copy or report authorship.
 Replace waiting status with the confirmed report or a link to the exact refusal. Never
 present a fresh form for another unit when that response arrives.
 A manual report opened directly can return to its job before submission
