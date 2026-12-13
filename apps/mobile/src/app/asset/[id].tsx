@@ -11,6 +11,7 @@ import { historyTarget, type SavedLinks } from '@/features/assets/historyTarget'
 import { PhotoModal, PhotoViewer } from '@/features/capture/PhotoViewer';
 import { issuePreview } from '@/features/jobs/day';
 import { useAsset, useSavedUnitLinks } from '@/features/jobs/queries';
+import { assetText, commonText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix } from '@/offline/outbox';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
@@ -52,9 +53,9 @@ function HistoryEntry({ item, full, saved, opened }: {
   const heading = full ? title : cause || title;
   const detail = [
     full && status.label !== heading && status.label,
-    'Opened ' + opened,
+    commonText.opened(opened),
     full && cause !== heading && cause,
-    reconnect && 'Reconnect for details',
+    reconnect && assetText.reconnectDetails,
   ].filter(Boolean).join('\n');
   function open() {
     if (target?.kind === 'report') {
@@ -98,15 +99,15 @@ export default function AssetScreen() {
     const times = distinctVisitTimes(history.map(item => ({ id: item.job_id, at: item.opened_at })), dateTime);
     return { history, times };
   }, [dateTime, entries, full]);
-  if (asset.isPending && !asset.data) return <Loading label="Loading unit" />;
+  if (asset.isPending && !asset.data) return <Loading label={assetText.loading} />;
   if (!asset.data || recordUnavailable(asset.error)) {
-    return <RecordUnavailable title="Unit not available" error={asset.error} retry={() => void asset.refetch()} />;
+    return <RecordUnavailable title={assetText.missing} error={asset.error} retry={() => void asset.refetch()} />;
   }
   const unit = asset.data;
-  const backLabel = full && (!canGoBack || fromVisit !== 'true') ? 'Back to unit'
-    : canGoBack ? 'Back to visit' : 'Back to Day';
+  const backLabel = full && (!canGoBack || fromVisit !== 'true') ? commonText.backToUnit
+    : canGoBack ? commonText.backToVisit : commonText.backToDay;
   const hasPlate = !!unit.nameplate_photo_key && !unit.nameplate_photo_key.startsWith(localRefPrefix);
-  const name = unit.model_text || equipmentName(unit) || 'Unit';
+  const name = unit.model_text || equipmentName(unit) || commonText.unit;
   const family = full ? equipmentName(unit) : unit.model_text && unit.manufacturer_text;
   const serviceHistory = () => router.push({ pathname: '/asset/[id]', params: { id, view: 'history' } });
   const header = (
@@ -114,42 +115,42 @@ export default function AssetScreen() {
       {!full && !hasPlate ? <Photo kind="unit" style={styles.photo} /> : null}
       <View style={styles.heading}>
         {family ? <Text variant="kicker" tone="action">{family}</Text> : null}
-        <Text variant={compact ? 'title2' : 'display'} accessibilityRole="header">{full ? 'Service history' : name}</Text>
+        <Text variant={compact ? 'title2' : 'display'} accessibilityRole="header">{full ? commonText.serviceHistory : name}</Text>
       </View>
       {unit._offline?.partial ? (
-        full && compact ? <Banner tone="offline">Saved visits only</Banner> :
-          <Banner tone="offline" title={full ? 'Saved visits' : 'Saved job details'}>Reconnect for full history.</Banner>
-      ) : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTimeInSentence(unit._offline.savedAt)}.`}</Banner> : null}
+        full && compact ? <Banner tone="offline">{assetText.savedOnly}</Banner> :
+          <Banner tone="offline" title={full ? assetText.savedVisits : assetText.savedDetails}>{assetText.reconnectHistory}</Banner>
+      ) : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{commonText.showSaved(relativeTimeInSentence(unit._offline.savedAt))}</Banner> : null}
       {saved && links.isError ? (
-        <Banner tone="info" title="Couldn’t check saved visits"
-          action={<Button label="Try again" variant="secondary" onPress={() => void links.refetch()} />}>
-          You can still read the summaries below.
+        <Banner tone="info" title={assetText.savedFailed}
+          action={<Button label={commonText.tryAgain} variant="secondary" onPress={() => void links.refetch()} />}>
+          {assetText.readSummaries}
         </Banner>
       ) : null}
       <View>
-        {full && unit.installed_on ? <Spec label="Installed" value={calendarDate(unit.installed_on, { year: 'always' })} /> : null}
-        <Spec label="Serial" value={unit.serial || 'Not recorded'} />
+        {full && unit.installed_on ? <Spec label={commonText.installed} value={calendarDate(unit.installed_on, { year: 'always' })} /> : null}
+        <Spec label={commonText.serial} value={unit.serial || commonText.notRecorded} />
         {!full ? (
           <>
             {hasPlate ? (
               <View style={styles.plate}>
                 {online ? (
-                  <Button label="View nameplate" icon="image-outline" variant="secondary" onPress={() => setPlate(unit.id)} />
-                ) : <Text tone="secondary" variant="subhead">Reconnect to view the nameplate.</Text>}
+                  <Button label={assetText.viewPlate} icon="image-outline" variant="secondary" onPress={() => setPlate(unit.id)} />
+                ) : <Text tone="secondary" variant="subhead">{assetText.reconnectPlate}</Text>}
               </View>
             ) : null}
-            {unit.site_name ? <Spec label="Location" value={unit.site_name} /> : null}
+            {unit.site_name ? <Spec label={commonText.location} value={unit.site_name} /> : null}
             <SiteAddress address={unit.site_address} />
-            {unit.refrigerant ? <Spec label="Refrigerant" value={unit.refrigerant} /> : null}
-            {unit.voltage ? <Spec label="Power supply" value={unit.voltage} /> : null}
-            <Spec label="Service manual" value={unit.has_manuals ? 'On file' : 'Unavailable'} onPress={unit.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: unit.id } }) : undefined} />
+            {unit.refrigerant ? <Spec label={commonText.refrigerant} value={unit.refrigerant} /> : null}
+            {unit.voltage ? <Spec label={commonText.powerSupply} value={unit.voltage} /> : null}
+            <Spec label={commonText.serviceManual} value={unit.has_manuals ? commonText.onFile : commonText.unavailable} onPress={unit.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: unit.id } }) : undefined} />
           </>
         ) : null}
       </View>
       {!full ? (
         <View style={styles.historyHeader}>
-          <Text variant="title3" accessibilityRole="header" style={styles.historyTitle}>Previous repairs</Text>
-          <Button label="Service history" variant="quiet" onPress={serviceHistory} />
+          <Text variant="title3" accessibilityRole="header" style={styles.historyTitle}>{assetText.previousRepairs}</Text>
+          <Button label={commonText.serviceHistory} variant="quiet" onPress={serviceHistory} />
         </View>
       ) : null}
     </View>
@@ -158,19 +159,19 @@ export default function AssetScreen() {
   return (
     <View style={styles.root}>
       <Stack.Screen options={{
-        title: full ? name : 'Equipment',
-        headerRight: full ? undefined : () => <IconButton icon="history" label="Service history" onPress={serviceHistory} />,
+        title: full ? name : commonText.equipment,
+        headerRight: full ? undefined : () => <IconButton icon="history" label={commonText.serviceHistory} onPress={serviceHistory} />,
       }} />
       <FlatList
         tabIndex={Platform.OS === 'web' ? 0 : undefined}
-        accessibilityLabel={Platform.OS === 'web' ? (full ? 'Service history' : 'Unit information') : undefined}
+        accessibilityLabel={Platform.OS === 'web' ? (full ? commonText.serviceHistory : assetText.details) : undefined}
         data={history}
         keyExtractor={(item) => item.job_id}
         ListHeaderComponent={header}
         renderItem={({ item }) => <HistoryEntry item={item} full={full} opened={times.get(item.job_id)!}
           saved={saved ? links.data ?? null : undefined} />}
         ItemSeparatorComponent={Divider}
-        ListEmptyComponent={<Text variant="callout" tone="secondary">{unit._offline?.partial ? 'No other visits saved on this phone.' : full ? 'No jobs on this unit yet.' : 'No previous repairs for this unit.'}</Text>}
+        ListEmptyComponent={<Text variant="callout" tone="secondary">{unit._offline?.partial ? assetText.noOtherSaved : full ? assetText.noJobs : assetText.noRepairs}</Text>}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
         refreshControl={(
           <RefreshControl refreshing={asset.isRefetching || (saved && links.isRefetching)}
@@ -187,7 +188,7 @@ export default function AssetScreen() {
       </ScreenFooter>
       {hasPlate && plate === unit.id ? (
         <PhotoModal close={closePlate}>
-          <PhotoViewer entry={{ assetId: unit.id }} title="Nameplate" close={closePlate} />
+          <PhotoViewer entry={{ assetId: unit.id }} title={commonText.nameplate} close={closePlate} />
         </PhotoModal>
       ) : null}
     </View>

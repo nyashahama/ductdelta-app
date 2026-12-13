@@ -4,6 +4,7 @@ import { StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'r
 import { listAssets } from '@/api/endpoints';
 import { equipmentSearchLimit, type Asset } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { assetText, commonText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { Button, color, Icon, PressableScale, radius, Sheet, space, Text } from '@/ui';
 import { SearchField } from '@/ui/SearchField';
@@ -21,17 +22,17 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
   const keyboardOpen = useKeyboardOpen();
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 300;
-  const scan = <Button label="Scan the nameplate instead" variant="ghost" icon="camera-outline" size="large" block onPress={onScan} />;
+  const scan = <Button label={assetText.scanInstead} variant="ghost" icon="camera-outline" size="large" block onPress={onScan} />;
   return (
     <Sheet
       visible={visible}
       fillHeight
       onClose={() => { setQ(''); onClose(); }}
-      title="Choose a unit"
+      title={assetText.chooseUnit}
       footer={keyboardOpen ? null : scan}
     >
-      <SearchField input={field} label="Search units" value={q} onChange={setQ} placeholder="Site or serial" maxLength={equipmentSearchLimit} testID="asset-search" />
-      {!q && !keyboardOpen ? <Text variant="footnote" tone="secondary">Search by site, address, make, model or serial.</Text> : null}
+      <SearchField input={field} label={assetText.searchUnits} value={q} onChange={setQ} placeholder={assetText.unitHint} maxLength={equipmentSearchLimit} testID="asset-search" />
+      {!q && !keyboardOpen ? <Text variant="footnote" tone="secondary">{assetText.findBy}</Text> : null}
       <DirectoryResults<Asset> name="assets" visible={visible} search={q}
         fetchPage={(term, cursor, signal) => listAssets(api, { q: term || undefined, cursor }, signal)}
         readSaved={term => cache.savedAssets(term)}
@@ -52,7 +53,7 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
             )}
             <View style={styles.text}>
               <Text variant={compact ? 'smallStrong' : 'bodyStrong'}>{equipmentName(asset)}</Text>
-              {asset.serial ? <Text variant="footnote">{`S/N ${asset.serial}`}</Text> : null}
+              {asset.serial ? <Text variant="footnote">{commonText.serialShort(asset.serial)}</Text> : null}
               {asset.site_name ? <Text variant="footnote" tone="secondary">{asset.site_name}</Text> : null}
               {asset.site_address ? <Text variant="footnote" tone="secondary">{asset.site_address}</Text> : null}
             </View>

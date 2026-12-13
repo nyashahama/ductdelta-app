@@ -1,6 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
+import { assetText } from '@/messages';
 import { color, Icon, IconButton, PressableScale, space, Text, touch, useToast } from '@/ui';
 
 /** Only hand an address to another app when the technician asks. */
@@ -14,26 +15,26 @@ export function SiteAddress({ address }: { address?: string | null }) {
     try {
       await Linking.openURL(prefix + encodeURIComponent(value));
     } catch {
-      toast('Couldn’t open Maps. Copy the address instead.', 'warning');
+      toast(assetText.mapsFailed, 'warning');
     }
   }
 
   async function copy() {
     const copied = await Clipboard.setStringAsync(value, { android: { isSensitive: true } }).catch(() => false);
-    if (copied) toast('Address copied');
-    else toast('Couldn’t copy. Hold the address to select it.', 'warning');
+    if (copied) toast(assetText.addressCopied);
+    else toast(assetText.copyFailed, 'warning');
   }
 
   return (
     <View style={styles.row}>
       <View style={styles.content}>
         <Text variant="callout" selectable>{value}</Text>
-        <PressableScale style={styles.link} accessibilityRole="button" accessibilityLabel={`Open in Maps, ${value}`} onPress={openMaps}>
+        <PressableScale style={styles.link} accessibilityRole="button" accessibilityLabel={assetText.openAddress(value)} onPress={openMaps}>
           <Icon name="map-marker-outline" size={20} tint={color.action.primary} />
-          <Text variant="smallStrong" tone="action" style={styles.label}>Open in Maps</Text>
+          <Text variant="smallStrong" tone="action" style={styles.label}>{assetText.openMaps}</Text>
         </PressableScale>
       </View>
-      <IconButton icon="content-copy" label="Copy address" tone="tinted" onPress={copy} />
+      <IconButton icon="content-copy" label={assetText.copyAddress} tone="tinted" onPress={copy} />
     </View>
   );
 }

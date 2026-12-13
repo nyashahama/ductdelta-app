@@ -23,6 +23,7 @@ import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
+import { assetText, commonText, syncText } from '@/messages';
 import type { Submission, UnitPreview } from '@/offline/outbox';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
@@ -71,7 +72,7 @@ export default function Identify() {
 
   async function read(photo: CapturedPhoto) {
     if (!online) {
-      review({ photo, photoKey: null, result: null, note: 'You are offline. Type the details from the nameplate. The photo sends with them.' });
+      review({ photo, photoKey: null, result: null, note: assetText.typeOffline });
       return;
     }
     const controller = new AbortController();
@@ -95,22 +96,22 @@ export default function Identify() {
         return;
       }
       haptics.warning();
-      review({ photo, photoKey: key, result: null, note: `${describeError(e)} Type the details from the nameplate instead.` });
+      review({ photo, photoKey: key, result: null, note: assetText.typeAfterError(describeError(e)) });
     }
   }
 
   if (!view) return blocked;
-  if (sites.isPending) return <Loading label="Checking site" />;
+  if (sites.isPending) return <Loading label={assetText.checkingSite} />;
   if (sites.isError && !sites.data) return <StorageUnavailable retry={() => void sites.refetch()} />;
 
   const camera = !capture ? null : capture.photo ? (
     <Reading photo={capture.photo} stage={stage} onCancel={cancelCapture} />
   ) : (
     <FramedCamera
-      title="Scan nameplate"
-      hint="Fit the full label inside the frame"
-      manualLabel={form ? 'Back to details' : 'Type the details'}
-      detail="DuctDelta reads the make, model and serial from a photo of the nameplate."
+      title={assetText.scan}
+      hint={assetText.fitLabel}
+      manualLabel={form ? assetText.backDetails : assetText.typeInstead}
+      detail={assetText.readDetails}
       aspect={1.61}
       layout="nameplate"
       onCaptured={(photo) => void read(photo)}
@@ -143,19 +144,19 @@ function Reading({ photo, stage, onCancel }: { photo: CapturedPhoto; stage: 'upl
   const line = useAnimatedStyle(() => ({ top: `${8 + sweep.value * 84}%` }));
   return (
     <View style={styles.reading}>
-      <Image source={{ uri: photo.previewUri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel="Nameplate photo" />
+      <Image source={{ uri: photo.previewUri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel={commonText.nameplatePhoto} />
       <View style={[StyleSheet.absoluteFill, styles.readingVeil]} />
       <Animated.View style={[styles.scanLine, line]} />
       <View style={[styles.readingBar, { paddingBottom: insets.bottom + space.xl }]}>
         <Animated.View key={stage} entering={FadeInDown.duration(240).reduceMotion(ReduceMotion.System)} style={styles.readingText}>
           <Text variant="title2" tone="inverse" align="center" accessibilityLiveRegion="polite">
-            {stage === 'upload' ? 'Sending photo…' : 'Reading the nameplate…'}
+            {stage === 'upload' ? assetText.uploading : assetText.readingLabel}
           </Text>
           <Text variant="callout" tone="inverse" align="center" style={styles.soft}>
-            {stage === 'upload' ? 'This takes a few seconds on a slow connection.' : 'Finding the make, model, serial and refrigerant.'}
+            {stage === 'upload' ? assetText.slowConnection : assetText.findingDetails}
           </Text>
         </Animated.View>
-        <Button label="Cancel" variant="secondary" onPress={onCancel} />
+        <Button label={commonText.cancel} variant="secondary" onPress={onCancel} />
       </View>
     </View>
   );
@@ -213,9 +214,9 @@ function Review({
       return null;
     }
     if (!read.value) {
-      return value ? null : 'Not found';
+      return value ? null : assetText.notFound;
     }
-    return read.confidence < confident && value === read.value ? 'Check this' : null;
+    return read.confidence < confident && value === read.value ? assetText.checkField : null;
   }
 
   async function assign(unit: UnitPreview, before: Submission['before'] = []) {
@@ -240,7 +241,7 @@ function Review({
         // photo again from a form that no longer owns its file.
         router.replace({ pathname: '/sync/attention', params: { change: mutation } });
       } else {
-        if (outcome.state === 'applied') toast('Unit added to the job');
+        if (outcome.state === 'applied') toast(assetText.unitAdded);
         dismiss();
       }
     } catch (e) {
@@ -278,41 +279,41 @@ function Review({
   const missing = !make.trim() ? 'manufacturer' : !model.trim() ? 'model' : null;
   const chooseSite = !missing && !site;
   const action = checking ? (
-    <Button label="Checking serial number" loading size="large" block onPress={save} />
+    <Button label={assetText.checkingSerial} loading size="large" block onPress={save} />
   ) : match ? (
-    <Button label="Review matching unit" size="large" block onPress={() => { Keyboard.dismiss(); setReviewedMatch(match); }} />
+    <Button label={syncText.reviewUnit} size="large" block onPress={() => { Keyboard.dismiss(); setReviewedMatch(match); }} />
   ) : missing ? (
-    <Button label={missing === 'manufacturer' ? 'Enter manufacturer' : 'Enter model'} icon="keyboard-outline"
+    <Button label={missing === 'manufacturer' ? assetText.enterMake : assetText.enterModel} icon="keyboard-outline"
       size="large" block onPress={() => (missing === 'manufacturer' ? makeInput : modelInput).current?.focus()} />
   ) : chooseSite ? (
     <SitePicker primary value={null} onChange={setSite} />
   ) : (
-    <Button label={photo ? 'Confirm equipment' : 'Save equipment'} size="large" block loading={saving} onPress={save} testID="save-unit" />
+    <Button label={photo ? assetText.confirm : assetText.save} size="large" block loading={saving} onPress={save} testID="save-unit" />
   );
   return (
     <View style={styles.reviewRoot}>
       <View style={[styles.reviewHeader, { paddingTop: insets.top + space.xs }]}>
-        <IconButton icon="arrow-left" label="Close" disabled={saving} onPress={dismiss} />
-        <Text variant="headline" align="center" style={styles.flex} numberOfLines={1}>{existing ? 'Equipment' : photo ? 'Nameplate' : (site?.name ?? 'Equipment')}</Text>
+        <IconButton icon="arrow-left" label={commonText.close} disabled={saving} onPress={dismiss} />
+        <Text variant="headline" align="center" style={styles.flex} numberOfLines={1}>{existing ? commonText.equipment : photo ? commonText.nameplate : (site?.name ?? commonText.equipment)}</Text>
         <View style={styles.spacer48} />
       </View>
       <Screen
         key={existing ? 'match' : 'form'}
         topInset={false}
-        scrollLabel={existing ? 'Matching unit details' : undefined}
+        scrollLabel={existing ? assetText.matchingDetails : undefined}
         footer={existing
-          ? <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
+          ? <Button label={syncText.useUnit} icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
           : action}
         secondaryAction={existing
-          ? <Button label="It is a different unit" variant="ghost" block disabled={saving} onPress={() => setReviewedMatch(null)} />
-          : <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={retake} disabled={saving} />}
+          ? <Button label={assetText.differentUnit} variant="ghost" block disabled={saving} onPress={() => setReviewedMatch(null)} />
+          : <Button label={photo ? commonText.retakePhoto : assetText.scan} variant="quiet" block onPress={retake} disabled={saving} />}
       >
-        <Text variant="display" accessibilityRole="header">{existing ? 'Is this the unit?' : photo ? 'Check the scan' : 'Enter unit details'}</Text>
-        {!existing && matched ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
+        <Text variant="display" accessibilityRole="header">{existing ? assetText.confirmMatch : photo ? assetText.checkScan : assetText.typeDetails}</Text>
+        {!existing && matched ? <Tag label={assetText.matched} tone="verified" icon="check" /> : null}
         {!existing && photo ? <NameplatePhoto uri={photo.previewUri} /> : null}
 
         {typed && result && Object.values(typed).some(value => value.trim()) ? (
-          <Banner tone="info">Your entries are unchanged. Check the details against the label.</Banner>
+          <Banner tone="info">{assetText.keptFields}</Banner>
         ) : null}
         {note ? <Banner tone="unverified">{note}</Banner> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
@@ -322,31 +323,31 @@ function Review({
             checkLabel={!!flag('manufacturer', make) || !!flag('serial', serial)} />
         ) : (
           <>
-            <TextField ref={makeInput} label="Manufacturer" returnKeyType="next" onSubmitEditing={() => modelInput.current?.focus()} value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
-            <TextField ref={modelInput} label="Model" value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
-            <TextField label="Serial number" value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="serial" />
+            <TextField ref={makeInput} label={commonText.manufacturer} returnKeyType="next" onSubmitEditing={() => modelInput.current?.focus()} value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
+            <TextField ref={modelInput} label={commonText.model} value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
+            <TextField label={commonText.serialNumber} value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="serial" />
             {match ? <Text variant="callout" tone="secondary">
-              {match.saved ? 'These details match a unit saved on this phone. Check its site before continuing.' : 'This manufacturer and serial number are on file. Review the unit or correct the details.'}
+              {match.saved ? assetText.matchSaved : assetText.matchOnline}
             </Text> : null}
             <View style={stacked ? styles.stacked : styles.pair}>
               <View style={!stacked && styles.flex}>
-                <TextField label="Refrigerant" value={refrigerant} onChangeText={setRefrigerant} flag={flag('refrigerant', refrigerant)} maxLength={20} autoCapitalize="characters" autoCorrect={false} placeholder="R-410A" />
+                <TextField label={commonText.refrigerant} value={refrigerant} onChangeText={setRefrigerant} flag={flag('refrigerant', refrigerant)} maxLength={20} autoCapitalize="characters" autoCorrect={false} placeholder={assetText.exampleGas} />
               </View>
               <View style={!stacked && styles.flex}>
-                <TextField label="Power supply" value={voltage} onChangeText={setVoltage} flag={flag('voltage', voltage)} maxLength={40} autoCorrect={false} placeholder="208-230/1/60" />
+                <TextField label={commonText.powerSupply} value={voltage} onChangeText={setVoltage} flag={flag('voltage', voltage)} maxLength={40} autoCorrect={false} placeholder={assetText.examplePower} />
               </View>
             </View>
             {result ? (
               matched ? (
-                <Banner tone="verified" icon="book-open-variant">{`Matches ${matched.manufacturer} ${matched.family} in the library`}</Banner>
+                <Banner tone="verified" icon="book-open-variant">{assetText.matchesLibrary(matched.manufacturer, matched.family)}</Banner>
               ) : (
                 <Banner tone="unverified" icon="book-off-outline">
-                  {result.equipment_model ? "Details changed. We’ll check the model when you save." : "No library match found"}
+                  {result.equipment_model ? assetText.matchLater : assetText.noMatch}
                 </Banner>
               )
             ) : null}
             {!chooseSite && <>
-              <SectionHeader title="Site" />
+              <SectionHeader title={commonText.site} />
               <SitePicker value={site} onChange={setSite} />
             </>}
           </>

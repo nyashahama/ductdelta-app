@@ -3,6 +3,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { describeError, NetworkError, retryableRead } from '@/api/errors';
+import { assetText, commonText } from '@/messages';
 import { cachedRead, type Cached } from '@/offline/cache';
 import { useListAccess } from '@/offline/useListAccess';
 import { useOnline } from '@/offline/network';
@@ -34,7 +35,7 @@ function SavedRows<T extends { id: string }>({ items, label, render }: {
     <>
       {items.slice(0, limit).map(item => <Fragment key={item.id}>{render(item)}</Fragment>)}
       {limit < items.length && (
-        <Button label={`More ${label}`} variant="ghost" block onPress={() => setLimit(previous => previous + savedBatchSize)} />
+        <Button label={assetText.more(label)} variant="ghost" block onPress={() => setLimit(previous => previous + savedBatchSize)} />
       )}
     </>
   );
@@ -44,7 +45,7 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
   const online = useOnline();
   const access = useListAccess(['directory', name]);
   const term = useDebounced(search.trim(), 250);
-  const label = name === 'sites' ? 'sites' : 'units';
+  const label = assetText.directoryLabel(name);
   const settled = term === search.trim();
   const query = useInfiniteQuery({
     queryKey: [name, 'lookup', term, online],
@@ -70,7 +71,7 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
     return <Text variant="callout" tone="danger">{describeError(access.refusal)}</Text>;
   }
   if (!settled || query.isPending || query.isRefetching) {
-    return <ActivityIndicator color={color.action.primary} accessibilityLabel={`Finding ${label}`} />;
+    return <ActivityIndicator color={color.action.primary} accessibilityLabel={assetText.finding(label)} />;
   }
   const error = access.refusal ?? query.error;
   const pages = error && !retryableRead(error) ? [] : query.data?.pages ?? [];
@@ -81,17 +82,17 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
       {saved && (
         <View style={styles.heading}>
           <Text variant="subhead" tone="secondary" accessibilityRole="header" style={styles.scope}>
-            {`${online ? '' : 'Offline · '}Saved ${label}`}
+            {assetText.saved(label, online)}
           </Text>
           {online && !error && (
-            <Button label="Retry full list" variant="quiet" onPress={() => void query.refetch()} />
+            <Button label={assetText.retryFull} variant="quiet" onPress={() => void query.refetch()} />
           )}
         </View>
       )}
       {!error && !items.size && (
         <Text variant="callout" tone="secondary">
-          {term ? `No ${saved ? 'saved ' : ''}${label} match “${term}”.` : `No ${saved ? 'saved ' : ''}${label} yet.`}
-          {!online ? ' Reconnect to search the full list.' : null}
+          {assetText.empty(label, saved, term)}
+          {!online ? assetText.reconnect : null}
         </Text>
       )}
       {saved ? <SavedRows key={term} items={[...items.values()]} label={label} render={render} /> :
@@ -99,12 +100,12 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
       {error ? (
         <>
           <Text variant="callout" tone="danger">
-            {error instanceof NetworkError ? `Could not load ${label}. Check your connection.` : describeError(error)}
+            {error instanceof NetworkError ? assetText.unavailable(label) : describeError(error)}
           </Text>
-          <Button label="Try again" variant="ghost" icon="refresh" onPress={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} />
+          <Button label={commonText.tryAgain} variant="ghost" icon="refresh" onPress={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} />
         </>
       ) : !saved && query.hasNextPage ? (
-        <Button label={`More ${label}`} variant="ghost" block loading={query.isFetchingNextPage}
+        <Button label={assetText.more(label)} variant="ghost" block loading={query.isFetchingNextPage}
           onPress={() => void query.fetchNextPage()} testID={`more-${name}`} />
       ) : null}
     </>

@@ -4,6 +4,7 @@ import { Keyboard, Modal, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ZoomableImage } from '@/features/library/ZoomableImage';
+import { assetText, commonText } from '@/messages';
 import { Banner, Button, color, Icon, PressableScale, Screen, space } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
 
@@ -13,11 +14,11 @@ export function NameplatePhoto({ uri, onEnlarge }: { uri: string; onEnlarge?: ()
   const [failed, setFailed] = useState(false);
   const close = () => setExpanded(false);
   if (failed) {
-    return <Banner tone="unverified">The photo could not be displayed. Check the details against the unit or retake the photo.</Banner>;
+    return <Banner tone="unverified">{assetText.imageFailed}</Banner>;
   }
   return (
     <>
-      <PressableScale style={styles.preview} accessibilityRole="button" accessibilityLabel="Enlarge nameplate photo"
+      <PressableScale style={styles.preview} accessibilityRole="button" accessibilityLabel={assetText.enlargeNameplate}
         onPress={() => { Keyboard.dismiss(); if (onEnlarge) onEnlarge(); else setExpanded(true); }}>
         <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain"
           onError={() => setFailed(true)} accessible={false} accessibilityLabel="" />
@@ -34,10 +35,10 @@ export function NameplatePhoto({ uri, onEnlarge }: { uri: string; onEnlarge?: ()
 export function NameplateDetail({ uri, close, onError }: { uri: string; close: () => void; onError: () => void }) {
   return (
     <GestureHandlerRootView style={styles.viewer}>
-      <TopBar title="Nameplate photo" onBack={close} />
+      <TopBar title={commonText.nameplatePhoto} onBack={close} />
       <Screen scroll={false} topInset={false} contentStyle={styles.content}
-        footer={<Button label="Back to equipment" size="large" block onPress={close} />}>
-        <ZoomableImage source={{ uri }} label="Nameplate photo" photo expanded onError={onError} />
+        footer={<Button label={assetText.backEquipment} size="large" block onPress={close} />}>
+        <ZoomableImage source={{ uri }} label={commonText.nameplatePhoto} photo expanded onError={onError} />
       </Screen>
     </GestureHandlerRootView>
   );

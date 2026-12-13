@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import type { Asset } from '@/api/schemas';
+import { assetText, commonText, syncText } from '@/messages';
 import { Banner, Card, color, space, Tag, Text } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
@@ -23,24 +24,24 @@ export function MatchingUnit({ unit, saved, site, model, photo, checkLabel }: Pr
   return (
     <View style={styles.details}>
       {differentModel ? (
-        <Banner tone="unverified" title="Check the model">
-          {`The model you entered is ${model.trim()}. The saved unit is ${unit.model_text}.`}
+        <Banner tone="unverified" title={assetText.checkModel}>
+          {assetText.differentModel(model.trim(), unit.model_text)}
         </Banner>
       ) : checkLabel ? (
-        <Banner tone="unverified">Check the make and serial against the label. The scan was uncertain.</Banner>
+        <Banner tone="unverified">{assetText.uncertain}</Banner>
       ) : null}
       <Card style={[styles.unit, (saved || !!differentModel || checkLabel) && styles.neutral]}>
         {saved
-          ? <Tag label="Saved on this phone" tone="unverified" icon="cloud-off-outline" />
-          : <Tag label="Already on file" tone="verified" icon="check-decagram" />}
+          ? <Tag label={syncText.savedOnPhone} tone="unverified" icon="cloud-off-outline" />
+          : <Tag label={assetText.onFile} tone="verified" icon="check-decagram" />}
         <Text variant="title3">{equipmentName(unit)}</Text>
         <Text variant="callout" tone="secondary" selectable>
-          {[unit.site_name, unit.serial ? `S/N ${unit.serial}` : null].filter(Boolean).join(' · ')}
+          {[unit.site_name, unit.serial ? commonText.serialShort(unit.serial) : null].filter(Boolean).join(' · ')}
         </Text>
         {unit.site_address ? <Text variant="callout" tone="secondary" selectable>{unit.site_address}</Text> : null}
         {specs ? <Text variant="callout" tone="secondary">{specs}</Text> : null}
         {site && (site.kind === 'new' || site.id !== unit.site_id) ? (
-          <Text variant="callout">This job will use the site on file instead of {[site.name, site.address].filter(Boolean).join(', ')}.</Text>
+          <Text variant="callout">{assetText.switchSite(site.name, site.address)}</Text>
         ) : null}
       </Card>
       {photo ? <NameplatePhoto uri={photo} /> : null}

@@ -4,6 +4,7 @@ import { Keyboard, StyleSheet, useWindowDimensions, View, type TextInputInstance
 import { listSites } from '@/api/endpoints';
 import type { Site } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { assetText, commonText } from '@/messages';
 import type { SiteChoice } from '@/offline/siteDrafts';
 import { useData } from '@/offline/DataProvider';
 import { Button, Card, color, Icon, PressableScale, radius, Sheet, space, Text, TextField } from '@/ui';
@@ -46,9 +47,9 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
 
   const siteActions = (
     <>
-      <Button label="New site" icon="plus" variant="ghost" size="large" block onPress={() => setCreating(true)} testID="new-site" />
+      <Button label={commonText.newSite} icon="plus" variant="ghost" size="large" block onPress={() => setCreating(true)} testID="new-site" />
       {value && onClear ? (
-        <Button label="Leave site blank" variant="quiet" block onPress={() => {
+        <Button label={assetText.leaveBlank} variant="quiet" block onPress={() => {
           setName('');
           setAddress('');
           onClear();
@@ -61,7 +62,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
   return (
     <>
       {value ? (
-        <Card tone="outline" onPress={disabled ? undefined : choose} accessibilityLabel={`Site: ${[value.name, value.address].filter(Boolean).join(', ')}. Change`} testID="site-chosen">
+        <Card tone="outline" onPress={disabled ? undefined : choose} accessibilityLabel={assetText.changeSite(value.name, value.address)} testID="site-chosen">
           <View style={styles.row}>
             {!tight ? (
               <View style={styles.icon}>
@@ -75,25 +76,25 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
                   {value.address}
                 </Text>
               ) : null}
-              {tight ? <Text variant="subhead" tone="action" style={styles.change}>Change</Text> : null}
+              {tight ? <Text variant="subhead" tone="action" style={styles.change}>{commonText.change}</Text> : null}
             </View>
-            {!tight ? <Text variant="subhead" tone="action" style={styles.change}>Change</Text> : null}
+            {!tight ? <Text variant="subhead" tone="action" style={styles.change}>{commonText.change}</Text> : null}
           </View>
         </Card>
       ) : (
-        <Button label="Choose site" disabled={disabled} icon="map-marker-plus-outline" variant={primary ? 'primary' : 'secondary'} size="large" block onPress={choose} testID="choose-site" />
+        <Button label={assetText.chooseSite} disabled={disabled} icon="map-marker-plus-outline" variant={primary ? 'primary' : 'secondary'} size="large" block onPress={choose} testID="choose-site" />
       )}
 
       <Sheet
         visible={open}
         fillHeight={!creating}
         onClose={close}
-        title={creating ? 'New site' : 'Choose site'}
-        subtitle={creating && !keyboardOpen ? 'Saved with the unit, even offline.' : undefined}
+        title={creating ? commonText.newSite : assetText.chooseSite}
+        subtitle={creating && !keyboardOpen ? assetText.saveOffline : undefined}
         footer={
           creating ? (
             <Button
-              label="Add site"
+              label={assetText.addSite}
               size="large"
               block
               disabled={!name.trim()}
@@ -110,12 +111,12 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
       >
         {creating ? (
           <>
-            <TextField label="Site name" value={name} onChangeText={setName} placeholder="e.g. Northgate Clinic" maxLength={200} autoFocus testID="site-name" />
-            <TextField label="Address" value={address} onChangeText={setAddress} placeholder="Street, city" maxLength={500} hint="Optional" testID="site-address" />
+            <TextField label={assetText.siteName} value={name} onChangeText={setName} placeholder={assetText.exampleSite} maxLength={200} autoFocus testID="site-name" />
+            <TextField label={commonText.address} value={address} onChangeText={setAddress} placeholder={assetText.addressHint} maxLength={500} hint={commonText.optional} testID="site-address" />
           </>
         ) : (
           <>
-            <SearchField input={input} label="Search sites" value={q} onChange={setQ} placeholder="Name or address" maxLength={200} testID="site-search" />
+            <SearchField input={input} label={assetText.findSites} value={q} onChange={setQ} placeholder={assetText.siteHint} maxLength={200} testID="site-search" />
             <DirectoryResults<Site> name="sites" visible={open} search={q}
               fetchPage={(term, cursor, signal) => listSites(api, term || undefined, cursor, signal)}
               readSaved={term => cache.savedSites(term)}
