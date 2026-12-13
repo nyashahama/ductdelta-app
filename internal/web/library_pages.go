@@ -30,6 +30,11 @@ button { justify-self: start; }
 :focus-visible { outline: 3px solid #16202b; outline-offset: 3px; }
 
 /* Managers open the upload and progress pages in the phone browser. */
+main > p:first-child { margin-top: 0; }
+main > p > a, .manual-fields fieldset > a, #manual-progress a {
+  display: inline-flex; align-items: center; min-height: 3rem; min-width: 3rem;
+  max-width: 100%; overflow-wrap: anywhere;
+}
 h1 { overflow-wrap: anywhere; font-size: clamp(1.5rem, 8.5vw, 2rem); line-height: 1.2; }
 #manual-progress { padding: 1rem; border-radius: 1rem; background: #e8efff; overflow-wrap: anywhere; }
 #manual-progress p { margin: 0; }

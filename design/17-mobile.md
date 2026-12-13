@@ -1144,7 +1144,8 @@ technician ask the lead for a missing manual. Leads and admins can open
 the PDF upload form at `/admin/documents/new` on the same service. Open
 it in the browser with its own sign-in. Do not include phone credentials,
 search terms or job details in the link. The upload and confirmation
-forms must fit a 320-pixel phone. Show the pending processing state
+forms must fit a 320-pixel phone. Keep links and model choices at least
+48 pixels wide and tall. Show the pending processing state
 separately from a manual being ready. When offline, explain how to
 recover saved pages without implying the online library is empty. Distinguish
 an empty model from an empty phone. From the Library preview or selected

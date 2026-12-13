@@ -1216,6 +1216,14 @@ def check_old_links(page):
         expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
 
+def check_manual_controls(web):
+    models = web.locator("[data-model-results] label")
+    expect(models.first).to_be_visible()
+    for control in [*web.get_by_role("link").all(), *models.all()]:
+        size = control.bounding_box()
+        assert size and min(size["width"], size["height"]) >= 48, (control.inner_text(), size)
+
+
 def check_manual_upload_link(viewer, team):
     step("upload a PDF for the right model through a separate manager sign-in")
     viewer.get_by_role("tab", name="Library").click()
@@ -1255,7 +1263,7 @@ def check_manual_upload_link(viewer, team):
         submit.scroll_into_view_if_needed()
         shot(web, "10e-web-upload")
         assert web.evaluate("document.documentElement.scrollWidth") <= web.viewport_size["width"], "the upload form overflows"
-        assert web.locator("[data-model-results] label").first.bounding_box()["height"] >= 48
+        check_manual_controls(web)
         audit(web, "web manual upload", external_script=True)
         submit.click()
         expect(web.get_by_role("heading", name=title, exact=True)).to_be_visible(timeout=WAIT)
@@ -1263,7 +1271,7 @@ def check_manual_upload_link(viewer, team):
         expect(web.locator("#manual-progress [role=status]")).to_have_text("Uploaded. Waiting for processing.")
         shot(web, "10f-web-uploaded")
         assert web.evaluate("document.documentElement.scrollWidth") <= web.viewport_size["width"], "manual details overflow"
-        assert web.locator("[data-model-results] label").first.bounding_box()["height"] >= 48
+        check_manual_controls(web)
         audit(web, "manual queued for processing", external_script=True)
     finally:
         web.close()
