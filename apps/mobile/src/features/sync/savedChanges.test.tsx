@@ -545,6 +545,39 @@ it('keeps the matching local site visible from a rejected job through discard wi
   expect(screen.getByText(/site choice/i)).toBeVisible();
 });
 
+const unitConflict = {
+  ...refusedCancel, id: 'setup', path: '/v1/assets', last_status_code: 409, seq: 6,
+  body_json: JSON.stringify({ id: 'provisional', manufacturer_text: 'Aurora', serial: 'Ac12', model_text: 'A24', site_id: 'officeSite' }),
+  server_current: JSON.stringify({ id: 'existing', site_id: 'laundry', version: 2, has_manuals: false,
+    manufacturer_text: 'AURORA', model_text: 'A20', serial: 'Ac12', site_name: 'West Laundry' }),
+};
+const heldLink = {
+  ...refusedCancel, id: 'link', seq: 7, method: 'PATCH', path: '/v1/jobs/office', if_match: '"3"',
+  body_json: JSON.stringify({ asset_id: 'provisional' }), last_status_code: 424, server_current: null,
+};
+
+it('opens the saved job from either half of a duplicate unit even when the held link is shown first', async () => {
+  mockRows.mockReturnValue({ rows: [heldLink, unitConflict], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  for (const id of ['setup', 'link']) {
+    const card = within(screen.getByTestId('attention-' + id));
+    expect(card.getByText(/Ac12/)).toBeVisible();
+    expect(card.queryByTestId('attention-retry')).toBeNull();
+    await fireEvent.press(card.getByRole('button', { name: 'View job' }));
+    expect(mockDismissTo).toHaveBeenLastCalledWith({ pathname: '/job/[id]', params: { id: 'office' } });
+  }
+  expect(mockDismissTo).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  { path: '/v1/jobs/elsewhere' }, { resource_id: 'other' }, { last_status_code: 403 },
+  { body_json: '{"asset_id":"different"}' }, { seq: 1 }, { method: 'POST' },
+])('does not infer the affected job from an unrelated refusal %j', async change => {
+  mockRows.mockReturnValue({ rows: [unitConflict, { ...heldLink, ...change }], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  expect(screen.queryByRole('button', { name: 'View job' })).toBeNull();
+});
+
 const priorRepair = {
   job_id: 'office', asset_id: 'unit', status: 'in_progress', confirmed_at: '2026-12-02T12:35:00Z',
   root_cause: 'Rattling cover', action: 'Secured cover',

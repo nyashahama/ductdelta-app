@@ -1,4 +1,6 @@
 import { useSiteDrafts } from '@/features/assets/siteDraft';
+import { commonText } from '@/messages';
+import { duplicateUnit } from '@/offline/duplicateUnit';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { useWorkTime } from '@/ui/useWorkTime';
 import { distinctVisitTimes } from '@/ui/workTime';
@@ -10,6 +12,7 @@ export type DisplayChange = {
   label: MutationLabel;
   site?: string;
   savedAt?: string;
+  unitJob?: string;
 };
 
 export function isNewJob(row: OutboxRow) {
@@ -22,18 +25,29 @@ export function useDisplayChanges(rows: OutboxRow[]): DisplayChange[] {
   const { dateTime } = useWorkTime();
   const sites = useSiteDrafts(rows.some(isNewJob));
   const counts = new Map<string, number>();
+  const duplicates = new Map<string, string>();
+  for (const row of rows) {
+    if (row.path !== '/v1/assets' || row.last_status_code !== 409) continue;
+    const pair = duplicateUnit(row.resource_id, rows);
+    if (!pair) continue;
+    const detail = [pair.entered.manufacturer_text, pair.entered.model_text].join(' ') + ' · ' + commonText.serialShort(pair.entered.serial);
+    duplicates.set(pair.create.id, detail);
+    duplicates.set(pair.link.id, detail);
+  }
   const changes = rows.map(row => {
     const label = describeMutation(row);
+    const detail = duplicates.get(row.id);
+    if (detail) label.detail = detail;
     // A site stays local until the technician links the unit. Never attach
     // it to a different job, or copy its address into a queue summary.
     const site = isNewJob(row) && !sites.isError && row.resource_id && parseBody(row).id === row.resource_id
       ? sites.data?.[row.resource_id]?.name : undefined;
     const group = JSON.stringify([label.title, site?.toLowerCase(), label.detail?.replace(/\s+/g, ' ').toLowerCase()]);
     counts.set(group, (counts.get(group) ?? 0) + 1);
-    return { row, label, site, group };
+    return { row, label, site, group, unitJob: detail ? row.resource_id : undefined };
   });
   const times = distinctVisitTimes(changes.flatMap(({ row, group }) =>
     counts.get(group) === 1 ? [] : [{ id: row.id, at: row.created_at, sequence: row.seq, group }]
   ), dateTime);
-  return changes.map(({ row, label, site }) => ({ row, label, site, savedAt: times.get(row.id) }));
+  return changes.map(({ row, label, site, unitJob }) => ({ row, label, site, unitJob, savedAt: times.get(row.id) }));
 }

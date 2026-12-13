@@ -1307,7 +1307,11 @@ and site fields the technician can compare. Explain how to preserve a
 queued report. A missing or mismatched record is not evidence of a
 duplicate. For a rejected job edit, only show comparable fields from
 the same job on a version conflict. Omit internal metadata and never
-display unreadable server data as plain text. Label manufacturer, model,
+display unreadable server data as plain text. When a refused creation
+is followed by a held selection for the same job and exact local unit,
+show the entered make, model and serial on both changes. Let the technician
+open the job from either one. Never use a server-supplied job ID for this
+link. Label manufacturer, model,
 serial number and work order as on the forms. Show the same job status
 as on Day. Keep serials and the technician's own words unchanged.
 

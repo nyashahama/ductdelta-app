@@ -56,7 +56,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   const saved = syncText.savedAt(savedAt || relativeTimeInSentence(row.created_at));
   const dependent = row.last_status_code === 424;
   const conflict = repairConflict(row);
-  const job = conflict ? row.resource_id : cancellationJob(row);
+  const job = item.unitJob ?? (conflict ? row.resource_id : cancellationJob(row));
   const said = serverMessage(row.last_error);
   const body = changeForDisplay(row);
   const endNote = row.path.endsWith('/abandon') && typeof body.note === 'string' && body.note.trim() ? body.note : null;
@@ -94,7 +94,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
           <Text variant="footnote" tone="muted">{saved}</Text>
         </View>
       </View>
-      <Text variant="body">{describeProblem(row)}</Text>
+      <Text variant="body">{item.unitJob ? dependent ? syncText.unitHeld : syncText.unitDuplicate : describeProblem(row)}</Text>
       <Button
         label={open ? commonText.hideDetails : commonText.showDetails}
         iconRight={open ? 'chevron-up' : 'chevron-down'}

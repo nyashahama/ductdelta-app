@@ -5,6 +5,8 @@ export const syncText = {
   },
   yes: 'yes',
   no: 'no',
+  unitDuplicate: 'A unit with this manufacturer and serial number is already on file. Compare both units before choosing one for the job.',
+  unitHeld: 'The new unit could not be saved. Check the matching unit before linking it to this job.',
   checkingSaved: 'Checking saved work',
   checkSaved: 'Check saved work',
   synced: 'Everything synced',
