@@ -143,4 +143,11 @@ export const commonText = {
   checkAgain: 'Check again',
   waitingConnection: 'Waiting for a connection',
   copyPartNumber: (part: string) => `Copy part number ${part}`,
+  backToRepair: 'Back to repair',
+  backToDiagnosis: 'Back to diagnosis',
+  save: 'Save',
+  delete: 'Delete',
+  manualPage: 'Manual page',
+  pastFix: 'Past fix',
+  showFewer: 'Show fewer',
 } as const;

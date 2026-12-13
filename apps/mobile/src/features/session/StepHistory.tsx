@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import type { Tenant } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
+import { commonText, mutationText, visitText } from '@/messages';
 import { Button, color, Icon, PressableScale, space, Text, touch } from '@/ui';
 import { quantityText, skipReasonLabels } from '@/ui/format';
 
@@ -12,19 +13,19 @@ import { VisitPhoto } from './VisitPhoto';
 
 export function responseText(response: Response | null, system?: Tenant['unit_system']): string {
   if (!response) {
-    return 'No answer';
+    return visitText.noAnswer;
   }
   switch (response.kind) {
     case 'reading':
       return quantityText(response.quantity, system);
     case 'answer':
-      return [response.choice, response.text].filter(Boolean).join(' · ') || 'Answered';
+      return [response.choice, response.text].filter(Boolean).join(' · ') || visitText.answered;
     case 'skip':
-      return `Skipped: ${skipReasonLabels[response.reason as keyof typeof skipReasonLabels] ?? response.reason}`;
+      return visitText.skipped(skipReasonLabels[response.reason as keyof typeof skipReasonLabels] ?? response.reason);
     case 'photo':
-      return 'Photo added';
+      return visitText.photoAdded;
     case 'voice':
-      return response.text ? `“${response.text}”` : 'Voice answer';
+      return response.text ? `“${response.text}”` : mutationText.voiceAnswer;
   }
 }
 
@@ -42,7 +43,7 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: {
   return (
     <View style={styles.root} testID="step-history">
       <Text variant="kicker" tone="secondary" accessibilityRole="header">
-        Earlier steps
+        {visitText.earlierSteps}
       </Text>
       {shown.map((step) => {
         const look = stepKindLook[step.card.kind];
@@ -66,11 +67,11 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: {
                   <Icon name={look.icon} size={16} tint={color.text.muted} />
                   <Text variant="bodyStrong" style={styles.value}>{responseText(effective, tenant.unit_system)}</Text>
                 </View>
-                {onCorrect && correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
+                {onCorrect && correctableSeq === step.card.seq ? <Button label={commonText.correct} variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
               </View>}
               {previous ? (
                 <Text variant="footnote" tone="secondary">
-                  {`Previously ${responseText(previous, tenant.unit_system)}`}
+                  {visitText.previous(responseText(previous, tenant.unit_system))}
                 </Text>
               ) : null}
             </View>
@@ -80,7 +81,7 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: {
       {answered.length > 2 ? (
         <PressableScale onPress={() => setOpen((o) => !o)} accessibilityRole="button" style={styles.more}>
           <Text variant="subhead" tone="action" style={styles.bold}>
-            {open ? 'Show fewer' : `Show all ${answered.length} steps`}
+            {open ? commonText.showFewer : visitText.showSteps(answered.length)}
           </Text>
           <Icon name={open ? 'chevron-up' : 'chevron-down'} size={20} tint={color.action.primary} />
         </PressableScale>

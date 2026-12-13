@@ -45,4 +45,7 @@ export const draftText = {
   changedReading: 'The draft changed. Reopen it to check the latest value.',
   removeFailed: 'Could not remove this draft. Try again.',
   delete: 'Delete this draft',
+  savedShort: 'Draft saved',
+  cannotCheck: 'Couldn’t check for a draft',
+  checkingReading: 'Checking for a draft',
 } as const;

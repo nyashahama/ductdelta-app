@@ -2,6 +2,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { Quantity, StoredStepCard } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
+import { draftText, readingText } from '@/messages';
 import { color, Icon, Text } from '@/ui';
 
 import { expectedIn, formatNumber, gaugeMark, preferredUnit, readingGauge, readingInputText, unitLabel } from './units';
@@ -76,12 +77,12 @@ export function ReadingInstrument({ card, reading, draft, saved, previous }: {
   const marker = gauge && gauge.marker !== null ? point(gauge.marker, 173) : null;
   const value = draft?.text ?? (reading ? readingInputText(reading.value) : '—');
   const unitSpace = unit ? 12 * unitLabel(unit).length * fontScale + 12 : 0;
-  const status = previous ? `Was ${previous}` : saved ? 'Draft saved' : null;
+  const status = previous ? readingText.was(previous) : saved ? draftText.savedShort : null;
 
   return (
     <View style={[styles.root, compact && styles.compact]} testID="step-card">
       <View style={styles.meta}>
-        <Text style={styles.code} chrome>{`${String(card.step_number).padStart(2, '0')} / TEST`}</Text>
+        <Text style={styles.code} chrome>{readingText.testCode(card.step_number)}</Text>
         {status ? <View style={[styles.inline, { maxWidth: '100%' }]}><Icon name="check-all" tint={dial.aqua} size={18} /><Text variant="subhead" style={styles.status}>{status}</Text></View> : null}
       </View>
       <Text variant="title1" align="center" tone="inverse" accessibilityRole="header" testID="step-title" style={[styles.title, compact && { fontSize: 24, lineHeight: 29 }]}>{card.title}</Text>
@@ -123,7 +124,7 @@ export function ReadingInstrument({ card, reading, draft, saved, previous }: {
           {gauge?.status ? <Text variant="subhead" tone="inverse" align="center" style={styles.bold}>{gauge.status}</Text> : null}
         </View>
       </View>}
-      {gauge ? <View style={[styles.inline, styles.expected]}><View style={styles.dot} /><Text variant="subhead" style={styles.light}>{`Expected ${rangeText(gauge.expected)}`}</Text></View> : null}
+      {gauge ? <View style={[styles.inline, styles.expected]}><View style={styles.dot} /><Text variant="subhead" style={styles.light}>{readingText.expectedValue(rangeText(gauge.expected))}</Text></View> : null}
     </View>
   );
 }
@@ -154,7 +155,7 @@ export function ExpectedReading({ card }: { card: StoredStepCard }) {
   const expected = card.expected && expectedIn(card.expected, preferredUnit(card.expected.unit, tenant.unit_system));
   return expected ? (
     <View style={expectedStyles.panel}>
-      <Text variant="kicker" style={styles.light}>Expected</Text>
+      <Text variant="kicker" style={styles.light}>{readingText.expected}</Text>
       <Text variant="display" tone="inverse" align="center">{rangeText(expected)}</Text>
     </View>
   ) : null;

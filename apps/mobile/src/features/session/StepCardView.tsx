@@ -3,17 +3,18 @@ import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import type { Citation, StoredStepCard } from '@/api/schemas';
+import { commonText, visitText } from '@/messages';
 import { Banner, color, Icon, PressableScale, radius, space, Text, touch, type IconName } from '@/ui';
 
 export const stepKindLook: Record<StoredStepCard['kind'], { label: string; icon: IconName }> = {
-  test: { label: 'Measure', icon: 'gauge' },
-  inspect: { label: 'Inspect', icon: 'eye-outline' },
-  ask: { label: 'Question', icon: 'comment-question-outline' },
-  conclude: { label: 'Conclusion', icon: 'flag-checkered' },
+  test: { label: visitText.measure, icon: 'gauge' },
+  inspect: { label: visitText.inspect, icon: 'eye-outline' },
+  ask: { label: visitText.question, icon: 'comment-question-outline' },
+  conclude: { label: visitText.conclusion, icon: 'flag-checkered' },
 };
 
 function citationLabel(citation: Citation): string {
-  return citation.label ?? (citation.source === 'page' ? 'Manual page' : 'Past fix');
+  return citation.label ?? (citation.source === 'page' ? commonText.manualPage : commonText.pastFix);
 }
 
 export function openCitation(citation: Citation) {
@@ -30,7 +31,7 @@ export function Citations({ card, compact = false, testIDPrefix }: { card: Store
     return compact ? null : (
       <View style={styles.sourceRow}>
         <Icon name="book-off-outline" size={18} tint={color.unverified.text} />
-        <Text variant="footnote" tone="unverified" style={styles.flex}>No manual page backs this step.</Text>
+        <Text variant="footnote" tone="unverified" style={styles.flex}>{visitText.noSource}</Text>
       </View>
     );
   }
@@ -42,7 +43,7 @@ export function Citations({ card, compact = false, testIDPrefix }: { card: Store
             <View key={`${citation.id}-${index}`} style={styles.sourceRow}>
               <Icon name="alert-circle-outline" size={20} tint={color.unverified.text} />
               <View style={styles.sourceText}>
-                <Text variant="subhead" tone="unverified">Source not confirmed</Text>
+                <Text variant="subhead" tone="unverified">{visitText.unconfirmed}</Text>
                 {!compact && citation.claim ? <Text variant="callout" tone="secondary">{citation.claim}</Text> : null}
               </View>
             </View>
@@ -81,7 +82,7 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
     <View style={styles.safety} accessibilityRole="alert" testID="safety">
       <View style={styles.safetyHeading}>
         <Icon name="shield-alert-outline" size={22} tint={color.safety.text} />
-        <Text variant="headline" tone="safety">Safety first</Text>
+        <Text variant="headline" tone="safety">{visitText.safety}</Text>
       </View>
       <View style={styles.safetyList}>
         {card.safety.map((line) => {
@@ -107,7 +108,7 @@ export function SafetyNote({ card }: { card: Pick<StoredStepCard, 'safety' | 'sa
         })}
         {card.safety_added_by_server ? (
           <Text variant="footnote" tone="safety">
-            Added by DuctDelta’s safety check.
+            {visitText.safetySource}
           </Text>
         ) : null}
       </View>
@@ -120,10 +121,10 @@ export function CardNotices({ card, includeSafety = true }: { card: StoredStepCa
     <>
       {includeSafety ? <SafetyNote card={card} /> : null}
       {card.unverified_claims ? (
-        <Banner tone="unverified" title="Check before you act">Part of this step is not confirmed by the manuals on file.</Banner>
+        <Banner tone="unverified" title={visitText.checkFirst}>{visitText.unverified}</Banner>
       ) : null}
       {card.escalation ? (
-        <Banner tone="info" icon="account-hard-hat-outline" title="Consider escalating">This may need a senior technician or the manufacturer’s support line.</Banner>
+        <Banner tone="info" icon="account-hard-hat-outline" title={visitText.escalate}>{visitText.mayNeedHelp}</Banner>
       ) : null}
     </>
   );
@@ -134,14 +135,14 @@ function ExampleDisplay() {
     <View style={styles.displayExample}>
       <View style={styles.controller}>
         <View style={styles.display}>
-          <Text style={styles.displayCaption}>CONTROLLER ALERT</Text>
-          <View style={styles.displayAlert}><Icon name="alert-outline" size={17} tint="#91F5D0" /><Text style={styles.displayMessage}>CHECK FILTER</Text></View>
+          <Text style={styles.displayCaption}>{visitText.controllerExample}</Text>
+          <View style={styles.displayAlert}><Icon name="alert-outline" size={17} tint="#91F5D0" /><Text style={styles.displayMessage}>{visitText.filterExample}</Text></View>
         </View>
         <View style={styles.keys}>
           {Array.from({ length: 5 }, (_, index) => <View key={index} style={styles.key} />)}
         </View>
       </View>
-      <Text variant="footnote" tone="secondary">Example display</Text>
+      <Text variant="footnote" tone="secondary">{visitText.exampleDisplay}</Text>
     </View>
   );
 }
@@ -153,7 +154,7 @@ export function StepCardView({ card, expected }: { card: StoredStepCard; expecte
       <CardNotices card={card} />
 
       <Text variant="kicker" tone="action" accessibilityRole="header" style={styles.kicker}>
-        {`${String(card.step_number).padStart(2, '0')}    /    ${look.label.toUpperCase()}`}
+        {visitText.stepLabel(card.step_number, look.label)}
       </Text>
       <Text variant="title1" testID="step-title" style={styles.title}>{card.title}</Text>
       <Text variant="body" tone="secondary">{card.instruction}</Text>

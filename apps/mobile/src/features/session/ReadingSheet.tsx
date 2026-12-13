@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
+import { commonText, draftText, readingText } from '@/messages';
 import { Banner, Button, Chip, color, haptics, Icon, IconButton, PressableScale, Text } from '@/ui';
 
 import { rangeText } from './ReadingInstrument';
@@ -13,7 +14,7 @@ import { CardNotices, Citations } from './StepCardView';
 import { allUnits, checkReading, compatibleUnits, formatNumber, maxReadingDigits, parseReading, preferredUnit, pressKey, readingGauge, readingInputText, unitLabel } from './units';
 
 const keyRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['sign', '0', '.']] as const;
-const keyNames: Record<string, string> = { sign: 'Plus or minus', '.': 'Decimal point' };
+const keyNames: Record<string, string> = { sign: readingText.plusMinus, '.': readingText.decimalPoint };
 
 // The keypad captures its initial digits once. A busy store does not mean
 // there is no draft, even after the rest of the visit has opened.
@@ -23,11 +24,11 @@ export function EnterReading({ status, open, retry }: {
   retry: () => void;
 }) {
   if (status === 'error') return <>
-    <Banner tone="danger" title="Couldn’t check for a draft">Check again before entering a value so you don’t lose a saved reading.</Banner>
+    <Banner tone="danger" title={draftText.cannotCheck}>{readingText.checkDraftFirst}</Banner>
     <Button label="Check again" icon="refresh" size="large" block onPress={retry} />
   </>;
   const checking = status === 'pending';
-  return <Button label={checking ? 'Checking for a draft' : 'Enter reading'} disabled={checking}
+  return <Button label={checking ? draftText.checkingReading : readingText.enterReading} disabled={checking}
     iconRight={checking ? undefined : 'arrow-right'} size="large" block onPress={open} testID="enter-reading" />;
 }
 
@@ -88,8 +89,8 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   // At large text the separate row can put the decimal key behind Record.
   const largeText = short && fontScale > 1.15;
   const inlineUnit = largeText && !fixedUnit;
-  const backLabel = help ? 'Close reading help' : inlineUnit && choosing ? 'Close unit choices'
-    : fixedUnit ? 'Back to repair' : 'Back to diagnosis';
+  const backLabel = help ? readingText.closeHelp : inlineUnit && choosing ? readingText.closeUnits
+    : fixedUnit ? commonText.backToRepair : commonText.backToDiagnosis;
   // At large text sizes or in a shallow window the display must also scroll.
   const pinned = available >= 470 && fontScale <= 1.35;
   const maxFont = largeText ? 26 : tight ? 38 : short ? 42 : compact ? 60 : 78;
@@ -98,8 +99,8 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   const measurement = `${text} ${unitLabel(unit)}`;
   const shortAction = (largeText && (measurement.length > 6 || width / fontScale < 205))
     || (measurement.length > 14 && width / fontScale < 370);
-  const verb = check.kind === 'impossible' ? 'Invalid' : title ? 'Save' : 'Record';
-  const action = value === null || shortAction ? `${verb} reading` : `${verb}${check.kind === 'impossible' ? ' ·' : ''} ${measurement}`;
+  const verb = check.kind === 'impossible' ? readingText.invalid : title ? commonText.save : readingText.recordVerb;
+  const action = value === null || shortAction ? readingText.action(verb) : readingText.actionValue(verb, measurement, check.kind === 'impossible');
 
   function change(next: string, nextUnit: Unit) {
     latest.current = { text: next, unit: nextUnit, confirmed: false };
@@ -136,7 +137,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   // point under a gloved finger can change the order of magnitude.
   const statusWidth = short && !stacked ? Math.floor((width - 64) * 0.42) : undefined;
   const abbreviated = statusWidth && gauge?.status && gauge.status.length * 7.5 * fontScale > statusWidth - 17;
-  const comparison = abbreviated ? (gauge.result === 'below' ? 'Low' : gauge.result === 'above' ? 'High' : 'In range') : gauge?.status;
+  const comparison = abbreviated ? (gauge.result === 'below' ? readingText.low : gauge.result === 'above' ? readingText.high : readingText.inRange) : gauge?.status;
   const status = gauge ? (
     <View style={[styles.status, statusWidth ? { width: statusWidth, justifyContent: 'flex-end' } : null, { minHeight: Math.max(tight ? 20 : 24, Math.ceil((short ? 17 : 20) * fontScale) + 1) }]}>
       {gauge.status && <>
@@ -150,25 +151,25 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
     <View style={[styles.instrument, compact && styles.compactInstrument, short && styles.shortInstrument, tight && styles.tightInstrument]}>
       <View style={[styles.context, stacked && styles.stacked]}>
         {!short && context ? <Text style={styles.code} numberOfLines={1}>{context}</Text> : null}
-        {gauge ? <Text variant="footnote" style={styles.light}>{`${rangeText(gauge.expected)} expected`}</Text> : null}
+        {gauge ? <Text variant="footnote" style={styles.light}>{readingText.rangeExpected(rangeText(gauge.expected))}</Text> : null}
         {short && status}
       </View>
       <View style={styles.display}>
         <View style={styles.amount} onLayout={({ nativeEvent }) => setValueWidth(nativeEvent.layout.width)}>
           <Text variant="display2" tone="inverse" style={[styles.value, { fontSize, lineHeight: largeText ? 32 : maxFont + 10, letterSpacing: -fontSize * 0.05 }]}
-            numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite" accessibilityLabel={text || 'No reading entered'} testID="reading-value">
+            numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite" accessibilityLabel={text || readingText.empty} testID="reading-value">
             {text || '—'}
           </Text>
           {inlineUnit && !help ? (
             <PressableScale style={styles.unitPicker} accessibilityRole="button"
-              accessibilityLabel={`Change unit, ${unitLabel(unit)}`} accessibilityState={{ expanded: choosing }}
+              accessibilityLabel={readingText.changeUnit(unitLabel(unit))} accessibilityState={{ expanded: choosing }}
               onPress={() => { setChoosing(!choosing); setShowAll(false); }}>
               <Text variant="headline" tone="inverse">{unitLabel(unit)}</Text>
               <Icon name={choosing ? 'chevron-up' : 'chevron-down'} size={18} tint={color.text.inverse} />
             </PressableScale>
           ) : <Text variant="title2" style={styles.light}>{unitLabel(unit)}</Text>}
         </View>
-        {!help && <PressableScale onPress={() => press('back')} accessibilityRole="button" accessibilityLabel="Delete" style={[styles.delete, tight && styles.tightDelete]} testID="key-back">
+        {!help && <PressableScale onPress={() => press('back')} accessibilityRole="button" accessibilityLabel={commonText.delete} style={[styles.delete, tight && styles.tightDelete]} testID="key-back">
           <Icon name="backspace-outline" size={24} tint={color.text.inverse} />
         </PressableScale>}
       </View>
@@ -187,17 +188,17 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
             <View style={styles.heading}>
               <Text variant={largeText ? 'smallStrong' : 'headline'} align="center" accessibilityRole="header" numberOfLines={largeText && available >= 525 ? 3 : 2}
                 aria-hidden={!!retrySave && !help} style={retrySave && !help ? { opacity: 0 } : undefined}
-                accessibilityLabel={help ? 'Reading help' : title ?? card.title}>
-                {help ? 'Reading help' : title ?? (largeText && available < 510 ? `Step ${card.step_number}` : card.title)}
+                accessibilityLabel={help ? readingText.help : title ?? card.title}>
+                {help ? readingText.help : title ?? (largeText && available < 510 ? commonText.step(card.step_number) : card.title)}
               </Text>
-              {retrySave && !help && <PressableScale accessibilityRole="button" accessibilityLabel="Retry saving draft"
-                accessibilityLiveRegion="assertive" accessibilityHint="The latest reading is not saved."
+              {retrySave && !help && <PressableScale accessibilityRole="button" accessibilityLabel={draftText.retrySaving}
+                accessibilityLiveRegion="assertive" accessibilityHint={readingText.latestUnsaved}
                 onPress={() => { if (latest.current === entry) retrySave(); }} style={[StyleSheet.absoluteFill, styles.retry]}>
-                <Text variant="smallStrong" tone="danger" chrome align="center">Not saved · Retry</Text>
+                <Text variant="smallStrong" tone="danger" chrome align="center">{readingText.retryUnsaved}</Text>
               </PressableScale>}
             </View>
             {help ? <View style={styles.spacer} /> :
-              <IconButton icon="help-circle-outline" label="Reading help" onPress={() => setHelp(true)} />}
+              <IconButton icon="help-circle-outline" label={readingText.help} onPress={() => setHelp(true)} />}
           </View>
           {pinned && <View style={[styles.pinned, compact && styles.compactPinned]}>{instrument}</View>}
           <ScrollView key={help ? 'help' : 'input'} ref={scroller} contentContainerStyle={[styles.content, compact && styles.compactContent, short && styles.shortContent, tight && styles.tightContent]} keyboardShouldPersistTaps="handled" bounces={false}>
@@ -216,7 +217,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
                   </PressableScale>
                 ))}
                 <PressableScale onPress={() => setShowAll((open) => !open)} accessibilityRole="button" accessibilityState={{ expanded: showAll }} style={[styles.unit, tight && styles.tightControl, incompatible && styles.selected]}>
-                  <Text variant="subhead" tone={incompatible ? 'inverse' : 'secondary'} style={styles.strong}>{incompatible ? unitLabel(unit) : 'Other unit'}</Text>
+                  <Text variant="subhead" tone={incompatible ? 'inverse' : 'secondary'} style={styles.strong}>{incompatible ? unitLabel(unit) : readingText.otherUnit}</Text>
                 </PressableScale>
               </View>}
               {showAll && (!inlineUnit || choosing) ? (
@@ -226,7 +227,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
                   ))}
                 </View>
               ) : null}
-              {incompatible ? <Text variant="callout" tone="danger" accessibilityRole="alert">{`This step needs ${units.map(unitLabel).join(' or ')}. Select the unit shown on your meter or add a note instead.`}</Text> : null}
+              {incompatible ? <Text variant="callout" tone="danger" accessibilityRole="alert">{readingText.needsUnit(units.map(unitLabel))}</Text> : null}
               <View style={[styles.pad, compact && { paddingTop: 0, gap: tight ? 3 : short ? 4 : 6 }]}>
                 {keyRows.map((row) => (
                   <View style={styles.keyRow} key={row[0]}>
@@ -240,7 +241,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
               </View>
               {check.kind === 'impossible' ? (
                 <Text variant="callout" tone="danger" testID="reading-impossible">
-                  {`That is not a possible ${unitLabel(unit)} reading (${formatNumber(check.range[0])} to ${formatNumber(check.range[1])}).`}
+                  {readingText.impossible(unitLabel(unit), formatNumber(check.range[0]), formatNumber(check.range[1]))}
                 </Text>
               ) : null}
               {check.kind === 'unusual' && !unchanged ? (
@@ -248,8 +249,8 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
                   onLayout={({ nativeEvent }) => { warningTop.current = nativeEvent.layout.y; }} testID="confirm-out-of-range">
                   <Icon name={confirmed ? 'checkbox-marked' : 'checkbox-blank-outline'} size={24} tint={color.unverified.text} />
                   <View style={styles.flex}>
-                    <Text variant="bodyStrong" tone="unverified">Unusual for HVAC work</Text>
-                    <Text variant="footnote" tone="unverified">{`Usually ${formatNumber(check.range[0])} to ${formatNumber(check.range[1])} ${unitLabel(unit)}. Check ${text} ${unitLabel(unit)} on the meter, then tick to record it anyway.`}</Text>
+                    <Text variant="bodyStrong" tone="unverified">{readingText.unusual}</Text>
+                    <Text variant="footnote" tone="unverified">{readingText.usual(unitLabel(unit), formatNumber(check.range[0]), formatNumber(check.range[1]), text)}</Text>
                   </View>
                 </PressableScale>
               ) : null}
@@ -258,13 +259,13 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
           </ScrollView>
           <View style={[styles.footer, compact && { paddingHorizontal: 16, paddingTop: tight ? 3 : 6 }]}>
             {help ?
-              <Button label="Back to keypad" icon="keyboard-outline" size="large" style={tight && styles.tightControl} block onPress={back} /> :
+              <Button label={readingText.backToKeypad} icon="keyboard-outline" size="large" style={tight && styles.tightControl} block onPress={back} /> :
               check.kind === 'unusual' && !confirmed && !unchanged ?
-                <Button label={largeText ? 'Check value' : 'Check unusual value'} iconRight="arrow-down" variant="secondary" size="large" style={tight && styles.tightControl} block
+                <Button label={largeText ? readingText.checkValue : readingText.checkUnusual} iconRight="arrow-down" variant="secondary" size="large" style={tight && styles.tightControl} block
                   onPress={() => scroller.current?.scrollTo({ y: warningTop.current, animated: false })} /> :
               <Button
                 style={tight && styles.tightControl}
-                label={check.kind === 'invalid' ? `Use up to ${maxReadingDigits} digits` : action}
+                label={check.kind === 'invalid' ? readingText.digitLimit(maxReadingDigits) : action}
                 accessibilityHint={shortAction && value !== null ? measurement : undefined}
                 iconRight={canSubmit ? 'arrow-right' : undefined}
                 size="large"
