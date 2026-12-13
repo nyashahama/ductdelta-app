@@ -1785,9 +1785,21 @@ components:
       properties:
         asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
         session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
+        ended_diagnoses:
+          type: array
+          description: All abandoned visits on the job, newest end first. Omitted when empty.
+          items: { $ref: '#/components/schemas/EndedDiagnosis' }
         fix_record_id: { $ref: '#/components/schemas/NullableId', description: Latest confirmed fix record on this job. }
         fix_record_ids: { type: array, items: { $ref: '#/components/schemas/Id' }, description: 'All fix records on this job, newest first (multiple when reopened).' }
 
+    EndedDiagnosis:
+      type: object
+      required: [id, job_id, ended_at, reason]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        job_id: { $ref: '#/components/schemas/Id' }
+        ended_at: { $ref: '#/components/schemas/Timestamp' }
+        reason: { type: string, enum: [fixed_without_app, wrong_asset, escalated, other, idle_timeout, ''] }
     SessionStatus:
       type: string
       enum: [active, concluded, closed, abandoned]

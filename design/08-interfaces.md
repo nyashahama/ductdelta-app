@@ -52,6 +52,11 @@
 - `GET /v1/jobs?include=details` adds a `details` object to each job on
   the same scoped page. It includes the unit, current or latest session
   header and confirmed report IDs, newest first, as in `GET /v1/jobs/{id}`.
+  When present, `ended_diagnoses` lists confirmed abandoned visits on that
+  job, newest end first. Include only the session and job IDs, end time and
+  reason code. Read the log through the authorized session endpoint. Starting
+  another visit or closing the job keeps earlier logs reachable. Read the
+  job, current diagnosis and earlier visits from one consistent snapshot.
   Apply assignment and tenant checks before looking up related records.
   Without this parameter the endpoint returns the compact list as before.
 - Mobile sends `X-App-Version`. Below the minimum supported version the server returns

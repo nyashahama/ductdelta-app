@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -520,9 +521,103 @@ func TestFieldRelinkAfterWrongUnit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	detail, err := f.app.JobDetail(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second start must not orphan the confirmed log on individual or cached workday reads.
+	rows, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Limit: 10, Details: true})
+	if err != nil || len(rows) != 1 || rows[0].Details == nil {
+		t.Fatalf("refreshed workday = %+v, %v", rows, err)
+	}
+	for _, links := range []domain.JobLinks{detail.JobLinks, *rows[0].Details} {
+		if links.Session == nil || links.Session.ID != next || links.Session.Status != domain.SessionActive {
+			t.Fatalf("wrong resumable diagnosis: %+v", links.Session)
+		}
+		wire, err := json.Marshal(links)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var index struct {
+			Ended []map[string]string `json:"ended_diagnoses"`
+		}
+		if err := json.Unmarshal(wire, &index); err != nil {
+			t.Fatal(err)
+		}
+		if len(index.Ended) != 1 || len(index.Ended[0]) != 4 || index.Ended[0]["id"] != sid.String() ||
+			index.Ended[0]["job_id"] != id.String() || index.Ended[0]["reason"] != "wrong_asset" ||
+			index.Ended[0]["ended_at"] != original.Events[len(original.Events)-1].CreatedAt.UTC().Format(time.RFC3339Nano) {
+			t.Fatalf("missing or overexposed ended diagnosis: %+v", index.Ended)
+		}
+	}
+	if _, err := f.app.JobDetail(ctx, otherTech, id); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("other technician read job log index: %v", err)
+	}
+	if rows, err := f.app.Jobs(ctx, f.other, domain.JobFilter{Limit: 10, Details: true}); err != nil || len(rows) != 0 {
+		t.Fatalf("foreign job log index = %+v, %v", rows, err)
+	}
 	patch.Version, patch.AssetID = job.Version, &unit
 	if _, err := f.app.UpdateJob(ctx, f.tech, patch); !errors.Is(err, domain.ErrInvalidTransition) {
 		t.Fatalf("changed unit during second diagnosis: %v", err)
+	}
+}
+
+// End the diagnosis on a separate runtime connection immediately after the
+// reader gets its current session. No sleeps or race-dependent assertions.
+type afterHeader struct {
+	done func()
+}
+
+type fieldQueryKey struct{}
+
+func (*afterHeader) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(q.SQL, "-- name: FieldJobSessionHeaders ") {
+		return context.WithValue(ctx, fieldQueryKey{}, true)
+	}
+	return ctx
+}
+
+func (h *afterHeader) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryEndData) {
+	if ctx.Value(fieldQueryKey{}) == true && q.Err == nil && h.done != nil {
+		done := h.done
+		h.done = nil
+		done()
+	}
+}
+
+func TestFieldVisitIndexDuringEnd(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	sid, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d06")
+	if _, err := f.sessions.Start(ctx, f.tech, store.StartSession{ID: sid, JobID: id, Symptom: "Fan stops", Source: "typed"}); err != nil {
+		t.Fatal(err)
+	}
+	var endErr error
+	tracer := &afterHeader{done: func() {
+		eid, _ := domain.ParseEventID("01999724-7596-7707-8a20-fd53f31d5d07")
+		_, endErr = f.sessions.Append(ctx, f.tech, sid, domain.Event{ID: eid, Kind: domain.EventAbandoned, Payload: []byte(`{"v":1,"reason":"other"}`)})
+	}}
+	config := f.pool.Config()
+	config.ConnConfig.Tracer = tracer
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	reader := app.NewField(store.NewField(pool))
+	current, err := reader.JobDetail(ctx, f.tech, id)
+	if err != nil || tracer.done != nil || endErr != nil {
+		t.Fatalf("concurrent read %v, end ran %t with error %v", err, tracer.done == nil, endErr)
+	}
+	if current.Session == nil || current.Session.Status != domain.SessionActive || len(current.EndedDiagnoses) != 0 {
+		t.Fatalf("mixed two versions of the same visit: %+v, %+v", current.Session, current.EndedDiagnoses)
+	}
+	rows, err := reader.Jobs(ctx, f.tech, domain.JobFilter{Limit: 10, Details: true})
+	if err != nil || len(rows) != 1 || rows[0].Details == nil || rows[0].Details.Session == nil ||
+		rows[0].Details.Session.Status != domain.SessionAbandoned || len(rows[0].Details.EndedDiagnoses) != 1 ||
+		rows[0].Details.EndedDiagnoses[0].ID != sid {
+		t.Fatalf("next refresh did not see the whole ending: %+v, %v", rows, err)
 	}
 }
 

@@ -83,6 +83,19 @@ SELECT DISTINCT ON (s.job_id) s.id, s.job_id, s.status, s.created_at,
 FROM sessions s WHERE s.job_id = ANY(sqlc.arg(job_ids)::uuid[])
 ORDER BY s.job_id, (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC;
 
+-- name: FieldJobEndedDiagnoses :many
+SELECT s.job_id, s.id, ending.created_at AS ended_at,
+  CASE WHEN ending.payload->>'reason' IN ('fixed_without_app', 'wrong_asset', 'escalated', 'other', 'idle_timeout')
+    THEN ending.payload->>'reason' ELSE '' END::text AS reason
+FROM sessions s
+JOIN LATERAL (
+  SELECT e.created_at, e.payload FROM session_events e
+  WHERE e.session_id = s.id AND e.kind = 'abandoned'
+  ORDER BY e.seq DESC LIMIT 1
+) ending ON true
+WHERE s.job_id = ANY(sqlc.arg(job_ids)::uuid[]) AND s.status = 'abandoned'
+ORDER BY s.job_id, ending.created_at DESC, s.id DESC;
+
 -- name: FieldJobFixIDs :many
 SELECT job_id, id FROM fix_records WHERE job_id = ANY(sqlc.arg(job_ids)::uuid[])
 ORDER BY job_id, confirmed_at DESC, id DESC;

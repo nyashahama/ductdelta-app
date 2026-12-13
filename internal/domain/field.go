@@ -84,10 +84,19 @@ type JobDetail struct {
 
 // JobLinks contains the same related records for a job on its own or in a workday.
 type JobLinks struct {
-	Asset        *AssetRecord   `json:"asset"`
-	Session      *SessionHeader `json:"session"`
-	FixRecordID  *FixRecordID   `json:"fix_record_id"`
-	FixRecordIDs []FixRecordID  `json:"fix_record_ids"`
+	Asset          *AssetRecord     `json:"asset"`
+	Session        *SessionHeader   `json:"session"`
+	EndedDiagnoses []EndedDiagnosis `json:"ended_diagnoses,omitempty"`
+	FixRecordID    *FixRecordID     `json:"fix_record_id"`
+	FixRecordIDs   []FixRecordID    `json:"fix_record_ids"`
+}
+
+// EndedDiagnosis locates a read-only visit. Fetch the notes through the session itself.
+type EndedDiagnosis struct {
+	ID      SessionID `json:"id"`
+	JobID   JobID     `json:"job_id"`
+	EndedAt time.Time `json:"ended_at"`
+	Reason  string    `json:"reason"`
 }
 
 type SessionHeader struct {

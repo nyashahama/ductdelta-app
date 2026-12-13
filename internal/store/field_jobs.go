@@ -112,7 +112,7 @@ func (f *Field) GetJob(ctx context.Context, principal auth.Principal, id domain.
 
 func (f *Field) ListJobs(ctx context.Context, principal auth.Principal, filter domain.JobFilter) ([]domain.JobRecord, error) {
 	items := []domain.JobRecord{}
-	err := WithTenantTx(ctx, f.pool, principal.TenantID.String(), func(tx pgx.Tx) error {
+	err := withTenantSnapshot(ctx, f.pool, principal.TenantID.String(), func(tx pgx.Tx) error {
 		arg := db.ListFieldJobsParams{
 			Query: filter.Query, AssetFilter: pgUUID(filter.Asset), StatusFilter: string(filter.Status), ActiveOnly: filter.Active, JobView: string(filter.View),
 			CursorPriority: filter.Before.Priority, CursorID: pgUUID(filter.Before.ID),
@@ -175,7 +175,7 @@ func fieldJob(row db.Job) domain.JobRecord {
 
 func (f *Field) GetJobDetail(ctx context.Context, actor auth.Principal, id domain.JobID) (domain.JobDetail, error) {
 	var result domain.JobDetail
-	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+	err := withTenantSnapshot(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
 		q := db.New(tx)
 		job, err := q.GetFieldJob(ctx, pgUUID(id))
 		if err != nil {
@@ -243,6 +243,18 @@ func loadJobLinks(ctx context.Context, q *db.Queries, jobs []domain.JobRecord) (
 		links[job].Session = &domain.SessionHeader{
 			ID: domain.SessionID(session.ID.Bytes), JobID: job, Status: domain.SessionStatus(session.Status),
 			CreatedAt: session.CreatedAt.Time.UTC(), StepCount: session.StepCount,
+		}
+	}
+	if len(sessions) > 0 {
+		ended, err := q.FieldJobEndedDiagnoses(ctx, jobIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, visit := range ended {
+			job := domain.JobID(visit.JobID.Bytes)
+			links[job].EndedDiagnoses = append(links[job].EndedDiagnoses, domain.EndedDiagnosis{
+				ID: domain.SessionID(visit.ID.Bytes), JobID: job, EndedAt: visit.EndedAt.Time.UTC(), Reason: visit.Reason,
+			})
 		}
 	}
 	fixes, err := q.FieldJobFixIDs(ctx, jobIDs)

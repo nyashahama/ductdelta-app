@@ -44,6 +44,52 @@ func (q *Queries) FieldAssetExists(ctx context.Context, id pgtype.UUID) (bool, e
 	return exists, err
 }
 
+const fieldJobEndedDiagnoses = `-- name: FieldJobEndedDiagnoses :many
+SELECT s.job_id, s.id, ending.created_at AS ended_at,
+  CASE WHEN ending.payload->>'reason' IN ('fixed_without_app', 'wrong_asset', 'escalated', 'other', 'idle_timeout')
+    THEN ending.payload->>'reason' ELSE '' END::text AS reason
+FROM sessions s
+JOIN LATERAL (
+  SELECT e.created_at, e.payload FROM session_events e
+  WHERE e.session_id = s.id AND e.kind = 'abandoned'
+  ORDER BY e.seq DESC LIMIT 1
+) ending ON true
+WHERE s.job_id = ANY($1::uuid[]) AND s.status = 'abandoned'
+ORDER BY s.job_id, ending.created_at DESC, s.id DESC
+`
+
+type FieldJobEndedDiagnosesRow struct {
+	JobID   pgtype.UUID
+	ID      pgtype.UUID
+	EndedAt pgtype.Timestamptz
+	Reason  string
+}
+
+func (q *Queries) FieldJobEndedDiagnoses(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobEndedDiagnosesRow, error) {
+	rows, err := q.db.Query(ctx, fieldJobEndedDiagnoses, jobIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FieldJobEndedDiagnosesRow
+	for rows.Next() {
+		var i FieldJobEndedDiagnosesRow
+		if err := rows.Scan(
+			&i.JobID,
+			&i.ID,
+			&i.EndedAt,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const fieldJobFixIDs = `-- name: FieldJobFixIDs :many
 SELECT job_id, id FROM fix_records WHERE job_id = ANY($1::uuid[])
 ORDER BY job_id, confirmed_at DESC, id DESC
