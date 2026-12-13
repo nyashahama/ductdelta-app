@@ -7,6 +7,7 @@ import { CloseOut } from '@/features/fix/CloseOut';
 import { emptyFix } from '@/features/fix/fixForm';
 import { jobRepairContext } from '@/features/fix/repairDraftStore';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
+import { commonText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { equipmentName } from '@/ui/format';
 
@@ -44,14 +45,14 @@ export default function CloseJob() {
       context={context}
       initial={emptyFix(asset?.refrigerant ?? null)}
       symptom={job.reported_fault ? 'optional' : 'required'}
-      symptomHint={job.reported_fault ? `Optional. Leave blank to use “${job.reported_fault}”` : undefined}
+      symptomHint={job.reported_fault ? jobText.optionalSymptom(job.reported_fault) : undefined}
       unitName={equipmentName(asset)}
       serial={asset?.serial}
       defaultSymptom={job.reported_fault}
       siteName={asset?.site_name}
       externalRef={job.external_ref}
       accepted={false}
-      submitLabel="Close job"
+      submitLabel={commonText.closeJob}
       onSubmit={submit}
     />
   );

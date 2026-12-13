@@ -17,6 +17,7 @@ import { carrySymptom } from '@/features/fix/repairDraftStore';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { VoiceIssue } from '@/features/jobs/VoiceIssue';
 import { ManualHelp } from '@/features/library/ManualHelp';
+import { captureText, commonText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { rememberSessionStart } from '@/offline/receipts';
@@ -65,7 +66,7 @@ export default function StartDiagnosis() {
     if (camera) return setCamera(false);
     if (uploading.current) return stopPhotos();
     if (active.current) {
-      toast(stage === 'opening' ? 'Saving the symptom. Wait for confirmation.' : 'Starting the diagnosis. Wait for confirmation.', 'info');
+      toast(stage === 'opening' ? jobText.savingSymptom : jobText.startingDiagnosis, 'info');
       return;
     }
     if (handoff) return setHandoff(null);
@@ -82,7 +83,7 @@ export default function StartDiagnosis() {
     active.current = null;
     current.abort();
     setStage('idle');
-    toast('Upload stopped. Your photos are still here.', 'info');
+    toast(jobText.stopped, 'info');
   }
 
   function openSession(sessionId: string) {
@@ -103,10 +104,10 @@ export default function StartDiagnosis() {
   if (unitChanged) {
     return (
       <Screen topInset={false}>
-        <Banner tone="unverified" title="Check the equipment">
-          This job changed. Confirm the unit before starting a diagnosis.
+        <Banner tone="unverified" title={jobText.checkEquipment}>
+          {jobText.changedEquipment}
         </Banner>
-        <Button label="Review job" block testID="check-start-unit" onPress={() => {
+        <Button label={jobText.review} block testID="check-start-unit" onPress={() => {
           void query.refetch();
           router.dismissTo({ pathname: '/job/[id]', params: { id } });
         }} />
@@ -153,12 +154,12 @@ export default function StartDiagnosis() {
         void queryClient.invalidateQueries({ queryKey: ['jobs'] });
         setLeaving(true);
         allowExit();
-        toast('This visit changed. Check the job for the latest details.', 'warning', 'next');
+        toast(jobText.changedVisit, 'warning', 'next');
         router.dismissTo({ pathname: '/job/[id]', params: { id: job.id } });
         return;
       }
       if (result === 'storage') {
-        toast('Diagnosis started. This phone couldn’t save an offline copy. Check storage.', 'warning', 'next');
+        toast(jobText.localSaveFailed, 'warning', 'next');
       }
       void queryClient.invalidateQueries({ queryKey: ['session', session.id] });
       void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
@@ -231,18 +232,18 @@ export default function StartDiagnosis() {
 
   return (
     <>
-      <Stack.Screen options={{ title: narrow && asset?.site_name ? 'Confirm issue' : asset?.site_name ?? 'Start diagnosis' }} />
+      <Stack.Screen options={{ title: narrow && asset?.site_name ? jobText.confirmIssue : asset?.site_name ?? commonText.startDiagnosis }} />
       <Screen
         topInset={false}
         secondaryAction={stage === 'photos' ? (
-          <Button label="Stop sending photos" variant="secondary" block onPress={stopPhotos} />
+          <Button label={jobText.stopPhotos} variant="secondary" block onPress={stopPhotos} />
         ) : asset ? (
-          <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'}
+          <Button label={commonText.closeManual} variant="quiet" block disabled={stage !== 'idle'}
             loading={stage === 'opening'} onPress={() => void manualReport()} />
         ) : null}
         footer={
           <Button
-            label={stage === 'photos' ? `Sending photo ${photoNumber} of ${photos.length}` : stage === 'starting' ? 'Finding a check' : narrow ? 'Find first check' : 'Find the first check'}
+            label={stage === 'photos' ? captureText.sendingPhoto(photoNumber, photos.length) : stage === 'starting' ? jobText.findingCheck : narrow ? jobText.findCheckShort : jobText.findCheck}
             iconRight={stage === 'photos' ? undefined : 'arrow-right'}
             size="large"
             block
@@ -255,18 +256,18 @@ export default function StartDiagnosis() {
       >
         {asset?.has_manuals && height >= 700 && fontScale <= 1.2 ? <Photo kind="unit" style={styles.hero} /> : null}
         {!online ? (
-          <Banner tone="offline" title="You are offline">
-            The assistant needs a connection to start. You can still record the repair yourself.
+          <Banner tone="offline" title={commonText.youAreOffline}>
+            {jobText.startOffline}
           </Banner>
         ) : null}
         {online && asset && !asset.has_manuals && <ManualHelp warning disabled={stage !== 'idle'} />}
         <Text variant={narrow ? 'headline' : height < 640 ? 'title2' : 'display'} accessibilityRole="header">
-          {narrow && asset?.site_name ? asset.site_name : 'Confirm the issue'}
+          {narrow && asset?.site_name ? asset.site_name : jobText.confirmIssueTitle}
         </Text>
-        <TextField label="Reported symptom" value={text} editable={stage === 'idle'}
-          onChangeText={value => { setConfirmed(job.asset_id ?? null); setSymptom(value); }} multiline maxLength={4000} placeholder="Describe what you see and hear" testID="symptom" style={styles.symptom} />
+        <TextField label={commonText.reportedSymptom} value={text} editable={stage === 'idle'}
+          onChangeText={value => { setConfirmed(job.asset_id ?? null); setSymptom(value); }} multiline maxLength={4000} placeholder={jobText.describe} testID="symptom" style={styles.symptom} />
         {audioKey ? (
-          <ListRow icon="microphone-outline" title="Recording attached" subtitle="Remove recording and keep the text"
+          <ListRow icon="microphone-outline" title={jobText.attachedVoice} subtitle={jobText.removeVoice}
             onPress={stage === 'idle' ? () => setAudioKey(null) : undefined} />
         ) : voiceSupported && job.asset_id ? (
           <VoiceIssue key={job.asset_id} job={id} unit={job.asset_id} issue={text}
@@ -276,73 +277,73 @@ export default function StartDiagnosis() {
         {asset ? (
           <ListRow
             icon="layers-outline"
-            title={equipmentName(asset) || 'Equipment'}
-            subtitle={[asset.serial, asset.has_manuals ? 'Manual on file' : !online && 'No matching manual'].filter(Boolean).join(' · ')}
+            title={equipmentName(asset) || commonText.equipment}
+            subtitle={[asset.serial, asset.has_manuals ? jobText.manualOnFile : !online && jobText.noMatchingManual].filter(Boolean).join(' · ')}
             onPress={stage === 'idle' ? () => router.push({ pathname: '/asset/[id]', params: { id: asset.id } }) : undefined}
           />
         ) : null}
-        <SectionHeader title="Photos" action={<Text variant="footnote" tone="muted">Optional</Text>} />
+        <SectionHeader title={commonText.photos} action={<Text variant="footnote" tone="muted">{commonText.optional}</Text>} />
         <View style={styles.photos}>
           {photos.map((photo) => (
             <View key={photo.localRef} style={styles.photo}>
-              <Image source={{ uri: photo.previewUri }} style={styles.photoImage} contentFit="cover" accessibilityLabel="Fault photo" />
+              <Image source={{ uri: photo.previewUri }} style={styles.photoImage} contentFit="cover" accessibilityLabel={captureText.faultPhoto} />
               <View style={styles.remove}>
-                <IconButton icon="close" label="Remove photo" tone="inverse" disabled={stage !== 'idle'} onPress={() => setPhotos((list) => list.filter((p) => p !== photo))} />
+                <IconButton icon="close" label={captureText.removePhoto} tone="inverse" disabled={stage !== 'idle'} onPress={() => setPhotos((list) => list.filter((p) => p !== photo))} />
               </View>
             </View>
           ))}
           {photos.length < maxPhotos ? (
-            <PressableScale disabled={stage !== 'idle'} onPress={() => { Keyboard.dismiss(); setConfirmed(job.asset_id ?? null); setCamera(true); }} accessibilityRole="button" accessibilityLabel="Add photo" style={styles.addPhoto}>
+            <PressableScale disabled={stage !== 'idle'} onPress={() => { Keyboard.dismiss(); setConfirmed(job.asset_id ?? null); setCamera(true); }} accessibilityRole="button" accessibilityLabel={captureText.addPhoto} style={styles.addPhoto}>
               <Icon name="camera-plus-outline" size={22} tint={color.action.primary} />
-              <Text variant="subhead" tone="action">Add photo</Text>
+              <Text variant="subhead" tone="action">{captureText.addPhoto}</Text>
             </PressableScale>
           ) : null}
         </View>
         <Text variant="footnote" tone="muted">
-          A fault code on the display or a burnt part helps the first step.
+          {jobText.photoHint}
         </Text>
         {error ? <Banner tone="danger">{error}</Banner> : null}
       </Screen>
-      <Sheet visible={!!exit} onClose={() => setExit(null)} title="Discard changes to this issue?"
+      <Sheet visible={!!exit} onClose={() => setExit(null)} title={jobText.discardIssue}
         footer={<>
-          <Button label="Keep editing" size="large" block onPress={() => setExit(null)} />
-          <Button label="Discard changes" variant="danger" block onPress={discard} />
+          <Button label={commonText.keepEditing} size="large" block onPress={() => setExit(null)} />
+          <Button label={commonText.discardChanges} variant="danger" block onPress={discard} />
         </>}>
         <Text>{hasMedia
-          ? 'You’ll lose the changes and attachments added here. The original job will stay as it is.'
-          : 'You’ll lose the changes to the symptom. The original job will stay as it is.'}</Text>
+          ? jobText.discardMedia
+          : jobText.discardSymptom}</Text>
       </Sheet>
       <Sheet visible={!!handoff} onClose={() => setHandoff(null)}
-        title={previous ? 'Which symptom should the report use?' : handoff === 'media' ? 'Continue without attachments?' :
-          handoff === 'changed' ? 'Check the previous draft' : 'Could not save the symptom'}>
+        title={previous ? jobText.chooseSymptom : handoff === 'media' ? jobText.continueWithoutMedia :
+          handoff === 'changed' ? jobText.checkDraft : jobText.saveSymptomFailed}>
         {previous ? (
           <>
-            <SectionHeader title="Saved symptom" />
+            <SectionHeader title={jobText.savedSymptom} />
             <Text selectable>{previous}</Text>
-            <SectionHeader title="Latest symptom" />
+            <SectionHeader title={jobText.latestSymptom} />
             <Text selectable>{text.trim()}</Text>
-            <Button label="Use latest symptom" loading={stage === 'opening'} onPress={() => void manualReport()} />
-            <Button label="Keep saved symptom" variant="secondary" disabled={stage !== 'idle'} onPress={openReport} />
+            <Button label={jobText.useLatestSymptom} loading={stage === 'opening'} onPress={() => void manualReport()} />
+            <Button label={jobText.keepSavedSymptom} variant="secondary" disabled={stage !== 'idle'} onPress={openReport} />
           </>
         ) : handoff === 'changed' ? (
           <>
-            <Text>The saved report belongs to an earlier visit or another unit. Your latest symptom is still here.</Text>
-            <Button label="Review saved draft" onPress={openReport} />
+            <Text>{jobText.earlierReport}</Text>
+            <Button label={jobText.reviewDraft} onPress={openReport} />
           </>
         ) : (
           <>
             <Text>{handoff === 'media'
-              ? 'The report can use the symptom text. Photos and recordings are only sent with a diagnosis.'
-              : 'Your changes are still here. Check storage on this phone and try again.'}</Text>
-            <Button label={handoff === 'media' ? 'Continue to report' : 'Try again'} loading={stage === 'opening'} onPress={() => void manualReport()} />
+              ? jobText.attachmentsLost
+              : jobText.symptomFailed}</Text>
+            <Button label={handoff === 'media' ? jobText.continueReport : commonText.tryAgain} loading={stage === 'opening'} onPress={() => void manualReport()} />
           </>
         )}
-        <Button label="Back to the issue" variant="quiet" disabled={stage !== 'idle'} onPress={() => setHandoff(null)} />
+        <Button label={jobText.backToIssue} variant="quiet" disabled={stage !== 'idle'} onPress={() => setHandoff(null)} />
       </Sheet>
       <CameraModal visible={camera} onClose={() => setCamera(false)}>
         <FramedCamera
-          title="Fault photo"
-          hint="Show the fault display or the problem"
+          title={captureText.faultPhoto}
+          hint={jobText.showFault}
           aspect={1}
           onCaptured={(photo) => {
             setPhotos((list) => [...list, photo].slice(0, maxPhotos));

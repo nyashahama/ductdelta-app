@@ -20,7 +20,7 @@ import { EarlierVisitLogs } from '@/features/session/EarlierVisitLogs';
 import { endReason } from '@/features/session/visitEvidence';
 import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
-import { syncText } from '@/messages';
+import { assetText, commonText, draftText, jobText, statusText, syncText } from '@/messages';
 import { ReviewChanged, reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
@@ -69,9 +69,9 @@ export default function JobDetailScreen() {
   const asset = pendingAsset ? null : job.asset ?? null;
   const session = jobDiagnosis(job, unavailable ? undefined : visit.data, rows);
   const status = view.rejectedChange
-    ? ({ label: 'Not accepted', tone: 'danger', icon: 'alert-circle-outline' } as const)
+    ? ({ label: statusText.rejected, tone: 'danger', icon: 'alert-circle-outline' } as const)
     : view.pendingCancel || view.pendingAbandon || view.pendingClose
-      ? ({ label: view.pendingCancel ? 'Cancelling' : view.pendingAbandon ? 'Ending diagnosis' : 'Closing', tone: 'neutral', icon: 'clock-outline' } as const)
+      ? ({ label: view.pendingCancel ? statusText.cancelling : view.pendingAbandon ? statusText.ending : statusText.closing, tone: 'neutral', icon: 'clock-outline' } as const)
       : jobStatusLook(job.status);
   const ending = view.pendingClose || view.pendingAbandon || view.pendingCancel;
   const showSaved = !view.rejectedChange && (ending ? !online : view.local || !!pendingAsset);
@@ -106,14 +106,14 @@ export default function JobDetailScreen() {
       setReviewing(null);
       if ((replaceUnit?.report || replaceUnit?.draft) && outcome.state !== 'rejected') toast(syncText.keptReport);
       if (outcome.state === 'applied') {
-        toast('Unit added to the job');
+        toast(assetText.unitAdded);
         void query.refetch();
       } else if (outcome.state === 'rejected') {
         toast(outcome.message, 'warning');
       }
     } catch (error) {
       setReviewing(null);
-      toast(error instanceof ReviewChanged ? syncText.reviewChanged : 'Couldn’t save the unit. Check your phone’s storage and try again.', 'warning');
+      toast(error instanceof ReviewChanged ? syncText.reviewChanged : jobText.unitSaveFailed, 'warning');
     } finally {
       saving.current = false;
       setBusy(false);
@@ -138,7 +138,7 @@ export default function JobDetailScreen() {
       }, { replyWithinMs: 1500 });
       setPanel(null);
       if (!outcome || outcome.state === 'rejected') return;
-      if (outcome.state === 'applied') toast('Job cancelled', 'success', 'next');
+      if (outcome.state === 'applied') toast(jobText.cancelled, 'success', 'next');
       if (router.canGoBack()) router.back();
       else router.replace('/');
     } catch {
@@ -150,15 +150,15 @@ export default function JobDetailScreen() {
   }
 
   const place = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName;
-  const visitName = place || 'Job details';
+  const visitName = place || commonText.jobDetails;
   const model = unitName !== visitName ? unitName : null;
   const savedAge = view.offlineCopy ? relativeTimeInSentence(view.offlineCopy) : null;
-  const savedCopy = savedAge && tight && !online ? `Saved ${savedAge}`
-    : savedAge ? `Showing the copy saved ${savedAge}.` : undefined;
+  const savedCopy = savedAge && tight && !online ? jobText.savedTime(savedAge, true)
+    : savedAge ? commonText.showSaved(savedAge) : undefined;
   const issue = job.reported_fault?.trim();
   const preview = issuePreview(issue);
   const longIssue = !!issue && issue !== preview && (issue.length > 96 || issue.split('\n').length > 3);
-  const heading = place || (longIssue ? 'Reported issue' : issue) || visitName;
+  const heading = place || (longIssue ? commonText.reportedIssue : issue) || visitName;
   const headingSize = tight ? 'headline' : visitHeading(heading, (width - 80) / fontScale, compact ? 'title1' : 'display');
   function identify(mode?: 'manual') {
     router.push({
@@ -179,26 +179,26 @@ export default function JobDetailScreen() {
   let primary: { label: string; icon: 'camera-outline' | 'play' | 'arrow-right' | 'clipboard-check-outline' | 'file-document-outline'; onPress: () => void; disabled?: boolean } | null = null;
   if (view.rejectedChange) {
     const change = view.rejectedChange;
-    primary = { label: 'Review unsent job', icon: 'arrow-right', onPress: () => router.push({ pathname: '/sync/attention', params: { change } }) };
+    primary = { label: jobText.reviewUnsent, icon: 'arrow-right', onPress: () => router.push({ pathname: '/sync/attention', params: { change } }) };
   } else if (view.pendingClose || view.pendingAbandon || view.pendingCancel || pendingAsset) {
-    primary = { label: 'View sync status', icon: 'arrow-right', onPress: () => router.push('/sync') };
+    primary = { label: syncText.viewStatus, icon: 'arrow-right', onPress: () => router.push('/sync') };
   } else if (duplicate) {
     primary = { label: syncText.reviewUnit, icon: 'arrow-right', onPress: () => setReviewing(duplicate.create.id) };
   } else if (actions.identify && !hasUnit) {
-    primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
+    primary = { label: jobText.scanLabel, icon: 'camera-outline', onPress: () => identify() };
   } else if (visitId && !ended && !activeSession) {
-    primary = { label: 'Refresh job', icon: 'arrow-right', onPress: refreshJob };
+    primary = { label: jobText.refresh, icon: 'arrow-right', onPress: refreshJob };
   } else if (open && activeSession && missingStep) {
-    primary = { label: 'Update visit', icon: 'arrow-right', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
+    primary = { label: commonText.updateVisit, icon: 'arrow-right', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
   } else if (open && activeSession?.accepted && !report) {
-    primary = { label: 'Review repair', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id: activeSession.id } }) };
+    primary = { label: commonText.reviewRepair, icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id: activeSession.id } }) };
   } else if (open && activeSession?.status === 'concluded') {
-    primary = { label: 'Review conclusion', icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
+    primary = { label: commonText.reviewConclusion, icon: 'clipboard-check-outline', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
   } else if (open && activeSession) {
-    primary = { label: 'Resume diagnosis', icon: 'arrow-right', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
+    primary = { label: commonText.resumeDiagnosis, icon: 'arrow-right', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
   } else if (open && hasUnit) {
     primary = {
-      label: online ? 'Start diagnosis' : 'Diagnosis needs a connection',
+      label: online ? commonText.startDiagnosis : jobText.diagnosisOffline,
       icon: 'arrow-right',
       disabled: !online || !actions.start,
       onPress: () => router.push({ pathname: '/job/[id]/start', params: { id: job.id } }),
@@ -207,7 +207,7 @@ export default function JobDetailScreen() {
     const fixId = job.fix_record_id;
     const available = !saved || savedReports.data?.get(fixId) === job.id;
     primary = {
-      label: available ? 'View fix record' : 'Reconnect for fix record',
+      label: available ? commonText.viewFix : jobText.reconnectFix,
       disabled: !available, icon: 'file-document-outline',
       onPress: () => router.push({ pathname: '/fix/[id]', params: { id: fixId } }),
     };
@@ -227,20 +227,20 @@ export default function JobDetailScreen() {
       <Stack.Screen options={{ title: visitName }} />
       <Screen
         topInset={false}
-        scrollLabel="Job information"
+        scrollLabel={jobText.information}
         refreshing={query.isRefetching || visit.isRefetching}
         onRefresh={refreshJob}
         footer={
           <>
             {resume ? (
               <>
-                <Button label="Resume repair draft" iconRight="file-document-outline" size="large" block disabled={busy} onPress={resume} testID="job-primary" />
+                <Button label={commonText.resumeRepair} iconRight="file-document-outline" size="large" block disabled={busy} onPress={resume} testID="job-primary" />
                 {primary && !primary.disabled && <Button label={primary.label} variant="quiet" block disabled={busy} onPress={pressPrimary} />}
               </>
             ) : (
               <>
                 {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={busy || primary.disabled} onPress={pressPrimary} testID="job-primary" /> : null}
-                {actions.close ? <Button label="Close without diagnosis" variant="quiet" block disabled={busy} onPress={manualClose} testID="close-without-session" /> : null}
+                {actions.close ? <Button label={commonText.closeManual} variant="quiet" block disabled={busy} onPress={manualClose} testID="close-without-session" /> : null}
               </>
             )}
           </>
@@ -253,8 +253,8 @@ export default function JobDetailScreen() {
           <View style={[styles.head, tight && styles.tightHead]}>
             <View style={styles.kicker}>
               <Tag label={status.label} tone={status.tone} icon={status.icon} />
-              {showSaved ? <Tag label={online ? 'Saved on this phone' : 'Waiting to send'} tone="dark" icon="cloud-upload-outline" /> : null}
-              {job.external_ref ? <Text variant="kicker" tone="inverse">{`WO   /   ${job.external_ref}`}</Text> : null}
+              {showSaved ? <Tag label={online ? syncText.savedOnPhone : syncText.waitingToSend} tone="dark" icon="cloud-upload-outline" /> : null}
+              {job.external_ref ? <Text variant="kicker" tone="inverse">{jobText.shortOrder(job.external_ref)}</Text> : null}
             </View>
             <Text variant={headingSize} accessibilityRole="header" tone="inverse">
               {heading}
@@ -265,9 +265,9 @@ export default function JobDetailScreen() {
                 {model ? <Text variant="subhead" tone="inverse" style={styles.model}>{model}</Text> : null}
                 {serial ? (
                   <View style={styles.serial}>
-                    <Text variant="footnote" tone="inverse" accessible={false}>S/N</Text>
+                    <Text variant="footnote" tone="inverse" accessible={false}>{commonText.serialPrefix}</Text>
                     <Text selectable variant="smallStrong" tone="inverse" style={styles.number}
-                      accessibilityLabel={`Serial number ${serial}`}>{serial}</Text>
+                      accessibilityLabel={commonText.serialSpoken(serial)}>{serial}</Text>
                   </View>
                 ) : null}
               </View>
@@ -276,7 +276,7 @@ export default function JobDetailScreen() {
         </View>
         {job.status === 'closed' || job.status === 'cancelled' ? (
           <View style={styles.times}>
-            <Text variant="footnote" tone="secondary">{`Opened ${dateTime(job.opened_at, 'second')}`}</Text>
+            <Text variant="footnote" tone="secondary">{commonText.opened(dateTime(job.opened_at, 'second'))}</Text>
             {job.closed_at ? (
               <Text variant="footnote" tone="secondary">{`${jobStatusLook(job.status).label} ${dateTime(job.closed_at, 'second')}`}</Text>
             ) : null}
@@ -285,43 +285,43 @@ export default function JobDetailScreen() {
         <SiteAddress address={address} />
         {longIssue ? (
           <View style={styles.issue}>
-            {place ? <Text variant="headline">Reported issue</Text> : null}
+            {place ? <Text variant="headline">{commonText.reportedIssue}</Text> : null}
             <Text selectable numberOfLines={expanded ? undefined : 4}>{expanded ? issue : preview}</Text>
-            <Button label={expanded ? 'Show less' : 'Show full issue'} variant="quiet"
+            <Button label={expanded ? commonText.showLess : jobText.showIssue} variant="quiet"
               iconRight={expanded ? 'chevron-up' : 'chevron-down'} onPress={() => setExpanded(value => !value)} />
           </View>
         ) : null}
         {!actions.mine && (job.status === 'open' || job.status === 'in_progress') ? (
-          <Banner tone="info" icon="account-outline">This visit is assigned to another technician. They can work on the diagnosis and close the job.</Banner>
+          <Banner tone="info" icon="account-outline">{jobText.assignedHelp}</Banner>
         ) : null}
-        {view.rejectedChange ? <Text tone="danger">The server could not accept this job. Review the details before continuing.</Text> : view.local && !view.pendingCancel ? <Text variant="callout" tone="secondary">Saved on this phone. Your team sees it once it sends.</Text> : null}
+        {view.rejectedChange ? <Text tone="danger">{jobText.refused}</Text> : view.local && !view.pendingCancel ? <Text variant="callout" tone="secondary">{jobText.pendingHelp}</Text> : null}
 
         {asset ? (
           <>
-            <ListRow icon="layers-outline" title="Equipment" subtitle={unitName} onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })} />
+            <ListRow icon="layers-outline" title={commonText.equipment} subtitle={unitName} onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })} />
             <Divider />
-            {asset.refrigerant || asset.voltage ? <ListRow title="Nameplate" subtitle={[asset.refrigerant, asset.voltage].filter(Boolean).join(' · ')} /> : null}
-            <ListRow title="Service manual" icon="book-open-variant" subtitle={asset.has_manuals ? 'On file' : 'No matching manual'} onPress={asset.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId: id } }) : undefined} />
-            <ListRow title="Service history" icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history', fromVisit: 'true' } })} />
+            {asset.refrigerant || asset.voltage ? <ListRow title={commonText.nameplate} subtitle={[asset.refrigerant, asset.voltage].filter(Boolean).join(' · ')} /> : null}
+            <ListRow title={commonText.serviceManual} icon="book-open-variant" subtitle={asset.has_manuals ? commonText.onFile : jobText.noMatchingManual} onPress={asset.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId: id } }) : undefined} />
+            <ListRow title={commonText.serviceHistory} icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history', fromVisit: 'true' } })} />
           </>
         ) : pendingAsset ? (
-          <ListRow icon="layers-outline" title={unitName || 'Equipment'} subtitle="Saved on this phone" />
+          <ListRow icon="layers-outline" title={unitName || commonText.equipment} subtitle={syncText.savedOnPhone} />
         ) : job.asset_id ? (
-          <ListRow icon="layers-outline" title="Equipment linked" subtitle="Reconnect to load the unit details." />
+          <ListRow icon="layers-outline" title={jobText.linked} subtitle={jobText.reconnectUnit} />
         ) : actions.identify ? (
           <View>
             {repairs?.job[id] && <><UnlinkedRepair key={id} jobId={id} /><Divider /></>}
-            <ListRow icon="history" title="Choose an existing unit" onPress={busy ? undefined : () => setPicking(true)} testID="choose-asset" />
+            <ListRow icon="history" title={jobText.chooseExisting} onPress={busy ? undefined : () => setPicking(true)} testID="choose-asset" />
             <Divider />
-            <ListRow icon="pencil-outline" title="Enter details manually" onPress={busy ? undefined : () => { if (!saving.current) identify('manual'); }} />
+            <ListRow icon="pencil-outline" title={jobText.enterManually} onPress={busy ? undefined : () => { if (!saving.current) identify('manual'); }} />
           </View>
         ) : (
-          <Text variant="callout" tone="secondary">No unit recorded.</Text>
+          <Text variant="callout" tone="secondary">{jobText.noUnit}</Text>
         )}
 
         {session ? (
           <>
-            <SectionHeader title="Diagnosis" />
+            <SectionHeader title={commonText.diagnosis} />
             <DiagnosisRow session={session} visit={visit} available={!!visitId} ending={view.pendingAbandon} />
           </>
         ) : null}
@@ -331,12 +331,12 @@ export default function JobDetailScreen() {
         ) : null}
 
         {open && activeSession && !missingStep && repairs?.job[id] ? (
-          <ListRow icon="file-document-outline" title="Earlier repair draft" subtitle="Started before this diagnosis"
+          <ListRow icon="file-document-outline" title={draftText.earlierRepair} subtitle={jobText.beforeDiagnosis}
             onPress={() => router.push(earlierRepairRoute(id, activeSession.id))} />
         ) : null}
-        {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title="Change equipment" onPress={busy ? undefined : () => setPicking(true)} /> : null}
+        {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title={jobText.changeUnit} onPress={busy ? undefined : () => setPicking(true)} /> : null}
         {actions.cancel ? (
-          <ListRow icon="dots-horizontal" title="Manage job" onPress={busy ? undefined : () => { setCancelError(false); setPanel('manage'); }} />
+          <ListRow icon="dots-horizontal" title={jobText.manage} onPress={busy ? undefined : () => { setCancelError(false); setPanel('manage'); }} />
         ) : null}
       </Screen>
 
@@ -353,28 +353,28 @@ export default function JobDetailScreen() {
       <Sheet
         visible={!!panel && (actions.cancel || busy)}
         onClose={() => { if (!saving.current) setPanel(null); }}
-        title={confirmCancel ? 'Cancel this job?' : 'Manage job'}
+        title={confirmCancel ? jobText.cancelQuestion : jobText.manage}
         footer={confirmCancel ? (
           <>
-            <Button label="Cancel job" variant="danger" size="large" block loading={busy} onPress={cancelJob} testID="confirm-cancel" />
-            <Button label="Keep job" variant="ghost" size="large" block disabled={busy} onPress={() => setPanel(null)} />
+            <Button label={jobText.cancelJob} variant="danger" size="large" block loading={busy} onPress={cancelJob} testID="confirm-cancel" />
+            <Button label={jobText.keepJob} variant="ghost" size="large" block disabled={busy} onPress={() => setPanel(null)} />
           </>
         ) : null}
       >
-        {cancelError ? <Banner tone="danger">Couldn’t save the cancellation. The job is still open. Check your phone’s storage and try again.</Banner> : null}
-        <Text variant="headline">{place || preview || 'New job'}</Text>
+        {cancelError ? <Banner tone="danger">{jobText.cancelFailed}</Banner> : null}
+        <Text variant="headline">{place || preview || commonText.newJob}</Text>
         {place && preview ? <Text tone="secondary">{preview}</Text> : null}
-        {job.external_ref ? <Text variant="callout" selectable>{`Work order ${job.external_ref}`}</Text> : null}
-        <Text variant="callout" tone="secondary">{`Opened ${dateTime(job.opened_at, 'second')}`}</Text>
+        {job.external_ref ? <Text variant="callout" selectable>{commonText.workOrder(job.external_ref)}</Text> : null}
+        <Text variant="callout" tone="secondary">{commonText.opened(dateTime(job.opened_at, 'second'))}</Text>
         <Divider />
         {confirmCancel ? (
           <Text variant="callout">
             {view.local
-              ? 'Once the changes send, this job will appear as cancelled in History.'
-              : 'Use this when the job is not needed. To record work you did, close the job instead.'}
+              ? jobText.offlineCancellation
+              : jobText.cancelDetails}
           </Text>
         ) : (
-          <ListRow icon="close-circle-outline" title="Cancel job" danger onPress={() => setPanel('cancel')} />
+          <ListRow icon="close-circle-outline" title={jobText.cancelJob} danger onPress={() => setPanel('cancel')} />
         )}
       </Sheet>
     </>
@@ -389,29 +389,29 @@ function DiagnosisRow({ session, visit, available, ending }: {
 }) {
   const online = useOnline();
   const { relativeTime } = useWorkTime();
-  const steps = session.step_count ? `${session.step_count} ${session.step_count === 1 ? 'step' : 'steps'}` : null;
+  const steps = session.step_count ? commonText.stepCount(session.step_count) : null;
   const denied = available && recordUnavailable(visit.error);
   if (available && session.status === 'abandoned' && !ending) {
     const log = visit.data;
     if (!denied && log?.id === session.id && log.job_id === session.job_id &&
         log.status === 'abandoned' && log.events.length) {
       const event = log.events.find(entry => entry.kind === 'abandoned');
-      const details = ['Diagnosis ended', endReason(event?.payload.reason), steps].filter(Boolean).join(' · ');
-      return <ListRow icon="history" title="View visit log" subtitle={details}
-        accessibilityLabel={`View visit log, ${details}`}
+      const details = [statusText.ended, endReason(event?.payload.reason), steps].filter(Boolean).join(' · ');
+      return <ListRow icon="history" title={commonText.viewLog} subtitle={details}
+        accessibilityLabel={commonText.logDetail(details)}
         onPress={() => router.push({ pathname: '/session/[id]', params: { id: session.id, history: 'show' } })} />;
     }
     if (!denied && !visit.isPending && !visit.isFetching) {
       return online ? (
-        <ListRow icon="history" title="Retry visit log" subtitle="Diagnosis ended" onPress={() => void visit.refetch()} />
-      ) : <ListRow icon="history" title="Diagnosis ended" subtitle="Reconnect for the visit log" />;
+        <ListRow icon="history" title={jobText.retryLog} subtitle={statusText.ended} onPress={() => void visit.refetch()} />
+      ) : <ListRow icon="history" title={statusText.ended} subtitle={jobText.reconnectLog} />;
     }
-    return <ListRow icon="history" title="Diagnosis ended" subtitle={denied ? 'Visit log unavailable' : 'Loading visit log…'} />;
+    return <ListRow icon="history" title={statusText.ended} subtitle={denied ? jobText.logUnavailable : jobText.loadingLog} />;
   }
 
   const resume = available && !denied && !ending && (session.status === 'active' || session.status === 'concluded');
   const details = [steps, relativeTime(session.created_at)].filter(Boolean).join(' · ');
-  return <ListRow icon="stethoscope" title={denied ? 'Diagnosis unavailable' : ending ? 'Ending diagnosis' : sessionStatusLabel(session.status)}
+  return <ListRow icon="stethoscope" title={denied ? jobText.diagnosisUnavailable : ending ? statusText.ending : sessionStatusLabel(session.status)}
     subtitle={details}
     onPress={resume ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } }) : undefined} />;
 }

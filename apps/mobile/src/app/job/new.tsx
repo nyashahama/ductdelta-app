@@ -12,6 +12,7 @@ import { useDraftExit } from '@/features/useDraftExit';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
 import { useSubmit } from '@/features/jobs/useSubmit';
+import { commonText, draftText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import type { NewJobDraft } from '@/offline/siteDrafts';
 import { useOnline } from '@/offline/network';
@@ -22,7 +23,7 @@ const quickFaults: [string, IconName][] = [['Not cooling', 'thermometer'], ['Poo
 
 export default function NewJob() {
   const saved = useNewJobDraft('form');
-  if (saved.isPending) return <Loading label="Opening job form" />;
+  if (saved.isPending) return <Loading label={jobText.openingForm} />;
   if (saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
   return <JobForm initial={saved.data} />;
 }
@@ -73,7 +74,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
       setRestored(false);
       setStatus('clean');
       setError(null);
-    } else setError('Could not discard this draft. Try again.');
+    } else setError(jobText.discardFailed);
     creating.current = false;
     setBusy(false);
     setConfirm(false);
@@ -86,7 +87,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
     else next.splice(selected, 1);
     const issue = next.join('\n');
     if (issue.length > faultLimit) {
-      setError('Shorten the issue to fit 2,000 characters before adding a report.');
+      setError(jobText.shortenIssue);
       return;
     }
     change({ fault: issue });
@@ -123,40 +124,40 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
     <Screen topInset={false} contentStyle={compact && styles.compact} scrollProps={{ ref: scroll, field: issueField }} footer={
       <>
         {status === 'failed' && <DraftRetry retry={() => change({})} />}
-        <Button label={online ? 'Create job' : 'Create job offline'} size="large" block loading={busy} onPress={create} testID="create-job" />
+        <Button label={online ? jobText.create : jobText.createOffline} size="large" block loading={busy} onPress={create} testID="create-job" />
       </>
     }>
       {restored ? (
         <View style={styles.heading}>
-          <Text variant={compact ? 'headline' : 'title2'} accessibilityRole="header">Job draft</Text>
-          <Button label="Start over" variant="quiet" onPress={() => setConfirm(true)} disabled={busy} />
+          <Text variant={compact ? 'headline' : 'title2'} accessibilityRole="header">{draftText.titleJob}</Text>
+          <Button label={draftText.startOver} variant="quiet" onPress={() => setConfirm(true)} disabled={busy} />
         </View>
       ) : !compact ? (
-        <Text variant={textWidth < 360 ? 'title2' : 'display'} accessibilityRole="header">What’s happening?</Text>
+        <Text variant={textWidth < 360 ? 'title2' : 'display'} accessibilityRole="header">{jobText.happening}</Text>
       ) : null}
       <View style={styles.site}>
-        <Text variant="subhead" tone="secondary">Site · optional</Text>
+        <Text variant="subhead" tone="secondary">{jobText.siteOptional}</Text>
         <SitePicker value={site} onChange={site => change({ site })} onClear={() => change({ site: null })} disabled={busy} />
-        {site && !restored && <Text variant="footnote" tone="secondary">Saved on this phone with the job until you link equipment.</Text>}
+        {site && !restored && <Text variant="footnote" tone="secondary">{jobText.siteDetails}</Text>}
       </View>
       <TextField
-        label="Reported issue"
+        label={commonText.reportedIssue}
         testID="reported-fault"
         value={fault}
         onChangeText={text => change({ fault: text })}
         editable={!busy}
-        placeholder="Describe what the customer reported"
+        placeholder={jobText.exampleIssue}
         multiline
         maxLength={faultLimit}
         fieldRef={issueField}
-        hint={status === 'saving' ? 'Saving draft…' : status === 'saved' ? 'Draft saved on this phone' : 'Drafts stay on this phone'}
-        error={status === 'failed' ? 'Keep this form open and check the free space on your phone.' : null}
+        hint={status === 'saving' ? draftText.savingLabel : status === 'saved' ? draftText.savedLabel : draftText.onPhone}
+        error={status === 'failed' ? draftText.keepOpen : null}
         style={[styles.fault, compact && styles.compactFault]}
       />
-      {!online && <Banner tone="offline">Create the job to send it when you reconnect.</Banner>}
+      {!online && <Banner tone="offline">{jobText.sendLater}</Banner>}
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <View>
-        <Text variant="subhead" tone="secondary">Common reports</Text>
+        <Text variant="subhead" tone="secondary">{jobText.commonReports}</Text>
         {quickFaults.map(([label, icon]) => {
           const checked = reports.includes(label);
           return (
@@ -172,10 +173,10 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
         })}
       </View>
       <DraftExitSheet kind="job" exit={exit} />
-      <Sheet visible={confirm} title="Discard this draft?" subtitle="This removes the site choice and issue from this form."
+      <Sheet visible={confirm} title={draftText.discardQuestion} subtitle={draftText.removeIssue}
         onClose={() => setConfirm(false)}>
-        <Button label="Discard draft" variant="danger" onPress={discard} loading={busy} />
-        <Button label="Keep draft" variant="quiet" onPress={() => setConfirm(false)} disabled={busy} />
+        <Button label={draftText.discard} variant="danger" onPress={discard} loading={busy} />
+        <Button label={draftText.keep} variant="quiet" onPress={() => setConfirm(false)} disabled={busy} />
       </Sheet>
     </Screen>
   );
