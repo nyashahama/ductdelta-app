@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { Linking } from 'react-native';
 
 import { ApiError, ContractError } from '@/api/errors';
+import type { LibrarySearch } from '@/api/schemas';
 import { Cache } from '@/offline/cache';
 import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
@@ -22,12 +23,13 @@ beforeEach(() => {
   mockTyping = false;
   mockOpen.mockClear();
   mockParams.mockClear();
+  mockSearch.mockReset().mockResolvedValue({ fault_codes: [], hits: [], parts: [] });
 });
 afterEach(() => { jest.useRealTimers(); });
 const mockOpen = jest.fn();
 const mockParams = jest.fn();
 const mockModels = jest.fn();
-const mockSearch = jest.fn(async () => ({ fault_codes: [], hits: [], parts: [] }));
+const mockSearch = jest.fn<Promise<LibrarySearch>, []>();
 
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
@@ -348,6 +350,32 @@ it('finds a later manual outside the latest job and keeps it selected across rec
   await fireEvent.press(await screen.findByRole('button', { name: 'More saved matches' }));
   expect(await screen.findByText('21 saved matches')).toBeVisible();
   expect(screen.queryByText('Manual')).toBeNull();
+});
+
+it('opens a one-character fault code on the requested model online and from a saved manual', async () => {
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const code = {
+    id: 'code', document_id: 'doc', document_title: 'Walkair WT', page_id: 'alarm', page_number: 22,
+    code: '7', meaning: 'Sensor fault', probable_causes: [],
+  };
+  await mockCache.putLibrary('tech', 'model', [{
+    id: 'alarm', document_id: 'doc', document_title: 'Walkair WT',
+    number: 22, text: 'Alarms', image_url: '', warnings: [], kind: 'fault_table',
+  }], [code]);
+  mockSearch.mockResolvedValueOnce({ hits: [], parts: [], fault_codes: [code], equipment_model_id: 'model' });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  const manual = () => <QueryClientProvider client={client}>
+    <LibraryContent fixedModel={{ id: 'model', label: 'Walkair WT' }} />
+  </QueryClientProvider>;
+  const view = await render(manual());
+  await fireEvent.changeText(screen.getByTestId('library-search'), '7');
+  expect(await screen.findByText('1 match')).toBeVisible();
+  mockOnline = false;
+  await view.rerender(manual());
+  expect(await screen.findByText('1 saved match')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Fault code 7: Sensor fault' }));
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'alarm' } });
 });
 
 it.each(['tech', 'lead', 'admin'])('offers appropriate help for an empty library or search as %s', async role => {

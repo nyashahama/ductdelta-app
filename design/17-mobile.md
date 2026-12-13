@@ -1244,6 +1244,10 @@ if the current equipment has no pages or only a few.
 Before starting a diagnosis without a matching manual, tell the technician
 that suggested checks are unverified. Allow them to continue.
 
+Accept one to 300 characters in manual search. Keep a one-character code
+usable online and on saved pages. Preserve the full code or part number
+when a technician pastes it, including any zeros and punctuation.
+
 Manual results keep page numbers beside the reference, or below the
 title at large text sizes. Keep the Open manual action inside the cover.
 In Filter by model, remove old choices as soon as the technician changes

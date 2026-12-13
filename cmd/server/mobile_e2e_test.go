@@ -178,13 +178,13 @@ func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant str
 		{Number: 2, Title: "Outdoor fan motor checks", Kind: "procedure",
 			Text: "If the outdoor fan does not start while the compressor runs, check the fan side of the dual run capacitor first. With power off, spin the fan blade by hand. It should turn freely and coast. Replace a stiff or seized motor with part MTR-1081. Fan motor windings: common to run 9 to 12 ohms."},
 		{Number: 3, Title: "Fault codes", Kind: "fault_table",
-			Text: "E4 Low pressure lockout: the low pressure switch opened three times within one hour. E7 Outdoor fan overload: high head pressure while the fan is commanded on. E9 Indoor airflow fault: blower proving switch did not close."},
+			Text: "E4 Low pressure lockout: the low pressure switch opened three times within one hour. E7 Outdoor fan overload: high head pressure while the fan is commanded on. E9 Indoor airflow fault: blower proving switch did not close. 7 Inlet sensor fault."},
 		{Number: 4, Title: "Capacitor testing", Kind: "procedure", Warnings: []string{"Discharge the capacitor before touching its terminals."},
 			Text: "Dual run capacitor 45/5 µF 440 VAC. Discharge the capacitor, remove the wires and measure each section on the capacitance range. HERM to C: 45 µF plus or minus 6 percent. FAN to C: 5 µF plus or minus 6 percent, 4.7 to 5.3 µF. Replace the capacitor, part CAP-4505, if either section reads outside its range."},
 		{Number: 5, Title: "Outdoor section wiring", Kind: "wiring",
 			Text: "Outdoor section wiring. Contactor CC1 L1 and L2 feed compressor terminals C and R. Capacitor HERM to compressor S, FAN to fan motor brown, C to contactor T2. Fan motor black to contactor T1."},
 		{Number: 6, Title: "Parts list", Kind: "parts",
-			Text: "CAP-4505 dual run capacitor 45/5 µF 440 VAC. MTR-1081 outdoor fan motor 1/4 HP 825 RPM. CTR-2030 contactor 2 pole 30 A 24 V coil. LPS-0042 low pressure switch."},
+			Text: "CAP-4505 dual run capacitor 45/5 µF 440 VAC. MTR-1081 outdoor fan motor 1/4 HP 825 RPM. CTR-2030 contactor 2 pole 30 A 24 V coil. LPS-0042 low pressure switch. 003-420 inlet sensor."},
 	}
 	for i := range day.Pages {
 		if day.Pages[i].Warnings == nil {
@@ -248,6 +248,7 @@ func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant str
 				sql  string
 				args []any
 			}{`INSERT INTO fault_codes(tenant_id,document_id,page_id,code,meaning,probable_causes) VALUES
+			    ($1,$2,$3,'7','Inlet sensor fault',ARRAY['Sensor connection']),
 			    ($1,$2,$3,'E4','Low pressure lockout',ARRAY['Low refrigerant charge','Restricted metering device']),
 			    ($1,$2,$3,'E7','Outdoor fan overload',ARRAY['Failed fan capacitor','Seized fan motor']),
 			    ($1,$2,$3,'E9','Indoor airflow fault',ARRAY['Blocked filter','Failed blower motor'])`, []any{tenant, day.Document, day.page(3)}},
@@ -255,6 +256,7 @@ func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant str
 				sql  string
 				args []any
 			}{`INSERT INTO parts(tenant_id,document_id,page_id,part_number,description) VALUES
+			    ($1,$2,$3,'003-420','Inlet sensor'),
 			    ($1,$2,$3,'CAP-4505','Dual run capacitor 45/5 µF 440 VAC'),
 			    ($1,$2,$3,'MTR-1081','Outdoor fan motor 1/4 HP 825 RPM'),
 			    ($1,$2,$3,'CTR-2030','Contactor 2 pole 30 A')`, []any{tenant, day.Document, day.page(6)}},

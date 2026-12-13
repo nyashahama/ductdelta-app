@@ -14,16 +14,18 @@ import (
 const matchFaultCodes = `-- name: MatchFaultCodes :many
 SELECT f.id,f.code,f.meaning,f.probable_causes,p.id AS page_id,p.number,d.id AS document_id,d.title
 FROM fault_codes f JOIN pages p ON p.id=f.page_id JOIN documents d ON d.id=p.document_id
-WHERE upper(f.code)=ANY($1::text[]) AND p.status='done' AND d.status<>'failed' AND ($2::uuid[] IS NULL OR EXISTS (
-    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY($2::uuid[])
-  )) AND ($3::text[] IS NULL OR p.kind=ANY($3::text[]))
-ORDER BY f.code,d.title,p.number,f.id LIMIT 10
+WHERE (upper(f.code)=upper($1::text) OR upper(f.code)=ANY($2::text[]))
+  AND p.status='done' AND d.status<>'failed' AND ($3::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY($3::uuid[])
+  )) AND ($4::text[] IS NULL OR p.kind=ANY($4::text[]))
+ORDER BY (upper(f.code)=upper($1::text)) DESC,f.code,d.title,p.number,f.id LIMIT 10
 `
 
 type MatchFaultCodesParams struct {
-	Tokens []string
-	Models []pgtype.UUID
-	Kinds  []string
+	Literal string
+	Tokens  []string
+	Models  []pgtype.UUID
+	Kinds   []string
 }
 
 type MatchFaultCodesRow struct {
@@ -38,7 +40,12 @@ type MatchFaultCodesRow struct {
 }
 
 func (q *Queries) MatchFaultCodes(ctx context.Context, arg MatchFaultCodesParams) ([]MatchFaultCodesRow, error) {
-	rows, err := q.db.Query(ctx, matchFaultCodes, arg.Tokens, arg.Models, arg.Kinds)
+	rows, err := q.db.Query(ctx, matchFaultCodes,
+		arg.Literal,
+		arg.Tokens,
+		arg.Models,
+		arg.Kinds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -69,16 +76,18 @@ func (q *Queries) MatchFaultCodes(ctx context.Context, arg MatchFaultCodesParams
 const matchParts = `-- name: MatchParts :many
 SELECT f.id,f.part_number,f.description,p.id AS page_id,p.number,d.id AS document_id,d.title
 FROM parts f JOIN pages p ON p.id=f.page_id JOIN documents d ON d.id=p.document_id
-WHERE upper(f.part_number)=ANY($1::text[]) AND p.status='done' AND d.status<>'failed' AND ($2::uuid[] IS NULL OR EXISTS (
-    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY($2::uuid[])
-  )) AND ($3::text[] IS NULL OR p.kind=ANY($3::text[]))
-ORDER BY f.part_number,d.title,p.number,f.id LIMIT 10
+WHERE (upper(f.part_number)=upper($1::text) OR upper(f.part_number)=ANY($2::text[]))
+  AND p.status='done' AND d.status<>'failed' AND ($3::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY($3::uuid[])
+  )) AND ($4::text[] IS NULL OR p.kind=ANY($4::text[]))
+ORDER BY (upper(f.part_number)=upper($1::text)) DESC,f.part_number,d.title,p.number,f.id LIMIT 10
 `
 
 type MatchPartsParams struct {
-	Tokens []string
-	Models []pgtype.UUID
-	Kinds  []string
+	Literal string
+	Tokens  []string
+	Models  []pgtype.UUID
+	Kinds   []string
 }
 
 type MatchPartsRow struct {
@@ -92,7 +101,12 @@ type MatchPartsRow struct {
 }
 
 func (q *Queries) MatchParts(ctx context.Context, arg MatchPartsParams) ([]MatchPartsRow, error) {
-	rows, err := q.db.Query(ctx, matchParts, arg.Tokens, arg.Models, arg.Kinds)
+	rows, err := q.db.Query(ctx, matchParts,
+		arg.Literal,
+		arg.Tokens,
+		arg.Models,
+		arg.Kinds,
+	)
 	if err != nil {
 		return nil, err
 	}

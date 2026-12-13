@@ -135,6 +135,10 @@ the same image and cache limits. Require permission to read the unit.
 Resolve the referenced upload in the caller's company. A missing unit or
 label returns 404. Never accept an object key from the viewer.
 
+`GET /v1/library/search` accepts one to 300 characters. Look up the complete
+identifier first. A single code such as E33.2 must never be split into
+an exact match for E33. For a symptom, also find codes in its text.
+
 With `equipment_model_id`, `GET /v1/library/search` returns only documents
 linked to that model, including in code and part results. Include the
 requested ID in the response even for an empty list. A search without a

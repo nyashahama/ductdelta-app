@@ -35,8 +35,12 @@ func (s *SearchStore) RankPages(ctx context.Context, tenant domain.TenantID, req
 			}
 			params.EmbeddingText = pgtype.Text{String: pgvector.NewVector(vec).String(), Valid: true}
 		}
-		if len(faults) > 0 {
-			rows, err := q.MatchFaultCodes(ctx, db.MatchFaultCodesParams{Tokens: faults, Models: params.Models, Kinds: req.Kinds})
+		literal := ""
+		if req.ManualLookup {
+			literal = req.Query
+		}
+		if literal != "" || len(faults) > 0 {
+			rows, err := q.MatchFaultCodes(ctx, db.MatchFaultCodesParams{Tokens: faults, Literal: literal, Models: params.Models, Kinds: req.Kinds})
 			if err != nil {
 				return err
 			}
@@ -44,8 +48,8 @@ func (s *SearchStore) RankPages(ctx context.Context, tenant domain.TenantID, req
 				result.FaultCodes = append(result.FaultCodes, domain.FaultMatch{ID: domain.FaultCodeID(r.ID.Bytes), DocumentID: domain.DocumentID(r.DocumentID.Bytes), PageID: domain.PageID(r.PageID.Bytes), Title: r.Title, PageNumber: int(r.Number), Code: r.Code, Meaning: r.Meaning, ProbableCauses: r.ProbableCauses})
 			}
 		}
-		if len(parts) > 0 {
-			rows, err := q.MatchParts(ctx, db.MatchPartsParams{Tokens: parts, Models: params.Models, Kinds: req.Kinds})
+		if literal != "" || len(parts) > 0 {
+			rows, err := q.MatchParts(ctx, db.MatchPartsParams{Tokens: parts, Literal: literal, Models: params.Models, Kinds: req.Kinds})
 			if err != nil {
 				return err
 			}

@@ -78,6 +78,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const term = useDebounced(q.trim(), 300);
   const settled = q.trim() === term;
   const liveSearch = online && !savedOnly && !manual;
+  const hasQuery = term.length > 0;
 
   useFocusEffect(useCallback(() => {
     void client.invalidateQueries({ queryKey: ['library-saved'] });
@@ -115,16 +116,16 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const refusal = !manual && !savedOnly ? access.refusal : undefined;
   const onlineResults = useQuery({
     queryKey: ['library', term, model?.id ?? null, kind],
-    enabled: settled && liveSearch && term.length >= 2,
+    enabled: settled && liveSearch && hasQuery,
     queryFn: ({ signal }) => access.read(signal, () => searchLibrary(api, term, model?.id, kind, signal)),
     staleTime: refusal ? 0 : 60_000,
   });
-  const fallback = !refusal && liveSearch && term.length >= 2 && onlineResults.isError && retryableRead(onlineResults.error);
+  const fallback = !refusal && liveSearch && hasQuery && onlineResults.isError && retryableRead(onlineResults.error);
   const delayedTerm = useDebounced(term, 400);
-  const checking = !refusal && liveSearch && term.length >= 2 && term === delayedTerm && onlineResults.isPending;
+  const checking = !refusal && liveSearch && hasQuery && term === delayedTerm && onlineResults.isPending;
   const savedResults = useInfiniteQuery({
     queryKey: ['library-offline', term, model?.id ?? null, kind, manual?.id ?? null],
-    enabled: settled && !refusal && (!liveSearch || fallback || checking) && term.length >= 1,
+    enabled: settled && !refusal && (!liveSearch || fallback || checking) && hasQuery,
     initialPageParam: 0,
     queryFn: ({ pageParam }) => cache.searchOffline(term, model?.id, kind, {
       documentId: manual?.id, offset: pageParam,
@@ -136,7 +137,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   // A saved match is useful while the request runs. A local miss cannot
   // rule out an online result, so keep searching until the server replies.
   const searchSaved = !refusal && (!liveSearch || fallback || (checking && !!savedResults.data?.length));
-  const onlineMatches = settled && !refusal && !searchSaved && onlineResults.isSuccess && term.length >= 2 ? onlineResults.data : undefined;
+  const onlineMatches = settled && !refusal && !searchSaved && onlineResults.isSuccess && hasQuery ? onlineResults.data : undefined;
   const offlineMatches = settled && searchSaved && term ? savedResults.data : undefined;
   const resultCount = onlineMatches
     ? onlineMatches.fault_codes.length + onlineMatches.parts.length + onlineMatches.hits.length
@@ -192,7 +193,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           )}
         />
       )}
-      <SearchField input={input} label="Search" testID="library-search" value={q}
+      <SearchField input={input} label="Search" testID="library-search" value={q} maxLength={300}
         placeholder={narrow ? (compact ? 'Search' : 'Search manuals') : savedOnly ? 'Search saved pages' : 'Search codes, parts or symptoms'}
         onFocus={() => setSearchingView(true)} onChange={value => {
           setQ(value);
@@ -241,7 +242,6 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           ) : null}
           {refusal && onlineResults.isFetching && settled ? <Loading label="Checking access" /> :
             (activeSearch.isFetching && !savedResults.isFetchingNextPage) || !settled ? <ActivityIndicator color={color.action.primary} accessibilityLabel="Searching manuals" /> : null}
-          {!activeSearch.isFetching && liveSearch && term.length === 1 && settled ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
           {failure && !(refusal && onlineResults.isFetching) && !(searchSaved && savedResults.isFetchNextPageError) ? (
             <Banner tone="danger" action={(refusal || unverifiedModel) && online ? (
               <Button label="Retry online search" variant="quiet" onPress={() => void onlineResults.refetch()} />

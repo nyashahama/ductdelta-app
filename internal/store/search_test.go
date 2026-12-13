@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,6 +123,61 @@ func TestLibraryModelFilterNeverSubstitutesASibling(t *testing.T) {
 	missing := search("&equipment_model_id=" + uuid.NewString())
 	if len(missing.Hits)+len(missing.FaultCodes)+len(missing.Parts) != 0 {
 		t.Errorf("unlinked model results = %+v", missing)
+	}
+}
+
+func TestLibraryLooksUpTheEntireCodeOrPartNumber(t *testing.T) {
+	reader, tenant, model, pg := searchFixture(t, 3)
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, pg.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	// These marks occur in the catalogue tables alone. A keyword hit in the
+	// page body cannot substitute for the code, meaning or part number.
+	_, err = conn.Exec(ctx, `INSERT INTO fault_codes(tenant_id,document_id,page_id,code,meaning)
+		SELECT tenant_id,document_id,id,c,'Synthetic code' FROM pages
+		CROSS JOIN unnest(ARRAY['7','E33.2','OFF','E33 CODE']) AS code(c) WHERE number=1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.Exec(ctx, `INSERT INTO parts(tenant_id,document_id,page_id,part_number,description)
+		SELECT tenant_id,document_id,id,n,'Synthetic part' FROM pages
+		CROSS JOIN unnest(ARRAY['003-420','ABC01','ABC01/2']) AS part(n) WHERE number=1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal := auth.Principal{TenantID: tenant, UserID: domain.UserID(uuid.New()), Role: auth.Tech}
+	service := app.ManualSearch{Reader: reader}
+	search := func(query string) domain.SearchResult {
+		t.Helper()
+		result, err := service.Search(ctx, principal, domain.SearchRequest{Query: query, EquipmentModelID: &model})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	for _, code := range []string{"7", "OFF", "E33.2", "E33 CODE"} {
+		result := search(strings.ToLower(code))
+		if len(result.FaultCodes) == 0 || result.FaultCodes[0].Code != code || result.FaultCodes[0].Title != "Manual 0" {
+			t.Errorf("code %q returned %+v", code, result.FaultCodes)
+		}
+	}
+	for _, number := range []string{"003-420", "ABC01/2"} {
+		result := search(number)
+		if len(result.Parts) == 0 || result.Parts[0].PartNumber != number || result.Parts[0].Title != "Manual 0" {
+			t.Errorf("part %q returned %+v", number, result.Parts)
+		}
+	}
+	if result := search("display shows E33"); len(result.FaultCodes) != 1 || result.FaultCodes[0].Code != "E33" {
+		t.Errorf("code in a symptom returned %+v", result.FaultCodes)
+	}
+	if result := search("E33.9"); len(result.FaultCodes) != 0 {
+		t.Error("the broken-up identifier matched a different fault")
+	}
+	if result := search("%"); len(result.FaultCodes)+len(result.Parts) != 0 {
+		t.Error("literal punctuation matched other codes")
 	}
 }
 

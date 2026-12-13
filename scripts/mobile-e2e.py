@@ -1663,6 +1663,35 @@ def field_day(page, context):
     page.get_by_role("button", name="Retry online search", exact=True).click()
     expect(fault_four).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("library-search")).to_have_value("E4")
+    step("find and open a one-digit fault without losing a leading zero on a part number")
+    library_field = page.get_by_test_id("library-search")
+    with page.expect_response(search_path) as numeric_part:
+        library_field.fill("003-420")
+    assert numeric_part.value.json()["parts"][0]["part_number"] == "003-420"
+    part = page.get_by_role("button", name="003-420, page 6", exact=True)
+    expect(part).to_be_visible(timeout=WAIT)
+    shot(page, "03a-part-number")
+    with page.expect_response(search_path) as single:
+        library_field.fill("7")
+    assert single.value.json()["fault_codes"][0]["code"] == "7"
+    digit = page.get_by_role("button", name=re.compile("^Fault code 7:"))
+    expect(digit).to_be_visible(timeout=WAIT)
+    context.set_offline(True)
+    expect(saved_code).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("button", name=re.compile("^Fault code ")).first).to_have_accessible_name(
+        "Fault code 7: Inlet sensor fault"
+    )
+    shot(page, "03a-one-digit")
+    digit.click()
+    expect(page.get_by_text("Showing page text offline.")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("PAGE 3", exact=True).filter(visible=True).first).to_be_in_viewport(timeout=WAIT)
+    page_text = page.get_by_text(re.compile("7 Inlet sensor fault")).filter(visible=True)
+    expect(page_text).to_be_visible(timeout=WAIT)
+    page_text.scroll_into_view_if_needed()
+    shot(page, "03a-one-digit-open")
+    page.go_back()
+    expect(library_field).to_have_value("7", timeout=WAIT)
+    context.set_offline(False)
     broken_search = "**/v1/library/search?*"
     page.route(broken_search, lambda route: route.abort("internetdisconnected"))
     page.get_by_test_id("library-search").fill("fan")
