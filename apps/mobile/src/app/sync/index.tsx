@@ -7,7 +7,8 @@ import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavaila
 import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
 import { backToProfile, DetailIntro, DetailLine } from '@/features/me/ProfileDetails';
 import { CheckConnection } from '@/features/sync/CheckConnection';
-import { describeMutation } from '@/features/sync/describeMutation';
+import { displayChanges } from '@/features/sync/displayChanges';
+import { syncText } from '@/messages';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
@@ -23,17 +24,17 @@ function WaitingChanges({ title, rows }: { title: string; rows: OutboxRow[] }) {
   return (
     <View>
       <Text variant="kicker" tone="secondary" accessibilityRole="header">{title}</Text>
-      {rows.map(row => {
-        const item = describeMutation(row);
-        return <ListRow key={row.id} icon="cloud-upload-outline" title={item.title}
-          subtitle={item.detail ?? dateTime(row.created_at, 'second')} />;
+      {displayChanges(rows, dateTime).map(({ row, label, savedAt }) => {
+        const summary = [label.detail, savedAt && syncText.savedAt(savedAt)].filter(Boolean).join('\n');
+        return <ListRow key={row.id} icon="cloud-upload-outline" title={label.title}
+          subtitle={summary || dateTime(row.created_at, 'second')} />;
       })}
     </View>
   );
 }
 
 export default function SyncStatus() {
-  const { syncTime } = useWorkTime();
+  const { dateTime, syncTime } = useWorkTime();
   const sync = useSyncState();
   const { engine } = useData();
   const online = useOnline();
@@ -113,15 +114,15 @@ export default function SyncStatus() {
         {rejected.length ? (
           <View>
             <Text variant="kicker" tone="danger">Needs attention</Text>
-            {rejected.map((row) => {
-              const item = describeMutation(row);
+            {displayChanges(rejected, dateTime).map(({ row, label, savedAt }) => {
+              const lines = [label.detail, savedAt && syncText.savedAt(savedAt)].filter(Boolean);
               return (
                 <ListRow
                   key={row.id}
                   icon="alert-circle-outline"
-                  title={item.title}
-                  subtitle={item.detail ?? undefined}
-                  accessibilityLabel={item.detail ? `${item.title}, ${item.detail}` : item.title}
+                  title={label.title}
+                  subtitle={lines.join('\n')}
+                  accessibilityLabel={[label.title, ...lines].join(', ')}
                   danger
                   onPress={() => router.push({ pathname: '/sync/attention', params: { change: row.id } })}
                 />

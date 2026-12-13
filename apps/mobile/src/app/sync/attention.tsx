@@ -8,7 +8,9 @@ import Animated, { FadeOut } from 'react-native-reanimated';
 import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
-import { cancellationJob, canRetry, changeForDisplay, describeMutation, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
+import { cancellationJob, canRetry, changeForDisplay, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
+import { displayChanges, type DisplayChange } from '@/features/sync/displayChanges';
+import { syncText } from '@/messages';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -38,13 +40,20 @@ function Details({ title, fields }: { title: string; fields: [string, string][] 
   );
 }
 
-function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: OutboxRow; selected: boolean; retry: boolean; onRetry: () => Promise<void>; onDiscard: () => void }) {
+function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
+  item: DisplayChange;
+  selected: boolean;
+  retry: boolean;
+  onRetry: () => Promise<void>;
+  onDiscard: () => void;
+}) {
+  const { row, label, savedAt } = item;
   const { dateTime, relativeTimeInSentence } = useWorkTime();
   const [open, setOpen] = useState(selected);
   const [busy, setBusy] = useState(false);
   const online = useOnline();
   const toast = useToast();
-  const label = describeMutation(row);
+  const saved = syncText.savedAt(savedAt || relativeTimeInSentence(row.created_at));
   const dependent = row.last_status_code === 424;
   const conflict = repairConflict(row);
   const job = conflict ? row.resource_id : cancellationJob(row);
@@ -82,7 +91,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
               {label.detail}
             </Text>
           ) : null}
-          <Text variant="footnote" tone="muted">{`Saved ${relativeTimeInSentence(row.created_at)}`}</Text>
+          <Text variant="footnote" tone="muted">{saved}</Text>
         </View>
       </View>
       <Text variant="body">{describeProblem(row)}</Text>
@@ -98,7 +107,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
       {report.length > 0 && <Button label="Copy report" icon="content-copy" block onPress={() => void copyDetails()} />}
       {open ? (
         <View style={styles.open}>
-          <Text variant="footnote" tone="secondary">{`Saved on this phone ${dateTime(row.created_at)}`}</Text>
+          <Text variant="footnote" tone="secondary">{syncText.savedHere(savedAt || dateTime(row.created_at))}</Text>
           {said && !conflict && said !== describeProblem(row) ? (
             <Text variant="footnote" tone="secondary" selectable>
               {`Server said: ${said}`}
@@ -131,7 +140,8 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
           <Button label="Copy correction" icon="content-copy" variant="secondary" block onPress={() => void copyDetails()} />
         </> : null}
         {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyDetails()} block /> : null}
-        <Button label={body.kind === 'note' ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" disabled={busy} onPress={onDiscard} block testID="attention-discard" />
+        <Button label={body.kind === 'note' ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost"
+          accessibilityHint={savedAt ? saved : undefined} disabled={busy} onPress={onDiscard} block testID="attention-discard" />
       </View>
     </Animated.View>
   );
@@ -145,7 +155,8 @@ export default function AttentionScreen() {
   const toast = useToast();
   const online = useOnline();
   const { rows, loaded, failed, retry: retryStorage } = useOutboxRows();
-  const [discarding, setDiscarding] = useState<OutboxRow | null>(null);
+  const { dateTime } = useWorkTime();
+  const [discarding, setDiscarding] = useState<DisplayChange | null>(null);
   if (failed) return <StorageUnavailable retry={retryStorage} />;
   const attention = rows.filter((r) => r.status === 'needs_attention');
   if (change) attention.sort((a, b) => Number(b.id === change) - Number(a.id === change));
@@ -191,8 +202,9 @@ export default function AttentionScreen() {
             </Text>
             {!online && attention.some(row => canRetry(row, attention))
               ? <Banner tone="offline">Connect to try again where available.</Banner> : null}
-            {attention.map((row) => (
-              <AttentionCard key={row.id} row={row} retry={canRetry(row, attention)} selected={row.id === change} onRetry={() => retry(row)} onDiscard={() => setDiscarding(row)} />
+            {displayChanges(attention, dateTime).map(item => (
+              <AttentionCard key={item.row.id} item={item} retry={canRetry(item.row, attention)}
+                selected={item.row.id === change} onRetry={() => retry(item.row)} onDiscard={() => setDiscarding(item)} />
             ))}
           </>
         )}
@@ -209,7 +221,7 @@ export default function AttentionScreen() {
                 size="large"
                 block
                 onPress={() => {
-                  const row = discarding;
+                  const row = discarding?.row;
                   setDiscarding(null);
                   if (row) {
                     void discard(row).catch((error: unknown) => toast(describeError(error), 'warning'));
@@ -222,13 +234,12 @@ export default function AttentionScreen() {
           }
         >
           {discarding ? (
-            <View style={styles.preview}>
-              <Text variant="headline">{describeMutation(discarding).title}</Text>
-              {describeMutation(discarding).detail ? (
-                <Text variant="callout" tone="secondary">
-                  {describeMutation(discarding).detail}
-                </Text>
-              ) : null}
+            <View style={styles.preview} testID="discard-preview">
+              <Text variant="headline">{discarding.label.title}</Text>
+              {discarding.savedAt && <Text variant="subhead">{syncText.savedAt(discarding.savedAt)}</Text>}
+              {discarding.label.detail && (
+                <Text variant="callout" tone="secondary">{discarding.label.detail}</Text>
+              )}
             </View>
           ) : null}
         </Sheet>

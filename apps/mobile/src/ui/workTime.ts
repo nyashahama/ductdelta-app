@@ -106,7 +106,7 @@ export function workTime(zone: string) {
   return { calendarDate, dateTime, isToday, relativeTime, relativeTimeInSentence, shortDate, syncTime, time, todayLabel, visitDay };
 }
 
-type VisitTime = { id: string; at: string; group?: string };
+type VisitTime = { id: string; at: string; group?: string; sequence?: number };
 
 /** Preserve short times until two visits with the same details look alike.
  * A clock change can repeat a whole hour, including the seconds. */
@@ -127,7 +127,9 @@ export function distinctVisitTimes(visits: VisitTime[], dateTime: ReturnType<typ
 
   for (const minute of matches(visits, 'minute')) {
     for (const ties of matches(minute, 'second')) {
-      ties.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
+      ties.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)
+        || (a.sequence ?? 0) - (b.sequence ?? 0)
+        || a.id.localeCompare(b.id));
       ties.forEach(({ id }, i) => names.set(id, names.get(id) + ' · ' + commonText.position(i + 1, ties.length)));
     }
   }

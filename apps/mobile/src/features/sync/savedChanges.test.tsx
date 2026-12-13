@@ -39,7 +39,6 @@ jest.mock('@/auth/session', () => ({
 const mockDismissTo = jest.fn();
 const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({ useFocusEffect: jest.requireActual('react').useEffect, useIsFocused: () => true, useLocalSearchParams: () => ({}), router: { replace: (path: string) => mockReplace(path), push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
-jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('react-native-reanimated', () => ({
@@ -466,6 +465,48 @@ const refusedCancel = {
   path: '/v1/jobs/office/cancel', resource_id: 'office', method: 'POST', body_json: '{}',
   server_current: JSON.stringify({ id: 'office', reported_fault: 'Front desk called' }),
 };
+
+it('distinguishes matching waiting changes by save order even within the same second', async () => {
+  mockOnline.mockReturnValue(false);
+  mockSync.mockReturnValue({ phase: 'offline', pending: 2, needsAttention: 0 });
+  const note = {
+    status: 'pending', path: '/v1/sessions/visit/events', method: 'POST', attempts: 0,
+    body_json: JSON.stringify({ kind: 'note', payload: { text: 'Filter changed' } }),
+    created_at: '2026-12-02T12:30:09.123Z',
+  };
+  mockRows.mockReturnValue({ loaded: true, failed: false, rows: [
+    { ...note, id: 'z', seq: 4 }, { ...note, id: 'a', seq: 5 },
+  ] });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  const waiting = screen.getByText('Waiting to send').parent;
+  expect(waiting).toHaveTextContent(/Filter changed.*12:30:09 · 1 of 2.*Filter changed.*12:30:09 · 2 of 2/);
+});
+
+it('identifies the exact rejected change in the queue, the review and the discard confirmation', async () => {
+  const rows = [
+    { ...refusedCancel, seq: 2, id: 'second', created_at: '2026-12-02T12:30:20Z' },
+    { ...refusedCancel, seq: 1, id: 'first', created_at: '2026-12-02T12:30:05Z' },
+  ];
+  mockRows.mockReturnValue({ rows, loaded: true, failed: false });
+  mockSync.mockReturnValue({ phase: 'idle', pending: 0, needsAttention: 2 });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const view = await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: /Cancel a job.*Front desk called.*12:30:20/ }));
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'second' } });
+  await view.rerender(<QueryClientProvider client={client}><Attention /></QueryClientProvider>);
+  const selected = within(screen.getByTestId('attention-second'));
+  expect(selected.getByText(/12:30:20/)).toBeVisible();
+  expect(selected.queryByText(/12:30:05/)).toBeNull();
+  await fireEvent.press(selected.getByTestId('attention-discard'));
+  const preview = within(screen.getByTestId('discard-preview'));
+  expect(preview.getByText(/12:30:20/)).toBeVisible();
+  expect(preview.queryByText(/12:30:05/)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Keep it' }));
+  expect(screen.queryByTestId('confirm-discard')).toBeNull();
+  expect(screen.getByTestId('attention-first')).toBeVisible();
+  expect(screen.getByTestId('attention-second')).toBeVisible();
+});
 
 const priorRepair = {
   job_id: 'office', asset_id: 'unit', status: 'in_progress', confirmed_at: '2026-12-02T12:35:00Z',

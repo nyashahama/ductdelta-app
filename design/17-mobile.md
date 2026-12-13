@@ -511,6 +511,11 @@ stateDiagram-v2
      Ignore stale retry and discard actions once a row leaves review.
      Not offered for `409`/`412`: the same `If-Match`
      would conflict again, so a conflict is shown to the lead or discarded.
+   - For matching summaries in a queue section, show when each change was
+     saved in company time. Use seconds and then queue order to resolve
+     ties. Repeat the time in the accessible name, on the review card and
+     in the confirmation. Opening a selected change first must not renumber
+     the others. Never use storage keys or mutation IDs as labels.
    - **Discard:** requires explicit confirmation modal ("Discard unsaved change? This
      cannot be undone."), deletes row + local attachment file.
    - **Show lead:** displays the full payload, including every part and note, timestamp, and server conflict details (`current`)

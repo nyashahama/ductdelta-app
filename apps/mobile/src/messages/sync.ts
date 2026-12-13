@@ -11,6 +11,8 @@ export const syncText = {
   pending: 'Pending',
   waiting: 'Waiting',
   lastSync: 'Last sync',
+  savedAt: (time: string) => `Saved ${time}`,
+  savedHere: (time: string) => `Saved on this phone ${time}`,
   attentionCount: (count: number) => count === 1 ? '1 change needs attention' : `${count} changes need attention`,
   statusLabel: (title: string, summary: string) => `Sync status: ${title}. ${summary}`,
   needsReview: (count: number) => count === 1 ? '1 needs your attention' : `${count} need your attention`,
