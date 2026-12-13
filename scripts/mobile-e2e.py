@@ -541,6 +541,15 @@ def review_report(page, context, job_id, token):
     expect(page.get_by_text("Past visits", exact=True).or_(page.get_by_test_id("job-primary")).first).to_be_visible(timeout=WAIT)
 
 
+def check_studio_art(page):
+    art = page.locator('img[src*="/assets/assets/studio."]:visible').first
+    expect(art).to_be_visible(timeout=WAIT)
+    assert art.evaluate("""async image => {
+      await image.decode()
+      return image.naturalWidth > 0 && image.naturalHeight > 0
+    }""")
+
+
 def check_saved_history(page):
     step("open the saved visit when its report has not been downloaded")
     page.route("**/v1/jobs**", lambda route: route.abort("internetdisconnected"))
@@ -552,9 +561,15 @@ def check_saved_history(page):
     expect(page.get_by_test_id("job-primary")).to_contain_text("Reconnect for fix record", timeout=WAIT)
     expect(page.get_by_test_id("job-primary")).to_be_disabled()
     expect(page.get_by_text("1200 Harbor Way", exact=True)).to_be_visible()
+    # An immediate navigation can interrupt decoding and leave a blank hero.
+    check_studio_art(page)
+    shot(page, "03-saved-job")
+    audit(page, "saved job without its report")
     page.unroute("**/v1/jobs**")
     page.goto(base + "/")
     expect(page.get_by_test_id("finished-jobs")).to_be_visible(timeout=WAIT)
+    if page.viewport_size["width"] >= 300:
+        check_studio_art(page)
 
 
 def check_unit_picker(page):
