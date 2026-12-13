@@ -1,4 +1,3 @@
-import '@/features/capture/preview.css';
 
 import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';

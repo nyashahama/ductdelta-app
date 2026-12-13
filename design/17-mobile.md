@@ -1006,6 +1006,8 @@ new camera can enable the shutter or report an error.
 Start web camera previews on screen. A video that starts below the
 viewport during a transition can stall in WebKit. Respect reduced
 motion on phones and release the camera as soon as the view closes.
+If a browser stream arrives after leaving or retrying, stop its tracks
+immediately. An interrupted stream must disable capture and offer retry.
 Release the camera and torch while choosing a saved photo. Wait for
 the camera to be ready again if the picker is cancelled. Keep camera
 controls clear of the device privacy indicator. Place text and controls

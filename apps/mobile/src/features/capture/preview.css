@@ -1,6 +1,0 @@
-/* A webcam can be reported as a front camera. Match the unmirrored photo
-   saved by expo-camera and keep the whole nameplate inside the preview. */
-#field-camera video {
-  object-fit: contain !important;
-  transform: none !important;
-}

@@ -1,5 +1,5 @@
 import type { PermissionResponse } from 'expo';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useCameraPermissions } from 'expo-camera';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -11,6 +11,7 @@ import { deleteFiles } from '@/offline/files';
 import { useAppActive } from '@/offline/appState';
 import { Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, space, Text, type IconName } from '@/ui';
 
+import { CameraPreview, type PhotoCamera } from './CameraPreview';
 import { pickPhoto, preparePhoto, type CapturedPhoto } from './photo';
 
 type PreviewStatus = 'opening' | 'slow' | 'ready' | 'failed';
@@ -76,7 +77,7 @@ function useCameraAccess(visible: boolean) {
 /** Full-screen capture with a framing guide, torch and library fallback. */
 export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual: manual, manualLabel = 'Type it in', layout, onClose: close }: Props) {
   const insets = useSafeAreaInsets();
-  const camera = useRef<CameraView>(null);
+  const camera = useRef<PhotoCamera>(null);
   const focused = useIsFocused();
   const foreground = useAppActive();
   const [source, setSource] = useState<'camera' | 'library' | null>(null);
@@ -94,7 +95,8 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       return { attempt, status: next };
     });
   }, [attempt]);
-  const attachCamera = useCallback((instance: CameraView | null) => {
+  const mountError = useCallback(() => updatePreview('failed'), [updatePreview]);
+  const attachCamera = useCallback((instance: PhotoCamera | null) => {
     camera.current = instance;
     if (!instance) updatePreview('opening');
   }, [updatePreview]);
@@ -268,16 +270,13 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   }
 
   const preview = (
-    <View nativeID="field-camera" style={StyleSheet.absoluteFill}>
-      {visible && <CameraView
+    <View style={StyleSheet.absoluteFill}>
+      {visible && <CameraPreview
         key={attempt}
         ref={attachCamera}
-        style={StyleSheet.absoluteFill}
-        facing="back"
         enableTorch={torch}
-        animateShutter={false}
         onCameraReady={() => updatePreview('ready')}
-        onMountError={() => updatePreview('failed')}
+        onMountError={mountError}
       />}
       {nameplate ? (
         <View style={styles.nameplateGuide} pointerEvents="none">

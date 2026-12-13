@@ -255,6 +255,41 @@ def capture_visit_photo(page):
     expect(shutter).to_have_count(0, timeout=WAIT)
 
 
+def close_delayed_camera(page):
+    step("release a camera that opens after the technician closes it")
+    page.evaluate("""() => {
+        const devices = navigator.mediaDevices;
+        const original = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+        const camera = Object.assign(new EventTarget(), {
+            enumerateDevices: () => devices.enumerateDevices(),
+            getUserMedia: async options => {
+                const stream = await devices.getUserMedia(options);
+                window.lateTracks = stream.getTracks();
+                return new Promise(resolve => { window.finishCamera = () => resolve(stream); });
+            },
+        });
+        Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: camera });
+        window.restoreCamera = () => {
+            if (original) Object.defineProperty(navigator, "mediaDevices", original);
+            else delete navigator.mediaDevices;
+            window.finishCamera?.();
+        };
+    }""")
+    try:
+        page.get_by_role("button", name="Add photo", exact=True).click()
+        page.wait_for_function("typeof window.finishCamera === 'function'", timeout=WAIT)
+        expect(page.get_by_test_id("shutter")).to_be_disabled()
+        page.get_by_test_id("camera-close").click()
+        expect(page.get_by_test_id("shutter")).to_have_count(0)
+    finally:
+        page.evaluate("window.restoreCamera()")
+    page.wait_for_function(
+        "window.lateTracks.length && window.lateTracks.every(track => track.readyState === 'ended')",
+        timeout=3500,
+    )
+    expect(page.get_by_role("button", name="Remove photo", exact=True)).to_have_count(0)
+
+
 def attach_issue_photos(page):
     for _ in range(2):
         page.get_by_role("button", name="Add photo", exact=True).click()
@@ -2132,6 +2167,7 @@ def field_day(page, context):
     audit(page, "start diagnosis")
     confirmed_issue = page.get_by_test_id("symptom").input_value() + " Worse after lunch."
     page.get_by_test_id("symptom").fill(confirmed_issue)
+    close_delayed_camera(page)
     attach_issue_photos(page)
     page.get_by_test_id("start-session").click()
     page.wait_for_timeout(500)
