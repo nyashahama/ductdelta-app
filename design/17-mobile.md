@@ -731,6 +731,8 @@ Search jobs from Day or History by site name, address, work order, fault,
 make, model or serial. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly
 label results from saved job details and previously opened list pages.
+While the technician edits the query, hide the old results and wait for the
+text to settle before filtering or sorting saved visits again.
 Use a short offline heading so the first result is visible above the
 keyboard. Show the status beside the job name when it fits. Let longer
 statuses wrap, including the action waiting to send. Use the same colours

@@ -79,8 +79,12 @@ export default function FindJob() {
   const delayedTerm = useDebounced(term, 400);
   const checking = !access.refusal && online && !!term && term === delayedTerm && lookup.isPending;
   const offline = !access.refusal && (!online || (lookup.isError && !lookup.isFetchNextPageError && retryableRead(lookup.error)));
-  const remote = offline || checking ? undefined : distinctJobs(lookup.data?.pages ?? []);
-  const matches = access.refusal ? [] : visitResults(term, remote, saved.data ?? [], local.rows, sites.data ?? {});
+  // The previous results are hidden while typing. Avoid scanning a year of saved visits on every key.
+  let matches: JobListItem[] = [];
+  if (settled && term && !access.refusal) {
+    const remote = offline || checking ? undefined : distinctJobs(lookup.data?.pages ?? []);
+    matches = visitResults(term, remote, saved.data ?? [], local.rows, sites.data ?? {});
+  }
   const showingMatches = checking && !!matches.length;
   const loading = !settled || !local.loaded ||
     (offline ? saved.isPending : !!term && lookup.isPending && !showingMatches);
