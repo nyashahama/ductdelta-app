@@ -47,6 +47,10 @@ async function setup() {
   return { cache, client, outbox, replay, store };
 }
 
+function eventBody({ id, kind, payload }: { id: string; kind: string; payload: object }) {
+  return { id, kind, payload };
+}
+
 const startPosition = {
   session: { id: session.id, job_id: job.id, created_at: now, status: 'active' as const, step_count: 0 },
   event: session.events[0], position: 'pending' as const,
@@ -200,7 +204,7 @@ it('saves a confirmed session event and a close-out with the repair, job and uni
   await cache.put('cached_sessions', 's', session);
   await cache.putDoc('jobs:me', { items: [active] });
   const event = { ...session.events[0], id: 'new', kind: 'answer', seq: 2, payload: { v: 1, text: 'No' } };
-  const reopened = await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'new' } }, { session, event, position: 'pending' });
+  const reopened = await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: eventBody(event) }, { session, event, position: 'pending' });
   expect((await reopened.get<SessionWithEvents>('cached_sessions', 's'))?.events).toEqual([...session.events, event]);
   expect(client.getQueryData(['session', 's'])).toMatchObject({ events: [...session.events, event] });
   await replay({ path: '/v1/sessions/s/close', resourceId: 's' }, fix);
@@ -287,12 +291,57 @@ it('does not drop the original mutation on a malformed or mismatched success rec
   expect(await outbox.status()).toEqual({ pending: 1, needsAttention: 0, lastSyncedAt: null });
 });
 
+const reading = {
+  id: 'measurement', kind: 'reading',
+  payload: { v: 1, for_card_seq: 2, quantity: { value: 5, unit: 'A' }, confirmed_out_of_range: false },
+};
+const recorded = { ...reading, seq: 3, actor: 'tech', actor_user_id: 'alex', created_at: now };
+
+it.each([
+  undefined, { ...recorded, id: 'other' }, { ...recorded, kind: 'skip' },
+  { ...recorded, actor: 'system' }, { ...recorded, actor_user_id: 'someone-else' },
+  { ...recorded, seq: 1 }, { ...recorded, seq: 2.5 }, { ...recorded, seq: 4 },
+  { ...recorded, payload: { ...reading.payload, for_card_seq: 4 } },
+])('keeps both reading drafts and the original send when a receipt does not match: %p', async event => {
+  const { cache, client, outbox, replay } = await setup();
+  const key = (seq: number) => readingDraftKey('alex', 's', seq);
+  const note = { ...recorded, id: 'later', seq: 4, kind: 'note', payload: { v: 1, text: 'Checked' } };
+  const before = { ...session, events: [...session.events, note] };
+  await cache.put('cached_sessions', 's', before);
+  await cache.putMeta(key(2), { cardSeq: 2, text: '5' });
+  await cache.putMeta(key(4), { cardSeq: 4, text: '6' });
+  const cached = await cache.get('cached_sessions', 's');
+  const input = { path: '/v1/sessions/s/events', resourceId: 's', body: reading };
+  const reopened = await replay(input, { session, event, position: 'pending' });
+  await outbox.recover();
+  expect(await outbox.pending(1)).toMatchObject([{ id: 'change', body_json: JSON.stringify(reading) }]);
+  expect(await reopened.get('cached_sessions', 's')).toEqual(cached);
+  expect(client.getQueryData(['session', 's'])).toBeUndefined();
+  expect(await reopened.getMeta(key(2))).toMatchObject({ text: '5' });
+  expect(await reopened.getMeta(key(4))).toMatchObject({ text: '6' });
+});
+
+it.each([
+  { id: 'another' }, { kind: 'conclusion_accepted' }, { payload: { v: 1, card_seq: 5 } },
+])('retains a rejection when the reply confirms a different decision or step: %p', async changed => {
+  const { cache, outbox, replay } = await setup();
+  const concluded = { ...session, status: 'concluded' };
+  await cache.put('cached_sessions', 's', concluded);
+  const event = { ...recorded, kind: 'conclusion_rejected', payload: { v: 1, card_seq: 2 }, ...changed };
+  await replay({
+    path: '/v1/sessions/s/conclusion', resourceId: 's',
+    body: { event_id: recorded.id, decision: 'reject', card_seq: 2 },
+  }, { session, event, position: 'pending' });
+  expect(await outbox.status()).toMatchObject({ pending: 1 });
+  expect(await cache.get('cached_sessions', 's')).toMatchObject(concluded);
+});
+
 it('retires the recorded reading draft but leaves a draft on a later card alone', async () => {
   const { cache, replay } = await setup();
   await cache.put('cached_sessions', 's', session);
   const key = readingDraftKey('alex', 's');
   const event = { ...session.events[0], id: 'answer', seq: 3, kind: 'reading', payload: { v: 1, for_card_seq: 2, quantity: { value: 5, unit: 'A' } } };
-  const answer = () => replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'answer' } }, { session, event, position: 'pending' });
+  const answer = () => replay({ path: '/v1/sessions/s/events', resourceId: 's', body: eventBody(event) }, { session, event, position: 'pending' });
   await cache.putMeta(key, { cardSeq: 2, text: '5' });
   await answer();
   expect(await cache.getMeta(key)).toBeNull();
@@ -309,7 +358,7 @@ it('clears only the submitted step on replay and only this visit on confirmed ab
   await cache.putMeta(key(7), { cardSeq: 7, text: '13' });
   await cache.putMeta(key(4, 'other-s'), { cardSeq: 4, text: '20' });
   const event = { ...session.events[0], id: 'answer', seq: 5, kind: 'skip', payload: { v: 1, for_card_seq: 4, reason: 'No access' } };
-  await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'answer' } }, { session, event, position: 'pending' });
+  await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: eventBody(event) }, { session, event, position: 'pending' });
   expect(await cache.getMeta(key(4))).toBeNull();
   expect(await cache.getMeta(key(2))).toMatchObject({ text: '5' });
   expect(await cache.getMeta(key(7))).toMatchObject({ text: '13' });
@@ -346,7 +395,7 @@ it('retains an acknowledged answer offline when a late session snapshot lacks it
   client.setQueryData(['session', 's'], session);
   const note = { ...session.events[0], seq: 2, id: 'note', kind: 'note', payload: { v: 1, text: 'Checked the filter' } };
   const result = await readVisit(cache, client, ['session', 's'], async () => {
-    await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: { id: 'note' } }, { session, event: note, position: 'pending' });
+    await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: eventBody(note) }, { session, event: note, position: 'pending' });
     expect(client.getQueryData(['session', 's'])).toMatchObject({ events: [...session.events, note] });
     return session;
   });
@@ -435,7 +484,7 @@ it.each([
   const ended = { ...session, step_count: 3, status };
   const note = { ...session.events[0]!, id: 'note', kind: 'note' as const, seq: 2 };
   const reopened = await replay({
-    path: '/v1/sessions/s/events', resourceId: 's', body: { event_id: note.id, kind: 'note', payload: note.payload },
+    path: '/v1/sessions/s/events', resourceId: 's', body: eventBody(note),
   }, { session, event: note, position: 'pending' }, async () => {
     await cache.put('cached_jobs', job.id, {
       ...job, status: status === 'closed' ? 'closed' : 'in_progress',
@@ -456,8 +505,11 @@ it('accepts a corrected conclusion without borrowing an earlier diagnosis’s fi
   const earlier = { ...session, id: 'first', status: 'abandoned' };
   await cache.put('cached_jobs', job.id, { ...job, status: 'in_progress', session: earlier });
   await cache.put('cached_sessions', session.id, { ...session, status: 'concluded' });
-  const event = { ...session.events[0]!, id: 'correction', kind: 'conclusion_rejected', seq: 2 };
-  const reopened = await replay({ path: '/v1/sessions/s/conclusion', resourceId: 's' }, { session, event, position: 'pending' });
+  const event = { ...session.events[0]!, id: 'correction', kind: 'conclusion_rejected', seq: 3, payload: { v: 1, card_seq: 2 } };
+  const reopened = await replay({
+    path: '/v1/sessions/s/conclusion', resourceId: 's',
+    body: { event_id: event.id, decision: 'reject', card_seq: 2 },
+  }, { session, event, position: 'pending' });
   expect(await reopened.get('cached_sessions', 's')).toMatchObject({ status: 'active', events: [...session.events, event] });
   expect(await reopened.get('cached_jobs', job.id)).toMatchObject({ session: earlier });
 });
@@ -466,7 +518,10 @@ it('never reopens a closed job when an old event is acknowledged again', async (
   const { cache, replay } = await setup();
   await cache.put('cached_jobs', 'j', { ...job, status: 'closed', fix_record_id: 'saved' });
   await cache.put('cached_sessions', 's', { ...session, status: 'closed' });
-  await replay({ path: '/v1/sessions/s/events', resourceId: 's' }, { session: { ...session, status: 'closed' }, position: 'closed' });
+  const event = { ...session.events[0]!, id: 'note', seq: 2, kind: 'note' };
+  await replay({ path: '/v1/sessions/s/events', resourceId: 's', body: eventBody(event) },
+    { session: { ...session, status: 'closed' }, event, position: 'closed' });
+  expect(await cache.get('cached_sessions', 's')).toMatchObject({ events: [...session.events, event] });
   expect(await cache.get('cached_jobs', 'j')).toMatchObject({ status: 'closed', fix_record_id: 'saved' });
 });
 
@@ -583,8 +638,10 @@ it('keeps one confirmed ending and original serial without another fetch, even a
   const { cache, client, outbox, replay } = await setup();
   await cache.put('cached_sessions', 's', session);
   await cache.put('cached_jobs', 'j', { ...job, session, asset_id: 'replacement' });
-  const receipt = { ...session, events: null, status: 'abandoned', equipment_at_start: equipment, event: ending };
-  const expected = { status: 'abandoned', equipment_at_start: equipment, events: [...session.events, ending] };
+  const note = { ...session.events[0]!, id: 'note', seq: 2, kind: 'note' };
+  const event = { ...ending, seq: 3 };
+  const receipt = { ...session, events: null, status: 'abandoned', equipment_at_start: equipment, event };
+  const expected = { status: 'abandoned', equipment_at_start: equipment, events: [...session.events, event] };
   for (let i = 0; i < 2; i++) {
     const reopened = await replay(endVisit, receipt);
     expect(await reopened.get('cached_sessions', 's')).toMatchObject(expected);
@@ -595,9 +652,10 @@ it('keeps one confirmed ending and original serial without another fetch, even a
     });
     expect(await outbox.all()).toEqual([]);
   }
-  await replay({ resourceId: 's', path: '/v1/sessions/s/events', body: { id: 'before' } },
-    { session, event: session.events[0], position: 'pending' });
-  expect(await cache.get('cached_sessions', 's')).toMatchObject(expected);
+  await replay({ resourceId: 's', path: '/v1/sessions/s/events', body: eventBody(note) },
+    { session, event: note, position: 'pending' });
+  expect(await outbox.all()).toEqual([]);
+  expect(await cache.get('cached_sessions', 's')).toMatchObject({ ...expected, events: [...session.events, note, event] });
 });
 
 it.each([

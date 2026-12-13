@@ -3,7 +3,7 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { ContractError } from '@/api/errors';
 import {
   AbandonReceiptSchema, AssetSchema, FixRecordSchema, JobSchema, SessionPositionSchema, SiteSchema,
-  type AssetDetail, type Job, type JobDetail, type SessionPosition, type SessionWithEvents, type Site, type SyncResult,
+  type AssetDetail, type Job, type JobDetail, type SessionEvent, type SessionPosition, type SessionWithEvents, type Site, type SyncResult,
 } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
 import { cardEvent, mergeEvents } from '@/features/session/events';
@@ -34,6 +34,20 @@ function updatePage<T extends { id: string }>(page: Page<T>, item: T, include: b
 }
 
 type ReceiptRequest = Pick<OutboxRow, 'path' | 'resource_id' | 'body_json' | 'unit_preview_json'>;
+
+function matchesEvent(action: string, sent: Record<string, unknown>, event: SessionEvent) {
+  if (action === 'events') {
+    const payload = sent.payload as { for_card_seq?: unknown } | undefined;
+    return event.id === sent.id && event.kind === sent.kind && event.payload.for_card_seq === payload?.for_card_seq;
+  }
+  if (action === 'conclusion') {
+    const kind = sent.decision === 'accept' ? 'conclusion_accepted' : sent.decision === 'reject' ? 'conclusion_rejected' : null;
+    return event.id === sent.event_id && event.kind === kind &&
+      (sent.card_seq === undefined || event.payload.card_seq === sent.card_seq);
+  }
+  return action === 'abandon' && event.id === sent.event_id &&
+    event.payload.reason === sent.reason && event.payload.note === sent.note;
+}
 
 /** A direct online start may be the last reply before the phone loses coverage.
  * Use the same transaction and publication order as a queued session change. */
@@ -202,14 +216,14 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     if (received.id !== (target ?? row.resource_id)) throw invalid();
     const old = await read<SessionWithEvents>(db, 'cached_sessions', received.id);
     if (old && old.job_id !== received.job_id) throw invalid();
-    if (ending?.event) {
-      const confirmed = ending.event;
-      const sent = parseBody(row);
+    // Starts and older abandon replies may have only a session header.
+    if (action && !event && !ending) throw invalid();
+    if (action && event) {
       const collision = old?.events.some(e =>
-        (e.seq === confirmed.seq && e.id !== confirmed.id) || (e.id === confirmed.id && e.seq !== confirmed.seq));
-      if (collision || confirmed.id !== sent.event_id ||
-          (confirmed.actor_user_id ?? userId) !== userId ||
-          confirmed.payload.reason !== sent.reason || confirmed.payload.note !== sent.note) throw invalid();
+        (e.seq === event.seq && e.id !== event.id) || (e.id === event.id && e.seq !== event.seq));
+      if (collision || !Number.isSafeInteger(event.seq) || event.seq < 2 || card?.seq === event.seq ||
+          event.actor !== 'tech' || (event.actor_user_id ?? userId) !== userId ||
+          !matchesEvent(action, parseBody(row), event)) throw invalid();
     }
     const job = await read<JobDetail>(db, 'cached_jobs', received.job_id);
     // A second phone may have ended this diagnosis while the reply was in

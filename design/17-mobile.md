@@ -490,6 +490,9 @@ stateDiagram-v2
      If job details or the transcript already show this same diagnosis as
      closed or abandoned, keep that end state when a delayed reply adds an
      earlier note or answer. A conclusion can still be rejected or corrected.
+     Confirm a posted diagnosis event against its ID, technician, event type
+     and the submitted step. A decision must match the submitted conclusion.
+     Never replace a different event at an occupied sequence number.
      A mismatched or unreadable reply leaves the original IDs available for retry.
    - Permanent `4xx` or `424 dependency_failed`: mark `status = 'needs_attention'`, store
      `last_status_code`, `last_error`, and `problem.current` (if present); increment badge
