@@ -74,7 +74,7 @@ it.each(['jobs', 'job-search'])('does not restore a refused job from a late %s r
     queryFn: async ({ signal }) => {
       const startedAt = Date.now();
       await delayed;
-      applied = saveJobPage(cache, client, 'jobs:me', list, startedAt, signal);
+      applied = saveJobPage(cache, client, { scope: 'me', storageKey: 'jobs:me' }, list, startedAt, signal);
       await applied;
       return list;
     },

@@ -60,13 +60,15 @@ export default function FindJob() {
   const access = useListAccess(['job-search', scope, term.toLowerCase()]);
   const lookup = useInfiniteQuery({
     queryKey: ['job-search', user.id, scope, term],
+    // Repeating a search after dispatch changes a job must check the live list.
     enabled: settled && !!term && online,
+    staleTime: 0, gcTime: 0,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       const startedAt = Date.now();
       const request = () => listJobs(api, { assigned: scope, cursor: pageParam, q: term }, signal);
       const page = await (pageParam ? request() : access.read(signal, request));
-      return saveJobPage(cache, client, null, page, startedAt, signal);
+      return saveJobPage(cache, client, { scope, term }, page, startedAt, signal);
     },
     getNextPageParam: page => page.next_cursor || undefined,
     retry: false,

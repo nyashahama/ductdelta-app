@@ -751,7 +751,13 @@ Keep progress in the heading so the same first match stays under the
 technician's finger as saved results give way to live results.
 Request job details with each page. Save every linked unit, session header
 and repair reference on that page, even for visits below the visible list.
-Keep a newer receipt or detail when a delayed page arrives. On older servers
+Keep a newer receipt or detail when a delayed page arrives. Check again
+with dispatch when repeating a search online. When a newer job arrives,
+update the same visit in Day, History and job searches. Keep the page
+cursor and the time of the last list refresh. Remove jobs that no longer
+belong in a personal list, match the search or qualify as past work.
+Apply the same checks during a late response and on the saved copy.
+On older servers
 fetch missing job details individually. Searching and opening History use
 the same scoped records. During a slow first load, show the signed-in
 technician's saved workday, job details and diagnosis while the requests

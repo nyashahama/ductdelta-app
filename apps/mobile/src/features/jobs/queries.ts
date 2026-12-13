@@ -18,7 +18,7 @@ import { useLastVisit, useOpeningCopy } from '@/offline/useOpeningCopy';
 import { readUnit, readVisit } from '@/offline/visitRead';
 
 import { distinctJobs } from './day';
-import { saveJobPage } from './jobPage';
+import { refreshListedJobs, saveJobPage } from './jobPage';
 import { savedVisits, type Scope } from './jobSearch';
 import { dayManuals, loadDayManuals } from './manualDownloads';
 import { mergeJobs, type JobListItem } from './queuedJobs';
@@ -37,7 +37,7 @@ export function useJobs(assigned: 'me' | 'anyone') {
       const key = pageParam ? `jobs:${assigned}:${pageParam}` : `jobs:${assigned}`;
       try {
         const page = await listJobs(api, { assigned, cursor: pageParam, view: 'day' }, signal);
-        return saveJobPage(cache, client, key, page, startedAt, signal);
+        return saveJobPage(cache, client, { storageKey: key, scope: assigned }, page, startedAt, signal);
       } catch (error) {
         if (!pageParam && !signal.aborted && recordUnavailable(error)) {
           // A refetch retains the previous pages on error. Neither a retry
@@ -89,7 +89,7 @@ export function usePastVisits(scope: Scope) {
           const startedAt = Date.now();
           const request = () => listJobs(api, { assigned: scope, cursor: pageParam, view: 'history' }, signal);
           const page = await (pageParam ? request() : access.read(signal, request));
-          return saveJobPage(cache, client, null, page, startedAt, signal);
+          return saveJobPage(cache, client, { scope, history: true }, page, startedAt, signal);
         } catch (error) {
           if (!pageParam && !signal.aborted && recordUnavailable(error)) {
             // Drop the denied list and any preview before a later retry.
@@ -141,8 +141,11 @@ function jobQuery(api: ApiClient, cache: Cache, id: string | undefined, listed?:
     // refresh these rows together on foreground, reconnect and pull-to-refresh.
     enabled: !!id && !listed?.local && listed?.fix_record_ids === undefined,
     refetchOnReconnect: listed ? false : 'always' as const,
-    queryFn: ({ client, signal }: QueryFunctionContext) =>
-      readVisit<JobDetail>(cache, client, ['job', id!], () => getJob(api, id!, signal), signal),
+    queryFn: async ({ client, signal }: QueryFunctionContext) => {
+      const job = await readVisit<JobDetail>(cache, client, ['job', id!], () => getJob(api, id!, signal), signal);
+      if (!signal.aborted && !job._offline) refreshListedJobs(client, cache.userId, [job]);
+      return job;
+    },
   };
 }
 

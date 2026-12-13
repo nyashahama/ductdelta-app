@@ -64,6 +64,66 @@ async function setup() {
   return { client, wrapper };
 }
 
+it('takes cancelled calls off Day and updates its offline copy when History gets the newer version', async () => {
+  const { wrapper: Queries, client } = await setup();
+  mockOutbox.all.mockResolvedValue([]);
+  const cancelled = { ...job, version: 2, status: 'cancelled' as const, closed_at: new Date().toISOString() };
+  mockPage.mockResolvedValueOnce({ items: [job] }).mockResolvedValue({ items: [cancelled] });
+  const dayView = ({ children }: { children: ReactNode }) => <Queries><WorkdayProvider>{children}</WorkdayProvider></Queries>;
+  const day = await renderHook(useWorkday, { wrapper: dayView });
+  await waitFor(() => expect(day.result.current.upcoming.map(j => j.id)).toEqual(['j']));
+  const search = ['job-search', 'tech', 'me', 'no air'];
+  const saved = ['saved-visits', 'tech', 'me'];
+  client.setQueryData(search, { pages: [{ items: [job] }], pageParams: [null] });
+  client.setQueryData(saved, [job]);
+  const original = client.getQueryState(search)?.dataUpdatedAt;
+  const past = await renderHook(() => usePastVisits('me'), { wrapper: Queries });
+  await waitFor(() => expect(past.result.current.visits).toEqual([cancelled]));
+  expect(day.result.current.upcoming).toEqual([]);
+  expect(day.result.current.history).toEqual([cancelled]);
+  expect(client.getQueryData(search)).toMatchObject({ pages: [{ items: [cancelled] }] });
+  expect(client.getQueryState(search)?.dataUpdatedAt).toBe(original);
+  expect(client.getQueryData(saved)).toEqual([cancelled]);
+  expect(mockPage).toHaveBeenCalledTimes(2);
+  expect((await mockCache.savedJobPage('jobs:me'))?.items).toEqual([cancelled]);
+});
+
+it('keeps a reassignment from a newer team list out of personal job lists and the offline copy', async () => {
+  const { wrapper, client } = await setup();
+  mockPage.mockResolvedValue({ items: [job] });
+  const mine = await renderHook(() => useJobs('me'), { wrapper });
+  await waitFor(() => expect(mine.result.current.data?.items).toEqual([job]));
+  const other = { ...job, version: 3, assigned_to: 'new-tech' };
+  client.setQueryData(['job-search', 'tech', 'me', 'no air'], { pages: [{ items: [job] }], pageParams: [null] });
+  client.setQueryData(['saved-visits', 'tech', 'me'], [job]);
+  mockPage.mockResolvedValue({ items: [other] });
+  const team = await renderHook(() => useJobs('anyone'), { wrapper });
+  await waitFor(() => expect(team.result.current.data?.items).toEqual([other]));
+  expect(mine.result.current.data?.items).toEqual([]);
+  expect(client.getQueryData(['job-search', 'tech', 'me', 'no air'])).toMatchObject({ pages: [{ items: [] }] });
+  expect(client.getQueryData(['saved-visits', 'tech', 'me'])).toEqual([]);
+  expect((await mockCache.savedJobPage('jobs:me'))?.items).toEqual([]);
+  expect((await mockCache.savedJobPage('jobs:anyone'))?.items).toEqual([other]);
+});
+
+it('removes a reopened visit from History and an old search when the job detail changes', async () => {
+  const { wrapper, client } = await setup();
+  const cancelled = { ...job, version: 2, status: 'cancelled' as const, closed_at: '2026-11-30T10:01:00Z' };
+  mockPage.mockResolvedValue({ items: [cancelled] });
+  const past = await renderHook(() => usePastVisits('me'), { wrapper });
+  await waitFor(() => expect(past.result.current.visits).toEqual([cancelled]));
+  client.setQueryData(['job-search', 'tech', 'me', 'no air'], { pages: [{ items: [cancelled] }], pageParams: [null] });
+  const opened = { ...job, reported_fault: 'New call', version: 3 };
+  mockVisit.mockResolvedValue(opened);
+  const visit = await renderHook(() => useJob(job.id), { wrapper });
+  await act(async () => { await visit.result.current.refetch(); });
+  await waitFor(() => expect(visit.result.current.data).toEqual(opened));
+  expect(client.getQueryData(['jobs', 'me', 'history', 'tech', true])).toMatchObject({ pages: [{ items: [] }] });
+  await waitFor(() => expect(past.result.current.visits).toEqual([]));
+  expect(client.getQueryData(['job-search', 'tech', 'me', 'no air'])).toMatchObject({ pages: [{ items: [] }] });
+  expect(mockPage).toHaveBeenCalledTimes(1);
+});
+
 it('waits for saved changes before choosing between a current visit and an earlier report', async () => {
   const { wrapper: Queries } = await setup();
   const now = new Date().toISOString();
@@ -161,6 +221,41 @@ it('checks files again after a download and skips listing files for an uncached 
   await waitFor(() => expect(client.getQueriesData({ queryKey: ['day-manuals'] })[0]?.[1]).toBe(false), { timeout: 3000 });
   expect(mockPrefetch).toHaveBeenCalledTimes(2);
   expect(mockScans).toHaveBeenCalledTimes(2);
+});
+
+it('leaves a reassigned job off a personal page that was still in flight during an update', async () => {
+  const { wrapper } = await setup();
+  let release!: (page: JobPage) => void;
+  mockPage.mockReturnValueOnce(new Promise<JobPage>(resolve => { release = resolve; }));
+  const mine = await renderHook(() => useJobs('me'), { wrapper });
+  await waitFor(() => expect(mine.result.current.isFetching).toBe(true));
+  const changed = { ...job, assigned_to: 'someone-else', version: 2 };
+  mockPage.mockResolvedValue({ items: [changed] });
+  const team = await renderHook(() => useJobs('anyone'), { wrapper });
+  await waitFor(() => expect(team.result.current.data?.items).toEqual([changed]));
+  await act(async () => { release({ items: [job], next_cursor: 'second' }); });
+  await waitFor(() => expect(mine.result.current.isFetching).toBe(false));
+  expect(mine.result.current.hasNextPage).toBe(true);
+  expect(mine.result.current.data?.items).toEqual([]);
+  expect((await mockCache.savedJobPage('jobs:me'))?.items).toEqual([]);
+  expect(team.result.current.data?.items).toEqual([changed]);
+});
+
+it('keeps reopened work out of a late History result while retaining it on Day', async () => {
+  const { wrapper } = await setup();
+  let release!: (page: JobPage) => void;
+  const cancelled = { ...job, status: 'cancelled' as const, closed_at: job.opened_at };
+  mockPage.mockReturnValueOnce(new Promise<JobPage>(resolve => { release = resolve; }));
+  const past = await renderHook(() => usePastVisits('me'), { wrapper });
+  await waitFor(() => expect(past.result.current.isFetching).toBe(true));
+  const current = { ...job, version: 2 };
+  mockPage.mockResolvedValue({ items: [current] });
+  const day = await renderHook(() => useJobs('me'), { wrapper });
+  await waitFor(() => expect(day.result.current.data?.items).toEqual([current]));
+  await act(async () => { release({ items: [cancelled] }); });
+  await waitFor(() => expect(past.result.current.isFetching).toBe(false));
+  expect(past.result.current.visits).toEqual([]);
+  expect(day.result.current.data?.items).toEqual([current]);
 });
 
 it('keeps the newer visit visible when a late list arrives after closing a saved job', async () => {

@@ -41,7 +41,7 @@ function containsText(term: string): string {
 }
 
 export class Cache {
-  constructor(private readonly store: LocalStore, private readonly userId: string | null) {}
+  constructor(private readonly store: LocalStore, readonly userId: string | null) {}
 
   // Keep the owner check and read in the same store operation. A screen
   // can still have a promise outstanding when a different account signs in.
@@ -216,7 +216,10 @@ export class Cache {
         const full = details.get(job.id);
         return full && full.version >= job.version ? full : job;
       });
-      return { ...payload, items, _offline: { savedAt } };
+      // Team and History reads may have a newer assignment than this cursor.
+      const personal = key === 'jobs:me' || key.startsWith('jobs:me:');
+      const scoped = personal ? items.filter(job => !job.assigned_to || job.assigned_to === this.userId) : items;
+      return { ...payload, items: scoped, _offline: { savedAt } };
     });
   }
 
