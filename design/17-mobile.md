@@ -606,9 +606,11 @@ beside Change email. With the keyboard open, make room for the field and
 the primary action by hiding the illustration, logo and footer hint.
 With large text on a short screen, leave out the illustration before
 typing and the greeting while typing. Keep the address, error and action
-together without shrinking the text. Keep
-the form below the system status bar. On Android, a second tap on a
-field must bring the keyboard back after Back or a failed submission,
+together without shrinking the text. With the keyboard open on a short
+screen, use a brief error for an invalid address, a connection failure
+or a code rejection. Restore the full guidance on keyboard dismissal
+without losing the address. Keep the form below the system status bar.
+On Android, a second tap on a field must bring the keyboard back after Back or a failed submission,
 including for codes and search fields. Keep the text and leave a visible
 keyboard alone. Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
 and the resend action together on short screens. When space is limited,

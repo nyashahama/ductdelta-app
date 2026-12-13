@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApiError, describeError } from '@/api/errors';
+import { ApiError, describeError, NetworkError } from '@/api/errors';
 import { normalizeEmail, useSession } from '@/auth/session';
 import { apiConfigured } from '@/config';
 import { CodeField } from '@/features/auth/CodeField';
@@ -15,6 +15,14 @@ import { Banner, Button, color, haptics, Icon, ListRow, Text, TextField } from '
 
 const resendSeconds = 30;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type SignInError = { message: string; brief?: string };
+
+function requestError(error: unknown): SignInError {
+  const message = describeError(error);
+  if (error instanceof NetworkError) return { message, brief: error.timedOut ? 'Timed out.' : 'No connection.' };
+  return { message };
+}
 
 export default function SignIn() {
   const { requestCode, verifyCode, state } = useSession();
@@ -29,7 +37,7 @@ export default function SignIn() {
   const [code, setCode] = useState('');
   const [artFailed, setArtFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SignInError | null>(null);
   const [retry, setRetry] = useState(false);
   const address = normalizeEmail(email);
   // Requesting a code and verifying it have separate limits.
@@ -46,7 +54,7 @@ export default function SignIn() {
   async function sendCode() {
     if (submitting.current || cooldown) return;
     if (!emailPattern.test(address)) {
-      setError('Enter the email address your company invited.');
+      setError({ message: 'Enter the email address your company invited.', brief: 'Invalid email.' });
       haptics.error();
       return;
     }
@@ -63,8 +71,8 @@ export default function SignIn() {
     } catch (e) {
       if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) {
         setCooldown(e.retryAfterSeconds);
-        setError('Too many code requests.');
-      } else setError(describeError(e));
+        setError({ message: 'Too many code requests.', brief: 'Too many tries.' });
+      } else setError(requestError(e));
       haptics.error();
     } finally {
       submitting.current = false;
@@ -86,10 +94,10 @@ export default function SignIn() {
       const rejected = e instanceof ApiError && e.status === 401;
       if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) {
         setVerifyWait(e.retryAfterSeconds);
-        setError('Too many attempts.');
+        setError({ message: 'Too many attempts.' });
       } else if (rejected) {
-        setError(shortCode ? 'Try the latest code.' : 'Enter the newest code sent to the address above.');
-      } else setError(describeError(e));
+        setError({ message: 'Enter the newest code sent to the address above.', brief: 'Try the latest code.' });
+      } else setError(requestError(e));
       setRetry(!rejected);
       if (rejected) setCode('');
       haptics.error();
@@ -122,6 +130,7 @@ export default function SignIn() {
   const compactCode = step === 'code' && (codeInHeader || height < 700 || available < 640);
   const compactEmail = step === 'email' && available < (keyboardOpen ? 640 : 510);
   const fieldOnly = compactEmail && keyboardOpen && apiConfigured;
+  const feedback = (step === 'email' ? fieldOnly : shortCode) && error?.brief ? error.brief : error?.message;
   const resendLabel = !cooldown ? 'Send a new code' : (shortCode ? 'Resend in ' : 'Send a new code in ') + waitLabel(cooldown);
   const welcome = !artFailed && step === 'email' && (!reason || reason === 'signedOut') && apiConfigured && !keyboardOpen && !compactEmail;
   return (
@@ -148,9 +157,9 @@ export default function SignIn() {
               <TextField label="Work email" testID="email" value={email}
                 onChangeText={(value) => { setEmail(value); setError(null); }}
                 onSubmitEditing={() => { if (!cooldown) void sendCode(); }}
-                placeholder="you@company.com" keyboardType="email-address" inputMode="email"
+                placeholder={width / fontScale < 200 ? 'me@work.test' : 'you@company.com'} keyboardType="email-address" inputMode="email"
                 textContentType="emailAddress" autoComplete="email" autoCapitalize="none" autoCorrect={false}
-                returnKeyType="send" editable={!busy} error={error} />
+                returnKeyType="send" editable={!busy} error={feedback} />
               <Button label={cooldown ? 'Try again in ' + waitLabel(cooldown) : 'Send code'} size="large" block
                 loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim() || !!cooldown} />
               {!keyboardOpen && !compactEmail && <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>}
@@ -168,7 +177,7 @@ export default function SignIn() {
               setRetry(false);
               if (digits.length === 6) void submit(digits);
             }} />
-            {error ? <Text accessibilityLiveRegion="polite" tone="danger">{error}</Text>
+            {error ? <Text accessibilityLiveRegion="polite" tone="danger">{feedback}</Text>
               : <Text tone="secondary">{shortCode ? 'Use within 10 min' : 'Enter the six digits within 10 minutes.'}</Text>}
             {!keyboardOpen && <ListRow title="Change email" icon="square-edit-outline" onPress={busy ? undefined : changeEmail} />}
             {!keyboardOpen && <View style={{ flex: 1 }} />}

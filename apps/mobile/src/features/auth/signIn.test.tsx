@@ -85,6 +85,30 @@ it('keeps the action beside the address on a short phone with the keyboard up', 
   expect(screen.getByRole('button', { name: 'Send code' })).toBeEnabled();
 });
 
+it.each([
+  ['incomplete', null, 'Invalid email.', 'Enter the email address your company invited.'],
+  ['alex@example.test', new NetworkError('no route'), 'No connection.', 'No connection. Reconnect and try again.'],
+  ['alex@example.test', new NetworkError('timeout', true), 'Timed out.', 'The connection timed out. Check your signal and try again.'],
+] as const)('keeps a brief error beside the email action and restores the full guidance when the keyboard closes (%s, %s)', async (address, failure, brief, full) => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 2 });
+  jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const keyboard = jest.spyOn(Keyboard, 'addListener');
+  if (failure) mockRequest.mockRejectedValueOnce(failure);
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), address);
+  await fireEvent.press(screen.getByTestId('send-code'));
+  expect(screen.getByText(brief)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Send code' })).toBeEnabled();
+  expect(mockRequest).toHaveBeenCalledTimes(failure ? 1 : 0);
+  const hide = keyboard.mock.calls.find(([name]) => name === 'keyboardDidHide')?.[1];
+  const frame = { screenX: 0, screenY: 568, width: 320, height: 0 };
+  await act(() => {
+    hide?.({ startCoordinates: frame, endCoordinates: frame, easing: 'keyboard', duration: 0, isEventFromThisApp: true });
+  });
+  expect(screen.getByText(full)).toBeVisible();
+  expect(screen.getByTestId('email')).toHaveDisplayValue(address);
+});
+
 it('keeps the address and primary action available while the keyboard is up and on hardware back', async () => {
   const keyboard = jest.spyOn(Keyboard, 'addListener');
   const hardware = jest.spyOn(BackHandler, 'addEventListener');
