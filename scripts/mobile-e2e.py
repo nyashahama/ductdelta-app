@@ -1623,6 +1623,17 @@ def field_day(page, context):
         verify_unit.click()
     assert saved.value.ok
     expect(page.get_by_text("AR-48 Service Manual", exact=True).first).to_be_visible(timeout=WAIT)
+    # A saved result can be tapped while the preceding request is in flight.
+    # Check the reply for the search we entered, even when replies overlap.
+    def library_reply(term, *, kind=None):
+        def matches(response):
+            if not response.url.startswith(base + "/v1/library/search?"):
+                return False
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(response.url).query)
+            return query.get("q") == [term] and query.get("kind") == ([kind] if kind else None)
+
+        return matches
+
     held_library = []
     search_path = "**/v1/library/search?*"
     page.route(search_path, lambda route: held_library.append(route), times=1)
@@ -1665,7 +1676,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("library-search")).to_have_value("E4")
     step("find and open a one-digit fault without losing a leading zero on a part number")
     library_field = page.get_by_test_id("library-search")
-    with page.expect_response(search_path) as numeric_part:
+    with page.expect_response(library_reply("003-420")) as numeric_part:
         library_field.fill("003-420")
     assert numeric_part.value.json()["parts"][0]["part_number"] == "003-420"
     part = page.get_by_role("button", name="003-420, page 6", exact=True)
@@ -1686,7 +1697,7 @@ def field_day(page, context):
     page.go_back()
     expect(library_field).to_have_value("003-420", timeout=WAIT)
     context.set_offline(False)
-    with page.expect_response(search_path) as single:
+    with page.expect_response(library_reply("7")) as single:
         library_field.fill("7")
     assert single.value.json()["fault_codes"][0]["code"] == "7"
     digit = page.get_by_role("button", name=re.compile("^Fault code 7:"))
@@ -1715,7 +1726,7 @@ def field_day(page, context):
     expect(fault_code).to_be_visible(timeout=WAIT)
     shot(page, "03b-recovered-search")
     page.unroute(broken_search)
-    with page.expect_response(broken_search) as recovered:
+    with page.expect_response(library_reply("fan")) as recovered:
         retry_search.click()
     assert recovered.value.ok
     expect(retry_search).to_have_count(0, timeout=WAIT)
@@ -1724,7 +1735,7 @@ def field_day(page, context):
     page_type = page.get_by_test_id("page-type-filter")
     page_type.click()
     shot(page, "03b-page-types")
-    with page.expect_response(search_path) as filtered:
+    with page.expect_response(library_reply("fan", kind="wiring")) as filtered:
         page.get_by_role("button", name="Wiring", exact=True).click()
     assert filtered.value.ok
     filters = urllib.parse.parse_qs(urllib.parse.urlsplit(filtered.value.url).query)
