@@ -959,16 +959,26 @@ def review_devices(page, context):
 
     email = day["tech_email"]
     headers = {"Authorization": "", "User-Agent": "okhttp/4.9.2 (Android)"}
-    api("POST", "/v1/auth/email/start", "", {"email": email}, headers)
-    _, phone = api("POST", "/v1/auth/email/verify", "", {
-        "email": email, "code": sign_in_code(email), "client": "mobile",
-    }, headers)
+    def sign_in_phone():
+        api("POST", "/v1/auth/email/start", "", {"email": email}, headers)
+        _, mobile = api("POST", "/v1/auth/email/verify", "", {
+            "email": email, "code": sign_in_code(email), "client": "mobile",
+        }, headers)
+        return mobile
+
+    earlier = sign_in_phone()
+    phone = sign_in_phone()
     _, sessions = api("GET", "/v1/auth/sessions", phone["token"])
     device_id = next(session["id"] for session in sessions["items"] if session["current"])
     devices.click()
     expect(current).to_be_visible(timeout=WAIT)
-    other = page.get_by_role("button", name=re.compile("Android phone"))
-    expect(other).to_be_visible(timeout=6000)
+    others = page.get_by_role("button", name=re.compile("Android phone"))
+    expect(others).to_have_count(2, timeout=6000)
+    labels = [row.get_attribute("aria-label") for row in others.all()]
+    assert len(set(labels)) == 2, "matching phones need different accessible names"
+    other = others.first
+    selected = next(line for line in other.inner_text().splitlines() if line.startswith("Signed in "))
+    assert selected in labels[0] and selected not in labels[1]
     shot(page, "26b-devices")
     other.click()
     page.get_by_role("button", name="Keep signed in").click()
@@ -977,6 +987,7 @@ def review_devices(page, context):
     confirm = page.get_by_role("button", name="Sign it out")
     context.set_offline(True)
     expect(confirm).to_be_disabled()
+    expect(page.get_by_text(selected, exact=True)).to_be_visible()
     shot(page, "26c-confirm-device")
     audit(page, "offline sign-out confirmation")
     context.set_offline(False)
@@ -1026,7 +1037,8 @@ def review_devices(page, context):
         assert attempts.count(204) == 1 and len(attempts) == tap, attempts
     finally:
         page.unroute(device_url, drop_reply)
-    expect(other).to_have_count(0)
+    expect(others).to_have_count(1)
+    api("GET", "/v1/me", earlier["token"])
     try:
         api("GET", "/v1/me", phone["token"])
     except urllib.error.HTTPError as error:

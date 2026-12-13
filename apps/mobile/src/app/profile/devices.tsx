@@ -6,8 +6,9 @@ import { ApiError, describeError, NetworkError } from '@/api/errors';
 import { listDevices, revokeDevice } from '@/api/endpoints';
 import type { AuthSession } from '@/api/schemas';
 import { useApi } from '@/auth/session';
-import { deviceName } from '@/features/me/deviceName';
+import { deviceRows, type DeviceRow } from '@/features/me/deviceName';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
+import { deviceText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Divider, haptics, ListRow, Loading, Screen, space, Tag, Text, useToast } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
@@ -15,12 +16,12 @@ import { useRetryDelay, waitLabel } from '@/ui/useRetryDelay';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function Devices() {
-  const { relativeTimeInSentence } = useWorkTime();
+  const { dateTime, relativeTimeInSentence } = useWorkTime();
   const api = useApi();
   const online = useOnline();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [selected, setSelected] = useState<AuthSession | null>(null);
+  const [selected, setSelected] = useState<DeviceRow | null>(null);
   const [retryWait, delayRetry] = useRetryDelay();
   const devices = useQuery({ queryKey: ['devices'], queryFn: ({ signal }) => listDevices(api, signal), enabled: online, staleTime: 0 });
   const revoke = useMutation({
@@ -55,7 +56,7 @@ export default function Devices() {
       setSelected(null);
     },
   });
-  const items = [...(devices.data?.items ?? [])].sort((a, b) => Number(b.current) - Number(a.current) || b.last_seen_at.localeCompare(a.last_seen_at));
+  const items = deviceRows(devices.data?.items ?? [], dateTime);
 
   function returnToList() {
     if (revoke.isPending) return;
@@ -93,11 +94,12 @@ export default function Devices() {
             <DetailIntro
               icon={revoke.error ? undefined : 'logout'}
               tone="danger"
-              title={`Sign out ${deviceName(selected.kind, selected.user_agent)}?`}
+              title={deviceText.signOut(selected.name)}
               message={online
                 ? 'This device will need a new code. Unsent work stays there until you sign back in.'
                 : 'Reconnect to sign out this device. Your unsent work stays there.'}
             />
+            <Text variant="bodyStrong">{deviceText.signedIn(selected.signedInAt)}</Text>
           </>
         ) : !online ? (
           <DetailIntro icon="wifi-off" title="Connect to see devices" message="You can manage signed-in devices when you’re online. Your offline work stays on this phone." />
@@ -113,18 +115,23 @@ export default function Devices() {
               </>
             ) : null}
             <View>
-              {items.map((device) => (
-                <View key={device.id}>
-                  <ListRow
-                    icon={device.kind === 'cookie' ? 'monitor' : 'cellphone'}
-                    title={deviceName(device.kind, device.user_agent)}
-                    subtitle={`Active ${relativeTimeInSentence(device.last_seen_at)}`}
-                    trailing={device.current ? <Tag label="This phone" tone="brand" /> : undefined}
-                    onPress={device.current ? undefined : () => setSelected(device)}
-                  />
-                  <Divider />
-                </View>
-              ))}
+              {items.map(device => {
+                const active = deviceText.lastActive(relativeTimeInSentence(device.last_seen_at));
+                const signedIn = deviceText.signedIn(device.signedInAt);
+                return (
+                  <View key={device.id}>
+                    <ListRow
+                      icon={device.kind === 'cookie' ? 'monitor' : 'cellphone'}
+                      title={device.name}
+                      subtitle={device.current ? active : `${signedIn}\n${active}`}
+                      accessibilityLabel={[device.name, signedIn, active].join('. ')}
+                      trailing={device.current ? <Tag label="This phone" tone="brand" /> : undefined}
+                      onPress={device.current ? undefined : () => setSelected(device)}
+                    />
+                    <Divider />
+                  </View>
+                );
+              })}
             </View>
             {items.length > 1 ? <Banner tone="info">Signing out another device won’t interrupt this visit.</Banner> : null}
           </>

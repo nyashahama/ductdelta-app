@@ -143,7 +143,11 @@ src/app/
   check finishes. With no changes in the queue, distinguish drafts from an
   empty phone while offline and never imply a draft will send by itself.
 - **Devices:** refresh the list when opened, after reconnect and on pull.
-  Mark this phone and confirm before signing out another device. If the
+  Mark this phone. Use the available browser or app clues and show the
+  company-local sign-in time of other sessions. Distinguish matching names
+  with seconds and a stable order for ties. Include the time in each
+  accessible label and repeat it on the confirmation, even when offline.
+  A refresh must never redirect the action to a different session. If the
   response is lost, check a fresh list with the normal read retries.
   Respect a rate limit with a countdown. Keep the cancel action available.
   Never retry the removal automatically. Require a new tap after the wait.

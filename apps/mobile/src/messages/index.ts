@@ -1,4 +1,5 @@
 export { commonText } from './common';
+export { deviceText } from './device';
 export { draftText } from './draft';
 export { errorText } from './error';
 export { reasonText } from './reason';
