@@ -52,12 +52,13 @@ it('never overwrites a newer diagnosis report or moves notes changed after revie
   expect((await readRepairDraft(store, tech.id, job))?.form.action).toBe(newer.form.action);
 });
 
-it.each(['unit', 'unit details', 'assignee', 'visit', 'closed', 'pending', 'account'])('stops at a change of %s after review', async change => {
+it.each(['unit', 'unit details', 'later repair', 'assignee', 'visit', 'closed', 'pending', 'account'])('stops at a change of %s after review', async change => {
   const { store, cache, move } = await setup();
   if (change === 'unit') await cache.put('cached_jobs', job.id, { ...record, asset_id: 'new-unit' });
   if (change === 'unit details') await cache.put('cached_jobs', job.id, { ...record, asset: {
     id: 'other', site_id: 'site', manufacturer_text: 'Example', model_text: 'F12', has_manuals: false, version: 1,
   } });
+  if (change === 'later repair') await cache.put('cached_jobs', job.id, { ...record, fix_record_id: 'fix', fix_record_ids: ['fix'] });
   if (change === 'assignee') await cache.put('cached_jobs', job.id, { ...record, assigned_to: 'other' });
   if (change === 'visit') await cache.put('cached_jobs', job.id, { ...record, session: { ...session, id: 'later' } });
   if (change === 'closed') await cache.put('cached_sessions', visit.id, { ...session, status: 'closed' });

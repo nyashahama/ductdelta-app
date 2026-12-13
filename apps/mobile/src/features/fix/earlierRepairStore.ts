@@ -5,7 +5,7 @@ import type { OutboxRow } from '@/offline/outbox';
 import { workOwner } from '@/offline/workOwner';
 
 import type { FixForm } from './fixForm';
-import { repairDraftKey, savedRepair } from './repairDraftStore';
+import { jobRepairContext, repairDraftKey, savedRepair } from './repairDraftStore';
 
 /** Promote the reviewed job-only draft to a manual report in the current
  * diagnosis. Check the records again under the same lock as the rename.
@@ -31,6 +31,7 @@ export function moveEarlierRepair(
     if (sessionRestriction(job, session, user, rows)) return false;
 
     const previous = savedRepair.parse(JSON.parse(row.value));
+    if ((previous.fixCount ?? 0) !== jobRepairContext(job, assetId).fixCount) return false;
     if (previous.assetId !== assetId || previous.proposal !== null || previous.evidence !== null || previous.after !== null) return false;
     // The editor assigns fresh row keys each time it opens. Compare only the stored fields.
     if (JSON.stringify(previous.form) !== JSON.stringify(savedRepair.shape.form.parse(reviewed))) return false;

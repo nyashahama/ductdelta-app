@@ -5,6 +5,7 @@ import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput } from '@/api/schemas';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { emptyFix } from '@/features/fix/fixForm';
+import { jobRepairContext } from '@/features/fix/repairDraftStore';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useData } from '@/offline/DataProvider';
 import { equipmentName } from '@/ui/format';
@@ -18,6 +19,7 @@ export default function CloseJob() {
   if (!view) return blocked;
   const { job } = view;
   const asset = view.pendingAsset ?? job.asset;
+  const context = jobRepairContext(job, asset?.id ?? job.asset_id ?? null);
 
   async function submit(fix: FixRecordInput) {
     setSubmitting(true);
@@ -28,7 +30,7 @@ export default function CloseJob() {
       method: 'POST',
       path: `/v1/jobs/${job.id}/close`,
       idempotencyKey: mutation,
-      body: { expected_asset_id: asset?.id ?? job.asset_id, fix_record: fix },
+      body: { expected_asset_id: context.assetId, expected_fix_count: context.fixCount, fix_record: fix },
     }).catch((error: unknown) => {
       setSubmitting(false);
       throw error;
@@ -39,7 +41,7 @@ export default function CloseJob() {
 
   return (
     <CloseOut
-      context={{ kind: 'job', id: job.id, assetId: asset?.id ?? job.asset_id ?? null, proposal: null, evidence: null }}
+      context={context}
       initial={emptyFix(asset?.refrigerant ?? null)}
       symptom={job.reported_fault ? 'optional' : 'required'}
       symptomHint={job.reported_fault ? `Optional. Leave blank to use “${job.reported_fault}”` : undefined}

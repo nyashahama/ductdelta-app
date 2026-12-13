@@ -236,7 +236,7 @@ it('explains what happens to a recording before carrying just the confirmed word
   expect(screen.getByText('Could not save the symptom')).toBeVisible();
   expect(mockPush).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText('Try again'));
-  expect(mockCarry.mock.calls[1].slice(1)).toEqual(['tech', 'job', 'unit', null, 'A faint click', undefined]);
+  expect(mockCarry.mock.calls[1].slice(1)).toEqual(['tech', mockJob, 'unit', null, 'A faint click', undefined]);
   expect(mockPush).toHaveBeenCalledWith({ pathname: '/job/[id]/close', params: { id: 'job' } });
   expect(mockStart).not.toHaveBeenCalled();
 });

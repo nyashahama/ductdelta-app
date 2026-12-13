@@ -71,7 +71,11 @@ export function RepairDraftGate({ context, children }: {
         </Banner>
         <Button label="Resume repair draft" disabled={discarding}
           onPress={() => router.replace({ pathname: '/session/[id]/close', params: { id: context.id, manual: '1' } })} />
-      </> : (
+      </> : saved.data.status === 'reopened' ? (
+        <Banner title="This job was reopened" tone="unverified">
+          These notes are from an earlier visit. Check them before starting a new report.
+        </Banner>
+      ) : (
         <Banner title="This draft belongs to a different repair" tone="unverified">
           Check the unit, diagnosis and previous notes before starting a new report.
         </Banner>

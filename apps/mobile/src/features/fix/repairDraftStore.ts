@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { JobDetail } from '@/api/schemas';
 import { ownsData, type LocalStore } from '@/offline/database';
 import { draftPrefix } from '@/offline/workOwner';
 
@@ -9,19 +10,28 @@ export type RepairContext = {
   kind: 'job' | 'session';
   id: string;
   assetId: string | null;
+  fixCount?: number;
   proposal: number | null;
   evidence: string | null;
 };
 
+type RepairJob = Pick<JobDetail, 'id' | 'fix_record_ids' | 'fix_record_id'>;
+
+/** Confirmed repairs stay attached when a lead reopens this job. */
+export function jobRepairContext(job: RepairJob, assetId: string | null) {
+  const fixCount = job.fix_record_ids?.length ?? (job.fix_record_id ? 1 : 0);
+  return { kind: 'job', id: job.id, assetId, fixCount, proposal: null, evidence: null } as const;
+}
+
 export type RepairDraft = { form: FixForm; after: number | null };
-type SavedRepair = RepairDraft & { status: 'ready' | 'changed' | 'manual-draft'; changedReading: boolean };
+type SavedRepair = RepairDraft & { status: 'ready' | 'changed' | 'reopened' | 'manual-draft'; changedReading: boolean };
 export const repairDraftKey = (userId: string, kind: RepairContext['kind'], id: string) => `${draftPrefix(userId)}repair:${kind}:${id}`;
 
 // Keep text inputs verbatim, including incomplete decimal values. Row keys have
 // meaning only for this render and must be fresh after a process restart.
 export const savedRepair = z.object({
   assetId: z.string().nullable(), proposal: z.number().nullable(), evidence: z.string().nullable(),
-  after: z.number().nullable(),
+  fixCount: z.number().int().nonnegative().optional(), after: z.number().nullable(),
   form: z.object({
     symptom: z.string(), root_cause: z.string(), action: z.string(), notes: z.string(),
     fault_codes: z.array(z.string()), pendingCode: z.string().optional(), unitRefrigerant: z.string().nullable(),
@@ -60,11 +70,13 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
     if (!row) return null;
     const draft = savedRepair.parse(JSON.parse(row.value));
     const sameUnit = draft.assetId === context.assetId;
-    const changed = !sameUnit || draft.proposal !== context.proposal;
+    // Older job drafts can safely resume on the first visit only.
+    const reopened = context.kind === 'job' && (draft.fixCount ?? 0) !== (context.fixCount ?? 0);
+    const changed = reopened || !sameUnit || draft.proposal !== context.proposal;
     const manual = sameUnit && context.kind === 'session' && draft.proposal === null && context.proposal !== null;
     const changedReading = draft.after !== null && draft.evidence !== context.evidence;
     return {
-      status: manual ? 'manual-draft' : changed ? 'changed' : 'ready',
+      status: manual ? 'manual-draft' : reopened ? 'reopened' : changed ? 'changed' : 'ready',
       changedReading,
       after: changed || changedReading ? null : draft.after,
       form: {
@@ -91,22 +103,23 @@ type SymptomResult = { kind: 'ready' | 'changed' | 'unavailable' } | { kind: 'ch
 /** Hand the edited symptom to a manual report without putting it in a URL.
  * Compare under the same write lock so a late choice cannot overwrite newer work. */
 export async function carrySymptom(
-  store: LocalStore, userId: string, jobId: string, assetId: string, refrigerant: string | null,
+  store: LocalStore, userId: string, job: RepairJob, assetId: string, refrigerant: string | null,
   description: string, replace?: string,
 ): Promise<SymptomResult> {
   const symptom = description.trim();
   if (!symptom) return { kind: 'ready' };
   return store.transaction(async db => {
     if (!await ownsData(db, userId)) return { kind: 'unavailable' };
-    const key = repairDraftKey(userId, 'job', jobId);
+    const context = jobRepairContext(job, assetId);
+    const key = repairDraftKey(userId, 'job', job.id);
     const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
     const saved = row ? savedRepair.parse(JSON.parse(row.value)) : null;
-    if (saved && (saved.assetId !== assetId || saved.proposal !== null)) return { kind: 'changed' };
+    if (saved && (saved.assetId !== assetId || saved.proposal !== null || (saved.fixCount ?? 0) !== context.fixCount)) return { kind: 'changed' };
     const previous = saved?.form.symptom;
     if (previous?.trim() === symptom) return { kind: 'ready' };
     if (previous?.trim() && previous !== replace) return { kind: 'choose', previous };
     const draft = {
-      kind: 'job', id: jobId, assetId, proposal: null, evidence: null, after: null,
+      ...context, after: null,
       form: { ...(saved?.form ?? emptyFix(refrigerant)), symptom },
     };
     await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(draft)]);

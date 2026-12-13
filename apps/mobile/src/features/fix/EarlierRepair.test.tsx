@@ -64,6 +64,14 @@ it('shows the unit and earlier notes before moving the saved work to the manual 
   expect((await readRepairDraft(mockStore, 'tech', after))?.form).toEqual(draft.form);
 });
 
+it('keeps earlier notes readable but separate from a diagnosis after reopening the job', async () => {
+  await review({ ...job, fix_record_id: 'confirmed', fix_record_ids: ['confirmed'] });
+  expect(await screen.findByText(draft.form.notes)).toBeVisible();
+  expect(screen.queryByText('Use earlier draft')).toBeNull();
+  expect(screen.getByText('This job was reopened')).toBeVisible();
+  expect(await readRepairDraft(mockStore, 'tech', after)).toBeNull();
+});
+
 it('retains both reports if another edit was saved while reviewing', async () => {
   await review();
   const button = await screen.findByText('Use earlier draft');

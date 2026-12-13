@@ -94,9 +94,24 @@ it('hands off to the queued report only after the local transaction commits', as
 
 const manual: RepairContext = { kind: 'job', id: 'job', assetId: 'unit', proposal: null, evidence: null };
 
+it('keeps a saved report separate when a lead reopens the same unit, including after a second repair', async () => {
+  const { store } = await setup();
+  await writeRepairDraft(store, 'me', manual, { ...repair, after: null });
+  const reopened = { ...manual, fixCount: 1 };
+  const job = { id: manual.id, fix_record_ids: ['previous'] };
+  expect(await readRepairDraft(store, 'me', reopened)).toMatchObject({ status: 'reopened', form: { action: 'Replaced it' } });
+  expect(await carrySymptom(store, 'me', job, 'unit', null, 'New symptom')).toEqual({ kind: 'changed' });
+  expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ status: 'ready', form: { symptom: '' } });
+  await writeRepairDraft(store, 'me', reopened, null);
+  expect(await carrySymptom(store, 'me', job, 'unit', null, 'New symptom')).toEqual({ kind: 'ready' });
+  const restart = await prepare(store.db);
+  expect(await readRepairDraft(restart, 'me', reopened)).toMatchObject({ status: 'ready', form: { symptom: 'New symptom' } });
+  expect(await readRepairDraft(restart, 'me', { ...reopened, fixCount: 2 })).toMatchObject({ status: 'reopened' });
+});
+
 it('carries the confirmed issue into a manual report even after reopening offline', async () => {
   const { store } = await setup();
-  await expect(carrySymptom(store, 'me', manual.id, 'unit', 'R410A', ' Air stops ')).resolves.toEqual({ kind: 'ready' });
+  await expect(carrySymptom(store, 'me', manual, 'unit', 'R410A', ' Air stops ')).resolves.toEqual({ kind: 'ready' });
   expect(await readRepairDraft(store, 'me', manual)).toMatchObject({
     status: 'ready', after: null, form: { symptom: 'Air stops', unitRefrigerant: 'R410A', parts: [] },
   });
@@ -106,7 +121,7 @@ it('carries the confirmed issue into a manual report even after reopening offlin
 it('requires a choice between descriptions and never replaces a newer symptom or the rest of the report', async () => {
   const { store } = await setup();
   await writeRepairDraft(store, 'me', manual, { ...repair, after: null });
-  const apply = (text: string, replace?: string) => carrySymptom(store, 'me', manual.id, 'unit', null, text, replace);
+  const apply = (text: string, replace?: string) => carrySymptom(store, 'me', manual, 'unit', null, text, replace);
   expect(await apply('Prior issue')).toEqual({ kind: 'ready' });
   expect(await apply('Current issue')).toEqual({ kind: 'choose', previous: 'Prior issue' });
   expect(await apply('Newer issue', 'Prior issue')).toEqual({ kind: 'ready' });
@@ -119,10 +134,10 @@ it('requires a choice between descriptions and never replaces a newer symptom or
 it('keeps the draft tied to one technician and unit during handoff', async () => {
   const { store, cache } = await setup();
   await writeRepairDraft(store, 'me', manual, { ...repair, after: null });
-  expect(await carrySymptom(store, 'me', manual.id, 'another', null, 'Different issue')).toEqual({ kind: 'changed' });
+  expect(await carrySymptom(store, 'me', manual, 'another', null, 'Different issue')).toEqual({ kind: 'changed' });
   expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ form: { symptom: '' } });
   await cache.putMeta(cacheOwnerKey, 'other');
-  expect(await carrySymptom(store, 'me', manual.id, 'unit', null, 'Different issue')).toEqual({ kind: 'unavailable' });
+  expect(await carrySymptom(store, 'me', manual, 'unit', null, 'Different issue')).toEqual({ kind: 'unavailable' });
   await cache.putMeta(cacheOwnerKey, 'me');
   expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ form: { symptom: '' } });
 });

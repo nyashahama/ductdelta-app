@@ -210,7 +210,7 @@ export default function StartDiagnosis() {
     active.current = controller;
     setStage('opening');
     try {
-      const saved = await carrySymptom(store, user.id, job.id, asset.id, asset.refrigerant ?? null, text, previous ?? undefined);
+      const saved = await carrySymptom(store, user.id, job, asset.id, asset.refrigerant ?? null, text, previous ?? undefined);
       if (controller.signal.aborted) return;
       if (saved.kind === 'choose') return setHandoff({ previous: saved.previous });
       if (saved.kind !== 'ready') return setHandoff(saved.kind === 'changed' ? 'changed' : 'failed');
@@ -321,7 +321,7 @@ export default function StartDiagnosis() {
           </>
         ) : handoff === 'changed' ? (
           <>
-            <Text>The saved report is for another unit. Your latest symptom is still here.</Text>
+            <Text>The saved report belongs to an earlier visit or another unit. Your latest symptom is still here.</Text>
             <Button label="Review saved draft" onPress={openReport} />
           </>
         ) : (

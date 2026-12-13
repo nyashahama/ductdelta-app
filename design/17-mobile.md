@@ -952,11 +952,19 @@ recheck the job. A replay of the accepted start still returns the same session.
 After a lost reply, read the current job once and open its active or concluded
 session only if the unit and job still match the review.
 
-Closing without a diagnosis includes the reviewed unit as `expected_asset_id`.
-Check it against the locked job on the server. An absent or different unit
-returns 409 and keeps the report for review. Older requests without this
-optional field keep their previous replay identity. The phone verifies the
-unit and report IDs before removing the queued close.
+Closing without a diagnosis includes the reviewed unit as `expected_asset_id`
+and the job’s confirmed report count as `expected_fix_count`, even if zero.
+Check both against the locked job on the server. If the unit is absent or
+has changed, or a further repair has been recorded, return 409 and keep
+the report for review. Older requests without these optional fields keep
+their previous replay identity. The phone verifies the unit and report IDs
+before removing the queued close.
+
+Record the same count on an unfinished job report, including a symptom
+carried over from diagnosis. A lead may reopen the job on the same unit.
+In that case keep the old draft readable, explain the reopening and never
+merge it with a later visit, symptom or diagnosis. Confirm before replacing
+it. Only resume a legacy draft with no count for a job without prior fixes.
 
 Before showing live diagnosis tools or a close form, check the matching
 job, assignment and saved changes, including on direct links. A different

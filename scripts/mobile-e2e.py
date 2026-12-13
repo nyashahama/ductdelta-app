@@ -768,6 +768,52 @@ def manual_visit(page, context):
     return job["asset_id"]
 
 
+def review_reopened_report(page, context, dispatcher):
+    step("keep an earlier report from closing the next visit on the same unit")
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    job_id = "01999724-7596-7707-8a20-fd53f31d57e5"
+    path = f"/v1/jobs/{job_id}"
+    api("POST", "/v1/jobs", token, {"id": job_id, "asset_id": day["asset"], "reported_fault": "Lobby fan rattles"})
+    page.goto(f"{base}/job/{job_id}/close")
+    expect(page.get_by_test_id("fix-action")).to_be_visible(timeout=WAIT)
+    context.set_offline(True)
+    page.get_by_test_id("fix-root-cause").fill("Mounts loose")
+    page.get_by_test_id("fix-action").fill("Replaced front mount")
+    expect(page.get_by_test_id("submit-fix")).to_contain_text("Save report offline", timeout=WAIT)
+    page.get_by_test_id("submit-fix").click()
+    receipt = page.get_by_test_id("fix-done")
+    expect(receipt).to_contain_text("Saved on this phone", timeout=WAIT)
+    first_id = "01999724-7596-7707-8a20-fd53f31d57e6"
+    api("POST", path + "/close", token, {
+        "expected_fix_count": 0, "expected_asset_id": day["asset"],
+        "fix_record": {"id": first_id, "root_cause": "Rattling cover", "action": "Secured cover",
+                       "accepted_brain_conclusion": False},
+    })
+    _, closed = api("GET", path, token)
+    api("POST", path + "/reopen", dispatcher, {"reason": "Rattle persists"}, {"If-Match": f'"{closed["version"]}"'})
+    context.set_offline(False)
+    expect(receipt).to_contain_text("Report needs review", timeout=WAIT)
+    _, reopened = api("GET", path, token)
+    shot(page, "20fa-reopened")
+    assert reopened["status"] == "in_progress" and reopened["fix_record_ids"] == [first_id]
+    page.get_by_role("button", name="Review unsent report", exact=True).click()
+    expect(page.get_by_text("Replaced front mount", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("attention-retry")).to_have_count(0)
+    shot(page, "20fb-previous-work")
+    page.get_by_test_id("attention-discard").click()
+    page.get_by_test_id("confirm-discard").click()
+    expect(page.get_by_text("Nothing to review")).to_be_visible(timeout=WAIT)
+    page.goto(f"{base}/job/{job_id}/close")
+    expect(page.get_by_test_id("fix-action")).to_have_value("", timeout=WAIT)
+    page.get_by_test_id("fix-root-cause").fill("Loose mount")
+    page.get_by_test_id("fix-action").fill("Secured bracket on return visit")
+    page.get_by_test_id("submit-fix").click()
+    expect(receipt).to_contain_text("Job closed", timeout=WAIT)
+    _, final = api("GET", path, token)
+    assert final["status"] == "closed" and len(final["fix_record_ids"]) == 2 and final["fix_record_ids"][1] == first_id
+    shot(page, "20fc-return-visit")
+
+
 def review_refused_report(page, context, replacement):
     step("confirm a matching unit without creating another unit or site")
     token = page.evaluate("localStorage.getItem('dd.token')")
@@ -2246,6 +2292,7 @@ def field_day(page, context):
         expect(viewer.get_by_test_id("code")).to_be_editable(timeout=WAIT)
         viewer.get_by_test_id("code").fill(sign_in_code("dispatch@example.test"))
         expect(viewer.get_by_role("tab", name="Profile")).to_be_visible(timeout=WAIT)
+        dispatcher = viewer.evaluate("localStorage.getItem('dd.token')")
         check_manual_upload_link(viewer, team)
         for suffix in ("", "/close?manual=1"):
             viewer.goto(session_url.split("?")[0] + suffix)
@@ -2956,6 +3003,7 @@ def field_day(page, context):
 
     replacement = manual_visit(page, context)
     review_refused_report(page, context, replacement)
+    review_reopened_report(page, context, dispatcher)
 
     step("create a job with no signal")
     page.goto(base + "/")

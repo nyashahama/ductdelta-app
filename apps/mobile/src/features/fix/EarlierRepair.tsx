@@ -12,7 +12,7 @@ import { DraftContents } from './RepairDraft';
 import { ReportUnit } from './ReportUnit';
 import { moveEarlierRepair } from './earlierRepairStore';
 import type { FixForm } from './fixForm';
-import { readRepairDraft, readRepairIndex } from './repairDraftStore';
+import { jobRepairContext, readRepairDraft, readRepairIndex } from './repairDraftStore';
 import { sessionDraftRoute } from './repairIndex';
 
 /** Only opened after the active visit passes useVisitScreen. Never start a
@@ -23,12 +23,13 @@ export function EarlierRepair({ job, jobId, visitId }: { job: JobDetail; jobId: 
   const queries = useQueryClient();
   const permitted = (!job.asset || job.asset.id === job.asset_id) && job.id === jobId && job.assigned_to === user.id &&
     job.session?.id === visitId && job.session.job_id === jobId;
-  const assetId = job.asset_id ?? null;
+  const context = jobRepairContext(job, job.asset_id ?? null);
+  const { assetId } = context;
   const saved = useQuery({
-    queryKey: ['earlier-repair', user.id, jobId, visitId, assetId],
+    queryKey: ['earlier-repair', user.id, jobId, visitId, assetId, context.fixCount],
     enabled: permitted, networkMode: 'always', gcTime: 0, retry: false,
     queryFn: async () => ({
-      prior: await readRepairDraft(store, user.id, { kind: 'job', id: jobId, assetId, proposal: null, evidence: null }),
+      prior: await readRepairDraft(store, user.id, context),
       current: sessionDraftRoute(await readRepairIndex(store, user.id), visitId),
     }),
   });
@@ -72,7 +73,9 @@ export function EarlierRepair({ job, jobId, visitId }: { job: JobDetail; jobId: 
       }>
         <Text variant="title2" accessibilityRole="header">{changed ? 'Earlier repair notes' : job.asset?.site_name || 'Repair report'}</Text>
         {!changed && <ReportUnit name={equipmentName(job.asset)} serial={job.asset?.serial} order={job.external_ref} />}
-        {changed ? <Banner tone="unverified" title="The unit has changed">
+        {prior.status === 'reopened' ? <Banner tone="unverified" title="This job was reopened">
+          These notes are from an earlier visit. They can’t be moved to this diagnosis.
+        </Banner> : changed ? <Banner tone="unverified" title="The unit has changed">
           These notes belong to the previous unit. They can’t be moved to this diagnosis.
         </Banner> : current ? <Banner tone="info" title="You already have a report in this diagnosis">
           Check the earlier notes below. Opening the current report keeps both drafts.
