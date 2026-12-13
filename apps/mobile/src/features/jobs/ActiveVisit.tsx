@@ -98,7 +98,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const titleSize = visitHeading(name, (Math.min(width, 720) - 48) / fontScale,
     small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero');
   const draftDetail = !reading ? 'Finish entering the reading'
-    : gauge?.status?.replace(/ high$/, ' above the expected range').replace(/ low$/, ' below the expected range') ?? 'Saved on this phone';
+    : gauge?.detail ?? 'Saved on this phone';
   const task = failed ? {
     label: 'Check again for a reading draft', onPress: () => void lookup.refetch(),
   } : draft ? {

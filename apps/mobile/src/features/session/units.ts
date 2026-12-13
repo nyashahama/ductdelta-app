@@ -1,4 +1,5 @@
 import type { Quantity, StoredStepCard, Tenant, Unit } from '@/api/schemas';
+import { readingText } from '@/messages';
 
 type UnitSpec = {
   dimension: string;
@@ -214,11 +215,13 @@ export function readingGauge(source: StoredStepCard['expected'], reading: Quanti
   const position = (value: number) => (value - minimum) / (maximum - minimum);
   const result = reading && compareToExpected(reading.value, reading.unit, source);
   const outside = result === 'below' || result === 'above';
-  let status = result === 'within' ? 'Within range' : null;
+  let status: string | null = result === 'within' ? readingText.within : null;
+  let detail = status;
   if (outside && converted !== null) {
     const offset = Math.abs(converted - (result === 'below' ? low : high));
-    const delta = formatNumber(offset);
-    status = `${delta === '0' ? '<0.001' : delta} ${unitLabel(expected.unit)} ${result === 'below' ? 'low' : 'high'}`;
+    const difference = readingText.difference(formatNumber(offset), unitLabel(expected.unit), result);
+    status = difference.status;
+    detail = difference.detail;
   }
   return {
     expected,
@@ -228,6 +231,7 @@ export function readingGauge(source: StoredStepCard['expected'], reading: Quanti
     marker: converted === null ? null : position(converted),
     result,
     status,
+    detail,
     outside,
   };
 }

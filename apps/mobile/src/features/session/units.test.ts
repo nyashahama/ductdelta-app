@@ -131,6 +131,17 @@ describe('reading gauge', () => {
     expect(gaugeMark(4500000)).toBe('4.5M');
   });
 
+  it('describes the direction and measured difference in full for the active visit', () => {
+    const pressure = { value: 80, tolerance: 40, unit: 'Pa' as const };
+    expect(readingGauge(pressure, { value: 165, unit: 'Pa' })?.detail).toBe('45 Pa above the expected range');
+    expect(readingGauge(pressure, { value: 40, unit: 'Pa' })?.detail).toBe('Within range');
+    expect(readingGauge(pressure, { value: 39.9999, unit: 'Pa' })?.detail).toBe('Less than 0.001 Pa below the expected range');
+    expect(readingGauge(pressure, null)?.detail).toBeNull();
+    expect(readingGauge(pressure, { value: 1, unit: 'VAC' })?.detail).toBeNull();
+    const temperature = { value: 68, tolerance: 9, unit: 'degF' as const };
+    expect(readingGauge(temperature, { value: 14, unit: 'degC' }, 'degC')?.detail).toBe('1 °C below the expected range');
+  });
+
   it('shows the expected band and the reading relative to it on one scale', () => {
     const gauge = readingGauge({ value: 80, tolerance: 40, unit: 'Pa' }, { value: 165, unit: 'Pa' });
     expect(gauge).toMatchObject({ minimum: 0, maximum: 200, expectedBand: [0.2, 0.6], marker: 0.825, status: '45 Pa high' });

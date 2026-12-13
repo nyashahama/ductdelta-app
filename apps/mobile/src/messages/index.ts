@@ -7,6 +7,7 @@ export { errorText } from './error';
 export { mutationText } from './mutation';
 export { navigationText } from './navigation';
 export { profileText } from './profile';
+export { readingText } from './reading';
 export { reasonText } from './reason';
 export { signInText } from './signIn';
 export { statusText } from './status';
