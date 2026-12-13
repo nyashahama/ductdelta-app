@@ -15,12 +15,15 @@ let mockOnline = true;
 let mockTyping = false;
 let mockRole = 'tech';
 beforeEach(() => {
+  // Advance the search debounce and FlatList batches inside the renderer.
+  jest.useFakeTimers();
   mockRole = 'tech';
   mockOnline = true;
   mockTyping = false;
   mockOpen.mockClear();
   mockParams.mockClear();
 });
+afterEach(() => { jest.useRealTimers(); });
 const mockOpen = jest.fn();
 const mockParams = jest.fn();
 const mockSearch = jest.fn(async () => ({ fault_codes: [], hits: [], parts: [] }));
