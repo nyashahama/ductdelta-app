@@ -1,3 +1,4 @@
+import type { PermissionResponse } from 'expo';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -27,17 +28,61 @@ type Props = {
   onClose: () => void;
 };
 
+// Read access without prompting. A slow or unavailable permission service
+// must not prevent choosing an existing photo or entering the details.
+function useCameraAccess(visible: boolean) {
+  const [, request, check] = useCameraPermissions({ get: false });
+  const [permission, setPermission] = useState<PermissionResponse | null>();
+  const checking = useRef<symbol | null>(null);
+  const requesting = useRef(false);
+  const [waiting, setWaiting] = useState(false);
+
+  useEffect(() => {
+    if (!visible || requesting.current) return;
+    const attempt = Symbol();
+    checking.current = attempt;
+    const timer = setTimeout(() => {
+      if (checking.current === attempt) setPermission(current => current ?? null);
+    }, 1500);
+    function finish(result: PermissionResponse | null) {
+      clearTimeout(timer);
+      if (checking.current === attempt) setPermission(result);
+    }
+    void check().then(finish, () => finish(null));
+    return () => {
+      checking.current = null;
+      clearTimeout(timer);
+    };
+  }, [visible, check]);
+
+  async function requestPermission() {
+    if (requesting.current) return;
+    requesting.current = true;
+    setWaiting(true);
+    // An older check can return a stale denial after this explicit grant.
+    checking.current = null;
+    try {
+      const result = await request();
+      setPermission(result);
+      return result;
+    } finally {
+      requesting.current = false;
+      setWaiting(false);
+    }
+  }
+  return { permission, requestPermission, waiting };
+}
+
 /** Full-screen capture with a framing guide, torch and library fallback. */
 export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual: manual, manualLabel = 'Type it in', layout, onClose: close }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
-  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const focused = useIsFocused();
   const foreground = useAppActive();
   const [source, setSource] = useState<'camera' | 'library' | null>(null);
   const busy = source !== null;
   const visible = focused && foreground && source !== 'library';
-  const refreshOnReturn = useRef(false);
+  const { permission, requestPermission, waiting } = useCameraAccess(visible);
   const [{ attempt, status }, setPreview] = useState<{ attempt: number; status: PreviewStatus }>({ attempt: 0, status: 'opening' });
   const ready = status === 'ready';
   const restart = () => setPreview(current => ({ attempt: current.attempt + 1, status: 'opening' }));
@@ -66,23 +111,15 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const flash = useSharedValue(0);
   const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
 
-  useEffect(() => {
-    if (visible && refreshOnReturn.current) {
-      refreshOnReturn.current = false;
-      void getPermission().catch(() => setError('Could not check camera access. Try again.'));
-    }
-  }, [visible, getPermission]);
-
   async function allow() {
     setError(null);
     try {
-      if (Platform.OS !== 'web' && !permission?.canAskAgain) {
-        refreshOnReturn.current = true;
+      if (nativeSettings) {
         await Linking.openSettings();
         return;
       }
       const result = await requestPermission();
-      if (!result.granted) {
+      if (result && !result.granted) {
         setError(Platform.OS === 'web' ? 'Enable camera access in the browser’s site settings or choose a photo.' :
           'Camera access is off. You can still choose a photo.');
       }
@@ -91,9 +128,10 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     }
   }
 
-  const nativeSettings = Platform.OS !== 'web' && !permission?.canAskAgain;
+  const nativeSettings = Platform.OS !== 'web' && permission?.canAskAgain === false;
   const permissionAction = (
-    <Button label={nativeSettings ? 'Open Settings' : 'Allow camera'} size="large" block onPress={() => void allow()} testID="allow-camera" />
+    <Button label={nativeSettings ? 'Open Settings' : 'Allow camera'} size="large" block
+      loading={waiting} onPress={() => void allow()} testID="allow-camera" />
   );
 
   const selecting = useRef<symbol | null>(null);
@@ -168,18 +206,19 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     </View>
   );
 
-  if (!permission) {
+  if (permission === undefined) {
     return (
       <View style={styles.root}>
         {topBar}
         <View style={styles.center}>
           <ActivityIndicator color={color.text.inverse} />
+          <Text tone="inverse" align="center" accessibilityLiveRegion="polite">Checking camera access…</Text>
         </View>
       </View>
     );
   }
 
-  if (nameplate && !permission.granted) {
+  if (nameplate && !permission?.granted) {
     return (
       <View style={styles.nameplatePermissionRoot}>
         <View style={[styles.permissionHeader, { paddingTop: insets.top + space.sm }]}>
@@ -194,7 +233,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
           </>
         }>
           <View style={styles.permissionBadge}><Icon name="camera-outline" size={28} tint={color.action.primary} /></View>
-          <Text variant="display" accessibilityRole="header">Allow camera access</Text>
+          <Text variant="display" accessibilityRole="header">{permission ? 'Allow camera access' : 'Couldn’t check camera access'}</Text>
           <Text variant="body" tone="secondary">DuctDelta reads equipment labels with your camera. You can choose a photo or enter the details by hand.</Text>
           <ListRow icon="image-multiple-outline" title="Choose a photo" onPress={() => void library()} />
           {error ? <Text variant="callout" tone="danger">{error}</Text> : null}
@@ -203,7 +242,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     );
   }
 
-  if (!permission.granted) {
+  if (!permission?.granted) {
     return (
       <View style={styles.root}>
         {topBar}
@@ -212,7 +251,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
             <Icon name="camera-outline" size={40} tint={color.text.inverse} />
           </View>
           <Text variant="title2" tone="inverse" align="center">
-            Allow the camera
+            {permission ? 'Allow the camera' : 'Couldn’t check camera access'}
           </Text>
           <Text variant="body" tone="inverse" align="center" style={styles.soft}>
             {detail ?? 'DuctDelta reads details from a photo so you do not have to type them.'}
@@ -376,7 +415,7 @@ const styles = StyleSheet.create({
   nameplateShutterRing: { borderWidth: 1, width: 78, height: 78 },
   nameplateShutterButton: { width: 66, height: 66, borderRadius: 33 },
   nameplateManual: { justifyContent: 'center', minHeight: 48, paddingHorizontal: space.lg },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.md },
   topBar: { paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md },
   spacer48: { width: 48 },
   actionSpace: { flex: 1 },

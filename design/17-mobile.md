@@ -990,9 +990,13 @@ The images bundled with Studio are illustrative artwork. The API supplies
 the signed-in user, site, equipment and visit data. Only photos selected or
 taken by the technician are submitted as evidence.
 
-Retain camera alternatives when access is denied. Recheck access on return
-from system settings. Explain when the camera is still opening. Allow a
-retry in place on failure and keep Photos and manual entry available.
+Keep the photo library and manual entry available when access is denied
+or the phone cannot check it. If the check stalls, show these alternatives
+after 1.5 seconds. Ask for access only on a tap and show when the phone
+is waiting for an answer. Ignore an old check after the technician grants
+access. Recheck access on return from system settings. Explain when the
+camera is still opening. Allow a retry in place on failure and keep Photos
+and manual entry available.
 If no preview arrives within eight seconds, offer the same retry. A late
 first frame can still make the shutter available. After a retry, only the
 new camera can enable the shutter or report an error.

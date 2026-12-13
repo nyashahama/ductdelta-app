@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 
 import { deleteFiles } from '@/offline/files';
 
@@ -6,15 +7,18 @@ import { FramedCamera } from './FramedCamera';
 import { pickPhoto, type CapturedPhoto } from './photo';
 
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
-const mockPermission = jest.fn(() => ({ granted: false, canAskAgain: true }));
+type Access = { granted: boolean; canAskAgain: boolean };
+const mockPermission = jest.fn<Promise<Access>, []>();
+const mockRequest = jest.fn<Promise<Access>, []>();
 jest.mock('expo-camera', () => {
   const { View } = jest.requireActual('react-native');
   return {
-    useCameraPermissions: () => [mockPermission()],
+    useCameraPermissions: () => [null, mockRequest, mockPermission],
     CameraView: (props: object) => <View {...props} testID="preview" />,
   };
 });
-jest.mock('@/offline/appState', () => ({ useAppActive: () => true }));
+const mockActive = jest.fn(() => true);
+jest.mock('@/offline/appState', () => ({ useAppActive: () => mockActive() }));
 jest.mock('@/offline/files', () => ({ deleteFiles: jest.fn() }));
 jest.mock('./photo', () => ({ pickPhoto: jest.fn() }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
@@ -25,10 +29,86 @@ jest.mock('react-native-reanimated', () => ({
   useSharedValue: () => ({ set: jest.fn() }), useReducedMotion: () => true, useAnimatedStyle: () => ({}),
 }));
 
-beforeEach(() => { mockPermission.mockReturnValue({ granted: false, canAskAgain: true }); });
+beforeEach(() => {
+  mockPermission.mockReset().mockResolvedValue({ granted: false, canAskAgain: true });
+  mockRequest.mockReset();
+  mockActive.mockReturnValue(true);
+});
+
+it('keeps the library and manual entry available when the camera check fails', async () => {
+  mockPermission.mockRejectedValueOnce(new Error('Permission service unavailable'));
+  const manual = jest.fn();
+  await render(<FramedCamera title="Scan" layout="nameplate" hint="Fit the label"
+    onManual={manual} onCaptured={jest.fn()} onClose={jest.fn()} />);
+  expect(screen.getByText('Couldn’t check camera access')).toBeVisible();
+  expect(screen.getByText('Choose a photo')).toBeEnabled();
+  expect(screen.getByText('Allow camera')).toBeEnabled();
+  expect(screen.queryByText('Open Settings')).toBeNull();
+  await fireEvent.press(screen.getByTestId('manual-entry'));
+  expect(manual).toHaveBeenCalled();
+  expect(mockRequest).not.toHaveBeenCalled();
+});
+
+it('offers an alternative after a stalled check and ignores the old result after an explicit grant', async () => {
+  jest.useFakeTimers();
+  try {
+    let finish!: (access: Access) => void;
+    mockPermission.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    mockRequest.mockResolvedValueOnce({ granted: true, canAskAgain: true });
+    await render(<FramedCamera title="Issue photo" hint="Photograph the issue" manualLabel="Write note"
+      onManual={jest.fn()} onCaptured={jest.fn()} onClose={jest.fn()} />);
+    expect(screen.getByText('Checking camera access…')).toBeVisible();
+    await act(async () => { await jest.advanceTimersByTimeAsync(1500); });
+    expect(screen.getByLabelText('Choose a photo')).toBeEnabled();
+    expect(screen.getByLabelText('Write note')).toBeEnabled();
+    expect(mockRequest).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('allow-camera'));
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('preview')).toBeVisible();
+    await act(async () => finish({ granted: false, canAskAgain: false }));
+    expect(screen.getByTestId('preview')).toBeVisible();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('shows a pending permission request and still lets the technician type', async () => {
+  let finish!: (access: Access) => void;
+  mockRequest.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await render(<FramedCamera title="Scan" layout="nameplate" hint="Fit the label"
+    onManual={jest.fn()} onCaptured={jest.fn()} onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByTestId('allow-camera'));
+  expect(screen.getByTestId('allow-camera')).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Allow camera', busy: true })).toBeVisible();
+  expect(screen.getByTestId('manual-entry')).toBeEnabled();
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  await act(async () => finish({ granted: false, canAskAgain: false }));
+  expect(screen.getByText('Open Settings')).toBeEnabled();
+});
+
+it('rechecks a permanent denial after a visit to system settings', async () => {
+  const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  try {
+    mockPermission.mockResolvedValueOnce({ granted: false, canAskAgain: false })
+      .mockResolvedValueOnce({ granted: true, canAskAgain: true });
+    const camera = () => <FramedCamera title="Scan" hint="Fit the label" onCaptured={jest.fn()} onClose={jest.fn()} />;
+    await render(camera());
+    await fireEvent.press(screen.getByText('Open Settings'));
+    expect(settings).toHaveBeenCalledTimes(1);
+    expect(mockRequest).not.toHaveBeenCalled();
+    mockActive.mockReturnValue(false);
+    await screen.rerender(camera());
+    expect(screen.queryByTestId('preview')).toBeNull();
+    mockActive.mockReturnValue(true);
+    await screen.rerender(camera());
+    expect(screen.getByTestId('preview')).toBeVisible();
+  } finally {
+    settings.mockRestore();
+  }
+});
 
 it('explains a slow camera, keeps alternatives available and retries a failed start', async () => {
-  mockPermission.mockReturnValue({ granted: true, canAskAgain: true });
+  mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
   await render(<FramedCamera title="Scan" layout="nameplate" hint="Fit the label"
     onManual={jest.fn()} onCaptured={jest.fn()} onClose={jest.fn()} />);
   expect(screen.getByTestId('shutter')).toBeDisabled();
@@ -50,7 +130,7 @@ it('explains a slow camera, keeps alternatives available and retries a failed st
 it('lets the technician retry a silent camera without enabling an older preview', async () => {
   jest.useFakeTimers();
   try {
-    mockPermission.mockReturnValue({ granted: true, canAskAgain: true });
+    mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
     const captured = jest.fn();
     await render(<FramedCamera title="Fault photo" hint="Show the display" onCaptured={captured} onClose={jest.fn()} />);
     const first = screen.getByTestId('preview');
@@ -81,7 +161,7 @@ it('lets the technician retry a silent camera without enabling an older preview'
 it('accepts a late first frame if the technician has not restarted the camera', async () => {
   jest.useFakeTimers();
   try {
-    mockPermission.mockReturnValue({ granted: true, canAskAgain: true });
+    mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
     await render(<FramedCamera title="Scan" layout="nameplate" hint="Fit the label"
       onManual={jest.fn()} onCaptured={jest.fn()} onClose={jest.fn()} />);
     await act(async () => { await jest.advanceTimersByTimeAsync(8500); });
@@ -110,7 +190,7 @@ it('offers another photo or a written note when a selected photo cannot be read'
 });
 
 it('releases the lens while the gallery is open and restarts it when the picker is cancelled', async () => {
-  mockPermission.mockReturnValue({ granted: true, canAskAgain: true });
+  mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
   let cancel!: () => void;
   jest.mocked(pickPhoto).mockImplementationOnce(() => new Promise(resolve => { cancel = () => resolve(null); }));
   await render(<FramedCamera title="Scan" layout="nameplate" hint="Fit the label"
