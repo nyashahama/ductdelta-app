@@ -629,15 +629,21 @@ export class Cache {
   }
 }
 
-export function snippet(text: string, term: string, radius = 70): string {
+export function snippet(text: string, term: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  const at = flat.toLowerCase().indexOf(term.toLowerCase());
-  if (at < 0) {
-    return flat.slice(0, radius * 2);
-  }
-  const start = Math.max(0, at - radius);
-  const end = Math.min(flat.length, at + term.length + radius);
-  return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
+  const match = term.replace(/\s+/g, ' ').trim();
+  const at = flat.toLowerCase().indexOf(match.toLowerCase());
+  if (at < 0) return flat.slice(0, 140);
+
+  // A phone shows three lines. Start at a nearby sentence or the matching
+  // word so a preceding part number cannot push the match out of view.
+  const prefix = flat.slice(0, at);
+  const stop = Math.max(prefix.lastIndexOf('. '), prefix.lastIndexOf('? '), prefix.lastIndexOf('! '));
+  const sentence = stop < 0 ? 0 : stop + 2;
+  const word = prefix.lastIndexOf(' ') + 1;
+  const start = at - sentence <= 18 ? sentence : at - word <= 18 ? word : at;
+  const end = at + match.length + 70;
+  return `${start > sentence ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
 }
 
 /**

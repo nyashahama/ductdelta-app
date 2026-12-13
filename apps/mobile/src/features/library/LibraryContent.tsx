@@ -8,7 +8,7 @@ import { searchLibrary, searchModels } from '@/api/endpoints';
 import { equipmentSearchLimit, type EquipmentModel, type Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import type { useLibraryPrefetch } from '@/features/jobs/queries';
-import type { SavedPageSummary } from '@/offline/cache';
+import { snippet, type SavedPageSummary } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { useListAccess } from '@/offline/useListAccess';
@@ -280,7 +280,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           {onlineMatches?.fault_codes.map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
           {onlineMatches?.parts.map(part => <PartRow compact={compact} key={part.id} part={part} />)}
           {onlineMatches?.hits.map((page) => (
-            <ReferenceRow compact={compact} key={page.page_id} id={page.page_id} label={page.document_title} number={page.number} detail={page.snippet} icon={referenceIcon(page.kind)} />
+            <ReferenceRow compact={compact} key={page.page_id} id={page.page_id} label={page.document_title} number={page.number} detail={snippet(page.snippet, term)} icon={referenceIcon(page.kind)} />
           ))}
         </View>
       ) : first && current ? (

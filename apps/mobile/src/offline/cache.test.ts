@@ -149,6 +149,16 @@ describe('Saved manual parts', () => {
 });
 
 describe('Cache library', () => {
+  it('starts a short preview with the requested identifier and keeps a complete number on a suffix match', async () => {
+    const cache = await setup();
+    const parts = 'CAP-4505 capacitor. MTR-1081 fan. LPS-0042 pressure switch. 003-420 inlet sensor.';
+    await cache.putLibrary('tech', model, [page(1, parts)], []);
+    const lookup = async (term: string) => (await cache.searchOffline(term)).pages[0]?.snippet;
+    expect(await lookup('003-420')).toBe('003-420 inlet sensor.');
+    expect(await lookup('420')).toBe('003-420 inlet sensor.');
+    expect(await lookup('MTR-1081')).toContain('MTR-1081 fan');
+  });
+
   it('shows the exact saved code before the 20-result cutoff, even with a lower-case query', async () => {
     const cache = await setup();
     const others = Array.from({ length: 27 }, (_, n) => ({ ...code, id: 'other-' + n, code: 'A' + n + 'E4' }));

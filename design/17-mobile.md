@@ -1269,6 +1269,8 @@ Accept one to 300 characters in manual search. Keep a one-character code
 usable online and on saved pages. Preserve the full code or part number
 when a technician pastes it, including any zeros and punctuation.
 
+In short manual previews, keep the matching term near the start so
+the number of an earlier part does not displace the result.
 Manual results keep page numbers beside the reference, or below the
 title at large text sizes. Keep the Open manual action inside the cover.
 In Filter by model, remove old choices as soon as the technician changes
