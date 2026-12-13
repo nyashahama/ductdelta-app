@@ -3,6 +3,7 @@
  * pending files are held as Blobs for the life of the page.
  */
 import { ApiError, NetworkError } from '@/api/errors';
+import { syncText } from '@/messages';
 
 const blobs = new Map<string, Blob>();
 
@@ -23,7 +24,7 @@ export async function keepFile(sourceUri: string, name: string): Promise<{ uri: 
 export async function uploadFile(uri: string, url: string, headers: Record<string, string>, signal: AbortSignal): Promise<void> {
   const blob = blobs.get(uri);
   if (!blob) {
-    throw new ApiError(410, { code: 'file_missing', detail: 'The file was lost when the page reloaded.' });
+    throw new ApiError(410, { code: 'file_missing', detail: syncText.missingReload });
   }
   let response: Response;
   try {

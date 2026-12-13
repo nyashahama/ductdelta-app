@@ -5,6 +5,7 @@
 import { Directory, File, Paths, UploadType } from 'expo-file-system';
 
 import { ApiError, NetworkError } from '@/api/errors';
+import { syncText } from '@/messages';
 
 const captureId = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const captureName = new RegExp('^' + captureId + '[.](?:jpg|m4a)$', 'i');
@@ -80,7 +81,7 @@ export async function keepFile(sourceUri: string, name: string): Promise<{ uri: 
 
 export async function uploadFile(uri: string, url: string, headers: Record<string, string>, signal: AbortSignal): Promise<void> {
   if (!fileExists(uri)) {
-    throw new ApiError(410, { code: 'file_missing', detail: 'The photo or recording is missing from this phone.' });
+    throw new ApiError(410, { code: 'file_missing', detail: syncText.missingFile });
   }
   let status: number;
   try {

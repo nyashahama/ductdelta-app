@@ -8,6 +8,7 @@ import type { ApiClient } from '@/api/client';
 import { createUpload } from '@/api/endpoints';
 import { SyncResponseSchema } from '@/api/schemas';
 import { SessionProvider, useSession, type WorkAccount } from '@/auth/session';
+import { commonText, syncText } from '@/messages';
 import { EmptyState, Screen } from '@/ui';
 
 import { Cache, cacheOwnerKey } from './cache';
@@ -246,11 +247,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   if (failed) {
     return (
       <Screen>
-        <EmptyState icon="database-alert-outline" title="Couldn’t open saved work"
+        <EmptyState icon="database-alert-outline" title={syncText.openFailed}
           message={Platform.OS === 'web'
-            ? 'Use a regular browser window. Allow storage for this site and check free space. Keep site data to protect unsent work.'
-            : 'Check the free space on this phone, then try again. Keep the app installed to protect unsent work.'}
-          actionLabel="Try again" onAction={() => setFailed(false)} />
+            ? syncText.allowBrowserStorage
+            : syncText.keepApp}
+          actionLabel={commonText.tryAgain} onAction={() => setFailed(false)} />
       </Screen>
     );
   }

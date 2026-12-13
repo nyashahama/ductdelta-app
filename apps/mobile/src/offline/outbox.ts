@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { AssetSchema, type Problem } from '@/api/schemas';
 
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
+import { syncText } from '@/messages';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
 import { prepareUnitReplacement, reviewUnit, type UnitReplacement } from './replaceUnit';
@@ -94,7 +95,7 @@ export class Outbox {
   async enqueue(input: Submission): Promise<string[]> {
     const createdAt = this.now().toISOString();
     return this.store.transaction(async (db) => {
-      if (!this.userId || !await ownsData(db, this.userId)) throw new Error('Sign in again to save changes.');
+      if (!this.userId || !await ownsData(db, this.userId)) throw new Error(syncText.signInToSave);
       const released: string[] = [];
       if (input.replaceUnit) {
         const replaced = await prepareUnitReplacement(db, this.userId, input);
@@ -251,11 +252,11 @@ export class Outbox {
       // Before replay there is no server to mark dependants as 424.
       const skipped = await db.getAllAsync<{ id: string }>(
         `UPDATE outbox_mutations SET status = 'needs_attention', last_status_code = 424,
-           last_error = 'dependency_failed: An earlier change was not accepted.'
+           last_error = ?
          WHERE user_id = ? AND status = 'pending'
            AND resource_id = (SELECT resource_id FROM outbox_mutations WHERE user_id = ? AND id = ?)
            AND seq > (SELECT seq FROM outbox_mutations WHERE user_id = ? AND id = ?)
-         RETURNING id`, [this.owner, this.owner, id, this.owner, id],
+         RETURNING id`, [`dependency_failed: ${syncText.failedDependency}`, this.owner, this.owner, id, this.owner, id],
       );
       return skipped.map(row => row.id);
     });
@@ -347,7 +348,7 @@ export class Outbox {
               (SELECT value FROM sync_meta WHERE key = ?) AS confirmed
          FROM outbox_mutations WHERE user_id = ?`, [`last-sync:${this.owner}`, this.owner],
     );
-    if (!row) throw new Error('Could not check saved changes.');
+    if (!row) throw new Error(syncText.checkFailed);
     const at = Number(row.confirmed);
     const lastSyncedAt = at > 0 && Number.isFinite(new Date(at).getTime()) ? at : null;
     return { pending: row.pending, needsAttention: row.needsAttention, lastSyncedAt };

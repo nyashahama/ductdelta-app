@@ -7,6 +7,7 @@
  */
 import { ApiError, ContractError, describeError, NetworkError } from '@/api/errors';
 import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
+import { syncText } from '@/messages';
 
 import type { SqlDatabase } from './database';
 import { parseBody, type AttachmentRow, type Submission, type Outbox, type OutboxRow } from './outbox';
@@ -143,7 +144,7 @@ function transient(error: unknown): boolean {
 }
 
 // After dispatch the server might already have saved the batch.
-const unconfirmed = 'No confirmation yet. Your changes are saved on this phone.';
+const unconfirmed = syncText.unconfirmedSave;
 
 function batchMessage(error: unknown) {
   return error instanceof NetworkError ? unconfirmed : describeError(error);
@@ -418,8 +419,8 @@ export class SyncEngine {
         }
         if (transient(error)) {
           const interrupted = attachment.kind === 'photo'
-            ? 'Photo upload interrupted. The photo is saved on this phone.'
-            : 'Recording upload interrupted. The recording is saved on this phone.';
+            ? syncText.photoInterrupted
+            : syncText.audioInterrupted;
           this.backoff(error, error instanceof NetworkError ? interrupted : undefined);
           return 'stop';
         }
