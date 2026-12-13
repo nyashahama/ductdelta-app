@@ -21,7 +21,7 @@ export async function loadDayManuals(
   plan: Manual[],
   signal: AbortSignal,
   saved: (model: string) => Promise<boolean>,
-  load: (model: string, asset: string) => Promise<boolean>,
+  load: (model: string, asset: string) => Promise<boolean | 'paused'>,
 ): Promise<boolean> {
   let complete = true;
   let next = 0;
@@ -33,7 +33,11 @@ export async function loadDayManuals(
     if (await saved(model)) continue;
     if (signal.aborted) return false;
     next = Date.now() + 1000;
-    if (!await load(model, asset).catch(() => false)) complete = false;
+    const result = await load(model, asset).catch(() => false);
+    // Finish the incomplete list now. A pending query could swallow the next
+    // focus event and skip the first unit when the technician returns.
+    if (result === 'paused') return false;
+    if (!result) complete = false;
   }
   return complete && !signal.aborted;
 }

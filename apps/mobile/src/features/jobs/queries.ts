@@ -1,5 +1,6 @@
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryFunctionContext } from '@tanstack/react-query';
+import { focusManager, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryFunctionContext } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { Platform } from 'react-native';
 
 import type { ApiClient } from '@/api/client';
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
@@ -254,6 +255,10 @@ export function useDayManuals(assets: (Asset | null | undefined)[]) {
       return loadDayManuals(plan, signal,
         model => cache.recentLibrary(model, listScans),
         async (model, id) => {
+          // A cache read can finish while WebKit is leaving this page but
+          // still reports it as visible. Only a live page gets the next frame.
+          if (Platform.OS === 'web') await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+          if (signal.aborted || !focusManager.isFocused()) return 'paused';
           scans = undefined;
           const result = await client.fetchQuery({ ...manualQuery(api, cache, user.id, model, id), staleTime: 0 });
           return result === 'saved';

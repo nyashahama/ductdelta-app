@@ -1,4 +1,4 @@
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
@@ -85,6 +85,37 @@ it('waits for saved changes before choosing between a current visit and an earli
   mockPage.mockResolvedValue({ items: [earlier] });
   await act(async () => { await result.current.jobs.refetch(); });
   await waitFor(() => expect(result.current.target).toEqual({ kind: 'report', id: 'report' }));
+});
+
+it.each([1, 2])('pauses the list during a cache check and resumes all models on return (%i total)', async count => {
+  const { client, wrapper } = await setup();
+  const assets = Array.from({ length: count }, (_, i) => ({
+    id: 'unit-' + i, equipment_model_id: 'model-' + i, has_manuals: true, site_id: 'site',
+    version: 1, manufacturer_text: 'Example', model_text: 'F12',
+  }));
+  let finish!: (saved: boolean) => void;
+  const checked = jest.spyOn(mockCache, 'recentLibrary')
+    .mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve; }));
+  for (const asset of assets) {
+    mockPrefetch.mockResolvedValueOnce({ equipment_model_id: asset.equipment_model_id, pages: [], fault_codes: [] });
+  }
+  try {
+    await renderHook(() => useDayManuals(assets), { wrapper });
+    await waitFor(() => expect(checked).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      focusManager.setFocused(false);
+      finish(false);
+    });
+    await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 500 });
+    expect(mockPrefetch).not.toHaveBeenCalled();
+    expect(client.getQueriesData({ queryKey: ['day-manuals'] })[0]?.[1]).toBe(false);
+    await act(async () => { focusManager.setFocused(true); });
+    await waitFor(() => expect(mockPrefetch).toHaveBeenCalledTimes(count), { timeout: 3000 });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+  } finally {
+    checked.mockRestore();
+    focusManager.setFocused(undefined);
+  }
 });
 
 it('checks a full day of intact manuals with one listing of the page folder', async () => {

@@ -317,7 +317,10 @@ CREATE TABLE sync_meta (
   Day downloads one model at a time, starting at most one background
   bundle per second. Share an in-progress download with the unit manual.
   Opening another unit's manual starts it directly. Stop scheduling the
-  old list when assignments, account or connectivity change.
+  old list when assignments, account or connectivity change. Before a
+  background download starts, recheck that the app is active. Recheck
+  an incomplete list when it returns. A departing browser page must not
+  start another automatic download.
   Each model refresh replaces its fault codes and pages. Remove scans and text
   only when no other saved model references them. Retry failed downloads on
   reconnect. Give concurrent downloads separate files, even if two models
