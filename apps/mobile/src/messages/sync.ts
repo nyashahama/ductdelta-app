@@ -15,4 +15,5 @@ export const syncText = {
   statusLabel: (title: string, summary: string) => `Sync status: ${title}. ${summary}`,
   needsReview: (count: number) => count === 1 ? '1 needs your attention' : `${count} need your attention`,
   unsentCount: (count: number) => count === 1 ? '1 unsent change' : `${count} unsent changes`,
+  waitingSummary: (waiting: number, refused: number) => `${waiting} waiting · ${refused} ${refused === 1 ? 'needs' : 'need'} attention`,
 } as const;

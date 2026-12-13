@@ -5,16 +5,16 @@ import { describeError } from '@/api/errors';
 import { useSession, useSignedIn } from '@/auth/session';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
 import { useDraftCount } from '@/features/me/draftCount';
+import { commonText, draftText, profileText, syncText } from '@/messages';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Button, ListRow, Loading, Screen, space, useToast } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
 
 function warningTitle(drafts: number, changes: number) {
-  const counts = [
-    drafts ? `${drafts} ${drafts === 1 ? 'draft' : 'drafts'}` : null,
-    changes ? `${changes} unsent ${changes === 1 ? 'change' : 'changes'}` : null,
-  ];
-  return `Delete ${counts.filter(Boolean).join(' and ')}?`;
+  const counts: string[] = [];
+  if (drafts) counts.push(draftText.count(drafts));
+  if (changes) counts.push(syncText.unsentCount(changes));
+  return profileText.deleteWork(counts);
 }
 
 export default function SignOut() {
@@ -44,37 +44,44 @@ export default function SignOut() {
 
   return (
     <>
-      <TopBar title="Sign out" onBack={backToProfile} />
+      <TopBar title={profileText.signOut} onBack={backToProfile} />
       <Screen
         topInset={false}
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={
           <>
-            <Button label="Stay signed in" variant={hasWork || checking ? 'primary' : 'quiet'} size="large" disabled={leaving} block onPress={backToProfile} />
-            <Button label={hasWork ? 'Delete and sign out' : 'Sign out'} variant="danger" size="large" block loading={leaving} disabled={checking}
+            <Button label={profileText.staySignedIn} variant={hasWork || checking ? 'primary' : 'quiet'} size="large" disabled={leaving} block onPress={backToProfile} />
+            <Button label={hasWork ? profileText.deleteAndSignOut : profileText.signOut} variant="danger" size="large" block loading={leaving} disabled={checking}
               onPress={() => void leave()} testID="confirm-sign-out" />
           </>
         }
       >
         {checking && !hasWork ? (
-          <Loading label="Checking for unsent work" />
+          <Loading label={profileText.checkUnsent} />
         ) : hasWork ? (
           <>
             <DetailIntro
               icon="alert-outline"
               tone="danger"
-              title={unchecked ? 'Couldn’t check for unsent work' : warningTitle(drafts.data ?? 0, unsent)}
-              message="Signing out deletes unsent work from this phone, including photos and recordings. Stay signed in to keep it."
+              title={unchecked ? profileText.cantCheckUnsent : warningTitle(drafts.data ?? 0, unsent)}
+              message={profileText.unsentWarning}
             />
-            {unchecked && <Button label="Try again" variant="secondary" disabled={leaving} onPress={() => {
+            {unchecked && <Button label={commonText.tryAgain} variant="secondary" disabled={leaving} onPress={() => {
               if (failed) retry();
               if (drafts.isError) void drafts.refetch();
             }} />}
-            {!drafts.isError && !!drafts.data && <ListRow icon="pencil-outline" title={`${drafts.data} unsent ${drafts.data === 1 ? 'draft' : 'drafts'}`} subtitle="Review drafts and stay signed in" onPress={() => router.replace('/profile/drafts')} />}
-            {!failed && unsent > 0 && <ListRow icon="cloud-upload-outline" title="Review unsent work" subtitle={`${unsent - refused} waiting · ${refused} ${refused === 1 ? 'needs' : 'need'} attention`} onPress={() => router.push('/sync')} />}
+            {!drafts.isError && !!drafts.data && (
+              <ListRow icon="pencil-outline" title={profileText.unsentDrafts(drafts.data)}
+                subtitle={profileText.reviewDrafts} onPress={() => router.replace('/profile/drafts')} />
+            )}
+            {!failed && unsent > 0 && (
+              <ListRow icon="cloud-upload-outline" title={profileText.reviewUnsent}
+                subtitle={syncText.waitingSummary(unsent - refused, refused)} onPress={() => router.push('/sync')} />
+            )}
           </>
         ) : (
-          <DetailIntro icon="shield-check-outline" title={firstName ? `Sign out, ${firstName}?` : 'Sign out?'} message="Your changes are synced. Saved pages and job details will be cleared from this phone." />
+          <DetailIntro icon="shield-check-outline" title={firstName ? profileText.signOutName(firstName) : profileText.confirmSignOut}
+            message={profileText.clearSynced} />
         )}
       </Screen>
     </>

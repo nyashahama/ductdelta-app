@@ -39,4 +39,11 @@ export const commonText = {
   unit: 'Unit',
   serviceManual: 'Service manual',
   pageCount: (count: number) => count === 1 ? '1 page' : `${count} pages`,
+  done: 'Done',
+  equipment: 'Equipment',
+  reading: 'Reading',
+  repairReport: 'Repair report',
+  unitChanged: 'Unit changed',
+  step: (step: number) => `Step ${step}`,
+  opened: (when: string) => `Opened ${when}`,
 } as const;

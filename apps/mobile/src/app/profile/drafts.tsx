@@ -6,6 +6,7 @@ import { useSignedIn } from '@/auth/session';
 import { earlierRepairRoute } from '@/features/fix/repairIndex';
 import { backToProfile } from '@/features/me/ProfileDetails';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { commonText, draftText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { readDraftIndex, type DraftSummary } from '@/offline/draftIndex';
 import { Divider, EmptyState, ListRow, Loading, Screen, space, Text, type IconName } from '@/ui';
@@ -15,14 +16,14 @@ import { distinctVisitTimes, type workTime } from '@/ui/workTime';
 
 function action(target: NonNullable<DraftSummary['target']>): { title: string; icon: IconName; href: Href } {
   switch (target.kind) {
-    case 'new': return { title: 'New job', icon: 'briefcase-outline', href: '/job/new' };
-    case 'site': return { title: 'Equipment', icon: 'layers-outline', href: { pathname: '/job/[id]', params: { id: target.id } } };
-    case 'reading': return { title: 'Reading', icon: 'gauge', href: { pathname: '/session/[id]', params: { id: target.id, reading: String(target.cardSeq) } } };
+    case 'new': return { title: commonText.newJob, icon: 'briefcase-outline', href: '/job/new' };
+    case 'site': return { title: commonText.equipment, icon: 'layers-outline', href: { pathname: '/job/[id]', params: { id: target.id } } };
+    case 'reading': return { title: commonText.reading, icon: 'gauge', href: { pathname: '/session/[id]', params: { id: target.id, reading: String(target.cardSeq) } } };
     case 'job-repair': return target.visit
-      ? { title: 'Earlier repair draft', icon: 'clipboard-outline', href: earlierRepairRoute(target.id, target.visit) }
-      : { title: 'Repair report', icon: 'clipboard-outline', href: { pathname: '/job/[id]/close', params: { id: target.id } } };
+      ? { title: draftText.earlierRepair, icon: 'clipboard-outline', href: earlierRepairRoute(target.id, target.visit) }
+      : { title: commonText.repairReport, icon: 'clipboard-outline', href: { pathname: '/job/[id]/close', params: { id: target.id } } };
     case 'session-repair': return {
-      title: 'Repair report', icon: 'clipboard-outline',
+      title: commonText.repairReport, icon: 'clipboard-outline',
       href: { pathname: '/session/[id]/close', params: target.manual ? { id: target.id, manual: '1' } : { id: target.id } },
     };
   }
@@ -33,7 +34,7 @@ function draftRows(drafts: DraftSummary[], dateTime: ReturnType<typeof workTime>
   const serials = new Map<string, number>();
   const rows = drafts.map(item => {
     const link = item.target && action(item.target);
-    const detail = [item.site, item.reference, item.step && `Step ${item.step}`, item.unitChanged && 'Unit changed'].filter(Boolean).join(' · ');
+    const detail = [item.site, item.reference, item.step && commonText.step(item.step), item.unitChanged && commonText.unitChanged].filter(Boolean).join(' · ');
     const group = `${link?.title} ${detail}`.trim().replace(/\s+/g, ' ').toLowerCase();
     const unit = JSON.stringify([group, item.serial?.toLowerCase()]);
     counts.set(group, (counts.get(group) ?? 0) + 1);
@@ -45,16 +46,16 @@ function draftRows(drafts: DraftSummary[], dateTime: ReturnType<typeof workTime>
       ? [{ id: item.key, group: unit, at: item.openedAt }] : []), dateTime);
   return rows.map(({ item, link, group, detail }) => {
     if (link && counts.get(group) !== 1) {
-      const serial = item.serial && `S/N ${item.serial}`;
+      const serial = item.serial && commonText.serialShort(item.serial);
       const opened = times.get(item.key);
-      detail = [detail, serial, opened && `Opened ${opened}`].filter(Boolean).join('\n');
+      detail = [detail, serial, opened && commonText.opened(opened)].filter(Boolean).join('\n');
     }
     return { key: item.key, link, detail };
   });
 }
 
 function DraftRow({ item }: { item: ReturnType<typeof draftRows>[number] }) {
-  if (!item.link) return <ListRow title="Draft unavailable" subtitle="This version can’t open the draft. It stays on this phone." icon="alert-circle-outline" />;
+  if (!item.link) return <ListRow title={draftText.unavailable} subtitle={draftText.cantOpen} icon="alert-circle-outline" />;
   const { title, href, icon } = item.link;
   const { detail } = item;
   return <ListRow title={title} icon={icon} subtitle={detail || null}
@@ -72,15 +73,15 @@ export default function Drafts() {
   if (drafts.isError) return <StorageUnavailable retry={() => void drafts.refetch()} />;
   return (
     <>
-      <TopBar title="Drafts" onBack={backToProfile} />
+      <TopBar title={draftText.title} onBack={backToProfile} />
       <Screen scroll={false} topInset={false} contentStyle={{ paddingHorizontal: space.xxl }}>
-        {drafts.isPending || drafts.isFetching ? <Loading label="Checking drafts" /> : (
+        {drafts.isPending || drafts.isFetching ? <Loading label={draftText.checking} /> : (
           <FlatList data={draftRows(drafts.data, dateTime)} renderItem={({ item }) => <DraftRow item={item} />}
             ItemSeparatorComponent={Divider} contentContainerStyle={{ paddingBottom: space.xxl }}
             ListHeaderComponent={drafts.data.length ? (
-              <Text variant="subhead" tone="secondary" style={{ marginBottom: space.md }}>Choose a draft to continue. Opening it won’t submit your work.</Text>
+              <Text variant="subhead" tone="secondary" style={{ marginBottom: space.md }}>{draftText.choose}</Text>
             ) : undefined}
-            ListEmptyComponent={<EmptyState title="No unfinished drafts" icon="pencil-outline" message="Drafts you save on this phone will appear here." />} />
+            ListEmptyComponent={<EmptyState title={draftText.empty} icon="pencil-outline" message={draftText.saveLocally} />} />
         )}
       </Screen>
     </>

@@ -39,7 +39,7 @@ export default function Me() {
   const detailColor = !online ? color.safety.text : '#C6D0E2';
   const showDrafts = compact && !!unfinished;
   const showCounts = !online || attention > 0 || queued > 0 || showDrafts;
-  const details = sync.countsFailed
+  const details: { title: string; value: string }[] = sync.countsFailed
     ? [{ title: online ? syncText.onPhone : commonText.offline, value: syncText.countFailed }]
     : showCounts
       ? [{ title: busy && online ? syncText.pending : syncText.waiting, value: String(queued) }, { title: syncText.needsAttention, value: String(attention) }]

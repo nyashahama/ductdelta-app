@@ -8,7 +8,7 @@ import type { AuthSession } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { deviceRows, type DeviceRow } from '@/features/me/deviceName';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
-import { deviceText } from '@/messages';
+import { commonText, deviceText, profileText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Divider, haptics, ListRow, Loading, Screen, space, Tag, Text, useToast } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
@@ -52,7 +52,7 @@ export default function Devices() {
         void queryClient.invalidateQueries({ queryKey: ['devices'] });
       }
       haptics.success();
-      toast('Signed out of that device');
+      toast(deviceText.signedOut);
       setSelected(null);
     },
   });
@@ -66,21 +66,21 @@ export default function Devices() {
 
   return (
     <>
-      <TopBar title="Devices" onBack={selected ? returnToList : backToProfile} />
+      <TopBar title={deviceText.title} onBack={selected ? returnToList : backToProfile} />
       <Screen
         topInset={false}
-        scrollLabel={selected ? 'Device sign-out details' : 'Your devices'}
+        scrollLabel={selected ? deviceText.confirmationLabel : deviceText.listLabel}
         refreshing={devices.isRefetching}
         onRefresh={online && !selected ? () => void devices.refetch() : undefined}
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={selected ? (
           <>
-            <Button label={retryWait ? 'Try again in ' + waitLabel(retryWait) : 'Sign it out'} variant="danger" size="large"
+            <Button label={retryWait ? commonText.retryIn(waitLabel(retryWait)) : deviceText.signOutAction} variant="danger" size="large"
               loading={revoke.isPending} disabled={!online || !!retryWait} block onPress={() => revoke.mutate(selected.id)} />
-            <Button label="Keep signed in" variant="quiet" size="large" disabled={revoke.isPending} block onPress={returnToList} />
+            <Button label={deviceText.keepSignedIn} variant="quiet" size="large" disabled={revoke.isPending} block onPress={returnToList} />
           </>
         ) : (
-          <Button label={online ? 'Done' : 'Return to profile'} size="large" block onPress={backToProfile} />
+          <Button label={online ? commonText.done : profileText.returnToProfile} size="large" block onPress={backToProfile} />
         )}
       >
         {selected ? (
@@ -88,7 +88,7 @@ export default function Devices() {
             {revoke.error ? (
               <Banner tone="danger">
                 {revoke.error instanceof ApiError && revoke.error.status === 429 && revoke.error.retryAfterSeconds
-                  ? 'Too many attempts. Sign-out wasn’t confirmed.' : describeError(revoke.error)}
+                  ? deviceText.rateLimit : describeError(revoke.error)}
               </Banner>
             ) : null}
             <DetailIntro
@@ -96,22 +96,22 @@ export default function Devices() {
               tone="danger"
               title={deviceText.signOut(selected.name)}
               message={online
-                ? 'This device will need a new code. Unsent work stays there until you sign back in.'
-                : 'Reconnect to sign out this device. Your unsent work stays there.'}
+                ? deviceText.warning
+                : deviceText.reconnect}
             />
             <Text variant="bodyStrong">{deviceText.signedIn(selected.signedInAt)}</Text>
           </>
         ) : !online ? (
-          <DetailIntro icon="wifi-off" title="Connect to see devices" message="You can manage signed-in devices when you’re online. Your offline work stays on this phone." />
+          <DetailIntro icon="wifi-off" title={deviceText.offlineTitle} message={deviceText.offlineMessage} />
         ) : (
           <>
-            <Text variant="display" accessibilityRole="header">Signed-in devices</Text>
-            <Text tone="secondary">Remove a device you no longer use.</Text>
-            {devices.isPending ? <Loading label="Loading devices" /> : null}
+            <Text variant="display" accessibilityRole="header">{deviceText.signedInDevices}</Text>
+            <Text tone="secondary">{deviceText.review}</Text>
+            {devices.isPending ? <Loading label={deviceText.loading} /> : null}
             {devices.error ? (
               <>
                 <Banner tone="danger">{describeError(devices.error)}</Banner>
-                <Button label="Try again" variant="secondary" onPress={() => void devices.refetch()} />
+                <Button label={commonText.tryAgain} variant="secondary" onPress={() => void devices.refetch()} />
               </>
             ) : null}
             <View>
@@ -125,7 +125,7 @@ export default function Devices() {
                       title={device.name}
                       subtitle={device.current ? active : `${signedIn}\n${active}`}
                       accessibilityLabel={[device.name, signedIn, active].join('. ')}
-                      trailing={device.current ? <Tag label="This phone" tone="brand" /> : undefined}
+                      trailing={device.current ? <Tag label={deviceText.current} tone="brand" /> : undefined}
                       onPress={device.current ? undefined : () => setSelected(device)}
                     />
                     <Divider />
@@ -133,7 +133,7 @@ export default function Devices() {
                 );
               })}
             </View>
-            {items.length > 1 ? <Banner tone="info">Signing out another device won’t interrupt this visit.</Banner> : null}
+            {items.length > 1 ? <Banner tone="info">{deviceText.visitUnaffected}</Banner> : null}
           </>
         )}
       </Screen>

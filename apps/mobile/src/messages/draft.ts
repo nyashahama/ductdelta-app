@@ -14,4 +14,12 @@ export const draftText = {
   title: 'Drafts',
   checkSaved: 'Check saved drafts',
   unfinishedCount: (count: number) => count === 1 ? '1 unfinished draft' : `${count} unfinished drafts`,
+  earlierRepair: 'Earlier repair draft',
+  unavailable: 'Draft unavailable',
+  cantOpen: 'This version can’t open the draft. It stays on this phone.',
+  checking: 'Checking drafts',
+  choose: 'Choose a draft to continue. Opening it won’t submit your work.',
+  empty: 'No unfinished drafts',
+  saveLocally: 'Drafts you save on this phone will appear here.',
+  count: (count: number) => count === 1 ? '1 draft' : `${count} drafts`,
 } as const;
