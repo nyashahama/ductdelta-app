@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -59,12 +59,15 @@ export function Sheet({
       return;
     }
     if (field) {
-      // Android can focus the field before the dialog owns the keyboard,
-      // even two frames after onShow. Allow the window handoff to finish.
+      field.focus();
+      // Android can grant focus before the dialog owns the keyboard. RN
+      // skips focus() for the same field, so release it before one retry.
       clearTimeout(pendingFocus.current);
       pendingFocus.current = setTimeout(() => {
-        if (focusOnShow?.current === field) field.focus();
-      }, 160);
+        if (focusOnShow?.current !== field || !field.isFocused() || Keyboard.isVisible()) return;
+        field.blur();
+        field.focus();
+      }, 175);
       return;
     }
     // Android can scroll past the first steps to a selectable note

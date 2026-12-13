@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform, type TextInputInstance } from 'react-native';
+import { Keyboard, Platform, type TextInputInstance } from 'react-native';
 
 import { Sheet } from './Sheet';
 
@@ -9,6 +9,7 @@ jest.mock('./Button', () => ({ IconButton: () => null }));
 
 beforeEach(() => {
   jest.useFakeTimers();
+  jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
   jest.replaceProperty(Platform, 'OS', 'android');
 });
 
@@ -18,43 +19,46 @@ afterEach(() => {
 });
 
 function request() {
-  const focus = jest.fn();
-  const input = { current: { focus } as unknown as TextInputInstance };
+  let focused = false;
+  const focus = jest.fn(() => { focused = true; });
+  const blur = jest.fn(() => { focused = false; });
+  const input = { current: { focus, blur, isFocused: () => focused } as unknown as TextInputInstance };
   const sheet = (visible = true) => <Sheet visible={visible} title="Note" focusOnShow={input} onClose={jest.fn()} />;
-  return { focus, input, sheet };
+  return { focus, blur, input, sheet };
 }
 
-it('opens the keyboard when Android ignores early focus during the dialog transition', async () => {
-  const { focus, sheet } = request();
-  let windowReady = false;
-  let keyboard = false;
-  focus.mockImplementation(() => { keyboard = windowReady; });
+it('releases stale focus once if Android focused the field without showing the keyboard', async () => {
+  const { focus, blur, sheet } = request();
   await render(sheet());
   await fireEvent(screen.root!, 'show');
-  await act(() => { jest.advanceTimersByTime(80); });
-  windowReady = true;
-  await act(() => { jest.advanceTimersByTime(300); });
-  expect(keyboard).toBe(true);
+  expect(focus).toHaveBeenCalledTimes(1);
+  await act(() => { jest.advanceTimersByTime(400); });
+  expect(blur).toHaveBeenCalledTimes(1);
+  expect(focus).toHaveBeenCalledTimes(2);
+  expect(blur.mock.invocationCallOrder[0]).toBeLessThan(focus.mock.invocationCallOrder[1]!);
+});
+
+it('leaves typing alone when the keyboard opened on the first request', async () => {
+  const { focus, blur, sheet } = request();
+  await render(sheet());
+  await fireEvent(screen.root!, 'show');
+  jest.mocked(Keyboard.isVisible).mockReturnValue(true);
+  await act(() => { jest.advanceTimersByTime(400); });
+  expect(blur).not.toHaveBeenCalled();
   expect(focus).toHaveBeenCalledTimes(1);
 });
 
-it('never steals focus if the sheet is closed during the transition', async () => {
-  const { focus, sheet } = request();
-  await render(sheet());
-  await fireEvent(screen.root!, 'show');
-  await screen.rerender(sheet(false));
-  await act(() => { jest.advanceTimersByTime(400); });
-  expect(focus).not.toHaveBeenCalled();
-});
-
-it('does not reopen the keyboard on a different field', async () => {
-  const { focus, input, sheet } = request();
+it.each(['closed', 'replaced', 'blurred', 'unmounted'])('cancels keyboard recovery when the field is %s', async reason => {
+  const { focus, blur, input, sheet } = request();
   await render(sheet());
   await fireEvent(screen.root!, 'show');
   const next = jest.fn();
-  input.current = { focus: next } as unknown as TextInputInstance;
+  if (reason === 'closed') await screen.rerender(sheet(false));
+  if (reason === 'replaced') input.current = { focus: next } as unknown as TextInputInstance;
+  if (reason === 'blurred') blur();
+  if (reason === 'unmounted') await screen.unmount();
   await act(() => { jest.advanceTimersByTime(400); });
-  expect(focus).not.toHaveBeenCalled();
+  expect(focus).toHaveBeenCalledTimes(1);
   expect(next).not.toHaveBeenCalled();
 });
 
