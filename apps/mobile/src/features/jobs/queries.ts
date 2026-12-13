@@ -178,6 +178,7 @@ export function useAsset(id: string | null | undefined) {
   const queryKey = ['asset', id];
   const query = useQuery({
     queryKey, enabled: !!id,
+    refetchOnReconnect: 'always',
     queryFn: ({ client, signal }) => readUnit(cache, client, id!, () => getAsset(api, id!, signal), signal),
   });
   const opening = useOpeningCopy(queryKey, query, () => cache.savedUnit(id!), !!id);

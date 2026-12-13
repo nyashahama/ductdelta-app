@@ -739,7 +739,11 @@ Online on the check and View sync on Day. Offline, retry and review
 notices still take priority. Keep the copy readable through a temporary service outage
 and replace it when the server responds, even with an empty list. If a
 refresh fails after a successful load, label the last good Day, job, visit,
-report, transcript or History as saved. Hide the edit action on that report.
+unit, report, transcript or History as saved. When signal drops during a
+visit, show the saved time on the open job, unit and report and mark a
+saved transcript. Keep those labels through reconnect until a fresh read
+or receipt updates the record. Refresh open equipment even after a short
+outage. Hide the edit action on a saved report.
 A denied visit must stay hidden during a retry. If the server refuses the workday,
 forget the list and all its saved pages for that assignment filter. Keep
 other lists, individually authorized visits and unsent changes separate.

@@ -1,5 +1,5 @@
 import { useQuery, type QueryKey } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { ApiError, retryableRead } from '@/api/errors';
 import { useSignedIn } from '@/auth/session';
@@ -15,10 +15,17 @@ export function useLastVisit<T extends object>(query: {
   data: Cached<T> | undefined; isRefetchError: boolean; dataUpdatedAt: number;
 }) {
   const { data, isRefetchError, dataUpdatedAt } = query;
+  const online = useOnline();
+  // A radio event can precede the next request by several seconds. Keep
+  // the label until a response or receipt actually updates this snapshot.
+  const [offlineAt, setOfflineAt] = useState<number>();
+  const saved = !online || isRefetchError;
+  if (saved && data && offlineAt !== dataUpdatedAt) setOfflineAt(dataUpdatedAt);
+  const showCopy = saved || offlineAt === dataUpdatedAt;
   return useMemo(() => {
-    if (!data || !isRefetchError || data._offline) return data;
+    if (!data || !showCopy || data._offline) return data;
     return { ...data, _offline: { savedAt: new Date(dataUpdatedAt).toISOString() } };
-  }, [data, isRefetchError, dataUpdatedAt]);
+  }, [data, showCopy, dataUpdatedAt]);
 }
 
 function canShowCopy(live?: ReadState) {

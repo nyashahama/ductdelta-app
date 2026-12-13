@@ -165,6 +165,51 @@ const unit = {
   version: 1, serial: 'WA-51', has_manuals: false, history: [],
 };
 
+it('labels open records on signal loss without changing the live data or saved time', async () => {
+  const { client, wrapper } = await setup();
+  const report = { id: 'f', job_id: job.id, version: 1, action: 'Checked' };
+  const snapshot = { id: 's', job_id: job.id, status: 'closed', events: [] };
+  mockReport.mockResolvedValue(report);
+  mockSession.mockResolvedValue(snapshot);
+  mockVisit.mockResolvedValue(job);
+  mockUnit.mockResolvedValue(unit);
+  const { result, rerender } = await renderHook(() => [
+    useJob(job.id), useAsset(unit.id), useFixRecord('f'), useSessionQuery('s'),
+  ], { wrapper });
+  await waitFor(() => expect(result.current.every(query => query.isSuccess)).toBe(true));
+  const times = result.current.map(query => new Date(query.dataUpdatedAt).toISOString());
+  mockOnline = false;
+  await rerender(undefined);
+  expect(result.current.map(query => query.data?._offline?.savedAt)).toEqual(times);
+  expect(client.getQueryData(['asset', unit.id])).toEqual(unit);
+  expect(client.getQueryData(['job', job.id])).toEqual(job);
+  mockOnline = true;
+  await rerender(undefined);
+  expect(result.current.map(query => query.data?._offline?.savedAt)).toEqual(times);
+  await act(async () => { await Promise.all(result.current.map(query => query.refetch())); });
+  await waitFor(() => expect(result.current.every(query => query.data && !query.data._offline)).toBe(true));
+});
+
+it('refreshes a recently opened saved unit automatically when signal returns', async () => {
+  const { wrapper } = await setup();
+  await mockCache.put('cached_assets', unit.id, unit);
+  mockUnit.mockRejectedValueOnce(new NetworkError('No connection')).mockResolvedValue({ ...unit, version: 2 });
+  mockOnline = false;
+  onlineManager.setOnline(false);
+  try {
+    const { result, rerender } = await renderHook(() => useAsset(unit.id), { wrapper });
+    await waitFor(() => expect(result.current.data?._offline).toBeTruthy());
+    mockOnline = true;
+    await rerender(undefined);
+    await act(async () => { onlineManager.setOnline(true); });
+    await waitFor(() => expect(result.current.data?.version).toBe(2));
+    expect(result.current.data?._offline).toBeUndefined();
+  } finally {
+    onlineManager.setOnline(true);
+    mockOnline = true;
+  }
+});
+
 it.each([403, 404, 410])('withdraws a refused unit (%s) including its offline history until a successful read', async status => {
   const { wrapper, client } = await setup();
   await mockCache.put('cached_jobs', job.id, { ...job, asset: unit, asset_id: unit.id });

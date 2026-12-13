@@ -2765,20 +2765,29 @@ def field_day(page, context):
 
     step("open the same saved report from full service history without signal")
     context.set_offline(True)
+    saved_detail = page.get_by_text(re.compile("^Showing the copy saved")).filter(visible=True)
+    expect(saved_detail).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="Service history", exact=True).last.click()
     repair = page.get_by_role("button", name=re.compile("fan does not spin"))
     repair.click(timeout=WAIT)
     expect(page.get_by_test_id("copy-fsm")).to_be_visible(timeout=WAIT)
+    expect(saved_detail).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("Checked again by the service lead", exact=True)).to_be_visible()
     page.get_by_role("button", name="Back to history", exact=True).click()
     expect(repair).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("button", name="Back to unit", exact=True)).to_be_visible()
     shot(page, "20ba-saved-history")
     audit(page, "saved equipment history")
-    context.set_offline(False)
+    unit_path = f"{base}/v1/assets/{day['asset']}"
+    held_unit = []
+    page.route(unit_path, lambda route: held_unit.append(route), times=1)
+    with page.expect_request(unit_path, timeout=WAIT):
+        context.set_offline(False)
+    expect(saved_detail).to_be_visible()
+    held_unit[0].continue_()
+    expect(saved_detail).to_have_count(0, timeout=WAIT)
 
     step("withhold refused equipment after restarting with no connection to the API")
-    unit_path = f"{base}/v1/assets/{day['asset']}"
     page.route(unit_path, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
     with page.expect_response(unit_path) as refusal:
         page.reload()
