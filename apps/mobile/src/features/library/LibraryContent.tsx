@@ -147,6 +147,11 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const showManualFilter = !!manual || manuals.length > 1;
   const stackFilters = showManualFilter || compact || (!!kind && narrow);
 
+  // On web the list estimates the height of unmounted rows. A jump to
+  // the footer can then move Clear search during the press. Measure the
+  // matches already requested, keeping the full manual virtualized.
+  const initialRows = Platform.OS === 'web' && offlineMatches?.length ? offlineMatches.length : 8;
+
   function showSearch() {
     list.current?.scrollToOffset({ offset: 0, animated: false });
   }
@@ -339,7 +344,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         data={q.trim() ? offlineMatches ?? [] : preview ? manualPages.slice(0, 3) : manualPages}
         keyExtractor={item => item.id}
         onLayout={restoreList}
-        initialNumToRender={8}
+        initialNumToRender={initialRows}
         windowSize={3}
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"

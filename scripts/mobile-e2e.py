@@ -1336,9 +1336,15 @@ def check_saved_results(page, context):
     page.get_by_role("button", name="Show all page types", exact=True).click()
     expect(page.get_by_role("button", name="Service guide, page 1", exact=True)).to_be_in_viewport(timeout=WAIT)
     expect(field).to_have_value("Training")
-    # Finish at the bottom. The next lookup must not start partway down
-    # an unrelated manual with the search field off screen.
-    page.get_by_role("button", name="Clear search", exact=True).last.click()
+    # Press where the button first appears. A locator click waits for it
+    # to stop moving, hiding jumps that can open a manual page instead.
+    clear = page.get_by_role("button", name="Clear search", exact=True).last
+    x, y = clear.evaluate("""button => {
+        button.scrollIntoView({block: "end", behavior: "instant"});
+        const {x, y, width, height} = button.getBoundingClientRect();
+        return [x + width / 2, y + height / 2];
+    }""")
+    page.mouse.click(x, y, delay=120)
     expect(field).to_have_value("")
     expect(field).to_be_in_viewport(ratio=0.99, timeout=3000)
     shot(page, "03d-ready-to-search")
