@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import { ApiClient } from './client';
 import { endpointCatalog, listJobs, signOut } from './endpoints';
 import { ApiError, NetworkError } from './errors';
@@ -102,4 +104,59 @@ it('applies the request deadline until the body has arrived', async () => {
 it('treats an interrupted success body as a network failure so sync can retry safely', async () => {
   const { api } = setup(async () => ({ ...reply(200), text: async () => { throw new Error('lost connection'); } }));
   await expect(api.request('POST', '/v1/sync')).rejects.toBeInstanceOf(NetworkError);
+});
+
+describe('when the phone browser is leaving a visit', () => {
+  let paint: (() => void) | undefined;
+  beforeEach(() => {
+    paint = undefined;
+    jest.replaceProperty(Platform, 'OS', 'web');
+    jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => {
+      paint = () => callback(42);
+      return 7;
+    });
+    jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('starts the queued sync straight away and refreshes the workday when the page renders again', async () => {
+    const requests: string[] = [];
+    const { api } = setup(async url => { requests.push(new URL(url).pathname); return reply(200); });
+    const workday = api.request('GET', '/v1/jobs');
+    await api.request('POST', '/v1/sync');
+    expect(requests).toEqual(['/v1/sync']);
+    paint?.();
+    await workday;
+    expect(requests).toEqual(['/v1/sync', '/v1/jobs']);
+  });
+
+  it('settles a cancelled refresh even if the page never paints again', async () => {
+    const send = jest.fn(async () => reply(200));
+    const { api } = setup(send);
+    const controller = new AbortController();
+    const visit = api.request('GET', '/v1/jobs/example', { signal: controller.signal });
+    controller.abort();
+    await expect(visit).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+    expect(cancelAnimationFrame).toHaveBeenCalledWith(7);
+  });
+
+  it('never starts an earlier account check with the next account’s token', async () => {
+    const send = jest.fn(async () => reply(200));
+    const { api, switchSession, unauthorized } = setup(send);
+    const profile = api.request('GET', '/v1/me');
+    switchSession();
+    paint?.();
+    await expect(profile).rejects.toMatchObject({ status: 401 });
+    expect(send).not.toHaveBeenCalled();
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('includes a suspended tab in the deadline and cancels its pending frame', async () => {
+    const send = jest.fn(async () => reply(200));
+    const { api } = setup(send);
+    await expect(api.request('GET', '/v1/jobs', { timeoutMs: 10 })).rejects.toMatchObject({ timedOut: true });
+    expect(send).not.toHaveBeenCalled();
+    expect(cancelAnimationFrame).toHaveBeenCalledWith(7);
+  });
 });

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import type { z } from 'zod';
 
 import { ApiError, ContractError, NetworkError, retryShortLimit } from './errors';
@@ -48,6 +49,23 @@ function retryAfter(headers: Headers): number | null {
   }
   const seconds = Number(value);
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+}
+
+// WebKit can report a departing page as visible and even deliver a final
+// reconnect. Wait for a live frame before starting its reads. Cancelling
+// the query or reaching its deadline must still work in a suspended tab.
+function nextPageFrame(signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    const frame = requestAnimationFrame(() => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    });
+    function cancel() {
+      cancelAnimationFrame(frame);
+      resolve();
+    }
+    signal.addEventListener('abort', cancel, { once: true });
+  });
 }
 
 export class ApiClient {
@@ -112,6 +130,11 @@ export class ApiClient {
     options.signal?.addEventListener('abort', onAbort);
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? defaultTimeoutMs);
     try {
+      if (method === 'GET' && Platform.OS === 'web') {
+        if (!controller.signal.aborted) await nextPageFrame(controller.signal);
+        if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Request aborted');
+        this.checkSession(token);
+      }
       const response = await (this.config.fetch ?? fetch)(this.url(path, options.query), {
         method,
         headers: this.headers(extra, options.anonymous),
