@@ -65,25 +65,31 @@ async function start(client = new QueryClient()) {
 it('reads an observed visit once after saving a whole offline batch, then refreshes it on the next batch', async () => {
   mockDb = nodeDatabase();
   const store = await prepare(mockDb);
-  await new Cache(store, 'tech').putMeta(cacheOwnerKey, 'tech');
+  const cache = new Cache(store, 'tech');
+  await cache.putMeta(cacheOwnerKey, 'tech');
   const outbox = new Outbox(store, 'tech');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   const queryKey = ['session', 'visit'];
   const session = { id: 'visit', job_id: 'job', created_at: '2026-12-12T10:00:00Z', status: 'active', step_count: 1 };
   const fetchVisit = jest.fn(async () => client.getQueryData(queryKey));
-  client.setQueryData(queryKey, { ...session, events: [] });
+  const symptom = { id: 'issue', kind: 'symptom', seq: 1, actor: 'tech', created_at: session.created_at,
+    payload: { v: 1, text: 'Fan stopped' } };
+  const visit = { ...session, events: [symptom] };
+  await cache.put('cached_sessions', session.id, visit);
+  client.setQueryData(queryKey, visit);
   const observer = new QueryObserver(client, { queryKey, queryFn: fetchVisit, staleTime: Infinity });
   const unsubscribe = observer.subscribe(() => undefined);
   await start(client);
   expect(await screen.findByText('Jobs ready')).toBeTruthy();
   try {
-    let seq = 0;
+    let seq = symptom.seq;
     for (const size of [20, 1]) {
       const results = [];
       for (let idx = 0; idx < size; idx++) {
         const id = 'note-' + ++seq;
-        const event = { id, kind: 'note', seq, actor: 'tech', created_at: session.created_at, payload: { v: 1, text: id } };
-        await outbox.enqueue({ id, resourceId: session.id, method: 'POST', path: '/v1/sessions/visit/events', body: event });
+        const body = { id, kind: 'note', payload: { v: 1, text: id } };
+        const event = { ...body, seq, actor: 'tech', actor_user_id: 'tech', created_at: session.created_at };
+        await outbox.enqueue({ id, resourceId: session.id, method: 'POST', path: '/v1/sessions/visit/events', body });
         results.push({ id, status: 201, body: { session, event, position: 'pending' } });
       }
       mockAuth.api.post.mockResolvedValueOnce({ results });
@@ -92,7 +98,9 @@ it('reads an observed visit once after saving a whole offline batch, then refres
       await waitFor(async () => expect((await outbox.status()).pending).toBe(0));
       await waitFor(() => expect(fetchVisit).toHaveBeenCalled());
       expect(fetchVisit).toHaveBeenCalledTimes(1);
-      expect(client.getQueryData<{ events: unknown[] }>(queryKey)?.events).toHaveLength(seq);
+      const events = client.getQueryData<{ events: unknown[] }>(queryKey)?.events;
+      expect(events).toHaveLength(seq);
+      expect(events?.[0]).toEqual(symptom);
       fetchVisit.mockClear();
     }
   } finally {
