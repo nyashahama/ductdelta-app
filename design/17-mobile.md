@@ -661,6 +661,8 @@ Keep sheet actions still from the first visible frame. Fade the sheet
 in place unless motion is reduced. Never slide a destructive action over
 the button that keeps a technician’s work. In a two-stage confirmation,
 a repeated tap on the first action must not authorise deletion.
+During a delayed draft save, anchor Keep editing at the bottom of the
+sheet. If that write fails, reveal Leave without saving above it.
 
 Keep the scrolling region below the phone’s status bar, including on
 Day, the active visit and Profile. Leave space between Today and the

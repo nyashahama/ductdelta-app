@@ -10,6 +10,7 @@ import type { FeedbackReason, Quantity, SkipReason, TechEventInput } from '@/api
 import { voiceSupported } from '@/config';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import type { CapturedPhoto } from '@/features/capture/photo';
+import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SavedFaultCodes } from '@/features/library/SavedFaultCodes';
 import { HypothesesSheet, MenuSheet, ReasonSheet, TextSheet } from '@/features/session/AnswerSheets';
@@ -37,7 +38,7 @@ import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
-import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, Sheet, space, Text, useToast, type IconName } from '@/ui';
+import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
 import { chromeScale, type } from '@/ui/tokens';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels, visitUnit } from '@/ui/format';
@@ -570,14 +571,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         </ScrollView>}
       </View>
 
-      {input.leaving && <Sheet visible title={input.leaving === 'saving' ? 'Saving reading' : 'Leave without saving?'} onClose={input.keep}
-        footer={<>
-          <Button label="Keep editing" block size="large" onPress={input.keep} />
-          {input.leaving === 'failed' && <Button label="Leave without saving" block variant="danger" onPress={input.discard} />}
-        </>}>
-        <Text>{input.leaving === 'saving' ? 'Waiting for this phone to save your reading.'
-          : 'Your latest changes will be lost. Any earlier draft saved on this phone will stay as it was.'}</Text>
-      </Sheet>}
+      <DraftExitSheet name="reading" exit={input} />
       {previous && earlier && (
         <EarlierReading key={earlier.savedAt} step={previous} draft={earlier}
           onClose={() => setSheet(null)} discard={review.discard} />
