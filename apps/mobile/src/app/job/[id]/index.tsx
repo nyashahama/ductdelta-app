@@ -8,6 +8,7 @@ import { uuidv7 } from '@/api/ids';
 import { UnitConflictReview } from '@/features/assets/UnitConflictReview';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
+import { UnlinkedRepair } from '@/features/fix/RepairDraft';
 import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SiteAddress } from '@/features/assets/SiteAddress';
 import { issuePreview } from '@/features/jobs/day';
@@ -309,6 +310,7 @@ export default function JobDetailScreen() {
           <ListRow icon="layers-outline" title="Equipment linked" subtitle="Reconnect to load the unit details." />
         ) : actions.identify ? (
           <View>
+            {repairs?.job[id] && <><UnlinkedRepair key={id} jobId={id} /><Divider /></>}
             <ListRow icon="history" title="Choose an existing unit" onPress={busy ? undefined : () => setPicking(true)} testID="choose-asset" />
             <Divider />
             <ListRow icon="pencil-outline" title="Enter details manually" onPress={busy ? undefined : () => { if (!saving.current) identify('manual'); }} />

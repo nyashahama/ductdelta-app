@@ -1350,7 +1350,10 @@ contents. Preserve pending codes and incomplete numbers exactly. A
 later edit, deletion, different unit or repair must block replacement.
 For a report draft on an assigned job with no linked or pending unit,
 Drafts shows Check unit and the saved site from the same job when
-available. Open that job directly. Only offer close-out when equipment
+available. Open that job directly. Show View repair draft above the
+equipment choices, including offline and after a rejected selection
+has been removed. Show the notes and incomplete entries read-only.
+Hide them if the visit is reassigned. Only offer close-out when equipment
 is selected.
 
 From a job, diagnosis or unit, Service manual opens the matching model only.

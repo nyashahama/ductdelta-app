@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { Linking, Platform } from 'react-native';
@@ -600,6 +601,39 @@ it.each(['offline', 'disconnected', 'refused', 'job changed', 'job assigned', 'u
     if (reason === 'offline') expect(mockRefetchUnit).not.toHaveBeenCalled();
   },
 );
+
+it('keeps unfinished notes readable offline after discarding a refused unit, until reassignment', async () => {
+  mockOnline.mockReturnValue(false);
+  mockVisit.mockReturnValue({ job: myJob });
+  mockRepairIndex.mockReturnValue({ job: { job: 'manual' }, session: {} });
+  const form = { root_cause: 'Loose mount', action: 'Waiting on parts', fault_codes: [], pendingCode: 'e7', parts: [],
+    refrigerant: [{ key: 'r', refrigerant: 'R-410A', recovered: '0', charged: '0,25' }] };
+  mockReadRepair.mockResolvedValue({ status: 'changed', form, after: null });
+  const client = new QueryClient();
+  const view = () => <QueryClientProvider client={client}><JobDetailScreen /></QueryClientProvider>;
+  const result = await render(view());
+  expect(screen.getByTestId('job-primary')).toHaveTextContent('Scan the nameplate');
+  expect(mockReadRepair).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('View repair draft'));
+  expect(await screen.findByText('Waiting on parts')).toBeVisible();
+  expect(screen.getByText(/0,25 lb charged/)).toBeVisible();
+  expect(screen.getByText('e7')).toBeVisible();
+  expect(screen.queryByTestId('submit-fix')).toBeNull();
+  expect(screen.queryByText('Discard draft')).toBeNull();
+  expect(mockReadRepair).toHaveBeenCalledWith(undefined, 'alex', expect.objectContaining({ kind: 'job', id: 'job', assetId: null }));
+  await fireEvent.press(screen.getByText('Close sheet'));
+  expect(screen.queryByText('Waiting on parts')).toBeNull();
+  mockReadRepair.mockRejectedValueOnce(new Error('read failed'));
+  await fireEvent.press(screen.getByText('View repair draft'));
+  await fireEvent.press(await screen.findByText('Try again'));
+  expect(await screen.findByText('Waiting on parts')).toBeVisible();
+  mockVisit.mockReturnValue({ job: { ...myJob, assigned_to: 'other' }, actions: { mine: false, open: false, identify: false } });
+  await result.rerender(view());
+  expect(screen.queryByText('View repair draft')).toBeNull();
+  expect(screen.queryByText('Waiting on parts')).toBeNull();
+  expect(mockSubmit).not.toHaveBeenCalled();
+  client.clear();
+});
 
 it('shows the actual unfinished report before switching the draft to the matching unit', async () => {
   pendingEquipment(false);

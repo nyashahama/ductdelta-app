@@ -6,18 +6,19 @@ import { View } from 'react-native';
 import { useSignedIn } from '@/auth/session';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useDraftExit } from '@/features/useDraftExit';
+import { commonText, draftText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
-import { Banner, Button, Card, Loading, Screen, Sheet, space, Text } from '@/ui';
+import { Banner, Button, Card, ListRow, Loading, Screen, Sheet, space, Text } from '@/ui';
 
-import { enteredCodes, type FixForm } from './fixForm';
-import { readRepairDraft, writeRepairDraft, type RepairContext, type RepairDraft } from './repairDraftStore';
+import type { FixForm } from './fixForm';
+import { jobRepairContext, readRepairDraft, writeRepairDraft, type RepairContext, type RepairDraft } from './repairDraftStore';
 
 export type Restored = RepairDraft & { changedReading: boolean };
 
 export function DraftContents({ form }: { form: FixForm }) {
   const fields = [
     ['Symptom', form.symptom], ['Cause', form.root_cause], ['Work done', form.action], ['Notes', form.notes],
-    ['Fault codes', enteredCodes(form).join(' · ')],
+    ['Fault codes', [...form.fault_codes, form.pendingCode].filter(Boolean).join(' · ')],
     ['Parts', form.parts.map(p => `${p.quantity} × ${p.part_number} ${p.description}`).join('\n')],
     ['Refrigerant', form.refrigerant.map(r =>
       `${r.refrigerant} · ${r.recovered || '—'} lb recovered · ${r.charged || '—'} lb charged`).join('\n')],
@@ -34,6 +35,42 @@ export function DraftContents({ form }: { form: FixForm }) {
   );
 }
 
+function useSavedRepair(context: RepairContext) {
+  const { store } = useData();
+  const { user } = useSignedIn();
+  return useQuery({
+    queryKey: ['repair-draft', user.id, context],
+    queryFn: () => readRepairDraft(store, user.id, context),
+    networkMode: 'always', gcTime: 0, staleTime: Infinity, retry: false,
+  });
+}
+
+// A failed equipment selection can leave an unfinished draft with no unit.
+// Allow reading it without opening an editor or changing its destination.
+export function UnlinkedRepair({ jobId }: { jobId: string }) {
+  const [visible, setVisible] = useState(false);
+  return <>
+    <ListRow title={draftText.previewRepair} icon="file-document-outline" onPress={() => setVisible(true)} />
+    {visible && <RepairPreview jobId={jobId} close={() => setVisible(false)} />}
+  </>;
+}
+
+function RepairPreview({ jobId, close }: { jobId: string; close: () => void }) {
+  const saved = useSavedRepair(jobRepairContext({ id: jobId }, null));
+  return (
+    <Sheet visible expanded title={commonText.repairReport} onClose={close}>
+      {saved.isPending ? <Loading label={draftText.openingReport} /> : saved.isError ? <>
+        <Banner tone="danger" title={commonText.readFailed}>{commonText.checkStorage}</Banner>
+        <Button label={commonText.tryAgain} block onPress={() => void saved.refetch()} />
+      </> : saved.data ? <>
+        <Text variant="callout">{draftText.checkEquipment}</Text>
+        <DraftContents form={saved.data.form} />
+      </> : <Text>{draftText.missingReport}</Text>}
+      <Button label={commonText.done} variant="quiet" block onPress={close} />
+    </Sheet>
+  );
+}
+
 export function RepairDraftGate({ context, children }: {
   context: RepairContext;
   children: (draft: Restored | null) => ReactNode;
@@ -43,12 +80,8 @@ export function RepairDraftGate({ context, children }: {
   const [confirm, setConfirm] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [failed, setFailed] = useState(false);
-  const saved = useQuery({
-    queryKey: ['repair-draft', user.id, context],
-    queryFn: () => readRepairDraft(store, user.id, context),
-    networkMode: 'always', gcTime: 0, staleTime: Infinity, retry: false,
-  });
-  if (saved.isPending) return <Loading label="Opening report" />;
+  const saved = useSavedRepair(context);
+  if (saved.isPending) return <Loading label={draftText.openingReport} />;
   if (saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
   if (!saved.data || saved.data.status === 'ready') return children(saved.data);
 
