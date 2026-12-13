@@ -7,7 +7,6 @@ import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { startSession } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
-import type { SessionWithEvents } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { voiceSupported } from '@/config';
 import { CameraModal } from '@/features/capture/CameraModal';
@@ -18,9 +17,9 @@ import { carrySymptom } from '@/features/fix/repairDraftStore';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { VoiceIssue } from '@/features/jobs/VoiceIssue';
 import { ManualHelp } from '@/features/library/ManualHelp';
-import { cardEvent } from '@/features/session/events';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
+import { rememberSessionStart } from '@/offline/receipts';
 import { Banner, Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
@@ -31,7 +30,7 @@ export default function StartDiagnosis() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const api = useApi();
   const { user } = useSignedIn();
-  const { cache, store } = useData();
+  const { store } = useData();
   const { height, width, fontScale } = useWindowDimensions();
   const narrow = width / fontScale < 300;
   const [handoff, setHandoff] = useState<'media' | 'changed' | 'failed' | { previous: string } | null>(null);
@@ -147,14 +146,20 @@ export default function StartDiagnosis() {
       }, controller.signal);
       if (controller.signal.aborted) return;
       const session = position.session;
-      const seeded: SessionWithEvents = {
-        ...session,
-        events: [position.event, position.card ? cardEvent(position.card) : undefined].filter((e) => e !== undefined),
-      };
-      // Show the step screen at once, then fetch the full history behind it
-      // (a resumed session may already have steps).
-      queryClient.setQueryData(['session', session.id], seeded);
-      void cache.put('cached_sessions', session.id, seeded).catch(() => undefined);
+      const result = await rememberSessionStart(queryClient, store, user.id, job, position, controller.signal);
+      if (controller.signal.aborted) return;
+      if (result === 'changed') {
+        void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
+        void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+        setLeaving(true);
+        allowExit();
+        toast('This visit changed. Check the job for the latest details.', 'warning', 'next');
+        router.dismissTo({ pathname: '/job/[id]', params: { id: job.id } });
+        return;
+      }
+      if (result === 'storage') {
+        toast('Diagnosis started. This phone couldn’t save an offline copy. Check storage.', 'warning', 'next');
+      }
       void queryClient.invalidateQueries({ queryKey: ['session', session.id] });
       void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
       void queryClient.invalidateQueries({ queryKey: ['jobs'] });

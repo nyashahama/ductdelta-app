@@ -3,14 +3,14 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { ContractError } from '@/api/errors';
 import {
   AbandonReceiptSchema, AssetSchema, FixRecordSchema, JobSchema, SessionPositionSchema, SiteSchema,
-  type AssetDetail, type Job, type JobDetail, type SessionWithEvents, type Site, type SyncResult,
+  type AssetDetail, type Job, type JobDetail, type SessionPosition, type SessionWithEvents, type Site, type SyncResult,
 } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
 import { cardEvent, mergeEvents } from '@/features/session/events';
 import { clearReadingDraft } from '@/features/session/readingDraftStore';
 
 import type { DocumentTable } from './cache';
-import type { SqlDatabase } from './database';
+import { ownsData, type LocalStore, type SqlDatabase } from './database';
 import { parseBody, type OutboxRow } from './outbox';
 import { newerUnit } from './locations';
 import { siteDraftKey } from './siteDrafts';
@@ -33,10 +33,43 @@ function updatePage<T extends { id: string }>(page: Page<T>, item: T, include: b
   return { ...page, items };
 }
 
+type ReceiptRequest = Pick<OutboxRow, 'path' | 'resource_id' | 'body_json' | 'unit_preview_json'>;
+
+/** A direct online start may be the last reply before the phone loses coverage.
+ * Use the same transaction and publication order as a queued session change. */
+export async function rememberSessionStart(
+  client: QueryClient, store: LocalStore, userId: string, job: JobDetail, position: SessionPosition, signal: AbortSignal,
+): Promise<'saved' | 'storage' | 'changed'> {
+  const { session } = position;
+  if (signal.aborted || !session.id || session.job_id !== job.id || !job.asset_id ||
+      (session.status !== 'active' && session.status !== 'concluded')) return 'changed';
+  const publish = await store.transaction(async db => {
+    if (!await ownsData(db, userId) || signal.aborted) return;
+    const current = await read<JobDetail>(db, 'cached_jobs', job.id);
+    if (!current || current.id !== job.id || current.asset_id !== job.asset_id ||
+        (current.assigned_to && current.assigned_to !== userId) ||
+        (current.status !== 'open' && current.status !== 'in_progress') ||
+        current.ended_diagnoses?.some(log => log.id === session.id)) return;
+    const previous = current.session;
+    if (previous && (previous.id === session.id
+      ? previous.status === 'closed' || previous.status === 'abandoned'
+      : Date.parse(previous.created_at) > Date.parse(session.created_at))) return;
+
+    return saveReceipt(client, userId, db, {
+      path: '/v1/sessions', resource_id: session.id,
+      body_json: JSON.stringify({ job_id: job.id, expected_asset_id: job.asset_id }),
+    }, { body: position });
+  }).catch(() => null);
+  if (signal.aborted || publish === undefined) return 'changed';
+  if (publish === null) return 'storage';
+  publish();
+  return 'saved';
+}
+
 /** Runs inside the transaction removing a mutation. Publish only after it commits.
  * A successful write may be the last response the phone gets for the whole visit.
  */
-export async function saveReceipt(client: QueryClient, userId: string, db: SqlDatabase, row: OutboxRow, result: SyncResult) {
+export async function saveReceipt(client: QueryClient, userId: string, db: SqlDatabase, row: ReceiptRequest, result: Pick<SyncResult, 'body'>) {
   const now = new Date().toISOString();
   const publish: (() => void)[] = [];
   const [, , resource, target, action] = row.path.split('/');
@@ -186,6 +219,9 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     const knownEnd = job?.ended_diagnoses?.some(log => log.id === received.id && log.job_id === received.job_id);
     const session = ended ? { ...received, status: ended.status, step_count: ended.step_count ?? received.step_count }
       : knownEnd ? { ...received, status: 'abandoned' as const } : received;
+    if (!target && old && (old.step_count ?? 0) > (session.step_count ?? 0)) {
+      session.step_count = old.step_count;
+    }
     const fromServer = event ? [event] : [];
     const events = mergeEvents(fromServer, mergeEvents(old?.events ?? [], card ? [cardEvent(card)] : []));
     const equipment = ending?.equipment ?? old?.equipment_at_start;

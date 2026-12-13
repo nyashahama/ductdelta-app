@@ -8,7 +8,7 @@ import { Cache } from './cache';
 import { cacheOwnerKey, prepare, wipeTenantData } from './database';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox, type Submission } from './outbox';
-import { saveReceipt } from './receipts';
+import { rememberSessionStart, saveReceipt } from './receipts';
 import { siteDraftKey } from './siteDrafts';
 import { SyncEngine } from './sync';
 import { readVisit } from './visitRead';
@@ -46,6 +46,71 @@ async function setup() {
   }
   return { cache, client, outbox, replay, store };
 }
+
+const startPosition = {
+  session: { id: session.id, job_id: job.id, created_at: now, status: 'active' as const, step_count: 0 },
+  event: session.events[0], position: 'pending' as const,
+};
+const startJob: JobDetail = {
+  ...job, asset_id: asset.id, asset,
+  session: { id: 'old', job_id: job.id, status: 'abandoned', created_at: '2026-12-10T12:00:00Z' },
+  ended_diagnoses: [{ id: 'old', job_id: job.id, ended_at: '2026-12-11T10:00:00Z', reason: 'wrong_asset' }],
+};
+
+it('opens the confirmed restart from disk when no following read succeeds', async () => {
+  const { cache, client, store } = await setup();
+  client.setQueryData(['job', 'j'], startJob);
+  await cache.put('cached_jobs', job.id, startJob);
+  await cache.putDoc('jobs:me', { items: [job] });
+  const saved = await rememberSessionStart(client, store, 'alex', startJob, startPosition, new AbortController().signal);
+  expect(saved).toBe('saved');
+  const reopened = new Cache(await prepare(store.db), 'alex');
+  const updated = { ...startJob, status: 'in_progress', session: startPosition.session };
+  expect(await reopened.get('cached_jobs', job.id)).toMatchObject(updated);
+  expect(await reopened.get('cached_sessions', session.id)).toMatchObject({ events: [startPosition.event] });
+  expect(await reopened.getDoc('jobs:me')).toMatchObject({ items: [{ id: job.id, status: 'in_progress' }] });
+  expect(client.getQueryData(['job', job.id])).toMatchObject(updated);
+  expect(client.getQueryData(['session', session.id])).toMatchObject({ events: [startPosition.event] });
+});
+
+it('keeps a more complete log when the server resumes an existing diagnosis', async () => {
+  const { cache, client, store } = await setup();
+  const event = { ...session.events[0], kind: 'note', seq: 2, id: 'note' };
+  await cache.put('cached_jobs', job.id, { ...startJob, session });
+  await cache.put('cached_sessions', session.id, { ...session, events: [...session.events, event] });
+  expect(await rememberSessionStart(client, store, 'alex', startJob, startPosition, new AbortController().signal)).toBe('saved');
+  expect(client.getQueryData(['session', session.id])).toMatchObject({ events: [...session.events, event], step_count: 1 });
+});
+
+it.each(['account', 'assignment', 'asset', 'job ID', 'newer visit', 'closed', 'revoked', 'left'])(
+  'does not publish a late start after a change to %s', async change => {
+    const { cache, client, store } = await setup();
+    const current = { ...startJob };
+    const controller = new AbortController();
+    if (change === 'asset') current.asset_id = 'other';
+    if (change === 'assignment') current.assigned_to = 'other';
+    if (change === 'closed') current.status = 'closed';
+    if (change === 'newer visit') current.session = { ...session, id: 'later', created_at: '2026-12-12T15:16:00Z' };
+    if (change !== 'revoked') await cache.put('cached_jobs', job.id, current);
+    if (change === 'left') controller.abort();
+    if (change === 'account') await cache.putMeta(cacheOwnerKey, 'another-user');
+    const position = change === 'job ID' ? { ...startPosition, session: { ...startPosition.session, job_id: 'other' } } : startPosition;
+    expect(await rememberSessionStart(client, store, 'alex', startJob, position, controller.signal)).toBe('changed');
+    expect(client.getQueryData(['job', 'j'])).toBeUndefined();
+    expect(client.getQueryData(['session', 's'])).toBeUndefined();
+    expect(await store.db.getFirstAsync('SELECT id FROM cached_sessions WHERE id=?', ['s'])).toBeNull();
+  },
+);
+
+it('rolls both start records back on a storage failure and reports that the offline copy failed', async () => {
+  const { cache, client, store } = await setup();
+  await cache.put('cached_jobs', job.id, startJob);
+  await store.db.execAsync("CREATE TRIGGER full BEFORE INSERT ON cached_jobs BEGIN SELECT RAISE(ABORT, 'full'); END;");
+  expect(await rememberSessionStart(client, store, 'alex', startJob, startPosition, new AbortController().signal)).toBe('storage');
+  expect(await cache.get('cached_sessions', session.id)).toBeNull();
+  expect(await cache.get('cached_jobs', job.id)).toMatchObject(startJob);
+  expect(client.getQueryData(['job', job.id])).toBeUndefined();
+});
 
 it('keeps accepted work on Day and in job details without a single successful refetch', async () => {
   const { cache, client, outbox, replay } = await setup();

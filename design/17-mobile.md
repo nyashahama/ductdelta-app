@@ -1011,6 +1011,11 @@ Let long entries scroll within it so the other fields remain in reach.
 Starting diagnosis sends `expected_asset_id`. Under the job lock, refuse a new
 start if the linked unit has changed or disappeared. Prompt the technician to
 recheck the job. A replay of the accepted start still returns the same session.
+Before opening a confirmed start, save the diagnosis, the job's current
+session and the workday status together. Preserve the existing log on a
+resume. The technician can return to the right diagnosis if the next read
+fails. Warn when storage prevents an offline copy. Never reopen a job or
+switch its unit, assignment or active session from a stale reply.
 After a lost reply, read the current job once and open its active or concluded
 session only if the unit and job still match the review.
 

@@ -9,12 +9,15 @@ const mockGuard = jest.fn();
 const mockAllow = jest.fn();
 const mockFocused = jest.fn(() => true);
 const mockStart = jest.fn();
+const mockRemember = jest.fn();
+const mockStore = {};
 const mockPush = jest.fn();
 const mockCarry = jest.fn();
 const mockTranscript = jest.fn();
 const mockUpload = jest.fn();
 const mockRemove = jest.fn();
 const mockReplace = jest.fn();
+const mockDismiss = jest.fn();
 const mockApi = {};
 const mockClip = { uri: 'file:///issue.m4a', durationMs: 2000 };
 const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', site_name: 'Harbor View Dental', has_manuals: true, model_text: '48TC', manufacturer_text: 'Aurora' } };
@@ -23,7 +26,7 @@ jest.mock('expo-router', () => ({
   useIsFocused: () => mockFocused(),
   usePreventRemove: (active: boolean, request: unknown) => { mockGuard(active, request); return mockAllow; },
   Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
-  router: { push: (path: unknown) => mockPush(path), replace: (path: string) => mockReplace(path) },
+  router: { dismissTo: (path: unknown) => mockDismiss(path), push: (path: unknown) => mockPush(path), replace: (path: string) => mockReplace(path) },
 }));
 jest.mock('expo-file-system', () => ({ File: class { size = 2345; } }));
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn(), removeQueries: jest.fn() }) }));
@@ -49,7 +52,8 @@ jest.mock('@/features/session/TalkButton', () => {
   return { TalkButton: ({ onRecorded }: { onRecorded: (clip: typeof mockClip) => void }) =>
     <Button testID="talk" title="Describe by voice" onPress={() => onRecorded(mockClip)} /> };
 });
-jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: { put: jest.fn(async () => undefined) } }) }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore }) }));
+jest.mock('@/offline/receipts', () => ({ rememberSessionStart: (...args: unknown[]) => mockRemember(...args) }));
 jest.mock('@/offline/files', () => ({ deleteFiles: (uris: string[]) => mockRemove(uris) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
 jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
@@ -71,6 +75,7 @@ beforeEach(() => {
   mockUpload.mockResolvedValue('clip-key');
   mockCarry.mockResolvedValue({ kind: 'ready' });
   mockTranscript.mockResolvedValue({ text: 'A faint click', confidence: 0.97 });
+  mockRemember.mockResolvedValue('saved');
   mockStart.mockResolvedValue({ session: { id: 'started' } });
 });
 
@@ -105,6 +110,26 @@ it('protects a recording even when the words did not change and lets a confirmed
   expect(mockAllow).toHaveBeenCalledTimes(1);
   expect(mockReplace).toHaveBeenCalledTimes(1);
   expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
+});
+
+it('waits for both local records before navigating to a confirmed start', async () => {
+  let saved!: (value: string) => void;
+  mockRemember.mockReturnValueOnce(new Promise<string>(resolve => { saved = resolve; }));
+  await render(<StartDiagnosis />);
+  await fireEvent.press(screen.getByTestId('start-session'));
+  expect(mockRemember).toHaveBeenCalledWith(expect.anything(), mockStore, 'tech', mockJob,
+    { session: { id: 'started' } }, expect.anything());
+  expect(mockReplace).not.toHaveBeenCalled();
+  await act(async () => saved('saved'));
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/session/[id]', params: { id: 'started' } });
+});
+
+it('returns to the job if a start reply is no longer current', async () => {
+  mockRemember.mockResolvedValueOnce('changed');
+  await render(<StartDiagnosis />);
+  await fireEvent.press(screen.getByTestId('start-session'));
+  expect(mockDismiss).toHaveBeenCalledWith({ pathname: '/job/[id]', params: { id: mockJob.id } });
+  expect(mockStart).toHaveBeenCalledTimes(1);
 });
 
 it('only protects the visible issue and removes the warning when the text is restored', async () => {
