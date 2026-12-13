@@ -82,7 +82,7 @@ export function VoiceIssue({ job, unit, issue, disabled, onUse, onConflict }: Pr
   const tooLong = combined.length > 4000;
   return (
     <View>
-      <TalkButton issue label="Describe by voice" disabled={disabled || !!review} onRecorded={recorded} />
+      <TalkButton purpose="issue" label="Describe by voice" disabled={disabled || !!review} onRecorded={recorded} />
       {review && (
         <Sheet visible title="Check the transcript" onClose={discard}>
           {review.step === 'waiting' && <Loading label="Transcribing recording" />}

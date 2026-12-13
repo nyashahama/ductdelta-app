@@ -178,8 +178,12 @@ src/app/
     Let the technician cancel a pending start while the phone checks access
     or prepares the microphone. A late reply cannot start a cancelled take
     or interrupt a new one. Finish releasing the recorder before reusing it.
-    Hands-free recording and clips at the time limit require a
-    choice to send or discard. Leaving the step, backgrounding the app or
+    Identify the purpose before and during recording. A measurement
+    step saves a voice note without changing the reading. An ask or
+    inspection step takes a spoken answer. Before diagnosis, transcribe
+    the issue for review. State what releasing a hold will do in the
+    screen reader hint. Hands-free recording and clips at the time limit
+    offer the matching action and a choice to discard. Leaving the step, backgrounding the app or
     an interruption stops recording without sending. Denied access offers
     Settings and an exit. A technician can always continue without voice.
     Reuse an existing grant. After a new grant, start hands-free only

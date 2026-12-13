@@ -352,7 +352,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const tools = showCard ? (
     <View style={styles.tools}>
       <Tool icon="camera-outline" label="Photo" onPress={() => setCamera(card.kind === 'inspect' ? 'answer' : 'evidence')} testID="take-photo" />
-      {voiceSupported ? <TalkButton key={card.seq} disabled={!!sheet || !!camera || showHistory} onRecorded={(clip) => void voice(clip)} label="Voice" /> : card.kind !== 'test' && <Tool icon="keyboard-outline" label="Type" onPress={() => setSheet('text')} testID="tool-type" />}
+      {voiceSupported ? <TalkButton key={card.seq} purpose={card.kind === 'test' ? 'note' : 'answer'} disabled={!!sheet || !!camera || showHistory} onRecorded={(clip) => void voice(clip)} label="Voice" /> : card.kind !== 'test' && <Tool icon="keyboard-outline" label="Type" onPress={() => setSheet('text')} testID="tool-type" />}
       <Tool icon="note-plus-outline" label="Note" onPress={() => setSheet('note')} testID="tool-note" />
       <Tool icon="debug-step-over" label="Skip" onPress={() => setSheet('skip')} testID="tool-skip" />
     </View>

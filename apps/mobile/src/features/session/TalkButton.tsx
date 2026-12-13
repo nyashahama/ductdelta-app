@@ -14,11 +14,17 @@ function clock(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+const voiceActions = {
+  issue: { label: 'Describe by voice', title: 'Recording the issue', action: 'Transcribe recording', release: 'transcribe' },
+  answer: { label: 'Answer by voice', title: 'Recording voice answer', action: 'Send recording', release: 'send' },
+  note: { label: 'Record a voice note', title: 'Recording voice note', action: 'Save voice note', release: 'save' },
+};
+
 /** Hold and release to send, or tap to record hands-free with a choice to discard. */
-export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk', issue = false }: {
-  onRecorded: (clip: VoiceClip) => void; disabled?: boolean; label?: string; issue?: boolean;
+export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk', purpose = 'answer' }: {
+  onRecorded: (clip: VoiceClip) => void; disabled?: boolean; label?: string; purpose?: keyof typeof voiceActions;
 }) {
-  const recordingTitle = issue ? 'Recording the issue' : 'Recording voice answer';
+  const voice = voiceActions[purpose];
   const toast = useToast();
   const { recorder, phase, start, release, send, discard, readyMs } = useVoiceRecorder(disabled, onRecorded);
   const status = useAudioRecorderState(recorder, 200);
@@ -44,9 +50,9 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
         disabled={disabled || phase === 'stopping'}
         depth={0.94}
         accessibilityRole="button"
-        accessibilityLabel={starting ? 'Cancel voice recording' : recording ? recordingTitle : issue ? 'Describe by voice' : 'Answer by voice'}
-        accessibilityHint={starting ? 'Stop waiting for the microphone.' : 'Tap to record hands-free. When holding, release to send or slide away to cancel.'}
-        style={[styles.button, issue && styles.issue, recording && styles.buttonOn, disabled && styles.disabled]}
+        accessibilityLabel={starting ? 'Cancel voice recording' : recording ? voice.title : voice.label}
+        accessibilityHint={starting ? 'Stop waiting for the microphone.' : `Tap to record hands-free. When holding, release to ${voice.release} or slide away to cancel.`}
+        style={[styles.button, purpose === 'issue' && styles.issue, recording && styles.buttonOn, disabled && styles.disabled]}
         testID="talk"
       >
         <Icon name={starting ? 'close' : recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
@@ -55,9 +61,9 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
         </Text>
       </PressableScale>
       {phase === 'handsFree' || ready ? (
-        <Sheet visible onClose={discard} title={ready ? 'Recording limit reached' : recordingTitle}>
+        <Sheet visible onClose={discard} title={ready ? 'Recording limit reached' : voice.title}>
           <Text variant="display" align="center" style={styles.tabular}>{clock(ready ? readyMs : status.durationMillis)}</Text>
-          <Button label={issue ? 'Transcribe recording' : 'Send recording'} onPress={send} block size="large" />
+          <Button label={voice.action} onPress={send} block size="large" />
           <Button label="Discard recording" onPress={discard} block variant="quiet" />
         </Sheet>
       ) : null}

@@ -55,6 +55,23 @@ async function tapVoice() {
 const lifted = { nativeEvent: { touches: [] } };
 const moving = { nativeEvent: { touches: [{}] } };
 
+it.each([
+  ['note', 'Record a voice note', 'Recording voice note', 'Save voice note'],
+  ['answer', 'Answer by voice', 'Recording voice answer', 'Send recording'],
+  ['issue', 'Describe by voice', 'Recording the issue', 'Transcribe recording'],
+] as const)('identifies %s before and during hands-free capture', async (purpose, label, title, action) => {
+  await render(<TalkButton purpose={purpose} onRecorded={mockSend} />);
+  const trigger = screen.getByRole('button', { name: label });
+  expect(trigger).toBeEnabled();
+  expect(trigger).toHaveProp('accessibilityHint', expect.stringContaining(
+    purpose === 'note' ? 'release to save' : purpose === 'issue' ? 'release to transcribe' : 'release to send',
+  ));
+  await tapVoice();
+  expect(screen.getByText(title)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: action }));
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
 it('does not ask for permission or record when a scroll begins on Voice', async () => {
   await render(<TalkButton onRecorded={mockSend} />);
   const button = screen.getByTestId('talk');
@@ -95,7 +112,7 @@ it('cancels an unfinished start on release instead of recording after the finger
 it('cancels a hands-free start while access is being checked and ignores stale grants', async () => {
   let allow!: () => void;
   mockCheck.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve({ granted: true }); }));
-  await render(<TalkButton issue label="Describe by voice" onRecorded={mockSend} />);
+  await render(<TalkButton purpose="issue" label="Describe by voice" onRecorded={mockSend} />);
   await tapVoice();
   expect(screen.getByRole('button', { name: 'Cancel voice recording' })).toBeEnabled();
   await tapVoice();
