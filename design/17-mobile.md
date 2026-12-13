@@ -536,7 +536,12 @@ an interrupted send in Awaiting confirmation across a restart. A timeout,
 lost reply or missing result means confirmation is outstanding. Tell the
 technician their changes remain saved on the phone, and retry the same IDs.
 Reserve Waiting to send for changes that have yet to enter replay. Keep the order
-within each group. Use the company date and time with seconds to identify
+within each group. Name a requested action without implying that it already
+succeeded. Show the selected reason in the same words used in the visit,
+alongside any technician note. When an end request conflicts with newer
+work, let the technician copy their note separately before discarding the
+request. Keep typed reasons unchanged.
+Use the company date and time with seconds to identify
 captures and other changes without a detail line. Hide file names and keys.
 
 After replay, refresh each changed session once per batch, including

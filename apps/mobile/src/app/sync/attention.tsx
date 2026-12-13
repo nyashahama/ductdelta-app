@@ -8,11 +8,11 @@ import Animated, { FadeOut } from 'react-native-reanimated';
 import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
-import { cancellationJob, canRetry, describeMutation, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
+import { cancellationJob, canRetry, changeForDisplay, describeMutation, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
-import { parseBody, type OutboxRow } from '@/offline/outbox';
+import type { OutboxRow } from '@/offline/outbox';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, haptics, Icon, Loading, radius, Screen, Sheet, space, Text, useToast } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
@@ -49,8 +49,9 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
   const conflict = repairConflict(row);
   const job = conflict ? row.resource_id : cancellationJob(row);
   const said = serverMessage(row.last_error);
-  const body = parseBody(row);
-  const note = body.kind === 'note' ? label.detail : null;
+  const body = changeForDisplay(row);
+  const endNote = row.path.endsWith('/abandon') && typeof body.note === 'string' && body.note.trim() ? body.note : null;
+  const note = body.kind === 'note' ? label.detail : endNote;
   const correction = body.kind === 'correction' && row.path === `/v1/sessions/${row.resource_id}/events` ? label.detail : null;
   const report = row.path.endsWith('/close') ? reportFields(body.fix_record, dateTime) : [];
   const yours = open ? (report.length ? report : readableFields(body, dateTime)) : [];
@@ -130,7 +131,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
           <Button label="Copy correction" icon="content-copy" variant="secondary" block onPress={() => void copyDetails()} />
         </> : null}
         {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyDetails()} block /> : null}
-        <Button label={note ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" disabled={busy} onPress={onDiscard} block testID="attention-discard" />
+        <Button label={body.kind === 'note' ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost" disabled={busy} onPress={onDiscard} block testID="attention-discard" />
       </View>
     </Animated.View>
   );

@@ -571,6 +571,27 @@ it('recovers the refused correction and opens that diagnosis without replaying s
   expect(mockRetry).not.toHaveBeenCalled();
 });
 
+it('keeps a refused end request distinct from a successful ending and preserves the original note for copying', async () => {
+  const change = {
+    id: 'ending', status: 'needs_attention', last_status_code: 409, created_at: '2026-12-02T12:30:00Z',
+    path: '/v1/sessions/visit/abandon', resource_id: 'visit',
+    body_json: JSON.stringify({ reason: 'wrong_asset', note: 'Try the left office', event_id: 'internal' }),
+  };
+  mockRows.mockReturnValue({ rows: [change], loaded: true, failed: false });
+  mockCopy.mockResolvedValueOnce(true);
+  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  expect(screen.getByText('End diagnosis')).toBeVisible();
+  expect(screen.getByText('Wrong unit · Try the left office')).toBeVisible();
+  await fireEvent.press(screen.getByTestId('attention-details'));
+  expect(screen.getByText('Wrong unit')).toBeVisible();
+  expect(screen.getByText('Try the left office')).toHaveProp('selectable', true);
+  expect(screen.queryByText(/wrong_asset|internal/)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy note' }));
+  expect(mockCopy).toHaveBeenCalledWith('Try the left office');
+  expect(screen.getByRole('button', { name: 'Discard change' })).toBeEnabled();
+  expect(mockRetry).not.toHaveBeenCalled();
+});
+
 it('warns if copying the only local copy of a refused note fails', async () => {
   const change = {
     id: 'note', status: 'needs_attention', last_status_code: 409, created_at: '2026-12-02T12:30:00Z',

@@ -1,6 +1,6 @@
 import { QuantitySchema, RepairConflictSchema } from '@/api/schemas';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
-import { quantityText } from '@/ui/format';
+import { abandonReasonLabels, feedbackReasonLabels, quantityText, skipReasonLabels } from '@/ui/format';
 
 export type MutationLabel = { title: string; detail: string | null };
 
@@ -12,16 +12,38 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
+function selectedReason(labels: Record<string, string>, value: unknown) {
+  return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : undefined;
+}
+
+/** Translate only known selections. A rejection or cancellation reason can be the technician's own words. */
+export function changeForDisplay(row: OutboxRow): Record<string, unknown> {
+  const body = parseBody(row);
+  if (row.path.endsWith('/abandon')) {
+    return { ...body, reason: selectedReason(abandonReasonLabels, body.reason) };
+  }
+  if (row.path.endsWith('/events') && (body.kind === 'skip' || body.kind === 'feedback')) {
+    const payload = record(body.payload);
+    const labels = body.kind === 'skip' ? skipReasonLabels : feedbackReasonLabels;
+    return { ...body, payload: { ...payload, reason: selectedReason(labels, payload.reason) } };
+  }
+  return body;
+}
+
+function reasonAndNote(payload: Record<string, unknown>) {
+  return [text(payload.reason), text(payload.note)].filter(Boolean).join(' · ') || null;
+}
+
 const eventTitles: Record<string, string> = {
   reading: 'Reading',
   answer: 'Answer',
-  skip: 'Skipped step',
+  skip: 'Skip step',
   correction: 'Correction',
   feedback: 'Feedback on a step',
   note: 'Note',
   photo: 'Photo',
   audio: 'Voice answer',
-  resumed: 'Resumed diagnosis',
+  resumed: 'Resume diagnosis',
 };
 
 function eventLabel(body: Record<string, unknown>): MutationLabel {
@@ -41,9 +63,9 @@ function eventLabel(body: Record<string, unknown>): MutationLabel {
   } else if (kind === 'note') {
     detail = text(payload.text);
   } else if (kind === 'skip' || kind === 'feedback') {
-    detail = text(payload.note);
+    detail = reasonAndNote(payload);
   }
-  return { title: eventTitles[kind] ?? 'Diagnosis step', detail };
+  return { title: Object.hasOwn(eventTitles, kind) ? eventTitles[kind]! : 'Diagnosis step', detail };
 }
 
 /** A conflict can only take the technician back to the job saved on this phone. */
@@ -91,7 +113,7 @@ function cancellationDetail(row: OutboxRow): string | null {
 
 /** What a queued change was, in the words the technician used. */
 export function describeMutation(row: OutboxRow): MutationLabel {
-  const body = parseBody(row);
+  const body = changeForDisplay(row);
   // /v1/<resource>[/<id>[/<action>]]
   const [, resource, id, action] = row.path.split('/').filter(Boolean);
   const nested = id !== undefined;
@@ -114,15 +136,16 @@ export function describeMutation(row: OutboxRow): MutationLabel {
       return { title: 'New unit', detail: [text(body.manufacturer_text), text(body.model_text)].filter(Boolean).join(' ') || null };
     case 'sessions':
       if (!nested) {
-        return { title: 'Started diagnosis', detail: text(body.symptom) };
+        return { title: 'Start diagnosis', detail: text(body.symptom) };
       }
       switch (action) {
         case 'events':
           return eventLabel(body);
         case 'conclusion':
-          return { title: body.decision === 'reject' ? 'Rejected conclusion' : 'Accepted conclusion', detail: text(body.reason) };
+          return { title: body.decision === 'reject' ? 'Request another check'
+            : body.decision === 'accept' ? 'Accept diagnosis' : 'Diagnosis decision', detail: text(body.reason) };
         case 'abandon':
-          return { title: 'Ended diagnosis', detail: text(body.note) };
+          return { title: 'End diagnosis', detail: reasonAndNote(body) };
         case 'close':
           return { title: 'Fix record', detail: fixCause };
       }
@@ -148,6 +171,9 @@ export function describeProblem(row: OutboxRow): string {
       if (row.last_error?.startsWith('invalid_transition:') && row.path?.endsWith('/events') &&
           row.body_json && parseBody({ body_json: row.body_json }).kind === 'correction') {
         return 'The diagnosis changed. Review the saved result before correcting it again. This edit stays on your phone until you discard it.';
+      }
+      if (row.path?.endsWith('/abandon')) {
+        return 'The server couldn’t apply this request to end the diagnosis. Check the current visit before trying again.';
       }
       if (row.path?.endsWith('/close')) {
         const conflict = repairConflict(row);
