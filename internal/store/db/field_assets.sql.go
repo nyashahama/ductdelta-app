@@ -135,7 +135,7 @@ func (q *Queries) InsertFieldAsset(ctx context.Context, arg InsertFieldAssetPara
 }
 
 const listAssetHistory = `-- name: ListAssetHistory :many
-SELECT j.id AS job_id, j.opened_at, j.status, j.reported_fault,
+SELECT j.id AS job_id, j.version AS job_version, j.opened_at, j.status, j.reported_fault,
   coalesce(f.root_cause, j.resolution_notes, '')::text AS root_cause, coalesce(f.outcome, '')::text AS outcome,
   f.id AS fix_record_id, f.session_id, f.confirmed_by, coalesce(j.assigned_to, j.created_by, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS job_owner
 FROM jobs j
@@ -149,6 +149,7 @@ ORDER BY j.opened_at DESC, j.id DESC
 
 type ListAssetHistoryRow struct {
 	JobID         pgtype.UUID
+	JobVersion    int32
 	OpenedAt      pgtype.Timestamptz
 	Status        string
 	ReportedFault pgtype.Text
@@ -171,6 +172,7 @@ func (q *Queries) ListAssetHistory(ctx context.Context, assetID pgtype.UUID) ([]
 		var i ListAssetHistoryRow
 		if err := rows.Scan(
 			&i.JobID,
+			&i.JobVersion,
 			&i.OpenedAt,
 			&i.Status,
 			&i.ReportedFault,

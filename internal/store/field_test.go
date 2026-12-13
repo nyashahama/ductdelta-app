@@ -544,15 +544,20 @@ func TestEquipmentHistoryLinksRespectJobAndReportAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		var link struct {
-			CanOpen *bool `json:"can_open_job"`
+			CanOpen    *bool `json:"can_open_job"`
+			JobVersion *int  `json:"job_version"`
 		}
 		if err := json.Unmarshal(data, &link); err != nil || link.CanOpen == nil || *link.CanOpen != jobAccess ||
 			(record.SessionID != nil) != jobAccess || (record.FixRecordID != nil) != reportAccess ||
 			record.RootCause == nil || *record.RootCause != fix.RootCause {
 			t.Fatalf("expected job=%v and report=%v in history, got %s", jobAccess, reportAccess, data)
 		}
-		if _, err := f.app.Job(ctx, viewer, job); (err == nil) != jobAccess {
+		detail, err := f.app.Job(ctx, viewer, job)
+		if (err == nil) != jobAccess {
 			t.Fatalf("job access disagrees with history: %v", err)
+		}
+		if (link.JobVersion != nil) != jobAccess || (jobAccess && *link.JobVersion != detail.Version) {
+			t.Fatalf("history job version, access %v: got %s, job version %d", jobAccess, data, detail.Version)
 		}
 		if _, err := f.app.Fix(ctx, viewer, id); (err == nil) != reportAccess {
 			t.Fatalf("report access disagrees with history: %v", err)

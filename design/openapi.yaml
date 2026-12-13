@@ -1727,6 +1727,7 @@ components:
       properties:
         job_id: { $ref: '#/components/schemas/Id' }
         can_open_job: { type: boolean, description: Whether the viewer can open the full job. }
+        job_version: { type: integer, minimum: 1, description: Version of the job at the time of the history read. Included only with job access. }
         fix_record_id: { $ref: '#/components/schemas/Id', description: The latest report when the viewer can read it. }
         session_id: { $ref: '#/components/schemas/Id', description: The report's session when the viewer can open the job. }
         opened_at: { $ref: '#/components/schemas/Timestamp' }

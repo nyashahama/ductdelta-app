@@ -26,7 +26,10 @@
 - Each history entry in `GET /v1/assets/{id}` tells the viewer whether the
   job is accessible (`can_open_job`). Include `fix_record_id` for a readable
   report, including one the viewer confirmed before reassignment. Include
-  `session_id` only with job access. Each destination checks access again.
+  `session_id` only with job access. Include `job_version` only with job
+  access. Use it to compare a downloaded entry with the same job from a
+  later workday or detail read. A change to the job does not change the
+  equipment version. Each destination checks access again.
 - `GET /v1/jobs?q=…` searches the caller's accessible visits by site name, address,
   work order, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 200 characters. Apply assignment, asset and

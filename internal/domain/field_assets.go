@@ -95,6 +95,7 @@ type AssetDetail struct {
 type AssetHistory struct {
 	JobID         JobID        `json:"job_id"`
 	CanOpenJob    bool         `json:"can_open_job"`
+	JobVersion    int          `json:"job_version,omitempty"`
 	OpenedAt      time.Time    `json:"opened_at"`
 	Status        JobStatus    `json:"status"`
 	ReportedFault *string      `json:"reported_fault"`

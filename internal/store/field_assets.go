@@ -156,6 +156,7 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 				entry.FixRecordID = fieldID[domain.FixRecordID](item.FixRecordID)
 			}
 			if entry.CanOpenJob {
+				entry.JobVersion = int(item.JobVersion)
 				entry.SessionID = fieldID[domain.SessionID](item.SessionID)
 			}
 			if item.RootCause != "" {
