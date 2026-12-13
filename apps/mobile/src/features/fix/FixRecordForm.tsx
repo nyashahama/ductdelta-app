@@ -71,6 +71,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
     : form.refrigerant[0]?.refrigerant.trim() || (form.refrigerant.length ? repairText.needType : repairText.noneUsed);
   const faultCodes = enteredCodes(form);
   const codeError = faultCodeError(faultCodes);
+  const nextCode = useNewEntry(form.fault_codes.length, reveal, !!codeError);
   const details = [
     faultCodes.length > 1 ? repairText.codeCount(faultCodes.length) : faultCodes[0],
     mode !== 'repair' && form.notes.trim() ? repairText.notesAdded : null,
@@ -286,7 +287,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
               ))}
             </View>
           ) : null}
-          <View style={styles.addRow}>
+          <View ref={nextCode} style={styles.addRow}>
             <View style={styles.flex}>
               <TextField
                 editable={!busy}

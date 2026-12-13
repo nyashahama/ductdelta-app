@@ -1047,7 +1047,8 @@ and text leave too little room for that explanation. Include the last typed
 fault code on save even when the technician has not pressed Add. Check
 the 40-character limit after converting the typed code to uppercase. Keep
 overlong input for correction and show why it cannot be added or saved.
-Wrap a full-length code with its remove control in view. Remove only the
+Wrap a full-length code with its remove control in view. Keep the next
+input or its new warning above the footer as codes are added. Remove only the
 chosen entry when earlier reports contain repeated codes.
 
 Wait up to 1.5 seconds after the phone saves a decision for a server

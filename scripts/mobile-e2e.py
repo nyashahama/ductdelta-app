@@ -732,7 +732,12 @@ def manual_visit(page, context):
     expect(page.get_by_text("Use at most 40 characters per fault code.", exact=True)).to_be_in_viewport()
     code = "W" * 40
     entry.fill(code)
+    page.set_viewport_size({**full_screen, "height": 380})
+    entry.evaluate("el => el.scrollIntoView({block: 'end'})")
     add.click()
+    expect(entry).to_be_in_viewport(ratio=0.98)
+    expect(add).to_be_in_viewport(ratio=0.98)
+    page.set_viewport_size(full_screen)
     remove = page.get_by_role("button", name="Remove fault code " + code, exact=True)
     remove.evaluate("el => el.scrollIntoView({block: 'center'})")
     expect(remove).to_be_in_viewport(ratio=0.98)
