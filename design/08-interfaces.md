@@ -135,6 +135,12 @@ the same image and cache limits. Require permission to read the unit.
 Resolve the referenced upload in the caller's company. A missing unit or
 label returns 404. Never accept an object key from the viewer.
 
+With `equipment_model_id`, `GET /v1/library/search` returns only documents
+linked to that model, including in code and part results. Include the
+requested ID in the response even for an empty list. A search without a
+model covers the caller's library and omits the ID. The separate diagnosis
+retrieval rules in [brain.md](brain.md#2-retrieval-librarysearch) still apply.
+
 For a single asset, `GET /v1/library/prefetch` returns the visible unit's
 `equipment_model_id` with the pages and codes for that model. Hold the model
 stable during the read. An invisible or unmatched unit returns an empty

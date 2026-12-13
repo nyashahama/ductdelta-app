@@ -373,6 +373,7 @@ export const PageHitSchema = z.object({
 });
 
 export const LibrarySearchSchema = z.object({
+  equipment_model_id: id.optional(),
   fault_codes: z.array(FaultCodeSchema).default([]),
   parts: z.array(PartSchema).default([]),
   hits: z.array(PageHitSchema).default([]),

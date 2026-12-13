@@ -134,7 +134,9 @@ export const updateFixRecord = (api: ApiClient, id: string, version: number, ide
   api.request('PATCH', `/v1/fix-records/${id}`, { body, ifMatch: version, idempotencyKey, schema: FixRecordSchema }).then(({ data }) => data);
 
 export const searchLibrary = (api: ApiClient, q: string, equipmentModelId: string | undefined, kind: Page['kind'] | null, signal: AbortSignal) =>
-  api.get('/v1/library/search', LibrarySearchSchema, { query: { q, equipment_model_id: equipmentModelId, kind }, signal });
+  api.get('/v1/library/search', LibrarySearchSchema.refine(result => result.equipment_model_id === equipmentModelId), {
+    query: { q, equipment_model_id: equipmentModelId, kind }, signal,
+  });
 export const getPage = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/library/pages/${id}`, PageSchema, { signal });
 export const prefetchLibrary = (api: ApiClient, assetIds: string[], signal?: AbortSignal) =>
   api.get('/v1/library/prefetch', PrefetchSchema, { query: { asset_ids: assetIds.join(',') }, signal, timeoutMs: 60_000 });

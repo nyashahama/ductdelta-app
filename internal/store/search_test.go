@@ -2,19 +2,25 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/library"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
+	"github.com/nyashahama/ductdelta-app/internal/web"
 )
 
 type fixedQueryVector struct{}
@@ -80,6 +86,43 @@ func searchFixture(t testing.TB, pages int) (*library.Searcher, domain.TenantID,
 	tid, _ := domain.ParseTenantID(tenant)
 	mid, _ := domain.ParseEquipmentModelID(model)
 	return library.NewSearcher(store.NewSearchStore(pool), fixedQueryVector{}), tid, mid, pg
+}
+
+func TestLibraryModelFilterNeverSubstitutesASibling(t *testing.T) {
+	reader, tenant, model, _ := searchFixture(t, 3)
+	principal := auth.Principal{TenantID: tenant, UserID: domain.UserID(uuid.New()), Role: auth.Tech}
+	mux := web.NewMux(nil)
+	web.RegisterSearch(mux, &app.ManualSearch{Reader: reader}, func(*http.Request) (auth.Principal, error) { return principal, nil })
+	search := func(filter string) domain.SearchResult {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/v1/library/search?q=E33&kind=wiring"+filter, nil))
+		var result domain.SearchResult
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("search = %d %s", w.Code, w.Body)
+		}
+		return result
+	}
+	all := search("")
+	if all.EquipmentModelID != nil || len(all.Hits) != 2 || len(all.FaultCodes) != 2 {
+		t.Fatalf("unfiltered results = %+v", all)
+	}
+	for _, hit := range all.Hits {
+		if hit.Title == "Manual 2" {
+			t.Fatal("another company's document appeared in the library")
+		}
+	}
+	result := search("&equipment_model_id=" + model.String())
+	if result.EquipmentModelID == nil || *result.EquipmentModelID != model {
+		t.Errorf("wrong model returned: %v", result.EquipmentModelID)
+	}
+	if len(result.Hits) != 1 || result.Hits[0].Title != "Manual 0" || len(result.FaultCodes) != 1 || result.FaultCodes[0].Title != "Manual 0" {
+		t.Errorf("selected model results = %+v", result)
+	}
+	missing := search("&equipment_model_id=" + uuid.NewString())
+	if len(missing.Hits)+len(missing.FaultCodes)+len(missing.Parts) != 0 {
+		t.Errorf("unlinked model results = %+v", missing)
+	}
 }
 
 func TestScopedHybridSearchFusesAndWidens(t *testing.T) {

@@ -23,6 +23,9 @@ func (s *SearchStore) RankPages(ctx context.Context, tenant domain.TenantID, req
 		params := db.RankSearchPagesParams{Query: req.Query, Kinds: req.Kinds}
 		if req.EquipmentModelID != nil {
 			params.Models = []pgtype.UUID{{Bytes: *req.EquipmentModelID, Valid: true}}
+			if req.ManualLookup {
+				result.EquipmentModelID = req.EquipmentModelID
+			}
 		}
 		if len(vec) > 0 {
 			// Compiling this interactive ranking statement on every execution costs
@@ -66,7 +69,7 @@ func (s *SearchStore) RankPages(ctx context.Context, tenant domain.TenantID, req
 			}
 		}
 		appendHits(exact, 1)
-		if req.EquipmentModelID != nil && len(exact) < 5 && len(result.Hits) < req.Limit {
+		if !req.ManualLookup && req.EquipmentModelID != nil && len(exact) < 5 && len(result.Hits) < req.Limit {
 			siblings, err := q.SiblingSearchModels(ctx, params.Models[0])
 			if err != nil {
 				return err

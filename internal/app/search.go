@@ -25,6 +25,7 @@ func (s *ManualSearch) Search(ctx context.Context, p auth.Principal, req domain.
 	if err := auth.Require(p, auth.SearchLibrary, auth.Resource{TenantID: p.TenantID}); err != nil {
 		return domain.SearchResult{}, err
 	}
+	req.ManualLookup = true
 	return s.Reader.Search(ctx, p.TenantID, req)
 }
 func (s *ManualSearch) Prefetch(ctx context.Context, p auth.Principal, ids []domain.AssetID) (store.OfflineBundle, error) {

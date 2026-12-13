@@ -82,7 +82,9 @@ either way because citations require page images.
      If Voyage query embedding fails, search uses the full-text lane.
   3. Reciprocal Rank Fusion (`k = 60`):
      `score(page) = (1 / (60 + rank_fts)) + (1 / (60 + rank_vec))` (absent lane contributes `0`).
-  4. Scope: filtered to `document_models.equipment_model_id = $model`. If `< 5` hits and
+  4. Scope: filtered to `document_models.equipment_model_id = $model`.
+     A technician’s Library filter is final. For diagnosis retrieval only,
+     if `< 5` hits and
      `equipmentModelID` is set, re-run widened to all `equipment_models` sharing the same
      `manufacturer_id` (marking widened hits with `0.85×` score multiplier so exact-model
      hits always rank above sibling models).

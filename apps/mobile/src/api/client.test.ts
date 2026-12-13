@@ -1,8 +1,8 @@
 import { Platform } from 'react-native';
 
 import { ApiClient } from './client';
-import { endpointCatalog, listJobs, signOut } from './endpoints';
-import { ApiError, NetworkError } from './errors';
+import { endpointCatalog, listJobs, searchLibrary, signOut } from './endpoints';
+import { ApiError, ContractError, NetworkError } from './errors';
 
 function setup(fetcher: (url: string, init: RequestInit) => Promise<unknown>) {
   let token = 'original';
@@ -20,6 +20,18 @@ function setup(fetcher: (url: string, init: RequestInit) => Promise<unknown>) {
 function reply(status: number, body = '{}') {
   return { status, ok: status >= 200 && status < 300, headers: new Headers(), text: async () => body };
 }
+
+it('shows manual results only for the requested model, including after a server change', async () => {
+  const answers = [undefined, 'other', 'current', undefined];
+  const { api } = setup(async () => reply(200, JSON.stringify({
+    equipment_model_id: answers.shift(), hits: [], parts: [], fault_codes: [],
+  })));
+  const find = (model?: string) => searchLibrary(api, 'E7', model, null, new AbortController().signal);
+  await expect(find('current')).rejects.toBeInstanceOf(ContractError);
+  await expect(find('current')).rejects.toBeInstanceOf(ContractError);
+  await expect(find('current')).resolves.toMatchObject({ hits: [] });
+  await expect(find()).resolves.toMatchObject({ hits: [] });
+});
 
 it('sends the selected job list, cursor and literal search through the documented query parameters', async () => {
   const requests: URL[] = [];

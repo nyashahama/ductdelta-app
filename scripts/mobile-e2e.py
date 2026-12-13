@@ -1644,6 +1644,25 @@ def field_day(page, context):
     assert abs(fault_code.bounding_box()["y"] - saved_code_y) <= 1, "first fault result moved"
     shot(page, "03a-unit-manual")
     audit(page, "manual for this equipment")
+    step("reject a manual search response for another model and retry the same query")
+    def other_family(route):
+        original = route.fetch()
+        assert original.ok
+        data = original.json()
+        assert data["equipment_model_id"] == model
+        data["equipment_model_id"] = "01999724-7596-7707-8a20-fd53f31d5d35"
+        assert data["fault_codes"][0]["code"] == "E4"
+        route.fulfill(response=original, json=data)
+
+    page.route(search_path, other_family, times=1)
+    page.get_by_test_id("library-search").fill("E4")
+    expect(page.get_by_text(re.compile("^Could not verify the manual for this model"))).to_be_visible(timeout=WAIT)
+    fault_four = page.get_by_role("button", name=re.compile("^Fault code E4"))
+    expect(fault_four).to_have_count(0)
+    shot(page, "03a-unverified-family")
+    page.get_by_role("button", name="Retry online search", exact=True).click()
+    expect(fault_four).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("library-search")).to_have_value("E4")
     broken_search = "**/v1/library/search?*"
     page.route(broken_search, lambda route: route.abort("internetdisconnected"))
     page.get_by_test_id("library-search").fill("fan")

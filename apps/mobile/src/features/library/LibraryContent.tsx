@@ -3,7 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native';
 
-import { describeError, retryableRead } from '@/api/errors';
+import { ContractError, describeError, retryableRead } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
 import { equipmentSearchLimit, type EquipmentModel, type Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
@@ -144,6 +144,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const more = !!offlineMatches && savedResults.hasNextPage;
   const activeSearch = searchSaved ? savedResults : onlineResults;
   const failure = settled && (refusal ?? activeSearch.error);
+  const unverifiedModel = model && liveSearch && failure instanceof ContractError;
   const showManualFilter = !!manual || manuals.length > 1;
   const stackFilters = showManualFilter || compact || (!!kind && narrow);
 
@@ -242,9 +243,11 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             (activeSearch.isFetching && !savedResults.isFetchingNextPage) || !settled ? <ActivityIndicator color={color.action.primary} accessibilityLabel="Searching manuals" /> : null}
           {!activeSearch.isFetching && liveSearch && term.length === 1 && settled ? <Text variant="footnote" tone="secondary">Enter at least two characters to search.</Text> : null}
           {failure && !(refusal && onlineResults.isFetching) && !(searchSaved && savedResults.isFetchNextPageError) ? (
-            <Banner tone="danger" action={refusal && online ? (
+            <Banner tone="danger" action={(refusal || unverifiedModel) && online ? (
               <Button label="Retry online search" variant="quiet" onPress={() => void onlineResults.refetch()} />
-            ) : undefined}>{describeError(failure)}</Banner>
+            ) : undefined}>
+              {unverifiedModel ? 'Could not verify the manual for this model. If this continues, ask your lead.' : describeError(failure)}
+            </Banner>
           ) : null}
           {resultCount || ((kind || showManualFilter) && !typing) ? (
             <View style={stackFilters || typing ? styles.filters : styles.resultsRow}>

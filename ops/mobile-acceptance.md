@@ -10,7 +10,7 @@ revision, device, OS, network conditions and result of each run.
 1. Release the matching API first. In particular the phone uses the detailed
    jobs list and search, in-progress jobs first on Day, history by completion
    date, site addresses and revisions, unit lookup by make and serial, manual
-   model IDs, scoped nameplate and visit photo previews, history access
+   model IDs on downloads and search results, scoped nameplate and visit photo previews, history access
    flags, voice symptom preview, equipment checks at start and close, and
    the expected result and proposal checks during replay. Keep supporting the prior
    app while its users update. See [08 Interfaces](../design/08-interfaces.md).
@@ -79,6 +79,7 @@ gap. Scroll to the last job search result while typing.
 | Interrupt a diagram download or reach the 250 MB limit | Check for Text saved and the pages marked Text only offline. Read text, retry, check the diagrams, restart and verify that other open jobs kept their pages. |
 | Choose from a long saved directory | Without signal, find a unit by serial beyond the first 50 results. Clear search, load more and pick it. Repeat for a site. During a temporary outage, keep both the saved choices and the option to retry the full list. |
 | Paste a make and model into jobs, units and Library’s model filter | Match the displayed label in jobs and units online and offline. In Library, change the model while results are visible. Check that the old choices disappear at once. After a temporary failure, retry with the same text and pick the matching family. |
+| Filter a shared code to one model | Give two families from the same manufacturer different manuals. From a job, check that only the matching manual appears, even with one hit. A response with a missing or wrong model ID must show no suggested pages. Search again in the unfiltered Library to find both. |
 | Search the library for a fault with the keyboard open | On a small phone at 150% text, open a saved match above the keyboard. Return to the same query and model. Verify the likely causes and visit shortcut return. |
 | Start a diagnosis on a unit with no manual. Search for an absent page online | The technician sees the warning before starting and knows whom to ask. Leads and admins can open the web upload form, sign in separately, choose a model and upload a PDF. Check for a pending status before the service makes the manual available. No phone credentials, job or search terms appear in the link. |
 | Choose between two long manuals for one unit | Jump to the same page number in each. A missing page must stay missing. Turn one page either way and return to the original search or reading in one step. |

@@ -1077,6 +1077,10 @@ paths:
                 type: object
                 required: [hits, fault_codes, parts]
                 properties:
+                  equipment_model_id:
+                    description: Present for a filtered search. Every match belongs to a document for this model.
+                    type: string
+                    format: uuid
                   fault_codes: { type: array, items: { $ref: '#/components/schemas/FaultCode' } }
                   parts: { type: array, items: { $ref: '#/components/schemas/Part' } }
                   hits: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PageHit' } }

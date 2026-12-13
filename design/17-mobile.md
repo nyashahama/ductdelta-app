@@ -1249,6 +1249,10 @@ title at large text sizes. Keep the Open manual action inside the cover.
 In Filter by model, remove old choices as soon as the technician changes
 or clears the text. A temporary error must offer a retry with the same
 text. Apply the model only when the technician picks a matching row.
+A search with a selected model, including a unit's Service manual,
+must confirm the same model ID in the response. Reject a missing or
+unexpected scope before showing any page, fault code or part. The
+technician can clear the Library filter to search across models.
 On the Library tab, show offline status in the header. Put the manual
 and page selectors directly below the cover so the first screen at
 320 × 568 and normal text size fits search, the current manual and the

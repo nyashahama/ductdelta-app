@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
 import { Linking } from 'react-native';
 
-import { ApiError } from '@/api/errors';
+import { ApiError, ContractError } from '@/api/errors';
 import { Cache } from '@/offline/cache';
 import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
@@ -207,6 +207,22 @@ it('narrows the selected model to wiring and offers a way out of an empty filter
   await fireEvent.press(screen.getByRole('button', { name: 'Show all page types' }));
   expect(await screen.findByText('2 saved matches')).toBeVisible();
   expect(screen.getByTestId('library-search')).toHaveDisplayValue('fan');
+});
+
+it('keeps a manual with an unconfirmed model hidden and checks the same model again', async () => {
+  mockSearch.mockRejectedValueOnce(new ContractError('/v1/library/search', 'model mismatch'));
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}>
+    <LibraryContent fixedModel={{ id: 'current', label: 'Outdoor unit' }} />
+  </QueryClientProvider>);
+  await fireEvent.changeText(screen.getByTestId('library-search'), 'E7');
+  expect(await screen.findByText(/Could not verify the manual for this model/)).toBeVisible();
+  expect(screen.queryByText('No matching pages')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry online search' }));
+  expect(await screen.findByText('No matching pages')).toBeVisible();
+  expect(screen.getByTestId('library-search')).toHaveDisplayValue('E7');
 });
 
 const rooftop = { id: 'ar', manufacturer: 'Aurora Comfort', family: 'AR-48', kind: 'rooftop' };
