@@ -7,6 +7,8 @@ import { DraftContents } from '@/features/fix/RepairDraft';
 import { fixFromRecord } from '@/features/fix/fixRecord';
 import { useAsset, type useJob } from '@/features/jobs/queries';
 import { commonText, syncText } from '@/messages';
+import { useData } from '@/offline/DataProvider';
+import { fileExists, previewUri } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import type { UnitReview } from '@/offline/replaceUnit';
 import type { SiteChoice } from '@/offline/siteDrafts';
@@ -14,6 +16,7 @@ import { Banner, Button, Loading, Sheet, space, Text } from '@/ui';
 
 import { sameUnit } from './identification';
 import { MatchingUnit } from './MatchingUnit';
+import { NameplateDetail, NameplatePhoto } from './NameplatePhoto';
 
 type Props = {
   review: UnitReview;
@@ -30,9 +33,34 @@ type Check = 'checking' | 'unavailable' | 'changed' | Asset;
  * for confirmation. Never turn a saved directory hit into a replacement. */
 export function UnitConflictReview(props: Props) {
   const online = useOnline();
+  const { outbox } = useData();
+  const { create, entered } = props.review;
+  const [photo, setPhoto] = useState<string | null>();
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!entered.nameplate_photo_key) return;
+    let active = true;
+    void outbox.refusedLabel(create.resource_id, create.id).then(file => {
+      if (active) setPhoto(file && fileExists(file) ? previewUri(file) : null);
+    }).catch(() => { if (active) setPhoto(null); });
+    return () => { active = false; };
+  }, [outbox, create.resource_id, create.id, entered.nameplate_photo_key]);
+
+  const close = () => setExpanded(false);
+  const detail = expanded && photo ? {
+    content: <NameplateDetail uri={photo} close={close} onError={() => { setPhoto(null); close(); }} />,
+    onClose: close,
+  } : undefined;
+  const opening = entered.nameplate_photo_key && photo === undefined;
+  const label = photo ? <NameplatePhoto uri={photo} onEnlarge={() => setExpanded(true)} />
+    : photo === null ? <Banner tone="unverified">{syncText.noLabelPhoto}</Banner> : null;
+
   return (
-    <Sheet visible expanded title={syncText.matchingUnit} onClose={props.onClose}>
-      {online ? <CheckSelection {...props} /> : <Banner tone="offline">{syncText.reconnectUnit}</Banner>}
+    <Sheet visible expanded title={syncText.matchingUnit} onClose={props.onClose} detail={detail}>
+      {opening ? <Loading label={syncText.openingLabel} /> : online ? <CheckSelection {...props} label={label} hasPhoto={!!photo} /> : <>
+        <Banner tone="offline">{syncText.reconnectUnit}</Banner>
+        {label}
+      </>}
       <Button label={syncText.keepForReview} block variant="quiet" disabled={props.busy} onPress={props.onClose} />
     </Sheet>
   );
@@ -40,7 +68,7 @@ export function UnitConflictReview(props: Props) {
 
 // Disconnecting unmounts this check. Reconnection must verify both records
 // again before the confirmation action can return.
-function CheckSelection({ review, site, refreshJob, busy, onConfirm }: Props) {
+function CheckSelection({ review, site, refreshJob, busy, onConfirm, label, hasPhoto }: Props & { label: React.ReactNode; hasPhoto: boolean }) {
   const { user } = useSignedIn();
   const { refetch: refreshUnit } = useAsset(review.existing.id);
   const [attempt, setAttempt] = useState(0);
@@ -84,13 +112,14 @@ function CheckSelection({ review, site, refreshJob, busy, onConfirm }: Props) {
   return (
     <View style={{ gap: space.lg }}>
       <MatchingUnit unit={check} saved={false} site={site} model={model} checkLabel={false} />
+      {label}
       {form && <>
         <Text variant="headline">{syncText.heldReport}</Text>
         <DraftContents form={form} />
         <Text variant="callout">{syncText.returnDraft}</Text>
       </>}
       <Text variant="callout" tone="secondary">
-        {review.entered.nameplate_photo_key ? syncText.replaceWithPhoto : syncText.replaceSetup}
+        {hasPhoto ? syncText.replaceWithPhoto : syncText.replaceSetup}
       </Text>
       <Button label={form ? syncText.linkAndKeep : syncText.useUnit} block size="large"
         onPress={() => onConfirm(check)} loading={busy} testID="confirm-matching-unit" />

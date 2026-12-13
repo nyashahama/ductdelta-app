@@ -18,6 +18,12 @@ jest.mock('@/features/session/useSessionLive', () => ({
 const mockReports = jest.fn();
 const mockOnline = jest.fn();
 const mockRefetchUnit = jest.fn();
+const mockLabel = jest.fn();
+const mockOutbox = { refusedLabel: mockLabel };
+jest.mock('@/offline/files', () => ({
+  fileExists: (file: string) => file === 'pending/capture.jpg',
+  previewUri: (file: string) => 'file:///' + file,
+}));
 jest.mock('@/features/jobs/queries', () => ({
   useSavedReports: () => mockReports(), useAsset: () => ({ refetch: mockRefetchUnit }),
 }));
@@ -32,7 +38,7 @@ jest.mock('expo-router', () => ({
   router: { push: (path: unknown) => mockPush(path), back: () => mockBack(), canGoBack: () => false, replace: (path: string) => mockReplace(path) },
 }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => 'mutation' }));
-jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit: mockSubmit } }) }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit: mockSubmit }, outbox: mockOutbox }) }));
 jest.mock('@/features/jobs/useJobScreen', () => ({
   useJobScreen: () => ({
     view: mockVisit(), rows: mockVisit().rows ?? [],
@@ -42,7 +48,12 @@ jest.mock('@/features/jobs/useJobScreen', () => ({
     query: { refetch: mockRefetch, isRefetching: false },
   }),
 }));
-jest.mock('@/features/assets/NameplatePhoto', () => ({ NameplatePhoto: () => null }));
+jest.mock('@/features/assets/NameplatePhoto', () => ({
+  NameplatePhoto: ({ uri }: { uri: string }) => {
+    const { Image } = jest.requireActual('react-native');
+    return <Image source={{ uri }} testID="review-label" />;
+  },
+}));
 jest.mock('@/features/assets/AssetPicker', () => {
   const { Button } = jest.requireActual('react-native');
   return { AssetPicker: ({ visible, onPick }: { visible: boolean; onPick: (asset: { id: string }) => void }) =>
@@ -508,6 +519,7 @@ function pendingEquipment(report: boolean) {
   mockVisit.mockReturnValue({ job: myJob, rows });
   mockRefetch.mockResolvedValue({ data: myJob });
   mockRefetchUnit.mockResolvedValue({ data: onFile });
+  mockLabel.mockResolvedValue('pending/capture.jpg');
   mockSubmit.mockResolvedValue({ state: 'queued', reason: 'sending' });
 }
 
@@ -524,6 +536,8 @@ it.each([false, true])('checks the matching unit and job before replacing the fa
   expect(screen.getByText(/Lake Clinic.*Ac12/)).toBeVisible();
   expect(screen.getByText(/instead of Bay Office/)).toBeVisible();
   expect(screen.getByText(/remove.*label photo/i)).toBeVisible();
+  expect(mockLabel).toHaveBeenCalledWith('job', 'create');
+  expect(screen.getByTestId('review-label')).toHaveProp('source', { uri: 'file:///pending/capture.jpg' });
   expect(screen.queryByText('Replaced mount') !== null).toBe(report);
   expect(screen.queryByText(/F211/) !== null).toBe(report);
   expect(mockSubmit).not.toHaveBeenCalled();
@@ -559,6 +573,29 @@ it.each(['offline', 'disconnected', 'refused', 'job changed', 'job assigned', 'u
     if (reason === 'offline') expect(mockRefetchUnit).not.toHaveBeenCalled();
   },
 );
+
+it('waits for the saved label before offering to remove it', async () => {
+  pendingEquipment(false);
+  let provide!: (uri: string) => void;
+  mockLabel.mockReturnValueOnce(new Promise(resolve => { provide = resolve; }));
+  await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByTestId('job-primary'));
+  expect(screen.queryByTestId('confirm-matching-unit')).toBeNull();
+  await act(async () => { provide('pending/capture.jpg'); });
+  expect(screen.getByTestId('review-label')).toBeVisible();
+  expect(screen.getByTestId('confirm-matching-unit')).toBeVisible();
+});
+
+it('asks for a manual check when the captured label no longer exists', async () => {
+  pendingEquipment(true);
+  mockLabel.mockResolvedValue('pending/lost.jpg');
+  await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByTestId('job-primary'));
+  expect(screen.queryByTestId('review-label')).toBeNull();
+  expect(screen.getByText(/check the label on the unit/i)).toBeVisible();
+  expect(screen.queryByText(/removes the local label photo/)).toBeNull();
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
 
 it('withholds the previous match while both records refresh after losing signal', async () => {
   pendingEquipment(true);

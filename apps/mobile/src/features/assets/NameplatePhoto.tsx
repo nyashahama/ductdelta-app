@@ -8,7 +8,7 @@ import { Banner, Button, color, Icon, PressableScale, Screen, space } from '@/ui
 import { TopBar } from '@/ui/TopBar';
 
 /** Keep typed corrections in the form while checking them against the original label. */
-export function NameplatePhoto({ uri }: { uri: string }) {
+export function NameplatePhoto({ uri, onEnlarge }: { uri: string; onEnlarge?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [failed, setFailed] = useState(false);
   const close = () => setExpanded(false);
@@ -18,22 +18,28 @@ export function NameplatePhoto({ uri }: { uri: string }) {
   return (
     <>
       <PressableScale style={styles.preview} accessibilityRole="button" accessibilityLabel="Enlarge nameplate photo"
-        onPress={() => { Keyboard.dismiss(); setExpanded(true); }}>
+        onPress={() => { Keyboard.dismiss(); if (onEnlarge) onEnlarge(); else setExpanded(true); }}>
         <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain"
           onError={() => setFailed(true)} accessible={false} accessibilityLabel="" />
         <View style={styles.zoom}><Icon name="magnify-plus-outline" size={22} tint={color.text.inverse} /></View>
       </PressableScale>
       {expanded &&
         <Modal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
-          <GestureHandlerRootView style={styles.viewer}>
-            <TopBar title="Nameplate photo" onBack={close} />
-            <Screen scroll={false} topInset={false} contentStyle={styles.content}
-              footer={<Button label="Back to equipment" size="large" block onPress={close} />}>
-              <ZoomableImage source={{ uri }} label="Nameplate photo" photo expanded onError={() => setFailed(true)} />
-            </Screen>
-          </GestureHandlerRootView>
+          <NameplateDetail uri={uri} close={close} onError={() => setFailed(true)} />
         </Modal>}
     </>
+  );
+}
+
+export function NameplateDetail({ uri, close, onError }: { uri: string; close: () => void; onError: () => void }) {
+  return (
+    <GestureHandlerRootView style={styles.viewer}>
+      <TopBar title="Nameplate photo" onBack={close} />
+      <Screen scroll={false} topInset={false} contentStyle={styles.content}
+        footer={<Button label="Back to equipment" size="large" block onPress={close} />}>
+        <ZoomableImage source={{ uri }} label="Nameplate photo" photo expanded onError={onError} />
+      </Screen>
+    </GestureHandlerRootView>
   );
 }
 

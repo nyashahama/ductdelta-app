@@ -14,6 +14,8 @@ export const syncText = {
   heldReport: 'Your unsent report',
   returnDraft: 'We’ll keep this report as a draft. Check it before closing the job.',
   replaceSetup: 'This replaces the unsent unit and its link to the job.',
+  openingLabel: 'Opening nameplate photo',
+  noLabelPhoto: 'The photo is unavailable. Check the label on the unit before continuing.',
   replaceWithPhoto: 'This replaces the unsent unit and its link to the job. It also removes the local label photo.',
   linkAndKeep: 'Use unit and keep draft',
   useUnit: 'Use this unit',

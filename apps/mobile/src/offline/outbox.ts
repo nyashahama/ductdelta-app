@@ -170,6 +170,21 @@ export class Outbox {
     });
   }
 
+  /** A nameplate stays private to the local unit change until it is resolved. */
+  refusedLabel(jobId: string, creationId: string): Promise<string | null> {
+    return this.store.write(async db => {
+      if (!await ownsData(db, this.userId)) return null;
+      const row = await db.getFirstAsync<{ local_uri: string }>(
+        `SELECT a.local_uri FROM local_attachments a JOIN outbox_mutations m ON a.mutation_id = m.id
+         WHERE m.user_id = ? AND m.resource_id = ? AND m.id = ? AND m.method = 'POST' AND m.path = '/v1/assets'
+           AND m.status = 'needs_attention' AND m.last_status_code = 409 AND a.kind = 'photo'
+           AND json_extract(m.body_json, '$.nameplate_photo_key') = coalesce(a.uploaded_key, a.local_ref)`,
+        [this.owner, jobId, creationId],
+      );
+      return row?.local_uri ?? null;
+    });
+  }
+
   attachments(mutationIds: string[]): Promise<AttachmentRow[]> {
     if (mutationIds.length === 0) {
       return Promise.resolve([]);

@@ -81,6 +81,25 @@ it('will not delete unexplained attachments when replacing a refused setup', asy
   expect(release).not.toHaveBeenCalled();
 });
 
+it('finds a label only for its signed-in owner and exact failed unit, including after upload', async () => {
+  const { store, outbox } = await conflict();
+  expect(await outbox.refusedLabel(job.id, 'setup')).toBe(photo.localUri);
+  expect(await outbox.refusedLabel(job.id, 'select')).toBeNull();
+  expect(await outbox.refusedLabel('another', 'setup')).toBeNull();
+  expect(await new Outbox(store, 'someone').refusedLabel(job.id, 'setup')).toBeNull();
+  const [capture] = await outbox.attachments(['setup']);
+  await outbox.markUploaded(capture!, 'stored/photo');
+  expect(await outbox.refusedLabel(job.id, 'setup')).toBe(photo.localUri);
+  await store.db.runAsync('UPDATE local_attachments SET uploaded_key = ? WHERE mutation_id = ?', ['other', 'setup']);
+  expect(await outbox.refusedLabel(job.id, 'setup')).toBeNull();
+});
+
+it('does not return the old label after a replacement', async () => {
+  const { outbox, engine } = await conflict();
+  await engine.submit(replacement);
+  expect(await outbox.refusedLabel(job.id, 'setup')).toBeNull();
+});
+
 it('replaces a refused setup once, preserving the entire manual report as a draft even after a second refusal', async () => {
   const { store, outbox, release, engine, sync, online, restored } = await conflict();
   await expect(engine.submit(replacement)).resolves.toMatchObject({ state: 'queued', reason: 'offline' });

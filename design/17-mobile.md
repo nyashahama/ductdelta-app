@@ -1327,7 +1327,10 @@ For an open job with no unit, let its assigned technician review this
 match. Require the original job version and a fresh check of the unit.
 Confirm the existing unit, site and any model difference. Explain that
 the unsent unit and link will be replaced and any local label photo
-removed. Keep both changes on cancellation or a failed check. Replace
+removed. Allow zooming the saved label inside the same review sheet,
+even after upload. Check the local owner, job, rejected entry and file
+reference before opening it. If it is unavailable, ask the technician to
+check the actual label. Keep both changes on cancellation or a failed check. Replace
 them with a new versioned job selection in one local transaction.
 Release the old photo only after the save succeeds.
 
