@@ -41,4 +41,8 @@ export const draftText = {
   discard: 'Discard draft',
   keep: 'Keep draft',
   retrySaving: 'Retry saving draft',
+  openFailed: 'Couldn’t open the draft',
+  changedReading: 'The draft changed. Reopen it to check the latest value.',
+  removeFailed: 'Could not remove this draft. Try again.',
+  delete: 'Delete this draft',
 } as const;

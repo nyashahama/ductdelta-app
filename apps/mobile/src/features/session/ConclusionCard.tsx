@@ -5,6 +5,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { Conclusion, StoredStepCard } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
+import { commonText, readingText, visitText } from '@/messages';
 import { color, Icon, IconButton, Meter, PressableScale, radius, Sheet, space, Text, touch, type IconName } from '@/ui';
 import { percent } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
@@ -47,41 +48,41 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
     <View style={styles.root} testID="conclusion">
       {card ? <CardNotices card={card} /> : null}
       <PressableScale style={[styles.hero, hasFilterImage && styles.heroPhoto]} onPress={() => setShowDetail(true)}
-        accessibilityRole="button" accessibilityLabel="Suggested cause details">
+        accessibilityRole="button" accessibilityLabel={visitText.suggestedDetails}>
         {hasFilterImage ? <Photo kind="filter" style={styles.photo} /> : null}
         <View style={styles.tag}>
           <Icon name="pulse" size={18} />
-          <Text variant="smallStrong" chrome style={styles.evidenceLabel}>Suggested cause</Text>
-          <Text variant="smallStrong" chrome tone="action">Details</Text>
+          <Text variant="smallStrong" chrome style={styles.evidenceLabel}>{visitText.suggestedCause}</Text>
+          <Text variant="smallStrong" chrome tone="action">{commonText.details}</Text>
           <Icon name="chevron-right" size={18} tint={color.action.primary} />
         </View>
       </PressableScale>
       <View style={styles.titleBlock}>
         <Text variant={title} testID="conclusion-cause" accessibilityRole="header">{conclusion.cause}</Text>
-        <Text variant="body" tone="secondary">{card?.instruction || 'Review this finding and confirm the cause before closing.'}</Text>
+        <Text variant="body" tone="secondary">{card?.instruction || visitText.checkCause}</Text>
       </View>
       <View>
-        {reading?.kind === 'reading' ? <EvidenceRow icon="gauge" label={`${responseText(reading, tenant.unit_system)} measured`} value={gauge?.status} onPress={onEvidence} /> : null}
+        {reading?.kind === 'reading' ? <EvidenceRow icon="gauge" label={readingText.measured(responseText(reading, tenant.unit_system))} value={gauge?.status} onPress={onEvidence} /> : null}
         {observation && answer ? (
           <EvidenceRow icon={question ? 'comment-text-outline' : 'eye-outline'}
-            label={question ? 'Your answer' : observation.card.title} value={responseText(answer)}
+            label={question ? visitText.yourAnswer : observation.card.title} value={responseText(answer)}
             onPress={observationSource ? () => openCitation(observationSource) : onEvidence} preview={question} />
         ) : null}
-        {gauge ? <EvidenceRow icon="book-open-page-variant-outline" label="Expected range" value={rangeText(gauge.expected)} onPress={measurementSource ? () => openCitation(measurementSource) : onEvidence} /> : null}
+        {gauge ? <EvidenceRow icon="book-open-page-variant-outline" label={readingText.expectedRange} value={rangeText(gauge.expected)} onPress={measurementSource ? () => openCitation(measurementSource) : onEvidence} /> : null}
       </View>
       <PressableScale accessibilityRole="button" testID="reject-conclusion" style={styles.alternative} onPress={onAlternative}>
         <Icon name="message-text-outline" size={20} tint={color.action.primary} />
-        <Text variant="smallStrong" tone="action" style={styles.evidenceLabel}>Ask for another check</Text>
+        <Text variant="smallStrong" tone="action" style={styles.evidenceLabel}>{visitText.askAgain}</Text>
       </PressableScale>
-      <Sheet visible={showDetail && focused} title="Suggested repair" expanded testID="suggested-repair" onClose={() => setShowDetail(false)}>
+      <Sheet visible={showDetail && focused} title={visitText.suggestedRepair} expanded testID="suggested-repair" onClose={() => setShowDetail(false)}>
         {card ? <CardNotices card={card} /> : null}
         <Text variant="headline">{conclusion.cause}</Text>
         <Text variant="body">{conclusion.action}</Text>
         {conclusion.parts ? <SuggestedParts parts={conclusion.parts} /> : null}
         {card ? <Citations card={card} /> : null}
         <View style={styles.confidence}>
-          <Text variant="subhead" tone="secondary">{`Assistant confidence · ${percent(conclusion.confidence)}`}</Text>
-          <Meter value={conclusion.confidence} label="Assistant confidence" tone={card?.unverified_claims ? 'unverified' : 'brand'} />
+          <Text variant="subhead" tone="secondary">{visitText.confidenceValue(percent(conclusion.confidence))}</Text>
+          <Meter value={conclusion.confidence} label={visitText.confidence} tone={card?.unverified_claims ? 'unverified' : 'brand'} />
         </View>
       </Sheet>
     </View>
@@ -107,13 +108,13 @@ function SuggestedParts({ parts }: { parts: SuggestedPart[] }) {
           <Text variant="subhead" style={styles.bold} selectable>{part.part_number}</Text>
           {status === 'copied' || status === 'failed' ? (
             <Text variant="footnote" tone={status === 'copied' ? 'verified' : 'danger'} accessibilityLiveRegion="polite">
-              {status === 'copied' ? 'Part number copied' : 'Couldn’t copy. Hold the part number to select it.'}
+              {status === 'copied' ? visitText.partCopied : visitText.partCopyFailed}
             </Text>
           ) : null}
           {part.description ? <Text variant="subhead" tone="secondary">{part.description}</Text> : null}
         </View>
         <IconButton icon={status === 'copied' ? 'check' : 'content-copy'} tone="tinted"
-          label={`Copy part number ${part.part_number}`} disabled={copy?.state === 'pending'} onPress={() => void copyNumber(part)} />
+          label={commonText.copyPartNumber(part.part_number)} disabled={copy?.state === 'pending'} onPress={() => void copyNumber(part)} />
       </View>
     );
   });

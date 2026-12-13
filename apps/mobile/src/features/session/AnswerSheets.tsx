@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import type { Hypothesis } from '@/api/schemas';
+import { commonText, visitText } from '@/messages';
 import { Button, color, haptics, Icon, Meter, PressableScale, radius, Sheet, space, Text, TextField, type IconName } from '@/ui';
 import { percent } from '@/ui/format';
 
@@ -113,7 +114,7 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
         })}
       </View>
       {children}
-      <TextField label={noteLabel} value={note} onChangeText={setNote} multiline maxLength={noteMax} hint="Optional" />
+      <TextField label={noteLabel} value={note} onChangeText={setNote} multiline maxLength={noteMax} hint={commonText.optional} />
     </Sheet>
   );
 }
@@ -121,10 +122,10 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
 export function HypothesesSheet({ visible, onClose, hypotheses }: { visible: boolean; onClose: () => void; hypotheses: Hypothesis[] }) {
   const sorted = [...hypotheses].sort((a, b) => b.likelihood - a.likelihood);
   return (
-    <Sheet visible={visible} onClose={onClose} title="What it might be" subtitle="DuctDelta’s current thinking. It updates with every answer.">
+    <Sheet visible={visible} onClose={onClose} title={visitText.possibilities} subtitle={visitText.updating}>
       {sorted.length === 0 ? (
         <Text variant="callout" tone="secondary">
-          No likely causes yet. Keep answering steps.
+          {visitText.noneYet}
         </Text>
       ) : (
         sorted.map((h, index) => (
@@ -137,7 +138,7 @@ export function HypothesesSheet({ visible, onClose, hypotheses }: { visible: boo
                 {percent(h.likelihood)}
               </Text>
             </View>
-            <Meter value={h.likelihood} label={`Likelihood of ${h.cause}`} tone={index === 0 ? 'brand' : 'unverified'} />
+            <Meter value={h.likelihood} label={visitText.likelihood(h.cause)} tone={index === 0 ? 'brand' : 'unverified'} />
           </View>
         ))
       )}

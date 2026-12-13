@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { recordUnavailable } from '@/api/errors';
 import type { EndedDiagnosis, JobDetail } from '@/api/schemas';
+import { jobText, statusText, visitText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Divider, Icon, ListRow, Text } from '@/ui';
 import { useWorkTime } from '@/ui/useWorkTime';
@@ -27,20 +28,20 @@ function EarlierLog({ visit, jobAssetId, time, close }: {
   const view = !unavailable && log?.events.length ? deriveSession(log.events, log.status) : null;
   return (
     <VisitGallery key={view ? 'ready' : 'unavailable'} sessionId={visit.id}
-      log={{ visible: true, onClose: close, subtitle: `Ended ${time}` }}>
+      log={{ visible: true, onClose: close, subtitle: visitText.ended(time) }}>
       {view && log ? (
         <VisitLogContents view={view} entries={visitEvidence(log.events, view)}
           saved={!online || !!log._offline || query.isError} equipment={log.equipment_at_start} jobAssetId={jobAssetId} />
       ) : unavailable ? (
-        <Banner tone="info">Visit log unavailable</Banner>
+        <Banner tone="info">{jobText.logUnavailable}</Banner>
       ) : !online ? (
-        <Banner tone="info">Reconnect to load this visit log.</Banner>
+        <Banner tone="info">{jobText.loadLogOnline}</Banner>
       ) : query.isFetching ? (
-        <Text tone="secondary" accessibilityLiveRegion="polite">Loading visit log…</Text>
+        <Text tone="secondary" accessibilityLiveRegion="polite">{jobText.loadingLog}</Text>
       ) : (
         <>
-          <Banner tone="info">Couldn’t load this visit log.</Banner>
-          <Button label="Retry visit log" variant="secondary" onPress={() => void query.refetch()} />
+          <Banner tone="info">{jobText.failedLog}</Banner>
+          <Button label={jobText.retryLog} variant="secondary" onPress={() => void query.refetch()} />
         </>
       )}
     </VisitGallery>
@@ -64,14 +65,14 @@ export function EarlierVisitLogs({ job, exclude, through }: {
   return (
     <View>
       {multiple ? (
-        <ListRow icon="history" title="Earlier visit logs" subtitle={`${logs.length} ended diagnoses`}
+        <ListRow icon="history" title={visitText.earlierLogs} subtitle={visitText.endedDiagnoses(logs.length)}
           expanded={expanded} onPress={() => setExpanded(!expanded)}
           trailing={<Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={22} />} />
       ) : null}
       {!multiple || expanded ? logs.map(log => {
-        const reason = endReason(log.reason) || 'Diagnosis ended';
+        const reason = endReason(log.reason) || statusText.ended;
         const time = times.get(log.id)!;
-        const title = multiple ? reason : 'Earlier visit log';
+        const title = multiple ? reason : visitText.earlierLog;
         const subtitle = multiple ? time : `${reason} · ${time}`;
         return (
           <View key={log.id}>

@@ -139,4 +139,8 @@ export const commonText = {
   takePhoto: 'Take photo',
   typeAnswer: 'Type answer',
   reason: 'Reason',
+  details: 'Details',
+  checkAgain: 'Check again',
+  waitingConnection: 'Waiting for a connection',
+  copyPartNumber: (part: string) => `Copy part number ${part}`,
 } as const;

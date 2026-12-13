@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 
+import { commonText, draftText, readingText, visitText } from '@/messages';
 import { Banner, Button, EmptyState, Loading, Screen, Sheet, Text } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
 
@@ -18,16 +19,16 @@ export function ReadingLookup({ step, status, retry, onClose }: {
 }) {
   const failed = status === 'error';
   return <>
-    <TopBar title="Saved reading" />
+    <TopBar title={readingText.savedReading} />
     <Screen topInset={false}>
-      {step && <Text align="center" variant="subhead" tone="secondary">{`Step ${step.card.step_number} · ${step.card.title}`}</Text>}
-      {status === 'pending' ? <Loading label="Opening saved reading" /> : (
-        <EmptyState compact icon="gauge" title={failed ? 'Couldn’t open the draft' : 'Draft unavailable'}
-          message={failed ? 'This phone couldn’t read the saved value. Check again to open it.'
-            : 'There’s no draft to open for this step. You can check the visit log for a recorded result.'} />
+      {step && <Text align="center" variant="subhead" tone="secondary">{visitText.stepTitle(step.card.step_number, step.card.title)}</Text>}
+      {status === 'pending' ? <Loading label={readingText.openSaved} /> : (
+        <EmptyState compact icon="gauge" title={failed ? draftText.openFailed : draftText.unavailable}
+          message={failed ? readingText.cannotRead
+            : readingText.notFound} />
       )}
-      {failed && <Button label="Check again" block icon="refresh" onPress={retry} />}
-      <Button label="View visit" block variant={status === 'success' ? 'primary' : 'quiet'} onPress={onClose} />
+      {failed && <Button label={commonText.checkAgain} block icon="refresh" onPress={retry} />}
+      <Button label={commonText.viewVisit} block variant={status === 'success' ? 'primary' : 'quiet'} onPress={onClose} />
     </Screen>
   </>;
 }
@@ -61,9 +62,9 @@ export function EarlierReading({ step, draft, onClose, discard }: Props) {
     setError(null);
     try {
       if (await discard(draft)) onClose();
-      else setError('The draft changed. Reopen it to check the latest value.');
+      else setError(draftText.changedReading);
     } catch {
-      setError('Could not remove this draft. Try again.');
+      setError(draftText.removeFailed);
     } finally {
       deleting.current = false;
       setBusy(false);
@@ -71,19 +72,19 @@ export function EarlierReading({ step, draft, onClose, discard }: Props) {
   }
 
   return (
-    <Sheet visible onClose={back} title={confirm ? 'Discard this draft?' : 'Earlier reading'}
-      subtitle={`Step ${step.card.step_number} · ${step.card.title}`} testID="previous-reading-draft"
+    <Sheet visible onClose={back} title={confirm ? draftText.discardQuestion : readingText.earlier}
+      subtitle={visitText.stepTitle(step.card.step_number, step.card.title)} testID="previous-reading-draft"
       footer={
         <>
-          {!confirm && <Button block label="Discard draft" variant="quiet" onPress={() => setConfirm(true)} />}
-          <Button block label="Keep draft" onPress={back} disabled={busy} />
-          {confirm && <Button block label="Delete this draft" variant="danger" loading={busy} onPress={() => void remove()} />}
+          {!confirm && <Button block label={draftText.discard} variant="quiet" onPress={() => setConfirm(true)} />}
+          <Button block label={draftText.keep} onPress={back} disabled={busy} />
+          {confirm && <Button block label={draftText.delete} variant="danger" loading={busy} onPress={() => void remove()} />}
         </>
       }>
-      <Text variant="headline">{`Draft on this phone · ${draft.text} ${unitLabel(draft.unit)}`}</Text>
-      {response && <Text>{`Recorded · ${responseText(response)}`}</Text>}
-      <Text tone="secondary">{confirm ? 'Only the draft on this phone will be deleted. The visit log stays the same.'
-        : 'The visit has moved on. This draft won’t send.'}</Text>
+      <Text variant="headline">{readingText.draftOnPhone(draft.text, unitLabel(draft.unit))}</Text>
+      {response && <Text>{readingText.recorded(responseText(response))}</Text>}
+      <Text tone="secondary">{confirm ? readingText.deleteOnly
+        : readingText.visitMoved}</Text>
       {error && <Banner tone="danger">{error}</Banner>}
     </Sheet>
   );

@@ -174,4 +174,6 @@ export const jobText = {
   commonReports: 'Common reports',
   optionalSymptom: (issue: string) => `Optional. Leave blank to use “${issue}”`,
   shortOrder: (order: string) => `WO   /   ${order}`,
+  loadLogOnline: 'Reconnect to load this visit log.',
+  failedLog: 'Couldn’t load this visit log.',
 } as const;
