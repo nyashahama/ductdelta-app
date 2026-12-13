@@ -7,6 +7,9 @@ import type { OutboxRow } from './outbox';
 export function useOutboxRows() {
   const { outbox } = useData();
   const sync = useSyncState();
+  // A second offline edit can leave the same (unreadable) counters.
+  // Observe each update in that case so new saved rows still appear.
+  const unchecked = sync.countsFailed ? sync : null;
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ rows: OutboxRow[]; loaded: boolean; failed: boolean }>({ rows: [], loaded: false, failed: false });
   useEffect(() => {
@@ -24,7 +27,7 @@ export function useOutboxRows() {
     return () => {
       cancelled = true;
     };
-  }, [outbox, attempt, sync.pending, sync.needsAttention, sync.phase, sync.lastSyncedAt]);
+  }, [outbox, attempt, sync.pending, sync.needsAttention, sync.phase, sync.lastSyncedAt, unchecked]);
   return { ...state, retry: () => setAttempt(n => n + 1) };
 }
 

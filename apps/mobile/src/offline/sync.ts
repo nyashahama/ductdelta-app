@@ -19,6 +19,7 @@ export type SyncTrigger = 'start' | 'online' | 'foreground' | 'enqueue' | 'manua
 
 export type SyncSnapshot = {
   phase: SyncPhase;
+  countsFailed: boolean;
   pending: number;
   needsAttention: number;
   nextAttemptAt: number | null;
@@ -143,7 +144,7 @@ function transient(error: unknown): boolean {
 type Waiter = (outcome: MutationOutcome) => void;
 
 export class SyncEngine {
-  private state: SyncSnapshot = { phase: 'idle', pending: 0, needsAttention: 0, nextAttemptAt: null, retryAllowedAt: null, lastError: null, lastSyncedAt: null };
+  private state: SyncSnapshot = { phase: 'idle', countsFailed: false, pending: 0, needsAttention: 0, nextAttemptAt: null, retryAllowedAt: null, lastError: null, lastSyncedAt: null };
   private readonly listeners = new Set<(snapshot: SyncSnapshot) => void>();
   private readonly waiters = new Map<string, Waiter>();
   private running: Promise<void> | null = null;
@@ -178,8 +179,17 @@ export class SyncEngine {
     }
   }
 
-  async refreshCounts(): Promise<void> {
-    this.set(await this.deps.outbox.status());
+  /** Count failures invalidate badges, never the committed edit or receipt. */
+  async refreshCounts(): Promise<boolean> {
+    let counts;
+    try {
+      counts = await this.deps.outbox.status();
+    } catch {
+      this.set({ countsFailed: true });
+      return false;
+    }
+    this.set({ ...counts, countsFailed: false });
+    return true;
   }
 
   /** Stop replay before signing out, including a batch waiting on an upload. */
@@ -224,8 +234,7 @@ export class SyncEngine {
       this.waiters.delete(input.id);
       throw error;
     }
-    // Failure to refresh a badge does not roll back a committed change.
-    await this.refreshCounts().catch(() => undefined);
+    await this.refreshCounts();
     if (!this.waiters.has(input.id)) return outcome;
     if (!this.deps.isOnline()) {
       this.set({ phase: 'offline' });
@@ -300,7 +309,7 @@ export class SyncEngine {
         this.backoff(error);
       } finally {
         this.running = null;
-        await this.refreshCounts().catch(() => undefined);
+        await this.refreshCounts();
       }
     })();
     return this.running;

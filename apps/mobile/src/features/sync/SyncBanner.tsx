@@ -38,8 +38,10 @@ function useSyncNotice(props: BannerProps = {}) {
   const { engine } = useData();
   const now = useNow(sync.phase === 'backoff');
 
-  let tone: 'offline' | 'sending' | 'retry' | 'attention' | null = null;
-  if (review || sync.needsAttention > 0) {
+  let tone: 'unchecked' | 'offline' | 'sending' | 'retry' | 'attention' | null = null;
+  if (sync.countsFailed && !review) {
+    tone = 'unchecked';
+  } else if (review || sync.needsAttention > 0) {
     tone = 'attention';
   } else if (!online || sync.phase === 'offline') {
     tone = 'offline';
@@ -55,6 +57,14 @@ function useSyncNotice(props: BannerProps = {}) {
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
   const delayed = (sync.retryAllowedAt ?? 0) > now;
   const content = {
+    unchecked: {
+      icon: 'alert-circle-outline' as const,
+      title: 'Check saved work',
+      detail: online ? 'Couldn’t count changes on this phone.' : 'Offline. Couldn’t count changes on this phone.',
+      bg: color.unverified.bg,
+      fg: color.unverified.text,
+      onPress: () => router.push('/sync'),
+    },
     attention: {
       icon: 'alert-circle-outline' as const,
       title: review?.title ?? `${plural(sync.needsAttention, 'change')} need${sync.needsAttention === 1 ? 's' : ''} attention`,
@@ -102,7 +112,8 @@ export function VisitConnection({ savedVisit, draft = false }: { savedVisit: boo
   const content = notice?.content ?? (info
     ? { icon: 'cloud-outline' as const, title: info, detail: undefined, bg: color.info.bg, fg: color.info.text }
     : { icon: 'check-all' as const, title: 'Synced', detail: undefined, bg: color.verified.bg, fg: color.verified.text });
-  const label = notice?.tone === 'attention' ? `${sync.needsAttention} to review`
+  const label = notice?.tone === 'unchecked' ? 'Check sync'
+    : notice?.tone === 'attention' ? `${sync.needsAttention} to review`
     : notice?.tone === 'retry' && notice.delayed ? `${sync.pending} waiting`
     : notice?.tone === 'retry' ? `Retry ${sync.pending}`
     : notice?.tone === 'sending' ? `Sending ${sync.pending}`

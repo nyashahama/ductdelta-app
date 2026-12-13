@@ -77,9 +77,9 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const offline = !online || sync.phase === 'offline';
   const savedVisit = !!(jobs.data?._offline || data?._offline || (isError && data) || (jobs.isError && !jobs.isFetchNextPageError));
   const draftClear = card?.kind !== 'test' || draft === null;
-  const synced = draftClear && !missingStep && !!data && online && !savedVisit && sync.phase === 'idle' && !sync.pending && !sync.needsAttention;
-  const offlineDetail = sync.pending ? `${sync.pending} waiting` : 'Saved here';
-  const attention = sync.needsAttention > 0 || !!current?.refusedReport;
+  const synced = !sync.countsFailed && draftClear && !missingStep && !!data && online && !savedVisit && sync.phase === 'idle' && !sync.pending && !sync.needsAttention;
+  const offlineDetail = sync.countsFailed ? 'Check sync' : sync.pending ? `${sync.pending} waiting` : 'Saved here';
+  const attention = (!sync.countsFailed && sync.needsAttention > 0) || !!current?.refusedReport;
   const equipment = equipmentName(job.asset);
   const unit = visitUnit(job.asset);
   const name = job.asset?.site_name?.trim() || equipment || 'Active visit';

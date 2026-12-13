@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 
 import { draftLink, useDraftCount } from '@/features/me/draftCount';
-import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavailable';
 import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
 import { backToProfile, DetailIntro, DetailLine } from '@/features/me/ProfileDetails';
 import { CheckConnection } from '@/features/sync/CheckConnection';
@@ -25,8 +26,19 @@ export default function SyncStatus() {
   const drafts = useDraftCount();
   const unfinished = draftLink(drafts);
   const now = useNow(sync.phase === 'backoff');
-  if (failed) return <StorageUnavailable retry={retry} />;
+  useEffect(() => {
+    if (sync.countsFailed) void engine.refreshCounts();
+  }, [engine, sync.countsFailed]);
+  function checkAgain() {
+    if (sync.countsFailed) void engine.refreshCounts();
+    retry();
+  }
+  if (failed) return <StorageUnavailable retry={checkAgain} />;
   if (!loaded) return <Loading label="Checking saved changes" />;
+  if (sync.countsFailed && rows.length === 0) {
+    return <RecordUnavailable title="Couldn’t confirm sync"
+      message="Try again to check your saved work without sending it again." retry={checkAgain} topInset />;
+  }
   const busy = sync.phase === 'uploading' || sync.phase === 'replaying' || sync.phase === 'reconciling';
   const queued = rows.filter((row) => row.status !== 'needs_attention');
   const rejected = rows.filter((row) => row.status === 'needs_attention');

@@ -39,7 +39,7 @@ function VisitShortcut() {
 }
 
 function Dock({ active }: { active: string }) {
-  const { needsAttention } = useSyncState();
+  const { needsAttention, countsFailed } = useSyncState();
   const { bottom } = useSafeAreaInsets();
   const { setOverview } = useWorkday();
   // A custom tab bar has to relinquish its own space to the keyboard.
@@ -53,10 +53,10 @@ function Dock({ active }: { active: string }) {
           {destinations.map(({ name, path, title, icon }) => {
             const selected = active === name;
             const tint = selected ? color.action.onSecondary : color.text.secondary;
-            const badge = name === 'me' && needsAttention > 0;
+            const badge = name === 'me' && !countsFailed && needsAttention > 0;
             return (
               <PressableScale key={name} accessibilityRole="tab" accessibilityLabel={title}
-                accessibilityHint={badge ? needsAttention + ' changes need attention' : undefined}
+                accessibilityHint={badge ? (needsAttention === 1 ? '1 change needs attention' : needsAttention + ' changes need attention') : undefined}
                 accessibilityState={{ selected }} style={styles.tab}
                 onPress={() => {
                   if (name === 'index') setOverview(selected);

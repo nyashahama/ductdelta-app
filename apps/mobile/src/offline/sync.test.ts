@@ -671,3 +671,40 @@ it('does not tell the form to submit twice when only refreshing the count failed
   expect(t.batches.flat()).toHaveLength(1);
   expect(await outbox.all()).toEqual([]);
 });
+
+it('protects a committed offline change when the queue count cannot be read and recovers without submitting twice', async () => {
+  const { outbox } = await setup();
+  const online = { value: false };
+  const t = transport();
+  const { e } = engine(outbox, t, online);
+  const input = mutation();
+  jest.spyOn(outbox, 'status').mockRejectedValueOnce(new Error('busy'));
+  await expect(e.submit(input)).resolves.toMatchObject({ state: 'queued', reason: 'offline' });
+  expect(e.snapshot()).toMatchObject({ countsFailed: true, phase: 'offline' });
+  expect((await outbox.all()).map(row => row.id)).toEqual([input.id]);
+  await e.refreshCounts();
+  expect(e.snapshot()).toMatchObject({ countsFailed: false, pending: 1 });
+  online.value = true;
+  await e.trigger('online');
+  expect(t.batches.flat().map(row => row.id)).toEqual([input.id]);
+  expect(e.snapshot()).toMatchObject({ phase: 'idle', pending: 0, countsFailed: false });
+});
+
+it('keeps the last read failure visible without retrying an already applied batch', async () => {
+  const { outbox } = await setup();
+  const t = transport();
+  const { e, timers } = engine(outbox, t);
+  const input = mutation();
+  await outbox.enqueue(input);
+  await e.refreshCounts();
+  const status = jest.spyOn(outbox, 'status').mockRejectedValue(new Error('busy'));
+  await e.trigger('manual');
+  expect(t.batches.flat().map(row => row.id)).toEqual([input.id]);
+  expect(await outbox.all()).toHaveLength(0);
+  expect(timers).toHaveLength(0);
+  expect(e.snapshot()).toMatchObject({ phase: 'idle', countsFailed: true });
+  status.mockRestore();
+  await e.refreshCounts();
+  expect(e.snapshot()).toMatchObject({ countsFailed: false, pending: 0 });
+  expect(e.snapshot().lastSyncedAt).not.toBeNull();
+});

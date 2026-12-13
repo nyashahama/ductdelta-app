@@ -174,8 +174,10 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
       if (cancelled) return;
       await data.cache.putMeta(cacheOwnerKey, userId);
       await data.outbox.recover();
-      await data.engine.refreshCounts();
-      if (!cancelled) setReadyFor(data.outbox);
+      const ready = await data.engine.refreshCounts();
+      if (cancelled) return;
+      if (ready) setReadyFor(data.outbox);
+      else onFailure();
     })().catch(() => {
       if (!cancelled) onFailure();
     });

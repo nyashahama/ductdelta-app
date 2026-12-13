@@ -22,6 +22,7 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: (message: string) => mockCo
 
 const mockRetry = jest.fn();
 const mockRows = jest.fn();
+const mockEngine = { refreshCounts: jest.fn(async () => false) };
 const mockDraftCount = jest.fn();
 const mockDrafts = jest.fn();
 jest.mock('@/offline/draftIndex', () => ({ readDraftIndex: () => mockDrafts() }));
@@ -29,7 +30,7 @@ jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
 const mockOnline = jest.fn();
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/offline/DataProvider', () => ({
-  useData: () => ({ cache: { pageCount: async () => 2, draftCount: () => mockDraftCount() } }),
+  useData: () => ({ engine: mockEngine, cache: { pageCount: async () => 2, draftCount: () => mockDraftCount() } }),
   useSyncState: () => mockSync(),
 }));
 jest.mock('@/auth/session', () => ({
@@ -56,6 +57,7 @@ jest.mock('react-native-reanimated', () => ({
 beforeEach(() => {
   mockOnline.mockReturnValue(true);
   mockRetry.mockReset();
+  mockEngine.refreshCounts.mockClear();
   mockDraftCount.mockReset().mockResolvedValue(0);
   mockLeave.mockReset();
   mockCopy.mockReset();
@@ -83,6 +85,47 @@ it('shows drafts alongside waiting and refused counts when large type pushes the
   } finally {
     dimensions.mockRestore();
   }
+});
+
+it('does not claim a clear queue when the latest count failed', async () => {
+  mockSync.mockReturnValue({ phase: 'idle', countsFailed: true, pending: 0, needsAttention: 0 });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
+  await waitFor(() => expect(screen.queryByText('Checking saved work')).toBeNull());
+  expect(screen.queryByText('Everything synced')).toBeNull();
+  const status = screen.getByRole('button', { name: /Sync status: Check saved work/ });
+  expect(within(status).queryByText('None')).toBeNull();
+  await fireEvent.press(status);
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+});
+
+it('links both the active check and the workday to the saved changes when counts fail', async () => {
+  mockSync.mockReturnValue({ phase: 'idle', countsFailed: true, pending: 0, needsAttention: 0 });
+  const view = await render(<VisitConnection savedVisit={false} />);
+  expect(screen.queryByText('Synced')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: /Check saved work/ }));
+  expect(mockOpen).toHaveBeenLastCalledWith('/sync');
+  mockOpen.mockClear();
+  mockOnline.mockReturnValue(false);
+  mockSync.mockReturnValue({ phase: 'offline', countsFailed: true, pending: 3, needsAttention: 1 });
+  await view.rerender(<SyncBanner />);
+  expect(screen.queryByText(/3 changes|1 change/)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: /Check saved work.*Offline/ }));
+  expect(mockOpen).toHaveBeenLastCalledWith('/sync');
+});
+
+it('rechecks the queue from On this phone and offers retry if the count still fails', async () => {
+  mockSync.mockReturnValue({ phase: 'idle', countsFailed: true, pending: 0, needsAttention: 0 });
+  mockRows.mockReturnValue({ rows: [], loaded: true, failed: false, retry: mockRetry });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  expect(mockEngine.refreshCounts).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Couldn’t confirm sync')).toBeVisible();
+  expect(screen.getByText(/without sending it again/)).toBeVisible();
+  expect(screen.queryByText('All caught up')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(mockEngine.refreshCounts).toHaveBeenCalledTimes(2);
+  expect(mockRetry).toHaveBeenCalled();
 });
 
 it('announces the last confirmed sync and number of saved pages on the Profile action', async () => {

@@ -22,22 +22,30 @@ export default function Me() {
   const savedPages = useSavedPageCount();
   const drafts = useDraftCount();
   const unfinished = draftLink(drafts);
-  const attention = sync.needsAttention;
+  const attention = sync.countsFailed ? 0 : sync.needsAttention;
   const queued = sync.pending;
   const busy = sync.phase === 'uploading' || sync.phase === 'replaying' || sync.phase === 'reconciling';
-  const clearQueue = drafts.isPending || drafts.isFetching ? 'Checking saved work' : drafts.isError ? 'Check saved work'
+  const checking = drafts.isPending || drafts.isFetching;
+  const clearQueue = checking ? 'Checking saved work' : drafts.isError ? 'Check saved work'
     : unfinished ? 'Saved drafts' : 'Everything synced';
-  const title = !online ? (compact ? 'Offline' : 'Saved on this phone') : busy ? 'Sending changes' : attention ? 'Needs attention' : queued ? 'Waiting to send' : clearQueue;
+  const title = sync.countsFailed ? 'Check saved work'
+    : !online ? (compact ? 'Offline' : 'Saved on this phone')
+    : busy ? 'Sending changes' : attention ? 'Needs attention' : queued ? 'Waiting to send' : clearQueue;
+  const alert = sync.countsFailed || drafts.isError || attention > 0;
+  const icon = !online ? 'wifi-off' : alert ? 'alert-circle-outline'
+    : busy || queued || checking ? 'cloud-sync-outline' : unfinished ? 'pencil-outline' : 'check-all';
   const statusColor = !online ? color.safety.text : color.text.inverse;
   const detailColor = !online ? color.safety.text : '#C6D0E2';
   const showDrafts = compact && !!unfinished;
   const showCounts = !online || attention > 0 || queued > 0 || showDrafts;
-  const details = showCounts
-    ? [{ title: busy && online ? 'Pending' : 'Waiting', value: String(queued) }, { title: 'Needs attention', value: String(attention) }]
-    : [
-      sync.lastSyncedAt ? { title: 'Last sync', value: syncTime(sync.lastSyncedAt) } : { title: 'Waiting', value: 'None' },
-      { title: 'Available offline', value: savedPages.data === undefined ? '—' : `${savedPages.data} ${savedPages.data === 1 ? 'page' : 'pages'}` },
-    ];
+  const details = sync.countsFailed
+    ? [{ title: online ? 'On this phone' : 'Offline', value: 'Couldn’t count changes' }]
+    : showCounts
+      ? [{ title: busy && online ? 'Pending' : 'Waiting', value: String(queued) }, { title: 'Needs attention', value: String(attention) }]
+      : [
+        sync.lastSyncedAt ? { title: 'Last sync', value: syncTime(sync.lastSyncedAt) } : { title: 'Waiting', value: 'None' },
+        { title: 'Available offline', value: savedPages.data === undefined ? '—' : `${savedPages.data} ${savedPages.data === 1 ? 'page' : 'pages'}` },
+      ];
 
   if (showDrafts) details.push({ title: 'Drafts', value: drafts.isError ? '—' : String(drafts.data) });
   const summary = details.map(({ title, value }) => `${title}, ${value === '—' ? 'unavailable' : value}`).join('. ');
@@ -67,7 +75,7 @@ export default function Me() {
         style={[styles.syncCard, compact && styles.compactCard, !online && styles.offline]}
       >
         <View style={styles.syncTop}>
-          <Icon name={!online ? 'wifi-off' : busy || queued ? 'cloud-sync-outline' : attention ? 'alert-circle-outline' : unfinished ? 'pencil-outline' : 'check-all'} size={25} tint={!online ? statusColor : '#91F5D0'} />
+          <Icon name={icon} size={25} tint={!online ? statusColor : alert ? color.unverified.bg : '#91F5D0'} />
           <Text variant={compact ? 'headline' : 'title3'} style={[styles.flex, { color: statusColor }]}>{title}</Text>
           <Icon name="arrow-top-right" size={19} tint={statusColor} />
         </View>

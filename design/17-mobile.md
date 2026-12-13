@@ -102,6 +102,9 @@ src/app/
   A screen from the previous account cannot read the new owner's records.
   Read the queue before declaring work synced or offering sign-out.
   On a read failure show a retry and warn about unsent work on sign-out.
+  If only a queue count fails, withhold stale counts and sync confirmations.
+  Open On this phone to recheck the count and show any readable changes.
+  Retrying this check must not resubmit an edit or replay a confirmed batch.
   Include the draft and unsent change counts in the confirmation heading.
   Profile and On this phone distinguish unfinished drafts from changes
   waiting to send. Show a link to the drafts when present or if the count

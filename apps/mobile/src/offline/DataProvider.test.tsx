@@ -223,3 +223,18 @@ it('keeps queued changes through a failed interrupted-upload recovery and a retr
   expect(await screen.findByText('Jobs ready')).toBeTruthy();
   expect((await outbox.get('job'))?.status).toBe('pending');
 });
+
+it('keeps the account closed until the initial outbox count can be checked', async () => {
+  mockDb = nodeDatabase();
+  await prepare(mockDb);
+  const status = jest.spyOn(Outbox.prototype, 'status').mockRejectedValueOnce(new Error('busy'));
+  try {
+    await start();
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText('Jobs ready')).toBeNull();
+    await fireEvent.press(retry);
+    expect(await screen.findByText('Jobs ready')).toBeTruthy();
+  } finally {
+    status.mockRestore();
+  }
+});
