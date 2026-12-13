@@ -2954,7 +2954,7 @@ def field_day(page, context):
     expect(page.get_by_role("button", name="Clear search", exact=True).first).to_be_in_viewport(ratio=0.99)
     code = page.get_by_role("button", name=re.compile("^Fault code E7"))
     expect(code).to_be_visible(timeout=WAIT)
-    expect(page.get_by_role("button", name=re.compile("AR-48 Service Manual, page 3"))).to_be_visible()
+    expect(page.get_by_role("button", name="AR-48 Service Manual, page 3", exact=True)).to_be_visible()
     expect(page.get_by_text("Copied. Paste it into the job notes.")).to_have_count(0)
     shot(page, "17-library")
     audit(page, "library")
