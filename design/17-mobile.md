@@ -1345,6 +1345,10 @@ only the reviewed unit and the default refrigerant, after checking that
 the draft still matches the previously selected unit and the displayed
 contents. Preserve pending codes and incomplete numbers exactly. A
 later edit, deletion, different unit or repair must block replacement.
+For a report draft on an assigned job with no linked or pending unit,
+Drafts shows Check unit and the saved site from the same job when
+available. Open that job directly. Only offer close-out when equipment
+is selected.
 
 From a job, diagnosis or unit, Service manual opens the matching model only.
 Back returns to the originating screen. Never substitute another model if the

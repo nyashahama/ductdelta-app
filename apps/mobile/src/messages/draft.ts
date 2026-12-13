@@ -12,6 +12,7 @@ export const draftText = {
   },
   saved: 'Saved drafts',
   title: 'Drafts',
+  checkUnit: 'Check unit',
   checkSaved: 'Check saved drafts',
   unfinishedCount: (count: number) => count === 1 ? '1 unfinished draft' : `${count} unfinished drafts`,
   earlierRepair: 'Earlier repair draft',

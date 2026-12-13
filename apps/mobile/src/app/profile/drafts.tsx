@@ -21,7 +21,9 @@ function action(target: NonNullable<DraftSummary['target']>): { title: string; i
     case 'reading': return { title: commonText.reading, icon: 'gauge', href: { pathname: '/session/[id]', params: { id: target.id, reading: String(target.cardSeq) } } };
     case 'job-repair': return target.visit
       ? { title: draftText.earlierRepair, icon: 'clipboard-outline', href: earlierRepairRoute(target.id, target.visit) }
-      : { title: commonText.repairReport, icon: 'clipboard-outline', href: { pathname: '/job/[id]/close', params: { id: target.id } } };
+      : { title: commonText.repairReport, icon: 'clipboard-outline', href: {
+        pathname: target.checkUnit ? '/job/[id]' : '/job/[id]/close', params: { id: target.id },
+      } };
     case 'session-repair': return {
       title: commonText.repairReport, icon: 'clipboard-outline',
       href: { pathname: '/session/[id]/close', params: target.manual ? { id: target.id, manual: '1' } : { id: target.id } },
@@ -34,7 +36,9 @@ function draftRows(drafts: DraftSummary[], dateTime: ReturnType<typeof workTime>
   const serials = new Map<string, number>();
   const rows = drafts.map(item => {
     const link = item.target && action(item.target);
-    const detail = [item.site, item.reference, item.step && commonText.step(item.step), item.unitChanged && commonText.unitChanged].filter(Boolean).join(' · ');
+    const unitNotice = item.target?.kind === 'job-repair' && item.target.checkUnit ? draftText.checkUnit
+      : item.unitChanged && commonText.unitChanged;
+    const detail = [item.site, item.reference, item.step && commonText.step(item.step), unitNotice].filter(Boolean).join(' · ');
     const group = `${link?.title} ${detail}`.trim().replace(/\s+/g, ' ').toLowerCase();
     const unit = JSON.stringify([group, item.serial?.toLowerCase()]);
     counts.set(group, (counts.get(group) ?? 0) + 1);

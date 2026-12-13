@@ -94,6 +94,21 @@ it('names the selected repair unit until its assignment changes or access ends',
   expect(await item()).toMatchObject({ site: null, reference: null, serial: null, unitChanged: false });
 });
 
+it('sends a draft with no linked unit to the job and names the matching saved site', async () => {
+  const { store, cache } = await setup();
+  await cache.put('cached_jobs', job, { id: job, assigned_to: 'me', status: 'open', asset_id: null });
+  await cache.putMeta(siteDraftKey('me', job), { kind: 'existing', id: 'site', version: 1, name: 'Front desk', address: 'Private' });
+  await cache.putMeta(siteDraftKey('me', other), { kind: 'new', name: 'Unrelated', address: 'Hidden' });
+  const ctx = { kind: 'job' as const, id: job, assetId: 'provisional', proposal: null, evidence: null };
+  await writeRepairDraft(store, 'me', ctx, { form: { ...emptyFix(), action: 'Service notes' }, after: null });
+  const item = async () => (await readDraftIndex(store, 'me')).find(d => d.target?.kind === 'job-repair');
+  expect(await item()).toMatchObject({ target: { kind: 'job-repair', id: job, checkUnit: true }, site: 'Front desk', serial: null });
+  expect(JSON.stringify(await item())).not.toMatch(/Private|Service notes|Unrelated/);
+  await cache.put('cached_jobs', job, { id: job, assigned_to: 'other', status: 'open', asset_id: null });
+  expect(await item()).toMatchObject({ site: null, serial: null });
+  expect((await item())?.target).toEqual({ kind: 'job-repair', id: job });
+});
+
 it('recognises a unit selected offline only for the owner and until a refusal', async () => {
   const { store } = await setup();
   const outbox = new Outbox(store, 'me');

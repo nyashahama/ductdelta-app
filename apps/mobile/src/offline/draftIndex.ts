@@ -12,7 +12,7 @@ import { unfinishedDrafts } from './unfinishedDrafts';
 import { workOwner } from './workOwner';
 
 type Target = { kind: 'new' } | { kind: 'site'; id: string }
-  | { kind: 'job-repair'; id: string; visit?: string }
+  | { kind: 'job-repair'; id: string; visit?: string; checkUnit?: true }
   | { kind: 'reading'; id: string; cardSeq: number }
   | { kind: 'session-repair'; id: string; manual: boolean };
 
@@ -97,8 +97,12 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
     const byJob = new Map(jobs.map(job => [job.id, job]));
     const bySession = new Map(jobs.map(job => [job.session, job]));
 
-    return drafts.map(draft => {
-      const entry = destination(draft);
+    const entries = drafts.map(draft => ({ key: draft.key, entry: destination(draft) }));
+    const choices = new Map<string, SiteChoice>();
+    for (const { entry } of entries) {
+      if (entry?.target.kind === 'site' && entry.site) choices.set(entry.target.id, entry.site);
+    }
+    return entries.map(({ key, entry }): DraftSummary => {
       const target = entry?.target ?? null;
       const job = !target || target.kind === 'new' ? undefined
         : target.kind === 'reading' || target.kind === 'session-repair'
@@ -111,14 +115,18 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
       const savedUnit = unitId && !unitChanged ? locations.units.get(unitId) : undefined;
       const unit = savedUnit ? currentUnit(savedUnit, locations) : unitChanged ? undefined : selected;
       let site = unit?.site_name ?? null;
-      const choice = entry?.site;
-      if (choice && (target?.kind === 'new' || (target?.kind === 'site' && job))) {
+      // A refused unit can leave an assigned job with a draft but no
+      // equipment. Open the job first. Its close screen cannot run yet.
+      const checkUnit = target?.kind === 'job-repair' && job && !unitId && !(job.session && job.diagnosing);
+      const choice = checkUnit ? choices.get(job.id) : entry?.site;
+      if (choice && (target?.kind === 'new' || checkUnit || (target?.kind === 'site' && job))) {
         const saved = choice.kind === 'existing' ? locations.byId.get(choice.id) : undefined;
         site = saved && choice.kind === 'existing' && saved.version > (choice.version ?? 0) ? saved.name : choice.name;
       }
       return {
-        key: draft.key, site: typeof site === 'string' ? site : null,
-        target: target?.kind === 'job-repair' && job?.session && job.diagnosing ? { ...target, visit: job.session } : target,
+        key, site: typeof site === 'string' ? site : null,
+        target: checkUnit ? { ...target, checkUnit: true }
+          : target?.kind === 'job-repair' && job?.session && job.diagnosing ? { ...target, visit: job.session } : target,
         reference: job?.reference ?? null, openedAt: job?.openedAt ?? null,
         serial: typeof unit?.serial === 'string' && target?.kind !== 'site' ? unit.serial.trim() || null : null,
         step: entry?.step ?? null, unitChanged,

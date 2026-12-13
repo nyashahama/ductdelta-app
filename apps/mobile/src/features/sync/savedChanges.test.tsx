@@ -178,6 +178,15 @@ it.each([Me, SyncStatus])('keeps a draft check reachable after local storage fai
   expect(mockOpen).toHaveBeenCalledWith('/profile/drafts');
 });
 
+it('opens the job directly when a saved report needs an equipment check', async () => {
+  mockDrafts.mockResolvedValue([
+    { key: 'report', target: { kind: 'job-repair', id: 'office', checkUnit: true }, site: 'Bay Office', unitChanged: true },
+  ]);
+  await render(<QueryClientProvider client={testClient()}><Drafts /></QueryClientProvider>);
+  await fireEvent.press(await screen.findByRole('button', { name: /Repair report.*Bay Office.*Check unit/ }));
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/job/[id]', params: { id: 'office' } });
+});
+
 it('opens each kind of draft without accepting a proposal or sending a change', async () => {
   const targets = [
     [{ kind: 'new' }, 'New job', '/job/new'],
