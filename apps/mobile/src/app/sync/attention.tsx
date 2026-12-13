@@ -56,7 +56,11 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   const saved = syncText.savedAt(savedAt || relativeTimeInSentence(row.created_at));
   const dependent = row.last_status_code === 424;
   const conflict = repairConflict(row);
-  const job = item.unit || conflict ? row.resource_id : cancellationJob(row);
+  const job = item.unit || item.heldSerial || conflict ? row.resource_id : cancellationJob(row);
+  const jobButton = job ? <Button label={commonText.viewJob} iconRight="arrow-right" block
+    onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: job } })} /> : null;
+  const problem = item.heldSerial ? syncText.reportNeedsUnit(item.heldSerial)
+    : item.unit ? dependent ? syncText.unitHeld : syncText.unitDuplicate : describeProblem(row);
   const heldReport = item.unit?.report;
   const said = serverMessage(row.last_error);
   const body = changeForDisplay(row);
@@ -95,7 +99,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
           <Text variant="footnote" tone="muted">{saved}</Text>
         </View>
       </View>
-      <Text variant="body">{item.unit ? dependent ? syncText.unitHeld : syncText.unitDuplicate : describeProblem(row)}</Text>
+      <Text variant="body">{problem}</Text>
       <Button
         label={open ? commonText.hideDetails : commonText.showDetails}
         iconRight={open ? 'chevron-up' : 'chevron-down'}
@@ -105,11 +109,13 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
         style={styles.disclosure}
         testID="attention-details"
       />
-      {report.length > 0 && <Button label={syncText.copyReport} icon="content-copy" block onPress={() => void copyDetails()} />}
+      {item.heldSerial && jobButton}
+      {report.length > 0 && <Button label={syncText.copyReport} icon="content-copy" variant={item.heldSerial ? 'secondary' : 'primary'}
+        block onPress={() => void copyDetails()} />}
       {open ? (
         <View style={styles.open}>
           <Text variant="footnote" tone="secondary">{syncText.savedHere(savedAt || dateTime(row.created_at))}</Text>
-          {said && !conflict && said !== describeProblem(row) ? (
+          {said && !conflict && said !== problem ? (
             <Text variant="footnote" tone="secondary" selectable>
               {syncText.serverSaid(said)}
             </Text>
@@ -133,8 +139,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
             testID="attention-retry"
           />
         ) : null}
-        {job ? <Button label={commonText.viewJob} iconRight="arrow-right" block
-          onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: job } })} /> : null}
+        {!item.heldSerial && jobButton}
         {!retry && correction ? <>
           {row.last_status_code === 409 && <Button label={commonText.openDiagnosis} iconRight="arrow-right" block
             onPress={() => router.dismissTo({ pathname: '/session/[id]', params: { id: row.resource_id } })} />}

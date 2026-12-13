@@ -604,7 +604,13 @@ it('opens an unsent report for review before removing the equipment it depends o
     await fireEvent.press(card.getByRole('button', { name: 'Review unsent report' }));
     expect(mockReplace).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'fix' } });
   }
-  expect(within(screen.getByTestId('attention-fix')).getByTestId('attention-discard')).toBeVisible();
+  const saved = within(screen.getByTestId('attention-fix'));
+  expect(saved.getByTestId('attention-discard')).toBeVisible();
+  expect(saved.getByText(/Ac12/)).toBeVisible();
+  expect(saved.queryByText(/earlier change/)).toBeNull();
+  expect(saved.getByRole('button', { name: 'Copy report' })).toBeVisible();
+  await fireEvent.press(saved.getByRole('button', { name: 'View job' }));
+  expect(mockDismissTo).toHaveBeenCalledWith({ pathname: '/job/[id]', params: { id: 'office' } });
 });
 
 const priorRepair = {
