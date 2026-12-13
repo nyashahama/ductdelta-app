@@ -116,9 +116,10 @@ export default function AssetScreen() {
         {family ? <Text variant="kicker" tone="action">{family}</Text> : null}
         <Text variant={compact ? 'title2' : 'display'} accessibilityRole="header">{full ? 'Service history' : name}</Text>
       </View>
-      {unit._offline?.partial ? <Banner tone="offline" title={full ? 'Saved visits' : 'Saved job details'}>
-        Reconnect for full history.
-      </Banner> : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(unit._offline.savedAt).toLowerCase()}.`}</Banner> : null}
+      {unit._offline?.partial ? (
+        full && compact ? <Banner tone="offline">Saved visits only</Banner> :
+          <Banner tone="offline" title={full ? 'Saved visits' : 'Saved job details'}>Reconnect for full history.</Banner>
+      ) : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(unit._offline.savedAt).toLowerCase()}.`}</Banner> : null}
       {saved && links.isError ? (
         <Banner tone="info" title="Couldn’t check saved visits"
           action={<Button label="Try again" variant="secondary" onPress={() => void links.refetch()} />}>

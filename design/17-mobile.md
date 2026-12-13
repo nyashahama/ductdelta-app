@@ -1191,8 +1191,8 @@ unit changed or is inaccessible. Download one unit per model. A missing or
 different model ID blocks the download and offers to refresh the unit.
 Offline, a saved job can supply the unit
 details and local visit history. Label that history as incomplete. At
-large type keep that notice short enough to show the serial and the first
-reported issue without scrolling on a small phone.
+large type use the same short Saved visits only notice as History. Keep
+the first visit’s status and date in reach along with the serial and issue.
 Lead each Service history row with the reported fault or cause. Show
 the job status and when it opened in company time. Include the cause
 if it differs from the heading. On Previous repairs, lead with the cause

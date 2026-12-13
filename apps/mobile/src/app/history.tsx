@@ -94,17 +94,17 @@ export default function History() {
       <FlatList data={history} keyExtractor={item => item.id} contentContainerStyle={styles.content}
         initialNumToRender={6} windowSize={7} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
         ListHeaderComponent={<View style={styles.heading}>
-          <ResultsHeading title={checking || (compact && showSaved) ? 'Saved visits' : 'Past visits'}
+          <ResultsHeading title={checking ? 'Saved visits' : 'Past visits'}
             variant={compact ? 'title2' : 'display'} checking={checking} />
           {jobs.refusal && jobs.isFetching ? <Loading label="Checking access" /> :
           failed ? <Banner tone="danger" title="History unavailable" action={online || !jobs.refusal ? retry : undefined}>
             {describeError(jobs.refusal ?? jobs.error)}
-          </Banner> : showSaved && !checking ? (
-            <Banner title={compact ? undefined : 'Saved visits'} tone={online ? 'info' : 'offline'} action={online && !jobs.isFetching ? retry : undefined}>
-              {online ? 'Full history unavailable.' : compact ? 'Reconnect for full history.' :
-                'Only visits on this phone are shown. Reconnect for the full history.'}
-            </Banner>
-          ) : null}
+          </Banner> : showSaved && !checking && (
+            compact && !online ? <Banner tone="offline">Saved visits only</Banner> :
+              <Banner title="Saved visits" tone={online ? 'info' : 'offline'} action={online && !jobs.isFetching ? retry : undefined}>
+                {online ? 'Full history unavailable.' : 'Only visits on this phone are shown. Reconnect for the full history.'}
+              </Banner>
+          )}
         </View>}
         renderItem={({ item, index }) => <PastVisit job={item} compact={compact} first={index === 0} reports={available} reference={references.get(item.id)} />}
         ListFooterComponent={!failed && jobs.hasNextPage ? <Button label={jobs.isFetchNextPageError ? 'Retry loading visits' : 'Load earlier visits'}
