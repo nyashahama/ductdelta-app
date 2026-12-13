@@ -6,6 +6,8 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { SitePicker } from '@/features/assets/SitePicker';
+import { DraftExitSheet } from '@/features/DraftExitSheet';
+import { useDraftExit } from '@/features/useDraftExit';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
 import { useSubmit } from '@/features/jobs/useSubmit';
@@ -41,6 +43,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const exit = useDraftExit(draft, status, () => setStatus('clean'));
   const reports = fault ? fault.split('\n') : [];
 
   function change(fields: Partial<Pick<NewJobDraft, 'site' | 'fault'>>) {
@@ -103,6 +106,9 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
       }
       if (site) void queries.invalidateQueries({ queryKey: ['site-drafts'] });
       if (!outcome) return;
+      // The outbox now owns these changes, even if autosave failed.
+      setStatus('clean');
+      exit.allowExit();
       router.replace({ pathname: '/job/[id]', params: { id } });
     } catch (e) {
       setError(describeError(e));
@@ -166,6 +172,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
           );
         })}
       </View>
+      <DraftExitSheet name="job draft" exit={exit} />
       <Sheet visible={confirm} title="Discard this draft?" subtitle="This removes the site choice and issue from this form."
         onClose={() => setConfirm(false)}>
         <Button label="Discard draft" variant="danger" onPress={discard} loading={busy} />
