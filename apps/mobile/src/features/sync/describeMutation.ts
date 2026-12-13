@@ -1,4 +1,4 @@
-import { QuantitySchema } from '@/api/schemas';
+import { QuantitySchema, RepairConflictSchema } from '@/api/schemas';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { quantityText } from '@/ui/format';
 
@@ -52,7 +52,23 @@ export function cancellationJob(row: OutboxRow): string | null {
     row.resource_id && row.path === `/v1/jobs/${row.resource_id}/cancel` ? row.resource_id : null;
 }
 
+export function repairConflict(row: OutboxRow) {
+  if (row.status !== 'needs_attention' || row.last_status_code !== 409 || !row.server_current ||
+      row.method !== 'POST' || row.path !== `/v1/jobs/${row.resource_id}/close`) return null;
+  try {
+    const parsed = RepairConflictSchema.safeParse(JSON.parse(row.server_current));
+    const body = parseBody(row);
+    if (!parsed.success || parsed.data.job_id !== row.resource_id || parsed.data.asset_id !== body.expected_asset_id) return null;
+    const { status, confirmed_at, root_cause, action } = parsed.data;
+    const reason = status === 'in_progress' ? 'This job was reopened after another repair.' : 'This job was already closed.';
+    return { reason, confirmed: { confirmed_at, root_cause, action } };
+  } catch {
+    return null;
+  }
+}
+
 export function serverCopy(row: OutboxRow): unknown {
+  if (row.path.endsWith('/close')) return null;
   if (!row.server_current) return null;
   const cancel = row.path.endsWith('/cancel');
   try {
@@ -133,6 +149,8 @@ export function describeProblem(row: OutboxRow): string {
         return 'The diagnosis changed. Review the saved result before correcting it again. This edit stays on your phone until you discard it.';
       }
       if (row.path?.endsWith('/close')) {
+        const conflict = repairConflict(row);
+        if (conflict) return `${conflict.reason} Compare the reports before discarding your copy.`;
         return 'The server couldn’t apply this report. Check the job and unit before recording the repair again. You can copy the report below.';
       }
       return 'This was changed on the server after you saved yours. Show your lead the details, or drop yours.';

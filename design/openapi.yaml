@@ -960,7 +960,16 @@ paths:
       responses:
         '201': { $ref: '#/components/responses/FixRecordCreated' }
         '200': { $ref: '#/components/responses/FixRecordCreated' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: Job changed. When another repair was confirmed, current includes its summary for the assignee.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Problem' }
+                  - type: object
+                    properties:
+                      current: { $ref: '#/components/schemas/RepairConflict' }
         '422': { $ref: '#/components/responses/Problem' }
 
   /v1/fix-records:
@@ -2042,6 +2051,17 @@ components:
         refrigerant: { type: string, pattern: '^R-?[0-9A-Z]+$' }
         recovered_lb: { type: number, minimum: 0 }
         charged_lb: { type: number, minimum: 0 }
+    RepairConflict:
+      type: object
+      description: Problem current value when a manual report arrives after another repair was confirmed for this job.
+      required: [job_id, asset_id, status, confirmed_at, root_cause, action]
+      properties:
+        job_id: { $ref: '#/components/schemas/Id' }
+        asset_id: { $ref: '#/components/schemas/Id' }
+        status: { type: string, enum: [closed, in_progress] }
+        confirmed_at: { type: string, format: date-time }
+        root_cause: { type: string }
+        action: { type: string }
     FixRecordInput:
       type: object
       additionalProperties: false

@@ -432,6 +432,45 @@ const refusedCancel = {
   server_current: JSON.stringify({ id: 'office', reported_fault: 'Front desk called' }),
 };
 
+const priorRepair = {
+  job_id: 'office', asset_id: 'unit', status: 'in_progress', confirmed_at: '2026-12-02T12:35:00Z',
+  root_cause: 'Rattling cover', action: 'Secured cover',
+};
+const refusedReport = {
+  ...refusedCancel, id: 'manual', last_status_code: 409, path: '/v1/jobs/office/close',
+  body_json: JSON.stringify({ expected_asset_id: 'unit', expected_fix_count: 0, fix_record: { action: 'Changed mount' } }),
+  server_current: JSON.stringify(priorRepair),
+};
+
+it.each([['in_progress', /job was reopened/i], ['closed', /job was already closed/i]] as const)(
+  'compares the waiting report with the matching confirmation when the job status is %s', async (status, reason) => {
+    const row = { ...refusedReport, server_current: JSON.stringify({ ...priorRepair, status, extra: 'Internal status' }) };
+    mockRows.mockReturnValue({ rows: [row], loaded: true, failed: false });
+    await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+    expect(screen.getByText(reason)).toBeVisible();
+    await fireEvent.press(screen.getByTestId('attention-details'));
+    expect(screen.getByText('Changed mount')).toBeVisible();
+    expect(screen.getByText('Confirmed report')).toBeVisible();
+    expect(screen.getByText('Secured cover')).toBeVisible();
+    expect(screen.queryByText(/Internal status|in_progress/)).toBeNull();
+    expect(screen.queryByTestId('attention-retry')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'View job' }));
+    expect(mockDismissTo).toHaveBeenCalledWith({ pathname: '/job/[id]', params: { id: 'office' } });
+  },
+);
+
+it.each([{ job_id: 'other' }, { asset_id: 'other' }, { status: 'unknown' }, { confirmed_at: 'invalid' }])(
+  'ignores a mismatched or malformed confirmation %j', async change => {
+    const row = { ...refusedReport, server_current: JSON.stringify({ ...priorRepair, ...change }) };
+    mockRows.mockReturnValue({ rows: [row], loaded: true, failed: false });
+    await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+    await fireEvent.press(screen.getByTestId('attention-details'));
+    expect(screen.getByText('Changed mount')).toBeVisible();
+    expect(screen.queryByText('Secured cover')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'View job' })).toBeNull();
+  },
+);
+
 it('names each refused cancellation in the list and selects the matching one', async () => {
   const second = {
     ...refusedCancel, id: 'second', path: '/v1/jobs/kitchen/cancel', resource_id: 'kitchen',

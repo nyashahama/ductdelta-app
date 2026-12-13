@@ -105,7 +105,10 @@ and `expected_fix_count`. Count the confirmed reports on that job, including
 zero. After recognizing retries, check the count under the job lock. If the
 unit or count has changed, return `409 conflict` for the write or that item
 in a sync batch. This protects a job that was closed and reopened on the
-same unit. Older requests retain their original replay identity.
+same unit. For an additional confirmed repair, return `RepairConflict` in
+`current` only to an actor still allowed to close this job. Include the job
+and unit IDs, job status, latest confirmation time, cause and action.
+Older requests retain their original replay identity.
 
 A phone correcting a result sends the ID of the effective reading, answer or
 correction in `expected_result_id`. This is in addition to `corrects_seq` or

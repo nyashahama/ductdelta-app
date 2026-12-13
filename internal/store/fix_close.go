@@ -92,8 +92,11 @@ func closeFixInTx(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Prin
 		if err != nil {
 			return none, 0, err
 		}
-		if len(prior) != *expected {
+		if *expected < 0 || len(prior) < *expected {
 			return none, 0, domain.ErrConflict
+		}
+		if len(prior) > *expected {
+			return none, 0, repairConflict(ctx, q, job, prior[0].ID)
 		}
 	}
 
@@ -151,6 +154,22 @@ func closeFixInTx(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Prin
 	}
 	fix, err := readConfirmedFix(ctx, q, row)
 	return fix, http.StatusCreated, err
+}
+
+// Called after checking the assignment under the job lock. FieldJobFixIDs
+// orders the confirmed repairs newest first.
+func repairConflict(ctx context.Context, q *db.Queries, job db.Job, id pgtype.UUID) error {
+	row, err := q.GetConfirmedFix(ctx, id)
+	if err != nil {
+		return err
+	}
+	if row.JobID != job.ID || row.AssetID != job.AssetID {
+		return domain.ErrConflict
+	}
+	return &domain.ConflictError{Current: domain.RepairConflict{
+		JobID: domain.JobID(job.ID.Bytes), AssetID: domain.AssetID(row.AssetID.Bytes), Status: domain.JobStatus(job.Status),
+		ConfirmedAt: row.ConfirmedAt.Time.UTC(), RootCause: row.RootCause, Action: row.Action,
+	}}
 }
 
 func closeJobAndDiagnosis(ctx context.Context, tx pgx.Tx, q *db.Queries, job db.Job, input domain.FixClose,

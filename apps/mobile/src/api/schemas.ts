@@ -278,6 +278,15 @@ export const RefrigerantEntrySchema = z.object({
   charged_lb: z.number(),
 });
 
+export const RepairConflictSchema = z.object({
+  job_id: id.min(1),
+  asset_id: id.min(1),
+  status: z.enum(['closed', 'in_progress']),
+  confirmed_at: z.iso.datetime({ offset: true }),
+  root_cause: z.string().min(1),
+  action: z.string().min(1),
+});
+
 export const FixRecordSchema = z.object({
   id,
   job_id: id,

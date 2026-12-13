@@ -95,6 +95,7 @@ describe('response schemas', () => {
     ['SessionPosition', s.SessionPositionSchema],
     ['StreamProgress', s.StreamProgressSchema],
     ['StreamError', s.StreamErrorSchema],
+    ['RepairConflict', s.RepairConflictSchema],
     ['FixRecord', s.FixRecordSchema],
     ['FixRecordDraft', s.FixRecordDraftSchema],
     ['AssetIdentification', s.AssetIdentificationSchema],

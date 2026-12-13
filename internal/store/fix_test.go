@@ -173,6 +173,20 @@ func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
 	if _, _, err := f.app.CloseFix(ctx, f.tech, previous, "second-phone"); err != nil {
 		t.Fatal(err)
 	}
+	checkConflict := func(status domain.JobStatus) {
+		t.Helper()
+		_, _, err := f.app.CloseFix(ctx, f.tech, offline, "stale-replay")
+		conflict, ok := errors.AsType[*domain.ConflictError](err)
+		if !ok || conflict.Current == nil {
+			t.Fatalf("missing confirmed repair in stale report conflict: %v", err)
+		}
+		summary, ok := conflict.Current.(domain.RepairConflict)
+		if !ok || summary.JobID != id || summary.AssetID != *job.AssetID || summary.Status != status ||
+			summary.ConfirmedAt.IsZero() || summary.RootCause != previous.Fix.RootCause || summary.Action != previous.Fix.Action {
+			t.Fatalf("wrong repair comparison: %+v", conflict.Current)
+		}
+	}
+	checkConflict(domain.JobClosed)
 	closed, err := f.app.Job(ctx, f.tech, id)
 	if err != nil {
 		t.Fatal(err)
@@ -187,9 +201,7 @@ func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
 	if _, _, err := f.app.CloseFix(ctx, f.other, offline, "other-tenant"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("other tenant replay = %v", err)
 	}
-	if _, _, err := f.app.CloseFix(ctx, f.tech, offline, "stale-replay"); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("stale repair on reopened job = %v, want a conflict", err)
-	}
+	checkConflict(domain.JobInProgress)
 	current, err := f.app.Job(ctx, f.tech, id)
 	if err != nil || current.Status != domain.JobInProgress || current.Version != reopened.Version {
 		t.Fatalf("stale report changed the reopened job: %+v, %v", current, err)

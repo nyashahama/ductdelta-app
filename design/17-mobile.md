@@ -960,6 +960,12 @@ the report for review. Older requests without these optional fields keep
 their previous replay identity. The phone verifies the unit and report IDs
 before removing the queued close.
 
+If an intervening close returns a confirmed report summary, distinguish a
+closed job from a reopened job on the receipt and in Needs attention.
+Match the job and unit to the pending request before showing that summary
+or offering View job. Show both reports, the confirmation time and a way
+to copy the unsent details. Do not resend the stale report.
+
 Record the same count on an unfinished job report, including a symptom
 carried over from diagnosis. A lead may reopen the job on the same unit.
 In that case keep the old draft readable, explain the reopening and never

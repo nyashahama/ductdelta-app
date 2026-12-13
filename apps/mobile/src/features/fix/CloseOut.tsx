@@ -10,6 +10,7 @@ import { useSignedIn } from '@/auth/session';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { DraftRetry } from '@/features/DraftRetry';
 import { VisitIssue } from '@/features/session/VisitNotes';
+import { repairConflict } from '@/features/sync/describeMutation';
 import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
@@ -179,12 +180,14 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
     return report && typeof report === 'object' && 'id' in report && report.id === id;
   });
   const refused = waiting && waiting.status === 'needs_attention' ? waiting.id : null;
+  const conflict = waiting && repairConflict(waiting);
   const summary = fix?.fsm_summary ?? preview;
   const { root_cause, action, notes } = fix ?? form;
   const parts = fix ? refForParts(fix.parts_used) : '';
   if (!fix && !loaded && !failed) return <Loading label="Checking saved report" />;
   const title = fix ? 'Job closed' : refused ? 'Report needs review' : waiting ? 'Saved on this phone' : 'Check report status';
   const detail = fix ? (fix.outcome === 'pending' ? 'Outcome pending review' : outcomeLook(fix.outcome).label)
+    : conflict ? `${conflict.reason} Your report is still on this phone.`
     : refused ? 'The server couldn’t accept this report. Review it before recording the repair again.'
     : waiting ? 'Waiting for the server to confirm this report.'
     : 'Check saved changes and the job before recording the repair again.';

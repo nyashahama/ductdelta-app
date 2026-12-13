@@ -8,7 +8,7 @@ import Animated, { FadeOut } from 'react-native-reanimated';
 import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
-import { cancellationJob, canRetry, describeMutation, describeProblem, readableFields, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
+import { cancellationJob, canRetry, describeMutation, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -46,7 +46,8 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
   const toast = useToast();
   const label = describeMutation(row);
   const dependent = row.last_status_code === 424;
-  const job = cancellationJob(row);
+  const conflict = repairConflict(row);
+  const job = conflict ? row.resource_id : cancellationJob(row);
   const said = serverMessage(row.last_error);
   const body = parseBody(row);
   const note = body.kind === 'note' ? label.detail : null;
@@ -66,7 +67,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
       toast(failed, 'warning');
     }
   }
-  const theirs = open ? readableFields(serverCopy(row), dateTime) : [];
+  const theirs = !open ? [] : conflict ? reportFields(conflict.confirmed, dateTime) : readableFields(serverCopy(row), dateTime);
   return (
     <Animated.View exiting={FadeOut.duration(160)} style={styles.card} testID={`attention-${row.id}`}>
       <View style={styles.top}>
@@ -97,13 +98,13 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
       {open ? (
         <View style={styles.open}>
           <Text variant="footnote" tone="secondary">{`Saved on this phone ${dateTime(row.created_at)}`}</Text>
-          {said && said !== describeProblem(row) ? (
+          {said && !conflict && said !== describeProblem(row) ? (
             <Text variant="footnote" tone="secondary" selectable>
               {`Server said: ${said}`}
             </Text>
           ) : null}
           {yours.length > 0 ? <Details title="Your change" fields={yours} /> : null}
-          {theirs.length > 0 ? <Details title="What the server has now" fields={theirs} /> : null}
+          {theirs.length > 0 ? <Details title={conflict ? 'Confirmed report' : 'What the server has now'} fields={theirs} /> : null}
         </View>
       ) : null}
       <View style={styles.actions}>
