@@ -17,7 +17,10 @@ jest.mock('@/features/session/useSessionLive', () => ({
 }));
 const mockReports = jest.fn();
 const mockOnline = jest.fn();
-jest.mock('@/features/jobs/queries', () => ({ useSavedReports: () => mockReports() }));
+const mockRefetchUnit = jest.fn();
+jest.mock('@/features/jobs/queries', () => ({
+  useSavedReports: () => mockReports(), useAsset: () => ({ refetch: mockRefetchUnit }),
+}));
 jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mockCopy(...args) }));
 const mockToast = jest.fn();
 const mockBack = jest.fn();
@@ -32,13 +35,14 @@ jest.mock('@/api/ids', () => ({ uuidv7: () => 'mutation' }));
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit: mockSubmit } }) }));
 jest.mock('@/features/jobs/useJobScreen', () => ({
   useJobScreen: () => ({
-    view: mockVisit(), rows: [],
+    view: mockVisit(), rows: mockVisit().rows ?? [],
     actions: mockVisit().actions ?? (mockVisit().job.status === 'closed'
       ? { mine: true, open: false, identify: false, cancel: false }
       : { mine: true, open: true, start: true, identify: true, cancel: true }),
     query: { refetch: mockRefetch, isRefetching: false },
   }),
 }));
+jest.mock('@/features/assets/NameplatePhoto', () => ({ NameplatePhoto: () => null }));
 jest.mock('@/features/assets/AssetPicker', () => {
   const { Button } = jest.requireActual('react-native');
   return { AssetPicker: ({ visible, onPick }: { visible: boolean; onPick: (asset: { id: string }) => void }) =>
@@ -48,7 +52,7 @@ jest.mock('@/features/assets/siteDraft', () => ({ useSiteDrafts: () => mockSiteD
 jest.mock('@/features/fix/repairIndex', () => ({ useRepairIndex: () => null, sessionDraftRoute: () => null }));
 jest.mock('@/features/sync/SyncBanner', () => ({ SyncBanner: () => null }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
-jest.mock('@/ui/Feedback', () => ({ useToast: () => mockToast }));
+jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => mockToast }));
 jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ user: { id: 'alex' }, tenant: { unit_system: 'imperial' } }) }));
 jest.mock('@/features/capture/PhotoViewer', () => ({}));
 jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
@@ -483,3 +487,75 @@ it('never leaves the next visit when an earlier cancellation finishes writing', 
   expect(mockToast).not.toHaveBeenCalled();
   expect(mockSubmit).toHaveBeenCalledTimes(1);
 });
+
+const entered = { id: 'provisional', manufacturer_text: 'Aurora', model_text: 'AR24', serial: 'Ac12', site_id: 'a', nameplate_photo_key: 'private/photo' };
+const onFile = { id: 'unit', manufacturer_text: 'AURORA', model_text: 'AR20', serial: 'Ac12', site_id: 'b', site_name: 'Lake Clinic',
+  site_address: '10 South Way', voltage: '208 V', version: 1, has_manuals: false };
+const myJob = { id: 'job', assigned_to: 'alex', status: 'open', version: 2, reported_fault: 'Rattling' };
+function pendingEquipment(report: boolean) {
+  const common = { method: 'POST', resource_id: 'job', status: 'needs_attention', last_status_code: 424 };
+  const rows = [
+    { ...common, id: 'create', seq: 1, path: '/v1/assets', last_status_code: 409, body_json: JSON.stringify(entered),
+      server_current: JSON.stringify(onFile) },
+    { ...common, id: 'link', seq: 2, method: 'PATCH', path: '/v1/jobs/job', body_json: '{"asset_id":"provisional"}', if_match: '"2"' },
+    ...report ? [{ ...common, id: 'close', seq: 3, path: '/v1/jobs/job/close',
+      body_json: JSON.stringify({ expected_asset_id: 'provisional', expected_fix_count: 0, fix_record: {
+        id: 'report', root_cause: 'Split mount', action: 'Replaced mount', notes: 'Checked grille', accepted_brain_conclusion: false,
+        fault_codes: ['E1'], parts_used: [{ part_number: 'F211', quantity: 1 }], refrigerant: [],
+      } }) }] : [],
+  ];
+  mockSiteDrafts.mockReturnValue({ data: { job: { kind: 'new', name: 'Bay Office', address: 'First Street' } } });
+  mockVisit.mockReturnValue({ job: myJob, rows });
+  mockRefetch.mockResolvedValue({ data: myJob });
+  mockRefetchUnit.mockResolvedValue({ data: onFile });
+  mockSubmit.mockResolvedValue({ state: 'queued', reason: 'sending' });
+}
+
+it.each([false, true])('checks the matching unit and job before replacing the failed setup with report = %s', async report => {
+  pendingEquipment(report);
+  await render(<JobDetailScreen />);
+  const review = screen.getByTestId('job-primary');
+  expect(review).toHaveTextContent('Review matching unit');
+  expect(mockRefetchUnit).not.toHaveBeenCalled();
+  await fireEvent.press(review);
+  expect(mockRefetchUnit).toHaveBeenCalledTimes(1);
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/The model you entered is AR24.*AR20/)).toBeVisible();
+  expect(screen.getByText(/Lake Clinic.*Ac12/)).toBeVisible();
+  expect(screen.getByText(/instead of Bay Office/)).toBeVisible();
+  expect(screen.getByText(/remove.*label photo/i)).toBeVisible();
+  expect(screen.queryByText('Replaced mount') !== null).toBe(report);
+  expect(screen.queryByText(/F211/) !== null).toBe(report);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close sheet' }));
+  expect(screen.queryByText(/Lake Clinic.*Ac12/)).toBeNull();
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await fireEvent.press(review);
+  await fireEvent.press(screen.getByRole('button', { name: report ? 'Use unit and keep draft' : 'Use this unit' }));
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({
+    resourceId: 'job', id: 'mutation', idempotencyKey: 'mutation', path: '/v1/jobs/job', method: 'PATCH', ifMatch: '"2"',
+    body: { asset_id: 'unit' }, unitPreview: onFile,
+    replaceUnit: { creation: 'create', link: 'link', ...report ? { report: 'close' } : {} },
+  }), 'local');
+});
+
+it.each(['offline', 'disconnected', 'refused', 'job changed', 'job assigned', 'unit changed', 'different ID'])(
+  'keeps the unsent work when checking the duplicate fails because of %s', async reason => {
+    pendingEquipment(true);
+    if (reason === 'offline') mockOnline.mockReturnValue(false);
+    if (reason === 'disconnected') mockRefetchUnit.mockResolvedValue({ data: { ...onFile, _offline: { savedAt: 'old' } } });
+    if (reason === 'refused') mockRefetchUnit.mockResolvedValue({ isError: true, data: onFile });
+    if (reason === 'job changed') mockRefetch.mockResolvedValue({ data: { ...myJob, version: 3 } });
+    if (reason === 'job assigned') mockRefetch.mockResolvedValue({ data: { ...myJob, assigned_to: 'another' } });
+    if (reason === 'unit changed') mockRefetchUnit.mockResolvedValue({ data: { ...onFile, serial: 'AC12' } });
+    if (reason === 'different ID') mockRefetchUnit.mockResolvedValue({ data: { ...onFile, id: 'other' } });
+    await render(<JobDetailScreen />);
+    await fireEvent.press(screen.getByTestId('job-primary'));
+    expect(screen.queryByRole('button', { name: /Use unit/ })).toBeNull();
+    expect(screen.queryByText(/Lake Clinic.*Ac12/)).toBeNull();
+    expect(screen.getByText(/reconnect|couldn’t check|changed since/i)).toBeVisible();
+    expect(mockSubmit).not.toHaveBeenCalled();
+    if (reason === 'offline') expect(mockRefetchUnit).not.toHaveBeenCalled();
+  },
+);

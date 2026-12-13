@@ -157,6 +157,11 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
       onApplied: (row, result) => changes.push({ row, receipt: result.body }),
       onRejected: (row) => changes.push({ row }),
       onBatchEnd: () => invalidateFor(queryClient, changes.splice(0)),
+      onDraftRestored: () => {
+        void queryClient.invalidateQueries({ queryKey: ['repair-index', userId] });
+        void queryClient.invalidateQueries({ queryKey: ['drafts', userId] });
+        void queryClient.invalidateQueries({ queryKey: ['repair-draft', userId] });
+      },
       onFilesReleased: deleteFiles,
     });
     return { store, outbox, cache, engine };

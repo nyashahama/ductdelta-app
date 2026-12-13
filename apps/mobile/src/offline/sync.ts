@@ -66,6 +66,7 @@ export type SyncEngineDeps = {
   onBatchEnd?: () => void;
   /** Save in the outbox transaction, then publish to the UI after commit. */
   saveResult?: (db: SqlDatabase, row: OutboxRow, result: SyncResult) => Promise<() => void>;
+  onDraftRestored?: () => void;
   onFilesReleased?: (uris: string[]) => void;
   /** Called when the server refuses this client (401 or 426): stop syncing. */
   onBlocked?: (error: ApiError) => void;
@@ -238,6 +239,7 @@ export class SyncEngine {
     try {
       const files = await this.deps.outbox.enqueue(input);
       if (files.length) this.deps.onFilesReleased?.(files);
+      if (input.replaceUnit?.report) this.deps.onDraftRestored?.();
     } catch (error) {
       this.waiters.delete(input.id);
       throw error;

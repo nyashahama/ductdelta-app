@@ -51,13 +51,14 @@ async function conflict(withReport = true) {
   });
   await outbox.needsAttention('setup', 409, { code: 'conflict', current: unit }, 'Already on file.', true);
   const release = jest.fn();
+  const restored = jest.fn();
   const sync = jest.fn(async () => [{ id: replacement.id, status: 412, problem: { code: 'version_mismatch' } }]);
   const online = { value: false };
   const engine = new SyncEngine({
-    outbox, isOnline: () => online.value, schedule: () => () => undefined, onFilesReleased: release,
+    outbox, isOnline: () => online.value, schedule: () => () => undefined, onFilesReleased: release, onDraftRestored: restored,
     transport: { createUpload: jest.fn(), put: jest.fn(), sync },
   });
-  return { store, cache, outbox, engine, release, sync, online };
+  return { store, cache, outbox, engine, release, sync, online, restored };
 }
 
 it.each([
@@ -81,12 +82,13 @@ it('will not delete unexplained attachments when replacing a refused setup', asy
 });
 
 it('replaces a refused setup once, preserving the entire manual report as a draft even after a second refusal', async () => {
-  const { store, outbox, release, engine, sync, online } = await conflict();
+  const { store, outbox, release, engine, sync, online, restored } = await conflict();
   await expect(engine.submit(replacement)).resolves.toMatchObject({ state: 'queued', reason: 'offline' });
   const restarted = new Outbox(store, 'tech');
   expect((await restarted.all()).map(row => row.id)).toEqual(['approve']);
   expect(await restarted.attachments(['setup'])).toHaveLength(0);
   expect(release).toHaveBeenCalledWith([photo.localUri]);
+  expect(restored).toHaveBeenCalledTimes(1);
   expect((await outbox.status()).lastSyncedAt).toBeNull();
   const draft = await readRepairDraft(store, 'tech', context);
   expect(draft?.status).toBe('ready');
@@ -117,7 +119,7 @@ it('can replace a pair without a report and cannot replay the confirmation', asy
 it.each(['owner', 'assignee', 'version', 'unit', 'site', 'repair', 'closed', 'diagnosis', 'different unit', 'new draft',
   'lost report', 'hidden edit', 'requeued', 'foreign unit', 'earlier link', 'full disk'])(
   'leaves all saved work and files alone on %s', async reason => {
-    const { engine, release, outbox, cache, store } = await conflict();
+    const { engine, release, outbox, cache, store, restored } = await conflict();
     const change = structuredClone(replacement);
     if (reason === 'owner') await cache.putMeta(cacheOwnerKey, 'someone');
     if (reason === 'assignee') await cache.put('cached_jobs', job.id, { ...job, assigned_to: 'other' });
@@ -144,6 +146,7 @@ it.each(['owner', 'assignee', 'version', 'unit', 'site', 'repair', 'closed', 'di
     expect(await outbox.all()).toEqual(rows);
     expect(await outbox.attachments(['setup'])).toHaveLength(1);
     expect(release).not.toHaveBeenCalled();
+    expect(restored).not.toHaveBeenCalled();
     const draft = await readRepairDraft(store, 'tech', context);
     expect(draft?.form.action).toBe(reason === 'new draft' ? 'Newer report' : undefined);
   },

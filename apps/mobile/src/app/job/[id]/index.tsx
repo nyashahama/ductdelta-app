@@ -5,6 +5,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { recordUnavailable } from '@/api/errors';
 import type { Asset, Session } from '@/api/schemas';
 import { uuidv7 } from '@/api/ids';
+import { UnitConflictReview } from '@/features/assets/UnitConflictReview';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
@@ -18,6 +19,8 @@ import { EarlierVisitLogs } from '@/features/session/EarlierVisitLogs';
 import { endReason } from '@/features/session/visitEvidence';
 import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
+import { syncText } from '@/messages';
+import { ReviewChanged, reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
@@ -45,6 +48,7 @@ export default function JobDetailScreen() {
   const savedReports = useSavedReports(saved && !!view?.job.fix_record_id);
   const submit = useSubmit();
   const toast = useToast();
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [panel, setPanel] = useState<'manage' | 'cancel' | null>(null);
   const confirmCancel = panel === 'cancel';
@@ -76,7 +80,10 @@ export default function JobDetailScreen() {
   const address = hasUnit ? (pendingAsset ?? asset)?.site_address : siteDraft?.address;
   const activeSession = !unavailable && session && (session.status === 'active' || session.status === 'concluded') ? session : null;
 
-  async function chooseAsset(selected: Asset) {
+  const candidate = actions.identify && !hasUnit && !view.local && !repairs?.job[id] ? reviewUnit(id, rows) : null;
+  const duplicate = candidate?.link.if_match === `"${job.version}"` ? candidate : null;
+
+  async function chooseAsset(selected: Asset, replaceUnit?: UnitReplacement) {
     if (saving.current) return;
     saving.current = true;
     setPicking(false);
@@ -92,16 +99,20 @@ export default function JobDetailScreen() {
         idempotencyKey: mutation,
         body: { asset_id: selected.id },
         unitPreview: selected,
+        replaceUnit,
       });
       if (!outcome) return;
+      setReviewing(null);
+      if (replaceUnit?.report && outcome.state !== 'rejected') toast(syncText.keptReport);
       if (outcome.state === 'applied') {
         toast('Unit added to the job');
         void query.refetch();
       } else if (outcome.state === 'rejected') {
         toast(outcome.message, 'warning');
       }
-    } catch {
-      toast('Couldn’t save the unit. Check your phone’s storage and try again.', 'warning');
+    } catch (error) {
+      setReviewing(null);
+      toast(error instanceof ReviewChanged ? syncText.reviewChanged : 'Couldn’t save the unit. Check your phone’s storage and try again.', 'warning');
     } finally {
       saving.current = false;
       setBusy(false);
@@ -170,6 +181,8 @@ export default function JobDetailScreen() {
     primary = { label: 'Review unsent job', icon: 'arrow-right', onPress: () => router.push({ pathname: '/sync/attention', params: { change } }) };
   } else if (view.pendingClose || view.pendingAbandon || view.pendingCancel || pendingAsset) {
     primary = { label: 'View sync status', icon: 'arrow-right', onPress: () => router.push('/sync') };
+  } else if (duplicate) {
+    primary = { label: syncText.reviewUnit, icon: 'arrow-right', onPress: () => setReviewing(duplicate.create.id) };
   } else if (actions.identify && !hasUnit) {
     primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
   } else if (visitId && !ended && !activeSession) {
@@ -325,6 +338,10 @@ export default function JobDetailScreen() {
         ) : null}
       </Screen>
 
+      {duplicate && reviewing === duplicate.create.id && (
+        <UnitConflictReview review={duplicate} site={siteDraft ?? null} busy={busy} refreshJob={query.refetch}
+          onConfirm={unit => void chooseAsset(unit, duplicate.ids)} onClose={() => { if (!saving.current) setReviewing(null); }} />
+      )}
       <AssetPicker visible={picking} onClose={() => setPicking(false)} onPick={(a) => void chooseAsset(a)} onScan={() => {
         if (saving.current) return;
         setPicking(false);
