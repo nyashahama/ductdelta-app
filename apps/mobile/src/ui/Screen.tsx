@@ -73,7 +73,15 @@ export function Screen({
   const ownScroll = useRef<ScrollViewInstance>(null);
   const scroller = scrollProps?.ref ?? ownScroll;
   function resized() {
-    if (scrollProps?.showFeedback?.() || Platform.OS !== 'ios') return;
+    if (scrollProps?.showFeedback?.()) return;
+    // A storage warning can shorten the form after the keyboard is open.
+    if (Platform.OS === 'web') {
+      const host = scroller.current;
+      const active = document.activeElement;
+      if (host instanceof HTMLElement && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+        && host.contains(active)) active.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const input = TextInput.State.currentlyFocusedInput();
     // A sheet or another route may own the first responder.
     if (input && scroller.current?.contains(input)) revealInForm(scroller.current, input, false);

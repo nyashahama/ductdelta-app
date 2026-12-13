@@ -848,6 +848,9 @@ that technician's site and manual repair drafts for the closed job, even
 when expiry cleared the job cache before replay. Never apply a close
 receipt for a different job from the saved session.
 
+If a warning or the keyboard reduces the available height, keep the
+focused repair input in view. Prefer its validation message and label
+when showing a correction. Do not move a visible entry or another screen.
 When saving a repair, expand the affected section and focus the first
 invalid field. Let the technician close it and reopen it on another failed
 save. Keep it open as the field is corrected. Clear resolved warnings

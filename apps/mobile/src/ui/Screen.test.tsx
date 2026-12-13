@@ -53,8 +53,8 @@ it('raises the entire iOS form above the keyboard under both the stack and the s
   expect(form).toHaveStyle({ paddingBottom: 0 });
 });
 
-it('reveals the focused iOS input on resize without moving another form or a visible input', async () => {
-  jest.replaceProperty(Platform, 'OS', 'ios');
+it.each(['android', 'ios'] as const)('reveals the focused %s input on resize without moving another form or a visible input', async os => {
+  jest.replaceProperty(Platform, 'OS', os);
   const ref: { current: ScrollViewInstance | null } = { current: null };
   const showFeedback = jest.fn().mockReturnValue(false);
   await render(
