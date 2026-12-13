@@ -72,8 +72,9 @@ it('keeps the text after a failed write and recovers the saved copy without crea
   const view = await openForm();
   jest.spyOn(mockCache, 'saveNewJobDraft').mockRejectedValueOnce(new Error('disk full'));
   await fireEvent.changeText(screen.getByTestId('reported-fault'), 'Check the north room');
-  expect(await screen.findByText('Could not save draft')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Try again'));
+  const retry = await screen.findByRole('button', { name: /Draft not saved.*Retry/ });
+  expect(screen.getByTestId('create-job')).toBeEnabled();
+  await fireEvent.press(retry);
   expect(await screen.findByText('Draft saved on this phone')).toBeTruthy();
   await view.unmount();
   mockOnline = false;
@@ -91,7 +92,7 @@ it('intercepts Back until the issue is durable or the technician chooses to leav
   await screen.findByText('Draft saved on this phone');
   jest.spyOn(mockCache, 'saveNewJobDraft').mockRejectedValueOnce(new Error('disk full'));
   await fireEvent.changeText(field, 'Rear unit leaks on floor 7');
-  await screen.findByText('Could not save draft');
+  await screen.findByRole('button', { name: /Draft not saved.*Retry/ });
   expect(guard()?.[0]).toBe(true);
   await act(async () => guard()[1]({ repeat }));
   await fireEvent.press(screen.getByText('Keep editing'));

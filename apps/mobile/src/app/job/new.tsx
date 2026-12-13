@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { SitePicker } from '@/features/assets/SitePicker';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
+import { DraftRetry } from '@/features/DraftRetry';
 import { useDraftExit } from '@/features/useDraftExit';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
@@ -30,6 +31,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   const { cache } = useData();
   const submit = useSubmit();
   const creating = useRef(false);
+  const scroll = useRef<ScrollViewInstance>(null);
   const queries = useQueryClient();
   const online = useOnline();
   const { width, fontScale } = useWindowDimensions();
@@ -119,8 +121,11 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   }
 
   return (
-    <Screen topInset={false} footer={
-      <Button label={online ? 'Create job' : 'Create job offline'} size="large" block loading={busy} onPress={create} testID="create-job" />
+    <Screen topInset={false} scrollProps={{ ref: scroll }} footer={
+      <>
+        {status === 'failed' && <DraftRetry retry={() => change({})} />}
+        <Button label={online ? 'Create job' : 'Create job offline'} size="large" block loading={busy} onPress={create} testID="create-job" />
+      </>
     }>
       {restored ? (
         <View style={styles.heading}>
@@ -147,9 +152,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
         style={styles.fault}
       />
       {status === 'failed' ? (
-        <Banner tone="danger" title="Could not save draft" action={<Button label="Try again" variant="ghost" onPress={() => change({})} />}>
-          Keep this form open. Check the free space on this phone.
-        </Banner>
+        <Text variant="footnote" tone="danger">Keep this form open and check the free space on your phone.</Text>
       ) : (
         <Text tone="secondary" variant="footnote">{status === 'saving' ? 'Saving draft…' :
           status === 'saved' ? 'Draft saved on this phone' : 'Drafts stay on this phone'}</Text>
