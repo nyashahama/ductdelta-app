@@ -549,6 +549,35 @@ describe('SyncEngine', () => {
     expect(t.batches[1]!.map(m => m.id)).toEqual([reading.id, other.id, note.id, photo.id]);
   });
 
+  it.each([[409, 201], [201, 409], [201, 201], [0], [200.5], [301], [600]].map(statuses => ({ statuses })))(
+    'retries only the unconfirmed change for receipt statuses $statuses',
+    async ({ statuses }) => {
+      const { outbox } = await setup();
+      const job = mutation();
+      const other = mutation();
+      await outbox.enqueue(job);
+      await outbox.enqueue(other);
+      const t = transport();
+      const sync = jest.spyOn(t, 'sync').mockResolvedValueOnce([
+        ...statuses.map(status => ({ id: job.id, status })),
+        { id: other.id, status: 201, body: other.body },
+      ]);
+      const { e, applied, rejected } = engine(outbox, t);
+      await e.trigger('start');
+      expect(e.snapshot()).toMatchObject({ phase: 'backoff', pending: 1, needsAttention: 0 });
+      expect(applied).toEqual([other.id]);
+      expect(rejected).toEqual([]);
+      expect(await outbox.pending(2)).toMatchObject([{
+        id: job.id, attempts: 1, last_status_code: null,
+        last_error: 'No confirmation yet. Your changes are saved on this phone.',
+      }]);
+      await e.trigger('manual');
+      expect(sync.mock.calls[1]![0]).toEqual([sync.mock.calls[0]![0][0]]);
+      expect(applied).toEqual([other.id, job.id]);
+      expect(e.snapshot()).toMatchObject({ phase: 'idle', pending: 0 });
+    },
+  );
+
   it('keeps a malformed batch reply retryable with the same IDs and releases settled timers', async () => {
     const { outbox } = await setup();
     let truncated = true;

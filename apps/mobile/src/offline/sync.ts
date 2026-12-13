@@ -133,6 +133,18 @@ function toWire(row: OutboxRow): WireMutation {
   return wire;
 }
 
+// A duplicate receipt cannot tell us which result belongs to this change.
+// Keep that ID for retry without holding back unrelated confirmations.
+function receiptsById(results: SyncResult[]) {
+  const receipts = new Map<string, SyncResult | null>();
+  for (const result of results) {
+    const { id, status } = result;
+    const valid = Number.isInteger(status) && ((status >= 200 && status < 300) || (status >= 400 && status < 600));
+    receipts.set(id, valid && !receipts.has(id) ? result : null);
+  }
+  return receipts;
+}
+
 function transient(error: unknown): boolean {
   if (error instanceof NetworkError || error instanceof ContractError) {
     return true;
@@ -479,7 +491,7 @@ export class SyncEngine {
     }
 
     this.set({ phase: 'reconciling' });
-    const byId = new Map(results.map((r) => [r.id, r]));
+    const byId = receiptsById(results);
     const delayed = new Map<string, string>();
     let retryError: ApiError | NetworkError | undefined;
     for (const row of batch) {
@@ -488,7 +500,7 @@ export class SyncEngine {
       if (!result) {
         await outbox.retryLater([row.id], null, unconfirmed);
         delayed.set(row.resource_id, unconfirmed);
-        retryError ??= new NetworkError('Missing result in sync reply');
+        retryError ??= new NetworkError('Missing or ambiguous result in sync reply');
         continue;
       }
       if (result.status >= 200 && result.status < 300) {

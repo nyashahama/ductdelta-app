@@ -479,6 +479,9 @@ stateDiagram-v2
    a successful write.
    If the bytes have yet to arrive, retrying after the PUT checks storage again.
 4. **Per-item result handling:**
+   - Expect one result per sent ID, with an integer status in 200–299 or
+     400–599. Retry a missing, repeated or invalid result under the same ID.
+     Apply valid results for other changes in the batch.
    - `2xx`: validate the returned object and its target. Save the job, site, unit,
      diagnosis event or repair to SQLite in the transaction that removes the outbox
      row. Keep Day, job details and repair history consistent even if the next read
