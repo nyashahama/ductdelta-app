@@ -2,7 +2,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
-import { ApiError, NetworkError } from '@/api/errors';
+import { ApiError, ContractError, NetworkError } from '@/api/errors';
 import { useFixRecord } from '@/features/fix/useFixRecord';
 import { useSessionQuery } from '@/features/session/useSessionLive';
 import { Cache, cacheOwnerKey, type JobPage } from '@/offline/cache';
@@ -10,11 +10,12 @@ import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
 import { useWorkday, WorkdayProvider } from './Workday';
-import { useDayManuals, useJob, useJobDetails, useJobs, usePastVisits } from './queries';
+import { useAsset, useDayManuals, useJob, useJobDetails, useJobs, usePastVisits } from './queries';
 
 const mockScans = jest.fn();
 const mockOutbox = { all: jest.fn() };
 const mockPrefetch = jest.fn();
+const mockUnit = jest.fn();
 const mockPage = jest.fn();
 const mockVisit = jest.fn();
 const mockSession = jest.fn();
@@ -24,7 +25,7 @@ let mockOnline = true;
 let mockStore: Awaited<ReturnType<typeof prepare>>;
 jest.mock('expo-router', () => ({ useIsFocused: () => true, useFocusEffect: () => undefined }));
 jest.mock('@/api/endpoints', () => ({
-  prefetchLibrary: () => mockPrefetch(), listJobs: () => mockPage(), getJob: () => mockVisit(),
+  getAsset: () => mockUnit(), prefetchLibrary: () => mockPrefetch(), listJobs: () => mockPage(), getJob: () => mockVisit(),
   getSession: () => mockSession(), getFixRecord: () => mockReport(),
 }));
 jest.mock('@/auth/session', () => ({
@@ -47,6 +48,7 @@ async function setup() {
   mockOutbox.all.mockReset();
   mockScans.mockReset();
   mockPrefetch.mockReset();
+  mockUnit.mockReset();
   mockPage.mockReset();
   mockVisit.mockReset();
   mockSession.mockReset();
@@ -156,6 +158,58 @@ it('replaces the saved workday with the live list, including removals', async ()
   await act(async () => { release({ items: [] }); });
   await waitFor(() => expect(result.current.data?.items).toEqual([]));
   expect(result.current.data?._offline).toBeUndefined();
+});
+
+const unit = {
+  id: 'u', site_id: 'site', site_name: 'Depot', manufacturer_text: 'Test', model_text: 'WT',
+  version: 1, serial: 'WA-51', has_manuals: false, history: [],
+};
+
+it.each([403, 404, 410])('withdraws a refused unit (%s) including its offline history until a successful read', async status => {
+  const { wrapper, client } = await setup();
+  await mockCache.put('cached_jobs', job.id, { ...job, asset: unit, asset_id: unit.id });
+  await mockCache.put('cached_assets', 'other', { ...unit, id: 'other' });
+  mockUnit.mockResolvedValueOnce(unit).mockRejectedValueOnce(new ApiError(status, null))
+    .mockRejectedValueOnce(new NetworkError('No signal')).mockResolvedValueOnce({ ...unit, version: 2 });
+  const { result } = await renderHook(() => useAsset(unit.id), { wrapper });
+  await waitFor(() => expect(result.current.data).toMatchObject(unit));
+  await act(async () => { await result.current.refetch(); });
+  expect(client.getQueryState(['asset', unit.id])?.error).toMatchObject({ status });
+  expect(client.getQueryData(['asset', unit.id])).toBeFalsy();
+  expect(await new Cache(mockStore, 'tech').savedUnit(unit.id)).toBeNull();
+  expect(await mockCache.savedUnit('other')).toMatchObject({ id: 'other' });
+  expect(await mockCache.get('cached_jobs', job.id)).toMatchObject({ id: job.id });
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.error).toBeInstanceOf(NetworkError));
+  expect(result.current.data).toBeFalsy();
+  await act(async () => { await result.current.refetch(); });
+  await waitFor(() => expect(result.current.data?.version).toBe(2));
+  expect(await mockCache.savedUnit(unit.id)).toMatchObject({ version: 2 });
+});
+
+it('withholds a mismatched unit and keeps the previous saved identity intact', async () => {
+  const { wrapper } = await setup();
+  await mockCache.put('cached_assets', unit.id, unit);
+  mockUnit.mockResolvedValueOnce({ ...unit, id: 'different', serial: 'WRONG' });
+  const { result } = await renderHook(() => useAsset(unit.id), { wrapper });
+  await waitFor(() => expect(result.current.isFetching).toBe(false));
+  expect(result.current.error).toBeInstanceOf(ContractError);
+  expect(result.current.data).toBeFalsy();
+  expect(await mockCache.savedUnit('different')).toBeNull();
+  expect(await mockCache.savedUnit(unit.id)).toMatchObject(unit);
+});
+
+it('uses a saved unit during a slow read, then removes the preview immediately on refusal', async () => {
+  const { wrapper } = await setup();
+  await mockCache.put('cached_jobs', job.id, { ...job, asset: unit, asset_id: unit.id });
+  let deny!: (error: Error) => void;
+  mockUnit.mockReturnValueOnce(new Promise((_, reject) => { deny = reject; }));
+  const { result } = await renderHook(() => useAsset(unit.id), { wrapper });
+  await waitFor(() => expect(result.current.data?._offline?.partial).toBe(true), { timeout: 2500 });
+  await act(async () => { deny(new ApiError(403, null)); });
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 403 }));
+  expect(result.current.data).toBeFalsy();
+  expect(await mockCache.savedUnit(unit.id)).toBeNull();
 });
 
 it('withdraws a saved visit as soon as the live read denies access', async () => {

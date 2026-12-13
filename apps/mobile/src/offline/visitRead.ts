@@ -1,10 +1,10 @@
 import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query';
 
 import { ContractError, recordUnavailable } from '@/api/errors';
-import type { JobDetail, SessionEvent } from '@/api/schemas';
+import type { AssetDetail, JobDetail, SessionEvent } from '@/api/schemas';
 import { mergeEvents } from '@/features/session/events';
 
-import { cachedRead, type Cache, type Cached, type JobPage, type VisitKey } from './cache';
+import { cachedRead, documentTables, type Cache, type Cached, type JobPage, type RecordKey, type VisitKey } from './cache';
 
 function mayIncludeJob(query: Query, id: string): boolean {
   const [kind] = query.queryKey;
@@ -15,7 +15,7 @@ function mayIncludeJob(query: Query, id: string): boolean {
   return !record?.job_id || record.job_id === id;
 }
 
-function removeFromScreens(client: QueryClient, key: VisitKey) {
+function removeFromScreens(client: QueryClient, key: RecordKey) {
   const [kind, id] = key;
   // Removing an active query outright also cancels the error its screen
   // needs to show. Clear the old value and let the refusal reach the screen.
@@ -52,12 +52,26 @@ function reconcile<T extends Snapshot>(fresh: T, previous: Cached<T> | undefined
   return difference > 0 || (difference === 0 && current !== previous) ? current : fresh;
 }
 
-export async function readVisit<T extends Snapshot>(
-  cache: Cache, client: QueryClient, key: VisitKey, fetcher: () => Promise<T>,
-  signal?: AbortSignal,
+export function readUnit(
+  cache: Cache, client: QueryClient, id: string, fetcher: () => Promise<AssetDetail>, signal: AbortSignal,
+) {
+  return readRecord(cache, client, ['asset', id], fetcher, () => cache.savedUnit(id), signal);
+}
+
+export function readVisit<T extends Snapshot>(
+  cache: Cache, client: QueryClient, key: VisitKey, fetcher: () => Promise<T>, signal?: AbortSignal,
+) {
+  const [kind, id] = key;
+  const saved = () => kind === 'fix-record' ? cache.getDoc<T>(`fix:${id}`)
+    : cache.get<T>(documentTables[kind], id);
+  return readRecord(cache, client, key, fetcher, saved, signal);
+}
+
+async function readRecord<T extends Snapshot>(
+  cache: Cache, client: QueryClient, key: RecordKey, fetcher: () => Promise<T>,
+  saved: () => Promise<Cached<T> | null>, signal?: AbortSignal,
 ): Promise<Cached<T>> {
   const [kind, id] = key;
-  const table = kind === 'job' ? 'cached_jobs' : 'cached_sessions';
   const startedAt = Date.now();
   const latest = () => client.getQueryData<Cached<T>>(key);
   const previous = latest();
@@ -71,11 +85,11 @@ export async function readVisit<T extends Snapshot>(
         snapshot = latest();
         return reconcile(value, previous, snapshot);
       },
-      () => kind === 'fix-record' ? cache.getDoc<T>(`fix:${id}`) : cache.get<T>(table, id),
+      saved,
       async value => {
         if (!current()) return;
         if (kind === 'fix-record') await cache.putDoc(`fix:${id}`, value, current);
-        else await cache.put(table, id, value, current);
+        else await cache.put(documentTables[kind], id, value, current);
       },
     );
     // A receipt can also commit while this write waits in the SQLite queue.
@@ -85,7 +99,7 @@ export async function readVisit<T extends Snapshot>(
     if (kind === 'session' && updated?.events && !updated._offline) {
       // The stream queued its own copy before it knew about a gap this
       // response filled. Save the union only while that copy is current.
-      await cache.put(table, id, merged, () => !signal?.aborted && latest() === updated).catch(() => undefined);
+      await cache.put(documentTables[kind], id, merged, () => !signal?.aborted && latest() === updated).catch(() => undefined);
     }
     return merged;
   } catch (error) {

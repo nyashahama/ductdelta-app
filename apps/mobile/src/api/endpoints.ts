@@ -100,7 +100,7 @@ export const listAssets = (api: ApiClient, query: { site_id?: string; q?: string
   api.get('/v1/assets', pageOf(AssetSchema), { query: { ...query, limit: 50 } });
 export const findUnit = (api: ApiClient, manufacturer: string, serial: string, signal: AbortSignal) =>
   api.get('/v1/assets', pageOf(AssetSchema), { query: { manufacturer, serial, limit: 1 }, signal, timeoutMs: 3_500 });
-export const getAsset = (api: ApiClient, id: string) => api.get(`/v1/assets/${id}`, AssetDetailSchema);
+export const getAsset = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/assets/${id}`, AssetDetailSchema, { signal });
 export const identifyAsset = (api: ApiClient, photoKey: string, siteId?: string, signal?: AbortSignal) =>
   api.post('/v1/assets/identify', siteId ? { photo_key: photoKey, site_id: siteId } : { photo_key: photoKey }, AssetIdentificationSchema, {
     timeoutMs: 30_000, signal,

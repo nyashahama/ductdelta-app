@@ -2771,6 +2771,25 @@ def field_day(page, context):
     audit(page, "saved equipment history")
     context.set_offline(False)
 
+    step("withhold refused equipment after restarting with no connection to the API")
+    unit_path = f"{base}/v1/assets/{day['asset']}"
+    page.route(unit_path, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
+    with page.expect_response(unit_path) as refusal:
+        page.reload()
+    assert refusal.value.status == 403
+    missing = page.get_by_test_id("record-unavailable")
+    expect(missing).to_contain_text("Unit not available", timeout=WAIT)
+    page.unroute(unit_path)
+    page.route(unit_path, lambda route: route.abort("internetdisconnected"))
+    page.reload()
+    expect(missing).to_contain_text("Unit not available", timeout=WAIT)
+    expect(repair).to_have_count(0)
+    expect(page.get_by_text("AC2291047", exact=True)).to_have_count(0)
+    shot(page, "20bb-refused-history")
+    page.unroute(unit_path)
+    page.get_by_test_id("retry-record").click()
+    expect(repair).to_be_visible(timeout=WAIT)
+
     step("keep a readable report useful when its transcript is unavailable")
     _, completed = api("GET", f"/v1/jobs/{day['diagnose_job']}", token)
     session_path = f"{base}/v1/sessions/{session_id}"

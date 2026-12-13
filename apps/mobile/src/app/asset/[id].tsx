@@ -79,7 +79,7 @@ export default function AssetScreen() {
   const closePlate = () => setPlate(null);
   const links = useSavedUnitLinks(id, saved);
   const insets = useSafeAreaInsets();
-  if (asset.isPending) return <Loading label="Loading unit" />;
+  if (asset.isPending && !asset.data) return <Loading label="Loading unit" />;
   if (!asset.data || recordUnavailable(asset.error)) {
     return <RecordUnavailable title="Unit not available" error={asset.error} retry={() => void asset.refetch()} />;
   }

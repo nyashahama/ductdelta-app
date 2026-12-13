@@ -3,10 +3,10 @@ import { useMemo } from 'react';
 
 import type { ApiClient } from '@/api/client';
 import { getAsset, getJob, listJobs, prefetchLibrary } from '@/api/endpoints';
-import type { Asset, AssetDetail, Job, JobDetail } from '@/api/schemas';
+import type { Asset, Job, JobDetail } from '@/api/schemas';
 import { isOffline, recordUnavailable, retryableRead } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
-import { cachedRead, type Cache, type Cached, type JobPage } from '@/offline/cache';
+import type { Cache, Cached, JobPage } from '@/offline/cache';
 import { savePageImages, type ManualDownload } from '@/offline/manualImages';
 import { deletePageImages, localPageImages } from '@/offline/pageImages';
 import { useData } from '@/offline/DataProvider';
@@ -14,7 +14,7 @@ import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
 import { useListAccess } from '@/offline/useListAccess';
 import { useLastVisit, useOpeningCopy } from '@/offline/useOpeningCopy';
-import { readVisit } from '@/offline/visitRead';
+import { readUnit, readVisit } from '@/offline/visitRead';
 
 import { distinctJobs } from './day';
 import { saveJobPage } from './jobPage';
@@ -175,16 +175,14 @@ export function useListedJob(job: JobListItem) {
 export function useAsset(id: string | null | undefined) {
   const api = useApi();
   const { cache } = useData();
-  return useQuery({
-    queryKey: ['asset', id],
-    enabled: !!id,
-    queryFn: () =>
-      cachedRead<AssetDetail>(
-        () => getAsset(api, id!),
-        () => cache.savedUnit(id!),
-        (asset) => cache.put('cached_assets', asset.id, asset),
-      ),
+  const queryKey = ['asset', id];
+  const query = useQuery({
+    queryKey, enabled: !!id,
+    queryFn: ({ client, signal }) => readUnit(cache, client, id!, () => getAsset(api, id!, signal), signal),
   });
+  const opening = useOpeningCopy(queryKey, query, () => cache.savedUnit(id!), !!id);
+  const last = useLastVisit(query);
+  return { ...query, data: last ?? opening };
 }
 
 export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): JobListItem[] {

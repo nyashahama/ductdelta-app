@@ -919,6 +919,13 @@ Day. Within the app, Back restores the previous screen and its search text.
 Missing or inaccessible records also give a route back to Day.
 An unrecognised link offers the same way back without showing the address
 or internal routes. Sign-in and required updates still take priority.
+For a slow equipment lookup, show the labelled saved unit or partial
+history from matching jobs while waiting for a live response. Reject
+a response for another unit. After a 403, 404 or 410, remove the unit
+and its history from the equipment screen and saved unit records. Do
+not reconstruct that history from another saved job on retry or restart.
+A successful unit read restores offline access. Leave independently
+accessible visits and drafts alone.
 After a job, session or report read returns 403, 404 or 410, remove that
 record from the saved copies. A refused job also removes its list entries,
 sessions and reports. Cancel older list, search, session and report reads

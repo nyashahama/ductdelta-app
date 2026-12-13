@@ -13,7 +13,8 @@ import { currentUnit, savedLocations } from './locations';
 import { newJobDraftKey, newJobDraftSchema, readSiteChoice, siteDraftKey, type NewJobDraft, type SiteChoice } from './siteDrafts';
 import { unfinishedDrafts } from './unfinishedDrafts';
 
-export type DocumentTable = 'cached_jobs' | 'cached_assets' | 'cached_sessions';
+export const documentTables = { job: 'cached_jobs', asset: 'cached_assets', session: 'cached_sessions' } as const;
+export type DocumentTable = typeof documentTables[keyof typeof documentTables];
 
 export type Cached<T> = T & { readonly _offline?: { savedAt: string; partial?: boolean } };
 
@@ -26,6 +27,7 @@ const matchLimit = 20;
 
 export type JobPage = { items: JobDetail[]; next_cursor?: string | null };
 export type VisitKey = readonly ['job' | 'session' | 'fix-record', string];
+export type RecordKey = VisitKey | readonly ['asset', string];
 
 export { cacheOwnerKey, pageImageBudgetBytes };
 
@@ -55,6 +57,7 @@ export class Cache {
     await this.store.transaction(async (db) => {
       if (!await ownsData(db, this.userId) || current?.() === false) return;
       await db.runAsync(`INSERT OR REPLACE INTO ${table} (id, payload_json, updated_at) VALUES (?, ?, ?)`, [id, JSON.stringify(payload), new Date().toISOString()]);
+      if (table === 'cached_assets') await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [`refused-unit:${id}`]);
     });
   }
 
@@ -74,7 +77,7 @@ export class Cache {
 
   /** A refused visit must not reappear from an older copy on the next
    * network failure. Keep unsent changes and any newer server receipt. */
-  async forgetVisit([kind, id]: VisitKey, startedAt: number): Promise<boolean> {
+  async forgetVisit([kind, id]: RecordKey, startedAt: number): Promise<boolean> {
     const cutoff = new Date(startedAt).toISOString();
     return this.store.transaction(async db => {
       if (!await ownsData(db, this.userId)) return false;
@@ -85,9 +88,14 @@ export class Cache {
         await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [key]);
         return true;
       }
-      const table = kind === 'job' ? 'cached_jobs' : 'cached_sessions';
+      const table = documentTables[kind];
       if (await db.getFirstAsync(`SELECT 1 FROM ${table} WHERE id = ? AND updated_at > ?`, [id, cutoff])) return false;
       await db.runAsync(`DELETE FROM ${table} WHERE id = ?`, [id]);
+      if (kind === 'asset') {
+        // A separately accessible job may still identify this unit. Do not
+        // reconstruct its history until the unit itself is available again.
+        await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [`refused-unit:${id}`, 'true']);
+      }
       if (kind !== 'job') return true;
       await db.runAsync("DELETE FROM cached_sessions WHERE json_extract(payload_json, '$.job_id') = ?", [id]);
       await db.runAsync("DELETE FROM sync_meta WHERE key GLOB 'doc:fix:*' AND json_extract(value, '$.payload.job_id') = ?", [id]);
@@ -114,9 +122,11 @@ export class Cache {
         'SELECT payload_json, updated_at FROM cached_assets WHERE id = ?', [id]);
       if (saved) {
         const unit = AssetDetailSchema.parse(JSON.parse(saved.payload_json));
+        if (unit.id !== id) return null;
         return { ...currentUnit(unit, await savedLocations(db, id)), history: unit.history, _offline: { savedAt: saved.updated_at } };
       }
 
+      if (await db.getFirstAsync('SELECT 1 FROM sync_meta WHERE key = ?', [`refused-unit:${id}`])) return null;
       const visits = await db.getAllAsync<{ payload_json: string; updated_at: string; cause: string | null; outcome: string | null }>(`
         SELECT j.payload_json, j.updated_at, json_extract(f.value, '$.payload.root_cause') AS cause,
           json_extract(f.value, '$.payload.outcome') AS outcome

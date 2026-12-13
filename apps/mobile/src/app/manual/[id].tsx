@@ -14,7 +14,7 @@ export default function Manual() {
   const source = jobId ? job : unit;
   const asset = jobId ? job.data?.asset : unit.data;
   const [download] = useLibraryPrefetch([asset?.id === id && !recordUnavailable(source.error) ? asset : null]);
-  if (source.isPending) return <Loading label="Loading manual" />;
+  if (source.isPending && !source.data) return <Loading label="Loading manual" />;
   if (!source.data || recordUnavailable(source.error)) {
     return <RecordUnavailable title="Manual not available" error={source.error} retry={() => void source.refetch()} />;
   }
