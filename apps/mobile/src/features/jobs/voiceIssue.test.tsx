@@ -5,6 +5,9 @@ import { Dimensions } from 'react-native';
 import { ApiError } from '@/api/errors';
 import StartDiagnosis from '@/app/job/[id]/start';
 
+const mockGuard = jest.fn();
+const mockAllow = jest.fn();
+const mockFocused = jest.fn(() => true);
 const mockStart = jest.fn();
 const mockPush = jest.fn();
 const mockCarry = jest.fn();
@@ -17,6 +20,8 @@ const mockClip = { uri: 'file:///issue.m4a', durationMs: 2000 };
 const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', site_name: 'Harbor View Dental', has_manuals: true, model_text: '48TC', manufacturer_text: 'Aurora' } };
 
 jest.mock('expo-router', () => ({
+  useIsFocused: () => mockFocused(),
+  usePreventRemove: (active: boolean, request: unknown) => { mockGuard(active, request); return mockAllow; },
   Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
   router: { push: (path: unknown) => mockPush(path), replace: (path: string) => mockReplace(path) },
 }));
@@ -56,6 +61,7 @@ jest.mock('react-native-reanimated', () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFocused.mockReturnValue(true);
   mockJob.asset.has_manuals = true;
   mockUpload.mockResolvedValue('clip-key');
   mockCarry.mockResolvedValue({ kind: 'ready' });
@@ -64,6 +70,51 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+it('keeps an edited symptom on Back until the technician chooses to discard it', async () => {
+  const repeat = jest.fn();
+  await render(<StartDiagnosis />);
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Stops after lunch');
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(true);
+  await act(async () => mockGuard.mock.calls.at(-1)?.[1]({ repeat }));
+  expect(screen.getByText('Discard changes to this issue?')).toBeVisible();
+  await fireEvent.press(screen.getByText('Keep editing'));
+  expect(screen.getByDisplayValue('Stops after lunch')).toBeVisible();
+  expect(repeat).not.toHaveBeenCalled();
+  await act(async () => mockGuard.mock.calls.at(-1)?.[1]({ repeat }));
+  await fireEvent.press(screen.getByText('Discard changes'));
+  expect(repeat).toHaveBeenCalledTimes(1);
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
+  expect(mockStart).not.toHaveBeenCalled();
+});
+
+it('protects a recording even when the words did not change and lets a confirmed diagnosis open', async () => {
+  mockTranscript.mockResolvedValueOnce({ text: mockJob.reported_fault, confidence: 0.99 });
+  await render(<StartDiagnosis />);
+  await fireEvent.press(screen.getByTestId('talk'));
+  await fireEvent.press(screen.getByText('Replace issue'));
+  expect(screen.getByDisplayValue(mockJob.reported_fault)).toBeVisible();
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(true);
+  await fireEvent.press(screen.getByTestId('start-session'));
+  expect(mockAllow).toHaveBeenCalledTimes(1);
+  expect(mockReplace).toHaveBeenCalledTimes(1);
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
+});
+
+it('only protects the visible issue and removes the warning when the text is restored', async () => {
+  await render(<StartDiagnosis />);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Frost on coil');
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(true);
+  mockFocused.mockReturnValue(false);
+  await screen.rerender(<StartDiagnosis />);
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
+  mockFocused.mockReturnValue(true);
+  await screen.rerender(<StartDiagnosis />);
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(true);
+  await fireEvent.changeText(screen.getByTestId('symptom'), mockJob.reported_fault);
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
+});
 
 it('keeps the full site beside the symptom when large text limits the navigation title', async () => {
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });

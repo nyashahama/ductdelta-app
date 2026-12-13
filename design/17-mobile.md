@@ -1070,6 +1070,10 @@ Show the full library match or recheck notice even at larger text sizes.
 On short screens, put the reported symptom ahead of decoration. When the
 full site name would be cut off by the navigation bar at large text sizes,
 show it above the symptom and use the header for the confirmation prompt.
+Before Back discards a changed symptom, photo or attached recording, let
+the technician keep editing or discard the changes. An unchanged screen
+closes directly. Never interrupt a confirmed start, a recovered start or
+completion of a manual report with this warning.
 If the technician edits the symptom and then chooses Close without diagnosis, carry the
 edited text into the manual repair draft for that job and unit, including
 offline. Ask before replacing different text in a saved draft. Retain the

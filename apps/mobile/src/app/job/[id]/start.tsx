@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 
@@ -21,7 +21,7 @@ import { ManualHelp } from '@/features/library/ManualHelp';
 import { cardEvent } from '@/features/session/events';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField } from '@/ui';
+import { Banner, Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 
@@ -50,9 +50,43 @@ export default function StartDiagnosis() {
   const [confirmed, setConfirmed] = useState<string | null>(null);
   const { query, view, blocked } = useJobScreen(id, stage === 'idle' ? 'start' : undefined);
   useEffect(() => () => active.current?.abort(), []);
+  const focused = useIsFocused();
+  const toast = useToast();
+  const [exit, setExit] = useState<{ repeat: () => void } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const unitChanged = conflict || (!!confirmed && view?.job.asset_id !== confirmed);
+  const hasMedia = !!audioKey || photos.length > 0;
+  const edited = hasMedia || (symptom !== null && symptom.trim() !== (view?.job.reported_fault ?? '').trim());
+  // A report can close the job above this form. Only the visible issue
+  // should ask about unsent changes, while the technician still has access.
+  const protect = focused && !!view && !unitChanged && !leaving && (edited || stage !== 'idle');
+  const allowExit = usePreventRemove(protect, ({ repeat }) => {
+    if (camera) return setCamera(false);
+    if (active.current) {
+      toast(stage === 'opening' ? 'Saving the symptom. Wait for confirmation.' : 'Starting the diagnosis. Wait for confirmation.', 'info');
+      return;
+    }
+    if (handoff) return setHandoff(null);
+    Keyboard.dismiss();
+    setExit({ repeat });
+  });
+
+  function openSession(sessionId: string) {
+    setLeaving(true);
+    allowExit();
+    router.replace({ pathname: '/session/[id]', params: { id: sessionId } });
+  }
+
+  function discard() {
+    if (!exit || active.current) return;
+    setLeaving(true);
+    setExit(null);
+    exit.repeat();
+  }
+
   if (!view) return blocked;
   const job = view.job;
-  if (conflict || (confirmed && job.asset_id !== confirmed)) {
+  if (unitChanged) {
     return (
       <Screen topInset={false}>
         <Banner tone="unverified" title="Check the equipment">
@@ -107,7 +141,7 @@ export default function StartDiagnosis() {
       void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
       void queryClient.invalidateQueries({ queryKey: ['jobs'] });
       haptics.success();
-      router.replace({ pathname: '/session/[id]', params: { id: session.id } });
+      openSession(session.id);
     } catch (e) {
       if (controller.signal.aborted) return;
       if (submitted && e instanceof ApiError && e.status === 409) {
@@ -121,7 +155,7 @@ export default function StartDiagnosis() {
         if (fresh.isSuccess && !visit?._offline && visit?.asset_id === assetId && session?.job_id === job.id &&
           (session.status === 'active' || session.status === 'concluded')) {
           void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-          router.replace({ pathname: '/session/[id]', params: { id: session.id } });
+          openSession(session.id);
           return;
         }
         setError(describeError(e));
@@ -238,6 +272,15 @@ export default function StartDiagnosis() {
         </Text>
         {error ? <Banner tone="danger">{error}</Banner> : null}
       </Screen>
+      <Sheet visible={!!exit} onClose={() => setExit(null)} title="Discard changes to this issue?"
+        footer={<>
+          <Button label="Keep editing" size="large" block onPress={() => setExit(null)} />
+          <Button label="Discard changes" variant="danger" block onPress={discard} />
+        </>}>
+        <Text>{hasMedia
+          ? 'You’ll lose the changes and attachments added here. The original job will stay as it is.'
+          : 'You’ll lose the changes to the symptom. The original job will stay as it is.'}</Text>
+      </Sheet>
       <Sheet visible={!!handoff} onClose={() => setHandoff(null)}
         title={previous ? 'Which symptom should the report use?' : handoff === 'media' ? 'Continue without attachments?' :
           handoff === 'changed' ? 'Check the previous draft' : 'Could not save the symptom'}>
