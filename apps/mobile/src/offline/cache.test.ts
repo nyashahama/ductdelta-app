@@ -62,6 +62,92 @@ async function setup() {
   return cache;
 }
 
+const sensor = {
+  id: 'inlet', part_number: '003-420', description: 'Inlet sensor',
+  document_id: page(1).document_id, document_title: page(1).document_title, page_id: page(1).id, page_number: 1,
+};
+
+describe('Saved manual parts', () => {
+  it('keeps an exact part first through paging and applies page, manual, model and user filters', async () => {
+    const cache = await setup();
+    const partial = Array.from({ length: 124 }, (_, n) => ({
+      ...sensor, id: 'suffix-' + n, part_number: '0-' + n + '-003-420',
+    }));
+    await cache.putLibrary('tech', model, [page(1)], [], [...partial, sensor]);
+    const first = await cache.searchOffline('003-420', model);
+    expect(first.parts[0]).toEqual(sensor);
+    expect(first.pages).toEqual([]); // No part numbers in the extracted page text.
+    expect(first.next).toBe(20);
+    const last = await cache.searchOffline('SENSOR', model, 'procedure', { documentId: sensor.document_id, offset: 120 });
+    expect(last.parts).toHaveLength(5);
+    expect(last.next).toBeUndefined();
+    expect((await cache.searchOffline('003-420', 'other')).parts).toEqual([]);
+    expect((await cache.searchOffline('003-420', model, 'wiring')).parts).toEqual([]);
+    expect((await cache.searchOffline('003-420', model, null, { documentId: 'other' })).parts).toEqual([]);
+    expect((await cache.searchOffline('%')).parts).toEqual([]);
+    await cache.putMeta('owner_user_id', 'second');
+    expect((await cache.searchOffline('003-420')).parts).toEqual([]);
+  });
+
+  it('respects a shared page, replacements and page withdrawal', async () => {
+    const cache = await setup();
+    await cache.putLibrary('tech', model, [page(1)], [], [sensor]);
+    await cache.putLibrary('tech', 'second', [page(1)], [], [sensor]);
+    await cache.putLibrary('tech', model, [], []);
+    expect((await cache.searchOffline('sensor', model)).parts).toEqual([]);
+    expect((await cache.searchOffline('sensor', 'second')).parts).toEqual([sensor]);
+    await cache.putLibrary('tech', 'second', [page(1)], [], []);
+    expect((await cache.searchOffline('sensor')).parts).toEqual([]);
+    await cache.putLibrary('tech', 'second', [page(1)], [], [sensor]);
+    await cache.forgetPage(sensor.page_id);
+    expect((await cache.searchOffline('sensor')).parts).toEqual([]);
+    expect(await cache.db.getAllAsync('SELECT id FROM cached_parts', [])).toEqual([]);
+  });
+
+  it('keeps the last complete index after an interrupted refresh', async () => {
+    const cache = await setup();
+    await cache.putLibrary('tech', model, [page(1)], [], [sensor]);
+    await cache.db.execAsync(`CREATE TRIGGER full_disk BEFORE INSERT ON cached_parts
+      BEGIN SELECT RAISE(ABORT, 'test disk full'); END`);
+    await expect(cache.putLibrary('tech', model, [page(1, 'Replacement')], [], [sensor])).rejects.toThrow('disk full');
+    expect((await cache.searchOffline('sensor', model)).parts).toEqual([sensor]);
+    expect((await cache.page(page(1).id))?.text).toBe(page(1).text);
+  });
+
+  it('refreshes a legacy download once without throwing away its scans or draft', async () => {
+    const db = nodeDatabase();
+    await db.execAsync(migrations.slice(0, 4).join('') + 'PRAGMA user_version = 4;');
+    const cache = new Cache(new LocalStore(db), 'tech');
+    await cache.putMeta('owner_user_id', 'tech');
+    await cache.putMeta('draft:test', { text: 'Carry over' });
+    await db.runAsync('INSERT INTO sync_meta (key, value) VALUES (?, ?)', [
+      'manual:tech:' + model, JSON.stringify({ count: 1, refreshed: Date.now() }),
+    ]);
+    await db.runAsync('INSERT INTO cached_pages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+      page(1).id, sensor.document_id, model, 'Manual', 1, 'parts', 'Saved text', '[]', 'file:///page.png', 16, '2026-12-13',
+    ]);
+    await db.runAsync('INSERT INTO cached_model_pages VALUES (?, ?)', [model, page(1).id]);
+    const scans = () => new Set(['file:///page.png']);
+    expect(await cache.recentLibrary(model, scans)).toBe(true);
+    await migrate(db);
+    expect(await cache.recentLibrary(model, scans)).toBe(false);
+    expect(await cache.page(page(1).id)).toMatchObject({ text: 'Saved text', image_url: 'file:///page.png' });
+    expect(await cache.getMeta('draft:test')).toEqual({ text: 'Carry over' });
+    await cache.putLibrary('tech', model, [page(1)], [], [sensor]);
+    expect(await cache.recentLibrary(model, scans)).toBe(true);
+    expect((await cache.searchOffline('003-420', model)).parts).toEqual([sensor]);
+  });
+
+  it('removes the index on account change and ignores a late download', async () => {
+    const cache = await setup();
+    await cache.putLibrary('tech', model, [page(1)], [], [sensor]);
+    await wipeTenantData(new LocalStore(cache.db), null);
+    await cache.putMeta('owner_user_id', 'another');
+    await cache.putLibrary('tech', model, [page(1)], [], [sensor]);
+    expect(await cache.db.getAllAsync('SELECT id FROM cached_parts', [])).toEqual([]);
+  });
+});
+
 describe('Cache library', () => {
   it('shows the exact saved code before the 20-result cutoff, even with a lower-case query', async () => {
     const cache = await setup();
@@ -83,7 +169,7 @@ describe('Cache library', () => {
     const matches = await cache.searchOffline('fan', model, 'wiring');
     expect(matches.pages.map(p => p.id)).toEqual([wiring.id]);
     expect(matches.faultCodes).toEqual([diagramCode]);
-    expect(await cache.searchOffline('fan', model, 'parts')).toEqual({ pages: [], faultCodes: [] });
+    expect(await cache.searchOffline('fan', model, 'parts')).toEqual({ pages: [], parts: [], faultCodes: [] });
   });
 
   it('continues into later saved manuals and codes without repeating the first twenty', async () => {
@@ -106,7 +192,7 @@ describe('Cache library', () => {
     expect(specific.faultCodes).toEqual([codes.at(-1)]);
     expect((await cache.searchOffline('fan', 'wrong', null, { documentId: 'z' })).pages).toEqual([]);
     await cache.putMeta('owner_user_id', 'another tech');
-    expect(await cache.searchOffline('fan', model, null, { offset: first.next })).toEqual({ pages: [], faultCodes: [] });
+    expect(await cache.searchOffline('fan', model, null, { offset: first.next })).toEqual({ pages: [], parts: [], faultCodes: [] });
   });
 
   it('offers further results if only the code list continues, but stops at an exact boundary', async () => {
@@ -183,7 +269,7 @@ describe('Cache library', () => {
     expect(await previous.getDoc('jobs:me')).toBeNull();
     expect(await previous.get('cached_jobs', 'new')).toBeNull();
     expect(await previous.page(page(1).id)).toBeNull();
-    expect(await previous.searchOffline('E4')).toEqual({ faultCodes: [], pages: [] });
+    expect(await previous.searchOffline('E4')).toEqual({ faultCodes: [], parts: [], pages: [] });
     expect(await previous.listSavedPages()).toEqual([]);
     expect(await previous.pageCount()).toBe(0);
     expect(await current.pageCount()).toBe(1);
@@ -243,7 +329,7 @@ describe('Cache library', () => {
     const evicted = await cache.putLibrary('tech', model, [remaining], []);
     expect(await cache.page(retired.id)).toBeNull();
     expect(evicted).toEqual(['file:///old']);
-    expect(await cache.searchOffline('retired')).toEqual({ pages: [], faultCodes: [] });
+    expect(await cache.searchOffline('retired')).toEqual({ pages: [], parts: [], faultCodes: [] });
     expect((await cache.page(page(1).id))?.image_url).toBe('file:///shared');
     expect((await cache.searchOffline('E4')).faultCodes).toHaveLength(1);
     // Same page, but the corrected publication no longer contains E4.

@@ -118,4 +118,15 @@ export const migrations: readonly string[] = [
   -- A link can outlive the site/asset cache. This summary never goes on the wire.
   ALTER TABLE outbox_mutations ADD COLUMN unit_preview_json TEXT;
   `,
+  `
+  CREATE TABLE cached_parts (
+    id          TEXT PRIMARY KEY,
+    page_id     TEXT NOT NULL REFERENCES cached_pages(id) ON DELETE CASCADE,
+    part_number TEXT NOT NULL,
+    description TEXT NOT NULL
+  );
+  CREATE INDEX cached_parts_page ON cached_parts (page_id);
+  -- Refresh the index on the next automatic check, keeping every saved scan.
+  DELETE FROM sync_meta WHERE key GLOB 'manual:*';
+  `,
 ];

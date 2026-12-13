@@ -304,7 +304,15 @@ CREATE TABLE cached_fault_codes (
 );
 CREATE INDEX cached_fc_lookup ON cached_fault_codes (equipment_model_id, code);
 
--- A saved page or fault-code citation can belong to multiple equipment models.
+CREATE TABLE cached_parts (
+  id          TEXT PRIMARY KEY,
+  page_id     TEXT NOT NULL REFERENCES cached_pages(id) ON DELETE CASCADE,
+  part_number TEXT NOT NULL,
+  description TEXT NOT NULL
+);
+CREATE INDEX cached_parts_page ON cached_parts (page_id);
+
+-- A saved page and its references can belong to multiple equipment models.
 CREATE TABLE cached_model_pages (
   equipment_model_id TEXT NOT NULL,
   page_id TEXT NOT NULL,
@@ -1284,7 +1292,13 @@ type for online results, saved pages and temporary outages. Filter by the
 source page before limiting results. Put an exact saved fault code ahead
 of partial matches, ignoring case. Let the technician clear the page
 type without losing the search. From saved results, load up to 20 fault
-codes and 20 matching pages per batch. Indicate when more are available.
+codes, 20 parts and 20 matching pages per batch. Indicate when more are
+available. Search part numbers and descriptions even where the page text
+omits the number. Put exact part numbers before partial part matches.
+Show the description and open the cited page as in live search.
+Check that each downloaded part belongs to the referenced document and
+page before replacing the saved index. Keep previously saved text and
+scans on upgrade. Refresh the index at the next automatic download.
 Append the next batch on request. Keep earlier matches usable after a
 failed read and allow a retry. If several manuals are saved, allow search
 within one of them, including manuals outside today's assignments when no

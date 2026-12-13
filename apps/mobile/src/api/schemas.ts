@@ -394,7 +394,15 @@ export const PrefetchSchema = z.object({
   equipment_model_id: id.optional(),
   fault_codes: z.array(FaultCodeSchema).default([]),
   pages: z.array(PageSchema).default([]),
-});
+  parts: z.array(PartSchema).default([]),
+}).refine(({ pages, parts }) => {
+  if (!parts.length) return true;
+  const citations = new Map(pages.map(page => [page.id, page]));
+  return parts.every(part => {
+    const page = citations.get(part.page_id);
+    return page?.document_id === part.document_id && page.number === part.page_number;
+  });
+}, 'A part does not match a downloaded manual page.');
 
 export const ProblemSchema = z.object({
   type: z.string().optional(),

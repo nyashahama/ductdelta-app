@@ -147,6 +147,29 @@ it('opens the numbered page from the chosen manual without mounting both books',
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: '1-30' } });
 });
 
+it('opens the saved page from a part whose number is missing in the page text', async () => {
+  mockOnline = false;
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const manual = { document_id: 'm', document_title: 'AR-48' };
+  await mockCache.putLibrary('tech', 'model', [{
+    ...manual, id: 'catalogue', number: 6, kind: 'parts', text: 'Components', warnings: [], image_url: '',
+  }], [], [{
+    ...manual, id: 'inlet', page_id: 'catalogue', page_number: 6, part_number: '003-420', description: 'Inlet sensor',
+  }]);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
+  await render(
+    <QueryClientProvider client={client}>
+      <LibraryContent todaysModels={[{ id: 'model', label: 'Aurora Comfort AR-48' }]} />
+    </QueryClientProvider>
+  );
+  await fireEvent.changeText(screen.getByTestId('library-search'), '003-420');
+  const result = await screen.findByRole('button', { name: '003-420, page 6' });
+  expect(screen.getByText('Inlet sensor')).toBeVisible();
+  await fireEvent.press(result);
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'catalogue' } });
+});
+
 it('keeps a saved fault actionable above the keyboard and restores its details when typing ends', async () => {
   mockOnline = false;
   mockTyping = true;

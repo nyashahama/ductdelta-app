@@ -21,7 +21,7 @@ import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 import { ManualHelp } from './ManualHelp';
 import { groupManuals, ManualTools, SavedManualFilter, type ManualChoice } from './ManualTools';
 import { PageTypeFilter, pageTypeLabels } from './PageTypeFilter';
-import { FaultCodeRow, openPage, ReferenceRow, useCompactReferences } from './ReferenceRows';
+import { FaultCodeRow, openPage, PartRow, ReferenceRow, useCompactReferences } from './ReferenceRows';
 import { savedMatches, type SavedMatch } from './savedMatches';
 import { useSavedPageCount } from './savedPages';
 
@@ -278,9 +278,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           ) : null}
           {resultCount === 0 && onlineMatches && !kind ? <ManualHelp /> : null}
           {onlineMatches?.fault_codes.map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
-          {onlineMatches?.parts.map((part) => (
-            <ReferenceRow compact={compact} key={part.id} id={part.page_id} label={part.part_number} number={part.page_number} source={part.document_title} detail={part.description} icon="layers-outline" />
-          ))}
+          {onlineMatches?.parts.map(part => <PartRow compact={compact} key={part.id} part={part} />)}
           {onlineMatches?.hits.map((page) => (
             <ReferenceRow compact={compact} key={page.page_id} id={page.page_id} label={page.document_title} number={page.number} detail={page.snippet} icon={referenceIcon(page.kind)} />
           ))}
@@ -356,6 +354,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         ListHeaderComponent={header}
         renderItem={({ item }) => {
           if ('code' in item) return <FaultCodeRow compact={compact} brief={typing} code={item.code} />;
+          if ('part' in item) return <PartRow compact={compact} part={item.part} />;
           if ('hit' in item) return (
             <>
               {item.heading && <Text variant="title3" style={styles.pagesHeading}>Saved pages</Text>}

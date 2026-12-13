@@ -4,7 +4,7 @@
  * when there is not.
  */
 import { ApiError, NetworkError, retryableRead } from '@/api/errors';
-import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDetail, type FaultCode, type JobDetail, type Page, type Site } from '@/api/schemas';
+import { AssetDetailSchema, JobDetailSchema, JobSchema, type Asset, type AssetDetail, type FaultCode, type JobDetail, type Page, type Part, type Site } from '@/api/schemas';
 
 import { cacheOwnerKey, ownsData, type BindValue, type LocalStore } from './database';
 import { remember, savedAssets, savedSites } from './directory';
@@ -22,7 +22,7 @@ export type Cached<T> = T & { readonly _offline?: { savedAt: string; partial?: b
 export type SavedPageSummary = Pick<Page, 'id' | 'document_id' | 'document_title' | 'number' | 'kind'> & { has_scan: 0 | 1 };
 
 export type SavedHit = Pick<Page, 'id' | 'document_title' | 'number'> & { snippet: string };
-type SavedMatches = { faultCodes: FaultCode[]; pages: SavedHit[]; next?: number };
+export type SavedMatches = { faultCodes: FaultCode[]; parts: Part[]; pages: SavedHit[]; next?: number };
 type SearchWindow = { documentId?: string | null; offset?: number };
 const matchLimit = 20;
 
@@ -337,7 +337,7 @@ export class Cache {
   }
 
   /** Returns the image files retired by this refresh, or null after an account change. */
-  async putLibrary(userId: string, equipmentModelId: string, pages: Page[], faultCodes: FaultCode[]): Promise<string[] | null> {
+  async putLibrary(userId: string, equipmentModelId: string, pages: Page[], faultCodes: FaultCode[], parts: Part[] = []): Promise<string[] | null> {
     const now = new Date().toISOString();
     return this.store.transaction(async (db) => {
       // A response can arrive after sign-out. Check ownership in the write transaction.
@@ -353,6 +353,10 @@ export class Cache {
       await db.runAsync(`DELETE FROM cached_fault_codes
         WHERE page_id IN (SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?)
            OR page_id NOT IN (SELECT page_id FROM cached_model_pages)`, [equipmentModelId]);
+      // Replace the complete part index of each refreshed page. Retiring
+      // a page also removes its parts through the foreign key.
+      await db.runAsync(`DELETE FROM cached_parts
+        WHERE page_id IN (SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?)`, [equipmentModelId]);
       const retired = await db.getAllAsync<{ local_image_uri: string | null }>(
         'DELETE FROM cached_pages WHERE id NOT IN (SELECT page_id FROM cached_model_pages) RETURNING local_image_uri', []);
       // Bound native round trips without binding more than 900 parameters
@@ -367,6 +371,14 @@ export class Cache {
              document_title = excluded.document_title, kind = excluded.kind, number = excluded.number`,
           batch.flatMap(page => [page.id, page.document_id, equipmentModelId, page.document_title, page.number,
             page.kind, page.text, JSON.stringify(page.warnings), now]),
+        );
+      }
+      for (let offset = 0; offset < parts.length; offset += batchSize) {
+        const batch = parts.slice(offset, offset + batchSize);
+        await db.runAsync(
+          `INSERT INTO cached_parts (id, page_id, part_number, description)
+           VALUES ${batch.map(() => '(?, ?, ?, ?)').join(', ')}`,
+          batch.flatMap(part => [part.id, part.page_id, part.part_number, part.description]),
         );
       }
       for (let offset = 0; offset < faultCodes.length; offset += batchSize) {
@@ -556,28 +568,40 @@ export class Cache {
     }));
   }
 
-  /** Page codes and text separately so a long list of similar codes never
-   * hides the first page match. One extra row tells us whether to continue. */
+  /** Page codes, parts and text independently so a long list in one
+   * category never hides a match in another. */
   async searchOffline(
     q: string, modelId: string | null = null, kind: Page['kind'] | null = null, window: SearchWindow = {},
   ): Promise<SavedMatches> {
     const { documentId = null, offset = 0 } = window;
     const term = q.trim();
     if (!term) {
-      return { faultCodes: [], pages: [] };
+      return { faultCodes: [], parts: [], pages: [] };
     }
     const modelPages = 'SELECT page_id FROM cached_model_pages WHERE equipment_model_id = ?';
     const codes = await this.readFaultCodes(modelId, term, kind, window);
+    const like = containsText(term);
+    const parts = await this.all<Part>(
+      `SELECT r.*, p.document_id, p.document_title, p.number AS page_number
+       FROM cached_parts r JOIN cached_pages p ON p.id = r.page_id
+       WHERE (r.part_number LIKE ? ESCAPE '\\' OR r.description LIKE ? ESCAPE '\\')
+       AND (? IS NULL OR p.id IN (${modelPages})) AND (? IS NULL OR p.kind = ?)
+       AND (? IS NULL OR p.document_id = ?)
+       ORDER BY (r.part_number = ? COLLATE NOCASE) DESC, r.part_number COLLATE NOCASE,
+         p.document_title, p.number, r.id LIMIT ? OFFSET ?`,
+      [like, like, modelId, modelId, kind, kind, documentId, documentId, term, matchLimit + 1, offset],
+    );
     const pages = await this.all<{ id: string; document_title: string; number: number; text: string }>(
       `SELECT id, document_title, number, text FROM cached_pages WHERE text LIKE ? ESCAPE '\\'
        AND (? IS NULL OR id IN (${modelPages})) AND (? IS NULL OR kind = ?)
        AND (? IS NULL OR document_id = ?)
        ORDER BY document_title, document_id, number, id LIMIT ? OFFSET ?`,
-      [containsText(term), modelId, modelId, kind, kind, documentId, documentId, matchLimit + 1, offset],
+      [like, modelId, modelId, kind, kind, documentId, documentId, matchLimit + 1, offset],
     );
     return {
-      next: codes.length > matchLimit || pages.length > matchLimit ? offset + matchLimit : undefined,
+      next: codes.length > matchLimit || parts.length > matchLimit || pages.length > matchLimit ? offset + matchLimit : undefined,
       faultCodes: codes.slice(0, matchLimit),
+      parts: parts.slice(0, matchLimit),
       pages: pages.slice(0, matchLimit).map((p) => ({ id: p.id, document_title: p.document_title, number: p.number, snippet: snippet(p.text, term) })),
     };
   }

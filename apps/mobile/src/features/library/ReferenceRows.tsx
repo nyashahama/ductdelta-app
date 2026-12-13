@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { memo } from 'react';
 import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import type { FaultCode } from '@/api/schemas';
+import type { FaultCode, Part } from '@/api/schemas';
 import { color, Icon, type IconName, PressableScale, space, Text } from '@/ui';
 
 export function useCompactReferences() {
@@ -42,6 +42,13 @@ export const ReferenceRow = memo(function ReferenceRow({ id, label, number, icon
     </PressableScale>
   );
 });
+
+export function PartRow({ part, compact }: { part: Part; compact: boolean }) {
+  return (
+    <ReferenceRow compact={compact} id={part.page_id} label={part.part_number} number={part.page_number}
+      source={part.document_title} detail={part.description} icon="layers-outline" />
+  );
+}
 
 export function FaultCodeRow({ code, compact, brief = false }: { code: FaultCode; compact: boolean; brief?: boolean }) {
   return (

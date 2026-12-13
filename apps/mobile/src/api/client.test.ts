@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 import { ApiClient } from './client';
-import { endpointCatalog, listJobs, searchLibrary, signOut } from './endpoints';
+import { endpointCatalog, listJobs, prefetchLibrary, searchLibrary, signOut } from './endpoints';
 import { ApiError, ContractError, NetworkError } from './errors';
 
 function setup(fetcher: (url: string, init: RequestInit) => Promise<unknown>) {
@@ -20,6 +20,19 @@ function setup(fetcher: (url: string, init: RequestInit) => Promise<unknown>) {
 function reply(status: number, body = '{}') {
   return { status, ok: status >= 200 && status < 300, headers: new Headers(), text: async () => body };
 }
+
+it('only accepts offline parts with a matching page from this download', async () => {
+  const page = { id: 'p', document_id: 'm', document_title: 'Manual', kind: 'parts', number: 6, image_url: '', text: '', warnings: [] };
+  const part = { id: 'part', part_number: '003-420', description: 'Sensor', document_id: 'm', document_title: 'Manual', page_id: 'p', page_number: 6 };
+  const answers = [undefined, [{ ...part, page_id: 'other' }], [{ ...part, page_number: 8 }],
+    [{ ...part, document_id: 'other' }], [part]];
+  const { api } = setup(async () => reply(200, JSON.stringify({ pages: [page], fault_codes: [], parts: answers.shift() })));
+  const download = () => prefetchLibrary(api, ['unit']);
+  // An older server still supplies usable pages and codes.
+  await expect(download()).resolves.toMatchObject({ pages: [page], parts: [] });
+  for (let i = 0; i < 3; i++) await expect(download()).rejects.toBeInstanceOf(ContractError);
+  await expect(download()).resolves.toMatchObject({ parts: [part] });
+});
 
 it('shows manual results only for the requested model, including after a server change', async () => {
   const answers = [undefined, 'other', 'current', undefined];

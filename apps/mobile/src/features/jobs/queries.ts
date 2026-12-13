@@ -201,7 +201,7 @@ function manualQuery(api: ApiClient, cache: Cache, userId: string, model: string
       const bundle = await prefetchLibrary(api, [id], signal);
       // The unit may have been corrected since this phone saved the job.
       if (bundle.equipment_model_id !== model) return 'changed';
-      const retired = await cache.putLibrary(userId, model, bundle.pages, bundle.fault_codes);
+      const retired = await cache.putLibrary(userId, model, bundle.pages, bundle.fault_codes, bundle.parts);
       if (!retired) return null;
       deletePageImages(retired);
       for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
