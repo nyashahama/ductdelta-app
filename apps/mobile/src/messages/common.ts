@@ -95,4 +95,9 @@ export const commonText = {
   reviewConclusion: 'Review conclusion',
   openedLabel: 'Opened',
   repairDraft: 'Repair draft',
+  viewServiceReport: 'View service report',
+  today: 'Today',
+  history: 'History',
+  checkingAccess: 'Checking access',
+  viewVisit: 'View visit',
 } as const;

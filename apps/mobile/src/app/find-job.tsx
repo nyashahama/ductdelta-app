@@ -15,6 +15,7 @@ import { savedVisits, visitResults } from '@/features/jobs/jobSearch';
 import { useListedJob } from '@/features/jobs/queries';
 import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { assetText, commonText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { useListAccess } from '@/offline/useListAccess';
@@ -89,8 +90,7 @@ export default function FindJob() {
   const showingMatches = checking && !!matches.length;
   const loading = !settled || !local.loaded ||
     (offline ? saved.isPending : !!term && lookup.isPending && !showingMatches);
-  const count = `${matches.length}${lookup.hasNextPage ? '+' : ''}`;
-  const matchLabel = matches.length === 1 && !lookup.hasNextPage ? '1 matching job' : count + ' matching jobs';
+  const matchLabel = jobText.matches(matches.length, lookup.hasNextPage);
   if (local.failed) return <StorageUnavailable retry={local.retry} />;
   if (offline && saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
 
@@ -100,31 +100,31 @@ export default function FindJob() {
   const dates = searchVisitDates(results, clock);
   return (
     <View style={styles.root}>
-      <TopBar title={scope === 'anyone' ? 'Search team jobs' : 'Search jobs'} />
+      <TopBar title={scope === 'anyone' ? jobText.searchTeam : jobText.searchJobs} />
       <View style={styles.content}>
-        <SearchField input={input} label="Search jobs" placeholder={width / fontScale < 320 ? 'Site or serial' : 'Site, work order or fault'} testID="job-search"
+        <SearchField input={input} label={jobText.searchJobs} placeholder={width / fontScale < 320 ? assetText.unitHint : jobText.searchHint} testID="job-search"
           autoFocus value={search} maxLength={equipmentSearchLimit} onChange={setSearch} />
         <FlatList data={results} keyExtractor={item => item.id}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={[styles.list, compact && styles.compactList]}
           ListHeaderComponent={<>
             {!offline && !failed && !loading && matches.length > 0 && <ResultsHeading variant="subhead" tone="secondary"
-              title={showingMatches ? 'Searching saved jobs' : matchLabel} checking={showingMatches} />}
-            {offline && !online && <ResultsHeading title="Offline · Saved jobs" variant="subhead" tone="secondary" checking={false} />}
-            {offline && online && <Banner tone="offline" title="Searching saved jobs"
-              action={<Button label="Try again" variant="secondary" onPress={() => void lookup.refetch()} />}>
-              Only visits saved on this phone are available.
+              title={showingMatches ? jobText.searchingSaved : matchLabel} checking={showingMatches} />}
+            {offline && !online && <ResultsHeading title={jobText.savedOffline} variant="subhead" tone="secondary" checking={false} />}
+            {offline && online && <Banner tone="offline" title={jobText.searchingSaved}
+              action={<Button label={commonText.tryAgain} variant="secondary" onPress={() => void lookup.refetch()} />}>
+              {jobText.savedOnly}
             </Banner>}
-            {settled && access.refusal && lookup.isFetching ? <Loading label="Checking access" /> :
-              failed && <Banner tone="danger" title="Could not search jobs"
-                action={online ? <Button label="Try again" variant="ghost" onPress={() => void lookup.refetch()} /> : undefined}>
+            {settled && access.refusal && lookup.isFetching ? <Loading label={commonText.checkingAccess} /> :
+              failed && <Banner tone="danger" title={jobText.searchFailed}
+                action={online ? <Button label={commonText.tryAgain} variant="ghost" onPress={() => void lookup.refetch()} /> : undefined}>
                 {describeError(access.refusal ?? lookup.error)}
               </Banner>}
           </>}
-          ListEmptyComponent={failed ? undefined : loading ? <Loading label="Searching jobs" /> : !term ?
-            <Text tone="secondary">Find current and past visits by site, address, work order, fault, make, model or serial number.</Text> :
-            <EmptyState icon="magnify" title="No matching jobs" message={offline ? 'Try another search or reconnect to search all jobs.' : 'Try a shorter name or part of the serial number.'} />}
+          ListEmptyComponent={failed ? undefined : loading ? <Loading label={jobText.searching} /> : !term ?
+            <Text tone="secondary">{jobText.searchHelp}</Text> :
+            <EmptyState icon="magnify" title={jobText.noMatches} message={offline ? jobText.retrySaved : jobText.shorterTerm} />}
           ListFooterComponent={!offline && !failed && !loading && lookup.hasNextPage ?
-            <Button label={lookup.isFetchNextPageError ? 'Retry loading more jobs' : 'Load more jobs'} variant="quiet"
+            <Button label={lookup.isFetchNextPageError ? jobText.retryMore : jobText.loadMore} variant="quiet"
               loading={lookup.isFetchingNextPage} onPress={() => void lookup.fetchNextPage()} /> : undefined}
           renderItem={({ item }) => <Match job={item} term={term} date={dates.get(item.id)!} />} />
       </View>

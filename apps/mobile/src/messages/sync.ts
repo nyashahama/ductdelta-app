@@ -148,4 +148,5 @@ export const syncText = {
   savedHereShort: 'Saved here',
   view: 'View sync',
   waitingOperation: (operation: string) => `${operation} · Waiting to send`,
+  status: 'Sync status',
 } as const;

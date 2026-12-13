@@ -2,6 +2,7 @@ import { ApiError, recordUnavailable } from '@/api/errors';
 import type { JobDetail, Session, SessionWithEvents, User } from '@/api/schemas';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession } from '@/features/session/model';
+import { jobText } from '@/messages';
 import { parseBody, UnitPreviewSchema, type OutboxRow, type UnitPreview } from '@/offline/outbox';
 
 type Visit = Pick<JobDetail, 'id' | 'session'>;
@@ -61,7 +62,7 @@ export function pendingUnits(rows: OutboxRow[]): Map<string, PendingAsset> {
     const preview = row.unit_preview_json
       ? UnitPreviewSchema.safeParse(parseBody({ body_json: row.unit_preview_json })) : null;
     const unit = preview?.success && preview.data.id === id ? preview.data : created.get(id);
-    units.set(job, { ...(unit ?? { id, manufacturer_text: 'Selected unit', model_text: '' }), pending: true });
+    units.set(job, { ...(unit ?? { id, manufacturer_text: jobText.selectedUnit, model_text: '' }), pending: true });
   }
   return units;
 }
