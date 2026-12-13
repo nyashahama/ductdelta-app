@@ -17,3 +17,4 @@ export { syncText } from './sync';
 export { timeText } from './time';
 export { updateText } from './update';
 export { visitText } from './visit';
+export { voiceText } from './voice';

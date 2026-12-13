@@ -17,6 +17,8 @@ import {
   type TechEventInput,
 } from '@/api/schemas';
 
+import { commonText, jobText, syncText, visitText } from '@/messages';
+
 export type Response =
   | { kind: 'reading'; seq: number; quantity: Quantity }
   | { kind: 'answer'; seq: number; choice?: string; text?: string }
@@ -315,22 +317,22 @@ export function answersCurrentCard(event: TechEventInput, card: Pick<StoredStepC
 /** Day can preview only the card that is still awaiting the technician. */
 export function visitPreview(view: SessionView, online: boolean) {
   if (view.position === 'closed') {
-    return { card: null, title: 'Visit ended', detail: 'Open the job to see the latest details.', action: 'View job' };
+    return { card: null, title: visitText.endedLabel, detail: visitText.latestJob, action: commonText.viewJob };
   }
   if (view.position === 'concluded' && view.conclusion) {
     return { card: view.awaiting, title: view.conclusion.cause,
-      detail: 'Check the findings before closing the job.', action: view.accepted ? 'Review repair' : 'Review conclusion' };
+      detail: visitText.reviewPrompt, action: view.accepted ? commonText.reviewRepair : commonText.reviewConclusion };
   }
   if (view.position === 'card' && view.awaiting) {
-    return { card: view.awaiting, title: view.awaiting.title, detail: 'Open the step for instructions and sources.', action: 'Continue visit' };
+    return { card: view.awaiting, title: view.awaiting.title, detail: visitText.openStep, action: jobText.continueVisit };
   }
   if (view.waitingToSend) {
-    return { card: null, title: 'Saved on this phone', detail: 'The next check will start when the server receives your answer.', action: 'View visit' };
+    return { card: null, title: syncText.savedOnPhone, detail: visitText.queuedNext, action: commonText.viewVisit };
   }
   if (view.pending) {
     return online
-      ? { card: null, title: 'Waiting for the next step', detail: 'Open the visit to check progress or add a note.', action: 'Check progress' }
-      : { card: null, title: 'Waiting for a connection', detail: 'Your next step needs a connection. You can still review this visit.', action: 'View visit' };
+      ? { card: null, title: visitText.waitingStep, detail: visitText.addWhileWaiting, action: visitText.checkProgress }
+      : { card: null, title: commonText.waitingConnection, detail: visitText.offlineStep, action: commonText.viewVisit };
   }
-  return { card: null, title: 'Next step unavailable', detail: 'Review the visit, try again or record what you found.', action: 'View visit' };
+  return { card: null, title: visitText.nextUnavailable, detail: visitText.tryNext, action: commonText.viewVisit };
 }

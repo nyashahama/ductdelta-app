@@ -1,4 +1,5 @@
 import type { SessionEvent, SessionStatus } from '@/api/schemas';
+import { captureText, commonText, mutationText, statusText, visitText } from '@/messages';
 import { abandonReasonLabels, feedbackReasonLabels } from '@/ui/format';
 
 import type { StepRecord } from './model';
@@ -15,7 +16,7 @@ function reason(labels: Record<string, string>, value: unknown, fallback: string
 }
 
 export function endReason(value: unknown) {
-  return value === 'idle_timeout' ? 'Ended after 7 days without activity' : reason(abandonReasonLabels, value, '');
+  return value === 'idle_timeout' ? visitText.expired : reason(abandonReasonLabels, value, '');
 }
 
 /** Observations outside the step answers. Never render private file keys. */
@@ -36,16 +37,16 @@ export function visitEvidence(
     switch (kind) {
       case 'note': {
         const detail = text(p.text);
-        if (detail) return { title: 'Note', detail };
+        if (detail) return { title: commonText.note, detail };
         break;
       }
       case 'symptom': {
         const count = Array.isArray(p.photo_keys) && p.photo_keys.every(text) ? p.photo_keys.length : 0;
-        if (count && count <= 10) return { title: count === 1 ? 'Fault photo' : `${count} fault photos`, photo: { kind: 'fault', count } };
+        if (count && count <= 10) return { title: count === 1 ? captureText.faultPhoto : captureText.faultPhotoCount(count), photo: { kind: 'fault', count } };
         break;
       }
       case 'photo':
-        if (!p.for_card_seq && text(p.key)) return { title: 'Visit photo', detail: text(p.caption), photo: { kind: 'visit', count: 1 } };
+        if (!p.for_card_seq && text(p.key)) return { title: captureText.visitPhoto, detail: text(p.caption), photo: { kind: 'visit', count: 1 } };
         break;
       case 'audio': {
         // A late transcript may have arrived after a typed answer. Only
@@ -53,19 +54,19 @@ export function visitEvidence(
         const transcript = transcripts.get(seq);
         if (transcript && answered.has(transcript.seq)) break;
         return {
-          title: p.for_card_seq ? 'Voice answer' : 'Voice note',
-          detail: transcript?.text ?? (view.status === 'active' ? 'No transcript yet.' : 'Transcript unavailable.'),
+          title: p.for_card_seq ? mutationText.voiceAnswer : commonText.voiceNote,
+          detail: transcript?.text ?? (view.status === 'active' ? visitText.transcriptPending : visitText.transcriptUnavailable),
         };
       }
       case 'feedback':
-        return { title: reason(feedbackReasonLabels, p.reason, 'Step feedback'), detail: note };
+        return { title: reason(feedbackReasonLabels, p.reason, visitText.feedback), detail: note };
       case 'skip':
-        if (note) return { title: 'Why I skipped this step', detail: note };
+        if (note) return { title: visitText.skipReason, detail: note };
         break;
       case 'conclusion_rejected':
-        return { title: 'Requested another check', detail: text(p.reason) };
+        return { title: visitText.requestedCheck, detail: text(p.reason) };
       case 'abandoned':
-        return { title: endReason(p.reason) || 'Diagnosis ended', detail: note };
+        return { title: endReason(p.reason) || statusText.ended, detail: note };
     }
   }
 

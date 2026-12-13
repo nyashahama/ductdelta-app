@@ -150,4 +150,5 @@ export const commonText = {
   manualPage: 'Manual page',
   pastFix: 'Past fix',
   showFewer: 'Show fewer',
+  send: 'Send',
 } as const;

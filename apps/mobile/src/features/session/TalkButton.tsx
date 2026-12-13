@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
+import { commonText, jobText, voiceText } from '@/messages';
 import { Button, color, Icon, PressableScale, radius, Sheet, space, Text, useToast } from '@/ui';
 
 import { maxSeconds, useVoiceRecorder, type VoiceClip } from './useVoiceRecorder';
@@ -15,13 +16,13 @@ function clock(ms: number): string {
 }
 
 const voiceActions = {
-  issue: { label: 'Describe by voice', title: 'Recording the issue', action: 'Transcribe recording', short: 'Transcribe', release: 'transcribe' },
-  answer: { label: 'Answer by voice', title: 'Recording voice answer', action: 'Send recording', short: 'Send', release: 'send' },
-  note: { label: 'Record a voice note', title: 'Recording voice note', action: 'Save voice note', short: 'Save', release: 'save' },
+  issue: { label: jobText.describeVoice, title: voiceText.recordingIssue, action: voiceText.transcribeRecording, short: voiceText.transcribe, release: voiceText.transcribeVerb },
+  answer: { label: voiceText.answer, title: voiceText.recordingAnswer, action: voiceText.sendRecording, short: commonText.send, release: voiceText.sendVerb },
+  note: { label: voiceText.note, title: voiceText.recordingNote, action: voiceText.saveNote, short: commonText.save, release: voiceText.saveVerb },
 };
 
 /** Hold and release to send, or tap to record hands-free with a choice to discard. */
-export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk', purpose = 'answer' }: {
+export function TalkButton({ onRecorded, disabled = false, label = voiceText.holdToTalk, purpose = 'answer' }: {
   onRecorded: (clip: VoiceClip) => void; disabled?: boolean; label?: string; purpose?: keyof typeof voiceActions;
 }) {
   const voice = voiceActions[purpose];
@@ -34,7 +35,7 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
 
   function openSettings() {
     discard();
-    void Linking.openSettings().catch(() => toast('Open your phone settings to allow microphone access.', 'warning'));
+    void Linking.openSettings().catch(() => toast(voiceText.openSettingsHint, 'warning'));
   }
 
   return (
@@ -50,27 +51,27 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
         disabled={disabled || phase === 'stopping'}
         depth={0.94}
         accessibilityRole="button"
-        accessibilityLabel={starting ? 'Cancel voice recording' : recording ? voice.title : voice.label}
-        accessibilityHint={starting ? 'Stop waiting for the microphone.' : `Tap to record hands-free. When holding, release to ${voice.release} or slide away to cancel.`}
+        accessibilityLabel={starting ? voiceText.cancel : recording ? voice.title : voice.label}
+        accessibilityHint={starting ? voiceText.stopWaiting : voiceText.holdHint(voice.release)}
         style={[styles.button, purpose === 'issue' && styles.issue, recording && styles.buttonOn, disabled && styles.disabled]}
         testID="talk"
       >
         <Icon name={starting ? 'close' : recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
         <Text variant="footnote" style={[styles.label, recording && styles.labelOn]} chrome numberOfLines={1}>
-          {recording ? voice.short : starting ? 'Cancel' : phase === 'stopping' ? 'Stopping…' : label}
+          {recording ? voice.short : starting ? commonText.cancel : phase === 'stopping' ? voiceText.stopping : label}
         </Text>
       </PressableScale>
       {phase === 'handsFree' || ready ? (
-        <Sheet visible onClose={discard} title={ready ? 'Recording limit reached' : voice.title}>
+        <Sheet visible onClose={discard} title={ready ? voiceText.limit : voice.title}>
           <Text variant="display" align="center" style={styles.tabular}>{clock(ready ? readyMs : status.durationMillis)}</Text>
           <Button label={voice.action} onPress={send} block size="large" />
-          <Button label="Discard recording" onPress={discard} block variant="quiet" />
+          <Button label={jobText.discardRecording} onPress={discard} block variant="quiet" />
         </Sheet>
       ) : null}
       {phase === 'blocked' ? (
-        <Sheet visible onClose={discard} title="Microphone access is off" subtitle="Allow microphone access in Settings to record. You can also continue without voice.">
-          <Button label="Open settings" onPress={openSettings} block />
-          <Button label="Continue without voice" variant="quiet" onPress={discard} block />
+        <Sheet visible onClose={discard} title={voiceText.blocked} subtitle={voiceText.blockedHint}>
+          <Button label={voiceText.openSettings} onPress={openSettings} block />
+          <Button label={voiceText.continueWithout} variant="quiet" onPress={discard} block />
         </Sheet>
       ) : null}
     </>
@@ -104,7 +105,7 @@ function RecordingPill({ release, durationMs, metering }: { release: string; dur
         <View style={[styles.levelFill, { width: `${Math.round(level * 100)}%` }]} />
       </View>
       <Text variant="footnote" tone="inverse" chrome style={styles.instruction}>
-        {remaining < 10_000 ? `${Math.ceil(remaining / 1000)} s left` : `Release to ${release}`}
+        {remaining < 10_000 ? voiceText.timeLeft(Math.ceil(remaining / 1000)) : voiceText.releaseHint(release)}
       </Text>
     </Animated.View>
   );

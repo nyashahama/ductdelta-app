@@ -1,4 +1,5 @@
 import type { SessionWithEvents } from '@/api/schemas';
+import { visitText } from '@/messages';
 import { Banner, Text } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
@@ -19,10 +20,10 @@ export function VisitLogContents({ view, entries, saved, equipment, jobAssetId, 
   const active = view.status === 'active' || view.status === 'concluded';
   return (
     <>
-      {saved && <Banner tone="info">Showing the saved visit log.</Banner>}
-      {ended && !equipment ? <Banner tone="info">Original equipment unavailable.</Banner>
+      {saved && <Banner tone="info">{visitText.savedLog}</Banner>}
+      {ended && !equipment ? <Banner tone="info">{visitText.originalUnavailable}</Banner>
         : ended && equipment && jobAssetId && equipment.id !== jobAssetId ? (
-          <Banner tone="info">The job now has a different unit. This log shows the original equipment.</Banner>
+          <Banner tone="info">{visitText.changedUnit}</Banner>
         ) : null}
       <StepHistory steps={view.steps} correctableSeq={active ? correction?.seq : undefined} onCorrect={correction?.open} />
       {view.symptom ? (
@@ -30,7 +31,7 @@ export function VisitLogContents({ view, entries, saved, equipment, jobAssetId, 
       ) : null}
       <VisitNotes entries={entries} />
       {!view.steps.some(step => step.response) && !entries.length ? (
-        <Text variant="body" tone="secondary">{active ? 'Your answers, notes and photos will appear here.' : 'No answers or notes recorded.'}</Text>
+        <Text variant="body" tone="secondary">{active ? visitText.noNotesYet : visitText.noNotes}</Text>
       ) : null}
     </>
   );

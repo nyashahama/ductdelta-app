@@ -37,4 +37,5 @@ export const captureText = {
   removePhoto: 'Remove photo',
   addPhoto: 'Add photo',
   sendingPhoto: (photoNumber: number, total: number) => `Sending photo ${photoNumber} of ${total}`,
+  faultPhotoCount: (count: number) => `${count} fault photos`,
 } as const;

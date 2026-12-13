@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { issuePreview } from '@/features/jobs/day';
+import { commonText, syncText, visitText } from '@/messages';
 import { Button, Divider, space, Text } from '@/ui';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -13,15 +14,15 @@ export function VisitIssue({ text, equipment, serial }: { text: string; equipmen
   const preview = issuePreview(text);
   return (
     <View style={styles.entry} testID="visit-issue">
-      <Text variant="kicker" tone="secondary" accessibilityRole="header">Reported symptom</Text>
+      <Text variant="kicker" tone="secondary" accessibilityRole="header">{commonText.reportedSymptom}</Text>
       <Text selectable>{expanded ? text : preview}</Text>
       {text !== preview ? (
-        <Button label={expanded ? 'Show less' : 'Show full symptom'} variant="quiet" onPress={() => setExpanded(!expanded)} />
+        <Button label={expanded ? commonText.showLess : visitText.showSymptom} variant="quiet" onPress={() => setExpanded(!expanded)} />
       ) : null}
       {equipment ? <Text variant="footnote" tone="secondary" selectable>{equipment}</Text> : null}
       {serial ? (
         <View style={styles.serial}>
-          <Text variant="footnote" tone="secondary">Serial</Text>
+          <Text variant="footnote" tone="secondary">{commonText.serial}</Text>
           <Text variant="footnote" selectable>{serial}</Text>
         </View>
       ) : null}
@@ -34,12 +35,12 @@ export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
   if (entries.length === 0) return null;
   return (
     <View style={styles.list} testID="visit-notes">
-      <Text variant="kicker" tone="secondary" accessibilityRole="header">Notes and evidence</Text>
+      <Text variant="kicker" tone="secondary" accessibilityRole="header">{visitText.evidence}</Text>
       {entries.map(entry => (
         <View key={entry.id} style={styles.entry}>
           <Divider />
           <Text variant="footnote" tone={entry.pending ? 'action' : 'secondary'}>
-            {[dateTime(entry.at), entry.pending && 'Saved on this phone'].filter(Boolean).join(' · ')}
+            {[dateTime(entry.at), entry.pending && syncText.savedOnPhone].filter(Boolean).join(' · ')}
           </Text>
           {!entry.photo || entry.photo.count > 1 ? <Text variant="bodyStrong">{entry.title}</Text> : null}
           {entry.detail ? <Text variant="body" selectable>{entry.detail}</Text> : null}

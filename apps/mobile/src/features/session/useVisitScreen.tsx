@@ -3,16 +3,17 @@ import { useSignedIn } from '@/auth/session';
 import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavailable';
 import { sessionRestriction } from '@/features/jobs/jobView';
 import { useJob } from '@/features/jobs/queries';
+import { jobText, visitText } from '@/messages';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Loading } from '@/ui';
 
 import { useMissingStep, useSessionQuery } from './useSessionLive';
 
 const messages = {
-  assigned: 'This visit is assigned to another technician.',
-  ended: 'This diagnosis has already ended. Open the job for the latest details.',
-  pending: 'Check the saved changes on this job before continuing.',
-  replaced: 'This job has a different diagnosis. Open the job to continue.',
+  assigned: jobText.assigned,
+  ended: visitText.endedHint,
+  pending: jobText.checkChanges,
+  replaced: visitText.replaced,
 };
 
 export function useVisitScreen(id: string, mode: 'step' | 'close' | 'receipt') {
@@ -25,23 +26,23 @@ export function useVisitScreen(id: string, mode: 'step' | 'close' | 'receipt') {
   const missingStep = useMissingStep(session, reason || failed || !loaded ? null : job.data?.session);
   if (failed) return { ...data, blocked: <StorageUnavailable retry={retry} /> };
   if (recordUnavailable(session.error) || (!session.data && !session.isPending)) {
-    return { ...data, blocked: <RecordUnavailable title="Diagnosis not available" error={session.error} retry={() => void session.refetch()} /> };
+    return { ...data, blocked: <RecordUnavailable title={visitText.unavailable} error={session.error} retry={() => void session.refetch()} /> };
   }
   if (recordUnavailable(job.error) || (!job.data && !job.isPending)) {
-    return { ...data, blocked: <RecordUnavailable title="Job not available" error={job.error} retry={() => void job.refetch()} /> };
+    return { ...data, blocked: <RecordUnavailable title={jobText.unavailable} error={job.error} retry={() => void job.refetch()} /> };
   }
-  if (!session.data || !job.data || !loaded) return { ...data, blocked: <Loading label="Loading diagnosis" /> };
+  if (!session.data || !job.data || !loaded) return { ...data, blocked: <Loading label={visitText.loading} /> };
 
   const finished = session.data.status === 'closed' || session.data.status === 'abandoned';
   // Allow the close request to finish and render its receipt after the local
   // queue or server updates the job. A fresh deep link never starts here.
   if (reason && mode !== 'receipt' && !(reason === 'ended' && finished && mode === 'step')) {
-    return { ...data, blocked: <RecordUnavailable title="Check this visit" jobId={job.data.id} message={messages[reason]} /> };
+    return { ...data, blocked: <RecordUnavailable title={visitText.checkVisit} jobId={job.data.id} message={messages[reason]} /> };
   }
   if (missingStep && mode !== 'receipt') {
-    if (session.isFetching) return { ...data, blocked: <Loading label="Opening the latest check" /> };
-    return { ...data, blocked: <RecordUnavailable title="Newer check available" jobId={job.data.id}
-      message="The saved instructions are out of date. Reconnect and try again to open the latest check."
+    if (session.isFetching) return { ...data, blocked: <Loading label={visitText.latestCheck} /> };
+    return { ...data, blocked: <RecordUnavailable title={jobText.newerCheck} jobId={job.data.id}
+      message={visitText.staleStep}
       retry={() => void session.refetch()} /> };
   }
   return { ...data, blocked: null };

@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { voiceText } from '@/messages';
 import { deleteFiles } from '@/offline/files';
 import { haptics, useToast } from '@/ui';
 
@@ -66,9 +67,9 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
         }
         uri = recorder.uri ?? uri;
         if (uri && ms >= minMs) take.clip = { uri, durationMs: Math.min(ms, 120_000) };
-        else if (!take.discarded) toast('Record for at least a second.', 'info');
+        else if (!take.discarded) toast(voiceText.tooShort, 'info');
       } catch {
-        if (!take.discarded) toast('Recording interrupted. Please try again.', 'warning');
+        if (!take.discarded) toast(voiceText.interrupted, 'warning');
       } finally {
         take.recording = false;
         await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
@@ -140,7 +141,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
       }
       if (!permission.granted) {
         if (!permission.canAskAgain) done(take, 'blocked');
-        else toast('Allow microphone access to record.', 'warning');
+        else toast(voiceText.allowPermission, 'warning');
         return;
       }
       if (!active.current) return;
@@ -165,7 +166,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
       setPhase(take.handsFree ? 'handsFree' : 'holding');
       haptics.firm();
     } catch {
-      if (!take.discarded) toast('The microphone is not available right now.', 'warning');
+      if (!take.discarded) toast(voiceText.unavailable, 'warning');
     } finally {
       if (!take.recording) {
         if (enabled) await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
@@ -180,7 +181,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
       deliver: onRecorded, asking: false, preparing: false, recording: false, discarded: false, stopping: false, handsFree,
       interrupt: () => {
         void finish(take, 'discard');
-        toast('Recording interrupted. Try again or use the keyboard.', 'warning');
+        toast(voiceText.interruptedTyping, 'warning');
       },
     };
     current.current = take;
@@ -192,7 +193,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
     const take = current.current;
     if (!take || take.clip || take.handsFree || take.discarded) return;
     // A hold must never turn into hands-free recording after the finger lifts.
-    if (!cancelled && !take.recording) toast('Hold until recording starts, or tap to record hands-free.', 'info');
+    if (!cancelled && !take.recording) toast(voiceText.holdLonger, 'info');
     void finish(take, cancelled || !take.recording ? 'discard' : 'send');
   }
 
