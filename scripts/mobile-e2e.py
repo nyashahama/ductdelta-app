@@ -1854,6 +1854,8 @@ def field_day(page, context):
     expect(page.get_by_text("This record is missing or you no longer have access to it.")).to_be_visible(timeout=WAIT)
     page.get_by_test_id("return-day").click()
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+    if page.viewport_size["width"] >= 300:
+        check_studio_art(page)
 
     step("use manual entry when camera access is denied")
     context.grant_permissions([], origin=base)
