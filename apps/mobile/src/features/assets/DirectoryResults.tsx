@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { ActivityIndicator } from 'react-native';
 
 import { describeError, NetworkError, retryableRead } from '@/api/errors';
@@ -19,6 +19,25 @@ type Props<T> = {
   remember: (items: T[]) => Promise<void>;
   render: (item: T) => ReactNode;
 };
+
+// The keyboard-aware sheet owns scrolling. Limit the mounted rows, never the search.
+const savedBatchSize = 50;
+
+function SavedRows<T extends { id: string }>({ items, label, render }: {
+  items: T[];
+  label: string;
+  render: (item: T) => ReactNode;
+}) {
+  const [limit, setLimit] = useState(savedBatchSize);
+  return (
+    <>
+      {items.slice(0, limit).map(item => <Fragment key={item.id}>{render(item)}</Fragment>)}
+      {limit < items.length && (
+        <Button label={`More ${label}`} variant="ghost" block onPress={() => setLimit(previous => previous + savedBatchSize)} />
+      )}
+    </>
+  );
+}
 
 export function DirectoryResults<T extends { id: string }>({ name, visible, search, fetchPage, readSaved, remember, render }: Props<T>) {
   const online = useOnline();
@@ -56,7 +75,8 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
           {term ? `No ${saved ? 'saved ' : ''}${label} match “${term}”.` : `No ${saved ? 'saved ' : ''}${label} yet.`}
         </Text>
       )}
-      {Array.from(items.values(), item => <Fragment key={item.id}>{render(item)}</Fragment>)}
+      {saved ? <SavedRows key={term} items={[...items.values()]} label={label} render={render} /> :
+        Array.from(items.values(), item => <Fragment key={item.id}>{render(item)}</Fragment>)}
       {query.error ? (
         <>
           <Text variant="callout" tone="danger">

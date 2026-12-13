@@ -1,0 +1,70 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
+
+import { NetworkError } from '@/api/errors';
+
+import { DirectoryResults } from './DirectoryResults';
+
+let mockOnline = false;
+jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
+jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
+jest.mock('react-native-reanimated', () => ({
+  createAnimatedComponent: (component: unknown) => component,
+  useSharedValue: (value: number) => ({ value }),
+  useReducedMotion: () => true,
+  useAnimatedStyle: () => ({}),
+}));
+
+beforeEach(() => { jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
+
+const saved = Array.from({ length: 76 }, (_, index) => ({ id: 'Saved ' + (index + 1) }));
+
+async function openDirectory(name: 'assets' | 'sites') {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
+  const readSaved = jest.fn(async (term: string) => ({
+    items: saved.filter(item => item.id.includes(term)), _offline: { savedAt: '2026-12-12T12:30:00Z' },
+  }));
+  const fetchPage = jest.fn().mockRejectedValueOnce(new NetworkError('unavailable'))
+    .mockResolvedValue({ items: [{ id: 'Live' }] });
+  const directory = (search: string) => <QueryClientProvider client={client}>
+    <DirectoryResults name={name} visible search={search} fetchPage={fetchPage}
+      readSaved={readSaved} remember={async () => undefined} render={item => <Text>{item.id}</Text>} />
+  </QueryClientProvider>;
+  const view = await render(directory(''));
+  expect(await screen.findByText('Saved 1')).toBeVisible();
+  return { readSaved, fetchPage, search: (term: string) => view.rerender(directory(term)) };
+}
+
+it('shows saved units in batches and finds a serial beyond the first batch', async () => {
+  mockOnline = false;
+  const { readSaved, fetchPage, search } = await openDirectory('assets');
+  expect(screen.queryByText('Saved 76')).toBeNull();
+  await search('76');
+  expect(await screen.findByText('Saved 76')).toBeVisible();
+  expect(screen.queryByText('Saved 1')).toBeNull();
+  await search('');
+  expect(await screen.findByText('Saved 1')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'More units' }));
+  expect(screen.getByText('Saved 76')).toBeVisible();
+  expect(screen.queryByText('More units')).toBeNull();
+  expect(readSaved).toHaveBeenCalledTimes(2);
+  expect(fetchPage).not.toHaveBeenCalled();
+  await search('Saved');
+  expect(await screen.findByText('Saved 1')).toBeVisible();
+  expect(screen.queryByText('Saved 76')).toBeNull();
+});
+
+it('can browse saved sites during an outage then retry the live list', async () => {
+  mockOnline = true;
+  const { readSaved } = await openDirectory('sites');
+  expect(screen.queryByText('Saved 76')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'More sites' }));
+  expect(screen.getByText('Saved 76')).toBeVisible();
+  expect(readSaved).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry full list' }));
+  expect(await screen.findByText('Live')).toBeVisible();
+  expect(screen.queryByText('Saved 1')).toBeNull();
+  expect(screen.queryByText('Retry full list')).toBeNull();
+});
