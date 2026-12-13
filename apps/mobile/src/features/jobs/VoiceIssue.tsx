@@ -7,6 +7,7 @@ import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { useApi } from '@/auth/session';
 import { uploadNow } from '@/features/capture/photo';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
+import { assetText, commonText, jobText } from '@/messages';
 import { deleteFiles } from '@/offline/files';
 import { Banner, Button, Loading, Sheet, Text, TextField } from '@/ui';
 
@@ -65,7 +66,7 @@ export function VoiceIssue({ job, unit, issue, disabled, onUse, onConflict }: Pr
         return;
       }
       const message = error instanceof ApiError && error.status === 503
-        ? 'Voice transcription is unavailable. You can still type the issue.' : describeError(error);
+        ? jobText.transcriptUnavailable : describeError(error);
       setReview({ step: 'failed', message, retry: retryableRead(error) });
     } finally {
       take.request = undefined;
@@ -82,30 +83,30 @@ export function VoiceIssue({ job, unit, issue, disabled, onUse, onConflict }: Pr
   const tooLong = combined.length > 4000;
   return (
     <View>
-      <TalkButton purpose="issue" label="Describe by voice" disabled={disabled || !!review} onRecorded={recorded} />
+      <TalkButton purpose="issue" label={jobText.describeVoice} disabled={disabled || !!review} onRecorded={recorded} />
       {review && (
-        <Sheet visible title="Check the transcript" onClose={discard}>
-          {review.step === 'waiting' && <Loading label="Transcribing recording" />}
+        <Sheet visible title={jobText.checkTranscript} onClose={discard}>
+          {review.step === 'waiting' && <Loading label={jobText.transcribing} />}
           {review.step === 'failed' && (
             <>
               <Banner tone="danger">{review.message}</Banner>
-              {review.retry && <Button label="Try again" disabled={disabled} onPress={() => void transcribe(current.current)} block />}
+              {review.retry && <Button label={commonText.tryAgain} disabled={disabled} onPress={() => void transcribe(current.current)} block />}
             </>
           )}
           {review.step === 'review' && (
             <>
-              <TextField label="What we heard" multiline value={review.text} maxLength={4000}
-                flag={review.uncertain ? 'Check this' : null} onChangeText={value => setReview({ ...review, text: value })} />
+              <TextField label={jobText.heard} multiline value={review.text} maxLength={4000}
+                flag={review.uncertain ? assetText.checkField : null} onChangeText={value => setReview({ ...review, text: value })} />
               <Text variant="callout" tone="secondary">
-                {tooLong ? 'Shorten the text to fit 4,000 characters.' : 'The recording will be attached when you start the diagnosis.'}
+                {tooLong ? jobText.shorten : jobText.attached}
               </Text>
-              <Button label={issue.trim() ? 'Add to issue' : 'Use transcript'} disabled={!text || tooLong}
+              <Button label={issue.trim() ? jobText.addIssue : jobText.useTranscript} disabled={!text || tooLong}
                 onPress={() => { onUse(combined, review.key); discard(); }} size="large" block />
-              {!!issue.trim() && <Button label="Replace issue" variant="ghost" disabled={!text || text.length > 4000}
+              {!!issue.trim() && <Button label={jobText.replaceIssue} variant="ghost" disabled={!text || text.length > 4000}
                 onPress={() => { onUse(text, review.key); discard(); }} block />}
             </>
           )}
-          <Button label="Discard recording" variant="quiet" onPress={discard} block />
+          <Button label={jobText.discardRecording} variant="quiet" onPress={discard} block />
         </Sheet>
       )}
     </View>

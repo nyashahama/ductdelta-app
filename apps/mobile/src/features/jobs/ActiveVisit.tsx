@@ -11,6 +11,7 @@ import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/
 import { SafetyNote } from '@/features/session/StepCardView';
 import { usePendingStep } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
+import { commonText, jobText, readingText, statusText, syncText } from '@/messages';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Button, color, Icon, palette, PressableScale, Tag, Text } from '@/ui';
@@ -49,7 +50,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const { time } = useWorkTime();
   const { upcoming, jobs, current, repair, visit, session, missingStep, setOverview } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
-  const queueLabel = jobs.hasNextPage ? 'All jobs' : `${upcoming.length} ${upcoming.length === 1 ? 'job' : 'jobs'}`;
+  const queueLabel = jobs.hasNextPage ? jobText.allJobs : jobText.count(upcoming.length);
   const small = width <= 340 || height < 730;
   const { top, bottom } = useSafeAreaInsets();
   const { data, isPending, opening, isError } = visit;
@@ -57,10 +58,10 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const events = data?.events ?? [];
   usePendingStep(sessionId, !opening && session.pending);
   const preview = missingStep ? {
-    card: null, title: 'Newer check available', detail: 'Update this visit to see the latest instructions.', action: 'Update visit',
+    card: null, title: jobText.newerCheck, detail: jobText.updateHelp, action: commonText.updateVisit,
   } : data ? visitPreview(session, online) : {
-    card: null, title: isPending ? 'Checking visit…' : 'Visit details unavailable',
-    detail: isPending ? '' : 'Open the visit to retry.', action: 'Open visit',
+    card: null, title: isPending ? jobText.checkingVisit : jobText.unavailableVisit,
+    detail: isPending ? '' : jobText.retryVisit, action: commonText.openVisit,
   };
   const card = preview.card;
   const lookup = useReadingDraft(sessionId, card?.kind === 'test' ? card.seq : undefined);
@@ -78,14 +79,14 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const savedVisit = !!(jobs.data?._offline || data?._offline || (isError && data) || (jobs.isError && !jobs.isFetchNextPageError));
   const draftClear = card?.kind !== 'test' || draft === null;
   const synced = !sync.countsFailed && draftClear && !missingStep && !!data && online && !savedVisit && sync.phase === 'idle' && !sync.pending && !sync.needsAttention;
-  const offlineDetail = sync.countsFailed ? 'Check sync' : sync.pending ? `${sync.pending} waiting` : 'Saved here';
+  const offlineDetail = sync.countsFailed ? syncText.checkSync : sync.pending ? syncText.shortWaiting(sync.pending) : syncText.savedHereShort;
   const attention = (!sync.countsFailed && sync.needsAttention > 0) || !!current?.refusedReport;
   const equipment = equipmentName(job.asset);
   const unit = visitUnit(job.asset);
-  const name = job.asset?.site_name?.trim() || equipment || 'Active visit';
+  const name = job.asset?.site_name?.trim() || equipment || jobText.activeVisit;
   const number = card?.step_number;
   const pressure = ['Pa', 'kPa', 'psig', 'inWC'].includes(card?.expected?.unit ?? '');
-  const measurement = pressure ? (small ? 'Pressure' : 'Pressure test') : (small ? 'Test' : 'Measurement');
+  const measurement = pressure ? (small ? readingText.pressure : readingText.pressureTest) : (small ? readingText.test : readingText.measurement);
   const rowStyle = [styles.row, small && { minHeight: 49, gap: 6 }];
   const concluded = session.position === 'concluded';
   const report = session.position !== 'closed' && repair;
@@ -97,12 +98,12 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     : Math.max(small ? 226 : 314, Math.min(390, height - (small ? 436 : 493) - Math.max(0, bottom - 12)));
   const titleSize = visitHeading(name, (Math.min(width, 720) - 48) / fontScale,
     small ? 'title1' : width < 390 || name.length > 17 ? 'display' : 'hero');
-  const draftDetail = !reading ? 'Finish entering the reading'
-    : gauge?.detail ?? 'Saved on this phone';
+  const draftDetail = !reading ? readingText.finishEntering
+    : gauge?.detail ?? syncText.savedOnPhone;
   const task = failed ? {
-    label: 'Check again for a reading draft', onPress: () => void lookup.refetch(),
+    label: jobText.retryDraft, onPress: () => void lookup.refetch(),
   } : draft ? {
-    label: `Edit draft reading. ${draft.text} ${unitLabel(draft.unit)}. ${draftDetail}. ${preview.title}`,
+    label: jobText.draftReading(draft.text, unitLabel(draft.unit), draftDetail, preview.title),
     onPress: () => router.push({ pathname: '/session/[id]', params: { id: sessionId, reading: String(draft.cardSeq) } }),
   } : { label: preview.title + '. ' + preview.detail, onPress: proceed };
   const content = (
@@ -111,29 +112,29 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
         <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.sky} />
         <View style={styles.tools}>
-          <PressableScale style={styles.jobs} accessibilityRole="button" accessibilityLabel="View all jobs" onPress={() => setOverview(true)}>
+          <PressableScale style={styles.jobs} accessibilityRole="button" accessibilityLabel={jobText.viewAll} onPress={() => setOverview(true)}>
             <Icon name="layers" size={19} /><Text variant="smallStrong" chrome>{queueLabel}</Text><Icon name="chevron-down" size={17} />
           </PressableScale>
-          <PressableScale style={styles.avatar} accessibilityLabel="Profile" accessibilityRole="button" onPress={() => router.navigate('/me')}>
+          <PressableScale style={styles.avatar} accessibilityLabel={commonText.profile} accessibilityRole="button" onPress={() => router.navigate('/me')}>
             <ProfileAvatar />
           </PressableScale>
         </View>
         <PressableScale style={styles.site} onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })}
-          accessibilityRole="button" accessibilityLabel={[`Job details for ${name}`, unit.spoken, job.asset?.site_address,
-            job.external_ref, offline ? `Offline. ${offlineDetail}` : savedVisit && 'Saved visit'].filter(Boolean).join('. ')}>
+          accessibilityRole="button" accessibilityLabel={[jobText.detailsFor(name), unit.spoken, job.asset?.site_address,
+            job.external_ref, offline ? jobText.offlineDetail(offlineDetail) : savedVisit && jobText.savedVisit].filter(Boolean).join('. ')}>
           {/* The first 25 dp are already on the opaque status pill. */}
           <View pointerEvents="none" style={[captionShade, { top: -40 }]} />
           <View style={[styles.meta, styles.status]} accessibilityLiveRegion="polite">
             {offline ? (
               <>
                 <Icon name="cloud-off-outline" size={16} tint={palette.white} />
-                <Text variant="kicker" tone="inverse" chrome>Offline</Text>
+                <Text variant="kicker" tone="inverse" chrome>{commonText.offline}</Text>
                 <Text variant="footnote" tone="inverse" chrome style={styles.shrink}>{offlineDetail}</Text>
               </>
             ) : (
               <>
                 {savedVisit ? <Icon name="history" size={16} tint={palette.white} /> : <View style={styles.online} />}
-                <Text variant="kicker" tone="inverse" chrome style={styles.shrink}>{savedVisit ? 'Saved visit' : 'Visit in progress'}</Text>
+                <Text variant="kicker" tone="inverse" chrome style={styles.shrink}>{savedVisit ? jobText.savedVisit : jobText.visitInProgress}</Text>
               </>
             )}
           </View>
@@ -141,7 +142,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
           <Text variant={titleSize} tone="inverse" accessibilityRole="header">{name}</Text>
           <View style={styles.meta}>
             <Icon name={unit.caption ? 'hvac' : 'clipboard-text-outline'} size={17} tint={palette.white} />
-            <Text variant="smallStrong" tone="inverse" numberOfLines={2} style={styles.shrink}>{unit.caption || job.reported_fault || 'Job details'}</Text>
+            <Text variant="smallStrong" tone="inverse" numberOfLines={2} style={styles.shrink}>{unit.caption || job.reported_fault || commonText.jobDetails}</Text>
           </View>
         </PressableScale>
       </View>
@@ -153,14 +154,14 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
           accessibilityHint={failed ? preview.title : undefined}>
           <View style={styles.line}>
             <Text tone="action" variant="kicker">
-              {number ? String(number).padStart(2, '0') + ' / ' : ''}{card?.kind === 'test' ? measurement : card?.kind ?? 'Diagnosis'}
+              {number ? String(number).padStart(2, '0') + ' / ' : ''}{card?.kind === 'test' ? measurement : card ? jobText.stepKinds[card.kind] : commonText.diagnosis}
             </Text>
-            {failed ? <Tag tone="unverified" icon="refresh" label="Try again" />
-              : draft ? <View style={styles.badge}><Icon name="pencil-outline" size={14} tint={color.action.primary} /><Text tone="action" variant="footnote">Draft</Text></View>
-              : <Tag tone="brand" label={concluded ? 'Ready' : 'In progress'} />}
+            {failed ? <Tag tone="unverified" icon="refresh" label={commonText.tryAgain} />
+              : draft ? <View style={styles.badge}><Icon name="pencil-outline" size={14} tint={color.action.primary} /><Text tone="action" variant="footnote">{commonText.draft}</Text></View>
+              : <Tag tone="brand" label={concluded ? commonText.ready : statusText.inProgress} />}
           </View>
           <Text variant={small ? 'title3' : 'title2'}>{preview.title}</Text>
-          {failed ? <Text tone="secondary">Couldn’t check for a draft on this phone.</Text> : draft ? <>
+          {failed ? <Text tone="secondary">{jobText.draftFailed}</Text> : draft ? <>
             <View style={[styles.reading, small && { minHeight: 50 }]}>
               <Text variant="display" numberOfLines={1} adjustsFontSizeToFit
                 style={[styles.shrink, readoutStyle(draft.text, numberWidth - (scaleFits ? 141 : 0), 36, fontScale)]}>{draft.text}</Text>
@@ -173,15 +174,15 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
         <View>
           <PressableScale style={rowStyle} accessibilityRole="button" onPress={() => router.push({ pathname: '/session/[id]', params: { id: sessionId, history: 'show' } })}>
             <Icon name="history" size={21} tint={color.text.secondary} />
-            <Text variant="smallStrong" style={styles.grow}>Visit log</Text>
-            {stamp && <Text variant="subhead" tone="secondary" style={styles.shrink}>{small ? 'Saved' : 'Last saved'} {time(stamp)}</Text>}
+            <Text variant="smallStrong" style={styles.grow}>{commonText.visitLog}</Text>
+            {stamp && <Text variant="subhead" tone="secondary" style={styles.shrink}>{jobText.savedTime(time(stamp), small)}</Text>}
             <Icon name="chevron-right" size={18} tint={color.text.secondary} />
           </PressableScale>
           <PressableScale style={[rowStyle, styles.divider]} accessibilityRole="button" onPress={() => router.push('/sync')}>
             <Icon name="layers" size={18} tint={color.text.secondary} />
-            <Text variant="smallStrong" style={styles.grow}>{equipment || 'Visit status'}</Text>
+            <Text variant="smallStrong" style={styles.grow}>{equipment || jobText.visitStatus}</Text>
             <Icon name={synced ? 'check-all' : 'cloud-outline'} size={19} tint={synced ? color.verified.text : color.text.secondary} />
-            <Text variant="smallStrong" tone={synced ? 'verified' : 'secondary'}>{synced ? 'Synced' : 'View sync'}</Text>
+            <Text variant="smallStrong" tone={synced ? 'verified' : 'secondary'}>{synced ? syncText.confirmed : syncText.view}</Text>
           </PressableScale>
         </View>
       </View>
@@ -191,7 +192,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     <View style={[styles.root, { paddingTop: top }]}>
       {content}
       <View style={[styles.action, small && { paddingHorizontal: 16 }]}>
-        <Button block size="large" label={report ? 'Resume repair draft' : preview.action} iconRight="arrow-right"
+        <Button block size="large" label={report ? commonText.resumeRepair : preview.action} iconRight="arrow-right"
           testID={`resume-${job.id}`} onPress={report ? () => router.push(report) : proceed} />
       </View>
     </View>

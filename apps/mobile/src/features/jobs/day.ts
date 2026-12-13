@@ -1,5 +1,6 @@
 import type { JobDetail } from '@/api/schemas';
 
+import { commonText, jobText, statusText, syncText } from '@/messages';
 import { equipmentName, jobStatusLook } from '@/ui/format';
 import { distinctVisitTimes, type workTime } from '@/ui/workTime';
 
@@ -65,9 +66,9 @@ export function jobLabel(job: JobListItem, detail?: JobDetail, online = false) {
   const unit = visitEquipment(job, detail);
   const site = unit?.site_name ?? job.draftSite;
   const fault = issuePreview(job.reported_fault);
-  const title = site || fault || equipmentName(unit) || job.external_ref || 'New job';
+  const title = site || fault || equipmentName(unit) || job.external_ref || commonText.newJob;
   const equipment = equipmentName(unit);
-  const subtitle = (site && fault) || (equipment !== title && equipment) || (job.asset_id || unit ? 'Equipment linked' : 'Unit not identified');
+  const subtitle = (site && fault) || (equipment !== title && equipment) || (job.asset_id || unit ? jobText.linked : jobText.unidentified);
   return { title, subtitle, state: changeLabel(job, online), site };
 }
 
@@ -99,7 +100,7 @@ export function searchVisitDates(jobs: JobListItem[], clock: VisitClock) {
     if (group.length < 2) continue;
     const times = distinctVisitTimes(group.map(job => ({ id: job.id, at: job.closed_at ?? job.opened_at })), clock.dateTime);
     for (const job of group) {
-      const label = job.closed_at ? jobStatusLook(job.status).label : 'Opened';
+      const label = job.closed_at ? jobStatusLook(job.status).label : commonText.openedLabel;
       dates.set(job.id, label + ' ' + times.get(job.id));
     }
   }
@@ -125,7 +126,7 @@ export function visitReferences(
       const order = job.external_ref?.trim();
       const address = (unit ? unit.site_address : job.draftAddress)?.trim();
       const serial = unit?.serial?.trim();
-      const reference = [order && `Work order ${order}`, address, serial && `S/N ${serial}`].filter(Boolean).join(separator);
+      const reference = [order && commonText.workOrder(order), address, serial && commonText.serialShort(serial)].filter(Boolean).join(separator);
       result.set(job.id, reference);
       return reference;
     });
@@ -133,7 +134,7 @@ export function visitReferences(
       if (visits.length === 1 && result.get(visits[0]!.id)) continue;
       const times = distinctVisitTimes(visits.map(job => ({ id: job.id, at: job.opened_at })), clock.dateTime);
       for (const [id, time] of times) {
-        result.set(id, [result.get(id), 'Opened ' + time].filter(Boolean).join('\n'));
+        result.set(id, [result.get(id), commonText.opened(time)].filter(Boolean).join('\n'));
       }
     }
   }
@@ -141,13 +142,13 @@ export function visitReferences(
 }
 
 function changeLabel(job: JobListItem, online: boolean) {
-  if (job.local === 'rejected') return 'Not accepted';
+  if (job.local === 'rejected') return statusText.rejected;
   if (job.pending) {
-    const operation = job.pending === 'abandon' ? 'Ending diagnosis' : job.pending === 'cancel' ? 'Cancelling' : 'Closing';
-    return online ? operation : operation + ' · Waiting to send';
+    const operation = job.pending === 'abandon' ? statusText.ending : job.pending === 'cancel' ? statusText.cancelling : statusText.closing;
+    return online ? operation : syncText.waitingOperation(operation);
   }
-  if (job.refusedReport) return 'Report needs review';
-  if (job.hasRepairDraft) return 'Repair draft';
-  if (job.local || job.pendingAsset) return online ? 'Saved on this phone' : 'Waiting to send';
+  if (job.refusedReport) return statusText.reportReview;
+  if (job.hasRepairDraft) return commonText.repairDraft;
+  if (job.local || job.pendingAsset) return online ? syncText.savedOnPhone : syncText.waitingToSend;
   return job.status !== 'open' ? jobStatusLook(job.status).label : null;
 }

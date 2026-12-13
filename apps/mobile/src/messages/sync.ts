@@ -145,4 +145,7 @@ export const syncText = {
   photoInterrupted: 'Photo upload interrupted. The photo is saved on this phone.',
   audioInterrupted: 'Recording upload interrupted. The recording is saved on this phone.',
   failedDependency: 'An earlier change was not accepted.',
+  savedHereShort: 'Saved here',
+  view: 'View sync',
+  waitingOperation: (operation: string) => `${operation} · Waiting to send`,
 } as const;

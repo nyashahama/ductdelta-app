@@ -11,4 +11,9 @@ export const statusText = {
   callback: 'Callback',
   pending: 'Waiting on outcome',
   unknown: 'Outcome unknown',
+  rejected: 'Not accepted',
+  ending: 'Ending diagnosis',
+  cancelling: 'Cancelling',
+  closing: 'Closing',
+  reportReview: 'Report needs review',
 } as const;

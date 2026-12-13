@@ -8,4 +8,9 @@ export const readingText = {
       detail: `${amount} ${unit} ${below ? 'below' : 'above'} the expected range`,
     };
   },
+  pressure: 'Pressure',
+  pressureTest: 'Pressure test',
+  test: 'Test',
+  measurement: 'Measurement',
+  finishEntering: 'Finish entering the reading',
 } as const;

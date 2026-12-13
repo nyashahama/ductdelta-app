@@ -8,6 +8,7 @@ import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession } from '@/features/session/model';
 import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
+import { commonText } from '@/messages';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -68,7 +69,7 @@ function useDayData() {
     (data && (data.id !== sessionId || data.job_id !== current?.id)));
   const target = blocked ? null : candidate;
   const repair = target?.kind === 'session' && !missingStep && !current?.refusedReport ? sessionDraftRoute(repairs, target.id) : null;
-  const review = missingStep ? 'Update visit' : session.position === 'concluded' ? (session.accepted ? 'Review repair' : 'Review conclusion') : null;
+  const review = missingStep ? commonText.updateVisit : session.position === 'concluded' ? (session.accepted ? commonText.reviewRepair : commonText.reviewConclusion) : null;
   function resume() {
     if (repair) router.push(repair);
     else if (target?.kind === 'session' && session.accepted) router.push({ pathname: '/session/[id]/close', params: { id: target.id } });

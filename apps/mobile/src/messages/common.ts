@@ -86,4 +86,13 @@ export const commonText = {
   openSettings: 'Open Settings',
   photos: 'Photos',
   visitLog: 'Visit log',
+  updateVisit: 'Update visit',
+  openVisit: 'Open visit',
+  diagnosis: 'Diagnosis',
+  draft: 'Draft',
+  ready: 'Ready',
+  reviewRepair: 'Review repair',
+  reviewConclusion: 'Review conclusion',
+  openedLabel: 'Opened',
+  repairDraft: 'Repair draft',
 } as const;
