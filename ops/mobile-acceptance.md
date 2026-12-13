@@ -147,7 +147,10 @@ gap. Scroll to the last job search result while typing.
 ## Recovery and timing
 
 1. Measure a signed-in cold launch to the usable Day list. The reference
-   Android target is at most three seconds.
+   Android target is at most three seconds. Record when the saved job can
+   be selected separately from the first activity frame. Repeat offline.
+   During a slow start, check for a blank frame between the launch screen
+   and Day. The previous account's jobs must never appear.
 2. Open an assigned visit and disconnect. Add twenty individually numbered
    notes. Confirm twenty pending changes in Profile and none on the server.
 3. Force-stop the app, reboot the phone and reopen without connectivity.
@@ -159,6 +162,12 @@ gap. Scroll to the last job search result while typing.
 5. Run a separate interruption with photos and audio. Confirm each stored
    object belongs to the visit, retry a failed upload and check the result
    after restarting. Record the media sizes separately from the note test.
+6. In a local test fixture, return two conflicting results for the same
+   repair ID after the server accepts it. The phone should keep the report
+   pending, then retry under the same ID. Confirm one stored repair.
+   Repeat with a reading and change only the step in the reply. Keep the
+   draft until confirmation. A separate job with a valid result in the same
+   batch should still finish.
 
 The [quality targets](../design/03-quality.md), [mobile specification](../design/17-mobile.md)
 and [external acceptance checks](backend-acceptance.md#external-acceptance)
