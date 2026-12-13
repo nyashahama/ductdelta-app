@@ -336,7 +336,7 @@ export default function JobDetailScreen() {
         <Text variant="headline">{place || preview || 'New job'}</Text>
         {place && preview ? <Text tone="secondary">{preview}</Text> : null}
         {job.external_ref ? <Text variant="callout" selectable>{`Work order ${job.external_ref}`}</Text> : null}
-        <Text variant="callout" tone="secondary">{`Opened ${dateTime(job.opened_at)}`}</Text>
+        <Text variant="callout" tone="secondary">{`Opened ${dateTime(job.opened_at, 'second')}`}</Text>
         <Divider />
         {confirmCancel ? (
           <Text variant="callout">

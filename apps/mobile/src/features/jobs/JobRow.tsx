@@ -25,7 +25,7 @@ export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; 
     : state === status.label ? status.tone : 'brand';
   return (
     <PressableScale testID={`job-${job.id}`} onPress={onPress} accessibilityRole="button"
-      accessibilityLabel={[title, state, reference, subtitle].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
+      accessibilityLabel={[title, state, reference?.replaceAll('\n', '. '), subtitle].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
       style={styles.row}>
       {showTile && (site ? <Photo kind="site" style={styles.tile} /> :
         <View style={styles.tile}><Icon name="office-building-outline" tint={color.action.primary} /></View>)}

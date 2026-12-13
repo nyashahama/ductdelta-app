@@ -16,6 +16,7 @@ export function workTime(zone: string) {
   }
   const clockOptions = { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
   const clock = new Intl.DateTimeFormat('en-GB', clockOptions);
+  const preciseClock = new Intl.DateTimeFormat('en-GB', { ...clockOptions, second: '2-digit' });
   const zonedClock = new Intl.DateTimeFormat('en-GB', { ...clockOptions, timeZoneName: 'short' });
   const date = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric' });
   const label = new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' });
@@ -46,8 +47,11 @@ export function workTime(zone: string) {
     return Number.isFinite(instant) ? date.format(instant) : '';
   }
 
-  function dateTime(iso: string) {
-    return [shortDate(iso), time(iso)].filter(Boolean).join(', ');
+  function dateTime(iso: string, precision: 'minute' | 'second' = 'minute') {
+    const instant = Date.parse(iso);
+    if (!Number.isFinite(instant)) return '';
+    const format = precision === 'second' ? preciseClock : clock;
+    return date.format(instant) + ', ' + format.format(instant);
   }
 
   function todayLabel(now = Date.now()) {
@@ -92,4 +96,32 @@ export function workTime(zone: string) {
   }
 
   return { calendarDate, dateTime, isToday, relativeTime, shortDate, syncTime, time, todayLabel, visitDay };
+}
+
+type VisitTime = { id: string; at: string; group?: string };
+
+/** Preserve short times until two visits with the same details look alike.
+ * A clock change can repeat a whole hour, including the seconds. */
+export function distinctVisitTimes(visits: VisitTime[], dateTime: ReturnType<typeof workTime>['dateTime']) {
+  const names = new Map<string, string>();
+  function matches(items: VisitTime[], precision: 'minute' | 'second') {
+    const groups = new Map<string, VisitTime[]>();
+    for (const item of items) {
+      const stamp = dateTime(item.at, precision);
+      names.set(item.id, stamp);
+      const key = JSON.stringify([item.group, stamp]);
+      const group = groups.get(key);
+      if (group) group.push(item);
+      else groups.set(key, [item]);
+    }
+    return [...groups.values()].filter(group => group.length > 1);
+  }
+
+  for (const minute of matches(visits, 'minute')) {
+    for (const ties of matches(minute, 'second')) {
+      ties.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
+      ties.forEach(({ id }, i) => names.set(id, names.get(id) + ' · ' + (i + 1) + ' of ' + ties.length));
+    }
+  }
+  return names;
 }

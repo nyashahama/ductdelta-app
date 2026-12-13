@@ -123,7 +123,8 @@ src/app/
   job or a job still being created on the phone. Use the latest saved site
   name. For matching draft labels, put the unit serial on its own line.
   Use the job’s local opening date and time when the serial is missing
-  or repeated. Mark a repair for a different unit as Unit changed and
+  or repeated. Distinguish identical opening minutes as on Day. Mark a
+  repair for a different unit as Unit changed and
   withhold the site and serial. Count unconfirmed equipment on a standalone
   repair until the selection is refused. Leave readings, addresses, faults
   and notes inside their forms.
@@ -719,7 +720,10 @@ including on the next visit and the current visit in the list. Use the site
 selected for an unfinished job or the unit waiting to send. Do not pull an
 address or serial from an earlier assignment. If those details still match,
 add the opening time in the company time zone. Apply the same rule to
-History within each local completion date. Keep unique rows short.
+History within each local completion date. Put the opening time below
+the identifying details. If two labels still match, show seconds. When
+even the second matches, number just those visits in time order, using
+a stable order for ties even if the rows move. Keep unique rows short.
 On narrow History screens put the serial on its own line so a short
 number stays together.
 
@@ -734,7 +738,8 @@ as the job. Put identifying details before the fault preview. Show the
 make and model when they matched the search. When the name, status,
 work order, address, serial and displayed day match, include the opening
 time in the company time zone on each result and in its accessible name.
-For past jobs use the time the job closed or was cancelled. Keep the same
+For past jobs use the time the job closed or was cancelled. Use the
+same rule as Day for matching minutes and seconds. Keep the same
 dates and times when searching saved jobs offline. On a narrow screen, give
 that space to the job details before decorative artwork. Back
 from the job restores the search. Each list can request more jobs in pages of 50.
@@ -1142,7 +1147,8 @@ full row when large type or a narrow screen leaves too little space.
 For a job without equipment, keep one nameplate action and put the
 existing unit and manual entry options together. On short screens, reduce
 the job heading to keep Manage job in reach. Open its actions in a sheet
-with the work order, site or issue and opening time. Repeat that context
+with the work order, site or issue and opening time to the second so the
+technician can check which of two calls they selected. Repeat that context
 when confirming cancellation. Show the selected unit's serial next to
 the equipment in the job header. Keep it selectable and allow long serial
 numbers to wrap, including when a different unit is waiting to send.

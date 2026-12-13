@@ -250,6 +250,15 @@ it('keeps a failed cancellation on screen and returns to Day after a successful 
   expect(mockToast).not.toHaveBeenCalled();
 });
 
+it('shows the opening second on the job and its cancellation confirmation', async () => {
+  mockVisit.mockReturnValue({ job: { ...mockVisit().job, opened_at: '2026-12-11T06:04:37.218Z' } });
+  await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByText('Manage job'));
+  expect(screen.getByText('Opened 11 Dec 2026, 06:04:37')).toBeVisible();
+  await fireEvent.press(screen.getByText('Cancel job'));
+  expect(screen.getByText('Opened 11 Dec 2026, 06:04:37')).toBeVisible();
+});
+
 it('confirms cancellation on Day only after a quick server receipt', async () => {
   mockSubmit.mockResolvedValueOnce({ state: 'applied' });
   await render(<JobDetailScreen />);

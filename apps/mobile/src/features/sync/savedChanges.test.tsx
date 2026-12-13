@@ -207,6 +207,7 @@ it('distinguishes same-site repair drafts and opens the indicated work without e
     { ...item('morning', ''), site: 'Depot', openedAt: '2026-12-12T06:00:00Z' },
     { ...item('later', ''), site: 'Depot', openedAt: '2026-12-12T09:12:00Z' },
     { ...item('call', 'PL-33'), site: 'Factory', openedAt: '2026-12-12T10:30:00Z' },
+    { ...item('again', 'PL-33'), site: 'Factory', openedAt: '2026-12-12T10:30:31Z' },
     { ...item('return', 'PL-33'), site: 'Factory', openedAt: '2026-12-12T11:42:00Z' },
   ]);
   await render(<QueryClientProvider client={client}><Drafts /></QueryClientProvider>);
@@ -217,7 +218,9 @@ it('distinguishes same-site repair drafts and opens the indicated work without e
   expect(screen.getByRole('button', { name: 'Repair report, Parkside' })).toBeVisible();
   expect(screen.getByRole('button', { name: /Repair report.*Depot.*Opened.*06:00/ })).toBeVisible();
   expect(screen.getByRole('button', { name: /Repair report.*Depot.*Opened.*09:12/ })).toBeVisible();
-  expect(screen.getByRole('button', { name: /Factory.*PL-33.*10:30/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Factory.*PL-33.*10:30:00/ })).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: /Factory.*PL-33.*10:30:31/ }));
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/job/[id]/close', params: { id: 'again' } });
   expect(screen.getByRole('button', { name: /Factory.*PL-33.*11:42/ })).toBeVisible();
   await fireEvent.press(south);
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/job/[id]/close', params: { id: 'south' } });

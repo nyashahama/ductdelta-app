@@ -31,8 +31,10 @@ function Match({ job, term, date }: { job: JobListItem; term: string; date: stri
   const unit = visitEquipment(job, detail.data);
   const model = equipmentName(unit);
   const matchedModel = model?.toLowerCase().includes(term.toLowerCase()) ? model : null;
-  const reference = [matchedModel, unit?.serial, unit?.site_address || job.draftAddress, job.external_ref, date.replaceAll(' ', '\u00a0')]
+  const context = [matchedModel, unit?.serial, unit?.site_address || job.draftAddress, job.external_ref]
     .filter(Boolean).join(' · ');
+  const timed = date.includes(':');
+  const reference = [context, timed ? date : date.replaceAll(' ', '\u00a0')].filter(Boolean).join(timed ? '\n' : ' · ');
   return <JobRow job={job} detail={detail.data} reference={reference}
     onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.id } })} />;
 }

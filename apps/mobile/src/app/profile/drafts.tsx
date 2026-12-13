@@ -11,6 +11,7 @@ import { readDraftIndex, type DraftSummary } from '@/offline/draftIndex';
 import { Divider, EmptyState, ListRow, Loading, Screen, space, Text, type IconName } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { distinctVisitTimes, type workTime } from '@/ui/workTime';
 
 function action(target: NonNullable<DraftSummary['target']>): { title: string; icon: IconName; href: Href } {
   switch (target.kind) {
@@ -27,7 +28,7 @@ function action(target: NonNullable<DraftSummary['target']>): { title: string; i
   }
 }
 
-function draftRows(drafts: DraftSummary[], dateTime: (iso: string) => string) {
+function draftRows(drafts: DraftSummary[], dateTime: ReturnType<typeof workTime>['dateTime']) {
   const counts = new Map<string, number>();
   const serials = new Map<string, number>();
   const rows = drafts.map(item => {
@@ -39,10 +40,13 @@ function draftRows(drafts: DraftSummary[], dateTime: (iso: string) => string) {
     serials.set(unit, (serials.get(unit) ?? 0) + 1);
     return { item, link, group, unit, detail };
   });
-  return rows.map(({ item, link, group, unit, detail }) => {
+  const times = distinctVisitTimes(rows.flatMap(({ item, unit, group, link }) =>
+    link && counts.get(group) !== 1 && (!item.serial || serials.get(unit) !== 1) && item.openedAt
+      ? [{ id: item.key, group: unit, at: item.openedAt }] : []), dateTime);
+  return rows.map(({ item, link, group, detail }) => {
     if (link && counts.get(group) !== 1) {
       const serial = item.serial && `S/N ${item.serial}`;
-      const opened = (!serial || serials.get(unit) !== 1) && item.openedAt && dateTime(item.openedAt);
+      const opened = times.get(item.key);
       detail = [detail, serial, opened && `Opened ${opened}`].filter(Boolean).join('\n');
     }
     return { key: item.key, link, detail };

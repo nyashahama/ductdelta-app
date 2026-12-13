@@ -1,7 +1,7 @@
 import type { JobDetail } from '@/api/schemas';
 
 import { equipmentName, jobStatusLook } from '@/ui/format';
-import type { workTime } from '@/ui/workTime';
+import { distinctVisitTimes, type workTime } from '@/ui/workTime';
 
 import type { JobListItem } from './queuedJobs';
 
@@ -97,9 +97,10 @@ export function searchVisitDates(jobs: JobListItem[], clock: VisitClock) {
   });
   for (const group of groups) {
     if (group.length < 2) continue;
+    const times = distinctVisitTimes(group.map(job => ({ id: job.id, at: job.closed_at ?? job.opened_at })), clock.dateTime);
     for (const job of group) {
       const label = job.closed_at ? jobStatusLook(job.status).label : 'Opened';
-      dates.set(job.id, label + ' ' + clock.dateTime(job.closed_at ?? job.opened_at));
+      dates.set(job.id, label + ' ' + times.get(job.id));
     }
   }
   return dates;
@@ -119,21 +120,20 @@ export function visitReferences(
   const result = new Map<string, string>();
   for (const group of groups) {
     if (group.length < 2) continue;
-    const counts = new Map<string, number>();
-    for (const job of group) {
+    const units = visitGroups(group, job => {
       const unit = visitEquipment(job, details?.get(job.id));
       const order = job.external_ref?.trim();
       const address = (unit ? unit.site_address : job.draftAddress)?.trim();
       const serial = unit?.serial?.trim();
       const reference = [order && `Work order ${order}`, address, serial && `S/N ${serial}`].filter(Boolean).join(separator);
-      counts.set(reference, (counts.get(reference) ?? 0) + 1);
       result.set(job.id, reference);
-    }
-    for (const job of group) {
-      const reference = result.get(job.id);
-      if (!reference || counts.get(reference) !== 1) {
-        const opened = `Opened ${clock.dateTime(job.opened_at)}`;
-        result.set(job.id, reference ? `${reference}${separator}${opened}` : opened);
+      return reference;
+    });
+    for (const visits of units) {
+      if (visits.length === 1 && result.get(visits[0]!.id)) continue;
+      const times = distinctVisitTimes(visits.map(job => ({ id: job.id, at: job.opened_at })), clock.dateTime);
+      for (const [id, time] of times) {
+        result.set(id, [result.get(id), 'Opened ' + time].filter(Boolean).join('\n'));
       }
     }
   }

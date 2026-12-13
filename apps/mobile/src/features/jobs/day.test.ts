@@ -141,6 +141,37 @@ describe('visits with the same name', () => {
     expect(dates.get(other.id)).toBe('11 Dec 2026');
   });
 
+  it('adds seconds only to matching calls in one minute on Day, History and Search', () => {
+    const near = { ...first, id: 'near', opened_at: '2026-12-11T06:00:04.815Z' };
+    const far = { ...first, id: 'far', opened_at: '2026-12-11T06:01:00Z' };
+    const calls = [first, near, far, other];
+    for (const labels of [visitReferences(calls, clock), searchVisitDates(calls, clock)]) {
+      expect(labels.get(first.id)).toContain('Opened 11 Dec 2026, 08:00:00');
+      expect(labels.get('near')).toContain('Opened 11 Dec 2026, 08:00:04');
+      expect(labels.get('far')).toMatch(/08:01$/);
+      expect(labels.get(other.id)).not.toContain('Opened');
+    }
+    const past = [first, near].map((job, i) => ({
+      ...job, status: 'cancelled' as const, closed_at: '2026-12-11T06:45:2' + i + 'Z',
+    }));
+    expect(visitReferences(past, clock).get('near')).toContain('Opened 11 Dec 2026, 08:00:04');
+    expect(searchVisitDates(past, clock).get('near')).toBe('Cancelled 11 Dec 2026, 08:45:21');
+  });
+
+  it('keeps an unambiguous label across a reordered local list and a repeated daylight saving hour', () => {
+    const west = workTime('America/New_York');
+    const early = { ...first, id: 'early', opened_at: '2026-11-01T05:35:12Z' };
+    const late = { ...first, id: 'late', opened_at: '2026-11-01T06:35:12Z' };
+    const duplicate = { ...late, id: 'other' };
+    const calls = [late, duplicate, early];
+    const labels = searchVisitDates(calls, west);
+    expect(labels.get('early')).toBe('Opened 1 Nov 2026, 01:35:12 · 1 of 3');
+    expect(labels.get('late')).toContain('2 of 3');
+    expect(labels.get('other')).toContain('3 of 3');
+    expect(searchVisitDates([...calls].reverse(), west)).toEqual(labels);
+    for (const call of calls) expect(visitReferences(calls, west).get(call.id)).toContain(labels.get(call.id));
+  });
+
   it('distinguishes previous repairs by the time they finished on the company calendar', () => {
     const earlier = { ...first, status: 'closed' as const, closed_at: '2026-12-11T23:12:00Z' };
     const later = { ...earlier, id: 'later', closed_at: '2026-12-12T00:45:00Z' };
