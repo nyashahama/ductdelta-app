@@ -1,11 +1,11 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Fragment, useState, type ReactNode } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { describeError, NetworkError, retryableRead } from '@/api/errors';
 import { cachedRead, type Cached } from '@/offline/cache';
 import { useOnline } from '@/offline/network';
-import { Button, color, Text } from '@/ui';
+import { Button, color, space, Text } from '@/ui';
 import { useDebounced } from '@/ui/useDebounced';
 
 type Page<T> = { items: T[]; next_cursor?: string | null };
@@ -69,10 +69,20 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
   const items = new Map(pages.flatMap(page => page.items.map(item => [item.id, item] as const)));
   return (
     <>
-      {saved && <Text variant="callout" tone="secondary">{`Showing ${label} saved on this phone. ${online ? 'The full list is unavailable.' : 'Reconnect for the full list.'}`}</Text>}
+      {saved && (
+        <View style={styles.heading}>
+          <Text variant="subhead" tone="secondary" accessibilityRole="header" style={styles.scope}>
+            {`${online ? '' : 'Offline · '}Saved ${label}`}
+          </Text>
+          {online && !query.error && (
+            <Button label="Retry full list" variant="quiet" loading={query.isRefetching} onPress={() => void query.refetch()} />
+          )}
+        </View>
+      )}
       {!query.error && !items.size && (
         <Text variant="callout" tone="secondary">
           {term ? `No ${saved ? 'saved ' : ''}${label} match “${term}”.` : `No ${saved ? 'saved ' : ''}${label} yet.`}
+          {!online ? ' Reconnect to search the full list.' : null}
         </Text>
       )}
       {saved ? <SavedRows key={term} items={[...items.values()]} label={label} render={render} /> :
@@ -84,12 +94,15 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
           </Text>
           <Button label="Try again" variant="ghost" icon="refresh" onPress={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} />
         </>
-      ) : saved && online ? (
-        <Button label="Retry full list" variant="ghost" icon="refresh" loading={query.isRefetching} onPress={() => void query.refetch()} />
-      ) : query.hasNextPage ? (
+      ) : !saved && query.hasNextPage ? (
         <Button label={`More ${label}`} variant="ghost" block loading={query.isFetchingNextPage}
           onPress={() => void query.fetchNextPage()} testID={`more-${name}`} />
       ) : null}
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  heading: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  scope: { flex: 1 },
+});

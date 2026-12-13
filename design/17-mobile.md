@@ -1124,6 +1124,10 @@ query. Offline, label the limited search clearly. Keep the latest
 200 results for each picker, plus equipment and sites from saved job or
 unit details. Match a unit by site name, address, manufacturer, model or
 serial. Keep the serial and street visible when choosing between units.
+On a narrow phone or at large type, give the unit details the space used
+by its decorative icon. Label saved results above the first match and
+put Retry full list there when the live directory is unavailable. If
+nothing matches offline, explain how to search the full directory.
 
 Use the newest saved unit revision to resolve a move to a different site.
 Keep its previously downloaded service history. Compare site versions only

@@ -43,6 +43,8 @@ it('shows saved units in batches and finds a serial beyond the first batch', asy
   expect(screen.queryByText('Saved 76')).toBeNull();
   await search('76');
   expect(await screen.findByText('Saved 76')).toBeVisible();
+  expect(screen.getByRole('header', { name: 'Offline · Saved units' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry full list' })).toBeNull();
   expect(screen.queryByText('Saved 1')).toBeNull();
   await search('');
   expect(await screen.findByText('Saved 1')).toBeVisible();
@@ -60,6 +62,9 @@ it('can browse saved sites during an outage then retry the live list', async () 
   mockOnline = true;
   const { readSaved } = await openDirectory('sites');
   expect(screen.queryByText('Saved 76')).toBeNull();
+  // A screen reader should encounter recovery before a long list of saved sites.
+  expect(screen.getAllByRole('button')[0]).toBe(screen.getByRole('button', { name: 'Retry full list' }));
+  expect(screen.getByRole('header', { name: 'Saved sites' })).toBeVisible();
   await fireEvent.press(screen.getByRole('button', { name: 'More sites' }));
   expect(screen.getByText('Saved 76')).toBeVisible();
   expect(readSaved).toHaveBeenCalledTimes(1);
@@ -67,4 +72,5 @@ it('can browse saved sites during an outage then retry the live list', async () 
   expect(await screen.findByText('Live')).toBeVisible();
   expect(screen.queryByText('Saved 1')).toBeNull();
   expect(screen.queryByText('Retry full list')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'Saved sites' })).toBeNull();
 });

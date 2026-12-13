@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import { listAssets } from '@/api/endpoints';
 import { equipmentSearchLimit, type Asset } from '@/api/schemas';
@@ -19,6 +19,8 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
   const [q, setQ] = useState('');
   const field = useRef<TextInputInstance>(null);
   const keyboardOpen = useKeyboardOpen();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 300;
   const scan = <Button label="Scan the nameplate instead" variant="ghost" icon="camera-outline" size="large" block onPress={onScan} />;
   return (
     <Sheet
@@ -40,14 +42,16 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
             onPress={() => { setQ(''); onPick(asset); }}
             accessibilityRole="button"
             accessibilityLabel={[equipmentName(asset), asset.site_name, asset.site_address, asset.serial].filter(Boolean).join(', ')}
-            style={styles.row}
+            style={[styles.row, compact && styles.compact]}
             testID={`asset-${asset.id}`}
           >
-            <View style={styles.icon}>
-              <Icon name="hvac" size={22} tint={color.action.primary} />
-            </View>
+            {!compact && (
+              <View style={styles.icon}>
+                <Icon name="hvac" size={22} tint={color.action.primary} />
+              </View>
+            )}
             <View style={styles.text}>
-              <Text variant="bodyStrong">{equipmentName(asset)}</Text>
+              <Text variant={compact ? 'smallStrong' : 'bodyStrong'}>{equipmentName(asset)}</Text>
               {asset.serial ? <Text variant="footnote">{`S/N ${asset.serial}`}</Text> : null}
               {asset.site_name ? <Text variant="footnote" tone="secondary">{asset.site_name}</Text> : null}
               {asset.site_address ? <Text variant="footnote" tone="secondary">{asset.site_address}</Text> : null}
@@ -63,6 +67,7 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingVertical: space.md, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
+  compact: { paddingVertical: space.sm, gap: space.sm },
   icon: { width: 40, height: 40, borderRadius: 10, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 2 },
 });
