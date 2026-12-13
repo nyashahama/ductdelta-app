@@ -3,6 +3,7 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { describeError } from '@/api/errors';
 import { updateUrl } from '@/config';
 import { DetailIntro } from '@/features/me/ProfileDetails';
+import { syncText, updateText } from '@/messages';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, Screen, space, Text, useToast } from '@/ui';
 import { Wordmark } from '@/ui/Wordmark';
@@ -17,24 +18,24 @@ export default function UpdateRequired() {
   const url = updateUrl;
   return (
     <Screen
-      scrollLabel="Update instructions"
+      scrollLabel={updateText.instructions}
       contentStyle={styles.content}
-      footer={url ? <Button label="Get the update" size="large" block onPress={() => void Linking.openURL(url).catch((error: unknown) => toast(describeError(error), 'warning'))} /> : undefined}
+      footer={url ? <Button label={updateText.getUpdate} size="large" block onPress={() => void Linking.openURL(url).catch((error: unknown) => toast(describeError(error), 'warning'))} /> : undefined}
     >
       <View style={styles.brand}><Wordmark /></View>
       <DetailIntro
         icon="cellphone"
-        title={url ? 'Update DuctDelta' : 'Update required'}
-        message="Do not uninstall DuctDelta or clear its data. That would delete your unsent work."
+        title={url ? updateText.title : updateText.required}
+        message={updateText.keepInstalled}
       />
       {failed ? (
-        <Banner tone="unverified">Couldn’t check for unsent changes. Keep the app installed.</Banner>
+        <Banner tone="unverified">{updateText.checkFailed}</Banner>
       ) : loaded && latest ? (
-        <Banner tone="info" icon="cloud-upload-outline" title={`${rows.length} unsent ${rows.length === 1 ? 'change' : 'changes'}`}>
-          {`Last saved on this phone · ${dateTime(latest.created_at)}`}
+        <Banner tone="info" icon="cloud-upload-outline" title={syncText.unsentCount(rows.length)}>
+          {updateText.lastSaved(dateTime(latest.created_at))}
         </Banner>
       ) : null}
-      {!url ? <Text tone="secondary">Get the update from your app store or contact your administrator.</Text> : null}
+      {!url ? <Text tone="secondary">{updateText.contactAdmin}</Text> : null}
     </Screen>
   );
 }

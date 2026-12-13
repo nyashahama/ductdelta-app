@@ -6,6 +6,7 @@ import { appVersion } from '@/config';
 import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
 import { draftLink, useDraftCount } from '@/features/me/draftCount';
 import { roleLabels } from '@/features/me/ProfileDetails';
+import { commonText, deviceText, draftText, profileText, syncText } from '@/messages';
 import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { color, Divider, Icon, IconButton, LargeHeader, ListRow, PressableScale, Screen, space, Text } from '@/ui';
@@ -26,11 +27,11 @@ export default function Me() {
   const queued = sync.pending;
   const busy = sync.phase === 'uploading' || sync.phase === 'replaying' || sync.phase === 'reconciling';
   const checking = drafts.isPending || drafts.isFetching;
-  const clearQueue = checking ? 'Checking saved work' : drafts.isError ? 'Check saved work'
-    : unfinished ? 'Saved drafts' : 'Everything synced';
-  const title = sync.countsFailed ? 'Check saved work'
-    : !online ? (compact ? 'Offline' : 'Saved on this phone')
-    : busy ? 'Sending changes' : attention ? 'Needs attention' : queued ? 'Waiting to send' : clearQueue;
+  const clearQueue = checking ? syncText.checkingSaved : drafts.isError ? syncText.checkSaved
+    : unfinished ? draftText.saved : syncText.synced;
+  const title = sync.countsFailed ? syncText.checkSaved
+    : !online ? (compact ? commonText.offline : syncText.savedOnPhone)
+    : busy ? syncText.sending : attention ? syncText.needsAttention : queued ? syncText.waitingToSend : clearQueue;
   const alert = sync.countsFailed || drafts.isError || attention > 0;
   const icon = !online ? 'wifi-off' : alert ? 'alert-circle-outline'
     : busy || queued || checking ? 'cloud-sync-outline' : unfinished ? 'pencil-outline' : 'check-all';
@@ -39,24 +40,24 @@ export default function Me() {
   const showDrafts = compact && !!unfinished;
   const showCounts = !online || attention > 0 || queued > 0 || showDrafts;
   const details = sync.countsFailed
-    ? [{ title: online ? 'On this phone' : 'Offline', value: 'Couldn’t count changes' }]
+    ? [{ title: online ? syncText.onPhone : commonText.offline, value: syncText.countFailed }]
     : showCounts
-      ? [{ title: busy && online ? 'Pending' : 'Waiting', value: String(queued) }, { title: 'Needs attention', value: String(attention) }]
+      ? [{ title: busy && online ? syncText.pending : syncText.waiting, value: String(queued) }, { title: syncText.needsAttention, value: String(attention) }]
       : [
-        sync.lastSyncedAt ? { title: 'Last sync', value: syncTime(sync.lastSyncedAt) } : { title: 'Waiting', value: 'None' },
-        { title: 'Available offline', value: savedPages.data === undefined ? '—' : `${savedPages.data} ${savedPages.data === 1 ? 'page' : 'pages'}` },
+        sync.lastSyncedAt ? { title: syncText.lastSync, value: syncTime(sync.lastSyncedAt) } : { title: syncText.waiting, value: commonText.none },
+        { title: commonText.availableOffline, value: savedPages.data === undefined ? '—' : commonText.pageCount(savedPages.data) },
       ];
 
-  if (showDrafts) details.push({ title: 'Drafts', value: drafts.isError ? '—' : String(drafts.data) });
-  const summary = details.map(({ title, value }) => `${title}, ${value === '—' ? 'unavailable' : value}`).join('. ');
+  if (showDrafts) details.push({ title: draftText.title, value: drafts.isError ? '—' : String(drafts.data) });
+  const summary = details.map(({ title, value }) => profileText.spokenValue(title, value)).join('. ');
 
   return (
     <Screen contentStyle={[styles.content, compact && styles.compactContent]}>
       <LargeHeader
-        title="Profile"
+        title={commonText.profile}
         trailing={
           <View style={styles.signOut}>
-            <IconButton icon="logout" label="Sign out" onPress={() => router.push('/profile/sign-out')} testID="sign-out" />
+            <IconButton icon="logout" label={profileText.signOut} onPress={() => router.push('/profile/sign-out')} testID="sign-out" />
           </View>
         }
       />
@@ -70,7 +71,7 @@ export default function Me() {
       </View>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`Sync status: ${title}. ${summary}`}
+        accessibilityLabel={syncText.statusLabel(title, summary)}
         onPress={() => router.push('/sync')}
         style={[styles.syncCard, compact && styles.compactCard, !online && styles.offline]}
       >
@@ -93,7 +94,7 @@ export default function Me() {
           <>
             <ListRow
               icon="alert-circle-outline"
-              title={`${attention} need${attention === 1 ? 's' : ''} your attention`}
+              title={syncText.needsReview(attention)}
               danger
               onPress={() => router.push('/sync/attention')}
               testID="needs-attention"
@@ -107,13 +108,13 @@ export default function Me() {
             <Divider />
           </>
         ) : null}
-        <ListRow icon="book-open-page-variant-outline" title="Saved pages" onPress={openSavedPages} />
+        <ListRow icon="book-open-page-variant-outline" title={commonText.savedPages} onPress={openSavedPages} />
         <Divider />
-        <ListRow icon="cellphone" title="Signed-in devices" onPress={() => router.push('/profile/devices')} />
+        <ListRow icon="cellphone" title={deviceText.signedInDevices} onPress={() => router.push('/profile/devices')} />
         <Divider />
-        <ListRow icon="tune-variant" title="App details" onPress={() => router.push('/profile/about')} />
+        <ListRow icon="tune-variant" title={profileText.details} onPress={() => router.push('/profile/about')} />
       </View>
-      <Text variant="footnote" tone="secondary" style={styles.version}>{`DUCTDELTA    /    ${appVersion}`}</Text>
+      <Text variant="footnote" tone="secondary" style={styles.version}>{profileText.versionMark(appVersion)}</Text>
     </Screen>
   );
 }

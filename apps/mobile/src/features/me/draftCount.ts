@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 
 import { useSignedIn } from '@/auth/session';
+import { draftText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 
 export function useDraftCount(check: 'count' | 'sign-out' = 'count') {
@@ -17,7 +18,7 @@ export function useDraftCount(check: 'count' | 'sign-out' = 'count') {
 }
 
 export function draftLink(drafts: ReturnType<typeof useDraftCount>): string | null {
-  if (drafts.isError) return 'Check saved drafts';
+  if (drafts.isError) return draftText.checkSaved;
   if (!drafts.data) return null;
-  return drafts.data === 1 ? '1 unfinished draft' : `${drafts.data} unfinished drafts`;
+  return draftText.unfinishedCount(drafts.data);
 }

@@ -2,9 +2,10 @@ import { router } from 'expo-router';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { User } from '@/api/schemas';
+import { profileText } from '@/messages';
 import { color, Divider, Icon, type IconName, space, Text } from '@/ui';
 
-export const roleLabels: Record<User['role'], string> = { tech: 'Field technician', lead: 'Lead', admin: 'Admin' };
+export const roleLabels: Record<User['role'], string> = { tech: profileText.tech, lead: profileText.lead, admin: profileText.admin };
 
 export function backToProfile() {
   if (router.canGoBack()) router.back();

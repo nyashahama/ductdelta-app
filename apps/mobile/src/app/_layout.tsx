@@ -11,6 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ApiError, ContractError, shortRateLimit } from '@/api/errors';
 import { useSession } from '@/auth/session';
+import { commonText, navigationText, profileText } from '@/messages';
 import { DataProvider } from '@/offline/DataProvider';
 import { onlineNow, subscribeNetwork } from '@/offline/network';
 import { color, EmptyState, IconButton, iconFont, Loading, Screen, Text, touch, type } from '@/ui';
@@ -102,21 +103,21 @@ function RootNavigator({ ready }: { ready: boolean }) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.action.primary }}>
         <StatusBar style="light" />
-        <Image source={require('../../assets/splash-icon.png')} style={{ width: 210, height: 210 }} accessibilityLabel="DuctDelta Field service" />
+        <Image source={require('../../assets/splash-icon.png')} style={{ width: 210, height: 210 }} accessibilityLabel={navigationText.appLabel} />
       </View>
     );
   }
-  if (state.status === 'cleaningUp') return <Loading label="Signing out" />;
+  if (state.status === 'cleaningUp') return <Loading label={profileText.signingOut} />;
   if (state.status === 'cleanupFailed' || state.status === 'restoreFailed') {
     const leaving = state.status === 'cleanupFailed';
     return (
-      <Screen scrollLabel="Account recovery">
+      <Screen scrollLabel={profileText.recovery}>
         <EmptyState icon="lock-outline"
-          title={leaving ? 'Couldn’t finish signing out' : 'Couldn’t open your sign-in'}
+          title={leaving ? profileText.signOutFailed : profileText.signInFailed}
           message={leaving
-            ? 'Keep this phone with you. Unlock it and check for free space, then try again before handing it over.'
-            : 'Unlock this phone and try again. Keep the app installed to protect unsent work.'}
-          actionLabel="Try again" onAction={() => void retryStorage()} />
+            ? profileText.finishSignOut
+            : profileText.unlock}
+          actionLabel={commonText.tryAgain} onAction={() => void retryStorage()} />
       </Screen>
     );
   }
@@ -129,7 +130,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
           // Preserve native back gestures and buttons. A direct link has
           // no previous screen. Web also needs an icon bundled for offline use.
           headerLeft: Platform.OS === 'web' || !navigation.canGoBack() ? ({ canGoBack }) => (
-            <IconButton icon="arrow-left" label={canGoBack ? 'Back' : 'Return to workday'}
+            <IconButton icon="arrow-left" label={canGoBack ? commonText.back : navigationText.backToDay}
               onPress={() => canGoBack && router.canGoBack() ? router.back() : router.replace('/')} />
           ) : undefined,
           headerTintColor: color.text.primary,
@@ -149,19 +150,19 @@ function RootNavigator({ ready }: { ready: boolean }) {
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         </Stack.Protected>
         <Stack.Protected guard={!upgradeRequired && signedIn}>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Jobs' }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false, title: commonText.jobs }} />
           <Stack.Screen name="+not-found" options={{ headerShown: false }} />
           <Stack.Screen name="find-job" options={{ headerShown: false }} />
-          <Stack.Screen name="job/new" options={{ presentation: 'modal', title: 'New job' }} />
+          <Stack.Screen name="job/new" options={{ presentation: 'modal', title: commonText.newJob }} />
           <Stack.Screen name="job/[id]/index" options={{ title: '' }} />
           <Stack.Screen name="job/[id]/identify" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
-          <Stack.Screen name="job/[id]/start" options={{ presentation: 'modal', title: 'Start diagnosis' }} />
-          <Stack.Screen name="job/[id]/close" options={{ title: 'Close job' }} />
+          <Stack.Screen name="job/[id]/start" options={{ presentation: 'modal', title: commonText.startDiagnosis }} />
+          <Stack.Screen name="job/[id]/close" options={{ title: commonText.closeJob }} />
           <Stack.Screen name="session/[id]/index" options={{ title: '' }} />
-          <Stack.Screen name="session/[id]/close" options={{ title: 'Close out' }} />
-          <Stack.Screen name="fix/[id]" options={{ title: 'Fix record' }} />
-          <Stack.Screen name="asset/[id]" options={{ title: 'Unit' }} />
-          <Stack.Screen name="manual/[id]" options={{ title: 'Service manual' }} />
+          <Stack.Screen name="session/[id]/close" options={{ title: commonText.closeOut }} />
+          <Stack.Screen name="fix/[id]" options={{ title: commonText.fixRecord }} />
+          <Stack.Screen name="asset/[id]" options={{ title: commonText.unit }} />
+          <Stack.Screen name="manual/[id]" options={{ title: commonText.serviceManual }} />
           <Stack.Screen name="page/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="sync/attention" options={{ headerShown: false }} />
           <Stack.Screen name="sync/index" options={{ headerShown: false }} />

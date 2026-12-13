@@ -1,0 +1,18 @@
+export const syncText = {
+  checkingSaved: 'Checking saved work',
+  checkSaved: 'Check saved work',
+  synced: 'Everything synced',
+  savedOnPhone: 'Saved on this phone',
+  sending: 'Sending changes',
+  needsAttention: 'Needs attention',
+  waitingToSend: 'Waiting to send',
+  onPhone: 'On this phone',
+  countFailed: 'Couldn’t count changes',
+  pending: 'Pending',
+  waiting: 'Waiting',
+  lastSync: 'Last sync',
+  attentionCount: (count: number) => count === 1 ? '1 change needs attention' : `${count} changes need attention`,
+  statusLabel: (title: string, summary: string) => `Sync status: ${title}. ${summary}`,
+  needsReview: (count: number) => count === 1 ? '1 needs your attention' : `${count} need your attention`,
+  unsentCount: (count: number) => count === 1 ? '1 unsent change' : `${count} unsent changes`,
+} as const;

@@ -16,4 +16,5 @@ export const deviceText = {
   signedIn: (time: string) => `Signed in ${time}`,
   lastActive: (time: string) => `Active ${time}`,
   signOut: (name: string) => `Sign out ${name}?`,
+  signedInDevices: 'Signed-in devices',
 } as const;

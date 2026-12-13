@@ -10,4 +10,8 @@ export const draftText = {
     job: { title: 'Saving job draft', message: 'Waiting for this phone to save your job draft.' },
     repair: { title: 'Saving repair draft', message: 'Waiting for this phone to save your repair draft.' },
   },
+  saved: 'Saved drafts',
+  title: 'Drafts',
+  checkSaved: 'Check saved drafts',
+  unfinishedCount: (count: number) => count === 1 ? '1 unfinished draft' : `${count} unfinished drafts`,
 } as const;

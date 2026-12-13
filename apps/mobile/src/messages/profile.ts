@@ -1,0 +1,15 @@
+export const profileText = {
+  signOut: 'Sign out',
+  details: 'App details',
+  signingOut: 'Signing out',
+  recovery: 'Account recovery',
+  signOutFailed: 'Couldn’t finish signing out',
+  signInFailed: 'Couldn’t open your sign-in',
+  finishSignOut: 'Keep this phone with you. Unlock it and check for free space, then try again before handing it over.',
+  unlock: 'Unlock this phone and try again. Keep the app installed to protect unsent work.',
+  tech: 'Field technician',
+  lead: 'Lead',
+  admin: 'Admin',
+  spokenValue: (title: string, value: string) => `${title}, ${value === '—' ? 'unavailable' : value}`,
+  versionMark: (version: string) => `DUCTDELTA    /    ${version}`,
+} as const;

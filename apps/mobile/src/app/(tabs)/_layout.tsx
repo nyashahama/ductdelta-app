@@ -4,15 +4,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { issuePreview } from '@/features/jobs/day';
 import { useWorkday, WorkdayProvider } from '@/features/jobs/Workday';
+import { commonText, navigationText, syncText } from '@/messages';
 import { useSyncState } from '@/offline/DataProvider';
 import { color, Icon, palette, PressableScale, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 const destinations = [
-  { name: 'index', path: '/', title: 'Day', icon: 'layers' },
-  { name: 'library', path: '/library', title: 'Library', icon: 'book-open-outline' },
-  { name: 'me', path: '/me', title: 'Profile', icon: 'account-outline' },
+  { name: 'index', path: '/', title: commonText.day, icon: 'layers' },
+  { name: 'library', path: '/library', title: commonText.library, icon: 'book-open-outline' },
+  { name: 'me', path: '/me', title: commonText.profile, icon: 'account-outline' },
 ] as const;
 
 function VisitShortcut() {
@@ -21,10 +22,10 @@ function VisitShortcut() {
   const narrow = width / fontScale < 300;
   if (!target || !current) return null;
   const report = target.kind === 'report';
-  const title = detail?.asset?.site_name || issuePreview(current.reported_fault) || 'Visit';
-  const action = report ? 'View report' : repair ? 'Resume repair draft' : review ?? 'Resume diagnosis';
+  const title = detail?.asset?.site_name || issuePreview(current.reported_fault) || commonText.visit;
+  const action = report ? commonText.viewReport : repair ? commonText.resumeRepair : review ?? commonText.resumeDiagnosis;
   return (
-    <PressableScale accessibilityRole="button" accessibilityLabel={`${action} for ${title}`}
+    <PressableScale accessibilityRole="button" accessibilityLabel={navigationText.shortcut(action, title)}
       onPress={resume} style={styles.shortcut} testID="visit-shortcut">
       {!narrow && <Photo kind="unit" style={styles.unit} />}
       <View style={styles.copy}>
@@ -56,7 +57,7 @@ function Dock({ active }: { active: string }) {
             const badge = name === 'me' && !countsFailed && needsAttention > 0;
             return (
               <PressableScale key={name} accessibilityRole="tab" accessibilityLabel={title}
-                accessibilityHint={badge ? (needsAttention === 1 ? '1 change needs attention' : needsAttention + ' changes need attention') : undefined}
+                accessibilityHint={badge ? syncText.attentionCount(needsAttention) : undefined}
                 accessibilityState={{ selected }} style={styles.tab}
                 onPress={() => {
                   if (name === 'index') setOverview(selected);
@@ -71,7 +72,7 @@ function Dock({ active }: { active: string }) {
             );
           })}
         </View>
-        <PressableScale accessibilityRole="button" accessibilityLabel="New job" testID="new-job"
+        <PressableScale accessibilityRole="button" accessibilityLabel={commonText.newJob} testID="new-job"
           onPress={() => router.push('/job/new')} style={styles.add}>
           <Icon name="plus" size={22} tint={palette.white} />
         </PressableScale>
