@@ -17,9 +17,13 @@ function secureAddress(value: string | undefined, originOnly: boolean): boolean 
 // EAS also resolves the config locally, before its server-side variables exist.
 // Keep local Metro and the same-origin web test harness independent of a store build.
 export default function appConfig({ config }: ConfigContext) {
-  if (process.env.DUCTDELTA_RELEASE === '1' || process.env.EAS_BUILD_PROFILE === 'production') {
-    const { EXPO_PUBLIC_API_URL: api, EXPO_PUBLIC_UPDATE_URL: store, EXPO_PUBLIC_PREVIEW_EMAIL: preview } = process.env;
-    if (preview) {
+  // This runs in Node before bundling. Read the current environment on
+  // each resolution, including when a test resolves several build profiles.
+  const env = process.env;
+  if (env.DUCTDELTA_RELEASE === '1' || env.EAS_BUILD_PROFILE === 'production') {
+    const api = env.EXPO_PUBLIC_API_URL;
+    const store = env.EXPO_PUBLIC_UPDATE_URL;
+    if (env.EXPO_PUBLIC_PREVIEW_EMAIL) {
       throw new Error('Remove EXPO_PUBLIC_PREVIEW_EMAIL before building a release.');
     }
     if (!secureAddress(api, true)) {
