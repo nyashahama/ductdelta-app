@@ -22,7 +22,7 @@ const profileSchema = z.object({
 type Profile = z.infer<typeof profileSchema>;
 type Login = { token: string; profile: Profile };
 
-export type SignOutReason = 'expired' | 'signedOut' | 'unconfirmed';
+export type SignOutReason = 'expired' | 'serverChanged' | 'signedOut' | 'unconfirmed';
 export type WorkAccount = { userId: string; apiOrigin: string };
 type ClearPhone = (discardFor: WorkAccount | null) => Promise<void>;
 const interruptedExit = z.strictObject({ discardFor: z.uuid().nullable(), apiOrigin: z.string().optional() });
@@ -106,7 +106,7 @@ class AuthCore {
   private writingProfile: Promise<void> | null = null;
   private retirement: symbol | null = null;
   readonly api: ApiClient;
-  private discardFor: WorkAccount | null = null;
+  private exit: { discardFor: WorkAccount | null; apiOrigin: string } | null = null;
   private ending = false;
 
   constructor(private readonly events: {
@@ -198,10 +198,13 @@ class AuthCore {
     return this.end(this.active ? { userId: this.active.profile.user.id, apiOrigin: apiBaseUrl } : null);
   }
 
-  async end(discardFor = this.discardFor): Promise<void> {
+  async end(
+    discardFor = this.exit?.discardFor ?? null,
+    apiOrigin = discardFor?.apiOrigin ?? this.exit?.apiOrigin ?? apiBaseUrl,
+  ): Promise<void> {
     if (this.ending) return;
     this.ending = true;
-    this.discardFor = discardFor;
+    this.exit = { discardFor, apiOrigin };
     // Start revocation with the old bearer, then reject any late replies.
     const revoke = discardFor && this.active
       ? revokeSession(this.api).then(() => true, error => error instanceof ApiError && error.status === 401)
@@ -212,7 +215,7 @@ class AuthCore {
       await this.writingProfile?.catch(() => undefined);
       // A restart must finish this exact exit, even after the token is gone.
       // Only an explicit confirmation can name an account to discard.
-      const marker = JSON.stringify({ discardFor: discardFor?.userId ?? null, apiOrigin: discardFor?.apiOrigin ?? apiBaseUrl });
+      const marker = JSON.stringify({ discardFor: discardFor?.userId ?? null, apiOrigin });
       try {
         await credentialStore.set(exitKey, marker);
       } catch {
@@ -225,10 +228,11 @@ class AuthCore {
       await this.events.clearPhone(discardFor);
       await credentialStore.remove(exitKey);
       const confirmed = await revoke;
-      this.discardFor = null;
+      this.exit = null;
       this.retirement = null;
       this.events.upgradeRequired(false);
-      this.events.ended(!discardFor ? 'expired' : confirmed ? 'signedOut' : 'unconfirmed');
+      const reason = apiOrigin === apiBaseUrl ? 'expired' : 'serverChanged';
+      this.events.ended(!discardFor ? reason : confirmed ? 'signedOut' : 'unconfirmed');
     } catch {
       this.events.cleanupFailed();
     } finally {
@@ -276,7 +280,7 @@ export function SessionProvider({ children, clearPhone, bindWork }: SessionProps
       if (cancelled) return;
       if (exit !== null) {
         const userId = pending.success && pending.data.discardFor;
-        return core.end(userId ? { userId, apiOrigin } : null);
+        return core.end(userId ? { userId, apiOrigin } : null, apiOrigin);
       }
       if (!storedToken) {
         setState({ status: 'signedOut', reason: null });
@@ -284,7 +288,7 @@ export function SessionProvider({ children, clearPhone, bindWork }: SessionProps
       }
       const profile = profileSchema.safeParse(record);
       if (!issuedHere(record) || !profile.success || (profile.data.expiresAt && Date.parse(profile.data.expiresAt) <= Date.now())) {
-        return core.end(null);
+        return core.end(null, apiOrigin);
       }
       core.begin(storedToken, profile.data, record.retiredVersion === appVersion);
     })().catch(() => {

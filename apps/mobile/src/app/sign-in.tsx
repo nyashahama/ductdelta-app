@@ -36,8 +36,12 @@ export default function SignIn() {
   const [cooldown, setCooldown] = useRetryDelay(address);
   const [verifyWait, setVerifyWait] = useRetryDelay(address);
 
-  const expired = state.status === 'signedOut' && state.reason === 'expired';
-  const unconfirmed = state.status === 'signedOut' && state.reason === 'unconfirmed';
+  const reason = state.status === 'signedOut' ? state.reason : null;
+  const title = reason === 'serverChanged' ? 'Server changed' : reason === 'expired' ? 'Sign in again' : 'Welcome back';
+  const guidance = reason === 'serverChanged'
+    ? 'Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.'
+    : reason === 'expired' ? 'Your session ended. Sign in with the same account to continue your saved work.'
+      : 'Enter your work email to receive a sign-in code.';
 
   async function sendCode() {
     if (submitting.current || cooldown) return;
@@ -119,7 +123,7 @@ export default function SignIn() {
   const compactEmail = step === 'email' && available < (keyboardOpen ? 640 : 510);
   const fieldOnly = compactEmail && keyboardOpen && apiConfigured;
   const resendLabel = !cooldown ? 'Send a new code' : (shortCode ? 'Resend in ' : 'Send a new code in ') + waitLabel(cooldown);
-  const welcome = !artFailed && step === 'email' && !expired && !unconfirmed && apiConfigured && !keyboardOpen && !compactEmail;
+  const welcome = !artFailed && step === 'email' && (!reason || reason === 'signedOut') && apiConfigured && !keyboardOpen && !compactEmail;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {step === 'code' && <TopBar title={shortCode ? 'Email code' : codeInHeader ? 'Check your email' : 'Sign in'} backLabel={keyboardOpen ? 'Change email' : 'Back'} onBack={changeEmail} />}
@@ -129,18 +133,18 @@ export default function SignIn() {
           {step === 'email' ? <>
             {!keyboardOpen && <Wordmark />}
             {!fieldOnly && <Text variant={compactEmail ? 'title2' : 'display'} accessibilityRole="header">
-              {!apiConfigured ? 'Setup incomplete' : expired ? 'Sign in again' : 'Welcome back'}
+              {!apiConfigured ? 'Setup incomplete' : title}
             </Text>}
             {!apiConfigured ? (
               <Banner tone="danger" title="No server address">
                 This installation has no server address. Ask your administrator for a current build.
               </Banner>
             ) : <>
-              {fieldOnly ? null : unconfirmed && !keyboardOpen ? (
+              {fieldOnly ? null : reason === 'unconfirmed' && !keyboardOpen ? (
                 <Banner tone="unverified" title="Signed out on this phone">
                   The server could not confirm sign-out. Sign in again and check Signed-in devices in Profile.
                 </Banner>
-              ) : <Text tone="secondary">{expired ? 'Your session ended. Sign in with the same account to send your saved changes.' : 'Enter your work email to receive a sign-in code.'}</Text>}
+              ) : <Text tone="secondary">{guidance}</Text>}
               <TextField label="Work email" testID="email" value={email}
                 onChangeText={(value) => { setEmail(value); setError(null); }}
                 onSubmitEditing={() => { if (!cooldown) void sendCode(); }}

@@ -6,10 +6,11 @@ import { ApiError, NetworkError } from '@/api/errors';
 
 const mockVerify = jest.fn();
 const mockRequest = jest.fn();
+const mockSessionReason = jest.fn();
 
 jest.mock('@/auth/session', () => ({
   normalizeEmail: (s: string) => s.trim().toLowerCase(),
-  useSession: () => ({ requestCode: mockRequest, verifyCode: mockVerify, state: { status: 'signedOut' } }),
+  useSession: () => ({ requestCode: mockRequest, verifyCode: mockVerify, state: { status: 'signedOut', reason: mockSessionReason() } }),
 }));
 jest.mock('@/config', () => ({ apiConfigured: true }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
@@ -26,7 +27,20 @@ jest.mock('react-native-reanimated', () => ({
   useAnimatedStyle: () => ({}),
 }));
 
-afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); jest.clearAllMocks(); });
+afterEach(() => { mockSessionReason.mockReset(); jest.useRealTimers(); jest.restoreAllMocks(); jest.clearAllMocks(); });
+
+it('directs earlier work to the original server and still lets the technician request a code', async () => {
+  mockSessionReason.mockReturnValue('serverChanged');
+  await render(<SignIn />);
+  expect(screen.getByText('Server changed')).toBeVisible();
+  expect(screen.getByText(/original server/)).toBeVisible();
+  expect(screen.queryByText(/send your saved changes/)).toBeNull();
+  expect(screen.queryByTestId('illustration')).toBeNull();
+  await fireEvent.changeText(screen.getByTestId('email'), 'Alex@example.test');
+  await fireEvent.press(screen.getByRole('button', { name: 'Send code' }));
+  expect(mockRequest).toHaveBeenCalledWith('alex@example.test');
+  expect(screen.getByTestId('code')).toBeVisible();
+});
 
 it('releases stale Android focus on a second tap after hiding the keyboard, keeping the address', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');

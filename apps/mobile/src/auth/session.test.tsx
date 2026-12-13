@@ -442,7 +442,7 @@ it('requires sign-in at a new API address before restoring any account or sendin
   const changed = await openPhone();
   expect(changed.result.current.api.url('/v1/me')).toBe('https://other.test/v1/me');
   expect(changed.result.current.api.headers().Authorization).toBeUndefined();
-  expect(changed.result.current.state.status).toBe('signedOut');
+  expect(changed.result.current.state).toEqual({ status: 'signedOut', reason: 'serverChanged' });
   expect(mockStored.has('dd.token')).toBe(false);
   expect(mockRevoke).not.toHaveBeenCalled();
   expect(clearPhone).toHaveBeenCalledWith(null);
@@ -450,6 +450,32 @@ it('requires sign-in at a new API address before restoring any account or sendin
   await act(() => changed.result.current.verifyCode(email, '222222'));
   expect(mockStart).toHaveBeenLastCalledWith(expect.anything(), email, null);
   expect(mockVerify).toHaveBeenLastCalledWith(expect.anything(), email, '222222', null);
+});
+
+it.each([false, true])('keeps the original server through interrupted cleanup (restart %s)', async restart => {
+  const original = mockServer;
+  mockStored.set('dd.profile', JSON.stringify({ ...profile, apiOrigin: original }));
+  mockStored.set('dd.token', 'old');
+  mockServer = 'https://different.example.test';
+  clearPhone.mockRejectedValueOnce(new Error('Storage busy'));
+  let phone = await openPhone();
+  expect(phone.result.current.state.status).toBe('cleanupFailed');
+  expect(mockStored.has('dd.profile')).toBe(false);
+  expect(JSON.parse(mockStored.get('dd.pendingExit')!)).toEqual({ apiOrigin: original, discardFor: null });
+  if (restart) {
+    await phone.unmount();
+    phone = await openPhone();
+  } else {
+    await act(async () => phone.result.current.retryStorage());
+  }
+  expect(phone.result.current.state).toEqual({ status: 'signedOut', reason: 'serverChanged' });
+  expect(clearPhone.mock.calls).toEqual([[null], [null]]);
+  expect(bindWork).toHaveBeenLastCalledWith(original);
+  expect(mockRevoke).not.toHaveBeenCalled();
+  await act(() => phone.result.current.verifyCode(profile.user.email, '555555'));
+  mockMe.mockResolvedValueOnce({ ...profile, user: { ...profile.user, active: false } });
+  await act(() => phone.result.current.refreshProfile());
+  expect(phone.result.current.state).toEqual({ status: 'signedOut', reason: 'expired' });
 });
 
 it('retains a device proof only for the same account at the issuing server', async () => {

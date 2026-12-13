@@ -69,6 +69,10 @@ src/app/
   origin from a pending sign-out or the previous profile. If the earlier
   app recorded neither, use the configured origin and still require a
   verified sign-in for the same user ID. Never claim an unowned row.
+  If a known server changes, tell the technician to keep the installation
+  and ask the lead to restore the original connection for earlier work.
+  Preserve the issuing origin across interrupted cleanup and retry.
+  Never show the prior account or server address on the sign-in screen.
   Changing back to the original server restores access to its work after
   sign-in. Browser storage already belongs to the current website's origin.
   Validate the stored profile and its expiry before restoring a sign-in.
