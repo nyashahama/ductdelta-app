@@ -1243,6 +1243,9 @@ that suggested checks are unverified. Allow them to continue.
 
 Manual results keep page numbers beside the reference, or below the
 title at large text sizes. Keep the Open manual action inside the cover.
+In Filter by model, remove old choices as soon as the technician changes
+or clears the text. A temporary error must offer a retry with the same
+text. Apply the model only when the technician picks a matching row.
 On the Library tab, show offline status in the header. Put the manual
 and page selectors directly below the cover so the first screen at
 320 × 568 and normal text size fits search, the current manual and the

@@ -393,17 +393,27 @@ function ModelSheet({ visible, onClose, onPick }: { visible: boolean; onClose: (
   const online = useOnline();
   const [q, setQ] = useState('');
   const field = useRef<TextInputInstance>(null);
-  const term = useDebounced(q.trim(), 250);
-  const models = useQuery({ queryKey: ['models', term], enabled: visible && online && term.length >= 1, queryFn: () => searchModels(api, term), staleTime: 5 * 60_000 });
+  const text = q.trim();
+  const term = useDebounced(text, 250);
+  const settled = term === text;
+  const models = useQuery({
+    queryKey: ['models', term],
+    enabled: visible && online && settled && !!term,
+    queryFn: ({ signal }) => searchModels(api, term, signal),
+    staleTime: 5 * 60_000,
+  });
   return (
     <Sheet visible={visible} onClose={onClose} focusOnShow={field} title="Filter by model">
       <TextField ref={field} label="Model" value={q} maxLength={equipmentSearchLimit} onChangeText={setQ} placeholder="Search by manufacturer or model" autoCorrect={false} />
       {!online ? (
         <Text variant="callout" tone="secondary">Model search needs a connection.</Text>
-      ) : models.isFetching ? (
+      ) : !text ? null : !settled || models.isFetching ? (
         <ActivityIndicator color={color.action.primary} accessibilityLabel="Finding models" />
       ) : models.error ? (
-        <Banner tone="danger">{describeError(models.error)}</Banner>
+        <Banner tone="danger" action={retryableRead(models.error)
+          ? <Button label="Try again" variant="ghost" onPress={() => void models.refetch()} /> : undefined}>
+          {describeError(models.error)}
+        </Banner>
       ) : models.data?.items.length === 0 ? (
         <Text tone="secondary">No matching models.</Text>
       ) : (

@@ -105,8 +105,8 @@ export const identifyAsset = (api: ApiClient, photoKey: string, siteId?: string,
   api.post('/v1/assets/identify', siteId ? { photo_key: photoKey, site_id: siteId } : { photo_key: photoKey }, AssetIdentificationSchema, {
     timeoutMs: 30_000, signal,
   });
-export const searchModels = (api: ApiClient, q: string) =>
-  api.get('/v1/equipment-models', pageOf(EquipmentModelSchema), { query: { q } });
+export const searchModels = (api: ApiClient, q: string, signal: AbortSignal) =>
+  api.get('/v1/equipment-models', pageOf(EquipmentModelSchema), { query: { q }, signal });
 
 type JobListQuery = { assigned: 'me' | 'anyone'; cursor?: string | null; q?: string; view?: 'day' | 'history' };
 export const listJobs = (api: ApiClient, query: JobListQuery, signal?: AbortSignal) =>

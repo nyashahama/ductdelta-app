@@ -26,6 +26,7 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); });
 const mockOpen = jest.fn();
 const mockParams = jest.fn();
+const mockModels = jest.fn();
 const mockSearch = jest.fn(async () => ({ fault_codes: [], hits: [], parts: [] }));
 
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
@@ -33,7 +34,10 @@ jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/ui/useKeyboardOpen', () => ({ useKeyboardOpen: () => mockTyping }));
 jest.mock('@/auth/session', () => ({ useApi: () => ({}), useSignedIn: () => ({ user: { role: mockRole } }) }));
 jest.mock('@/config', () => ({ apiBaseUrl: 'https://mobile.example.test' }));
-jest.mock('@/api/endpoints', () => ({ searchLibrary: () => mockSearch() }));
+jest.mock('@/api/endpoints', () => ({
+  searchLibrary: () => mockSearch(),
+  searchModels: (_api: unknown, value: string) => mockModels(value),
+}));
 jest.mock('@/ui/Sheet', () => ({
   Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null,
 }));
@@ -203,6 +207,41 @@ it('narrows the selected model to wiring and offers a way out of an empty filter
   await fireEvent.press(screen.getByRole('button', { name: 'Show all page types' }));
   expect(await screen.findByText('2 saved matches')).toBeVisible();
   expect(screen.getByTestId('library-search')).toHaveDisplayValue('fan');
+});
+
+const rooftop = { id: 'ar', manufacturer: 'Aurora Comfort', family: 'AR-48', kind: 'rooftop' };
+
+async function openModelFilter() {
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, networkMode: 'always' } } });
+  await render(<QueryClientProvider client={client}><LibraryContent /></QueryClientProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Filter by model' }));
+  return screen.getByPlaceholderText('Search by manufacturer or model');
+}
+
+it('removes the previous model as soon as the technician edits or clears the search', async () => {
+  mockModels.mockReset().mockResolvedValueOnce({ items: [rooftop] })
+    .mockResolvedValueOnce({ items: [{ ...rooftop, id: 'west', manufacturer: 'West', family: 'WT' }] });
+  const field = await openModelFilter();
+  await fireEvent.changeText(field, 'Aurora');
+  expect(await screen.findByText('Aurora Comfort AR-48')).toBeVisible();
+  await fireEvent.changeText(field, 'West');
+  expect(screen.queryByText('Aurora Comfort AR-48')).toBeNull();
+  expect(await screen.findByText('West WT')).toBeVisible();
+  await fireEvent.changeText(field, '');
+  expect(screen.queryByText('West WT')).toBeNull();
+  expect(mockModels.mock.calls).toEqual([['Aurora'], ['West']]);
+});
+
+it('retries an unavailable catalogue without retyping the label and applies the match', async () => {
+  mockModels.mockReset().mockRejectedValueOnce(new ApiError(503, null)).mockResolvedValueOnce({ items: [rooftop] });
+  const field = await openModelFilter();
+  await fireEvent.changeText(field, 'Aurora Comfort AR-48');
+  await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+  await fireEvent.press(await screen.findByText('Aurora Comfort AR-48'));
+  expect(screen.getByRole('button', { name: 'Aurora Comfort AR-48', selected: true })).toBeVisible();
+  expect(mockModels.mock.calls).toEqual([['Aurora Comfort AR-48'], ['Aurora Comfort AR-48']]);
 });
 
 async function searchLongLibrary() {
