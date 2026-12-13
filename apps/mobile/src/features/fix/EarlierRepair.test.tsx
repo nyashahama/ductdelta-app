@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Text } from 'react-native';
 
 import type { JobDetail } from '@/api/schemas';
 import { Cache } from '@/offline/cache';
 import { cacheOwnerKey, prepare, type LocalStore } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
+import { RepairDraftGate } from './RepairDraft';
 import { EarlierRepair } from './EarlierRepair';
 import { emptyFix } from './fixForm';
 import { readRepairDraft, writeRepairDraft } from './repairDraftStore';
@@ -51,6 +53,46 @@ async function review(record: JobDetail = job) {
     </QueryClientProvider>,
   );
 }
+
+it('reloads the draft when a report reopens before the previous query is collected', async () => {
+  const client = new QueryClient();
+  client.setQueryData(['repair-draft', 'tech', before], await readRepairDraft(mockStore, 'tech', before));
+  await writeRepairDraft(mockStore, 'tech', before, { ...draft, form: { ...draft.form, notes: 'Latest on phone' } });
+  const view = await render(
+    <QueryClientProvider client={client}>
+      <RepairDraftGate context={before}>
+        {saved => <Text>{saved?.form.notes}</Text>}
+      </RepairDraftGate>
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText(draft.form.notes)).toBeNull();
+  expect(await screen.findByText('Latest on phone')).toBeVisible();
+  await view.unmount();
+  client.clear();
+});
+
+it('does not discard a later edit from a stale invitation to start a new report', async () => {
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RepairDraftGate context={{ ...before, assetId: 'changed' }}>
+        {() => <Text>Fresh report</Text>}
+      </RepairDraftGate>
+    </QueryClientProvider>,
+  );
+  await fireEvent.press(await screen.findByText('Start a new report'));
+  const discard = await screen.findByText('Discard draft');
+  const edited = { ...draft, form: { ...draft.form, notes: 'Added after review' } };
+  await writeRepairDraft(mockStore, 'tech', before, edited);
+  await fireEvent.press(discard);
+  expect((await readRepairDraft(mockStore, 'tech', before))?.form).toEqual(edited.form);
+  expect(await screen.findByText(edited.form.notes)).toBeVisible();
+  expect(screen.getByText(/draft changed/i)).toBeVisible();
+  expect(screen.queryByText('Fresh report')).toBeNull();
+  await fireEvent.press(screen.getByText('Start a new report'));
+  await fireEvent.press(await screen.findByText('Discard draft'));
+  expect(await screen.findByText('Fresh report')).toBeVisible();
+  expect(await readRepairDraft(mockStore, 'tech', before)).toBeNull();
+});
 
 it('shows the unit and earlier notes before moving the saved work to the manual report', async () => {
   await review();

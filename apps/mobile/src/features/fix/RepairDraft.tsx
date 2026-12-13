@@ -11,7 +11,10 @@ import { useData } from '@/offline/DataProvider';
 import { Banner, Button, Card, ListRow, Loading, Screen, Sheet, space, Text } from '@/ui';
 
 import type { FixForm } from './fixForm';
-import { jobRepairContext, readRepairDraft, writeRepairDraft, type RepairContext, type RepairDraft } from './repairDraftStore';
+import {
+  discardRepairDraft, jobRepairContext, readRepairDraft, writeRepairDraft,
+  type RepairContext, type RepairDraft, type RepairSnapshot,
+} from './repairDraftStore';
 
 export type Restored = RepairDraft & { changedReading: boolean };
 
@@ -41,7 +44,8 @@ function useSavedRepair(context: RepairContext) {
   return useQuery({
     queryKey: ['repair-draft', user.id, context],
     queryFn: () => readRepairDraft(store, user.id, context),
-    networkMode: 'always', gcTime: 0, staleTime: Infinity, retry: false,
+    // Reopening immediately can beat collection of the previous screen.
+    networkMode: 'always', gcTime: 0, staleTime: Infinity, refetchOnMount: 'always', retry: false,
   });
 }
 
@@ -59,7 +63,7 @@ function RepairPreview({ jobId, close }: { jobId: string; close: () => void }) {
   const saved = useSavedRepair(jobRepairContext({ id: jobId }, null));
   return (
     <Sheet visible expanded title={commonText.repairReport} onClose={close}>
-      {saved.isPending ? <Loading label={draftText.openingReport} /> : saved.isError ? <>
+      {saved.isPending || !saved.isFetchedAfterMount ? <Loading label={draftText.openingReport} /> : saved.isError ? <>
         <Banner tone="danger" title={commonText.readFailed}>{commonText.checkStorage}</Banner>
         <Button label={commonText.tryAgain} block onPress={() => void saved.refetch()} />
       </> : saved.data ? <>
@@ -77,24 +81,30 @@ export function RepairDraftGate({ context, children }: {
 }) {
   const { store } = useData();
   const { user } = useSignedIn();
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<RepairSnapshot | null>(null);
   const [discarding, setDiscarding] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<'changed' | 'storage' | null>(null);
   const saved = useSavedRepair(context);
-  if (saved.isPending) return <Loading label={draftText.openingReport} />;
+  if (saved.isPending || !saved.isFetchedAfterMount) return <Loading label={draftText.openingReport} />;
   if (saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
   if (!saved.data || saved.data.status === 'ready') return children(saved.data);
 
   async function discard() {
+    if (!confirm || discarding) return;
     setDiscarding(true);
-    const removed = await writeRepairDraft(store, user.id, context, null).catch(() => false);
-    if (removed) await saved.refetch();
-    setFailed(!removed);
-    setConfirm(false);
-    setDiscarding(false);
+    try {
+      const removed = await discardRepairDraft(store, user.id, context, confirm);
+      setFailure(removed ? null : 'changed');
+      await saved.refetch();
+    } catch {
+      setFailure('storage');
+    } finally {
+      setConfirm(null);
+      setDiscarding(false);
+    }
   }
 
-  const { form } = saved.data;
+  const { form, snapshot } = saved.data;
   const manual = saved.data.status === 'manual-draft';
   return (
     <Screen topInset={false}>
@@ -114,12 +124,13 @@ export function RepairDraftGate({ context, children }: {
         </Banner>
       )}
       <DraftContents form={form} />
-      {failed && <Banner tone="danger">Could not clear the old draft. Try again.</Banner>}
-      <Button label={manual ? 'Start from suggestion' : 'Start a new report'} variant={manual ? 'secondary' : 'primary'} onPress={() => setConfirm(true)} />
+      {failure === 'changed' && <Banner tone="unverified">{draftText.changedReport}</Banner>}
+      {failure === 'storage' && <Banner tone="danger">{draftText.clearFailed}</Banner>}
+      <Button label={manual ? 'Start from suggestion' : 'Start a new report'} variant={manual ? 'secondary' : 'primary'} onPress={() => setConfirm(snapshot)} />
       <Sheet title="Discard the previous draft?" subtitle="The old draft will be removed from this phone."
-        visible={confirm} onClose={() => setConfirm(false)}>
+        visible={!!confirm} onClose={() => { if (!discarding) setConfirm(null); }}>
         <Button label="Discard draft" variant="danger" onPress={discard} loading={discarding} />
-        <Button label="Keep draft" variant="quiet" onPress={() => setConfirm(false)} />
+        <Button label="Keep draft" variant="quiet" disabled={discarding} onPress={() => setConfirm(null)} />
       </Sheet>
     </Screen>
   );

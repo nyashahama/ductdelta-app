@@ -996,8 +996,11 @@ active visit. Return to the same manual or guided form. Refused changes
 and pending close, cancellation or abandonment take priority.
 Restore the text, parts, refrigerant, codes and follow-up when they return to
 the job or diagnosis, even after restart. A changed unit or proposed repair
-must be reviewed separately before discarding the old draft. A corrected
-reading clears its follow-up, retaining the rest of the report. Transfer the
+must be reviewed separately before discarding the old draft. Confirm
+only the exact draft reviewed. If the text, destination or follow-up
+changed while the prompt was open, keep and reopen the latest draft.
+Read from local storage on each open, even on an immediate return.
+A corrected reading clears its follow-up, retaining the rest of the report. Transfer the
 draft to the outbox atomically with the close. Label the offline action
 Save report offline and make clear that a draft alone will not send.
 Keep the report separate from confirmation that the job closed.

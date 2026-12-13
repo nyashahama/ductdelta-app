@@ -4,7 +4,7 @@ import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 import { Outbox } from '@/offline/outbox';
 
 import { emptyFix, rowKey } from './fixForm';
-import { carrySymptom, readRepairDraft, readRepairIndex, writeRepairDraft, type RepairContext } from './repairDraftStore';
+import { carrySymptom, discardRepairDraft, readRepairDraft, readRepairIndex, writeRepairDraft, type RepairContext } from './repairDraftStore';
 
 const visit: RepairContext = { kind: 'session', id: 's', assetId: 'unit', proposal: 12, evidence: 'step-3-reading' };
 const repair = {
@@ -68,15 +68,32 @@ it('never carries a recheck over a corrected reading or submits an old proposal 
 
 it('protects unfinished work on expiry and across shared-phone account changes', async () => {
   const { store, cache } = await setup();
+  const reviewed = (await readRepairDraft(store, 'me', visit))!.snapshot;
   await wipeTenantData(store, null);
   await cache.putMeta(cacheOwnerKey, 'other');
   expect(await readRepairDraft(store, 'other', visit)).toBeNull();
   expect(await readRepairDraft(store, 'me', visit)).toBeNull();
-  await expect(writeRepairDraft(store, 'me', visit, null)).resolves.toBe(false);
+  await expect(discardRepairDraft(store, 'me', visit, reviewed)).resolves.toBe(false);
   await cache.putMeta(cacheOwnerKey, 'me');
   expect(await readRepairDraft(store, 'me', visit)).toMatchObject({ status: 'ready' });
   await wipeTenantData(store, 'me');
   await cache.putMeta(cacheOwnerKey, 'me');
+  expect(await readRepairDraft(store, 'me', visit)).toBeNull();
+});
+
+it('discards only the exact reviewed repair, including follow-up and destination', async () => {
+  const { store } = await setup();
+  const reviewed = (await readRepairDraft(store, 'me', visit))!.snapshot;
+  const other = { ...visit, id: 'other' };
+  await writeRepairDraft(store, 'me', other, repair);
+  expect(await discardRepairDraft(store, 'me', other, reviewed)).toBe(false);
+  expect((await readRepairDraft(store, 'me', other))?.after).toBe(6.2);
+  await writeRepairDraft(store, 'me', visit, { ...repair, after: 7.8 });
+  expect(await discardRepairDraft(store, 'me', visit, reviewed)).toBe(false);
+  const current = (await readRepairDraft(store, 'me', visit))!;
+  expect(current.after).toBe(7.8);
+  const remove = () => discardRepairDraft(store, 'me', visit, current.snapshot);
+  expect(await Promise.all([remove(), remove()])).toEqual([true, false]);
   expect(await readRepairDraft(store, 'me', visit)).toBeNull();
 });
 
@@ -102,7 +119,7 @@ it('keeps a saved report separate when a lead reopens the same unit, including a
   expect(await readRepairDraft(store, 'me', reopened)).toMatchObject({ status: 'reopened', form: { action: 'Replaced it' } });
   expect(await carrySymptom(store, 'me', job, 'unit', null, 'New symptom')).toEqual({ kind: 'changed' });
   expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ status: 'ready', form: { symptom: '' } });
-  await writeRepairDraft(store, 'me', reopened, null);
+  await discardRepairDraft(store, 'me', reopened, (await readRepairDraft(store, 'me', reopened))!.snapshot);
   expect(await carrySymptom(store, 'me', job, 'unit', null, 'New symptom')).toEqual({ kind: 'ready' });
   const restart = await prepare(store.db);
   expect(await readRepairDraft(restart, 'me', reopened)).toMatchObject({ status: 'ready', form: { symptom: 'New symptom' } });

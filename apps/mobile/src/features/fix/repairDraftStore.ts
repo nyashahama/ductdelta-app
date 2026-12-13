@@ -24,7 +24,8 @@ export function jobRepairContext(job: RepairJob, assetId: string | null) {
 }
 
 export type RepairDraft = { form: FixForm; after: number | null };
-type SavedRepair = RepairDraft & { status: 'ready' | 'changed' | 'reopened' | 'manual-draft'; changedReading: boolean };
+export type RepairSnapshot = { key: string; value: string };
+type SavedRepair = RepairDraft & { snapshot: RepairSnapshot; status: 'ready' | 'changed' | 'reopened' | 'manual-draft'; changedReading: boolean };
 export const repairDraftKey = (userId: string, kind: RepairContext['kind'], id: string) => `${draftPrefix(userId)}repair:${kind}:${id}`;
 
 // Keep text inputs verbatim, including incomplete decimal values. Row keys have
@@ -65,8 +66,8 @@ export async function readRepairIndex(store: LocalStore, userId: string): Promis
 export async function readRepairDraft(store: LocalStore, userId: string, context: RepairContext): Promise<SavedRepair | null> {
   return store.write(async db => {
     if (!await ownsData(db, userId)) return null;
-    const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?',
-      [repairDraftKey(userId, context.kind, context.id)]);
+    const key = repairDraftKey(userId, context.kind, context.id);
+    const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]);
     if (!row) return null;
     const draft = savedRepair.parse(JSON.parse(row.value));
     const sameUnit = draft.assetId === context.assetId;
@@ -76,6 +77,7 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
     const manual = sameUnit && context.kind === 'session' && draft.proposal === null && context.proposal !== null;
     const changedReading = draft.after !== null && draft.evidence !== context.evidence;
     return {
+      snapshot: { key, value: row.value },
       status: manual ? 'manual-draft' : reopened ? 'reopened' : changed ? 'changed' : 'ready',
       changedReading,
       after: changed || changedReading ? null : draft.after,
@@ -88,13 +90,24 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
   });
 }
 
-export async function writeRepairDraft(store: LocalStore, userId: string, context: RepairContext, draft: RepairDraft | null): Promise<boolean> {
+export async function writeRepairDraft(store: LocalStore, userId: string, context: RepairContext, draft: RepairDraft): Promise<boolean> {
   return store.write(async db => {
     if (!await ownsData(db, userId)) return false;
     const key = repairDraftKey(userId, context.kind, context.id);
-    if (!draft) await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [key]);
-    else await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify({ ...context, ...draft })]);
+    const value = JSON.stringify({ ...context, form: draft.form, after: draft.after });
+    await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, value]);
     return true;
+  });
+}
+
+// Compare the stored bytes. A rendered form has fresh row keys and may
+// deliberately omit a follow-up for a reading that was since corrected.
+export function discardRepairDraft(store: LocalStore, userId: string, context: RepairContext, reviewed: RepairSnapshot): Promise<boolean> {
+  return store.write(async db => {
+    const key = repairDraftKey(userId, context.kind, context.id);
+    if (key !== reviewed.key || !await ownsData(db, userId)) return false;
+    const deleted = await db.runAsync('DELETE FROM sync_meta WHERE key = ? AND value = ?', [key, reviewed.value]);
+    return deleted.changes === 1;
   });
 }
 

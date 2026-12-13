@@ -5,7 +5,7 @@ import { Outbox } from '@/offline/outbox';
 
 import { moveEarlierRepair } from './earlierRepairStore';
 import { emptyFix } from './fixForm';
-import { readRepairDraft, writeRepairDraft } from './repairDraftStore';
+import { discardRepairDraft, readRepairDraft, writeRepairDraft } from './repairDraftStore';
 
 const tech = { id: 'me', role: 'tech' as const };
 const job = { kind: 'job' as const, id: 'job', assetId: 'unit', proposal: null, evidence: null };
@@ -46,7 +46,7 @@ it('never overwrites a newer diagnosis report or moves notes changed after revie
   await writeRepairDraft(store, tech.id, visit, newer);
   expect(await move()).toBe(false);
   expect((await readRepairDraft(store, tech.id, visit))?.form.action).toBe(newer.form.action);
-  await writeRepairDraft(store, tech.id, visit, null);
+  await discardRepairDraft(store, tech.id, visit, (await readRepairDraft(store, tech.id, visit))!.snapshot);
   await writeRepairDraft(store, tech.id, job, newer);
   expect(await move()).toBe(false);
   expect((await readRepairDraft(store, tech.id, job))?.form.action).toBe(newer.form.action);
