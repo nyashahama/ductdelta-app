@@ -530,8 +530,10 @@ an empty queue never advances that time. Hide the time until there is a
 confirmation for this account. Offer manual send only for waiting changes.
 Separate Awaiting confirmation from Waiting to send on the same screen.
 A server can record a change before the phone receives its receipt. Keep
-an interrupted send in Awaiting confirmation across a restart. Reserve
-Waiting to send for changes that have yet to enter replay. Keep the order
+an interrupted send in Awaiting confirmation across a restart. A timeout,
+lost reply or missing result means confirmation is outstanding. Tell the
+technician their changes remain saved on the phone, and retry the same IDs.
+Reserve Waiting to send for changes that have yet to enter replay. Keep the order
 within each group. Use the company date and time with seconds to identify
 captures and other changes without a detail line. Hide file names and keys.
 

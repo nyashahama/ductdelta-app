@@ -611,13 +611,32 @@ describe('SyncEngine', () => {
     expect(e.snapshot().phase).toBe('idle');
   });
 
-  it('treats a network failure as transient', async () => {
-    const { outbox } = await setup();
-    const t = transport(() => new NetworkError('offline'));
-    const { e } = engine(outbox, t);
-    await e.submit(mutation());
-    expect(e.snapshot().phase).toBe('backoff');
-  });
+  it.each(['a dropped reply', 'timeout', 'no result', 'missing prerequisite'])(
+    'retains the original changes for confirmation after %s and retries once', async failure => {
+      const { outbox } = await setup();
+      const first = mutation();
+      const dependent = mutation({ resourceId: first.resourceId });
+      const pending = failure === 'missing prerequisite' ? [first, dependent] : [first];
+      for (const item of pending) await outbox.enqueue(item);
+      const t = transport();
+      const sync = jest.spyOn(t, 'sync');
+      if (failure === 'missing prerequisite') {
+        sync.mockResolvedValueOnce([{ id: dependent.id, status: 424, problem: { code: 'dependency_failed' } }]);
+      } else if (failure === 'no result') sync.mockResolvedValueOnce([]);
+      else sync.mockRejectedValueOnce(new NetworkError('private detail', failure === 'timeout'));
+      const { e, applied } = engine(outbox, t);
+      await e.trigger('start');
+      const message = 'No confirmation yet. Your changes are saved on this phone.';
+      expect(e.snapshot()).toMatchObject({ phase: 'backoff', lastError: message, pending: pending.length });
+      expect(await outbox.pending(2)).toMatchObject(pending.map(({ id }) => ({ id, attempts: 1, last_error: message })));
+      expect(applied).toEqual([]);
+      await e.trigger('manual');
+      expect(sync).toHaveBeenCalledTimes(2);
+      expect(sync.mock.calls[1]![0]).toEqual(sync.mock.calls[0]![0]);
+      expect(applied).toEqual(pending.map(item => item.id));
+      expect(e.snapshot()).toMatchObject({ phase: 'idle', lastError: null, pending: 0 });
+    },
+  );
 });
 
 describe('batching', () => {

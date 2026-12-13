@@ -141,6 +141,13 @@ function transient(error: unknown): boolean {
   return false;
 }
 
+// After dispatch the server might already have saved the batch.
+const unconfirmed = 'No confirmation yet. Your changes are saved on this phone.';
+
+function batchMessage(error: unknown) {
+  return error instanceof NetworkError ? unconfirmed : describeError(error);
+}
+
 type Waiter = (outcome: MutationOutcome) => void;
 
 export class SyncEngine {
@@ -437,13 +444,14 @@ export class SyncEngine {
       if (this.paused) return 'stop';
     } catch (error) {
       if (this.paused) return 'stop';
-      await outbox.retryLater(ids, error instanceof ApiError ? error.status : null, describeError(error));
+      const message = batchMessage(error);
+      await outbox.retryLater(ids, error instanceof ApiError ? error.status : null, message);
       if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
         this.block(error);
         return 'stop';
       }
       if (transient(error)) {
-        this.backoff(error);
+        this.backoff(error, message);
         return 'stop';
       }
       // The server refused the batch itself; hold each item for review.
@@ -455,16 +463,15 @@ export class SyncEngine {
 
     this.set({ phase: 'reconciling' });
     const byId = new Map(results.map((r) => [r.id, r]));
-    const delayed = new Set<string>();
-    let retry = false;
-    let retryError: ApiError | null = null;
+    const delayed = new Map<string, string>();
+    let retryError: ApiError | NetworkError | undefined;
     for (const row of batch) {
       if (this.paused) return 'stop';
       const result = byId.get(row.id);
       if (!result) {
-        await outbox.retryLater([row.id], null, 'No result for this change');
-        delayed.add(row.resource_id);
-        retry = true;
+        await outbox.retryLater([row.id], null, unconfirmed);
+        delayed.set(row.resource_id, unconfirmed);
+        retryError ??= new NetworkError('Missing result in sync reply');
         continue;
       }
       if (result.status >= 200 && result.status < 300) {
@@ -481,11 +488,12 @@ export class SyncEngine {
         this.resolve(row.id, { state: 'applied', status: result.status, body: result.body });
       } else if (result.status >= 500 || result.status === 429 || result.status === 408 ||
         (result.status === 424 && delayed.has(row.resource_id))) {
-        delayed.add(row.resource_id);
         const error = new ApiError(result.status, result.problem ?? null);
-        await outbox.retryLater([row.id], result.status, describeError(error));
+        const cause = result.status === 424 ? delayed.get(row.resource_id) : undefined;
+        const message = cause ?? describeError(error);
+        delayed.set(row.resource_id, message);
+        await outbox.retryLater([row.id], result.status, message);
         this.resolve(row.id, { state: 'queued', reason: 'retrying' });
-        retry = true;
         // A dependent 424 must not hide the reason the first change was delayed.
         retryError ??= error;
       } else {
@@ -494,8 +502,8 @@ export class SyncEngine {
       }
     }
     await this.refreshCounts();
-    if (retry) {
-      this.backoff(retryError ?? new NetworkError('Some changes did not reach the server'));
+    if (retryError) {
+      this.backoff(retryError, batchMessage(retryError));
       return 'stop';
     }
     this.failures = 0;
