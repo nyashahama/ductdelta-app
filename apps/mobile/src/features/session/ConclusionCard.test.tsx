@@ -4,6 +4,8 @@ import { router } from 'expo-router';
 import type { StoredStepCard } from '@/api/schemas';
 
 import { ConclusionCard } from './ConclusionCard';
+import { ProgressFeed } from './ProgressFeed';
+import { StepAnswers } from './StepAnswers';
 import { StepCardView } from './StepCardView';
 import type { StepRecord } from './model';
 
@@ -40,6 +42,58 @@ const reading: StepRecord = {
 };
 
 beforeEach(() => { jest.clearAllMocks(); });
+
+it('identifies the recording in flight instead of confirming a previous reading', async () => {
+  const props = {
+    progress: [], stream: 'idle' as const, waitingToSend: false, online: true, retrying: false, retryAllowedAt: null,
+    lastAnswer: '81 °F', lastCard: measurement, detached: false, onStopWaiting: jest.fn(), onResume: jest.fn(),
+    onSync: jest.fn(), onViewQueue: jest.fn(),
+  };
+  const rendered = await render(<ProgressFeed {...props} sendingVoice />);
+  expect(screen.getByText('Sending voice answer')).toBeVisible();
+  expect(screen.queryByText(/81 °F/)).toBeNull();
+  expect(screen.queryByText('Waiting for the assistant')).toBeNull();
+  await rendered.rerender(<ProgressFeed {...props} sendingVoice={false} />);
+  expect(screen.getByText(/81 °F/)).toBeVisible();
+});
+
+it.each(['ask', 'inspect'] as const)('offers one direct typed fallback on a recorded %s without losing other actions', async kind => {
+  const step = { ...measurement, kind, expected: null, choices: kind === 'ask' ? ['Yes', 'No'] : [] };
+  const onChoose = jest.fn();
+  const onType = jest.fn();
+  const onPhoto = jest.fn();
+  const onCorrect = jest.fn();
+  const show = (waiting: boolean) => (
+    <StepAnswers card={step} awaitingTranscript={waiting} onType={onType} onChoose={onChoose} onPhoto={onPhoto}
+      previous={{ kind: 'answer', seq: 1, text: 'The office is warm.' }} onCorrect={onCorrect} />
+  );
+  const rendered = await render(show(true));
+  expect(screen.getByText(/No transcript yet/)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Type answer' }));
+  expect(onType).toHaveBeenCalledTimes(1);
+  expect(onChoose).not.toHaveBeenCalled();
+  expect(onPhoto).not.toHaveBeenCalled();
+  expect(screen.getByText('You recorded: The office is warm.')).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Correct' }));
+  expect(onCorrect).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByRole('button', { name: kind === 'ask' ? 'Yes' : 'Take photo' }));
+  if (kind === 'ask') expect(onChoose).toHaveBeenCalledWith('Yes');
+  else expect(onPhoto).toHaveBeenCalledTimes(1);
+
+  await rendered.rerender(show(false));
+  expect(screen.queryByText(/No transcript yet/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Type answer' })).toBeNull();
+});
+
+it('keeps one text entry action on an open question with or without a recording', async () => {
+  const props = { card: { ...measurement, kind: 'ask' as const, expected: null },
+    onType: jest.fn(), onPhoto: jest.fn(), onCorrect: jest.fn(), onChoose: jest.fn() };
+  const rendered = await render(<StepAnswers {...props} awaitingTranscript />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Type answer' }));
+  await rendered.rerender(<StepAnswers {...props} awaitingTranscript={false} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Type answer' }));
+  expect(props.onType).toHaveBeenCalledTimes(2);
+});
 
 it('keeps confirmed manual and repair links usable separately from an unconfirmed source', async () => {
   await render(<StepCardView card={measurement} />);

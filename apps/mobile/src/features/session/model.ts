@@ -42,6 +42,7 @@ export type SessionView = {
   awaiting: StoredStepCard | null;
   pending: boolean;
   waitingToSend: boolean;
+  awaitingTranscript: boolean;
   lastError: { code: string; message: string } | null;
   hypotheses: Hypothesis[];
   conclusion: (Conclusion & { cardSeq: number }) | null;
@@ -103,6 +104,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
   let lastError: SessionView['lastError'] = null;
   let lastTrigger = 0;
   let lastOutcome = 0;
+  let spokenFor: number | null = null;
   let lastAnswer: SessionView['lastAnswer'] = null;
   const steps = new Map<number, StepRecord>();
   const bySeq = new Map<number, SessionEvent>();
@@ -175,6 +177,13 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         }
         break;
       }
+      case 'audio':
+        // Recording an answer leaves the step open until its transcript
+        // arrives. A spoken note has no step and needs no fallback.
+        if (awaiting && p.for_card_seq === awaiting.seq && (awaiting.kind === 'ask' || awaiting.kind === 'inspect')) {
+          spokenFor = awaiting.seq;
+        }
+        break;
       case 'transcript': {
         const audio = bySeq.get(num(p.audio_seq) ?? -1);
         const cardSeq = audio ? num((audio.payload as Payload).for_card_seq) : null;
@@ -273,6 +282,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
     // Only the event that advances the check matters. A local note can
     // follow an answer the server has already acknowledged.
     waitingToSend: pending && !Number.isInteger(lastTrigger),
+    awaitingTranscript: position === 'card' && spokenFor === awaiting?.seq,
     lastError,
     hypotheses,
     conclusion,

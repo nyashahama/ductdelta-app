@@ -27,6 +27,7 @@ type Props = {
   progress: ProgressStep[];
   stream: StreamStatus;
   waitingToSend: boolean;
+  sendingVoice: boolean;
   retrying: boolean;
   retryAllowedAt: number | null;
   online: boolean;
@@ -49,7 +50,10 @@ function ProgressTitle({ title, copy, icon }: { title: string; copy?: string; ic
   );
 }
 
-export function ProgressFeed({ progress, stream, waitingToSend, retrying, retryAllowedAt, online, lastAnswer, lastCard, detached, onStopWaiting, onResume, onSync, onViewQueue }: Props) {
+export function ProgressFeed({ progress, stream, waitingToSend, sendingVoice, retrying, retryAllowedAt, online, lastAnswer: recorded, lastCard, detached, onStopWaiting, onResume, onSync, onViewQueue }: Props) {
+  // The new recording has no transcript yet. A previous answer would
+  // sound like the result of this recording.
+  const lastAnswer = sendingVoice ? null : recorded;
   const now = useNow(true);
   const [since] = useState(now);
   const slow = now - since > patienceMs;
@@ -87,13 +91,14 @@ export function ProgressFeed({ progress, stream, waitingToSend, retrying, retryA
     );
   }
 
-  const sending = waitingToSend && !progress.length;
+  const sending = (sendingVoice || waitingToSend) && !progress.length;
   const steps: ProgressStep[] = progress.length > 0 ? progress : [{ stage: 'waiting', at: since }];
   const reconnecting = stream === 'reconnecting';
   return (
     <View style={styles.root} testID="progress-feed" accessibilityLiveRegion="polite">
       <ProgressTitle
-        title={reconnecting ? visitText.reconnecting : slow ? visitText.working : sending ? visitText.sending : visitText.prepare}
+        title={sendingVoice ? visitText.sendingVoice
+          : reconnecting ? visitText.reconnecting : slow ? visitText.working : sending ? visitText.sending : visitText.prepare}
         copy={reconnecting ? visitText.connectionDropped : slow ? visitText.takingLong : undefined}
         icon={reconnecting ? 'refresh' : undefined}
       />

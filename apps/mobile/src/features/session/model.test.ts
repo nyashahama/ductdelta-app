@@ -85,13 +85,31 @@ describe('deriveSession', () => {
     expect(view.position).toBe('pending');
   });
 
+  it.each(['ask', 'inspect'])('offers a typed response only for a voice answer still waiting on the current %s step', kind => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1, { kind, expected: null })];
+    events.push(event('audio', { key: 'note', duration_ms: 1800 }));
+    expect(deriveSession(events).awaitingTranscript).toBe(false);
+    events.push(event('audio', { key: 'reply', duration_ms: 2300, for_card_seq: 2 }));
+    expect(deriveSession(events)).toMatchObject({ position: 'card', awaitingTranscript: true });
+    expect(deriveSession(events, 'abandoned').awaitingTranscript).toBe(false);
+
+    // The technician typed before the transcript arrived.
+    events.push(event('answer', { for_card_seq: 2, text: 'Clear' }));
+    expect(deriveSession(events).awaitingTranscript).toBe(false);
+    events.push(card(5, 2, { kind, expected: null }));
+    expect(deriveSession(events).awaitingTranscript).toBe(false);
+    events.push(event('transcript', { audio_seq: 4, text: 'Yes' }, 'system'));
+    expect(deriveSession(events)).toMatchObject({ awaitingTranscript: false, awaiting: { seq: 6 } });
+  });
+
   it('treats a transcript for the awaited ask card as its answer', () => {
     const events = [event('symptom', { text: 'x' }), card(1, 1, { kind: 'ask', expected: null })];
     events.push(event('audio', { key: 'k', duration_ms: 1000, for_card_seq: 2 }));
-    expect(deriveSession(events).position).toBe('card');
+    expect(deriveSession(events)).toMatchObject({ position: 'card', awaitingTranscript: true });
     events.push(event('transcript', { audio_seq: 3, text: 'Fan is stopped', confidence: 0.9, provider: 'x' }, 'system'));
     const view = deriveSession(events);
     expect(view.position).toBe('pending');
+    expect(view.awaitingTranscript).toBe(false);
     expect(view.steps[0]!.response).toEqual({ kind: 'voice', seq: 4, text: 'Fan is stopped' });
   });
 

@@ -602,6 +602,14 @@ response in both the log and Sync status. Account for each recording
 once, including a late transcript when a typed answer reached the step
 first. Make a missing transcript explicit while the visit is active and
 mark it unavailable when the session ends without one.
+
+While sending a spoken answer, identify the recording in progress. Do not
+present a previous measurement as its result. If the question or inspection
+still awaits its transcript, show that the recording is saved and offer
+Type answer alongside the original choices or photo action. Restore this
+fallback after reopening the visit offline. Remove it as soon as that step
+is answered. A voice note without a step never triggers the fallback.
+
 Show the symptom that actually started the diagnosis, including the
 technician’s edits, with the unit and serial in the visit log. Display the
 serial on its own line and let technicians select the number separately.

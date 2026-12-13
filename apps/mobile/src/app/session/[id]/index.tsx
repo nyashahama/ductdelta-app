@@ -23,6 +23,7 @@ import { useReadingDraft } from '@/features/session/readingDraft';
 import { adjustReading, checkReading, maxReadingDigits, parseReading, readingInputText, unitLabel } from '@/features/session/units';
 import { EarlierReading, ReadingLookup } from '@/features/session/EarlierReading';
 import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
+import { StepAnswers } from '@/features/session/StepAnswers';
 import { responseText } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
 import { VisitLogContents } from '@/features/session/VisitLogContents';
@@ -71,7 +72,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [correctionValue, setCorrectionValue] = useState<Quantity | null>(null);
   const [showHistory, setShowHistory] = useState(history === 'show');
   const repairs = useRepairIndex();
-  const [sentFor, setSentFor] = useState<number | null>(null);
+  const [sentFor, setSentFor] = useState<{ seq: number; kind: TechEventInput['kind'] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [alternative, setAlternative] = useState(true);
   const [noteEntry, setNoteEntry] = useState(0);
@@ -94,7 +95,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const requested = Number.isSafeInteger(seq) && seq > 0 ? seq : undefined;
   const reviewSeq = requested !== currentReading ? requested : undefined;
   const review = useReadingDraft(id, reviewSeq);
-  const waiting = !!(view?.pending || (sentFor !== null && card?.seq === sentFor));
+  const sending = sentFor && card?.seq === sentFor.seq ? sentFor.kind : null;
+  const waiting = !!(view?.pending || sending);
   const showCard = view?.position === 'card' && card !== null && !waiting;
   const input = useReadingInput(card, draftQuery.save, showCard && !blocked);
   const draft = input.draft ?? savedDraft;
@@ -187,7 +189,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     submitting.current = true;
     setSheet(null);
     setError(null);
-    if (card && (answersCurrentCard(event, card) || event.kind === 'correction')) setSentFor(card.seq);
+    if (card && (answersCurrentCard(event, card) || event.kind === 'correction')) setSentFor({ seq: card.seq, kind: event.kind });
     haptics.press();
     void live.send(event, attachments).then((outcome) => {
       if (outcome.state === 'rejected') {
@@ -356,7 +358,6 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(active ? [{ icon: 'close-octagon-outline' as IconName, label: commonText.endDiagnosis, detail: visitText.stopWithoutReport, danger: true, onPress: () => setSheet('abandon'), testID: 'menu-abandon' }] : []),
   ];
 
-  const choices = card?.choices ?? [];
   const tools = showCard ? (
     <View style={styles.tools}>
       <Tool icon="camera-outline" label={commonText.photo} onPress={() => setCamera(card.kind === 'inspect' ? 'answer' : 'evidence')} testID="take-photo" />
@@ -468,21 +469,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                 ) : (
                   <>
                     <StepCardView card={card} expected={card.kind === 'test' ? <ExpectedReading card={card} /> : undefined} />
-                    {card.kind !== 'test' && correctable ? (
-                      <View style={styles.savedAnswer}>
-                        <Icon name="check-all" tint={color.verified.text} size={20} />
-                        <Text variant="subhead" style={[styles.flex, styles.bold]}>{readingText.valueSaved(responseText(correctable.correctedBy ?? correctable.response))}</Text>
-                        <Button label={commonText.correct} variant="quiet" iconRight="pencil-outline" onPress={openCorrection} testID="correct-last" />
-                      </View>
-                    ) : null}
-                    {card.kind === 'test' ? <EnterReading status={draftQuery.status} open={() => setSheet('reading')}
-                      retry={() => void draftQuery.refetch()} /> : null}
-                    {choices.length > 0 && card.kind !== 'test' ? <Choices choices={choices} onChoose={choose} /> : null}
-                    {card.kind !== 'test' && choices.length === 0 ? (
-                      card.kind === 'inspect'
-                        ? <Button label={commonText.takePhoto} iconRight="camera-outline" size="large" block onPress={() => setCamera('answer')} testID="inspect-photo" />
-                        : <Button label={commonText.typeAnswer} iconRight="keyboard-outline" size="large" block onPress={() => setSheet('text')} testID="type-answer" />
-                    ) : null}
+                    {card.kind === 'test' ? (
+                      <EnterReading status={draftQuery.status} open={() => setSheet('reading')} retry={() => void draftQuery.refetch()} />
+                    ) : (
+                      <StepAnswers card={card} previous={originalAnswer} awaitingTranscript={view.awaitingTranscript}
+                        onCorrect={openCorrection} onType={() => setSheet('text')} onPhoto={() => setCamera('answer')} onChoose={choose} />
+                    )}
                   </>
                 )}
               </>
@@ -493,11 +485,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                 progress={live.progress}
                 stream={live.stream}
                 waitingToSend={view.waitingToSend}
+                sendingVoice={sending === 'audio'}
                 retrying={sync.phase === 'backoff'}
                 retryAllowedAt={sync.retryAllowedAt}
                 online={online}
                 lastAnswer={lastAnswerText}
-                lastCard={lastStep?.card ?? view.card}
+                lastCard={sending === 'audio' ? card : lastStep?.card ?? view.card}
                 onSync={() => { void engine.trigger('manual'); void query.refetch(); }}
                 onViewQueue={() => router.push('/sync' as Href)}
                 onResume={() => { setDetachedAt(null); void query.refetch(); }}
@@ -776,21 +769,6 @@ function Tool({ icon, label, onPress, testID }: { icon: IconName; label: string;
   );
 }
 
-function Choices({ choices, onChoose }: { choices: string[]; onChoose: (choice: string) => void }) {
-  const [first, ...other] = choices;
-  return (
-    <View style={styles.choiceList}>
-      <Button label={first!} iconRight="arrow-right" size="large" block onPress={() => onChoose(first!)} testID={`choice-${first}`} />
-      <View style={other.length === 2 ? styles.choiceRow : styles.choiceList}>
-        {other.map((choice, index) => (
-          <Button key={choice} label={choice} variant={index === 0 ? 'secondary' : 'ghost'} size="large"
-            style={other.length === 2 ? styles.flex : undefined} onPress={() => onChoose(choice)} testID={`choice-${choice}`} />
-        ))}
-      </View>
-    </View>
-  );
-}
-
 function RoundAction({ icon, label, onPress, dark, testID }: { icon: IconName; label: string; onPress: () => void; dark?: boolean; testID?: string }) {
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[styles.round, dark && styles.roundDark]} testID={testID}>
@@ -820,10 +798,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   bold: { fontFamily: 'Geist-600' },
   lead: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.bg.surface, borderRadius: radius.button, paddingHorizontal: space.lg, paddingVertical: space.md },
-  choiceList: { gap: 10 },
-  choiceRow: { flexDirection: 'row', gap: 10 },
   readingControls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  savedAnswer: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 15, backgroundColor: color.bg.surface, minHeight: 58 },
   conclusionActions: { marginTop: 'auto', gap: 4, paddingTop: 16 },
   tools: { marginTop: 'auto', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, width: '100%', minHeight: 58 },
   tool: { flex: 1, minWidth: 45, minHeight: 55, alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: space.xs },
