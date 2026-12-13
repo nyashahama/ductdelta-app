@@ -2893,6 +2893,20 @@ def field_day(page, context):
     value_box = instrument.bounding_box()
     assert value_box["y"] + value_box["height"] <= comparison.bounding_box()["y"] + 1
     shot(page, "12b-instrument")
+
+    # Deliver the presses in a single JS turn, as on a busy phone. Do not
+    # allow either a lost increment or a submission of the old readout.
+    page.get_by_test_id("reading-plus").evaluate("""el => {
+        el.click()
+        el.click()
+        el.click()
+        document.querySelector('[data-testid="record-instrument"]').click()
+    }""")
+    expect(instrument).to_have_text("5.1")
+    expect(page.get_by_test_id("record-instrument")).to_contain_text("5.1 µF")
+    page.get_by_test_id("reading-minus").evaluate("el => { el.click(); el.click(); el.click() }")
+    expect(instrument).to_have_text("2.1")
+    expect(page.get_by_text("Draft saved", exact=True)).to_be_visible(timeout=WAIT)
     edit_from_sync(page)
     page.goto(base + "/")
     draft = page.get_by_role("button", name="Edit draft reading")
@@ -2963,6 +2977,14 @@ def field_day(page, context):
     expect(page.get_by_test_id("save-correction")).to_be_disabled()
     page.get_by_role("button", name="Decrease corrected reading").click()
     expect(page.get_by_test_id("save-correction")).to_contain_text("3.1")
+    page.get_by_role("button", name="Increase corrected reading").evaluate("""el => {
+        el.click()
+        el.click()
+        document.querySelector('[data-testid="save-correction"]').click()
+    }""")
+    expect(page.get_by_test_id("save-correction")).to_contain_text("5.1 µF")
+    page.get_by_role("button", name="Decrease corrected reading").evaluate("el => { el.click(); el.click() }")
+    expect(page.get_by_test_id("save-correction")).to_contain_text("3.1 µF")
     page.get_by_test_id("save-correction").click()
     expect(page.get_by_text("3.1 µF saved", exact=True)).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("step-title")).to_contain_text("spin freely")

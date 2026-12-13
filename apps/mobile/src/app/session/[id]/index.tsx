@@ -20,7 +20,7 @@ import { answersCurrentCard, leadingHypothesis } from '@/features/session/model'
 import { ProgressFeed } from '@/features/session/ProgressFeed';
 import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingInstrument';
 import { useReadingDraft } from '@/features/session/readingDraft';
-import { adjustReading, checkReading, maxReadingDigits, parseReading, readingInputText, unitLabel } from '@/features/session/units';
+import { checkReading, maxReadingDigits, parseReading, readingInputText, unitLabel } from '@/features/session/units';
 import { EarlierAnswer } from '@/features/session/EarlierAnswer';
 import { EarlierReading, ReadingLookup } from '@/features/session/EarlierReading';
 import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
@@ -31,6 +31,7 @@ import { VisitLogContents } from '@/features/session/VisitLogContents';
 import { VisitGallery } from '@/features/session/VisitPhoto';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
+import { useReadingDial } from '@/features/session/useReadingDial';
 import { useReadingInput } from '@/features/session/useReadingInput';
 import { useSessionLive } from '@/features/session/useSessionLive';
 import { useSessionTools } from '@/features/session/useSessionTools';
@@ -119,6 +120,13 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const editReading = originalAnswer?.kind === 'reading' && correcting && !conflict;
   const dark = !conflict && (instrument || editReading);
   const editedQuantity = editReading ? correctionValue ?? originalAnswer.quantity : null;
+
+  const dial = useReadingDial(quantity, input.change);
+  const correctionDial = useReadingDial(editedQuantity, (text, unit) => {
+    if (!editing) return;
+    setCorrectionValue({ value: Number(text), unit });
+    setEditing({ ...editing, draft: `${text} ${unitLabel(unit)}` });
+  });
 
   const inCorrection = !!conflict || (editReading && sheet === 'correct');
   useDismissOnBack(inCorrection && !blocked, dismissCorrection);
@@ -368,21 +376,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     </View>
   ) : null;
   const quantityCheck = draft ? checkReading(draft.text, draft.unit, card?.expected?.unit) : null;
-  const directRecord = quantityCheck?.kind === 'ok' ? quantity : null;
-  function nudgeCorrection(current: Quantity, delta: -1 | 1) {
-    const adjusted = adjustReading(current, delta);
-    if (adjusted === null || !editing) return;
-    setCorrectionValue({ value: Number(adjusted), unit: current.unit });
-    setEditing({ ...editing, draft: `${adjusted} ${unitLabel(current.unit)}` });
-  }
-
   function adjust(delta: -1 | 1) {
-    if (!quantity) {
-      setSheet('reading');
-      return;
-    }
-    const next = adjustReading(quantity, delta);
-    if (next !== null) input.change(next, quantity.unit);
+    if (!quantity) setSheet('reading');
+    else dial.adjust(delta);
   }
 
   return (
@@ -412,16 +408,17 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               <Text variant="bodyStrong">{visitText.originalStays(responseText(correctable.response))}</Text>
               <Citations card={correctable.card} compact />
               <View style={styles.readingControls}>
-                <RoundAction icon="minus" label={readingText.decreaseCorrection} onPress={() => nudgeCorrection(editedQuantity, -1)} />
+                <RoundAction icon="minus" label={readingText.decreaseCorrection} onPress={() => correctionDial.adjust(-1)} />
                 <Button label={readingText.enterValue} icon="keyboard-outline" variant="secondary" style={[styles.flex, { paddingHorizontal: 8 }]} size="large" onPress={() => setSheet('correctPad')} testID="enter-correction" />
-                <RoundAction icon="plus" label={readingText.increaseCorrection} onPress={() => nudgeCorrection(editedQuantity, 1)} />
+                <RoundAction icon="plus" label={readingText.increaseCorrection} onPress={() => correctionDial.adjust(1)} />
               </View>
               <Button label={readingText.saveCorrection(readingInputText(editedQuantity.value), unitLabel(editedQuantity.unit))} iconRight="arrow-right"
                 size="large" block testID="save-correction"
                 disabled={originalAnswer.quantity.value === editedQuantity.value && originalAnswer.quantity.unit === editedQuantity.unit}
-                onPress={() => checkReading(readingInputText(editedQuantity.value), editedQuantity.unit, correctable.card.expected?.unit).kind === 'ok'
-                  ? correct(editedQuantity, null)
-                  : setSheet('correctPad')} />
+                onPress={() => correctionDial.submit(replacement => {
+                  if (checkReading(readingInputText(replacement.value), replacement.unit, correctable.card.expected?.unit).kind === 'ok') correct(replacement, null);
+                  else setSheet('correctPad');
+                })} />
               <Button label={commonText.cancel} variant="quiet" size="large" block onPress={dismissCorrection} />
             </View>
           </ScrollView>
@@ -465,7 +462,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                       {readingText.chooseUnit(unitLabel(card.expected.unit))}
                     </Text>}
                     {quantity ? <Button label={readingText.record(online, readingInputText(quantity.value), unitLabel(quantity.unit))} iconRight="arrow-right" size="large" block disabled={quantityCheck?.kind === 'incompatible'}
-                      onPress={() => directRecord ? recordReading(directRecord, false) : setSheet('reading')} testID="record-instrument" /> : null}
+                      onPress={() => dial.submit(value => quantityCheck?.kind === 'ok' ? recordReading(value, false) : setSheet('reading'))} testID="record-instrument" /> : null}
                   </>
                 ) : (
                   <>
