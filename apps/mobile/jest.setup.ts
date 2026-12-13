@@ -1,5 +1,11 @@
 import { notifyManager } from '@tanstack/react-query';
 import { act } from 'react';
+import { FlatList, ScrollView } from 'react-native';
+
+// These components load React Native's scrolling and animation modules
+// lazily. Transform them during setup, outside the first render and waitFor.
+void ScrollView;
+void FlatList;
 
 // React Native Testing Library manages its own waitFor loop. Wrap the
 // separate, synchronous query notifications that run between user actions.
