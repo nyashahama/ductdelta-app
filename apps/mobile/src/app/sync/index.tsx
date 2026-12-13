@@ -10,11 +10,27 @@ import { CheckConnection } from '@/features/sync/CheckConnection';
 import { describeMutation } from '@/features/sync/describeMutation';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
+import type { OutboxRow } from '@/offline/outbox';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Button, Divider, type IconName, ListRow, Loading, Screen, space, Text } from '@/ui';
 import { useNow } from '@/ui/clock';
 import { TopBar } from '@/ui/TopBar';
 import { useWorkTime } from '@/ui/useWorkTime';
+
+function WaitingChanges({ title, rows }: { title: string; rows: OutboxRow[] }) {
+  const { dateTime } = useWorkTime();
+  if (!rows.length) return null;
+  return (
+    <View>
+      <Text variant="kicker" tone="secondary" accessibilityRole="header">{title}</Text>
+      {rows.map(row => {
+        const item = describeMutation(row);
+        return <ListRow key={row.id} icon="cloud-upload-outline" title={item.title}
+          subtitle={item.detail ?? dateTime(row.created_at, 'second')} />;
+      })}
+    </View>
+  );
+}
 
 export default function SyncStatus() {
   const { syncTime } = useWorkTime();
@@ -41,8 +57,9 @@ export default function SyncStatus() {
   }
   const busy = sync.phase === 'uploading' || sync.phase === 'replaying' || sync.phase === 'reconciling';
   const queued = rows.filter((row) => row.status !== 'needs_attention');
-  const queueTitle = (busy && online) || queued.some(row => row.attempts > 0)
-    ? 'Awaiting confirmation' : 'Waiting to send';
+  const wasSent = (row: OutboxRow) => row.status === 'syncing' || row.attempts > 0;
+  const sent = queued.filter(wasSent);
+  const unsent = queued.filter(row => !wasSent(row));
   const rejected = rows.filter((row) => row.status === 'needs_attention');
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
   const delayed = (sync.retryAllowedAt ?? 0) > now;
@@ -50,13 +67,13 @@ export default function SyncStatus() {
   if (!online && queued.length) {
     status = { title: 'Saved work', message: 'We’ll send queued changes when you reconnect.', icon: 'wifi-off' };
   } else if (online && busy) {
-    status = { title: 'Sending changes', message: queued.length ? `${queued.length} awaiting confirmation.` : 'Checking for updates.', icon: 'cloud-upload-outline' };
+    status = { title: 'Sending changes', message: queued.length ? 'Your changes stay on this phone until confirmed.' : 'Checking for updates.', icon: 'cloud-upload-outline' };
   } else if (online && sync.phase === 'backoff') {
     status = { title: `Trying again in ${seconds}s`, message: delayed ? 'The server asked us to wait. Your changes stay on this phone.' : sync.lastError ?? 'No response from the server. Your changes stay on this phone.', icon: 'clock-outline' };
   } else if (rejected.length) {
     status = { title: 'Needs attention', message: 'Review the changes the server could not accept. They stay on this phone until you resolve them.', icon: 'alert-circle-outline', tone: 'danger' };
   } else if (queued.length) {
-    status = { title: queueTitle, message: 'Your changes stay on this phone until the server confirms it has received them.', icon: 'cloud-upload-outline' };
+    status = { title: 'Saved work', message: 'Your changes stay on this phone until the server confirms it has received them.', icon: 'cloud-upload-outline' };
   } else if (drafts.isError) {
     status = { title: 'Check saved work', message: 'Couldn’t count your drafts. Open drafts to try again.', icon: 'alert-circle-outline' };
   } else if (drafts.isPending || drafts.isFetching) {
@@ -91,15 +108,8 @@ export default function SyncStatus() {
       >
         <DetailIntro {...status} />
         {unfinished ? <ListRow icon="pencil-outline" title={unfinished} onPress={() => router.push('/profile/drafts')} /> : null}
-        {queued.length ? (
-          <View>
-            <Text variant="kicker" tone="secondary">{queueTitle}</Text>
-            {queued.map((row) => {
-              const item = describeMutation(row);
-              return <ListRow key={row.id} icon="cloud-upload-outline" title={item.title} subtitle={item.detail ?? undefined} />;
-            })}
-          </View>
-        ) : null}
+        <WaitingChanges title="Awaiting confirmation" rows={sent} />
+        <WaitingChanges title="Waiting to send" rows={unsent} />
         {rejected.length ? (
           <View>
             <Text variant="kicker" tone="danger">Needs attention</Text>

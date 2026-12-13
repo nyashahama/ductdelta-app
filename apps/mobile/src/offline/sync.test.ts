@@ -112,6 +112,21 @@ describe('migrations', () => {
 });
 
 describe('Outbox', () => {
+  it('remembers an interrupted send after restart and leaves untried changes alone', async () => {
+    const { outbox } = await setup();
+    const active = mutation();
+    const waiting = mutation();
+    await outbox.enqueue(active);
+    await outbox.enqueue(waiting);
+    await outbox.markSyncing([active.id]);
+    await outbox.recover();
+    await outbox.recover();
+    expect(await outbox.pending(2)).toMatchObject([
+      { id: active.id, status: 'pending', attempts: 1 },
+      { id: waiting.id, status: 'pending', attempts: 0 },
+    ]);
+  });
+
   it('replaces a local placeholder with the uploaded key in one transaction', async () => {
     const { outbox } = await setup();
     const m = mutation({

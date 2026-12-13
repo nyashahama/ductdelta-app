@@ -252,9 +252,12 @@ export class Outbox {
     );
   }
 
-  /** After a crash mid-sync, rows left in `syncing` go back to the queue. */
+  /** An interrupted send may already have committed on the server. */
   async recover(): Promise<void> {
-    await this.store.write((db) => db.runAsync(`UPDATE outbox_mutations SET status = 'pending' WHERE user_id = ? AND status = 'syncing'`, [this.owner]));
+    await this.store.write((db) => db.runAsync(
+      `UPDATE outbox_mutations SET status = 'pending', attempts = attempts + 1 WHERE user_id = ? AND status = 'syncing'`,
+      [this.owner],
+    ));
   }
 
   /** Requeues a rejected mutation and the later ones that failed because of it. */

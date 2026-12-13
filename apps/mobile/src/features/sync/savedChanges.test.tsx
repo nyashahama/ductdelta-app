@@ -307,6 +307,25 @@ it.each([true, false])('distinguishes a recording awaiting confirmation from one
   expect(screen.queryByText(/private/)).toBeNull();
 });
 
+it('separates sent recordings from new captures and identifies them by time without showing keys', async () => {
+  mockOnline.mockReturnValue(false);
+  mockSync.mockReturnValue({ phase: 'offline', pending: 3, needsAttention: 0 });
+  const voice = { status: 'pending', path: '/v1/sessions/s/events', method: 'POST',
+    body_json: '{"kind":"audio","payload":{"key":"private"}}' };
+  mockRows.mockReturnValue({ loaded: true, failed: false, rows: [
+    { ...voice, id: 'first', attempts: 3, created_at: '2026-12-13T06:01:03Z' },
+    { ...voice, id: 'next', status: 'syncing', attempts: 0, created_at: '2026-12-13T06:01:30Z' },
+    { ...voice, id: 'last', attempts: 0, created_at: '2026-12-13T06:01:41Z' },
+  ] });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  expect(screen.getByText('Awaiting confirmation').parent).toHaveTextContent(/06:01:03.*06:01:30/);
+  expect(screen.getByText('Waiting to send').parent).toHaveTextContent(/13 Dec 2026, 06:01:41/);
+  expect(screen.getByText('Waiting to send').parent).not.toHaveTextContent(/06:01:03/);
+  expect(screen.getAllByText('Voice note')).toHaveLength(3);
+  expect(screen.queryByText(/private/)).toBeNull();
+});
+
 it('offers a queue review instead of an early retry while the server is busy', async () => {
   const retryAt = Date.now() + 20_000;
   const snapshot = { phase: 'backoff', pending: 1, needsAttention: 0, nextAttemptAt: retryAt };

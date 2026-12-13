@@ -528,9 +528,12 @@ Record the time of the last accepted change with its local receipt. Show
 the company time zone and, for earlier days, the date. A refused change or
 an empty queue never advances that time. Hide the time until there is a
 confirmation for this account. Offer manual send only for waiting changes.
-Show Awaiting confirmation once a change has been sent for replay, even
-after the phone goes offline. A server can record a change before the
-phone receives its receipt. Keep Waiting to send for untried changes.
+Separate Awaiting confirmation from Waiting to send on the same screen.
+A server can record a change before the phone receives its receipt. Keep
+an interrupted send in Awaiting confirmation across a restart. Reserve
+Waiting to send for changes that have yet to enter replay. Keep the order
+within each group. Use the company date and time with seconds to identify
+captures and other changes without a detail line. Hide file names and keys.
 
 After replay, refresh each changed session once per batch, including
 when many notes or readings were saved together. Publish each receipt
