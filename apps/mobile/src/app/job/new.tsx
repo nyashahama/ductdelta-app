@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
@@ -32,10 +32,12 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   const submit = useSubmit();
   const creating = useRef(false);
   const scroll = useRef<ScrollViewInstance>(null);
+  const issueField = useRef<ViewInstance>(null);
   const queries = useQueryClient();
   const online = useOnline();
   const { width, fontScale } = useWindowDimensions();
   const textWidth = width / fontScale;
+  const compact = textWidth < 300;
   const [draft, setDraft] = useState<NewJobDraft>(() => initial ?? { id: uuidv7(), fault: '', site: null });
   const { site, fault, id } = draft;
   const latest = useRef(draft);
@@ -121,7 +123,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
   }
 
   return (
-    <Screen topInset={false} scrollProps={{ ref: scroll }} footer={
+    <Screen topInset={false} contentStyle={compact && styles.compact} scrollProps={{ ref: scroll, field: issueField }} footer={
       <>
         {status === 'failed' && <DraftRetry retry={() => change({})} />}
         <Button label={online ? 'Create job' : 'Create job offline'} size="large" block loading={busy} onPress={create} testID="create-job" />
@@ -129,10 +131,10 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
     }>
       {restored ? (
         <View style={styles.heading}>
-          <Text variant="title2" accessibilityRole="header">Job draft</Text>
+          <Text variant={compact ? 'headline' : 'title2'} accessibilityRole="header">Job draft</Text>
           <Button label="Start over" variant="quiet" onPress={() => setConfirm(true)} disabled={busy} />
         </View>
-      ) : textWidth >= 300 ? (
+      ) : !compact ? (
         <Text variant={textWidth < 360 ? 'title2' : 'display'} accessibilityRole="header">What’s happening?</Text>
       ) : null}
       <View style={styles.site}>
@@ -149,14 +151,11 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
         placeholder="Describe what the customer reported"
         multiline
         maxLength={faultLimit}
-        style={styles.fault}
+        fieldRef={issueField}
+        hint={status === 'saving' ? 'Saving draft…' : status === 'saved' ? 'Draft saved on this phone' : 'Drafts stay on this phone'}
+        error={status === 'failed' ? 'Keep this form open and check the free space on your phone.' : null}
+        style={[styles.fault, compact && styles.compactFault]}
       />
-      {status === 'failed' ? (
-        <Text variant="footnote" tone="danger">Keep this form open and check the free space on your phone.</Text>
-      ) : (
-        <Text tone="secondary" variant="footnote">{status === 'saving' ? 'Saving draft…' :
-          status === 'saved' ? 'Draft saved on this phone' : 'Drafts stay on this phone'}</Text>
-      )}
       {!online && <Banner tone="offline">Create the job to send it when you reconnect.</Banner>}
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <View>
@@ -186,6 +185,8 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
 }
 
 const styles = StyleSheet.create({
+  compact: { paddingTop: space.sm, gap: space.sm },
+  compactFault: { paddingTop: space.xs, paddingBottom: space.xs },
   heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
   site: { gap: space.sm },
   fault: { minHeight: 86, backgroundColor: color.bg.surface, borderColor: color.border.subtle },

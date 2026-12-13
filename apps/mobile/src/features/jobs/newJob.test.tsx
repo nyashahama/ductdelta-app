@@ -70,16 +70,21 @@ it.each([true, false])('adds and removes common issues without losing customer d
 
 it('keeps the text after a failed write and recovers the saved copy without creating a job', async () => {
   const view = await openForm();
+  const hint = () => screen.getByTestId('reported-fault').props.accessibilityHint;
+  expect(hint()).toBe('Drafts stay on this phone');
   jest.spyOn(mockCache, 'saveNewJobDraft').mockRejectedValueOnce(new Error('disk full'));
   await fireEvent.changeText(screen.getByTestId('reported-fault'), 'Check the north room');
   const retry = await screen.findByRole('button', { name: /Draft not saved.*Retry/ });
+  expect(hint()).toMatch(/keep this form open/i);
   expect(screen.getByTestId('create-job')).toBeEnabled();
   await fireEvent.press(retry);
   expect(await screen.findByText('Draft saved on this phone')).toBeTruthy();
+  expect(hint()).toBe('Draft saved on this phone');
   await view.unmount();
   mockOnline = false;
   await openForm();
   expect(screen.getByTestId('reported-fault')).toHaveDisplayValue('Check the north room');
+  expect(hint()).toBe('Draft saved on this phone');
   expect(mockSubmit).not.toHaveBeenCalled();
 });
 

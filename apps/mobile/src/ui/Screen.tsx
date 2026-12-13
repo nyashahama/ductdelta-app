@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { revealInForm } from './reveal';
@@ -62,7 +62,12 @@ export function Screen({
   contentStyle?: StyleProp<ViewStyle>;
   /** Make a text-only region keyboard scrollable when its controls are in the footer. */
   scrollLabel?: string;
-  scrollProps?: { ref: RefObject<ScrollViewInstance | null>; showFeedback?: () => boolean };
+  scrollProps?: {
+    ref: RefObject<ScrollViewInstance | null>;
+    /** Include this field’s label and hint when there’s room above the keyboard. */
+    field?: RefObject<ViewInstance | null>;
+    showFeedback?: () => boolean;
+  };
   scroll?: boolean;
   testID?: string;
   banner?: ReactNode;
@@ -84,7 +89,7 @@ export function Screen({
     }
     const input = TextInput.State.currentlyFocusedInput();
     // A sheet or another route may own the first responder.
-    if (input && scroller.current?.contains(input)) revealInForm(scroller.current, input, false);
+    if (input && scroller.current?.contains(input)) revealInForm(scroller.current, input, false, scrollProps?.field?.current);
   }
   return (
     <Frame style={[styles.root, topInset && { paddingTop: insets.top }]} testID={testID}>

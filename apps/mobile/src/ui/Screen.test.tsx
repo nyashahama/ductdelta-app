@@ -57,8 +57,9 @@ it.each(['android', 'ios'] as const)('reveals the focused %s input on resize wit
   jest.replaceProperty(Platform, 'OS', os);
   const ref: { current: ScrollViewInstance | null } = { current: null };
   const showFeedback = jest.fn().mockReturnValue(false);
+  const field: { current: ViewInstance | null } = { current: null };
   await render(
-    <Screen scrollLabel="Report" scrollProps={{ ref, showFeedback }} footer={<Text>Save</Text>}>
+    <Screen scrollLabel="Report" scrollProps={{ ref, showFeedback, field }} footer={<Text>Save</Text>}>
       <TextInput accessibilityLabel="Work completed" />
     </Screen>,
   );
@@ -81,7 +82,23 @@ it.each(['android', 'ios'] as const)('reveals the focused %s input on resize wit
   expect(scrollTo).not.toHaveBeenCalled();
   await resize();
   expect(scrollTo).toHaveBeenCalledWith({ y: 114, animated: false });
+  // Include the label and the saved message when they both fit.
+  const ownsInput = jest.fn().mockReturnValue(true);
+  field.current = {
+    contains: ownsInput,
+    getBoundingClientRect: () => ({ top: 208, bottom: 348, height: 140 }),
+  } as unknown as ViewInstance;
+  await resize();
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 138, animated: false });
+  // A taller keyboard or a different field must still prioritise the active input.
+  height = 120;
+  await resize();
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 154, animated: false });
+  ownsInput.mockReturnValue(false);
+  height = 160;
+  await resize();
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 114, animated: false });
   height = 320;
   await resize();
-  expect(scrollTo).toHaveBeenCalledTimes(1);
+  expect(scrollTo).toHaveBeenCalledTimes(4);
 });
