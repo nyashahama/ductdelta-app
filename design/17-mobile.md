@@ -1315,6 +1315,21 @@ link. Label manufacturer, model,
 serial number and work order as on the forms. Show the same job status
 as on Day. Keep serials and the technician's own words unchanged.
 
+For an open job with no unit, let its assigned technician review this
+match. Require the original job version and a fresh check of the unit.
+Confirm the existing unit, site and any model difference. Explain that
+the unsent unit and link will be replaced and any local label photo
+removed. Keep both changes on cancellation or a failed check. Replace
+them with a new versioned job selection in one local transaction.
+Release the old photo only after the save succeeds.
+
+If the same selection held a first manual close, show the report before
+confirmation. Restore it as an editable draft for the reviewed unit in
+that same transaction. Do not send it, overwrite a newer draft, reuse
+the failed request IDs or infer the meaning of an unrecognised field or
+attachment. Keep the draft even if the new selection fails. Require the
+technician to check it and submit again for the right job and unit.
+
 From a job, diagnosis or unit, Service manual opens the matching model only.
 Back returns to the originating screen. Never substitute another model if the
 unit changed or is inaccessible. Download one unit per model. A missing or

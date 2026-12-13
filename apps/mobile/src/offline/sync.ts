@@ -236,7 +236,8 @@ export class SyncEngine {
       });
     });
     try {
-      await this.deps.outbox.enqueue(input);
+      const files = await this.deps.outbox.enqueue(input);
+      if (files.length) this.deps.onFilesReleased?.(files);
     } catch (error) {
       this.waiters.delete(input.id);
       throw error;

@@ -570,8 +570,9 @@ describe('SyncEngine', () => {
     const { e, timers } = engine(outbox, t);
     const enqueue = outbox.enqueue.bind(outbox);
     jest.spyOn(outbox, 'enqueue').mockImplementation(async (input) => {
-      await enqueue(input);
+      const files = await enqueue(input);
       await e.trigger('foreground');
+      return files;
     });
     const outcome = e.submit(mutation());
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -587,8 +588,9 @@ describe('SyncEngine', () => {
     const { e } = engine(outbox, t);
     const enqueue = outbox.enqueue.bind(outbox);
     jest.spyOn(outbox, 'enqueue').mockImplementation(async input => {
-      await enqueue(input);
+      const files = await enqueue(input);
       await e.trigger('foreground');
+      return files;
     });
     const job = mutation();
     await expect(e.submit(job, 'local')).resolves.toMatchObject({ state: 'rejected', status: 409 });

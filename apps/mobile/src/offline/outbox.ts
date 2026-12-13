@@ -5,6 +5,7 @@ import { AssetSchema, type Problem } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
+import { prepareUnitReplacement, type UnitReplacement } from './replaceUnit';
 import { newJobDraftKey, siteDraftKey, type SiteChoice } from './siteDrafts';
 import { workOwner } from './workOwner';
 
@@ -42,6 +43,8 @@ export type Submission = MutationInput & {
   /** Insert dependent writes in order, sharing the final change's resource. */
   before?: Omit<MutationInput, 'resourceId'>[];
   siteDraft?: SiteChoice | null;
+  /** Local confirmation only. Never replayed as part of the job PATCH. */
+  replaceUnit?: UnitReplacement;
 };
 
 export type OutboxRow = {
@@ -88,10 +91,15 @@ export class Outbox {
     this.owner = userId && workOwner(userId);
   }
 
-  async enqueue(input: Submission): Promise<void> {
+  async enqueue(input: Submission): Promise<string[]> {
     const createdAt = this.now().toISOString();
-    await this.store.transaction(async (db) => {
+    return this.store.transaction(async (db) => {
       if (!this.userId || !await ownsData(db, this.userId)) throw new Error('Sign in again to save changes.');
+      const released: string[] = [];
+      if (input.replaceUnit) {
+        const replaced = await prepareUnitReplacement(db, this.userId, input);
+        for (const id of replaced) released.push(...await this.remove(db, id));
+      }
       if (input.method === 'POST' && input.path === '/v1/jobs') {
         await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND json_extract(value, '$.id') = ?",
           [newJobDraftKey(this.userId), input.resourceId]);
@@ -121,6 +129,7 @@ export class Outbox {
           );
         }
       }
+      return released;
     });
   }
 
