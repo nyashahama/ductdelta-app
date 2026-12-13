@@ -104,13 +104,10 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
         id, resourceId: id, method: 'POST', path: '/v1/jobs', siteDraft: site,
         body: reported ? { id, reported_fault: reported } : { id },
       });
-      if (outcome?.state === 'rejected') {
-        setError(outcome.message);
-        return;
-      }
       if (site) void queries.invalidateQueries({ queryKey: ['site-drafts'] });
       if (!outcome) return;
-      // The outbox now owns these changes, even if autosave failed.
+      // Even a fast refusal belongs to the queue now. Open the saved job
+      // for review instead of offering to insert the same ID a second time.
       setStatus('clean');
       exit.allowExit();
       router.replace({ pathname: '/job/[id]', params: { id } });

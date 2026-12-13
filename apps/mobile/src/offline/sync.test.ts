@@ -581,6 +581,21 @@ describe('SyncEngine', () => {
     expect(timers).toEqual([]);
   });
 
+  it('keeps one reviewable job if a foreground refusal wins the race with a local save', async () => {
+    const { outbox } = await setup();
+    const t = transport(m => ({ id: m.id, status: 409, problem: { code: 'conflict' } }));
+    const { e } = engine(outbox, t);
+    const enqueue = outbox.enqueue.bind(outbox);
+    jest.spyOn(outbox, 'enqueue').mockImplementation(async input => {
+      await enqueue(input);
+      await e.trigger('foreground');
+    });
+    const job = mutation();
+    await expect(e.submit(job, 'local')).resolves.toMatchObject({ state: 'rejected', status: 409 });
+    expect(await outbox.all()).toEqual([expect.objectContaining({ id: job.id, status: 'needs_attention' })]);
+    expect(t.batches).toHaveLength(1);
+  });
+
   it('retries a refused dependency if its earlier change was rate limited', async () => {
     const { outbox } = await setup();
     const job = mutation();

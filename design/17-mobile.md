@@ -886,8 +886,10 @@ site or issue on Back. If saving fails, keep the focused issue and Retry
 above the keyboard, separate from Create job. Allow Keep editing and retry
 or ask before leaving the latest edit behind. Leave any earlier draft intact.
 Only Create job or Create job offline puts the job in the queue. Remove that draft in the
-same transaction. If creation fails, keep the form available for retry.
-Open the job once the phone saves it. If the technician leaves in the
+same transaction. If the phone cannot save the change, keep the form
+available for retry. Open the job once the phone saves it, even if a server
+refusal has already placed it in Needs attention. Never submit a second
+creation for the same queued job. If the technician leaves in the
 meantime, keep them where they are and make the new job available on Day.
 
 A site choice is a local draft until equipment is linked. Save the choice with

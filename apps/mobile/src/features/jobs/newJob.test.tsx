@@ -67,6 +67,16 @@ it.each([true, false])('adds and removes common issues without losing customer d
   expect(mockToast).not.toHaveBeenCalled();
 });
 
+it('opens the saved job for review when foreground sync refuses it before the form closes', async () => {
+  mockSubmit.mockResolvedValueOnce({ state: 'rejected', status: 409, message: 'Job already exists.' });
+  await openForm();
+  await fireEvent.changeText(screen.getByTestId('reported-fault'), 'Fan makes a noise at start');
+  await fireEvent.press(screen.getByTestId('create-job'));
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/job/[id]', params: { id: mockId } });
+  expect(isBlocked()).toBe(false);
+});
+
 it('keeps the text after a failed write and recovers the saved copy without creating a job', async () => {
   const view = await openForm();
   const hint = () => screen.getByTestId('reported-fault').props.accessibilityHint;
