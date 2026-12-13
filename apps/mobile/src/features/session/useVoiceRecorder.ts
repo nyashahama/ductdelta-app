@@ -140,7 +140,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
       }
       if (!permission.granted) {
         if (!permission.canAskAgain) done(take, 'blocked');
-        else toast('Allow microphone access to answer by voice.', 'warning');
+        else toast('Allow microphone access to record.', 'warning');
         return;
       }
       if (!active.current) return;
@@ -180,7 +180,7 @@ export function useVoiceRecorder(disabled: boolean, onRecorded: (clip: VoiceClip
       deliver: onRecorded, asking: false, preparing: false, recording: false, discarded: false, stopping: false, handsFree,
       interrupt: () => {
         void finish(take, 'discard');
-        toast('Recording interrupted. Try again or type your answer.', 'warning');
+        toast('Recording interrupted. Try again or use the keyboard.', 'warning');
       },
     };
     current.current = take;

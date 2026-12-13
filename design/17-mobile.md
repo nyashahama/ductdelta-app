@@ -193,8 +193,8 @@ src/app/
     Identify the purpose before and during recording. A measurement
     step saves a voice note without changing the reading. An ask or
     inspection step takes a spoken answer. Before diagnosis, transcribe
-    the issue for review. State what releasing a hold will do in the
-    screen reader hint. Hands-free recording and clips at the time limit
+    the issue for review. Show the matching release action on the button,
+    in the recording indicator and in the screen reader hint. Hands-free recording and clips at the time limit
     offer the matching action and a choice to discard. Leaving the step, backgrounding the app or
     an interruption stops recording without sending. Denied access offers
     Settings and an exit. A technician can always continue without voice.

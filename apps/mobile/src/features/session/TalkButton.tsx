@@ -15,9 +15,9 @@ function clock(ms: number): string {
 }
 
 const voiceActions = {
-  issue: { label: 'Describe by voice', title: 'Recording the issue', action: 'Transcribe recording', release: 'transcribe' },
-  answer: { label: 'Answer by voice', title: 'Recording voice answer', action: 'Send recording', release: 'send' },
-  note: { label: 'Record a voice note', title: 'Recording voice note', action: 'Save voice note', release: 'save' },
+  issue: { label: 'Describe by voice', title: 'Recording the issue', action: 'Transcribe recording', short: 'Transcribe', release: 'transcribe' },
+  answer: { label: 'Answer by voice', title: 'Recording voice answer', action: 'Send recording', short: 'Send', release: 'send' },
+  note: { label: 'Record a voice note', title: 'Recording voice note', action: 'Save voice note', short: 'Save', release: 'save' },
 };
 
 /** Hold and release to send, or tap to record hands-free with a choice to discard. */
@@ -39,7 +39,7 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
 
   return (
     <>
-      {phase === 'holding' ? <RecordingPill durationMs={status.durationMillis} metering={status.metering} /> : null}
+      {phase === 'holding' ? <RecordingPill release={voice.release} durationMs={status.durationMillis} metering={status.metering} /> : null}
       <PressableScale
         delayLongPress={400}
         onLongPress={() => start()}
@@ -57,7 +57,7 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
       >
         <Icon name={starting ? 'close' : recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
         <Text variant="footnote" style={[styles.label, recording && styles.labelOn]} chrome numberOfLines={1}>
-          {recording ? 'Send' : starting ? 'Cancel' : phase === 'stopping' ? 'Stopping…' : label}
+          {recording ? voice.short : starting ? 'Cancel' : phase === 'stopping' ? 'Stopping…' : label}
         </Text>
       </PressableScale>
       {phase === 'handsFree' || ready ? (
@@ -77,7 +77,7 @@ export function TalkButton({ onRecorded, disabled = false, label = 'Hold to talk
   );
 }
 
-function RecordingPill({ durationMs, metering }: { durationMs: number; metering?: number }) {
+function RecordingPill({ release, durationMs, metering }: { release: string; durationMs: number; metering?: number }) {
   const reduceMotion = useReducedMotion();
   const blink = useSharedValue(1);
   useEffect(() => {
@@ -104,7 +104,7 @@ function RecordingPill({ durationMs, metering }: { durationMs: number; metering?
         <View style={[styles.levelFill, { width: `${Math.round(level * 100)}%` }]} />
       </View>
       <Text variant="footnote" tone="inverse" chrome style={styles.instruction}>
-        {remaining < 10_000 ? `${Math.ceil(remaining / 1000)} s left` : 'Release to send'}
+        {remaining < 10_000 ? `${Math.ceil(remaining / 1000)} s left` : `Release to ${release}`}
       </Text>
     </Animated.View>
   );
@@ -143,7 +143,7 @@ const styles = StyleSheet.create({
   },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#FF5C4D' },
   tabular: { fontVariant: ['tabular-nums'] },
-  instruction: { flexShrink: 1, textAlign: 'right' },
+  instruction: { flexShrink: 1, minWidth: 0, textAlign: 'right' },
   level: { flex: 1, minWidth: 16, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.2)', overflow: 'hidden' },
   levelFill: { height: '100%', borderRadius: 3, backgroundColor: '#FFFFFF' },
 });

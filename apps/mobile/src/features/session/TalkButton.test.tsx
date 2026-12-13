@@ -72,6 +72,22 @@ it.each([
   expect(mockSend).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ['note', 'Save', 'Release to save'],
+  ['issue', 'Transcribe', 'Release to transcribe'],
+  ['answer', 'Send', 'Release to send'],
+] as const)('shows what happens on release when holding a voice %s', async (purpose, action, hint) => {
+  await render(<TalkButton purpose={purpose} onRecorded={mockSend} />);
+  const trigger = screen.getByTestId('talk');
+  await fireEvent(trigger, 'longPress');
+  expect(screen.getByText(hint)).toBeVisible();
+  expect(screen.getByText(action)).toBeVisible();
+  expect(mockSend).not.toHaveBeenCalled();
+  await fireEvent(trigger, 'pressOut', lifted);
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  expect(mockSend).toHaveBeenCalledWith(mockClip);
+});
+
 it('does not ask for permission or record when a scroll begins on Voice', async () => {
   await render(<TalkButton onRecorded={mockSend} />);
   const button = screen.getByTestId('talk');
