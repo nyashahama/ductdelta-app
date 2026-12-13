@@ -11,7 +11,8 @@ import { newJobDraftSchema, readSiteChoice, type SiteChoice } from './siteDrafts
 import { unfinishedDrafts } from './unfinishedDrafts';
 import { workOwner } from './workOwner';
 
-type Target = { kind: 'new' } | { kind: 'site' | 'job-repair'; id: string }
+type Target = { kind: 'new' } | { kind: 'site'; id: string }
+  | { kind: 'job-repair'; id: string; visit?: string }
   | { kind: 'reading'; id: string; cardSeq: number }
   | { kind: 'session-repair'; id: string; manual: boolean };
 
@@ -79,17 +80,18 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
       SELECT * FROM outbox_mutations WHERE user_id = ?
        AND ((method = 'PATCH' AND path GLOB '/v1/jobs/*') OR (method = 'POST' AND path = '/v1/assets'))
        ORDER BY seq`, [workOwner(userId)]));
-    type Job = { id: string; session: string | null; unit: string | null; reference: string | null; openedAt: string | null };
+    type Job = { id: string; session: string | null; diagnosing: number; unit: string | null; reference: string | null; openedAt: string | null };
     const jobs = await db.getAllAsync<Job>(`
       SELECT id, json_extract(payload_json, '$.external_ref') AS reference,
              json_extract(payload_json, '$.asset_id') AS unit, json_extract(payload_json, '$.opened_at') AS openedAt,
              CASE WHEN json_extract(payload_json, '$.session.job_id') = id
-                  THEN json_extract(payload_json, '$.session.id') END AS session
+                  THEN json_extract(payload_json, '$.session.id') END AS session,
+             json_extract(payload_json, '$.session.status') IN ('active', 'concluded') AS diagnosing
         FROM cached_jobs
        WHERE json_extract(payload_json, '$.assigned_to') = ?
          AND json_extract(payload_json, '$.status') IN ('open', 'in_progress')
       UNION ALL
-      SELECT resource_id, NULL, NULL, created_at, NULL FROM outbox_mutations AS local
+      SELECT resource_id, NULL, NULL, created_at, NULL, 0 FROM outbox_mutations AS local
        WHERE local.user_id = ? AND method = 'POST' AND path = '/v1/jobs'
          AND NOT EXISTS (SELECT 1 FROM cached_jobs WHERE id = local.resource_id)`, [userId, workOwner(userId)]);
     const byJob = new Map(jobs.map(job => [job.id, job]));
@@ -115,7 +117,8 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
         site = saved && choice.kind === 'existing' && saved.version > (choice.version ?? 0) ? saved.name : choice.name;
       }
       return {
-        key: draft.key, target, site: typeof site === 'string' ? site : null,
+        key: draft.key, site: typeof site === 'string' ? site : null,
+        target: target?.kind === 'job-repair' && job?.session && job.diagnosing ? { ...target, visit: job.session } : target,
         reference: job?.reference ?? null, openedAt: job?.openedAt ?? null,
         serial: typeof unit?.serial === 'string' && target?.kind !== 'site' ? unit.serial.trim() || null : null,
         step: entry?.step ?? null, unitChanged,

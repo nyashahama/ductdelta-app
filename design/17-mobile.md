@@ -840,6 +840,13 @@ a job for offline work.
 If the phone cannot save it, keep the job open and offer another attempt.
 A previous repair locks the unit. An abandoned diagnosis by itself does not.
 
+If a diagnosis starts while an earlier manual repair draft exists, let the
+technician review it through the current diagnosis. Moving the report
+requires an explicit choice. Recheck the account, assigned job, unit,
+active or concluded diagnosis, saved text and pending changes in one
+transaction. Never replace an existing diagnosis draft, auto-accept a
+suggestion or submit a report during this move.
+
 Keep an unfinished repair in the signed-in technician's SQLite drafts.
 Mark the visit on Day and offer Resume repair draft on the job and the
 active visit. Return to the same manual or guided form. Refused changes

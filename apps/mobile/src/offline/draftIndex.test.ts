@@ -56,6 +56,24 @@ it('lists the owner’s unfinished forms after restart without exposing readings
   expect((await readDraftIndex(store, 'me')).some(d => d.target?.kind === 'session-repair' && d.target.id === session)).toBe(false);
 });
 
+it('opens the earlier job draft through its active diagnosis without exposing the notes', async () => {
+  const { store, cache } = await setup();
+  const ctx = { kind: 'job' as const, id: job, assetId: 'unit', proposal: null, evidence: null };
+  await writeRepairDraft(store, 'me', ctx, { form: { ...emptyFix(null), action: 'Private repair' }, after: null });
+  const current = { id: job, status: 'in_progress', assigned_to: 'me', asset_id: 'unit',
+    session: { id: session, job_id: job, status: 'active' } };
+  const report = async () => (await readDraftIndex(store, 'me')).find(row => row.target?.kind === 'job-repair');
+  await cache.put('cached_jobs', job, current);
+  expect((await report())?.target).toEqual({ kind: 'job-repair', id: job, visit: session });
+  expect(JSON.stringify(await report())).not.toContain('Private repair');
+  for (const invalid of [{ ...current.session, status: 'abandoned' }, { ...current.session, job_id: 'different' }]) {
+    await cache.put('cached_jobs', job, { ...current, session: invalid });
+    expect((await report())?.target).toEqual({ kind: 'job-repair', id: job });
+  }
+  await cache.put('cached_jobs', job, { ...current, assigned_to: 'other' });
+  expect((await report())?.target).toEqual({ kind: 'job-repair', id: job });
+});
+
 it('names the selected repair unit until its assignment changes or access ends', async () => {
   const { store, cache } = await setup();
   const ctx = { kind: 'job' as const, id: nextJob, assetId: 'east', proposal: null, evidence: null };
