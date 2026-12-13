@@ -88,15 +88,20 @@ it('keeps the selected unit if the connection drops immediately after the assign
 });
 
 it('retains a newer site from a selection when the saved unit is the same revision', async () => {
-  const { cache, replay } = await setup();
+  const { cache, replay, store } = await setup();
   const earlier = { ...asset, site_name: 'Shop', site_address: '22 Green St', site_version: 1 };
   await cache.put('cached_assets', asset.id, { ...earlier, history: [] });
+  await store.db.runAsync('UPDATE cached_assets SET updated_at = ?', ['2026-11-30T12:30:00Z']);
   const selected = { ...earlier, site_address: '23 Green St', site_version: 2 };
+  await cache.put('cached_jobs', job.id, job);
   const reopened = await replay({
     method: 'PATCH', path: '/v1/jobs/j', body: { asset_id: asset.id }, unitPreview: selected,
   }, { ...job, version: 2, asset_id: asset.id });
   expect(await reopened.get('cached_jobs', job.id)).toMatchObject({ asset: selected });
-  expect(await reopened.savedUnit(asset.id)).toMatchObject({ ...selected, history: [] });
+  expect(await reopened.get('cached_assets', asset.id)).toMatchObject({ ...earlier, history: [] });
+  expect(await reopened.savedUnit(asset.id)).toMatchObject({
+    ...selected, history: [{ job_id: job.id, job_version: 2, status: 'open', can_open_job: true }],
+  });
 });
 
 it('ignores a local preview when the server confirms a different unit', async () => {

@@ -300,6 +300,29 @@ const cancelledCall = {
   closed_at: '2026-11-30T10:15:00Z', reported_fault: 'Rattle',
 };
 
+it('shows newly linked visits in an older empty download in newest-first order', async () => {
+  const { wrapper, client } = await setup();
+  mockUnit.mockResolvedValue(unit);
+  const screen = await renderHook(() => useAsset(unit.id), { wrapper });
+  await waitFor(() => expect(screen.result.current.data?.history).toEqual([]));
+  const newer = { ...cancelledCall, id: 'newer', opened_at: '2026-11-30T10:01:00Z' };
+  mockPage.mockResolvedValue({ items: [cancelledCall, newer, { ...newer, id: 'elsewhere', asset_id: 'other' }] });
+  const past = await renderHook(() => usePastVisits('me'), { wrapper });
+  await waitFor(() => expect(past.result.current.visits).toHaveLength(3));
+  const expected = [
+    { job_id: 'newer', can_open_job: true, status: 'cancelled' },
+    { job_id: 'recent', job_version: 2, reported_fault: 'Rattle' },
+  ];
+  await waitFor(() => expect(screen.result.current.data?.history).toMatchObject(expected));
+  expect((await new Cache(mockStore, 'tech').savedUnit(unit.id))?.history).toMatchObject(expected);
+  // A subsequent authoritative download can remove all the entries again.
+  await act(async () => { await screen.result.current.refetch(); });
+  expect(mockUnit).toHaveBeenCalledTimes(2);
+  expect(client.getQueryData(['asset', unit.id])).toMatchObject({ history: [] });
+  await waitFor(() => expect(screen.result.current.data?.history).toEqual([]));
+  expect((await mockCache.savedUnit(unit.id))?.history).toEqual([]);
+});
+
 it('carries a cancellation from History to a previously opened unit and its saved copy', async () => {
   const { client, wrapper } = await setup();
   mockUnit.mockResolvedValue({ ...unit, history: [historyEntry] });

@@ -1184,6 +1184,10 @@ the unit version. For older copies without a job version, use only a
 job saved after the download. Remove a visit moved to another unit.
 Never attach the cause, outcome or session of an older repair to its
 replacement. Preserve unrelated history, access flags and download time.
+Include a newly confirmed visit saved after the unit, even if its
+downloaded history was empty. Require the same unit on the job and its
+equipment details. Sort the combined list newest first. A later full
+equipment refresh can remove those entries.
 Open a completed repair directly from Previous repairs or Service history
 and return to the same screen. On Equipment and Service history, name
 the return button for its destination. Return to the visit when it opened

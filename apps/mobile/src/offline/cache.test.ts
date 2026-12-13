@@ -455,6 +455,7 @@ it('uses a corrected site address in saved visits and equipment without changing
   };
   const job = { id: 'j', asset_id: unit.id, asset: unit, version: 1, opened_at: '2026-12-01T13:00:00Z', status: 'open' as const, fix_record_ids: [] };
   await cache.put('cached_assets', unit.id, { ...unit, history: [] });
+  await cache.db.runAsync('UPDATE cached_assets SET updated_at = ?', ['2026-11-30T12:30:00Z']);
   await cache.put('cached_jobs', job.id, job);
   expect((await cache.savedSites('old lane'))?.items).toEqual([
     { id: unit.site_id, version: 1, name: unit.site_name, address: unit.site_address },
@@ -463,7 +464,10 @@ it('uses a corrected site address in saved visits and equipment without changing
   const corrected = { ...unit, site_version: 2, site_address: '7 New Lane' };
   await cache.putJobPage('jobs:me', { items: [{ ...job, id: 'second', asset: corrected }] }, Date.now(), new AbortController().signal);
   await cache.rememberDirectory('assets', [unit]);
-  expect(await cache.savedUnit(unit.id)).toMatchObject({ site_address: corrected.site_address, version: 1, history: [] });
+  const saved = await cache.savedUnit(unit.id);
+  expect(saved).toMatchObject({ site_address: corrected.site_address, version: 1 });
+  expect(saved?.history.map(entry => entry.job_id).sort()).toEqual(['j', 'second']);
+  expect(await cache.get('cached_assets', unit.id)).toMatchObject({ history: [], site_address: unit.site_address });
   expect(await cache.get('cached_jobs', job.id)).toMatchObject({ asset: { site_address: corrected.site_address } });
   expect((await cache.savedSites('old lane'))?.items).toEqual([]);
   expect((await cache.savedSites('new lane'))?.items).toHaveLength(1);

@@ -114,7 +114,6 @@ export class Cache {
   }
 
   async withLatestHistory(unit: AssetDetail, startedAt: string) {
-    if (!unit.history.length) return unit;
     return this.store.write(async db => await ownsData(db, this.userId)
       ? latestUnitHistory(db, unit, startedAt) : unit);
   }

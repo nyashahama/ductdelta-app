@@ -1,14 +1,16 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import { JobDetailSchema, type AssetDetail, type JobDetail } from '@/api/schemas';
+import { JobDetailSchema, type AssetDetail, type AssetHistoryItem, type JobDetail } from '@/api/schemas';
 
 import type { SqlDatabase } from './database';
 
-/** Equipment and jobs have independent versions. Patch only an existing
- * authorised entry. A summary never grants access to the underlying job. */
+/** Equipment and jobs have independent versions. Preserve the access
+ * on existing entries. A summary never grants access to the job. */
 function merge(unit: AssetDetail, jobs: ReadonlyMap<string, JobDetail>) {
   let changed = false;
-  const history = unit.history.flatMap(item => {
+  const seen = new Set<string>();
+  const history: AssetHistoryItem[] = unit.history.flatMap(item => {
+    seen.add(item.job_id);
     const job = jobs.get(item.job_id);
     if (!job || !item.can_open_job || job.version <= (item.job_version ?? 0)) return [item];
     changed = true;
@@ -22,18 +24,36 @@ function merge(unit: AssetDetail, jobs: ReadonlyMap<string, JobDetail>) {
     }
     return [entry];
   });
+  // A full job downloaded since the last unit read can also be a new
+  // visit. Require both links and never replace a restricted summary.
+  const retained = history.length;
+  for (const job of jobs.values()) {
+    if (seen.has(job.id) || job.asset_id !== unit.id || job.asset?.id !== unit.id) continue;
+    history.push({
+      job_id: job.id, job_version: job.version, opened_at: job.opened_at, status: job.status,
+      reported_fault: job.reported_fault, can_open_job: true, fix_record_id: job.fix_record_id,
+    });
+  }
+  if (history.length > retained) {
+    history.sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at) || b.job_id.localeCompare(a.job_id));
+    changed = true;
+  }
   return changed ? { ...unit, history } : unit;
 }
 
 export async function latestUnitHistory(db: SqlDatabase, unit: AssetDetail, asOf: string) {
-  if (!unit.history.length) return unit;
   // Use the download time for records saved before job versions were included.
   const newer = await db.getAllAsync<{ payload_json: string }>(`
-    SELECT j.payload_json FROM json_each(?) e JOIN cached_jobs j ON j.id = json_extract(e.value, '$.job_id')
-    WHERE json_extract(e.value, '$.can_open_job') = 1 AND (
-      json_extract(j.payload_json, '$.version') > json_extract(e.value, '$.job_version')
-      OR (json_extract(e.value, '$.job_version') IS NULL AND j.updated_at > ?)
-    )`, [JSON.stringify(unit.history), asOf]);
+    WITH visits AS (
+      SELECT json_extract(value, '$.job_id') AS id, json_extract(value, '$.job_version') AS version,
+        json_extract(value, '$.can_open_job') AS permitted FROM json_each(?)
+    )
+    SELECT j.payload_json FROM visits v JOIN cached_jobs j ON j.id = v.id
+    WHERE v.permitted = 1 AND (json_extract(j.payload_json, '$.version') > v.version OR (v.version IS NULL AND j.updated_at > ?))
+    UNION ALL
+    SELECT payload_json FROM cached_jobs
+    WHERE updated_at > ? AND json_extract(payload_json, '$.asset_id') = ? AND id NOT IN (SELECT id FROM visits)
+  `, [JSON.stringify(unit.history), asOf, asOf, unit.id]);
   if (!newer.length) return unit;
   const jobs = new Map<string, JobDetail>();
   for (const row of newer) {
@@ -50,7 +70,7 @@ export function refreshUnitHistory(client: QueryClient, jobs: ReadonlyMap<string
     const { data, status, dataUpdatedAt } = query.state;
     if (!data || status !== 'success') continue;
     const unit = data as AssetDetail;
-    if (!unit.history?.length) continue;
+    if (!unit.history) continue;
     const next = merge(unit, jobs);
     if (next !== unit) client.setQueryData(query.queryKey, next, { updatedAt: dataUpdatedAt });
   }
