@@ -952,6 +952,10 @@ paths:
                 expected_asset_id:
                   allOf: [{ $ref: '#/components/schemas/Id' }]
                   description: Unit reviewed on the phone. Return 409 if the job no longer refers to it.
+                expected_fix_count:
+                  type: integer
+                  minimum: 0
+                  description: Number of confirmed reports on this job at review. Return 409 if a report was added before this close.
                 fix_record: { $ref: '#/components/schemas/FixRecordInput' }
       responses:
         '201': { $ref: '#/components/responses/FixRecordCreated' }

@@ -49,8 +49,9 @@ func (h fieldHandlers) closeFixAPI(w http.ResponseWriter, r *http.Request, input
 		return
 	}
 	var body struct {
-		Fix             domain.FixInput `json:"fix_record"`
-		ExpectedAssetID *domain.AssetID `json:"expected_asset_id"`
+		Fix              domain.FixInput `json:"fix_record"`
+		ExpectedAssetID  *domain.AssetID `json:"expected_asset_id"`
+		ExpectedFixCount *int            `json:"expected_fix_count"`
 	}
 	if err := decodeIdentityBody(r, &body); err != nil {
 		WriteProblem(w, r, err)
@@ -60,7 +61,12 @@ func (h fieldHandlers) closeFixAPI(w http.ResponseWriter, r *http.Request, input
 		WriteProblem(w, r, domain.ErrValidation)
 		return
 	}
-	input.Key, input.Fix, input.ExpectedAssetID = key, body.Fix, body.ExpectedAssetID
+	if body.ExpectedFixCount != nil && (*body.ExpectedFixCount < 0 || !input.SessionID.IsZero()) {
+		WriteProblem(w, r, domain.ErrValidation)
+		return
+	}
+	input.Key, input.Fix = key, body.Fix
+	input.ExpectedAssetID, input.ExpectedFixCount = body.ExpectedAssetID, body.ExpectedFixCount
 	fix, status, err := h.service.CloseFix(r.Context(), fieldActor(r), input, requestID(r.Context()))
 	if err != nil {
 		WriteProblem(w, r, err)

@@ -85,6 +85,18 @@ func closeFixInTx(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Prin
 		return none, 0, err
 	}
 
+	// A lead can reopen the same job on the same unit. A waiting report
+	// belongs to the work before that close. Check after recognizing retries.
+	if expected := input.ExpectedFixCount; expected != nil {
+		prior, err := q.FieldJobFixIDs(ctx, []pgtype.UUID{job.ID})
+		if err != nil {
+			return none, 0, err
+		}
+		if len(prior) != *expected {
+			return none, 0, domain.ErrConflict
+		}
+	}
+
 	at := time.Now().UTC()
 	nextJob, diagnosis, err := closeJobAndDiagnosis(ctx, tx, q, job, input, at)
 	if err != nil {
