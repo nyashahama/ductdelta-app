@@ -5,7 +5,7 @@ import { AssetSchema, type Problem } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
-import { prepareUnitReplacement, type UnitReplacement } from './replaceUnit';
+import { prepareUnitReplacement, reviewUnit, type UnitReplacement } from './replaceUnit';
 import { newJobDraftKey, siteDraftKey, type SiteChoice } from './siteDrafts';
 import { workOwner } from './workOwner';
 
@@ -297,7 +297,7 @@ export class Outbox {
   }
 
   /** A stale confirmation must never delete a change that is already sending. */
-  discard(id: string): Promise<string[] | null> {
+  discard(id: string, confirmed?: UnitReplacement): Promise<string[] | null> {
     return this.store.transaction(async db => {
       if (!this.userId || !await ownsData(db, this.userId)) return null;
       const row = await db.getFirstAsync<Pick<OutboxRow, 'path' | 'resource_id'>>(
@@ -305,6 +305,19 @@ export class Outbox {
          WHERE user_id = ? AND id = ? AND status = 'needs_attention'`, [this.owner, id],
       );
       if (!row) return null;
+      if (confirmed || row.path === '/v1/assets' || row.path === `/v1/jobs/${row.resource_id}`) {
+        const rows = await db.getAllAsync<OutboxRow>(
+          'SELECT * FROM outbox_mutations WHERE user_id = ? AND resource_id = ?', [this.owner, row.resource_id],
+        );
+        const pair = reviewUnit(row.resource_id, rows);
+        // Never leave a retry pointing at a provisional unit that did not exist.
+        if (pair && (id === pair.create.id || id === pair.link.id)) {
+          if (pair.fix || confirmed?.report || confirmed?.creation !== pair.create.id || confirmed.link !== pair.link.id) return null;
+          const files = await this.remove(db, pair.create.id);
+          return files.concat(await this.remove(db, pair.link.id));
+        }
+        if (confirmed) return null;
+      }
       if (row.path === '/v1/jobs') {
         await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [siteDraftKey(this.userId, row.resource_id)]);
       }

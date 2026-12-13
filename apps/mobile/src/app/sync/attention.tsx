@@ -56,7 +56,8 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   const saved = syncText.savedAt(savedAt || relativeTimeInSentence(row.created_at));
   const dependent = row.last_status_code === 424;
   const conflict = repairConflict(row);
-  const job = item.unitJob ?? (conflict ? row.resource_id : cancellationJob(row));
+  const job = item.unit || conflict ? row.resource_id : cancellationJob(row);
+  const heldReport = item.unit?.report;
   const said = serverMessage(row.last_error);
   const body = changeForDisplay(row);
   const endNote = row.path.endsWith('/abandon') && typeof body.note === 'string' && body.note.trim() ? body.note : null;
@@ -94,7 +95,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
           <Text variant="footnote" tone="muted">{saved}</Text>
         </View>
       </View>
-      <Text variant="body">{item.unitJob ? dependent ? syncText.unitHeld : syncText.unitDuplicate : describeProblem(row)}</Text>
+      <Text variant="body">{item.unit ? dependent ? syncText.unitHeld : syncText.unitDuplicate : describeProblem(row)}</Text>
       <Button
         label={open ? commonText.hideDetails : commonText.showDetails}
         iconRight={open ? 'chevron-up' : 'chevron-down'}
@@ -140,8 +141,14 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
           <Button label={syncText.copyCorrection} icon="content-copy" variant="secondary" block onPress={() => void copyDetails()} />
         </> : null}
         {!retry && note ? <Button label={syncText.copyNote} icon="content-copy" onPress={() => void copyDetails()} block /> : null}
-        <Button label={body.kind === 'note' ? syncText.discardNote : syncText.discardChange} icon="delete-outline" variant="ghost"
-          accessibilityHint={savedAt ? saved : undefined} disabled={busy} onPress={onDiscard} block testID="attention-discard" />
+        {heldReport ? (
+          <Button label={syncText.reviewUnsentReport} icon="file-document-outline" variant="secondary" block
+            onPress={() => router.replace({ pathname: '/sync/attention', params: { change: heldReport } })} />
+        ) : (
+          <Button label={item.unit ? syncText.discardSetup : body.kind === 'note' ? syncText.discardNote : syncText.discardChange}
+            icon="delete-outline" variant="ghost" accessibilityHint={savedAt ? saved : undefined}
+            disabled={busy} onPress={onDiscard} block testID="attention-discard" />
+        )}
       </View>
     </Animated.View>
   );
@@ -172,17 +179,20 @@ export default function AttentionScreen() {
     void engine.trigger('manual');
   }
 
-  async function discard(row: OutboxRow) {
-    const files = await outbox.discard(row.id);
+  async function discard({ row, unit }: DisplayChange) {
+    const files = await outbox.discard(row.id, unit);
     if (!files) {
       toast(syncText.noLongerRefused, 'warning');
       return;
     }
     deleteFiles(files);
-    invalidateFor(queryClient, [{ row }]);
+    invalidateFor(queryClient, unit ? [
+      { row: { path: '/v1/assets', resource_id: row.resource_id } },
+      { row: { path: `/v1/jobs/${row.resource_id}`, resource_id: row.resource_id } },
+    ] : [{ row }]);
     await engine.refreshCounts();
     haptics.warning();
-    toast(syncText.discarded);
+    toast(unit ? syncText.setupDiscarded : syncText.discarded);
   }
 
   return (
@@ -211,21 +221,20 @@ export default function AttentionScreen() {
         <Sheet
           visible={discarding !== null}
           onClose={() => setDiscarding(null)}
-          title={syncText.confirmDiscard}
-          subtitle={discarding && isNewJob(discarding.row) ? syncText.discardJob
+          title={discarding?.unit ? syncText.confirmDiscardSetup : syncText.confirmDiscard}
+          subtitle={discarding?.unit ? syncText.discardSetupHint : discarding && isNewJob(discarding.row) ? syncText.discardJob
             : syncText.deleteAttachments}
           footer={
             <View style={styles.sheetActions}>
               <Button
-                label={syncText.discardChange}
+                label={discarding?.unit ? syncText.discardSetup : syncText.discardChange}
                 variant="danger"
                 size="large"
                 block
                 onPress={() => {
-                  const row = discarding?.row;
                   setDiscarding(null);
-                  if (row) {
-                    void discard(row).catch((error: unknown) => toast(describeError(error), 'warning'));
+                  if (discarding) {
+                    void discard(discarding).catch((error: unknown) => toast(describeError(error), 'warning'));
                   }
                 }}
                 testID="confirm-discard"

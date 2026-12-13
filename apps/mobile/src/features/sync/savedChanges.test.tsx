@@ -578,6 +578,35 @@ it.each([
   expect(screen.queryByRole('button', { name: 'View job' })).toBeNull();
 });
 
+it('confirms that discarding a refused unit removes its held link together', async () => {
+  mockRows.mockReturnValue({ rows: [unitConflict, heldLink], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  const link = within(screen.getByTestId('attention-link'));
+  await fireEvent.press(link.getByRole('button', { name: 'Discard unit and link' }));
+  expect(screen.getByTestId('confirm-discard')).toHaveTextContent('Discard unit and link');
+  expect(screen.getByText(/job and unit on file stay unchanged/)).toBeVisible();
+  expect(within(screen.getByTestId('discard-preview')).getByText(/Ac12/)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Keep it' }));
+  expect(screen.queryByTestId('confirm-discard')).toBeNull();
+});
+
+it('opens an unsent report for review before removing the equipment it depends on', async () => {
+  const report = { ...heldLink, id: 'fix', seq: 8, method: 'POST', path: '/v1/jobs/office/close', body_json: JSON.stringify({
+    expected_asset_id: 'provisional', expected_fix_count: 0,
+    fix_record: { id: 'repair', accepted_brain_conclusion: false, root_cause: 'Loose', action: 'Tightened',
+      fault_codes: [], parts_used: [], refrigerant: [] },
+  }) };
+  mockRows.mockReturnValue({ rows: [report, unitConflict, heldLink], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  for (const id of ['setup', 'link']) {
+    const card = within(screen.getByTestId('attention-' + id));
+    expect(card.queryByTestId('attention-discard')).toBeNull();
+    await fireEvent.press(card.getByRole('button', { name: 'Review unsent report' }));
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'fix' } });
+  }
+  expect(within(screen.getByTestId('attention-fix')).getByTestId('attention-discard')).toBeVisible();
+});
+
 const priorRepair = {
   job_id: 'office', asset_id: 'unit', status: 'in_progress', confirmed_at: '2026-12-02T12:35:00Z',
   root_cause: 'Rattling cover', action: 'Secured cover',

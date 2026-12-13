@@ -1315,6 +1315,13 @@ link. Label manufacturer, model,
 serial number and work order as on the forms. Show the same job status
 as on Day. Keep serials and the technician's own words unchanged.
 
+When a duplicate has a held manual report, offer to review that report
+before discarding the failed setup. Leave it available to copy. Once
+there is no dependent report, explicitly confirm discarding the refused
+unit and its failed selection together. Never leave a selection ready
+to retry against an ID the server rejected. Check the pair again before
+removing either row.
+
 For an open job with no unit, let its assigned technician review this
 match. Require the original job version and a fresh check of the unit.
 Confirm the existing unit, site and any model difference. Explain that

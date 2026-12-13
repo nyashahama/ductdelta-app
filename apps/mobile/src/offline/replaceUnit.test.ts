@@ -106,6 +106,37 @@ it('replaces a refused setup once, preserving the entire manual report as a draf
   expect((await readRepairDraft(store, 'tech', context))?.form.action).toBe(report.action);
 });
 
+it.each(['setup', 'select'])('requires a fresh joint confirmation to discard %s', async id => {
+  const { outbox, store } = await conflict(false);
+  const pair = { creation: 'setup', link: 'select' };
+  expect(await outbox.discard(id)).toBeNull();
+  expect(await outbox.discard(id, { ...pair, link: 'elsewhere' })).toBeNull();
+  expect(await new Outbox(store, 'other').discard(id, pair)).toBeNull();
+  expect(await outbox.all()).toHaveLength(2);
+  expect(await outbox.discard(id, pair)).toEqual([photo.localUri]);
+  expect(await outbox.all()).toHaveLength(0);
+  expect(await outbox.discard(id, pair)).toBeNull();
+  expect((await outbox.status()).lastSyncedAt).toBeNull();
+});
+
+it('never discards an unsent report or separates it from its equipment by confirming an old sheet', async () => {
+  const { outbox } = await conflict();
+  const pair = { creation: 'setup', link: 'select' };
+  expect(await outbox.discard('setup', pair)).toBeNull();
+  expect(await outbox.discard('select')).toBeNull();
+  expect(await outbox.all()).toHaveLength(3);
+  expect(await outbox.discard('close')).toEqual([]);
+  expect(await outbox.all()).toHaveLength(2);
+  expect(await outbox.discard('select', pair)).toEqual([photo.localUri]);
+});
+
+it('keeps a requeued setup if an older discard sheet is still open', async () => {
+  const { outbox } = await conflict(false);
+  await outbox.retry('setup');
+  expect(await outbox.discard('setup', { creation: 'setup', link: 'select' })).toBeNull();
+  expect(await outbox.pending(2)).toHaveLength(2);
+});
+
 it('can replace a pair without a report and cannot replay the confirmation', async () => {
   const { outbox, store, engine, release } = await conflict(false);
   const approve = { ...replacement, replaceUnit: { creation: 'setup', link: 'select' } };
