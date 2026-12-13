@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { useSignedIn } from '@/auth/session';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useDraftExit } from '@/features/useDraftExit';
-import { commonText, draftText } from '@/messages';
+import { commonText, draftText, repairText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { Banner, Button, Card, ListRow, Loading, Screen, Sheet, space, Text } from '@/ui';
 
@@ -20,11 +20,11 @@ export type Restored = RepairDraft & { changedReading: boolean };
 
 export function DraftContents({ form }: { form: FixForm }) {
   const fields = [
-    ['Symptom', form.symptom], ['Cause', form.root_cause], ['Work done', form.action], ['Notes', form.notes],
-    ['Fault codes', [...form.fault_codes, form.pendingCode].filter(Boolean).join(' · ')],
-    ['Parts', form.parts.map(p => `${p.quantity} × ${p.part_number} ${p.description}`).join('\n')],
-    ['Refrigerant', form.refrigerant.map(r =>
-      `${r.refrigerant} · ${r.recovered || '—'} lb recovered · ${r.charged || '—'} lb charged`).join('\n')],
+    [commonText.symptom, form.symptom], [commonText.cause, form.root_cause], [commonText.workDone, form.action], [commonText.notes, form.notes],
+    [commonText.faultCodes, [...form.fault_codes, form.pendingCode].filter(Boolean).join(' · ')],
+    [commonText.parts, form.parts.map(p => `${p.quantity} × ${p.part_number} ${p.description}`).join('\n')],
+    [commonText.refrigerant, form.refrigerant.map(r =>
+      repairText.draftGas(r.refrigerant, r.recovered, r.charged)).join('\n')],
   ];
   return (
     <Card style={{ gap: space.sm }}>
@@ -109,28 +109,28 @@ export function RepairDraftGate({ context, children }: {
   return (
     <Screen topInset={false}>
       {manual ? <>
-        <Banner title="Your repair draft is saved" tone="info">
-          Check your notes below. You can finish your report or start over with the suggested cause.
+        <Banner title={repairText.saved} tone="info">
+          {repairText.checkNotes}
         </Banner>
-        <Button label="Resume repair draft" disabled={discarding}
+        <Button label={commonText.resumeRepair} disabled={discarding}
           onPress={() => router.replace({ pathname: '/session/[id]/close', params: { id: context.id, manual: '1' } })} />
       </> : saved.data.status === 'reopened' ? (
-        <Banner title="This job was reopened" tone="unverified">
-          These notes are from an earlier visit. Check them before starting a new report.
+        <Banner title={repairText.reopened} tone="unverified">
+          {repairText.earlierNotes}
         </Banner>
       ) : (
-        <Banner title="This draft belongs to a different repair" tone="unverified">
-          Check the unit, diagnosis and previous notes before starting a new report.
+        <Banner title={repairText.wrongRepair} tone="unverified">
+          {repairText.checkBeforeRestart}
         </Banner>
       )}
       <DraftContents form={form} />
       {failure === 'changed' && <Banner tone="unverified">{draftText.changedReport}</Banner>}
       {failure === 'storage' && <Banner tone="danger">{draftText.clearFailed}</Banner>}
-      <Button label={manual ? 'Start from suggestion' : 'Start a new report'} variant={manual ? 'secondary' : 'primary'} onPress={() => setConfirm(snapshot)} />
-      <Sheet title="Discard the previous draft?" subtitle="The old draft will be removed from this phone."
+      <Button label={manual ? repairText.startSuggestion : repairText.startReport} variant={manual ? 'secondary' : 'primary'} onPress={() => setConfirm(snapshot)} />
+      <Sheet title={repairText.discardPrior} subtitle={repairText.removeDraft}
         visible={!!confirm} onClose={() => { if (!discarding) setConfirm(null); }}>
-        <Button label="Discard draft" variant="danger" onPress={discard} loading={discarding} />
-        <Button label="Keep draft" variant="quiet" disabled={discarding} onPress={() => setConfirm(null)} />
+        <Button label={draftText.discard} variant="danger" onPress={discard} loading={discarding} />
+        <Button label={draftText.keep} variant="quiet" disabled={discarding} onPress={() => setConfirm(null)} />
       </Sheet>
     </Screen>
   );

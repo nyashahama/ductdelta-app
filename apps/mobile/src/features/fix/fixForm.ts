@@ -1,4 +1,5 @@
 import type { Conclusion, FixRecordDraft, FixRecordInput } from '@/api/schemas';
+import { repairText } from '@/messages';
 
 export type PartRow = { key: string; part_number: string; description: string; quantity: string };
 export type RefrigerantRow = { key: string; refrigerant: string; recovered: string; charged: string };
@@ -75,13 +76,13 @@ function number(text: string): number | null {
 
 function amountError(text: string, value: number | null, field: 'quantity' | 'lb') {
   const part = field === 'quantity';
-  if (!text.trim()) return part ? 'Enter a quantity.' : 'Enter an amount or 0.';
+  if (!text.trim()) return part ? repairText.enterQuantity : repairText.enterAmount;
   if (text.trim().startsWith('-') || (part && value === 0)) {
-    return part ? 'Use at least 0.01.' : 'Use at least 0.';
+    return part ? repairText.minQuantity : repairText.minAmount;
   }
-  if (value === null) return 'Use up to 2 decimal places.';
+  if (value === null) return repairText.decimals;
   if (value > (part ? 99_999_999.99 : 999_999.99)) {
-    return part ? 'Maximum 99,999,999.99.' : 'Maximum 999,999.99 lb.';
+    return part ? repairText.maxQuantity : repairText.maxAmount;
   }
 }
 
@@ -95,27 +96,27 @@ export function enteredCodes(form: FixForm): string[] {
 // Uppercasing can expand a character. Validate the exact strings sent to
 // the API, which counts Unicode code points rather than UTF-16 units.
 export function faultCodeError(codes: string[]) {
-  if (codes.length > fixLimits.faultCodes) return 'Remove a code before adding another.';
+  if (codes.length > fixLimits.faultCodes) return repairText.tooManyCodes;
   if (codes.some(code => Array.from(code).length > fixLimits.faultCode)) {
-    return 'Use at most 40 characters per fault code.';
+    return repairText.codeTooLong;
   }
 }
 
 export function validateFix(form: FixForm, { symptomRequired }: { symptomRequired: boolean }): FixErrors {
   const errors: FixErrors = {};
   if (symptomRequired && !form.symptom.trim()) {
-    errors.symptom = 'Describe the symptom.';
+    errors.symptom = repairText.missingSymptom;
   }
   if (!form.root_cause.trim()) {
-    errors.root_cause = 'Say what caused the fault.';
+    errors.root_cause = repairText.missingCause;
   }
   if (!form.action.trim()) {
-    errors.action = 'Say what you did.';
+    errors.action = repairText.missingAction;
   }
   for (const { key, part_number, quantity } of form.parts) {
     const message = amountError(quantity, number(quantity), 'quantity');
     if (!part_number.trim()) {
-      errors.parts = { key, field: 'part_number', message: 'Enter a part number or remove this part.' };
+      errors.parts = { key, field: 'part_number', message: repairText.missingPart };
     } else if (message) {
       errors.parts = { key, field: 'quantity', message };
     }
@@ -128,13 +129,13 @@ export function validateFix(form: FixForm, { symptomRequired }: { symptomRequire
     const recoveredError = amountError(recovered, out, 'lb');
     const chargedError = amountError(charged, added, 'lb');
     if (!refrigerantPattern.test(gas) || gas.length > 20) {
-      errors.refrigerant = { key, field: 'refrigerant', message: 'Enter the type, for example R-410A.' };
+      errors.refrigerant = { key, field: 'refrigerant', message: repairText.enterType };
     } else if (recoveredError) {
       errors.refrigerant = { key, field: 'recovered', message: recoveredError };
     } else if (chargedError) {
       errors.refrigerant = { key, field: 'charged', message: chargedError };
     } else if (out === 0 && added === 0) {
-      errors.refrigerant = { key, field: 'charged', message: 'Enter lb recovered or charged.' };
+      errors.refrigerant = { key, field: 'charged', message: repairText.enterWeight };
     }
     if (errors.refrigerant) break;
   }

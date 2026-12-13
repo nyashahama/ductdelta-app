@@ -11,7 +11,7 @@ import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { DraftRetry } from '@/features/DraftRetry';
 import { VisitIssue } from '@/features/session/VisitNotes';
 import { repairConflict } from '@/features/sync/describeMutation';
-import { commonText } from '@/messages';
+import { commonText, draftText, jobText, repairText, statusText, syncText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
@@ -85,7 +85,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
       ? { ...form, notes: encodeRecheck(form.notes, evidence.card, evidence.quantity, after) }
       : form;
     if (report.notes.length > fixLimits.notes) {
-      setError('Shorten the service notes to leave room for the repair check.');
+      setError(repairText.shortenNotes);
       return;
     }
     const found = validateFix(report, { symptomRequired: symptom === 'required' });
@@ -116,25 +116,25 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
     }
   }
 
-  if (busy) return <Loading label="Saving repair report" />;
+  if (busy) return <Loading label={repairText.saving} />;
 
   const guided = symptom === 'hidden';
   // A manual draft begun before diagnosis can override the visit symptom.
   // Keep the override editable even while the technician clears the field.
   const carriedSymptom = guided && !!restored?.form.symptom.trim();
   // Keep the reason for a failed save above the keyboard on narrow phones.
-  const saveLabel = online ? (compact && guided ? 'Close & save' : submitLabel)
-    : compact ? 'Save report' : 'Save report offline';
+  const saveLabel = online ? (compact && guided ? repairText.closeSave : submitLabel)
+    : compact ? repairText.save : repairText.saveOffline;
   function keepOpen() {
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/job/[id]', params: { id: context.id } });
   }
   return (
     <>
-      <Stack.Screen options={{ title: guided ? 'Review repair' : (siteName ?? 'Close job') }} />
+      <Stack.Screen options={{ title: guided ? commonText.reviewRepair : (siteName ?? commonText.closeJob) }} />
       <Screen scrollProps={scroll.scrollProps}
         topInset={false}
-        secondaryAction={!guided ? <Button label="Keep job open" variant="quiet" block disabled={busy} onPress={keepOpen} /> : null}
+        secondaryAction={!guided ? <Button label={repairText.keepOpen} variant="quiet" block disabled={busy} onPress={keepOpen} /> : null}
         footer={
           <>
             {status === 'failed' && <DraftRetry retry={retry} />}
@@ -145,7 +145,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
       >
         {!guided && (
           <View style={{ gap: space.sm }}>
-            <Text variant={width / fontScale < 355 ? 'title1' : 'display'} accessibilityRole="header">Record the repair</Text>
+            <Text variant={width / fontScale < 355 ? 'title1' : 'display'} accessibilityRole="header">{repairText.record}</Text>
             <ReportUnit name={unitName} serial={serial} order={externalRef} />
           </View>
         )}
@@ -154,14 +154,14 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
           <VisitIssue text={defaultSymptom} />
         ) : null}
         {status !== 'clean' && status !== 'failed' && <Text variant="footnote" tone="secondary" testID="repair-draft-status">
-          {status === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}
+          {status === 'saving' ? draftText.savingLabel : draftText.savedLabel}
         </Text>}
-        {restored?.changedReading && after === null && <Banner tone="unverified">The original reading changed. Add a new follow-up reading.</Banner>}
+        {restored?.changedReading && after === null && <Banner tone="unverified">{repairText.newReading}</Banner>}
         {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
-        {!online ? <Banner tone="offline">Save the report to send it when you reconnect.</Banner> : null}
+        {!online ? <Banner tone="offline">{repairText.sendLater}</Banner> : null}
         <FixRecordForm scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
           symptom={carriedSymptom ? 'optional' : symptom}
-          symptomHint={carriedSymptom ? 'Leave blank to use the diagnosis symptom.' : symptomHint} mode={guided ? 'review' : 'repair'} />
+          symptomHint={carriedSymptom ? repairText.diagnosisSymptom : symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
       <DraftExitSheet kind="repair" exit={exit} />
     </>
@@ -185,34 +185,34 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
   const summary = fix?.fsm_summary ?? preview;
   const { root_cause, action, notes } = fix ?? form;
   const parts = fix ? refForParts(fix.parts_used) : '';
-  if (!fix && !loaded && !failed) return <Loading label="Checking saved report" />;
-  const title = fix ? 'Job closed' : refused ? 'Report needs review' : waiting ? 'Saved on this phone' : 'Check report status';
-  const detail = fix ? (fix.outcome === 'pending' ? 'Outcome pending review' : outcomeLook(fix.outcome).label)
-    : conflict ? `${conflict.reason} Your report is still on this phone.`
-    : refused ? 'The server couldn’t accept this report. Review it before recording the repair again.'
-    : waiting ? 'Waiting for the server to confirm this report.'
-    : 'Check saved changes and the job before recording the repair again.';
+  if (!fix && !loaded && !failed) return <Loading label={repairText.checkingSaved} />;
+  const title = fix ? repairText.closed : refused ? statusText.reportReview : waiting ? syncText.savedOnPhone : repairText.checkStatus;
+  const detail = fix ? (fix.outcome === 'pending' ? repairText.outcomePending : outcomeLook(fix.outcome).label)
+    : conflict ? repairText.conflict(conflict.reason)
+    : refused ? repairText.refused
+    : waiting ? repairText.waiting
+    : repairText.reviewFirst;
   const canCopy = !!fix || (!!waiting && !refused);
 
   return (
     <>
       <ServiceSummary {...handoff} site={siteName} unit={unitName} />
-      <Stack.Screen options={{ title: fix ? 'Visit complete' : 'Repair report', headerRight: () => canCopy ? <IconButton icon="content-copy" label="Copy service summary" onPress={() => void handoff.copy(summary)} /> : null }} />
+      <Stack.Screen options={{ title: fix ? repairText.complete : commonText.repairReport, headerRight: () => canCopy ? <IconButton icon="content-copy" label={repairText.copySummary} onPress={() => void handoff.copy(summary)} /> : null }} />
       <Screen topInset={false} scrollLabel={commonText.repairReport} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
-          {canCopy ? <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
-            <Button label={refused ? 'Review unsent report' : 'View sync status'} size="large" block onPress={() => router.replace(refused
+          {canCopy ? <Button label={repairText.copySummary} iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
+            <Button label={refused ? syncText.reviewUnsentReport : syncText.viewStatus} size="large" block onPress={() => router.replace(refused
               ? { pathname: '/sync/attention', params: { change: refused } } : '/sync')} />}
-          <Button label="Back to jobs" variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" />
+          <Button label={commonText.backJobs} variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" />
         </>
       }>
         <Card tone="canvas" style={styles.receipt} testID="fix-done">
           <View style={styles.row}>
             <Tag label={title} tone={fix ? 'verified' : canCopy ? 'dark' : 'danger'} icon={fix ? 'check' : canCopy ? 'clock-outline' : 'alert-circle-outline'} />
-            {externalRef ? <Text variant="kicker" tone="secondary">{`WO   /   ${externalRef}`}</Text> : null}
+            {externalRef ? <Text variant="kicker" tone="secondary">{jobText.shortOrder(externalRef)}</Text> : null}
           </View>
           <View>
-            <Text variant="title1" accessibilityRole="header">{siteName ?? unitName ?? 'Service report'}</Text>
+            <Text variant="title1" accessibilityRole="header">{siteName ?? unitName ?? repairText.serviceReport}</Text>
             <ReportUnit name={siteName ? unitName : null} serial={serial} />
           </View>
           {evidence ? <RepairEvidence evidence={evidence} notes={notes} /> : null}
@@ -232,12 +232,12 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
         {fix && online && canEdit ? (
           <ListRow
             icon="pencil-outline"
-            title="Edit report"
-            subtitle={!fix.reviewed_at && user.role === 'tech' ? '24h or until reviewed' : undefined}
+            title={repairText.edit}
+            subtitle={!fix.reviewed_at && user.role === 'tech' ? repairText.editWindow : undefined}
             onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id, view: 'edit' } })}
           />
         ) : null}
-        {fix ? <Button label="View fix record" variant="quiet" icon="file-document-outline" onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id } })} /> : null}
+        {fix ? <Button label={commonText.viewFix} variant="quiet" icon="file-document-outline" onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id } })} /> : null}
         <Text variant="callout" selectable testID="fsm-summary" style={styles.preview}>{summary}</Text>
       </Screen>
     </>

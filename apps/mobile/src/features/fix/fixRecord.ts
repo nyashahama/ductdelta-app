@@ -1,4 +1,5 @@
 import { FixRecordSchema, type FixRecord, type FixRecordInput, type User } from '@/api/schemas';
+import { commonText, repairText } from '@/messages';
 
 import { fixFromDraft, rowKey, toFixInput, type FixForm } from './fixForm';
 
@@ -43,15 +44,15 @@ export function toFixPatch(form: FixForm): FixPatch {
 export function editSummary(form: FixForm): string {
   const codes = [...form.fault_codes, form.pendingCode].filter(Boolean);
   const fields = [
-    ['Confirmed cause', form.root_cause],
-    ['Work completed', form.action],
-    ['Service notes', form.notes],
-    ['Fault codes', codes.join(', ')],
-    ...form.parts.map(part => ['Part', [part.part_number, part.description, part.quantity && `Qty ${part.quantity}`].filter(Boolean).join(' · ')]),
-    ...form.refrigerant.map(row => ['Refrigerant', [row.refrigerant, row.recovered && `Recovered ${row.recovered} lb`,
-      row.charged && `Charged ${row.charged} lb`].filter(Boolean).join(' · ')]),
+    [commonText.confirmedCause, form.root_cause],
+    [commonText.completed, form.action],
+    [commonText.serviceNotes, form.notes],
+    [commonText.faultCodes, codes.join(', ')],
+    ...form.parts.map(part => [commonText.part, [part.part_number, part.description, part.quantity && repairText.qty(part.quantity)].filter(Boolean).join(' · ')]),
+    ...form.refrigerant.map(row => [commonText.refrigerant, [row.refrigerant, row.recovered && repairText.recovered(row.recovered),
+      row.charged && repairText.charged(row.charged)].filter(Boolean).join(' · ')]),
   ];
-  return ['Unsaved repair edits', ...fields.filter(([, value]) => value).map(field => field.join('\n'))].join('\n\n');
+  return [repairText.unsavedEdits, ...fields.filter(([, value]) => value).map(field => field.join('\n'))].join('\n\n');
 }
 
 export function refForParts(parts: FixRecord['parts_used']): string {

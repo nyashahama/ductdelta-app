@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
+import { assetText, commonText, repairText } from '@/messages';
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch, type } from '@/ui';
 
 import { RepairSection, useNewEntry, type useRepairScroll } from './RepairSection';
@@ -63,16 +64,16 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
   const materials = useSection(submitted, 'parts');
   const codes = useSection(submitted, 'fault_codes', !!code);
   const [part] = form.parts;
-  const materialsText = form.parts.length > 1 ? `${form.parts.length} part entries`
-    : !part ? 'None used' : !part.part_number.trim() ? 'Part number needed'
+  const materialsText = form.parts.length > 1 ? repairText.partEntries(form.parts.length)
+    : !part ? repairText.noneUsed : !part.part_number.trim() ? repairText.needPart
       : [part.quantity.trim(), part.part_number.trim()].filter(Boolean).join(' × ');
-  const gasText = form.refrigerant.length > 1 ? `${form.refrigerant.length} refrigerant entries`
-    : form.refrigerant[0]?.refrigerant.trim() || (form.refrigerant.length ? 'Type needed' : 'None used');
+  const gasText = form.refrigerant.length > 1 ? repairText.gasEntries(form.refrigerant.length)
+    : form.refrigerant[0]?.refrigerant.trim() || (form.refrigerant.length ? repairText.needType : repairText.noneUsed);
   const faultCodes = enteredCodes(form);
   const codeError = faultCodeError(faultCodes);
   const details = [
-    faultCodes.length > 1 ? `${faultCodes.length} fault codes` : faultCodes[0],
-    mode !== 'repair' && form.notes.trim() ? 'Notes added' : null,
+    faultCodes.length > 1 ? repairText.codeCount(faultCodes.length) : faultCodes[0],
+    mode !== 'repair' && form.notes.trim() ? repairText.notesAdded : null,
   ].filter(Boolean).join(' · ');
   const set = (patch: Partial<FixForm>) => onChange({ ...form, ...patch });
 
@@ -85,12 +86,12 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
       {symptom !== 'hidden' ? (
         <TextField
           editable={!busy}
-          label="Symptom"
+          label={commonText.symptom}
           value={form.symptom}
           onChangeText={(text) => set({ symptom: text })}
           multiline
           maxLength={fixLimits.symptom}
-          hint={symptom === 'optional' ? (symptomHint ?? 'Optional') : undefined}
+          hint={symptom === 'optional' ? (symptomHint ?? commonText.optional) : undefined}
           {...(firstKey === 'symptom' ? invalid : {})}
           error={errors.symptom}
           testID="fix-symptom"
@@ -98,13 +99,13 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
       ) : null}
       <TextField
         editable={!busy}
-        label="Confirmed cause"
+        label={commonText.confirmedCause}
         numberOfLines={previewLines}
         value={form.root_cause}
         onChangeText={(text) => set({ root_cause: text })}
         multiline
         maxLength={fixLimits.root_cause}
-        placeholder={errors.root_cause ? undefined : 'e.g. Run capacitor failed open'}
+        placeholder={errors.root_cause ? undefined : repairText.causeExample}
         {...(firstKey === 'root_cause' ? invalid : {})}
         error={errors.root_cause}
         style={styles.causeInput}
@@ -112,13 +113,13 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
       />
       <TextField
         editable={!busy}
-        label="Work completed"
+        label={commonText.completed}
         numberOfLines={previewLines}
         value={form.action}
         onChangeText={(text) => set({ action: text })}
         multiline
         maxLength={fixLimits.action}
-        placeholder={errors.action ? undefined : 'e.g. Replaced the capacitor and confirmed amp draw'}
+        placeholder={errors.action ? undefined : repairText.actionExample}
         {...(firstKey === 'action' ? invalid : {})}
         error={errors.action}
         style={errors.action ? styles.causeInput : styles.actionInput}
@@ -127,26 +128,26 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
 
       <RepairSection
         icon="layers-outline"
-        title="Parts"
+        title={commonText.parts}
         subtitle={materialsText}
         {...materials}
         reveal={reveal}
       >
         <View style={styles.root}>
-          <SectionHeader title="Parts used" />
+          <SectionHeader title={commonText.partsUsed} />
           {form.parts.map((part, index) => (
             <View key={part.key} ref={index === form.parts.length - 1 ? lastPart : undefined} style={styles.rowCard}>
               <View style={styles.rowHead}>
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
-                  {`Part ${index + 1}`}
+                  {repairText.numberedPart(index + 1)}
                 </Text>
-                <IconButton disabled={busy} icon="trash-can-outline" label={`Remove part ${index + 1}`} onPress={() => set({ parts: form.parts.filter((p) => p.key !== part.key) })} />
+                <IconButton disabled={busy} icon="trash-can-outline" label={repairText.removePart(index + 1)} onPress={() => set({ parts: form.parts.filter((p) => p.key !== part.key) })} />
               </View>
               <View style={styles.pair}>
                 <View style={column}>
                   <TextField
                     editable={!busy}
-                    label="Part number"
+                    label={commonText.partNumber}
                     {...rowError('parts', part.key, 'part_number')}
                     value={part.part_number}
                     onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, part_number: text } : p)) })}
@@ -158,7 +159,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 <View style={column}>
                   <TextField
                     editable={!busy}
-                    label="Qty"
+                    label={repairText.quantity}
                     {...rowError('parts', part.key, 'quantity')}
                     value={part.quantity}
                     onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, quantity: text } : p)) })}
@@ -169,18 +170,18 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
               </View>
               <TextField
                 editable={!busy}
-                label="Description"
+                label={commonText.description}
                 value={part.description}
                 onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, description: text } : p)) })}
                 maxLength={fixLimits.partDescription}
-                hint="Optional"
+                hint={commonText.optional}
               />
             </View>
           ))}
           {form.parts.length < fixLimits.parts ? (
             <Button
               disabled={busy}
-              label="Add part"
+              label={repairText.addPart}
               variant="ghost"
               icon="plus"
               onPress={() => set({ parts: [...form.parts, { key: rowKey(), part_number: '', description: '', quantity: '1' }] })}
@@ -192,7 +193,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
 
       <RepairSection
         icon="snowflake"
-        title="Refrigerant"
+        title={commonText.refrigerant}
         subtitle={gasText}
         {...gas}
         reveal={reveal}
@@ -202,26 +203,26 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
             <View key={entry.key} ref={index === form.refrigerant.length - 1 ? lastGas : undefined} style={styles.rowCard}>
               <View style={styles.rowHead}>
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
-                  {`Refrigerant ${index + 1}`}
+                  {repairText.numberedGas(index + 1)}
                 </Text>
-                <IconButton disabled={busy} icon="trash-can-outline" label={`Remove refrigerant ${index + 1}`} onPress={() => set({ refrigerant: form.refrigerant.filter((r) => r.key !== entry.key) })} />
+                <IconButton disabled={busy} icon="trash-can-outline" label={repairText.removeGas(index + 1)} onPress={() => set({ refrigerant: form.refrigerant.filter((r) => r.key !== entry.key) })} />
               </View>
               <TextField
                 editable={!busy}
-                label="Type"
+                label={commonText.type}
                 maxLength={20}
                 {...rowError('refrigerant', entry.key, 'refrigerant')}
                 value={entry.refrigerant}
                 onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, refrigerant: text } : r)) })}
                 autoCapitalize="characters"
                 autoCorrect={false}
-                placeholder="R-410A"
+                placeholder={assetText.exampleGas}
               />
               <View style={styles.pair}>
                 <View style={column}>
                   <TextField
                     editable={!busy}
-                    label="Recovered (lb)"
+                    label={repairText.recoveredLb}
                     {...rowError('refrigerant', entry.key, 'recovered')}
                     value={entry.recovered}
                     onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, recovered: text } : r)) })}
@@ -232,7 +233,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 <View style={column}>
                   <TextField
                     editable={!busy}
-                    label="Charged (lb)"
+                    label={repairText.chargedLb}
                     {...rowError('refrigerant', entry.key, 'charged')}
                     value={entry.charged}
                     onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, charged: text } : r)) })}
@@ -246,7 +247,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
           {form.refrigerant.length < fixLimits.refrigerant ? (
             <Button
               disabled={busy}
-              label="Add refrigerant"
+              label={repairText.addGas}
               variant="ghost"
               icon="plus"
               onPress={() => set({ refrigerant: [...form.refrigerant, { key: rowKey(), refrigerant: form.unitRefrigerant ?? '', recovered: '0', charged: '0' }] })}
@@ -255,16 +256,16 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
         </View>
       </RepairSection>
 
-      {mode === 'repair' ? <TextField editable={!busy} label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
+      {mode === 'repair' ? <TextField editable={!busy} label={commonText.serviceNotes} value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
       <RepairSection
         icon="notebook-outline"
-        title={mode === 'repair' ? 'Fault codes' : 'Codes & notes'}
+        title={mode === 'repair' ? commonText.faultCodes : repairText.codesAndNotes}
         subtitle={details}
         {...codes}
         reveal={reveal}
       >
         <View style={styles.root}>
-          {mode !== 'repair' ? <SectionHeader title="Fault codes" /> : null}
+          {mode !== 'repair' ? <SectionHeader title={commonText.faultCodes} /> : null}
           {form.fault_codes.length > 0 ? (
             <View style={styles.codes}>
               {form.fault_codes.map((c, index) => (
@@ -273,7 +274,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                     disabled={busy}
                     onPress={() => set({ fault_codes: form.fault_codes.filter((_, i) => i !== index) })}
                     accessibilityRole="button"
-                    accessibilityLabel={`Remove fault code ${c}`}
+                    accessibilityLabel={repairText.removeCode(c)}
                     style={styles.code}
                   >
                     <Text variant="bodyStrong" style={styles.tabular}>
@@ -289,7 +290,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
             <View style={styles.flex}>
               <TextField
                 editable={!busy}
-                label="Add a fault code"
+                label={repairText.addCode}
                 value={code}
                 {...(firstKey === 'fault_codes' ? invalid : {})}
                 error={codeError}
@@ -298,12 +299,12 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 autoCapitalize="characters"
                 autoCorrect={false}
                 returnKeyType="done"
-                placeholder="e.g. E4"
+                placeholder={repairText.exampleCode}
               />
             </View>
-            <Button label="Add" variant="secondary" onPress={addCode} disabled={busy || !code.trim() || !!codeError} style={styles.addButton} />
+            <Button label={commonText.add} variant="secondary" onPress={addCode} disabled={busy || !code.trim() || !!codeError} style={styles.addButton} />
           </View>
-          {mode !== 'repair' ? <TextField editable={!busy} label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
+          {mode !== 'repair' ? <TextField editable={!busy} label={commonText.serviceNotes} value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
         </View>
       </RepairSection>
     </View>

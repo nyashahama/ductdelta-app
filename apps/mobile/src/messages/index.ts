@@ -10,6 +10,7 @@ export { navigationText } from './navigation';
 export { profileText } from './profile';
 export { readingText } from './reading';
 export { reasonText } from './reason';
+export { repairText } from './repair';
 export { signInText } from './signIn';
 export { statusText } from './status';
 export { syncText } from './sync';

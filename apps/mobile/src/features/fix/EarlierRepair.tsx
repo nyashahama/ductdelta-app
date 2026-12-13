@@ -4,6 +4,7 @@ import { router, Stack } from 'expo-router';
 import type { JobDetail } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
 import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavailable';
+import { commonText, draftText, repairText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { Banner, Button, Loading, Screen, Text } from '@/ui';
 import { equipmentName } from '@/ui/format';
@@ -54,37 +55,37 @@ export function EarlierRepair({ job, jobId, visitId }: { job: JobDetail; jobId: 
     });
   }
 
-  if (permitted && saved.isPending) return <Loading label="Opening earlier draft" />;
+  if (permitted && saved.isPending) return <Loading label={repairText.openingPrior} />;
   if (permitted && saved.isError) return <StorageUnavailable retry={() => void saved.refetch()} />;
   if (!permitted || !saved.data?.prior) {
-    return <RecordUnavailable title="Earlier draft unavailable" jobId={job.id}
-      message="Check this visit or open Drafts in Profile to see your saved work." />;
+    return <RecordUnavailable title={repairText.priorUnavailable} jobId={job.id}
+      message={repairText.checkVisit} />;
   }
   const { prior, current } = saved.data;
   const changed = !assetId || prior.status !== 'ready';
   return (
     <>
-      <Stack.Screen options={{ title: 'Earlier repair draft' }} />
+      <Stack.Screen options={{ title: draftText.earlierRepair }} />
       <Screen topInset={false} footer={
-        current && !changed ? <Button label="Open current report" block size="large" onPress={() => router.replace(current)} />
-          : changed ? <Button label="View job" block size="large" onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: jobId } })} />
-            : <Button label="Use earlier draft" block size="large" loading={move.isPending}
+        current && !changed ? <Button label={repairText.openCurrent} block size="large" onPress={() => router.replace(current)} />
+          : changed ? <Button label={commonText.viewJob} block size="large" onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: jobId } })} />
+            : <Button label={repairText.usePrior} block size="large" loading={move.isPending}
               disabled={saved.isFetching} onPress={() => resume(prior.form)} />
       }>
-        <Text variant="title2" accessibilityRole="header">{changed ? 'Earlier repair notes' : job.asset?.site_name || 'Repair report'}</Text>
+        <Text variant="title2" accessibilityRole="header">{changed ? repairText.priorNotes : job.asset?.site_name || commonText.repairReport}</Text>
         {!changed && <ReportUnit name={equipmentName(job.asset)} serial={job.asset?.serial} order={job.external_ref} />}
-        {prior.status === 'reopened' ? <Banner tone="unverified" title="This job was reopened">
-          These notes are from an earlier visit. They can’t be moved to this diagnosis.
-        </Banner> : changed ? <Banner tone="unverified" title="The unit has changed">
-          These notes belong to the previous unit. They can’t be moved to this diagnosis.
-        </Banner> : current ? <Banner tone="info" title="You already have a report in this diagnosis">
-          Check the earlier notes below. Opening the current report keeps both drafts.
+        {prior.status === 'reopened' ? <Banner tone="unverified" title={repairText.reopened}>
+          {repairText.olderVisit}
+        </Banner> : changed ? <Banner tone="unverified" title={repairText.changedUnit}>
+          {repairText.olderUnit}
+        </Banner> : current ? <Banner tone="info" title={repairText.haveReport}>
+          {repairText.keepBoth}
         </Banner> : <Text tone="secondary">
-          You started this report before the diagnosis. Move it to this visit to keep editing. Nothing will be sent.
+          {repairText.startedBefore}
         </Text>}
-        {move.isError && <Banner tone="danger">Couldn’t move the draft. Check phone storage and try again.</Banner>}
+        {move.isError && <Banner tone="danger">{repairText.moveFailed}</Banner>}
         {move.data === false && !current && !changed &&
-          <Banner tone="unverified">The job or draft changed. Check the latest details before trying again.</Banner>}
+          <Banner tone="unverified">{repairText.changed}</Banner>}
         <DraftContents form={prior.form} />
       </Screen>
     </>
