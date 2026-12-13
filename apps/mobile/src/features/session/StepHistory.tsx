@@ -30,7 +30,7 @@ export function responseText(response: Response | null, system?: Tenant['unit_sy
 
 /** Earlier steps, newest first, with a way to correct the last answer. */
 export function StepHistory({ steps, correctableSeq, onCorrect }: {
-  steps: StepRecord[]; correctableSeq: number | null; onCorrect: () => void;
+  steps: StepRecord[]; correctableSeq?: number | null; onCorrect?: () => void;
 }) {
   const { tenant } = useSignedIn();
   const [open, setOpen] = useState(false);
@@ -66,7 +66,7 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: {
                   <Icon name={look.icon} size={16} tint={color.text.muted} />
                   <Text variant="bodyStrong" style={styles.value}>{responseText(effective, tenant.unit_system)}</Text>
                 </View>
-                {correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
+                {onCorrect && correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
               </View>}
               {previous ? (
                 <Text variant="footnote" tone="secondary">

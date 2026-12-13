@@ -15,7 +15,7 @@ function reason(labels: Record<string, string>, value: unknown, fallback: string
 }
 
 export function endReason(value: unknown) {
-  return reason(abandonReasonLabels, value, '');
+  return value === 'idle_timeout' ? 'Ended after 7 days without activity' : reason(abandonReasonLabels, value, '');
 }
 
 /** Observations outside the step answers. Never render private file keys. */

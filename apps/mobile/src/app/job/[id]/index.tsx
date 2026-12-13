@@ -14,6 +14,7 @@ import { jobDiagnosis } from '@/features/jobs/jobView';
 import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
+import { EarlierVisitLogs } from '@/features/session/EarlierVisitLogs';
 import { endReason } from '@/features/session/visitEvidence';
 import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
@@ -308,6 +309,10 @@ export default function JobDetailScreen() {
             <SectionHeader title="Diagnosis" />
             <DiagnosisRow session={session} visit={visit} available={!!visitId} ending={view.pendingAbandon} />
           </>
+        ) : null}
+
+        {actions.mine && !pendingAsset && !ending && (open || job.status === 'closed') ? (
+          <EarlierVisitLogs job={job} exclude={ended ? visitId : undefined} />
         ) : null}
 
         {open && activeSession && !missingStep && repairs?.job[id] ? (

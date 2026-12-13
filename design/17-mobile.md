@@ -897,6 +897,11 @@ On an open job, give the technician a read-only visit log for its latest
 ended diagnosis. Show the reason and step count on the job. Show the end
 time in the company calendar when the event is available. Closing the log
 returns to the job. Starting a new diagnosis stays a separate action.
+Keep earlier ended logs on the assigned job. List the end reason and
+company time, newest first. Distinguish matching times. Open a single log
+directly or expand the list to choose one. Load the selected log only.
+Never offer correction or capture tools in an earlier log. Keep Resume
+diagnosis tied to the current session.
 Only open a matching, readable log. Offer a retry or ask the technician
 to reconnect if no copy is available. Never link through a refusal.
 The unit can change after the diagnosis ends. Show its original label

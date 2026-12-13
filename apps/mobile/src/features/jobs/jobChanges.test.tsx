@@ -49,10 +49,14 @@ jest.mock('@/features/fix/repairIndex', () => ({ useRepairIndex: () => null, ses
 jest.mock('@/features/sync/SyncBanner', () => ({ SyncBanner: () => null }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/ui/Feedback', () => ({ useToast: () => mockToast }));
+jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ user: { id: 'alex' }, tenant: { unit_system: 'imperial' } }) }));
+jest.mock('@/features/capture/PhotoViewer', () => ({}));
 jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
 jest.mock('@/ui/Sheet', () => ({
-  Sheet: ({ visible, children, footer }: { visible: boolean; children: ReactNode; footer: ReactNode }) =>
-    visible ? <>{children}{footer}</> : null,
+  Sheet: ({ visible, children, footer, onClose }: { visible: boolean; children: ReactNode; footer: ReactNode; onClose: () => void }) => {
+    const { Button } = jest.requireActual('react-native');
+    return visible ? <><Button title="Close sheet" onPress={onClose} />{children}{footer}</> : null;
+  },
 }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
@@ -239,6 +243,92 @@ it('does not load a previous log when the current visit is assigned elsewhere, e
     expect(mockSession).not.toHaveBeenCalledWith('visit');
     await view.unmount();
   }
+});
+
+const earlier = { id: 'visit', job_id: 'job', reason: 'wrong_asset', ended_at: '2026-04-02T10:06:10Z' };
+const next = { ...ended, id: 'next', status: 'active', step_count: 0 };
+const restarted = { ...ready, session: next, ended_diagnoses: [earlier] };
+const earlierLog = {
+  ...ended, equipment_at_start: { id: 'old', manufacturer_text: 'Aurora', model_text: '48TC', serial: 'ORIGINAL-17' },
+  events: [
+    { id: 'issue', seq: 1, kind: 'symptom', payload: { v: 1, text: 'The old fan stopped', photo_keys: ['private'] } },
+    { id: 'end', seq: 2, kind: 'abandoned', created_at: earlier.ended_at, payload: { v: 1, reason: 'wrong_asset', note: 'Try upstairs' } },
+  ],
+};
+
+it('opens earlier evidence on demand without leaving the job or giving it live tools', async () => {
+  mockVisit.mockReturnValue({ job: restarted });
+  mockSession.mockImplementation(id => id === 'visit' ? { data: earlierLog } : {});
+  const view = await render(<JobDetailScreen />);
+  expect(mockSession).not.toHaveBeenCalledWith('visit');
+  await fireEvent.press(screen.getByRole('button', { name: /^Earlier visit log, Wrong unit/ }));
+  expect(screen.getByText('The old fan stopped')).toBeVisible();
+  expect(screen.getByText('ORIGINAL-17')).toBeVisible();
+  expect(screen.getByText('Try upstairs')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'View fault photo' })).toBeEnabled();
+  expect(screen.queryByText('private')).toBeNull();
+  expect(screen.queryByTestId('correct-last')).toBeNull();
+  expect(mockPush).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Close sheet'));
+  expect(screen.queryByText('ORIGINAL-17')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Resume diagnosis' }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/session/[id]', params: { id: next.id } });
+  expect(mockSubmit).not.toHaveBeenCalled();
+
+  mockVisit.mockReturnValue({ job: restarted, actions: { mine: false, open: false } });
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.queryByText('Earlier visit log')).toBeNull();
+});
+
+it('never opens a copy for a different visit, an active diagnosis or a refused log', async () => {
+  mockVisit.mockReturnValue({ job: restarted });
+  const retry = jest.fn();
+  mockSession.mockReturnValue({ refetch: retry });
+  mockOnline.mockReturnValue(false);
+  const view = await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByText('Earlier visit log'));
+  expect(screen.getByText(/Reconnect to load this visit log/)).toBeVisible();
+  mockOnline.mockReturnValue(true);
+  await view.rerender(<JobDetailScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry visit log' }));
+  expect(retry).toHaveBeenCalledTimes(1);
+  mockSession.mockImplementation(id => id === 'visit' ? { data: earlierLog } : {});
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.getByText('ORIGINAL-17')).toBeVisible();
+
+  for (const stale of [
+    { data: earlierLog, error: new ApiError(403, null) },
+    { data: { ...earlierLog, job_id: 'other' } },
+    { data: { ...earlierLog, id: 'different' } },
+    { data: { ...earlierLog, status: 'active' } },
+  ]) {
+    mockSession.mockImplementation(id => id === 'visit' ? stale : {});
+    await view.rerender(<JobDetailScreen />);
+    expect(screen.queryByText('Try upstairs')).toBeNull();
+    expect(screen.queryByText('ORIGINAL-17')).toBeNull();
+    expect(screen.getByText('Visit log unavailable')).toBeVisible();
+  }
+});
+
+it('does not duplicate the latest ended diagnosis and distinguishes close-together older logs', async () => {
+  mockVisit.mockReturnValue({ job: { ...ready, ended_diagnoses: [earlier] } });
+  mockSession.mockReturnValue({ data: earlierLog });
+  const view = await render(<JobDetailScreen />);
+  expect(logButton()).toBeEnabled();
+  expect(screen.queryByText('Earlier visit log')).toBeNull();
+  mockVisit.mockReturnValue({ job: {
+    ...ready, status: 'closed', ended_diagnoses: [
+      earlier, { ...earlier, id: 'second' }, { ...earlier, id: 'idle', reason: 'idle_timeout' },
+    ],
+  } });
+  mockSession.mockReturnValue({});
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.queryByText('Wrong unit')).toBeNull();
+  await fireEvent.press(screen.getByText('Earlier visit logs'));
+  expect(screen.getByText(/1 of 2/)).toBeVisible();
+  expect(screen.getByText(/2 of 2/)).toBeVisible();
+  expect(screen.getByText('Ended after 7 days without activity')).toBeVisible();
+  expect(screen.queryByText('Start diagnosis')).toBeNull();
 });
 
 it('allows the first check to stream, then refreshes a saved check when another phone advances the visit', async () => {

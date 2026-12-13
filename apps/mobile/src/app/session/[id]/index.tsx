@@ -23,9 +23,9 @@ import { useReadingDraft } from '@/features/session/readingDraft';
 import { adjustReading, checkReading, maxReadingDigits, parseReading, readingInputText, unitLabel } from '@/features/session/units';
 import { EarlierReading, ReadingLookup } from '@/features/session/EarlierReading';
 import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
-import { responseText, StepHistory } from '@/features/session/StepHistory';
+import { responseText } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
-import { VisitIssue, VisitNotes } from '@/features/session/VisitNotes';
+import { VisitLogContents } from '@/features/session/VisitLogContents';
 import { VisitGallery } from '@/features/session/VisitPhoto';
 import { CardNotices, Citations, SafetyNote, StepCardView } from '@/features/session/StepCardView';
 import { TalkButton, type VoiceClip } from '@/features/session/TalkButton';
@@ -741,17 +741,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         visible: showHistory, subtitle: ending ? `Ended ${dateTime(ending.client_created_at ?? ending.created_at)}` : site ?? unitName,
         onClose: ended && history === 'show' ? leave : () => setShowHistory(false),
       }}>
-        {savedVisit && <Banner tone="info">Showing the saved visit log.</Banner>}
-        {ended && !equipment ? <Banner tone="info">Original equipment unavailable.</Banner>
-          : ended && equipment && job.data?.asset_id && equipment.id !== job.data.asset_id ? (
-            <Banner tone="info">The job now has a different unit. This log shows the original equipment.</Banner>
-          ) : null}
-        <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); openCorrection(); }} />
-        {view.symptom ? (
-          <VisitIssue text={view.symptom} equipment={equipmentName(equipment)} serial={equipment?.serial} />
-        ) : null}
-        <VisitNotes entries={entries} />
-        {!lastStep && !entries.length ? <Text variant="body" tone="secondary">Your answers, notes and photos will appear here.</Text> : null}
+        <VisitLogContents view={view} entries={entries} saved={savedVisit} equipment={equipment} jobAssetId={job.data?.asset_id}
+          correction={correctable ? { seq: correctable.card.seq, open: () => { setShowHistory(false); openCorrection(); } } : undefined} />
       </VisitGallery>
       <MenuSheet visible={sheet === 'differentFinding'} onClose={() => setSheet(null)} title="I found something else" items={[
         { icon: 'clipboard-check-outline', label: 'Write what I found', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) },
