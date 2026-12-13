@@ -250,6 +250,16 @@ it('keeps a failed cancellation on screen and returns to Day after a successful 
   expect(mockToast).not.toHaveBeenCalled();
 });
 
+it('identifies the selected cancelled visit by both times without needing to manage the job', async () => {
+  mockVisit.mockReturnValue({ job: {
+    ...mockVisit().job, status: 'cancelled', opened_at: '2026-12-13T03:30:04Z', closed_at: '2026-12-13T03:32:12Z',
+  } });
+  await render(<JobDetailScreen />);
+  expect(screen.getByText('Opened 13 Dec 2026, 03:30:04')).toBeVisible();
+  expect(screen.getByText('Cancelled 13 Dec 2026, 03:32:12')).toBeVisible();
+  expect(screen.queryByText('Cancel job')).toBeNull();
+});
+
 it('shows the opening second on the job and its cancellation confirmation', async () => {
   mockVisit.mockReturnValue({ job: { ...mockVisit().job, opened_at: '2026-12-11T06:04:37.218Z' } });
   await render(<JobDetailScreen />);

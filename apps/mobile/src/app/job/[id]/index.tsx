@@ -257,6 +257,14 @@ export default function JobDetailScreen() {
             ) : null}
           </View>
         </View>
+        {job.status === 'closed' || job.status === 'cancelled' ? (
+          <View style={styles.times}>
+            <Text variant="footnote" tone="secondary">{`Opened ${dateTime(job.opened_at, 'second')}`}</Text>
+            {job.closed_at ? (
+              <Text variant="footnote" tone="secondary">{`${jobStatusLook(job.status).label} ${dateTime(job.closed_at, 'second')}`}</Text>
+            ) : null}
+          </View>
+        ) : null}
         <SiteAddress address={address} />
         {longIssue ? (
           <View style={styles.issue}>
@@ -360,6 +368,7 @@ const styles = StyleSheet.create({
   serial: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs, maxWidth: '100%' },
   model: { maxWidth: '100%' },
   number: { flexShrink: 1, minWidth: 0 },
+  times: { gap: space.xs },
   issue: { gap: space.sm, alignItems: 'flex-start' },
   head: { gap: space.sm, padding: space.lg },
   tightHead: { gap: space.xs, padding: space.md },

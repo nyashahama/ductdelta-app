@@ -1170,6 +1170,14 @@ unit changed or is inaccessible. Download one unit per model. A missing or
 different model ID blocks the download and offers to refresh the unit.
 Offline, a saved job can supply the unit
 details and local visit history. Label that history as incomplete.
+Lead each Service history row with the reported fault or cause. Show
+the job status and when it opened in company time. Include the cause
+if it differs from the heading. On Previous repairs, lead with the cause
+and include the opening time. Use the same times in the accessible names.
+For visits that opened in the same minute on that unit, use the same
+seconds and tie rules as Day. On a closed or cancelled job, show both
+the opening and ending timestamps below the equipment heading. Keep
+summary-only records readable without an action.
 Open a completed repair directly from Previous repairs or Service history
 and return to the same screen. On Equipment and Service history, name
 the return button for its destination. Return to the visit when it opened

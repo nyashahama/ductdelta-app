@@ -1,5 +1,5 @@
 import { router, Stack, useCanGoBack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, Pre
 import { equipmentName, jobStatusLook, outcomeLook } from '@/ui/format';
 import { Photo } from '@/ui/Photo';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { distinctVisitTimes } from '@/ui/workTime';
 
 function Spec({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
   const fields = (
@@ -38,17 +39,23 @@ function Spec({ label, value, onPress }: { label: string; value: string; onPress
   );
 }
 
-function HistoryEntry({ item, full, saved }: { item: AssetDetail['history'][number]; full: boolean; saved?: SavedLinks | null }) {
-  const { calendarDate } = useWorkTime();
+function HistoryEntry({ item, full, saved, opened }: {
+  item: AssetDetail['history'][number]; full: boolean; saved?: SavedLinks | null; opened: string;
+}) {
   const status = jobStatusLook(item.status);
   const outcome = item.outcome ? outcomeLook(item.outcome) : null;
-  const date = calendarDate(item.opened_at);
   const target = saved === null ? null : historyTarget(item, saved);
   const summaryOnly = !target && full;
   const cause = summaryOnly ? item.root_cause : issuePreview(item.root_cause);
   const title = (summaryOnly ? item.reported_fault : issuePreview(item.reported_fault)) || cause || status.label;
   const reconnect = !target && saved && (item.can_open_job || item.fix_record_id);
-  const detail = [full ? cause !== title && cause : date, reconnect && 'Reconnect for details'].filter(Boolean).join(' · ');
+  const heading = full ? title : cause || title;
+  const detail = [
+    full && status.label !== heading && status.label,
+    'Opened ' + opened,
+    full && cause !== heading && cause,
+    reconnect && 'Reconnect for details',
+  ].filter(Boolean).join('\n');
   function open() {
     if (target?.kind === 'report') {
       router.push({ pathname: '/fix/[id]', params: { id: target.id, fromUnit: full ? 'history' : 'summary' } });
@@ -61,7 +68,8 @@ function HistoryEntry({ item, full, saved }: { item: AssetDetail['history'][numb
       {full && outcome ? <Tag label={outcome.label} tone={item.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} /> : null}
       <ListRow
         icon={item.status === 'closed' ? 'wrench-outline' : 'clipboard-text-outline'}
-        title={full ? `${date} · ${title}` : cause || title}
+        title={heading}
+        accessibilityLabel={[heading, detail.replaceAll('\n', '. ')].join('. ')}
         subtitle={detail}
         onPress={target ? open : undefined}
       />
@@ -70,7 +78,7 @@ function HistoryEntry({ item, full, saved }: { item: AssetDetail['history'][numb
 }
 
 export default function AssetScreen() {
-  const { calendarDate, relativeTime } = useWorkTime();
+  const { calendarDate, dateTime, relativeTime } = useWorkTime();
   const { id, view, fromVisit } = useLocalSearchParams<{ id: string; view?: 'history'; fromVisit?: string }>();
   const canGoBack = useCanGoBack();
   const asset = useAsset(id);
@@ -80,16 +88,22 @@ export default function AssetScreen() {
   const closePlate = () => setPlate(null);
   const links = useSavedUnitLinks(id, saved);
   const insets = useSafeAreaInsets();
+  const full = view === 'history';
+  const entries = asset.data?.history;
+  const { history, times } = useMemo(() => {
+    const visits = entries ?? [];
+    const history = full ? visits : visits.filter(item => item.status === 'closed').slice(0, 2);
+    const times = distinctVisitTimes(history.map(item => ({ id: item.job_id, at: item.opened_at })), dateTime);
+    return { history, times };
+  }, [dateTime, entries, full]);
   if (asset.isPending && !asset.data) return <Loading label="Loading unit" />;
   if (!asset.data || recordUnavailable(asset.error)) {
     return <RecordUnavailable title="Unit not available" error={asset.error} retry={() => void asset.refetch()} />;
   }
   const unit = asset.data;
-  const full = view === 'history';
   const backLabel = full && (!canGoBack || fromVisit !== 'true') ? 'Back to unit'
     : canGoBack ? 'Back to visit' : 'Back to Day';
   const hasPlate = !!unit.nameplate_photo_key && !unit.nameplate_photo_key.startsWith(localRefPrefix);
-  const history = full ? unit.history : unit.history.filter((item) => item.status === 'closed').slice(0, 2);
   const name = unit.model_text || equipmentName(unit) || 'Unit';
   const family = full ? equipmentName(unit) : unit.model_text && unit.manufacturer_text;
   const serviceHistory = () => router.push({ pathname: '/asset/[id]', params: { id, view: 'history' } });
@@ -150,7 +164,8 @@ export default function AssetScreen() {
         data={history}
         keyExtractor={(item) => item.job_id}
         ListHeaderComponent={header}
-        renderItem={({ item }) => <HistoryEntry item={item} full={full} saved={saved ? links.data ?? null : undefined} />}
+        renderItem={({ item }) => <HistoryEntry item={item} full={full} opened={times.get(item.job_id)!}
+          saved={saved ? links.data ?? null : undefined} />}
         ItemSeparatorComponent={Divider}
         ListEmptyComponent={<Text variant="callout" tone="secondary">{unit._offline?.partial ? 'No other visits saved on this phone.' : full ? 'No jobs on this unit yet.' : 'No previous repairs for this unit.'}</Text>}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
