@@ -1,13 +1,14 @@
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useRef, useState } from 'react';
-import { Modal, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import type { FeedbackReason, Quantity, SkipReason, TechEventInput } from '@/api/schemas';
 import { voiceSupported } from '@/config';
+import { CameraModal } from '@/features/capture/CameraModal';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import type { CapturedPhoto } from '@/features/capture/photo';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
@@ -736,7 +737,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         { icon: 'clipboard-check-outline', label: 'Write what I found', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) },
         { icon: 'comment-question-outline', label: 'Ask for another check', onPress: () => setSheet('reject') },
       ]} />
-      <Modal visible={camera !== null} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setCamera(null)} statusBarTranslucent>
+      <CameraModal visible={camera !== null} onClose={() => setCamera(null)}>
         {camera ? <FramedCamera
           title={camera === 'answer' ? 'Inspect' : 'Visit photo'}
           hint={camera === 'answer' && card ? card.title : 'Photograph what you see'}
@@ -747,7 +748,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           manualLabel={camera === 'answer' ? 'Type' : 'Write note'}
           onClose={() => setCamera(null)}
         /> : null}
-      </Modal>
+      </CameraModal>
     </>
   );
 }

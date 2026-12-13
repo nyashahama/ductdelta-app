@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { startSession } from '@/api/endpoints';
@@ -10,6 +10,7 @@ import { uuidv7 } from '@/api/ids';
 import type { SessionWithEvents } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { voiceSupported } from '@/config';
+import { CameraModal } from '@/features/capture/CameraModal';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
@@ -264,7 +265,7 @@ export default function StartDiagnosis() {
         )}
         <Button label="Back to the issue" variant="quiet" disabled={stage !== 'idle'} onPress={() => setHandoff(null)} />
       </Sheet>
-      <Modal visible={camera} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setCamera(false)} statusBarTranslucent>
+      <CameraModal visible={camera} onClose={() => setCamera(false)}>
         <FramedCamera
           title="Fault photo"
           hint="Show the fault display or the problem"
@@ -275,7 +276,7 @@ export default function StartDiagnosis() {
           }}
           onClose={() => setCamera(false)}
         />
-      </Modal>
+      </CameraModal>
     </>
   );
 }

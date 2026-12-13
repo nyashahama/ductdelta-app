@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Modal, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 import Animated, { Easing, FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import { useMatchingUnit } from '@/features/assets/useMatchingUnit';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
+import { CameraModal } from '@/features/capture/CameraModal';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
@@ -124,9 +125,9 @@ export default function Identify() {
       <Review key={form.photo?.localRef ?? 'manual'} job={view.job} initialSite={form.site ?? initialSite} {...form}
         saving={saving} setSaving={setSaving} dismiss={dismiss} onRetake={setCapture} />
       {camera ? (
-        <Modal visible animationType="slide" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={cancelCapture}>
+        <CameraModal onClose={cancelCapture}>
           {camera}
-        </Modal>
+        </CameraModal>
       ) : null}
     </>
   );
