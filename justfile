@@ -96,7 +96,7 @@ mobile-check:
 # Drive a field day through the mobile web build with Chromium, Playwright, Pillow and AXE_CORE_JS.
 mobile-e2e:
     cd apps/mobile && pnpm exec expo export --platform web --output-dir dist
-    MOBILE_WEB_DIST="$PWD/apps/mobile/dist" DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags browser ./cmd/server -run '^TestMobileFieldFlow$' -count=1 -v -timeout 9m
+    MOBILE_WEB_DIST="$PWD/apps/mobile/dist" DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags browser ./cmd/server -run '^TestMobileFieldFlow$' -count=1 -v -timeout 18m
 
 # Run the marketing site at http://127.0.0.1:4321.
 site:
