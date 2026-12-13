@@ -201,6 +201,10 @@ src/app/
   Use `com.ductdelta.mobile` on both platforms. Target iPhones for the
   initial iOS release (03 §Supported devices). The EAS production profile
   reads the public address from the production environment at build time.
+  Use the URL origin for requests, saved sign-ins and pending work. Changing
+  the case of a host, an explicit default port or a trailing slash leaves
+  that origin unchanged. Keep different hosts, non-default ports and
+  protocols separate. A phone with an unusable origin shows Setup incomplete.
   Reject a missing origin, HTTP, localhost, embedded credentials, API paths
   and a prefilled preview email in release builds. On web, ignore the phone
   origin even when a local build environment defines one.
