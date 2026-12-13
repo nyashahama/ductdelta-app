@@ -9,6 +9,7 @@ import { FixRecordSchema, type FixRecord, type FixRecordInput } from '@/api/sche
 import { useSignedIn } from '@/auth/session';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { DraftRetry } from '@/features/DraftRetry';
+import { VisitIssue } from '@/features/session/VisitNotes';
 import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
@@ -147,6 +148,9 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
           </View>
         )}
         {intro}
+        {guided && defaultSymptom && defaultSymptom.trim() !== restored?.form.symptom.trim() ? (
+          <VisitIssue text={defaultSymptom} />
+        ) : null}
         {status !== 'clean' && status !== 'failed' && <Text variant="footnote" tone="secondary" testID="repair-draft-status">
           {status === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}
         </Text>}

@@ -117,7 +117,6 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
               <ReportUnit name={job.asset?.site_name ? unitName : null} serial={job.asset?.serial} order={job.external_ref} />
             </View>
           </View>
-          {view.symptom && <Text variant="callout" tone="secondary">{view.symptom}</Text>}
           {intro === 'draft' && <View style={styles.unit}>
             <Icon name="creation" size={19} tint={color.action.primary} />
             <Text variant="smallStrong" tone="action" style={styles.flex}>Drafted from your diagnosis. Check before saving.</Text>

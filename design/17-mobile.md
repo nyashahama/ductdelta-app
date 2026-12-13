@@ -849,7 +849,9 @@ suggestion or submit a report during this move. Link the earlier draft
 from Profile, the job and the visit menu. Show the unit, serial and
 saved fields. If both reports exist, keep both and offer the current
 one separately. A carried symptom is editable before saving the report.
-Clearing it uses the diagnosis symptom.
+Clearing it uses the diagnosis symptom. Show a different diagnosis
+symptom separately and keep long symptoms expandable. Avoid repeating
+the same text above its field.
 
 Keep an unfinished repair in the signed-in technician's SQLite drafts.
 Mark the visit on Day and offer Resume repair draft on the job and the
