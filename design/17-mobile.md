@@ -833,7 +833,13 @@ reading clears its follow-up, retaining the rest of the report. Transfer the
 draft to the outbox atomically with the close. Label the offline action
 Save report offline and make clear that a draft alone will not send.
 Keep the report separate from confirmation that the job closed.
-A failed local save leaves the previous draft available. Cancelling a job or abandoning a diagnosis retires
+If the technician goes Back or chooses Keep job open while a repair draft
+is saving, wait for the last edit. Continue only the requested navigation
+when it succeeds. Keep editing cancels that navigation. After a failed
+write, offer Retry on the form. Save the same report and follow-up without
+submitting either. Require a separate choice to leave unsaved edits.
+The previous draft stays available. Access revocation still locks the form.
+Cancelling a job or abandoning a diagnosis retires
 the matching draft once confirmed. A confirmed session close also retires
 that technician's site and manual repair drafts for the closed job, even
 when expiry cleared the job cache before replay. Never apply a close

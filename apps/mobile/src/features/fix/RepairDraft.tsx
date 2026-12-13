@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from 'react';
 
 import { useSignedIn } from '@/auth/session';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { useDraftExit } from '@/features/useDraftExit';
 import { useData } from '@/offline/DataProvider';
 import { Banner, Button, Card, Loading, Screen, Sheet, Text } from '@/ui';
 
@@ -77,8 +78,10 @@ export function useRepairDraft(context: RepairContext, initial: FixForm, restore
   const [draft, setDraft] = useState<RepairDraft>(restored ?? { form: initial, after: null });
   const [status, setStatus] = useState<'clean' | 'saving' | 'saved' | 'failed'>(restored ? 'saved' : 'clean');
   const latest = useRef(0);
+  const exit = useDraftExit(draft, status, () => setStatus('clean'));
 
   function update(next: RepairDraft) {
+    exit.keep();
     setDraft(next);
     setStatus('saving');
     const revision = ++latest.current;
@@ -92,6 +95,7 @@ export function useRepairDraft(context: RepairContext, initial: FixForm, restore
     ...draft,
     changeForm: (form: FixForm) => update({ form, after: draft.after }),
     changeAfter: (after: number | null) => update({ form: draft.form, after }),
-    status,
+    status, exit,
+    retry: () => { if (status === 'failed') update(draft); },
   };
 }

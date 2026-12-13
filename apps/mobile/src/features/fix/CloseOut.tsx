@@ -7,11 +7,12 @@ import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { FixRecordSchema, type FixRecord, type FixRecordInput } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
+import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
 import { useOutboxRows } from '@/offline/useOutbox';
-import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRow, Loading, Screen, shadow, space, Tag, Text } from '@/ui';
+import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRow, Loading, PressableScale, Screen, shadow, space, Tag, Text } from '@/ui';
 import { outcomeLook } from '@/ui/format';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
@@ -63,7 +64,7 @@ export function CloseOut(props: Props) {
 }
 
 function Report({ context, restored, initial, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
-  const { form, after, changeForm, changeAfter, status } = useRepairDraft(context, initial, restored);
+  const { form, after, changeForm, changeAfter, status, exit, retry } = useRepairDraft(context, initial, restored);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +129,13 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
         secondaryAction={!guided ? <Button label="Keep job open" variant="quiet" block disabled={busy} onPress={keepOpen} /> : null}
         footer={
           <>
-            {status === 'failed' && <Banner tone="danger">Could not save this draft. Keep the report open and check your phone’s storage.</Banner>}
+            {status === 'failed' && (
+              <PressableScale accessibilityRole="button" accessibilityLabel="Draft not saved. Retry saving draft"
+                accessibilityHint="Check the free space on your phone." onPress={retry} style={styles.retry}>
+                <Icon name="refresh" size={20} tint={color.danger.text} />
+                <Text variant="smallStrong" tone="danger" accessibilityLiveRegion="polite" style={{ flexShrink: 1 }}>Draft not saved. Retry</Text>
+              </PressableScale>
+            )}
             {error ? <Banner tone="danger">{error}</Banner> : null}
             <Button label={saveLabel} iconRight={guided && !compact ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
           </>
@@ -144,6 +151,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
         {!online ? <Banner tone="offline">Save the report to send it when you reconnect.</Banner> : null}
         <FixRecordForm scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
+      <DraftExitSheet name="repair draft" exit={exit} />
     </>
   );
 }
@@ -223,6 +231,10 @@ function FixDone({ id, record, form, summary: preview, unitName, siteName, exter
 }
 
 const styles = StyleSheet.create({
+  retry: {
+    minHeight: 48, borderRadius: 14, paddingHorizontal: 12, backgroundColor: color.danger.bg,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+  },
   receipt: { gap: space.lg, borderRadius: 23, padding: 19, marginTop: space.xs, ...shadow.raised },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
   details: { gap: space.xs },
