@@ -174,24 +174,40 @@ export const JobSchema = z.object({
   version: z.number(),
 });
 
+export const EndedDiagnosisSchema = z.object({
+  id: id.min(1),
+  job_id: id,
+  ended_at: z.iso.datetime({ offset: true }),
+  reason: z.enum([...abandonReasons, 'idle_timeout', '']).catch(''),
+});
+
+type LogLinks = { session?: z.infer<typeof SessionSchema> | null; ended_diagnoses?: z.infer<typeof EndedDiagnosisSchema>[] };
+
+function logsMatch(jobId: string, { session, ended_diagnoses: logs }: LogLinks) {
+  return !logs || (new Set(logs.map(log => log.id)).size === logs.length &&
+    logs.every(log => log.job_id === jobId && (log.id !== session?.id || session.status === 'abandoned')));
+}
+
 export const JobDetailSchema = JobSchema.extend({
   asset: AssetSchema.nullish(),
   session: SessionSchema.nullish(),
+  ended_diagnoses: z.array(EndedDiagnosisSchema).optional(),
   fix_record_id: id.nullish(),
   fix_record_ids: z.array(id).optional(),
-});
+}).refine(job => logsMatch(job.id, job), 'The visit logs do not match this job.');
 
 /** Servers predating include=details return only the list fields. */
 export const WorkdayJobSchema = JobSchema.extend({
   details: z.object({
     asset: AssetSchema.nullable(),
     session: SessionSchema.nullable(),
+    ended_diagnoses: z.array(EndedDiagnosisSchema).optional(),
     fix_record_id: id.nullable(),
     fix_record_ids: z.array(id),
   }).optional(),
 }).refine(({ id, asset_id, details }) => !details || (
   details.asset?.id === (asset_id ?? undefined) &&
-  (!details.session || details.session.job_id === id) &&
+  (!details.session || details.session.job_id === id) && logsMatch(id, details) &&
   details.fix_record_id === (details.fix_record_ids[0] ?? null)
 ), 'The visit details do not match this job.').transform(({ details, ...job }) => ({ ...job, ...details }));
 
@@ -255,6 +271,7 @@ export const AbandonReceiptSchema = SessionLogSchema.extend({
   event: SessionEventSchema.extend({
     kind: z.literal('abandoned'),
     actor: z.literal('tech'),
+    payload: z.looseObject({ v: z.number(), reason: z.enum(abandonReasons), note: z.string().optional() }),
     seq: z.number().int().min(2),
   }).optional(),
 }).transform(({ event, equipment_at_start, ...session }) => ({
@@ -454,6 +471,7 @@ export type AssetDetail = z.infer<typeof AssetDetailSchema>;
 export type AssetHistoryItem = z.infer<typeof AssetHistoryItemSchema>;
 export type Session = z.infer<typeof SessionSchema>;
 export type Job = z.infer<typeof JobSchema>;
+export type EndedDiagnosis = z.infer<typeof EndedDiagnosisSchema>;
 export type JobDetail = z.infer<typeof JobDetailSchema>;
 export type Quantity = z.infer<typeof QuantitySchema>;
 export type Citation = z.infer<typeof CitationSchema>;

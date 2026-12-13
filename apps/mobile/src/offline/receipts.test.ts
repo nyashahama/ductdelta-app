@@ -489,6 +489,31 @@ const endVisit = {
 const ending = { id: 'end', kind: 'abandoned', seq: 2, actor: 'tech', created_at: now,
   payload: { v: 1, reason: 'escalated', note: 'Lead on the way' } };
 
+it('preserves the end index and live session through a restart and late replies', async () => {
+  const { cache, replay } = await setup();
+  const previous = { id: 'old', job_id: job.id, ended_at: '2026-12-11T10:11:00Z', reason: 'other' };
+  const index = [{ id: session.id, job_id: job.id, ended_at: now, reason: 'escalated' }, previous];
+  const receipt = { ...session, status: 'abandoned', event: ending };
+  const next = { ...session, id: 'new', created_at: '2026-12-12T13:00:00Z' };
+  await cache.put('cached_sessions', 's', session);
+  await cache.put('cached_jobs', 'j', { ...job, session, ended_diagnoses: [previous] });
+  await replay(endVisit, receipt);
+  await replay({ path: '/v1/sessions', resourceId: 'new', body: { id: 'new', job_id: 'j' } },
+    { session: next, position: 'pending' });
+  const after = { session: { id: 'new', status: 'active' }, ended_diagnoses: index };
+  expect(await cache.get('cached_jobs', 'j')).toMatchObject(after);
+  await replay(endVisit, receipt);
+  expect(await cache.get('cached_jobs', 'j')).toMatchObject(after);
+  await replay({ path: '/v1/sessions', resourceId: 's', body: { id: 's', job_id: 'j' } },
+    { session, position: 'pending' });
+  expect(await cache.get('cached_jobs', 'j')).toMatchObject(after);
+  const forgotten = { ...session, id: 'old' };
+  await replay({ path: '/v1/sessions', resourceId: 'old', body: { id: 'old', job_id: 'j' } },
+    { session: forgotten, position: 'pending' });
+  expect(await cache.get('cached_sessions', 'old')).toMatchObject({ status: 'abandoned' });
+  expect(await cache.get('cached_jobs', 'j')).toMatchObject(after);
+});
+
 it('keeps one confirmed ending and original serial without another fetch, even after a late event receipt', async () => {
   const { cache, client, outbox, replay } = await setup();
   await cache.put('cached_sessions', 's', session);
@@ -499,7 +524,10 @@ it('keeps one confirmed ending and original serial without another fetch, even a
     const reopened = await replay(endVisit, receipt);
     expect(await reopened.get('cached_sessions', 's')).toMatchObject(expected);
     expect(client.getQueryData(['session', 's'])).toMatchObject(expected);
-    expect(await reopened.get('cached_jobs', 'j')).toMatchObject({ asset_id: 'replacement', session: { status: 'abandoned' } });
+    expect(await reopened.get('cached_jobs', 'j')).toMatchObject({
+      asset_id: 'replacement', session: { status: 'abandoned' },
+      ended_diagnoses: [{ id: 's', job_id: 'j', ended_at: now, reason: 'escalated' }],
+    });
     expect(await outbox.all()).toEqual([]);
   }
   await replay({ resourceId: 's', path: '/v1/sessions/s/events', body: { id: 'before' } },

@@ -183,7 +183,9 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     // flight. Keep the accepted event without restoring the old controls.
     const ended = [received, old, job?.session].find(s =>
       s?.id === received.id && (s.status === 'closed' || s.status === 'abandoned'));
-    const session = ended ? { ...received, status: ended.status, step_count: ended.step_count ?? received.step_count } : received;
+    const knownEnd = job?.ended_diagnoses?.some(log => log.id === received.id && log.job_id === received.job_id);
+    const session = ended ? { ...received, status: ended.status, step_count: ended.step_count ?? received.step_count }
+      : knownEnd ? { ...received, status: 'abandoned' as const } : received;
     const fromServer = event ? [event] : [];
     const events = mergeEvents(fromServer, mergeEvents(old?.events ?? [], card ? [cardEvent(card)] : []));
     const equipment = ending?.equipment ?? old?.equipment_at_start;
@@ -194,8 +196,19 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     } else if (event && (event.kind === 'reading' || event.kind === 'skip') && typeof event.payload.for_card_seq === 'number') {
       await clearReading(session.id, event.payload.for_card_seq);
     }
-    if (job && (!job.session || session.id === job.session.id || !target)) {
-      await saveJob({ ...job, session, status: !target && job.status === 'open' ? 'in_progress' : job.status });
+    // A delayed start must not replace a newer diagnosis after a restart.
+    const restart = !target && !ended && !knownEnd && (job?.status === 'open' || job?.status === 'in_progress') &&
+      (!job.session || Date.parse(session.created_at) >= Date.parse(job.session.created_at));
+    if (job && (!job.session || session.id === job.session.id || restart)) {
+      const updated = { ...job, session };
+      if (!target && job.status === 'open') updated.status = 'in_progress';
+      if (ending?.event) {
+        updated.ended_diagnoses = [
+          { id: session.id, job_id: job.id, ended_at: ending.event.created_at, reason: ending.event.payload.reason },
+          ...(job.ended_diagnoses ?? []).filter(log => log.id !== session.id),
+        ];
+      }
+      await saveJob(updated);
     }
   } else if (resource === 'assets') {
     const asset = AssetSchema.parse(result.body);

@@ -889,6 +889,9 @@ events and match the session and job before clearing the queue. When the
 reply includes an end event, verify the ID, author, sequence, reason and note.
 Save it once with the original equipment label. Keep both when an older
 response arrives later. Accept older servers that only send the session.
+Keep a confirmed end in the job's `ended_diagnoses` index exactly once,
+including in the offline workday. Never let an old start reply replace a
+newer visit or reopen a diagnosis listed as ended.
 Restore job actions once the server confirms or refuses the change.
 On an open job, give the technician a read-only visit log for its latest
 ended diagnosis. Show the reason and step count on the job. Show the end
