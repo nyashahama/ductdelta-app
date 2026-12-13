@@ -2,6 +2,7 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 
 import type { JobDetail } from '@/api/schemas';
 import type { Cache, JobPage } from '@/offline/cache';
+import { refreshUnitHistory } from '@/offline/unitHistory';
 
 import { matchesVisit, type Scope } from './jobSearch';
 
@@ -29,6 +30,7 @@ function stillListed(job: JobDetail, list: JobList, userId: string) {
 export function refreshListedJobs(client: QueryClient, userId: string | null, jobs: JobDetail[]) {
   if (!userId || !jobs.length) return;
   const latest = new Map(jobs.map(job => [job.id, job]));
+  refreshUnitHistory(client, latest);
   for (const query of client.getQueryCache().findAll()) {
     const { data, status, dataUpdatedAt } = query.state;
     if (!data || status !== 'success') continue;

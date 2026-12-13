@@ -11,6 +11,7 @@ import { remember, savedAssets, savedSites } from './directory';
 import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
 import { newJobDraftKey, newJobDraftSchema, readSiteChoice, siteDraftKey, type NewJobDraft, type SiteChoice } from './siteDrafts';
+import { latestUnitHistory } from './unitHistory';
 import { unfinishedDrafts } from './unfinishedDrafts';
 
 export const documentTables = { job: 'cached_jobs', asset: 'cached_assets', session: 'cached_sessions' } as const;
@@ -112,6 +113,12 @@ export class Cache {
     });
   }
 
+  async withLatestHistory(unit: AssetDetail, startedAt: string) {
+    if (!unit.history.length) return unit;
+    return this.store.write(async db => await ownsData(db, this.userId)
+      ? latestUnitHistory(db, unit, startedAt) : unit);
+  }
+
   /** A job carries enough information to identify the unit even if its
    * equipment screen was never opened while online. Mark that history as partial.
    */
@@ -123,7 +130,8 @@ export class Cache {
       if (saved) {
         const unit = AssetDetailSchema.parse(JSON.parse(saved.payload_json));
         if (unit.id !== id) return null;
-        return { ...currentUnit(unit, await savedLocations(db, id)), history: unit.history, _offline: { savedAt: saved.updated_at } };
+        const { history } = await latestUnitHistory(db, unit, saved.updated_at);
+        return { ...currentUnit(unit, await savedLocations(db, id)), history, _offline: { savedAt: saved.updated_at } };
       }
 
       if (await db.getFirstAsync('SELECT 1 FROM sync_meta WHERE key = ?', [`refused-unit:${id}`])) return null;
@@ -146,7 +154,7 @@ export class Cache {
           savedAt = row.updated_at;
         }
         history.push({
-          job_id, opened_at, status, reported_fault, root_cause: row.cause, outcome: row.outcome,
+          job_id, job_version: parsed.data.version, opened_at, status, reported_fault, root_cause: row.cause, outcome: row.outcome,
           can_open_job: true, fix_record_id: parsed.data.fix_record_id,
         });
       }

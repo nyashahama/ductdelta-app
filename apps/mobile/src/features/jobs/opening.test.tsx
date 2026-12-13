@@ -291,6 +291,62 @@ const unit = {
   version: 1, serial: 'WA-51', has_manuals: false, history: [],
 };
 
+const historyEntry = {
+  job_id: 'recent', opened_at: job.opened_at, job_version: 1, status: 'open' as const,
+  reported_fault: 'Fan noise', can_open_job: true,
+};
+const cancelledCall = {
+  ...job, id: 'recent', status: 'cancelled' as const, asset_id: unit.id, asset: unit, version: 2,
+  closed_at: '2026-11-30T10:15:00Z', reported_fault: 'Rattle',
+};
+
+it('carries a cancellation from History to a previously opened unit and its saved copy', async () => {
+  const { client, wrapper } = await setup();
+  mockUnit.mockResolvedValue({ ...unit, history: [historyEntry] });
+  const screen = await renderHook(() => useAsset(unit.id), { wrapper });
+  await waitFor(() => expect(screen.result.current.data?.history).toMatchObject([historyEntry]));
+  const original = client.getQueryState(['asset', unit.id])?.dataUpdatedAt;
+  const saved = (await mockCache.savedUnit(unit.id))?._offline;
+  mockPage.mockResolvedValue({ items: [cancelledCall] });
+  const past = await renderHook(() => usePastVisits('me'), { wrapper });
+  await waitFor(() => expect(past.result.current.visits).toEqual([cancelledCall]));
+  const expected = [{ ...historyEntry, status: 'cancelled', job_version: 2, reported_fault: 'Rattle' }];
+  await waitFor(() => expect(screen.result.current.data?.history).toMatchObject(expected));
+  expect(client.getQueryState(['asset', unit.id])?.dataUpdatedAt).toBe(original);
+  expect(await new Cache(mockStore, 'tech').savedUnit(unit.id)).toMatchObject({ history: expected, _offline: saved });
+  expect(mockUnit).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a newer job when a unit request was already in flight and respects summary-only access', async () => {
+  const { wrapper } = await setup();
+  const hidden = { ...historyEntry, job_id: 'shared', can_open_job: false, job_version: undefined };
+  const newer = { ...historyEntry, job_id: 'newer', job_version: 3, status: 'in_progress' as const };
+  let finish!: (data: unknown) => void;
+  mockUnit.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const screen = await renderHook(() => useAsset(unit.id), { wrapper });
+  await waitFor(() => expect(mockUnit).toHaveBeenCalled());
+  mockPage.mockResolvedValue({ items: [cancelledCall, { ...cancelledCall, id: 'shared' }, { ...cancelledCall, id: 'newer' }] });
+  const past = await renderHook(() => usePastVisits('me'), { wrapper });
+  await waitFor(() => expect(past.result.current.visits).toHaveLength(3));
+  await act(async () => { finish({ ...unit, history: [historyEntry, hidden, newer] }); });
+  const expected = [{ status: 'cancelled', job_version: 2 }, { job_id: 'shared', can_open_job: false, status: 'open' }, newer];
+  await waitFor(() => expect(screen.result.current.data?.history).toMatchObject(expected));
+  expect((await mockCache.savedUnit(unit.id))?.history).toMatchObject(expected);
+});
+
+it('removes a job moved to a different unit without erasing other history', async () => {
+  const { wrapper } = await setup();
+  const other = { ...historyEntry, job_id: 'unrelated' };
+  mockUnit.mockResolvedValue({ ...unit, history: [historyEntry, other] });
+  const screen = await renderHook(() => useAsset(unit.id), { wrapper });
+  await waitFor(() => expect(screen.result.current.data?.history).toHaveLength(2));
+  mockVisit.mockResolvedValue({ ...job, id: 'recent', version: 2, asset_id: 'other' });
+  const detail = await renderHook(() => useJob('recent'), { wrapper });
+  await waitFor(() => expect(detail.result.current.data?.asset_id).toBe('other'));
+  await waitFor(() => expect(screen.result.current.data?.history).toMatchObject([other]));
+  expect((await mockCache.savedUnit(unit.id))?.history).toMatchObject([other]);
+});
+
 it('labels open records on signal loss without changing the live data or saved time', async () => {
   const { client, wrapper } = await setup();
   const report = { id: 'f', job_id: job.id, version: 1, action: 'Checked' };

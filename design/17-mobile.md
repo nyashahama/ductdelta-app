@@ -1178,6 +1178,12 @@ For visits that opened in the same minute on that unit, use the same
 seconds and tie rules as Day. On a closed or cancelled job, show both
 the opening and ending timestamps below the equipment heading. Keep
 summary-only records readable without an action.
+When a newer job arrives, refresh the matching accessible row even in a
+previously downloaded history. Check the job version, independently of
+the unit version. For older copies without a job version, use only a
+job saved after the download. Remove a visit moved to another unit.
+Never attach the cause, outcome or session of an older repair to its
+replacement. Preserve unrelated history, access flags and download time.
 Open a completed repair directly from Previous repairs or Service history
 and return to the same screen. On Equipment and Service history, name
 the return button for its destination. Return to the visit when it opened

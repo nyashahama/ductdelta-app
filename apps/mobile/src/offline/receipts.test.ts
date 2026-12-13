@@ -60,6 +60,22 @@ it('keeps accepted work on Day and in job details without a single successful re
   expect(client.getQueryData(['jobs', 'me'])).toMatchObject({ pages: [{ items: [job] }] });
 });
 
+it('shows a cancellation receipt in downloaded service history after going offline', async () => {
+  const { cache, client, replay } = await setup();
+  const history = [{ job_id: job.id, opened_at: now, can_open_job: true, status: 'open', job_version: 1 }];
+  const unit = { ...asset, history };
+  const linked = { ...job, asset_id: asset.id, asset };
+  await cache.put('cached_assets', asset.id, unit);
+  await cache.put('cached_jobs', job.id, linked);
+  client.setQueryData(['asset', asset.id], unit);
+  const reopened = await replay({ path: '/v1/jobs/j/cancel', body: {} }, {
+    ...linked, status: 'cancelled', closed_at: now, version: 2,
+  });
+  const current = { history: [{ status: 'cancelled', job_version: 2 }] };
+  expect(client.getQueryData(['asset', asset.id])).toMatchObject(current);
+  expect(await reopened.savedUnit(asset.id)).toMatchObject(current);
+});
+
 it('keeps the selected unit if the connection drops immediately after the assignment receipt', async () => {
   const { cache, replay } = await setup();
   await cache.put('cached_jobs', job.id, job);

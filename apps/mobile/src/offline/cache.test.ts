@@ -539,6 +539,40 @@ it('indexes only local jobs and matching reports for this unit and technician', 
   expect(await cache.savedUnitLinks('unit')).toEqual({ jobs: new Set(), reports: new Map() });
 });
 
+it('uses the download time for a legacy unit that grants access but has no job version', async () => {
+  const cache = await setup();
+  const unit = { id: 'u', site_id: 's', manufacturer_text: 'Aurora', model_text: 'AR-42', has_manuals: true, version: 1 };
+  const job = { id: 'j', asset_id: unit.id, status: 'cancelled', opened_at: '2026-11-20T09:00:00Z', version: 2 };
+  const entry = { job_id: job.id, opened_at: job.opened_at, can_open_job: true, status: 'open' };
+  await cache.put('cached_jobs', job.id, job);
+  await cache.put('cached_assets', unit.id, { ...unit, history: [entry] });
+  await cache.db.runAsync('UPDATE cached_jobs SET updated_at = ?', ['2026-11-20T09:00:00Z']);
+  await cache.db.runAsync('UPDATE cached_assets SET updated_at = ?', ['2026-11-20T10:00:00Z']);
+  expect((await cache.savedUnit(unit.id))?.history).toEqual([entry]);
+  await cache.db.runAsync('UPDATE cached_jobs SET updated_at = ?', ['2026-11-20T11:00:00Z']);
+  expect((await cache.savedUnit(unit.id))?.history).toMatchObject([{ status: 'cancelled', job_version: 2 }]);
+  const other = new Cache(new LocalStore(cache.db), 'teammate');
+  expect(await other.savedUnit(unit.id)).toBeNull();
+});
+
+it('never credits a replacement report with the previous conclusion or its session', async () => {
+  const cache = await setup();
+  const unit = { id: 'u', site_id: 's', manufacturer_text: 'Aurora', model_text: 'AR-42', has_manuals: true, version: 1 };
+  const job = {
+    id: 'j', asset_id: unit.id, status: 'closed', opened_at: '2026-11-20T09:00:00Z', version: 5,
+    fix_record_id: 'second', fix_record_ids: ['second', 'first'],
+  };
+  await cache.put('cached_jobs', job.id, job);
+  await cache.put('cached_assets', unit.id, { ...unit, history: [{
+    job_id: job.id, opened_at: job.opened_at, can_open_job: true, status: 'closed', job_version: 3,
+    fix_record_id: 'first', root_cause: 'Dust', session_id: 'previous', outcome: 'callback',
+  }] });
+  const saved = await cache.savedUnit(unit.id);
+  expect(saved?.history).toMatchObject([{
+    job_version: 5, fix_record_id: 'second', root_cause: null, session_id: null, outcome: null,
+  }]);
+});
+
 it('opens a unit from saved visits without inventing a complete service history', async () => {
   const cache = await setup();
   const asset = { id: 'u', site_id: 's', manufacturer_text: 'Aurora', model_text: 'AR-42',

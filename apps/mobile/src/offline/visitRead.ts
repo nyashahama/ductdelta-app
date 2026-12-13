@@ -52,10 +52,14 @@ function reconcile<T extends Snapshot>(fresh: T, previous: Cached<T> | undefined
   return difference > 0 || (difference === 0 && current !== previous) ? current : fresh;
 }
 
-export function readUnit(
+export async function readUnit(
   cache: Cache, client: QueryClient, id: string, fetcher: () => Promise<AssetDetail>, signal: AbortSignal,
-) {
-  return readRecord(cache, client, ['asset', id], fetcher, () => cache.savedUnit(id), signal);
+): Promise<Cached<AssetDetail>> {
+  const startedAt = new Date().toISOString();
+  const unit = await readRecord(cache, client, ['asset', id], fetcher, () => cache.savedUnit(id), signal);
+  // A job may have changed while this equipment request was in flight.
+  if (unit._offline || signal.aborted) return unit;
+  return cache.withLatestHistory(unit, startedAt).catch(() => unit);
 }
 
 export function readVisit<T extends Snapshot>(

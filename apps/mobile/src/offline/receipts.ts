@@ -14,6 +14,7 @@ import type { SqlDatabase } from './database';
 import { parseBody, type OutboxRow } from './outbox';
 import { newerUnit } from './locations';
 import { siteDraftKey } from './siteDrafts';
+import { refreshUnitHistory } from './unitHistory';
 
 type Page<T> = { items: T[]; next_cursor?: string | null };
 type StoredPage<T> = { payload: Page<T>; savedAt: string };
@@ -80,6 +81,7 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
       if (next !== stored.payload) await doc(key.slice(4), next, stored.savedAt);
     }
     publish.push(() => {
+      refreshUnitHistory(client, new Map([[job.id, job]]));
       for (const scope of ['me', 'anyone']) {
         client.setQueryData<InfiniteData<Page<Job>>>(['jobs', scope], current => current && ({
           ...current,
