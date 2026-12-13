@@ -772,6 +772,120 @@ def manual_visit(page, context):
     return job["asset_id"]
 
 
+def review_duplicate_unit(page, context):
+    step("recover a held manual report when another device registers the same serial")
+    page.goto(base + "/")
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    page.get_by_test_id("new-job").click(timeout=WAIT)
+    page.get_by_test_id("choose-site").click()
+    page.get_by_test_id("new-site").click()
+    page.get_by_test_id("site-name").fill("Bay Office")
+    page.get_by_test_id("site-address").fill("2 Bay Drive")
+    page.get_by_test_id("add-site").click()
+    page.get_by_test_id("reported-fault").fill("Poor airflow in office")
+    with page.expect_response(base + "/v1/sync", timeout=WAIT) as created:
+        page.get_by_test_id("create-job").click()
+    assert created.value.json()["results"][0]["status"] == 201
+    primary = page.get_by_test_id("job-primary")
+    expect(primary).to_be_visible(timeout=WAIT)
+    job_id = page.url.split("/job/")[-1].split("?")[0]
+    path = "/v1/jobs/" + job_id
+    context.set_offline(True)
+    page.get_by_role("button", name="Enter details manually").click()
+    expect(page.get_by_test_id("site-chosen")).to_contain_text("Bay Office", timeout=WAIT)
+    serial = "SYNTHETIC-Ac23"
+    page.get_by_test_id("make").fill("Aurora")
+    page.get_by_test_id("model").fill("AR-48TC")
+    page.get_by_test_id("serial").fill(serial)
+    page.get_by_test_id("save-unit").click()
+    page.get_by_test_id("close-without-session").click(timeout=WAIT)
+    cause = page.get_by_test_id("fix-root-cause")
+    action = page.get_by_test_id("fix-action")
+    cause.fill("Split mount on office fan")
+    action.fill("Changed mount and tightened cover")
+    page.get_by_role("button", name="Parts", exact=True).click()
+    page.get_by_test_id("add-part").click()
+    page.get_by_label("Part number", exact=True).fill("M-APP-12")
+    page.get_by_label("Qty", exact=True).fill("2")
+    page.get_by_role("button", name="Refrigerant", exact=True).click()
+    page.get_by_role("button", name="Add refrigerant", exact=True).click()
+    page.get_by_label("Type", exact=True).fill("R-410A")
+    page.get_by_label("Charged (lb)", exact=True).fill("0,25")
+    page.get_by_test_id("submit-fix").click()
+    expect(page.get_by_test_id("fix-done")).to_contain_text("Saved on this phone", timeout=WAIT)
+    page.get_by_test_id("back-to-jobs").click()
+    profile = page.get_by_role("tab", name="Profile")
+    expect(profile).to_be_visible(timeout=WAIT)
+
+    _, site = api("POST", "/v1/sites", token, {
+        "id": "01999724-7596-7707-8a20-fd53f31d5855", "name": "Lake Clinic", "address": "13 Lake Drive",
+    })
+    _, unit = api("POST", "/v1/assets", token, {
+        "id": "01999724-7596-7707-8a20-fd53f31d5856", "site_id": site["id"], "manufacturer_text": "AURORA",
+        "model_text": "AR-45", "serial": serial, "voltage": "208 V",
+    })
+    with page.expect_response(base + "/v1/sync", timeout=WAIT) as replay:
+        context.set_offline(False)
+    results = replay.value.json()["results"]
+    assert [result["status"] for result in results] == [201, 409, 424, 424]
+    assert results[1]["problem"]["current"]["id"] == unit["id"]
+    profile.click()
+    page.get_by_test_id("needs-attention").click(timeout=WAIT)
+    card = page.get_by_test_id("attention-" + results[1]["id"])
+    expect(card).to_contain_text("serial number is already on file", timeout=WAIT)
+    expect(page.get_by_test_id("attention-retry")).to_have_count(0)
+    expect(page.get_by_test_id("attention-" + results[2]["id"])).to_contain_text(serial)
+    card.get_by_test_id("attention-details").click()
+    expect(card).not_to_contain_text(re.compile("Manufacturer text|Site version|Has manuals|_id|" + unit["id"]))
+    card.get_by_text("Lake Clinic", exact=True).scroll_into_view_if_needed()
+    shot(page, "20fd-duplicate-unit")
+    audit(page, "compare a duplicate unit")
+    card.get_by_role("button", name="View job").click()
+    expect(page).to_have_url(base + "/job/" + job_id, timeout=WAIT)
+    expect(primary).to_contain_text("Review matching unit", timeout=WAIT)
+    primary.click()
+    use = page.get_by_test_id("confirm-matching-unit")
+    expect(use).to_contain_text("Use unit and keep draft", timeout=WAIT)
+    expect(page.get_by_text(re.compile("model you entered is AR-48TC.*AR-45"))).to_be_visible()
+    expect(page.get_by_text(re.compile("instead of Bay Office"))).to_be_visible()
+    shot(page, "20fe-review-unit")
+    use.scroll_into_view_if_needed()
+    expect(page.get_by_text("Changed mount and tightened cover", exact=True)).to_be_visible()
+    shot(page, "20ff-held-repair")
+    audit(page, "review unit and held repair")
+    page.get_by_role("button", name="Keep for review", exact=True).click()
+    expect(use).to_have_count(0)
+    _, job = api("GET", path, token)
+    assert not job.get("asset_id")
+    context.set_offline(True)
+    primary.click()
+    expect(page.get_by_text(re.compile("Reconnect to check the job"))).to_be_visible(timeout=WAIT)
+    expect(use).to_have_count(0)
+    context.set_offline(False)
+    expect(use).to_be_visible(timeout=WAIT)
+    with page.expect_response(base + "/v1/sync", timeout=WAIT) as selection:
+        use.click()
+    changes = selection.value.request.post_data_json["mutations"]
+    assert len(changes) == 1 and changes[0]["path"] == path and changes[0]["body"] == {"asset_id": unit["id"]}
+    assert selection.value.json()["results"][0]["status"] == 200
+    _, job = api("GET", path, token)
+    assert job["asset_id"] == unit["id"] and job["status"] == "open" and not job.get("fix_record_id")
+    expect(primary).to_contain_text("Resume repair draft", timeout=WAIT)
+    page.reload()
+    expect(primary).to_contain_text("Resume repair draft", timeout=WAIT)
+    primary.click()
+    expect(cause).to_have_value("Split mount on office fan", timeout=WAIT)
+    expect(action).to_have_value("Changed mount and tightened cover")
+    page.get_by_test_id("submit-fix").click()
+    expect(page.get_by_test_id("fix-done")).to_contain_text("Job closed", timeout=WAIT)
+    _, job = api("GET", path, token)
+    assert job["status"] == "closed" and len(job["fix_record_ids"]) == 1
+    _, fix = api("GET", "/v1/fix-records/" + job["fix_record_id"], token)
+    assert fix["asset_id"] == unit["id"] and fix["action"] == "Changed mount and tightened cover"
+    assert fix["parts_used"][0]["part_number"] == "M-APP-12" and fix["parts_used"][0]["quantity"] == 2
+    assert fix["refrigerant"] == [{"refrigerant": "R-410A", "recovered_lb": 0, "charged_lb": 0.25}]
+
+
 def review_reopened_report(page, context, dispatcher):
     step("keep an earlier report from closing the next visit on the same unit")
     token = page.evaluate("localStorage.getItem('dd.token')")
@@ -3156,6 +3270,7 @@ def field_day(page, context):
     replacement = manual_visit(page, context)
     review_refused_report(page, context, replacement)
     review_reopened_report(page, context, dispatcher)
+    review_duplicate_unit(page, context)
 
     step("create a job with no signal")
     page.goto(base + "/")
