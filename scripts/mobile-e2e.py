@@ -1478,9 +1478,6 @@ def field_day(page, context):
     check_saved_history(page)
     page.get_by_test_id(f"job-{day['diagnose_job']}").click()
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
-    page.get_by_role("button", name="Service history", exact=True).click()
-    page.get_by_role("button", name="Back to visit", exact=True).click(timeout=WAIT)
-    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="Service manual", exact=True).click()
     expect(page.get_by_test_id("manual-model")).to_contain_text("Aurora Comfort AR-48", timeout=WAIT)
     retry_manual = page.get_by_role("button", name="Retry download", exact=True)
@@ -1655,6 +1652,10 @@ def field_day(page, context):
     expect(page.get_by_text("Address copied", exact=True)).to_be_visible(timeout=WAIT)
     assert page.evaluate("navigator.clipboard.readText()") == "1200 Harbor Way"
     shot(page, "03b-address")
+    # Open the full history only after checking equipment from a saved job alone.
+    page.get_by_role("button", name="Service history", exact=True).click()
+    page.get_by_role("button", name="Back to visit", exact=True).click(timeout=WAIT)
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
     back = page.get_by_role("button", name="Back", exact=True)
     expect(back).to_be_in_viewport(ratio=0.99)
     back.click()
