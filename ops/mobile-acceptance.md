@@ -40,6 +40,11 @@ revision, device, OS, network conditions and result of each run.
    `MOBILE_E2E_WIDTH=320 MOBILE_E2E_HEIGHT=568` for the compact layout.
    The exported web app uses its own origin. This test has a scripted model,
    fake camera, local code inbox and in-memory object store.
+5. In the phone browser, save a new job with a site and issue. Reload
+   immediately, then repeat while reconnecting. Delay the new document
+   by 170 ms on the test service. Confirm the site survives on the phone,
+   the server has one copy of the job and no sync starts in the departing
+   page after navigation begins. Check the browser error log.
 
 ## Phone walkthrough
 
@@ -82,8 +87,9 @@ gap. Scroll to the last job search result while typing.
 | Choose from a long saved directory | Without signal, find a unit by serial beyond the first 50 results. Clear search, load more and pick it. Repeat for a site. During a temporary outage, keep both the saved choices and the option to retry the full list. |
 | Paste a make and model into jobs, units and Library’s model filter | Match the displayed label in jobs and units online and offline. In Library, change the model while results are visible. Check that the old choices disappear at once. After a temporary failure, retry with the same text and pick the matching family. |
 | Look up a one-digit code or a numeric part | Use a catalogue entry with leading zeros, a slash or a decimal. Check the full number, source and page, including offline after restarting. Refresh a shared manual after a part is removed. Only the current parts should appear under both models. Type a one-digit code. Open the right page in the online Library and again with the manual saved and signal off. |
+| Find a part mentioned in a fault description | Search by the full part number while offline. The first matching part opens the parts page. The fault still opens its own page. Ask the screen reader for each result’s manual, page and visible details. |
 | Filter a shared code to one model | Give two families from the same manufacturer different manuals. From a job, check that only the matching manual appears, even with one hit. A response with a missing or wrong model ID must show no suggested pages. Search again in the unfiltered Library to find both. |
-| Search the library for a fault with the keyboard open | On a small phone at 150% text, open a saved match above the keyboard. Return to the same query and model. Verify the likely causes and visit shortcut return. |
+| Search the library for a fault with the keyboard open | On a small phone at 150% text, open a saved match above the keyboard. Return to the same query and model. Verify the likely causes and visit shortcut return. On Android hide the keyboard with Back and tap Clear search inside the field. Type a second query without tapping the field again. |
 | Start a diagnosis on a unit with no manual. Search for an absent page online | The technician sees the warning before starting and knows whom to ask. Leads and admins can open the web upload form, sign in separately, choose a model and upload a PDF. Check for a pending status before the service makes the manual available. No phone credentials, job or search terms appear in the link. |
 | Choose between two long manuals for one unit | Jump to the same page number in each. A missing page must stay missing. Turn one page either way and return to the original search or reading in one step. |
 | Enlarge a saved diagram with a heading near the top | Check the warning first. Double-tap a line, pinch, pan to each edge, use Zoom in twice from the top, then Fit. Check that all controls are visible and the page footer is unobstructed. |
