@@ -610,6 +610,13 @@ Type answer alongside the original choices or photo action. Restore this
 fallback after reopening the visit offline. Remove it as soon as that step
 is answered. A voice note without a step never triggers the fallback.
 
+If a transcript or a second device answers while the technician is typing,
+stop the old editor. Keep the unsent text selectable beside the recorded
+result for review. Save it as a visit note only on request, while the visit
+still accepts notes. Keep the text available after a failed save. Closing
+the review without saving leaves the recorded answer alone. Do not move
+the response into a new question.
+
 Show the symptom that actually started the diagnosis, including the
 technician’s edits, with the unit and serial in the visit log. Display the
 serial on its own line and let technicians select the number separately.

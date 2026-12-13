@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import wave
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
@@ -122,6 +123,75 @@ def api(method, path, token, body=None, headers=None):
                 raise
             error.close()
             time.sleep(1)
+
+
+def check_delayed_speech(page, context, session_id):
+    step("find a typed alternative when speech is unavailable")
+    page.get_by_test_id("enter-reading").click()
+    for key in "2.1":
+        page.get_by_test_id(f"key-{key}").click()
+    page.get_by_test_id("record-reading").click()
+    expect(page.get_by_test_id("step-title")).to_contain_text("spin freely", timeout=WAIT)
+
+    # The fixture has no speech provider. Submit one second of silence as a
+    # second client would. Its audio remains saved even after the 503.
+    token = page.evaluate("localStorage.getItem('dd.token')")
+    path = f"/v1/sessions/{session_id}"
+    _, session = api("GET", path, token)
+    card = next(e for e in reversed(session["events"]) if e["kind"] == "step_card")
+    clip = BytesIO()
+    with wave.open(clip, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(16000)
+        audio.writeframes(bytes(32000))
+    data = clip.getvalue()
+    _, slot = api("POST", "/v1/uploads", token, {"kind": "audio", "content_type": "audio/wav", "bytes": len(data)})
+    put_object(slot["key"], data, "audio/wav")
+    context.set_offline(True)
+    try:
+        api("POST", path + "/events", token, {
+            "id": "01999724-7596-7707-8a20-fd53f31d5792", "kind": "audio",
+            "payload": {"v": 1, "for_card_seq": card["seq"], "key": slot["key"], "duration_ms": 1000},
+        })
+        raise AssertionError("Expected the missing speech provider to offer typed input")
+    except urllib.error.HTTPError as error:
+        assert error.code == 503 and "typed_input" in json.loads(error.read())["degraded_features"]
+    finally:
+        context.set_offline(False)
+    fallback = page.get_by_test_id("type-answer")
+    expect(fallback).to_be_visible(timeout=WAIT)
+    fallback.scroll_into_view_if_needed()
+    expect(page.get_by_text("Voice answer saved", exact=True)).to_be_visible()
+    expect(page.get_by_test_id("choice-Spins freely")).to_be_visible()
+    shot(page, "07aa-voice")
+    audit(page, "typed response to delayed speech")
+
+    step("keep unsent text as a note after another phone answers")
+    fallback.click()
+    text = "Turns freely but makes a clicking sound"
+    field = page.get_by_test_id("text-answer-input")
+    expect(field).to_be_visible()
+    context.set_offline(True)
+    field.fill(text)
+    try:
+        api("POST", path + "/events", token, {
+            "id": "01999724-7596-7707-8a20-fd53f31d5793", "kind": "answer",
+            "payload": {"v": 1, "for_card_seq": card["seq"], "choice": "Could not check"},
+        })
+    finally:
+        context.set_offline(False)
+    review = page.get_by_test_id("previous-answer")
+    expect(review).to_contain_text(text, timeout=WAIT)
+    expect(review).to_contain_text("Could not check")
+    expect(page.get_by_test_id("text-answer-submit")).to_have_count(0)
+    shot(page, "07ab-changed-answer")
+    audit(page, "unsent typed answer")
+    review.get_by_role("button", name="Save as note", exact=True).click()
+    expect(review).to_have_count(0, timeout=WAIT)
+    expect(page.get_by_test_id("step-title")).to_contain_text("lead technician", timeout=WAIT)
+    expect(fallback).to_have_count(0)
+    return text
 
 
 def change_reading_on_second_phone(page, context, job_id):
@@ -2492,6 +2562,7 @@ def field_day(page, context):
     page.get_by_test_id("retry").click()
     expect(page.get_by_test_id("step-title")).to_be_visible(timeout=WAIT)
     assert page.url.split("/session/")[1].split("?")[0] == old_visit
+    retained_note = check_delayed_speech(page, context, old_visit)
     context.set_offline(True)
     page.get_by_test_id("session-menu").click()
     page.get_by_test_id("menu-abandon").click()
@@ -2517,6 +2588,10 @@ def field_day(page, context):
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, abandoned = api("GET", f"/v1/sessions/{old_visit}", token)
     assert abandoned["status"] == "abandoned"
+    events = abandoned["events"]
+    assert sum(e["kind"] == "audio" for e in events) == 1
+    assert [e["payload"]["choice"] for e in events if e["kind"] == "answer"] == ["Could not check"]
+    assert [e["payload"]["text"] for e in events if e["kind"] == "note"] == [retained_note]
     assert abandoned["equipment_at_start"]["id"] == day["asset"]
     assert sum(item["kind"] == "abandoned" for item in abandoned["events"]) == 1
     page.get_by_role("tab", name="Day").click()

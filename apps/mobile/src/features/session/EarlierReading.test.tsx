@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { EarlierAnswer } from './EarlierAnswer';
 import { EarlierReading, ReadingLookup } from './EarlierReading';
 import type { StepRecord } from './model';
 import type { SavedReadingDraft } from './readingDraftStore';
@@ -32,6 +33,35 @@ const step: StepRecord = {
 };
 
 const button = (name: string) => screen.getByRole('button', { name });
+
+it('keeps the original text selectable after a note save fails and saves only on request', async () => {
+  const close = jest.fn();
+  const save = jest.fn().mockRejectedValueOnce(new Error('storage')).mockResolvedValueOnce(undefined);
+  const text = 'The motor is noisy';
+  await render(<EarlierAnswer step={step} text={text} onClose={close} saveNote={save} />);
+  expect(screen.getByText(text)).toHaveProp('selectable', true);
+  expect(screen.getByText('Step 1 · Fan reading')).toBeVisible();
+  expect(screen.getByText('4.1 µF')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Send answer' })).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  await fireEvent.press(button('Save as note'));
+  expect(screen.getByText(/Couldn’t save the note/)).toBeVisible();
+  expect(screen.getByText(text)).toBeVisible();
+  expect(close).not.toHaveBeenCalled();
+  await fireEvent.press(button('Save as note'));
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenLastCalledWith(text);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('lets a technician review unsent text without posting to an ended visit', async () => {
+  const close = jest.fn();
+  await render(<EarlierAnswer text="Still noisy" onClose={close} />);
+  expect(screen.getByText('Still noisy')).toHaveProp('selectable', true);
+  expect(screen.queryByText('Save as note')).toBeNull();
+  await fireEvent.press(button('View visit'));
+  expect(close).toHaveBeenCalledTimes(1);
+});
 
 it('identifies the selected step and can retry or return to the visit if storage fails', async () => {
   const retry = jest.fn();

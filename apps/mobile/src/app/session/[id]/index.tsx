@@ -21,6 +21,7 @@ import { ProgressFeed } from '@/features/session/ProgressFeed';
 import { ExpectedReading, ReadingInstrument } from '@/features/session/ReadingInstrument';
 import { useReadingDraft } from '@/features/session/readingDraft';
 import { adjustReading, checkReading, maxReadingDigits, parseReading, readingInputText, unitLabel } from '@/features/session/units';
+import { EarlierAnswer } from '@/features/session/EarlierAnswer';
 import { EarlierReading, ReadingLookup } from '@/features/session/EarlierReading';
 import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
 import { StepAnswers } from '@/features/session/StepAnswers';
@@ -108,7 +109,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const correctable = view?.lastAnswer && view.position !== 'closed' ? view.steps.find((step) => step.card.seq === view.lastAnswer?.cardSeq) : undefined;
   const originalAnswer = correctable && (correctable.correctedBy ?? correctable.response);
   const resume = reading === 'resume' || requested !== undefined;
-  const { sheet, setSheet, dismiss: dismissCorrection, camera, setCamera, resuming } = useSessionTools(
+  const { sheet, setSheet, dismiss: dismissCorrection, camera, setCamera, resuming, changeAnswer, earlierAnswer } = useSessionTools(
     card, resume, reviewSeq === undefined ? draft?.cardSeq : undefined,
   );
   const correcting = sheet === 'correct' || sheet === 'correctPad';
@@ -593,9 +594,18 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
             input.change(text, unit);
           }} />
       ) : null}
-      {card && card.kind !== 'test' ? (
+      {earlierAnswer ? (
+        <EarlierAnswer step={view.steps.find(step => step.card.seq === earlierAnswer.step)} text={earlierAnswer.text}
+          onClose={() => setSheet(null)}
+          saveNote={active ? async text => {
+            const result = await live.send({ id: uuidv7(), kind: 'note', payload: { v: 1, text } });
+            if (result.state === 'rejected') throw new Error(result.message);
+            toast(result.state === 'queued' ? visitText.noteSaved : visitText.noteAdded);
+          } : undefined} />
+      ) : card && card.kind !== 'test' ? (
         <TextSheet
           key={`text-${card.seq}`}
+          onChange={changeAnswer}
           visible={sheet === 'text'}
           onClose={() => setSheet(null)}
           title={visitText.yourAnswer}
