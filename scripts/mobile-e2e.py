@@ -175,11 +175,15 @@ def shot(page, name):
         page.screenshot(path=os.path.join(shots, f"{name}.png"))
 
 
+def wait_for_motion(page):
+    page.wait_for_function("document.getAnimations().every(a => a.playState !== 'running')", timeout=5_000)
+
+
 def audit(page, name, *, external_script=False):
     if not axe:
         return
     # Measure settled screens: a half-faded toast or card is not what people read.
-    page.wait_for_function("document.getAnimations().every(a => a.playState !== 'running')", timeout=5_000)
+    wait_for_motion(page)
     if external_script:
         # The web form accepts same-origin scripts only.
         url = base + "/__e2e/axe.js"
@@ -2438,11 +2442,13 @@ def field_day(page, context):
     expect(page.get_by_test_id("reading-sheet")).to_contain_text("Measure the fan side of the run capacitor")
     expect(page.get_by_test_id("reading-value")).to_have_text("—")
     expect(page.get_by_test_id("record-reading")).to_be_disabled()
+    # WebKit can sample different points in the slide for adjacent keys.
+    # Compare their positions only once the sheet is stationary.
+    wait_for_motion(page)
     # The readout and every row are usable together on a 320 × 568 phone.
     expect(page.get_by_test_id("key-sign")).to_be_in_viewport(ratio=1)
     expect(page.get_by_test_id("reading-value")).to_be_in_viewport(ratio=1)
-    # Use layout sizes. During the slide, subtracting transformed coordinates
-    # can give 63.99997 for a 64-point key.
+    # Use layout sizes to avoid subpixel rounding of a 64-point key.
     keys = page.get_by_test_id(re.compile(r"^key-([0-9.]|sign)$")).evaluate_all(
         """keys => keys.map(key => {
             const {x, y} = key.getBoundingClientRect();
