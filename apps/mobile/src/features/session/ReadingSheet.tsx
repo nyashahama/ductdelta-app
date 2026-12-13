@@ -25,7 +25,7 @@ export function EnterReading({ status, open, retry }: {
 }) {
   if (status === 'error') return <>
     <Banner tone="danger" title={draftText.cannotCheck}>{readingText.checkDraftFirst}</Banner>
-    <Button label="Check again" icon="refresh" size="large" block onPress={retry} />
+    <Button label={commonText.checkAgain} icon="refresh" size="large" block onPress={retry} />
   </>;
   const checking = status === 'pending';
   return <Button label={checking ? draftText.checkingReading : readingText.enterReading} disabled={checking}
