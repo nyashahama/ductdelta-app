@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { memo } from 'react';
 import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { FaultCode } from '@/api/schemas';
@@ -14,7 +15,7 @@ export function openPage(id: string) {
   router.push({ pathname: '/page/[id]', params: { id } });
 }
 
-export function ReferenceRow({ id, label, number, icon, detail, source, accessibilityLabel, compact }: {
+export const ReferenceRow = memo(function ReferenceRow({ id, label, number, icon, detail, source, accessibilityLabel, compact }: {
   id: string; label: string; number: number; icon: IconName;
   detail?: string; source?: string; accessibilityLabel?: string; compact: boolean;
 }) {
@@ -40,7 +41,7 @@ export function ReferenceRow({ id, label, number, icon, detail, source, accessib
       <Icon name="arrow-top-right" size={17} tint={color.text.secondary} />
     </PressableScale>
   );
-}
+});
 
 export function FaultCodeRow({ code, compact, brief = false }: { code: FaultCode; compact: boolean; brief?: boolean }) {
   return (
