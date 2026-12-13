@@ -1101,7 +1101,7 @@ paths:
     get:
       tags: [library]
       operationId: prefetchLibrary
-      summary: Pages and fault codes to cache on the device for offline use (UC8)
+      summary: Pages, fault codes and parts to cache on the device for offline use (UC8)
       parameters:
         - name: asset_ids
           in: query
@@ -1117,12 +1117,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [fault_codes, pages]
+                required: [fault_codes, parts, pages]
                 properties:
                   equipment_model_id:
                     description: Current model for a single visible unit. Omitted for a batch or an unmatched unit.
                     $ref: '#/components/schemas/Id'
                   fault_codes: { type: array, items: { $ref: '#/components/schemas/FaultCode' } }
+                  parts: { type: array, items: { $ref: '#/components/schemas/Part' } }
                   pages: { type: array, items: { $ref: '#/components/schemas/Page' } }
 
   /v1/documents:

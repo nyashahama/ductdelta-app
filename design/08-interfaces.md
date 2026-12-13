@@ -146,8 +146,10 @@ model covers the caller's library and omits the ID. The separate diagnosis
 retrieval rules in [brain.md](brain.md#2-retrieval-librarysearch) still apply.
 
 For a single asset, `GET /v1/library/prefetch` returns the visible unit's
-`equipment_model_id` with the pages and codes for that model. Hold the model
-stable during the read. An invisible or unmatched unit returns an empty
+`equipment_model_id` with the pages, fault codes and parts for that model.
+Use the same part number, description and page reference as online search.
+Only include references to pages in this response. Hold the model stable
+during the read. An invisible or unmatched unit returns an empty
 bundle without a model ID. Multi-unit requests retain the combined response.
 
 Back office and I1 pages are HTML under `/admin` and `/app`, built on the same `app`

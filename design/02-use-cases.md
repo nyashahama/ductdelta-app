@@ -104,7 +104,7 @@ Example: given the session concluded "pitted contactor contacts" citing page 88,
 |---|---|
 | Actor | Tech |
 | Inputs | Any mutation made while offline: create job, confirm asset (manual entry), photos, readings, notes, close-out |
-| Rules | Every mutation is queued locally in SQLite with a client-generated ID (plus local photo/audio files) and replayed in order when online (uploading pending blobs via `/v1/uploads` → direct R2 `PUT` before calling `/v1/sync`). The brain does not run offline: a tech can answer the single currently awaited card, attach photos/notes, create jobs/assets, or close a job without a session (UC18), and view pre-fetched pages and fault codes |
+| Rules | Every mutation is queued locally in SQLite with a client-generated ID (plus local photo/audio files) and replayed in order when online (uploading pending blobs via `/v1/uploads` → direct R2 `PUT` before calling `/v1/sync`). The brain does not run offline: a tech can answer the single currently awaited card, attach photos/notes, create jobs/assets, or close a job without a session (UC18), and view pre-fetched pages, fault codes and parts |
 | Result | A banner shows "Offline: N changes waiting"; after sync, "All changes saved" |
 | Failure | A queued item rejected with 4xx (e.g. job closed elsewhere) moves to a "Needs attention" list with the reason, and dependent items on the same `resource_id` are skipped with `424 dependency_failed`; nothing is silently dropped |
 
