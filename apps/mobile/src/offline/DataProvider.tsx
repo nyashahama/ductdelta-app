@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import type { ApiClient } from '@/api/client';
@@ -10,6 +10,7 @@ import { SyncResponseSchema } from '@/api/schemas';
 import { SessionProvider, useSession, type WorkAccount } from '@/auth/session';
 import { commonText, syncText } from '@/messages';
 import { EmptyState, Screen } from '@/ui';
+import { LaunchScreen } from '@/ui/LaunchScreen';
 
 import { Cache, cacheOwnerKey } from './cache';
 import { deleteUnusedCaptures } from './captures';
@@ -122,7 +123,8 @@ async function clearPhone(store: LocalStore, discardFor: WorkAccount | null) {
 type LayerProps = { children: ReactNode; onFailure: () => void };
 
 // The account opens only after SQLite can finish an interrupted sign-out.
-function Accounts({ children, onFailure }: LayerProps) {
+function Accounts({ children, onFailure, onOpen }: LayerProps & { onOpen: () => void }) {
+  useLayoutEffect(onOpen, [onOpen]);
   const db = useSQLiteContext();
   const store = useMemo(() => new LocalStore(db), [db]);
   const queryClient = useQueryClient();
@@ -231,33 +233,38 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
   }, [data, readyFor, userId, refreshProfile]);
 
   const gated = userId !== null && readyFor !== data.outbox;
-  return <DataContext.Provider value={data}>{gated ? null : children}</DataContext.Provider>;
+  return <DataContext.Provider value={data}>{gated ? <LaunchScreen /> : children}</DataContext.Provider>;
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const [failed, setFailed] = useState(false);
+  const [storage, setStorage] = useState<'opening' | 'ready' | 'failed'>('opening');
+  const onOpen = useCallback(() => setStorage('ready'), []);
   const onFailure = useCallback(() => {
     // The provider can report an open error during render.
-    queueMicrotask(() => setFailed(true));
+    queueMicrotask(() => setStorage('failed'));
   }, []);
   useEffect(() => {
     // The navigator that normally dismisses the splash cannot mount yet.
-    if (failed) void SplashScreen.hideAsync().catch(() => undefined);
-  }, [failed]);
-  if (failed) {
+    if (storage === 'failed') void SplashScreen.hideAsync().catch(() => undefined);
+  }, [storage]);
+  if (storage === 'failed') {
     return (
       <Screen>
         <EmptyState icon="database-alert-outline" title={syncText.openFailed}
           message={Platform.OS === 'web'
             ? syncText.allowBrowserStorage
             : syncText.keepApp}
-          actionLabel={commonText.tryAgain} onAction={() => setFailed(false)} />
+          actionLabel={commonText.tryAgain} onAction={() => setStorage('opening')} />
       </Screen>
     );
   }
   return (
-    <SQLiteProvider databaseName="ductdelta.db" onInit={initialize} onError={onFailure}>
-      <Accounts onFailure={onFailure}>{children}</Accounts>
-    </SQLiteProvider>
+    <>
+      {/* SQLiteProvider has no children until its migrations finish. */}
+      {storage === 'opening' ? <LaunchScreen /> : null}
+      <SQLiteProvider databaseName="ductdelta.db" onInit={initialize} onError={onFailure}>
+        <Accounts onFailure={onFailure} onOpen={onOpen}>{children}</Accounts>
+      </SQLiteProvider>
+    </>
   );
 }

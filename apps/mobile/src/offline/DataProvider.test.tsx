@@ -15,6 +15,7 @@ const mockAuth = {
 };
 let mockReachable: (online: boolean) => void;
 let mockDb: SqlDatabase;
+let mockOpening = false;
 let mockOpenFailure = false;
 let mockOnline = false;
 const mockRefreshNetwork = jest.fn(async () => mockOnline);
@@ -46,6 +47,7 @@ jest.mock('react-native-reanimated', () => ({
 jest.mock('expo-sqlite', () => ({
   useSQLiteContext: () => mockDb,
   SQLiteProvider({ children, onError }: { children: ReactNode; onError?: (e: Error) => void }) {
+    if (mockOpening) return null;
     if (mockOpenFailure) {
       onError?.(new Error('Cannot open database'));
       return null;
@@ -196,6 +198,35 @@ it('only checks access after restarting a retired version, without replaying sav
   } finally {
     mockAuth.upgradeRequired = false;
     mockOnline = false;
+  }
+});
+
+it('keeps the launch screen visible before SQLite mounts the account', async () => {
+  mockOpening = true;
+  try {
+    await start();
+    expect(screen.queryByText('Jobs ready')).toBeNull();
+    expect(screen.getByLabelText('DuctDelta Field service')).toBeVisible();
+  } finally {
+    mockOpening = false;
+  }
+});
+
+it('keeps the launch screen until the account can see its own saved work', async () => {
+  mockDb = nodeDatabase();
+  await prepare(mockDb);
+  const ready = Promise.withResolvers<Awaited<ReturnType<Outbox['status']>>>();
+  const status = jest.spyOn(Outbox.prototype, 'status').mockReturnValueOnce(ready.promise);
+  try {
+    await start();
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    expect(screen.queryByText('Jobs ready')).toBeNull();
+    expect(screen.getByLabelText('DuctDelta Field service')).toBeVisible();
+    await act(async () => ready.resolve({ pending: 0, needsAttention: 0, lastSyncedAt: null }));
+    expect(await screen.findByText('Jobs ready')).toBeTruthy();
+    expect(screen.queryByLabelText('DuctDelta Field service')).toBeNull();
+  } finally {
+    status.mockRestore();
   }
 });
 

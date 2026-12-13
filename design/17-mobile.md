@@ -101,6 +101,9 @@ src/app/
   If the server cannot confirm sign-out, say so and point the technician
   to Signed-in devices. An already expired session needs no further action.
   Clear the marker last.
+  Keep the launch screen visible while SQLite opens, the saved account
+  loads and the phone recovers its queue. Never show a blank screen
+  between these checks or a previous technician's jobs.
   If local storage fails to open or recover interrupted writes, dismiss
   the launch screen and offer a retry. Keep the queue and drafts intact.
   Show no visits until recovery and the account check both succeed.

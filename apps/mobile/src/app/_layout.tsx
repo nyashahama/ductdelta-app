@@ -5,7 +5,7 @@ import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, Image, KeyboardAvoidingView, Platform, useWindowDimensions, View } from 'react-native';
+import { AppState, KeyboardAvoidingView, Platform, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -15,6 +15,7 @@ import { commonText, navigationText, profileText } from '@/messages';
 import { DataProvider } from '@/offline/DataProvider';
 import { onlineNow, subscribeNetwork } from '@/offline/network';
 import { color, EmptyState, IconButton, iconFont, Loading, Screen, Text, touch, type } from '@/ui';
+import { LaunchScreen } from '@/ui/LaunchScreen';
 import { ToastProvider } from '@/ui/ToastProvider';
 import { useWorkCalendar, WorkTimeContext } from '@/ui/useWorkTime';
 
@@ -99,14 +100,7 @@ function RootNavigator({ ready }: { ready: boolean }) {
       void SplashScreen.hideAsync().catch(() => undefined);
     }
   }, [loaded]);
-  if (!loaded) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.action.primary }}>
-        <StatusBar style="light" />
-        <Image source={require('../../assets/splash-icon.png')} style={{ width: 210, height: 210 }} accessibilityLabel={navigationText.appLabel} />
-      </View>
-    );
-  }
+  if (!loaded) return <LaunchScreen />;
   if (state.status === 'cleaningUp') return <Loading label={profileText.signingOut} />;
   if (state.status === 'cleanupFailed' || state.status === 'restoreFailed') {
     const leaving = state.status === 'cleanupFailed';
