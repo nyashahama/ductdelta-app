@@ -1,6 +1,8 @@
 import { useState, type RefObject } from 'react';
 import { ActivityIndicator, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
+import { commonText } from '@/messages';
+
 import { IconButton } from './Button';
 import { Icon } from './Icon';
 import { releaseHiddenFocus } from './inputFocus';
@@ -35,7 +37,7 @@ export function SearchField({ input, label, onFocus, onChange, ...props }: Props
         accessibilityLabel={label} placeholderTextColor={color.text.secondary} returnKeyType="search"
         onPress={() => releaseHiddenFocus(focused)}
         onFocus={() => { setFocused(true); onFocus?.(); }} onBlur={() => setFocused(false)} onChangeText={onChange} />
-      {!!props.value && <IconButton icon="close" label="Clear search" onPress={clearSearch} />}
+      {!!props.value && <IconButton icon="close" label={commonText.clearSearch} onPress={clearSearch} />}
     </View>
   );
 }
@@ -48,7 +50,7 @@ export function ResultsHeading({ title, checking, variant, tone }: Pick<TextProp
     <View style={styles.heading}>
       <Text variant={variant} tone={tone} accessibilityRole="header" style={styles.title}>{title}</Text>
       {checking && <ActivityIndicator size="small" color={color.action.primary}
-        accessibilityRole="progressbar" accessibilityLabel="Checking for updates" />}
+        accessibilityRole="progressbar" accessibilityLabel={commonText.checkingForUpdates} />}
     </View>
   );
 }

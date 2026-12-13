@@ -1,3 +1,5 @@
+import { errorText } from '@/messages';
+
 import type { Problem } from './schemas';
 
 /** The server answered with an error status (RFC 9457 problem details). */
@@ -67,67 +69,64 @@ export async function retryShortLimit<T>(send: () => Promise<T>): Promise<T> {
 }
 
 function retryInterval(seconds: number): string {
-  if (seconds < 60) {
-    const rounded = Math.ceil(seconds);
-    return rounded === 1 ? '1 second' : `${rounded} seconds`;
-  }
-  const m = Math.ceil(seconds / 60);
-  return m === 1 ? '1 minute' : `${m} minutes`;
+  return seconds < 60
+    ? errorText.seconds(Math.ceil(seconds))
+    : errorText.minutes(Math.ceil(seconds / 60));
 }
 
 /** Plain-language copy for an error, written for a technician on a roof. */
 export function describeError(error: unknown): string {
   if (error instanceof NetworkError) {
     return error.timedOut
-      ? 'The connection timed out. Check your signal and try again.'
-      : 'No connection. Reconnect and try again.';
+      ? errorText.timedOut
+      : errorText.reconnect;
   }
   if (error instanceof ContractError) {
-    return 'This version of the app could not read the reply. Update the app and try again.';
+    return errorText.unreadable;
   }
   if (!(error instanceof ApiError)) {
-    return 'Something went wrong. Try again.';
+    return errorText.unexpected;
   }
   const fieldMessage = error.problem?.errors?.[0]?.message;
   switch (error.code) {
     case 'validation':
-      return fieldMessage ?? error.problem?.detail ?? 'Check the highlighted details and try again.';
+      return fieldMessage ?? error.problem?.detail ?? errorText.validation;
     case 'invalid_code':
-      return 'That code did not work. Check the latest email and try again.';
+      return errorText.invalidCode;
     case 'unauthenticated':
-      return 'Your session ended. Sign in again.';
+      return errorText.expired;
     case 'forbidden':
-      return 'Your role does not allow this. Ask your lead.';
+      return errorText.forbidden;
     case 'not_found':
-      return 'This record is missing or you no longer have access to it.';
+      return errorText.missing;
     case 'conflict':
-      return error.problem?.detail ?? 'This conflicts with a record that already exists.';
+      return error.problem?.detail ?? errorText.conflict;
     case 'invalid_transition':
-      return 'The diagnosis has moved on since this was sent.';
+      return errorText.movedOn;
     case 'idempotency_mismatch':
-      return 'This change was already sent with different details.';
+      return errorText.differentDetails;
     case 'version_mismatch':
-      return 'Someone else changed this record. Review the latest version and try again.';
+      return errorText.versionChanged;
     case 'too_large':
-      return 'That file is too large to send.';
+      return errorText.fileTooLarge;
     case 'upgrade_required':
-      return 'Update DuctDelta to keep working.';
+      return errorText.upgrade;
     case 'rate_limited':
       if (error.retryAfterSeconds === 0) {
-        return 'Too many attempts. Try again.';
+        return errorText.rateLimit;
       }
       return error.retryAfterSeconds
-        ? `Too many attempts. Try again in ${retryInterval(error.retryAfterSeconds)}.`
-        : 'Too many attempts. Wait a few minutes and try again.';
+        ? errorText.retryIn(retryInterval(error.retryAfterSeconds))
+        : errorText.rateLimitWait;
     case 'storage_pressure':
-      return 'The server cannot accept new files right now. Try again later.';
+      return errorText.filesUnavailable;
     case 'degraded':
       return error.problem?.degraded_features?.includes('typed_input')
-        ? 'Voice transcription is unavailable. You can type instead.'
-        : 'The assistant is unavailable right now.';
+        ? errorText.typeInstead
+        : errorText.assistantUnavailable;
     case 'dependency_failed':
-      return 'An earlier change this depends on was not accepted.';
+      return errorText.dependencyFailed;
     default:
-      return error.status >= 500 ? 'Something went wrong on our side. Try again.' : (error.problem?.detail ?? 'That did not work. Try again.');
+      return error.status >= 500 ? errorText.server : (error.problem?.detail ?? errorText.tryAgain);
   }
 }

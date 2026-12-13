@@ -3,11 +3,13 @@ import type { ReactNode } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { commonText } from '@/messages';
+
 import { IconButton } from './Button';
 import { Text } from './Text';
 import { color } from './tokens';
 
-export function TopBar({ title, onBack, backLabel = 'Back', trailing }: { title: string; onBack?: () => void; backLabel?: string; trailing?: ReactNode }) {
+export function TopBar({ title, onBack, backLabel = commonText.back, trailing }: { title: string; onBack?: () => void; backLabel?: string; trailing?: ReactNode }) {
   const inset = useSafeAreaInsets();
   return (
     <View style={{ paddingTop: inset.top, backgroundColor: color.bg.canvas }}>

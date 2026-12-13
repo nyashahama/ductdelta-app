@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import { timeText } from '@/messages';
+
 export function waitLabel(seconds: number) {
-  return seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`;
+  return seconds < 60 ? timeText.shortSeconds(seconds) : timeText.shortMinutes(Math.ceil(seconds / 60));
 }
 
 // Compare against a deadline since mobile timers can pause in the background.

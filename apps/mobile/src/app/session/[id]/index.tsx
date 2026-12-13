@@ -585,7 +585,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         </ScrollView>}
       </View>
 
-      <DraftExitSheet name="reading" exit={input} />
+      <DraftExitSheet kind="reading" exit={input} />
       {previous && earlier && (
         <EarlierReading key={earlier.savedAt} step={previous} draft={earlier}
           onClose={() => setSheet(null)} discard={review.discard} />

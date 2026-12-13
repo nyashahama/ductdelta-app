@@ -1,3 +1,5 @@
+import { commonText, timeText } from '@/messages';
+
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
@@ -73,20 +75,20 @@ export function workTime(zone: string) {
     const then = Date.parse(iso);
     if (!Number.isFinite(then)) return '';
     const delta = now - then;
-    if (delta < minute) return 'Just now';
-    if (delta < hour) return `${Math.floor(delta / minute)} min ago`;
+    if (delta < minute) return timeText.justNow;
+    if (delta < hour) return timeText.minutesAgo(Math.floor(delta / minute));
     const today = calendarDay(now);
     const visit = calendarDay(then);
     const days = (today - visit) / day;
-    if (days === 0) return `${Math.floor(delta / hour)} h ago`;
-    if (days === 1) return 'Yesterday';
+    if (days === 0) return timeText.hoursAgo(Math.floor(delta / hour));
+    if (days === 1) return timeText.yesterday;
     if (new Date(visit).getUTCFullYear() !== new Date(today).getUTCFullYear()) return date.format(then);
     return days < 6 ? label.format(then) : monthDay.format(then);
   }
 
   function relativeTimeInSentence(iso: string, now = Date.now()) {
     const age = relativeTime(iso, now);
-    return age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age;
+    return age === timeText.justNow || age === timeText.yesterday ? age.toLowerCase() : age;
   }
 
   function calendarDate(value: string, { year = 'auto', now = Date.now() }: { year?: 'auto' | 'always'; now?: number } = {}) {
@@ -126,7 +128,7 @@ export function distinctVisitTimes(visits: VisitTime[], dateTime: ReturnType<typ
   for (const minute of matches(visits, 'minute')) {
     for (const ties of matches(minute, 'second')) {
       ties.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
-      ties.forEach(({ id }, i) => names.set(id, names.get(id) + ' · ' + (i + 1) + ' of ' + ties.length));
+      ties.forEach(({ id }, i) => names.set(id, names.get(id) + ' · ' + commonText.position(i + 1, ties.length)));
     }
   }
   return names;

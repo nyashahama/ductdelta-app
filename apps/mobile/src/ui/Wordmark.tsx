@@ -1,5 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
+import { commonText } from '@/messages';
+
 import { Text } from './Text';
 import { color } from './tokens';
 
@@ -9,7 +11,7 @@ export function Wordmark() {
       <View style={styles.mark}>
         {[0, 1, 2].map((i) => <View key={i} style={styles.stroke} />)}
       </View>
-      <Text variant="title3" chrome>DuctDelta</Text>
+      <Text variant="title3" chrome>{commonText.appName}</Text>
     </View>
   );
 }

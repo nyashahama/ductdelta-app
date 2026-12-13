@@ -9,6 +9,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { commonText } from '@/messages';
+
 import { Button } from './Button';
 import { haptics } from './haptics';
 import { Icon, type IconName } from './Icon';
@@ -52,7 +54,7 @@ export function EmptyState({
 
 export function Loading({ label }: { label?: string }) {
   return (
-    <View style={styles.loading} accessible accessibilityRole="progressbar" accessibilityLabel={label ?? 'Loading'}>
+    <View style={styles.loading} accessible accessibilityRole="progressbar" accessibilityLabel={label ?? commonText.loading}>
       <ActivityIndicator color={color.action.primary} size="large" aria-hidden />
       {label ? (
         <Text variant="callout" tone="secondary">

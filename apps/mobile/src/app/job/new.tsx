@@ -174,7 +174,7 @@ function JobForm({ initial }: { initial: NewJobDraft | null }) {
           );
         })}
       </View>
-      <DraftExitSheet name="job draft" exit={exit} />
+      <DraftExitSheet kind="job" exit={exit} />
       <Sheet visible={confirm} title="Discard this draft?" subtitle="This removes the site choice and issue from this form."
         onClose={() => setConfirm(false)}>
         <Button label="Discard draft" variant="danger" onPress={discard} loading={busy} />

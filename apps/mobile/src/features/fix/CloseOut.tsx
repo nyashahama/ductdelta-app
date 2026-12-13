@@ -162,7 +162,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
           symptom={carriedSymptom ? 'optional' : symptom}
           symptomHint={carriedSymptom ? 'Leave blank to use the diagnosis symptom.' : symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
-      <DraftExitSheet name="repair draft" exit={exit} />
+      <DraftExitSheet kind="repair" exit={exit} />
     </>
   );
 }

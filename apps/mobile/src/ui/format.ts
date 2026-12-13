@@ -1,5 +1,6 @@
 import type { Asset, JobStatus, Outcome, Quantity, SessionStatus, Tenant } from '@/api/schemas';
 import { companyEquivalent, readingInputText, unitLabel } from '@/features/session/units';
+import { commonText, reasonText, statusText } from '@/messages';
 
 import type { ChipTone } from './Chip';
 import type { IconName } from './Icon';
@@ -15,30 +16,35 @@ export function initials(name: string): string {
 export function jobStatusLook(status: JobStatus): { label: string; tone: ChipTone; icon: IconName } {
   switch (status) {
     case 'open':
-      return { label: 'Open', tone: 'brand', icon: 'circle-medium' };
+      return { label: statusText.open, tone: 'brand', icon: 'circle-medium' };
     case 'in_progress':
-      return { label: 'In progress', tone: 'unverified', icon: 'progress-clock' };
+      return { label: statusText.inProgress, tone: 'unverified', icon: 'progress-clock' };
     case 'closed':
-      return { label: 'Closed', tone: 'verified', icon: 'check' };
+      return { label: statusText.closed, tone: 'verified', icon: 'check' };
     case 'cancelled':
-      return { label: 'Cancelled', tone: 'neutral', icon: 'cancel' };
+      return { label: statusText.cancelled, tone: 'neutral', icon: 'cancel' };
   }
 }
 
 export function sessionStatusLabel(status: SessionStatus): string {
-  return { active: 'Diagnosis in progress', concluded: 'Ready to close out', closed: 'Fix recorded', abandoned: 'Diagnosis ended' }[status];
+  return {
+    active: statusText.active,
+    concluded: statusText.concluded,
+    closed: statusText.closedDiagnosis,
+    abandoned: statusText.ended,
+  }[status];
 }
 
 export function outcomeLook(outcome: Outcome | null | undefined): { label: string; tone: ChipTone; icon: IconName } {
   switch (outcome) {
     case 'held':
-      return { label: 'Fix held', tone: 'verified', icon: 'check-decagram' };
+      return { label: statusText.held, tone: 'verified', icon: 'check-decagram' };
     case 'callback':
-      return { label: 'Callback', tone: 'danger', icon: 'undo-variant' };
+      return { label: statusText.callback, tone: 'danger', icon: 'undo-variant' };
     case 'pending':
-      return { label: 'Waiting on outcome', tone: 'neutral', icon: 'timer-sand' };
+      return { label: statusText.pending, tone: 'neutral', icon: 'timer-sand' };
     default:
-      return { label: 'Outcome unknown', tone: 'neutral', icon: 'help-circle-outline' };
+      return { label: statusText.unknown, tone: 'neutral', icon: 'help-circle-outline' };
   }
 }
 
@@ -84,30 +90,30 @@ export function visitUnit(asset: VisitAsset | null | undefined) {
   const modelLabel = model.length > 12 ? model.slice(0, 11).join('') + '…' : model.join('');
   const number = digits.length > 14 ? '…' + digits.slice(-12).join('') : serial;
   return {
-    caption: [modelLabel, `S/N ${number}`].filter(Boolean).join(' · '),
-    spoken: [unit, `Serial number ${serial}`].filter(Boolean).join('. '),
+    caption: [modelLabel, commonText.serialShort(number)].filter(Boolean).join(' · '),
+    spoken: [unit, commonText.serialSpoken(serial)].filter(Boolean).join('. '),
   };
 }
 
 export const skipReasonLabels = {
-  unsafe: 'Not safe to do',
-  no_access: "Can't reach it",
-  no_tool: "Don't have the tool",
-  not_applicable: "Doesn't apply to this unit",
-  other: 'Something else',
+  unsafe: reasonText.unsafe,
+  no_access: reasonText.noAccess,
+  no_tool: reasonText.noTool,
+  not_applicable: reasonText.notApplicable,
+  other: reasonText.other,
 } as const;
 
 export const feedbackReasonLabels = {
-  wrong_unit_type: 'Wrong for this type of unit',
-  already_checked: 'Already checked this',
-  unsafe_suggestion: 'Unsafe suggestion',
-  inaccurate_citation: 'Source does not say that',
-  other: 'Something else',
+  wrong_unit_type: reasonText.wrongUnitType,
+  already_checked: reasonText.checked,
+  unsafe_suggestion: reasonText.unsafeSuggestion,
+  inaccurate_citation: reasonText.inaccurateSource,
+  other: reasonText.other,
 } as const;
 
 export const abandonReasonLabels = {
-  fixed_without_app: 'Fixed it without the app',
-  wrong_asset: 'Wrong unit',
-  escalated: 'Escalated to someone else',
-  other: 'Something else',
+  fixed_without_app: reasonText.fixedIndependently,
+  wrong_asset: reasonText.wrongUnit,
+  escalated: reasonText.escalated,
+  other: reasonText.other,
 } as const;

@@ -3,6 +3,8 @@ import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView,
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { commonText } from '@/messages';
+
 import { IconButton } from './Button';
 import { Text } from './Text';
 import { color, radius, space } from './tokens';
@@ -86,7 +88,7 @@ export function Sheet({
         keyboardVerticalOffset={space.sm - bottom}>
         <View style={[styles.fill, (expanded || short) && { paddingTop: insets.top }]}
           onLayout={({ nativeEvent }) => setConstrained(nativeEvent.layout.height < 420)}>
-          <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+          <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={commonText.close} />
           <View
             testID={testID}
             style={[
@@ -106,7 +108,7 @@ export function Sheet({
                 </Text>
                 {short ? null : description}
               </View>
-              <IconButton icon="close" label="Close sheet" onPress={onClose} tone="tinted" />
+              <IconButton icon="close" label={commonText.closeSheet} onPress={onClose} tone="tinted" />
             </View>
             <ScrollView
               ref={body}
