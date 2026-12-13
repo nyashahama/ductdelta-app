@@ -1149,8 +1149,11 @@ catalogue match until the equipment is checked again on save.
 If a directory lookup times out, is limited or returns a server error,
 offer locally saved matches. Label their origin, use a neutral card for
 saved details and keep the selection controls within thumb reach.
-Let technicians retry the full list online. A denied request must never
-use that fallback.
+Let technicians retry the full list online. After the server denies a
+directory request, keep that directory hidden in the current session
+until another live read succeeds. Changing the search, typing a unit
+label, losing signal or a failed retry must not restore the saved list.
+This does not remove a technician’s work on an authorised visit.
 
 Keep the search box still when the keyboard opens. Dismiss the previous
 input before choosing a site, taking a fault photo or reviewing a handoff.

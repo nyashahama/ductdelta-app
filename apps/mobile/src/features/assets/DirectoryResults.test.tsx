@@ -2,11 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
-import { NetworkError } from '@/api/errors';
+import { ApiError, NetworkError } from '@/api/errors';
 
 import { DirectoryResults } from './DirectoryResults';
 
 let mockOnline = false;
+jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ user: { id: 'tech' } }) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-reanimated', () => ({
@@ -106,4 +107,33 @@ it('rereads saved matches after a site changes on the phone', async () => {
   await search('');
   expect(await screen.findByText('New site')).toBeVisible();
   expect(screen.queryByText('Saved 1')).toBeNull();
+});
+
+it.each(['assets', 'sites'] as const)('keeps a refused %s directory hidden offline until a successful reply', async name => {
+  mockOnline = true;
+  const { fetchPage, readSaved, search } = await openDirectory(name);
+  const denied = new ApiError(403, { code: 'forbidden' });
+  fetchPage.mockRejectedValueOnce(denied);
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry full list' }));
+  expect(await screen.findByText(/Your role does not allow this/)).toBeVisible();
+  expect(screen.queryByText('Saved 1')).toBeNull();
+  mockOnline = false;
+  await search('');
+  await search('76');
+  expect(await screen.findByText(/Your role does not allow this/)).toBeVisible();
+  expect(screen.queryByText('Saved 76')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(readSaved).toHaveBeenCalledTimes(1);
+
+  fetchPage.mockRejectedValueOnce(new NetworkError('Dropped'));
+  mockOnline = true;
+  await search('76');
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.queryByText('Saved 76')).toBeNull();
+  expect(readSaved).toHaveBeenCalledTimes(1);
+  await fireEvent.press(retry);
+  expect(await screen.findByText('Live')).toBeVisible();
+  mockOnline = false;
+  await search('76');
+  expect(await screen.findByText('Saved 76')).toBeVisible();
 });

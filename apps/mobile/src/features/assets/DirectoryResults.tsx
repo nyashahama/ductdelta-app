@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { describeError, NetworkError, retryableRead } from '@/api/errors';
 import { cachedRead, type Cached } from '@/offline/cache';
+import { useListAccess } from '@/offline/useListAccess';
 import { useOnline } from '@/offline/network';
 import { Button, color, space, Text } from '@/ui';
 import { useDebounced } from '@/ui/useDebounced';
@@ -41,18 +42,19 @@ function SavedRows<T extends { id: string }>({ items, label, render }: {
 
 export function DirectoryResults<T extends { id: string }>({ name, visible, search, fetchPage, readSaved, remember, render }: Props<T>) {
   const online = useOnline();
+  const access = useListAccess(['directory', name]);
   const term = useDebounced(search.trim(), 250);
   const label = name === 'sites' ? 'sites' : 'units';
   const settled = term === search.trim();
   const query = useInfiniteQuery({
     queryKey: [name, 'lookup', term, online],
-    enabled: visible && settled,
+    enabled: visible && settled && (online || !access.refusal),
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }): Promise<Cached<Page<T>>> => {
       if (!online) return (await readSaved(term)) ?? { items: [] };
       return cachedRead(
-        () => fetchPage(term, pageParam, signal),
-        () => pageParam ? Promise.resolve(null) : readSaved(term),
+        () => access.read(signal, () => fetchPage(term, pageParam, signal)),
+        () => pageParam || access.refusal ? Promise.resolve(null) : readSaved(term),
         page => remember(page.items),
         'directory',
       );
@@ -64,10 +66,14 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
     retry: false,
   });
 
+  if (!online && access.refusal) {
+    return <Text variant="callout" tone="danger">{describeError(access.refusal)}</Text>;
+  }
   if (!settled || query.isPending || query.isRefetching) {
     return <ActivityIndicator color={color.action.primary} accessibilityLabel={`Finding ${label}`} />;
   }
-  const pages = query.isError && !retryableRead(query.error) ? [] : query.data?.pages ?? [];
+  const error = access.refusal ?? query.error;
+  const pages = error && !retryableRead(error) ? [] : query.data?.pages ?? [];
   const saved = !online || !!pages[0]?._offline;
   const items = new Map(pages.flatMap(page => page.items.map(item => [item.id, item] as const)));
   return (
@@ -77,12 +83,12 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
           <Text variant="subhead" tone="secondary" accessibilityRole="header" style={styles.scope}>
             {`${online ? '' : 'Offline · '}Saved ${label}`}
           </Text>
-          {online && !query.error && (
+          {online && !error && (
             <Button label="Retry full list" variant="quiet" onPress={() => void query.refetch()} />
           )}
         </View>
       )}
-      {!query.error && !items.size && (
+      {!error && !items.size && (
         <Text variant="callout" tone="secondary">
           {term ? `No ${saved ? 'saved ' : ''}${label} match “${term}”.` : `No ${saved ? 'saved ' : ''}${label} yet.`}
           {!online ? ' Reconnect to search the full list.' : null}
@@ -90,10 +96,10 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
       )}
       {saved ? <SavedRows key={term} items={[...items.values()]} label={label} render={render} /> :
         Array.from(items.values(), item => <Fragment key={item.id}>{render(item)}</Fragment>)}
-      {query.error ? (
+      {error ? (
         <>
           <Text variant="callout" tone="danger">
-            {query.error instanceof NetworkError ? `Could not load ${label}. Check your connection.` : describeError(query.error)}
+            {error instanceof NetworkError ? `Could not load ${label}. Check your connection.` : describeError(error)}
           </Text>
           <Button label="Try again" variant="ghost" icon="refresh" onPress={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} />
         </>
