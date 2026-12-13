@@ -1074,6 +1074,10 @@ Before Back discards a changed symptom, photo or attached recording, let
 the technician keep editing or discard the changes. An unchanged screen
 closes directly. Never interrupt a confirmed start, a recovered start or
 completion of a manual report with this warning.
+While sending fault photos, show the current photo and total. Stop sending
+or Back cancels the upload and returns to editing with all attachments.
+A late upload reply must not start a diagnosis or interfere with a later
+attempt. Once the start request is sent, wait for its result.
 If the technician edits the symptom and then chooses Close without diagnosis, carry the
 edited text into the manual repair draft for that job and unit, including
 offline. Ask before replacing different text in a saved draft. Retain the

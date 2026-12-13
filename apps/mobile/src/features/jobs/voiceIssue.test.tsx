@@ -36,7 +36,12 @@ jest.mock('@/api/endpoints', () => ({
   transcribeSymptom: (...args: unknown[]) => mockTranscript(...args),
 }));
 jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({ view: { job: mockJob } }) }));
-jest.mock('@/features/capture/FramedCamera', () => ({ FramedCamera: () => null }));
+jest.mock('@/features/capture/FramedCamera', () => {
+  const { Button } = jest.requireActual('react-native');
+  const photo = { localUri: 'file:///issue.jpg', localRef: 'local://issue', previewUri: 'file:///issue.jpg' };
+  return { FramedCamera: ({ onCaptured }: { onCaptured: (value: typeof photo) => void }) =>
+    <Button title="Take test photo" onPress={() => onCaptured(photo)} /> };
+});
 jest.mock('@/features/capture/useTemporaryPhotos', () => ({ useTemporaryPhotos: jest.fn() }));
 jest.mock('@/features/capture/photo', () => ({ uploadNow: (...args: unknown[]) => mockUpload(...args) }));
 jest.mock('@/features/session/TalkButton', () => {
@@ -114,6 +119,32 @@ it('only protects the visible issue and removes the warning when the text is res
   expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(true);
   await fireEvent.changeText(screen.getByTestId('symptom'), mockJob.reported_fault);
   expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
+});
+
+it('can stop sending a photo without losing the issue or applying a late upload reply to the retry', async () => {
+  let first!: (key: string) => void;
+  let next!: (key: string) => void;
+  mockUpload.mockReturnValueOnce(new Promise(resolve => { first = resolve; }))
+    .mockReturnValueOnce(new Promise(resolve => { next = resolve; }));
+  await render(<StartDiagnosis />);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Rattling in the afternoon');
+  await fireEvent.press(screen.getByLabelText('Add photo'));
+  await fireEvent.press(screen.getByText('Take test photo'));
+  await fireEvent.press(screen.getByTestId('start-session'));
+  const signal = mockUpload.mock.calls[0][2];
+  expect(signal.aborted).toBe(false);
+  await fireEvent.press(screen.getByText('Stop sending photos'));
+  expect(signal.aborted).toBe(true);
+  expect(screen.getByDisplayValue('Rattling in the afternoon')).toBeEnabled();
+  expect(screen.getByLabelText('Remove photo')).toBeEnabled();
+  await fireEvent.press(screen.getByTestId('start-session'));
+  await act(async () => first('cancelled'));
+  expect(mockStart).not.toHaveBeenCalled();
+  expect(screen.getByText('Stop sending photos')).toBeEnabled();
+  await act(async () => next('retry'));
+  expect(mockStart).toHaveBeenCalledTimes(1);
+  expect(mockStart.mock.calls[0][1]).toMatchObject({ symptom: 'Rattling in the afternoon', photo_keys: ['retry'] });
+  expect(mockReplace).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the full site beside the symptom when large text limits the navigation title', async () => {

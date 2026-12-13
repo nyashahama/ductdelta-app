@@ -2176,6 +2176,20 @@ def field_day(page, context):
     page.get_by_role("button", name="Keep editing", exact=True).click()
     expect(page.get_by_test_id("symptom")).to_have_value(confirmed_issue)
     expect(page.get_by_role("button", name="Remove photo", exact=True)).to_have_count(2)
+    step("stop a delayed upload and retry with both original photos")
+    upload_url = base + "/v1/uploads"
+    held = []
+    page.route(upload_url, lambda route: held.append(route), times=1)
+    with page.expect_request(upload_url, timeout=WAIT):
+        page.get_by_test_id("start-session").click()
+    expect(page.get_by_text("Sending photo 1 of 2", exact=True)).to_be_visible()
+    stop = page.get_by_role("button", name="Stop sending photos", exact=True)
+    expect(stop).to_be_in_viewport(ratio=0.99)
+    shot(page, "09a-sending")
+    stop.click()
+    expect(page.get_by_test_id("symptom")).to_have_value(confirmed_issue)
+    expect(page.get_by_role("button", name="Remove photo", exact=True)).to_have_count(2)
+    expect(page.get_by_test_id("start-session")).to_be_enabled()
     page.get_by_test_id("start-session").click()
     page.wait_for_timeout(500)
     shot(page, "10-thinking")

@@ -47,6 +47,8 @@ export default function StartDiagnosis() {
 
   const [conflict, setConflict] = useState(false);
   const active = useRef<AbortController | null>(null);
+  const uploading = useRef<AbortController | null>(null);
+  const [photoNumber, setPhotoNumber] = useState(1);
   const [confirmed, setConfirmed] = useState<string | null>(null);
   const { query, view, blocked } = useJobScreen(id, stage === 'idle' ? 'start' : undefined);
   useEffect(() => () => active.current?.abort(), []);
@@ -62,6 +64,7 @@ export default function StartDiagnosis() {
   const protect = focused && !!view && !unitChanged && !leaving && (edited || stage !== 'idle');
   const allowExit = usePreventRemove(protect, ({ repeat }) => {
     if (camera) return setCamera(false);
+    if (uploading.current) return stopPhotos();
     if (active.current) {
       toast(stage === 'opening' ? 'Saving the symptom. Wait for confirmation.' : 'Starting the diagnosis. Wait for confirmation.', 'info');
       return;
@@ -70,6 +73,18 @@ export default function StartDiagnosis() {
     Keyboard.dismiss();
     setExit({ repeat });
   });
+
+  // Cancelling only applies to uploads. Once the start request is sent, a
+  // lost reply may still mean that the next check exists on the server.
+  function stopPhotos() {
+    const current = uploading.current;
+    if (!current || current !== active.current) return;
+    uploading.current = null;
+    active.current = null;
+    current.abort();
+    setStage('idle');
+    toast('Upload stopped. Your photos are still here.', 'info');
+  }
 
   function openSession(sessionId: string) {
     setLeaving(true);
@@ -111,12 +126,15 @@ export default function StartDiagnosis() {
     setError(null);
     let submitted = false;
     try {
-      setStage('photos');
       const keys: string[] = [];
       for (const photo of photos) {
+        uploading.current = controller;
+        setPhotoNumber(keys.length + 1);
+        setStage('photos');
         keys.push(await uploadNow(api, photo, controller.signal));
         if (controller.signal.aborted) return;
       }
+      uploading.current = null;
       setStage('starting');
       submitted = true;
       const position = await startSession(api, {
@@ -164,8 +182,11 @@ export default function StartDiagnosis() {
       }
       haptics.error();
     } finally {
-      active.current = null;
-      if (!controller.signal.aborted) setStage('idle');
+      if (active.current === controller) {
+        uploading.current = null;
+        active.current = null;
+        if (!controller.signal.aborted) setStage('idle');
+      }
     }
   }
 
@@ -208,15 +229,20 @@ export default function StartDiagnosis() {
       <Stack.Screen options={{ title: narrow && asset?.site_name ? 'Confirm issue' : asset?.site_name ?? 'Start diagnosis' }} />
       <Screen
         topInset={false}
-        secondaryAction={asset ? <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'} loading={stage === 'opening'} onPress={() => void manualReport()} /> : null}
+        secondaryAction={stage === 'photos' ? (
+          <Button label="Stop sending photos" variant="secondary" block onPress={stopPhotos} />
+        ) : asset ? (
+          <Button label="Close without diagnosis" variant="quiet" block disabled={stage !== 'idle'}
+            loading={stage === 'opening'} onPress={() => void manualReport()} />
+        ) : null}
         footer={
           <Button
-            label={stage === 'photos' ? 'Sending photos' : stage === 'starting' ? 'Finding a check' : narrow ? 'Find first check' : 'Find the first check'}
-            iconRight="arrow-right"
+            label={stage === 'photos' ? `Sending photo ${photoNumber} of ${photos.length}` : stage === 'starting' ? 'Finding a check' : narrow ? 'Find first check' : 'Find the first check'}
+            iconRight={stage === 'photos' ? undefined : 'arrow-right'}
             size="large"
             block
-            loading={stage === 'photos' || stage === 'starting'}
-            disabled={!text.trim() || !online || stage === 'opening'}
+            loading={stage === 'starting'}
+            disabled={!text.trim() || !online || stage !== 'idle'}
             onPress={start}
             testID="start-session"
           />
