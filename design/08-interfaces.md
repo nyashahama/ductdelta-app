@@ -129,6 +129,11 @@ started. A corrected job can point at another unit. Omit this field for
 older sessions with no original label, even if a later generation captured
 equipment details. Keep the rest of the model input private.
 
+`POST /v1/sessions/{id}/abandon` and its sync result keep the session fields
+at the top level. Include the same original unit when available and the
+confirmed `abandoned` event in `event`, including on an exact retry.
+The phone can now save the reason without fetching the whole transcript.
+
 `GET /v1/sessions/{id}/events/{event}/photos/{number}` returns an oriented
 JPEG or PNG with camera metadata removed. Number photos from 1, in the
 order of the symptom photos. A separate photo event has just photo 1.

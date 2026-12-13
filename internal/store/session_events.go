@@ -48,6 +48,12 @@ func (s *Sessions) Append(ctx context.Context, p auth.Principal, id domain.Sessi
 		if err != nil {
 			return err
 		}
+		if event.Kind == domain.EventAbandoned {
+			row.EquipmentAtStart, err = sessionEquipmentAtStart(ctx, tx, p.TenantID, id)
+			if err != nil {
+				return err
+			}
+		}
 		if existing != nil {
 			result = SessionChange{StoredSession: row.StoredSession, Event: existing}
 			return nil
@@ -222,6 +228,7 @@ func appendEvent(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row ses
 		result.State.Status, result.State.Awaiting = row.Status, nil
 	}
 	result.ID, result.JobID, result.CreatedAt = row.ID, row.JobID, row.CreatedAt
+	result.EquipmentAtStart = row.EquipmentAtStart
 	result.Status, result.StepCount = result.State.Status, result.State.StepNumber
 	clearLease := event.Kind == domain.EventStepCard || event.Kind == domain.EventError || event.Kind == domain.EventAbandoned
 	stateJSON, err := json.Marshal(result.State)

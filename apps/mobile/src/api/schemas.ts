@@ -246,7 +246,22 @@ export const SessionEventSchema = z.object({
   created_at: timestamp,
 });
 
-export const SessionWithEventsSchema = SessionSchema.extend({
+const SessionLogSchema = SessionSchema.extend({
+  equipment_at_start: AssetSchema.pick({ id: true, manufacturer_text: true, model_text: true, serial: true }).optional(),
+});
+
+export const AbandonReceiptSchema = SessionLogSchema.extend({
+  // Earlier servers returned only the session header.
+  event: SessionEventSchema.extend({
+    kind: z.literal('abandoned'),
+    actor: z.literal('tech'),
+    seq: z.number().int().min(2),
+  }).optional(),
+}).transform(({ event, equipment_at_start, ...session }) => ({
+  session, event, equipment: equipment_at_start, card: undefined,
+}));
+
+export const SessionWithEventsSchema = SessionLogSchema.extend({
   events: z.array(SessionEventSchema),
 });
 

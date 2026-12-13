@@ -880,8 +880,11 @@ must not pull the technician away from another visit. Until the server
 confirms, show “Ending diagnosis” on Day
 and on the job. When offline, pair that status with Waiting to send.
 Keep Back visible without a second notice over the job header.
-The acknowledgement is the abandoned session itself. Keep
-its known events and match the session and job before clearing the queue.
+The acknowledgement is the abandoned session itself. Keep its known
+events and match the session and job before clearing the queue. When the
+reply includes an end event, verify the ID, author, sequence, reason and note.
+Save it once with the original equipment label. Keep both when an older
+response arrives later. Accept older servers that only send the session.
 Restore job actions once the server confirms or refuses the change.
 A lead or admin can see team jobs. Only the assignee gets a shortcut to
 continue a diagnosis or close the job. A refused job opens the change that

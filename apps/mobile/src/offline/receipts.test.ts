@@ -481,6 +481,46 @@ it('retires only the matching unfinished repair after abandoning a diagnosis or 
   expect(await cache.getMeta(repairDraftKey('alex', 'job', 'other'))).toEqual({ notes: 'unfinished' });
 });
 
+const equipment = { id: 'a', manufacturer_text: 'Example', model_text: 'AR48', serial: 'OLD-123' };
+const endVisit = {
+  resourceId: 's', path: '/v1/sessions/s/abandon',
+  body: { event_id: 'end', reason: 'escalated', note: 'Lead on the way' },
+};
+const ending = { id: 'end', kind: 'abandoned', seq: 2, actor: 'tech', created_at: now,
+  payload: { v: 1, reason: 'escalated', note: 'Lead on the way' } };
+
+it('keeps one confirmed ending and original serial without another fetch, even after a late event receipt', async () => {
+  const { cache, client, outbox, replay } = await setup();
+  await cache.put('cached_sessions', 's', session);
+  await cache.put('cached_jobs', 'j', { ...job, session, asset_id: 'replacement' });
+  const receipt = { ...session, events: null, status: 'abandoned', equipment_at_start: equipment, event: ending };
+  const expected = { status: 'abandoned', equipment_at_start: equipment, events: [...session.events, ending] };
+  for (let i = 0; i < 2; i++) {
+    const reopened = await replay(endVisit, receipt);
+    expect(await reopened.get('cached_sessions', 's')).toMatchObject(expected);
+    expect(client.getQueryData(['session', 's'])).toMatchObject(expected);
+    expect(await reopened.get('cached_jobs', 'j')).toMatchObject({ asset_id: 'replacement', session: { status: 'abandoned' } });
+    expect(await outbox.all()).toEqual([]);
+  }
+  await replay({ resourceId: 's', path: '/v1/sessions/s/events', body: { id: 'before' } },
+    { session, event: session.events[0], position: 'pending' });
+  expect(await cache.get('cached_sessions', 's')).toMatchObject(expected);
+});
+
+it.each([
+  { id: 'someone-else' }, { actor_user_id: 'other' }, { kind: 'note' }, { seq: 1 },
+  { payload: { v: 1, reason: 'other' } }, { payload: { v: 1, reason: 'escalated', note: 'Other visit' } },
+])(
+  'keeps the end request when the server sends a different ending %o', async changed => {
+    const { cache, replay, outbox } = await setup();
+    await cache.put('cached_sessions', 's', session);
+    await replay(endVisit, { ...session, status: 'abandoned', event: { ...ending, ...changed } });
+    await outbox.recover();
+    expect(await outbox.pending(1)).toMatchObject([{ id: 'change', path: endVisit.path }]);
+    expect(await cache.get('cached_sessions', 's')).toMatchObject(session);
+  },
+);
+
 it('keeps the end request queued if the server answers for a different session or one that is still active', async () => {
   for (const invalid of [session, { ...session, id: 'wrong', status: 'abandoned' }]) {
     const { cache, outbox, replay } = await setup();

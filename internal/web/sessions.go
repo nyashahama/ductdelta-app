@@ -239,8 +239,13 @@ func (s sessionRoutes) appendThen(w http.ResponseWriter, r *http.Request, p auth
 		return err
 	}
 	if abandon {
+		// Preserve the session-shaped reply for older phones. The terminal
+		// event lets an offline client keep the reason without another read.
 		result.StoredSession.Events = nil
-		return writeSessionJSON(w, http.StatusOK, result.StoredSession)
+		return writeSessionJSON(w, http.StatusOK, struct {
+			app.DiagnosisSession
+			Event *domain.Event `json:"event"`
+		}{result.StoredSession, result.Event})
 	}
 	return writePosition(w, result)
 }

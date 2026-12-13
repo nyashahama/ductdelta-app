@@ -2,7 +2,7 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 
 import { ContractError } from '@/api/errors';
 import {
-  AssetSchema, FixRecordSchema, JobSchema, SessionPositionSchema, SessionSchema, SiteSchema,
+  AbandonReceiptSchema, AssetSchema, FixRecordSchema, JobSchema, SessionPositionSchema, SiteSchema,
   type AssetDetail, type Job, type JobDetail, type SessionWithEvents, type Site, type SyncResult,
 } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
@@ -163,14 +163,21 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
       await saveJob({ ...old, ...job, asset }, !target);
     }
   } else if (resource === 'sessions') {
-    // Abandon returns the session itself, without a next position or events.
-    const { session: received, event, card } = action === 'abandon'
-      ? { session: SessionSchema.parse(result.body), event: undefined, card: undefined }
-      : SessionPositionSchema.parse(result.body);
-    if (action === 'abandon' && received.status !== 'abandoned') throw invalid();
+    const ending = action === 'abandon' ? AbandonReceiptSchema.parse(result.body) : null;
+    const { session: received, event, card } = ending ?? SessionPositionSchema.parse(result.body);
+    if (ending && received.status !== 'abandoned') throw invalid();
     if (received.id !== (target ?? row.resource_id)) throw invalid();
     const old = await read<SessionWithEvents>(db, 'cached_sessions', received.id);
     if (old && old.job_id !== received.job_id) throw invalid();
+    if (ending?.event) {
+      const confirmed = ending.event;
+      const sent = parseBody(row);
+      const collision = old?.events.some(e =>
+        (e.seq === confirmed.seq && e.id !== confirmed.id) || (e.id === confirmed.id && e.seq !== confirmed.seq));
+      if (collision || confirmed.id !== sent.event_id ||
+          (confirmed.actor_user_id ?? userId) !== userId ||
+          confirmed.payload.reason !== sent.reason || confirmed.payload.note !== sent.note) throw invalid();
+    }
     const job = await read<JobDetail>(db, 'cached_jobs', received.job_id);
     // A second phone may have ended this diagnosis while the reply was in
     // flight. Keep the accepted event without restoring the old controls.
@@ -179,7 +186,8 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     const session = ended ? { ...received, status: ended.status, step_count: ended.step_count ?? received.step_count } : received;
     const fromServer = event ? [event] : [];
     const events = mergeEvents(fromServer, mergeEvents(old?.events ?? [], card ? [cardEvent(card)] : []));
-    await put('cached_sessions', 'session', { ...session, events });
+    const equipment = ending?.equipment ?? old?.equipment_at_start;
+    await put('cached_sessions', 'session', { ...session, events, equipment_at_start: equipment });
     if (session.status === 'abandoned' || session.status === 'closed') {
       await clearReading(session.id);
       await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [repairDraftKey(userId, 'session', session.id)]);
