@@ -78,7 +78,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "DuctDelta records your description of an issue or a voice answer and sends it for transcription. You can also type.",
+          "microphonePermission": "DuctDelta records issues, voice notes and answers and sends them for transcription. You can also type.",
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": false
         }
@@ -93,7 +93,8 @@
       "expo-image",
       "expo-font",
       "expo-asset",
-      "expo-status-bar"
+      "expo-status-bar",
+      "./plugins/withOptionalHardware"
     ]
   }
 }

@@ -30,8 +30,11 @@ revision, device, OS, network conditions and result of each run.
    `DUCTDELTA_RELEASE=1 pnpm exec expo config --type public` and
    `pnpm exec expo install --check`. Check the app ID, version and permission
    descriptions. Inspect the final merged Android manifest and iOS permissions.
-   Check for camera and microphone access. Verify that the app does not ask
-   for location, biometric access or broad device storage. Native libraries
+   Check for camera and microphone access. Use `aapt dump badging` on
+   the release APK. Camera, autofocus, microphone and Wi-Fi must be
+   optional. Test typing, choosing a saved photo and syncing over mobile
+   data with capture unavailable. Verify that the app does not ask for
+   location, biometric access or broad device storage. Native libraries
    can add permissions during packaging. Use an in-place upgrade to keep local data.
 4. From the repository root, run `just check`, `just mobile-check` and
    `just mobile-e2e`. The [CI job](../.github/workflows/ci.yml) lists the

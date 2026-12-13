@@ -170,6 +170,8 @@ src/app/
   current query and retries up to twice, after one and two seconds.
   Longer limits display the requested wait.
 - **Permissions (`app.json` config plugins):**
+  - On Android keep the camera, autofocus, microphone and Wi-Fi optional.
+    A technician can type, choose saved photos and sync over mobile data.
   - Camera (`expo-camera`): nameplate & equipment photos.
   - Microphone (`expo-audio`): hold and release to send or tap to record
     hands-free. Wait for a completed tap or a deliberate hold before asking
