@@ -876,6 +876,7 @@ def review_refused_report(page, context, replacement):
     assert "Airflow" not in page.url
     page.get_by_test_id("fix-root-cause").fill("Loose grille")
     page.get_by_role("button", name="Keep job open").click()
+    expect(symptom).to_be_visible(timeout=WAIT)
     expect(symptom).to_have_value("Airflow weak at reception")
     revised = "Airflow weak at the reception grille"
     symptom.fill(revised)

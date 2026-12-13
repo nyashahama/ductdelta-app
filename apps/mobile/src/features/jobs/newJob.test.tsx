@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import NewJob from '@/app/job/new';
+import { dispatch, isBlocked, reportBlockedBack } from '@/features/draftNavigation.testutil';
 import { Cache } from '@/offline/cache';
 import { cacheOwnerKey, prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
@@ -9,15 +10,13 @@ import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 const mockId = '01999724-7596-7707-8a20-fd53f31d5999';
 let mockCache: Cache;
 
-const mockGuard = jest.fn();
-const mockAllow = jest.fn();
 const mockSubmit = jest.fn();
 const mockToast = jest.fn();
 const mockReplace = jest.fn();
 let mockOnline = true;
 jest.mock('expo-router', () => ({
   router: { replace: (route: unknown) => mockReplace(route) }, useIsFocused: () => true,
-  usePreventRemove: (active: boolean, request: unknown) => { mockGuard(active, request); return mockAllow; },
+  ...jest.requireActual('../draftNavigation.testutil').routerHooks,
 }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => mockId }));
 jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ user: { id: 'tech' } }) }));
@@ -91,22 +90,20 @@ it('keeps the text after a failed write and recovers the saved copy without crea
 it('intercepts Back until the issue is durable or the technician chooses to leave it', async () => {
   await openForm();
   const field = screen.getByTestId('reported-fault');
-  const repeat = jest.fn();
-  const guard = () => mockGuard.mock.calls.at(-1)!;
   await fireEvent.changeText(field, 'Rear unit leaks');
   await screen.findByText('Draft saved on this phone');
   jest.spyOn(mockCache, 'saveNewJobDraft').mockRejectedValueOnce(new Error('disk full'));
   await fireEvent.changeText(field, 'Rear unit leaks on floor 7');
   await screen.findByRole('button', { name: /Draft not saved.*Retry/ });
-  expect(guard()?.[0]).toBe(true);
-  await act(async () => guard()[1]({ repeat }));
+  expect(isBlocked()).toBe(true);
+  await act(async () => reportBlockedBack());
   await fireEvent.press(screen.getByText('Keep editing'));
   expect(field).toHaveDisplayValue('Rear unit leaks on floor 7');
-  expect(repeat).not.toHaveBeenCalled();
-  await act(async () => guard()[1]({ repeat }));
+  expect(dispatch).not.toHaveBeenCalled();
+  await act(async () => reportBlockedBack());
   await fireEvent.press(screen.getByText('Leave without saving'));
-  expect(repeat).toHaveBeenCalledTimes(1);
-  expect(guard()[0]).toBe(false);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(isBlocked()).toBe(false);
   expect(await mockCache.newJobDraft()).toMatchObject({ fault: 'Rear unit leaks' });
   expect(mockSubmit).not.toHaveBeenCalled();
 });
