@@ -12,6 +12,8 @@ import { Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Scre
 
 import { pickPhoto, preparePhoto, type CapturedPhoto } from './photo';
 
+type PreviewStatus = 'opening' | 'slow' | 'ready' | 'failed';
+
 type Props = {
   title: string;
   hint: string;
@@ -36,13 +38,27 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const busy = source !== null;
   const visible = focused && foreground && source !== 'library';
   const refreshOnReturn = useRef(false);
-  const [ready, setReady] = useState(false);
-  const [mountFailed, setMountFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const [{ attempt, status }, setPreview] = useState<{ attempt: number; status: PreviewStatus }>({ attempt: 0, status: 'opening' });
+  const ready = status === 'ready';
+  const restart = () => setPreview(current => ({ attempt: current.attempt + 1, status: 'opening' }));
+  // A previous camera may finish opening after its replacement mounts.
+  const updatePreview = useCallback((next: PreviewStatus) => {
+    setPreview(current => {
+      if (current.attempt !== attempt || current.status === next) return current;
+      if (next === 'slow' && current.status !== 'opening') return current;
+      return { attempt, status: next };
+    });
+  }, [attempt]);
   const attachCamera = useCallback((instance: CameraView | null) => {
     camera.current = instance;
-    if (!instance) setReady(false);
-  }, []);
+    if (!instance) updatePreview('opening');
+  }, [updatePreview]);
+  useEffect(() => {
+    if (!visible || !permission?.granted || status !== 'opening') return;
+    // Some drivers start a stream without delivering a frame or an error.
+    const timer = setTimeout(() => updatePreview('slow'), 8000);
+    return () => clearTimeout(timer);
+  }, [visible, permission?.granted, status, updatePreview]);
   const [torch, setTorch] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
@@ -93,7 +109,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     // Some Android pickers leave the activity visible. Release the camera
     // before opening the picker and while decoding the selected image.
     if (from === 'library') {
-      setReady(false);
+      restart();
       setTorch(false);
     }
     setError(null);
@@ -221,8 +237,8 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         facing="back"
         enableTorch={torch}
         animateShutter={false}
-        onCameraReady={() => { setMountFailed(false); setReady(true); }}
-        onMountError={() => { setReady(false); setMountFailed(true); }}
+        onCameraReady={() => updatePreview('ready')}
+        onMountError={() => updatePreview('failed')}
       />}
       {nameplate ? (
         <View style={styles.nameplateGuide} pointerEvents="none">
@@ -247,10 +263,12 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       {visible && !ready && (
         <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="box-none">
           <View style={styles.preparing}>
-            {mountFailed ? (
+            {status === 'failed' || status === 'slow' ? (
               <>
-                <Text tone="inverse" align="center">Camera unavailable</Text>
-                <Button label="Try camera again" onPress={() => { setMountFailed(false); setAttempt(n => n + 1); }} />
+                <Text accessibilityLiveRegion="polite" tone="inverse" align="center">
+                  {status === 'failed' ? 'Camera unavailable' : 'Still waiting for a picture'}
+                </Text>
+                <Button label="Try camera again" onPress={restart} />
               </>
             ) : (
               <>

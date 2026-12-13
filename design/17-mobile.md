@@ -993,6 +993,9 @@ taken by the technician are submitted as evidence.
 Retain camera alternatives when access is denied. Recheck access on return
 from system settings. Explain when the camera is still opening. Allow a
 retry in place on failure and keep Photos and manual entry available.
+If no preview arrives within eight seconds, offer the same retry. A late
+first frame can still make the shutter available. After a retry, only the
+new camera can enable the shutter or report an error.
 Release the camera and torch while choosing a saved photo. Wait for
 the camera to be ready again if the picker is cancelled. Keep camera
 controls clear of the device privacy indicator. Place text and controls

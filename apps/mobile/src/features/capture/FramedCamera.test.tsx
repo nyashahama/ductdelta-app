@@ -47,6 +47,54 @@ it('explains a slow camera, keeps alternatives available and retries a failed st
   expect(screen.getByText('Fit the label')).toBeVisible();
 });
 
+it('lets the technician retry a silent camera without enabling an older preview', async () => {
+  jest.useFakeTimers();
+  try {
+    mockPermission.mockReturnValue({ granted: true, canAskAgain: true });
+    const captured = jest.fn();
+    await render(<FramedCamera title="Fault photo" hint="Show the display" onCaptured={captured} onClose={jest.fn()} />);
+    const first = screen.getByTestId('preview');
+    const lateReady = first.props.onCameraReady;
+    const lateError = first.props.onMountError;
+    const advance = async (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    await advance(7999);
+    expect(screen.getByText('Opening camera…')).toBeVisible();
+    await advance(1);
+    expect(screen.getByTestId('shutter')).toBeDisabled();
+    expect(screen.getByLabelText('Photos')).toBeEnabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try camera again' }));
+    expect(screen.getByTestId('preview')).not.toBe(first);
+    await act(async () => { lateReady(); });
+    expect(screen.getByText('Opening camera…')).toBeVisible();
+    expect(screen.getByTestId('shutter')).toBeDisabled();
+    await fireEvent(screen.getByTestId('preview'), 'cameraReady');
+    await act(async () => { lateError(); });
+    await advance(9000);
+    expect(screen.getByTestId('shutter')).toBeEnabled();
+    expect(screen.queryByText('Try camera again')).toBeNull();
+    expect(captured).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('accepts a late first frame if the technician has not restarted the camera', async () => {
+  jest.useFakeTimers();
+  try {
+    mockPermission.mockReturnValue({ granted: true, canAskAgain: true });
+    await render(<FramedCamera title="Scan" layout="nameplate" hint="Fit the label"
+      onManual={jest.fn()} onCaptured={jest.fn()} onClose={jest.fn()} />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(8500); });
+    expect(screen.getByTestId('manual-entry')).toBeEnabled();
+    expect(screen.getByText('Try camera again')).toBeVisible();
+    await fireEvent(screen.getByTestId('preview'), 'cameraReady');
+    expect(screen.getByTestId('shutter')).toBeEnabled();
+    expect(screen.queryByText('Try camera again')).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('offers another photo or a written note when a selected photo cannot be read', async () => {
   const manual = jest.fn();
   const confirm = jest.fn();
