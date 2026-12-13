@@ -284,6 +284,40 @@ it('rolls the cache and deletion back together when local storage fails', async 
   expect(await outbox.status()).toEqual({ pending: 1, needsAttention: 0, lastSyncedAt: null });
 });
 
+it.each([{ ...job, id: 'mismatch' }, { id: 'j' }])(
+  'applies a separate job after an unreadable confirmation for the first one: %p', async invalid => {
+    const { cache, client, outbox } = await setup();
+    const other = { ...job, id: 'other' };
+    const sent: string[][] = [];
+    const engine = new SyncEngine({
+      outbox, isOnline: () => true, schedule: () => () => undefined,
+      transport: {
+        createUpload: jest.fn(), put: jest.fn(),
+        sync: async rows => {
+          sent.push(rows.map(row => row.id));
+          return rows.map(row => ({
+            id: row.id, status: 201, body: row.id === other.id ? other : sent.length === 1 ? invalid : job,
+          }));
+        },
+      },
+      saveResult: (db, row, result) => saveReceipt(client, 'alex', db, row, result),
+    });
+    for (const { id } of [job, other]) {
+      await outbox.enqueue({ id, resourceId: id, method: 'POST', path: '/v1/jobs', body: { id } });
+    }
+    await engine.trigger('start');
+    expect(await cache.get('cached_jobs', job.id)).toBeNull();
+    expect(await cache.get('cached_jobs', other.id)).toMatchObject(other);
+    expect(client.getQueryData(['job', other.id])).toMatchObject(other);
+    expect(await outbox.pending(2)).toMatchObject([{ id: job.id, attempts: 1 }]);
+    expect(engine.snapshot()).toMatchObject({ phase: 'backoff', pending: 1, needsAttention: 0 });
+    await engine.trigger('manual');
+    expect(sent).toEqual([[job.id, other.id], [job.id]]);
+    expect(await cache.get('cached_jobs', job.id)).toMatchObject(job);
+    expect(await outbox.all()).toEqual([]);
+  },
+);
+
 it('does not drop the original mutation on a malformed or mismatched success receipt', async () => {
   const { cache, outbox, replay } = await setup();
   await replay({}, { ...job, id: 'wrong' });

@@ -5,6 +5,8 @@
  * network or server errors. One run at a time. Every mutation is written to the
  * outbox before it is sent, so nothing a technician enters is lost.
  */
+import { ZodError } from 'zod';
+
 import { ApiError, ContractError, describeError, NetworkError, SaveInProgressError } from '@/api/errors';
 import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
 import { syncText } from '@/messages';
@@ -494,20 +496,32 @@ export class SyncEngine {
     const byId = receiptsById(results);
     const delayed = new Map<string, string>();
     let retryError: ApiError | NetworkError | undefined;
+    const keepUnconfirmed = async (row: OutboxRow) => {
+      await outbox.retryLater([row.id], null, unconfirmed);
+      delayed.set(row.resource_id, unconfirmed);
+      retryError ??= new NetworkError('Missing or ambiguous result in sync reply');
+    };
     for (const row of batch) {
       if (this.paused) return 'stop';
       const result = byId.get(row.id);
       if (!result) {
-        await outbox.retryLater([row.id], null, unconfirmed);
-        delayed.set(row.resource_id, unconfirmed);
-        retryError ??= new NetworkError('Missing or ambiguous result in sync reply');
+        await keepUnconfirmed(row);
         continue;
       }
       if (result.status >= 200 && result.status < 300) {
         let publish: (() => void) | undefined;
-        const files = await outbox.complete(row.id, async db => {
-          publish = await this.deps.saveResult?.(db, row, result);
-        });
+        let files: string[];
+        try {
+          files = await outbox.complete(row.id, async db => {
+            publish = await this.deps.saveResult?.(db, row, result);
+          });
+        } catch (error) {
+          // A bad receipt rolls back just this change. Storage failures still
+          // interrupt the batch and recover all remaining sends together.
+          if (!(error instanceof ContractError || error instanceof ZodError)) throw error;
+          await keepUnconfirmed(row);
+          continue;
+        }
         if (files.length > 0) {
           this.deps.onFilesReleased?.(files);
         }
