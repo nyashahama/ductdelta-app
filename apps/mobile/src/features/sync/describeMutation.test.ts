@@ -1,6 +1,6 @@
 import type { OutboxRow } from '@/offline/outbox';
 
-import { canRetry, describeMutation, describeProblem, readableFields, reportFields, serverMessage } from './describeMutation';
+import { canRetry, describeMutation, describeProblem, readableFields, reportFields, serverCopy, serverMessage } from './describeMutation';
 
 function row(overrides: Partial<OutboxRow>): OutboxRow {
   return {
@@ -75,12 +75,51 @@ describe('refused cancellations', () => {
   });
 });
 
-describe('describeProblem', () => {
-  it('distinguishes a duplicate serial from another unit creation conflict', () => {
-    const duplicate = row({ path: '/v1/assets', last_status_code: 409, server_current: '{"serial":"AC23"}' });
+describe('matching job and unit conflicts', () => {
+  const current = {
+    id: 'existing', site_id: 'store', site_name: 'West Laundry', site_version: 7, version: 2, has_manuals: true,
+    manufacturer_text: 'Aurora', model_text: 'AR-48', serial: 'Ac23', voltage: '208 V',
+    nameplate_photo_key: 'tenant/private/plate.jpeg', operator_only: 'Never show this',
+  };
+  const duplicate = row({ path: '/v1/assets', last_status_code: 409, server_current: JSON.stringify(current),
+    body_json: JSON.stringify({ manufacturer_text: '  AURORA ', serial: 'Ac23', model_text: 'AR-45' }) });
+
+  it('compares the existing model and site using the same manufacturer and exact serial as identification', () => {
     expect(describeProblem(duplicate)).toMatch(/serial number.*already on file/);
-    expect(describeProblem({ ...duplicate, server_current: null })).not.toContain('serial number');
+    const fields = readableFields(serverCopy(duplicate), s => s);
+    expect(fields).toContainEqual(['Site name', 'West Laundry']);
+    expect(fields).toContainEqual(['Serial', 'Ac23']);
+    expect(JSON.stringify(fields)).toContain('AR-48');
+    expect(JSON.stringify(fields)).not.toMatch(/private|Never show|Site version|Has manuals|store|existing/);
   });
+
+  it.each([
+    { serial: 'AC23' }, { serial: null }, { manufacturer_text: 'Aurora Plus' },
+    { manufacturer_text: null }, { site_name: ['Mixed'] },
+  ])('withholds unrelated or damaged unit information %j', change => {
+    const refused = { ...duplicate, server_current: JSON.stringify({ ...current, ...change }) };
+    expect(serverCopy(refused)).toBeNull();
+    expect(describeProblem(refused)).not.toMatch(/already on file/);
+  });
+
+  it('withholds the server copy if the local identifiers are missing or access was refused', () => {
+    for (const change of [{ body_json: '{}' }, { body_json: 'not json' }, { last_status_code: 403 }, { server_current: 'unreadable' }]) {
+      expect(serverCopy({ ...duplicate, ...change })).toBeNull();
+      expect(describeProblem({ ...duplicate, ...change })).not.toMatch(/already on file/);
+    }
+  });
+
+  it('only compares job edits with the requested job and ignores metadata and unexpected fields', () => {
+    const change = row({ method: 'PATCH', path: '/v1/jobs/r1', last_status_code: 412,
+      server_current: JSON.stringify({ id: 'r1', reported_fault: 'Fan noisy', version: 7, private: 'Hidden' }) });
+    expect(readableFields(serverCopy(change), s => s)).toEqual([['Reported fault', 'Fan noisy']]);
+    expect(serverCopy({ ...change, resource_id: 'other' })).toBeNull();
+    expect(serverCopy({ ...change, last_status_code: 403 })).toBeNull();
+    expect(serverCopy({ ...change, server_current: '{"id":"different","reported_fault":"Other job"}' })).toBeNull();
+  });
+});
+
+describe('describeProblem', () => {
 
   it('explains conflicts, dependencies and refusals in plain words', () => {
     expect(describeProblem(row({ last_status_code: 412 }))).toMatch(/changed on the server/);

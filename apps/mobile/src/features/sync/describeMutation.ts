@@ -1,4 +1,5 @@
-import { QuantitySchema, RepairConflictSchema } from '@/api/schemas';
+import { AssetSchema, JobSchema, QuantitySchema, RepairConflictSchema } from '@/api/schemas';
+import { sameUnit } from '@/features/assets/identification';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { abandonReasonLabels, feedbackReasonLabels, quantityText, skipReasonLabels } from '@/ui/format';
 
@@ -90,17 +91,36 @@ export function repairConflict(row: OutboxRow) {
   }
 }
 
+// Conflicts may include a complete server record. Only show fields the
+// technician can compare, and only when the record matches the request.
+const existingUnit = AssetSchema.pick({
+  manufacturer_text: true, model_text: true, serial: true, site_name: true, site_address: true,
+  refrigerant: true, voltage: true, installed_on: true, nameplate_photo_key: true,
+});
+const changedJob = JobSchema.pick({
+  id: true, reported_fault: true, status: true, external_ref: true, opened_at: true, closed_at: true,
+}).partial({ status: true, opened_at: true });
+
 export function serverCopy(row: OutboxRow): unknown {
-  if (row.path.endsWith('/close')) return null;
-  if (!row.server_current) return null;
-  const cancel = row.path.endsWith('/cancel');
+  if (!row.server_current || row.status !== 'needs_attention' ||
+      (row.last_status_code !== 409 && row.last_status_code !== 412)) return null;
+  let current: unknown;
   try {
-    const current: unknown = JSON.parse(row.server_current);
-    if (cancel && (!cancellationJob(row) || record(current).id !== row.resource_id)) return null;
-    return current;
+    current = JSON.parse(row.server_current);
   } catch {
-    return cancel ? null : row.server_current;
+    return null;
   }
+  if (row.path === '/v1/assets' && row.method === 'POST' && row.last_status_code === 409) {
+    const unit = existingUnit.safeParse(current);
+    const body = parseBody(row);
+    return unit.success && sameUnit(unit.data, text(body.manufacturer_text) ?? '', text(body.serial) ?? '')
+      ? unit.data : null;
+  }
+  if (cancellationJob(row) || (row.method === 'PATCH' && row.path === `/v1/jobs/${row.resource_id}`)) {
+    const job = changedJob.safeParse(current);
+    if (job.success && row.resource_id && job.data.id === row.resource_id) return job.data;
+  }
+  return null;
 }
 
 function cancellationDetail(row: OutboxRow): string | null {
@@ -165,8 +185,10 @@ export function describeProblem(row: OutboxRow): string {
       if (cancellationJob(row)) {
         return 'The job changed before your cancellation arrived. Discard this request before cancelling again. The job stays unchanged.';
       }
-      if (row.path === '/v1/assets' && row.last_status_code === 409 && row.server_current) {
-        return 'A unit with this manufacturer and serial number is already on file. Check the site below. Copy any pending report before dropping changes, then choose the existing unit on the job.';
+      if (row.path === '/v1/assets' && row.method === 'POST' && row.last_status_code === 409) {
+        return serverCopy(row)
+          ? 'A unit with this manufacturer and serial number is already on file. Compare the details below. Copy any pending report before discarding changes, then choose the existing unit on the job.'
+          : 'The server could not accept this unit. Check the manufacturer and serial number before trying again.';
       }
       if (row.last_error?.startsWith('invalid_transition:') && row.path?.endsWith('/events') &&
           row.body_json && parseBody({ body_json: row.body_json }).kind === 'correction') {

@@ -1301,7 +1301,13 @@ screen. Flag an uncertain read or a different model before confirmation.
 Only explicit confirmation may link it.
 Keep the technician’s edits when returning to the form. A failed lookup
 must not block offline work. The server enforces uniqueness on sync. For a
-duplicate, show the saved unit and explain how to preserve a queued report.
+duplicate, compare the returned manufacturer and exact serial against
+the queued entry before showing another site's details. Show only unit
+and site fields the technician can compare. Explain how to preserve a
+queued report. A missing or mismatched record is not evidence of a
+duplicate. For a rejected job edit, only show comparable fields from
+the same job on a version conflict. Omit internal metadata and never
+display unreadable server data as plain text.
 
 From a job, diagnosis or unit, Service manual opens the matching model only.
 Back returns to the originating screen. Never substitute another model if the
