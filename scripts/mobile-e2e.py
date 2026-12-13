@@ -1679,7 +1679,7 @@ def field_day(page, context):
     with page.expect_response(library_reply("003-420")) as numeric_part:
         library_field.fill("003-420")
     assert numeric_part.value.json()["parts"][0]["part_number"] == "003-420"
-    part = page.get_by_role("button", name="003-420, page 6", exact=True)
+    part = page.get_by_role("button", name="003-420, AR-48 Service Manual, page 6, Inlet sensor", exact=True)
     expect(part).to_be_visible(timeout=WAIT)
     shot(page, "03a-part-number")
     context.set_offline(True)
@@ -1705,7 +1705,7 @@ def field_day(page, context):
     context.set_offline(True)
     expect(saved_code).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("button", name=re.compile("^Fault code ")).first).to_have_accessible_name(
-        "Fault code 7: Inlet sensor fault"
+        "Fault code 7: Inlet sensor fault, AR-48 Service Manual, page 3, Likely: Sensor connection"
     )
     shot(page, "03a-one-digit")
     digit.click()

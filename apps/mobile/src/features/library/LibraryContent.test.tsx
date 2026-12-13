@@ -164,7 +164,7 @@ it('opens the saved page from a part whose number is missing in the page text', 
     </QueryClientProvider>
   );
   await fireEvent.changeText(screen.getByTestId('library-search'), '003-420');
-  const result = await screen.findByRole('button', { name: '003-420, page 6' });
+  const result = await screen.findByRole('button', { name: '003-420, AR-48, page 6, Inlet sensor' });
   expect(screen.getByText('Inlet sensor')).toBeVisible();
   await fireEvent.press(result);
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'catalogue' } });
@@ -190,7 +190,7 @@ it('keeps a saved fault actionable above the keyboard and restores its details w
   );
   const view = await render(library());
   await fireEvent.changeText(screen.getByTestId('library-search'), 'E7');
-  const code = await screen.findByRole('button', { name: 'Fault code E7: Outdoor fan overload' });
+  const code = await screen.findByRole('button', { name: 'Fault code E7: Outdoor fan overload, AR-48, page 3' });
   expect(screen.getByText('1 saved match')).toBeVisible();
   expect(screen.queryByText('Likely: Fan motor')).toBeNull();
   await fireEvent.press(code);
@@ -199,6 +199,7 @@ it('keeps a saved fault actionable above the keyboard and restores its details w
   await view.rerender(library());
   expect(screen.getByText('1 saved match')).toBeVisible();
   expect(screen.getByText('Likely: Fan motor')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Fault code E7: Outdoor fan overload, AR-48, page 3, Likely: Fan motor' })).toBeVisible();
   expect(screen.getByText('Aurora Comfort AR-48')).toBeVisible();
 });
 
@@ -397,7 +398,7 @@ it('opens a one-character fault code on the requested model online and from a sa
   mockOnline = false;
   await view.rerender(manual());
   expect(await screen.findByText('1 saved match')).toBeVisible();
-  await fireEvent.press(screen.getByRole('button', { name: 'Fault code 7: Sensor fault' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Fault code 7: Sensor fault, Walkair WT, page 22' }));
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'alarm' } });
 });
 

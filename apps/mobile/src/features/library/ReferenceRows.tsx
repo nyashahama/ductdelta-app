@@ -43,23 +43,29 @@ export const ReferenceRow = memo(function ReferenceRow({ id, label, number, icon
   );
 });
 
+function sourceLabel(title: string, item: Part | FaultCode, detail?: string) {
+  return [title, item.document_title, `page ${item.page_number}`, detail].filter(Boolean).join(', ');
+}
+
 export function PartRow({ part, compact }: { part: Part; compact: boolean }) {
   return (
     <ReferenceRow compact={compact} id={part.page_id} label={part.part_number} number={part.page_number}
+      accessibilityLabel={sourceLabel(part.part_number, part, part.description)}
       source={part.document_title} detail={part.description} icon="layers-outline" />
   );
 }
 
 export function FaultCodeRow({ code, compact, brief = false }: { code: FaultCode; compact: boolean; brief?: boolean }) {
+  const detail = !brief && code.probable_causes.length ? `Likely: ${code.probable_causes.join(', ')}` : undefined;
   return (
     <ReferenceRow
       compact={compact}
       id={code.page_id}
       label={`${code.code} · ${code.meaning}`}
-      accessibilityLabel={`Fault code ${code.code}: ${code.meaning}`}
+      accessibilityLabel={sourceLabel(`Fault code ${code.code}: ${code.meaning}`, code, detail)}
       number={code.page_number}
       source={code.document_title}
-      detail={!brief && code.probable_causes.length ? `Likely: ${code.probable_causes.join(', ')}` : undefined}
+      detail={detail}
       icon="alert-outline"
     />
   );

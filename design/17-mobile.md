@@ -1300,6 +1300,9 @@ codes, 20 parts and 20 matching pages per batch. Indicate when more are
 available. Search part numbers and descriptions even where the page text
 omits the number. Put exact part numbers before partial part matches.
 Show the description and open the cited page as in live search.
+For parts and fault codes, include the manual title and page number in
+the button's accessible name. Announce the part description or the
+visible likely causes along with the result.
 Check that each downloaded part belongs to the referenced document and
 page before replacing the saved index. Keep previously saved text and
 scans on upgrade. Refresh the index at the next automatic download.
