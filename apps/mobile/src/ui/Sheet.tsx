@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -48,22 +48,29 @@ export function Sheet({
   const short = constrained || height < 650 || (height < 740 && fontScale > 1.2);
   const description = subtitle ? <Text variant="callout" tone="secondary">{subtitle}</Text> : null;
 
+  const pendingFocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useLayoutEffect(() => () => clearTimeout(pendingFocus.current), [visible, focusOnShow]);
+
   function shown() {
+    if (!visible) return;
     const field = focusOnShow?.current;
     if (Platform.OS !== 'android') {
       field?.focus();
       return;
     }
-    // The Android dialog can report onShow before its window has focus.
-    // Let it draw before asking the keyboard to serve this particular field.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (field) {
+    if (field) {
+      // Android can focus the field before the dialog owns the keyboard,
+      // even two frames after onShow. Allow the window handoff to finish.
+      clearTimeout(pendingFocus.current);
+      pendingFocus.current = setTimeout(() => {
         if (focusOnShow?.current === field) field.focus();
-      } else {
-        // Android can scroll past the first steps to a selectable note
-        // during layout. Keep later keyboard and accessibility scrolling.
-        body.current?.scrollTo({ y: 0, animated: false });
-      }
+      }, 160);
+      return;
+    }
+    // Android can scroll past the first steps to a selectable note
+    // during layout. Keep later keyboard and accessibility scrolling.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      body.current?.scrollTo({ y: 0, animated: false });
     }));
   }
 

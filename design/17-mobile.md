@@ -1057,7 +1057,9 @@ result above the keyboard. On Android, keep the stack above the keyboard even wh
 the system draws the activity edge to edge. Adjust sheets separately
 because they use their own window. Focus a typed answer, a note or a
 model search when its sheet opens so the keyboard appears without a
-second tap. On short screens, scroll the explanation with the sheet body
+second tap. On Android, let the new window take over before requesting
+the keyboard. Cancel the request when the sheet closes or the field
+changes. On short screens, scroll the explanation with the sheet body
 and give the focused field and submit button priority above the keyboard.
 When a short phone screen or large text leaves too little room to type,
 restore the second footer action when the keyboard closes.
