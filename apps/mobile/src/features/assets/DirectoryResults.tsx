@@ -14,7 +14,7 @@ type Props<T> = {
   name: 'sites' | 'assets';
   visible: boolean;
   search: string;
-  fetchPage: (term: string, cursor: string | null) => Promise<Page<T>>;
+  fetchPage: (term: string, cursor: string | null, signal: AbortSignal) => Promise<Page<T>>;
   readSaved: (term: string) => Promise<Cached<Page<T>> | null>;
   remember: (items: T[]) => Promise<void>;
   render: (item: T) => ReactNode;
@@ -43,25 +43,28 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
   const online = useOnline();
   const term = useDebounced(search.trim(), 250);
   const label = name === 'sites' ? 'sites' : 'units';
+  const settled = term === search.trim();
   const query = useInfiniteQuery({
     queryKey: [name, 'lookup', term, online],
-    enabled: visible,
+    enabled: visible && settled,
     initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }): Promise<Cached<Page<T>>> => {
+    queryFn: async ({ pageParam, signal }): Promise<Cached<Page<T>>> => {
       if (!online) return (await readSaved(term)) ?? { items: [] };
       return cachedRead(
-        () => fetchPage(term, pageParam),
+        () => fetchPage(term, pageParam, signal),
         () => pageParam ? Promise.resolve(null) : readSaved(term),
         page => remember(page.items),
         'directory',
       );
     },
     getNextPageParam: page => page.next_cursor || undefined,
-    staleTime: 30_000,
+    // Dispatch can move a unit or change its address between two searches.
+    staleTime: 0,
+    gcTime: 0,
     retry: false,
   });
 
-  if (term !== search.trim() || query.isPending) {
+  if (!settled || query.isPending || query.isRefetching) {
     return <ActivityIndicator color={color.action.primary} accessibilityLabel={`Finding ${label}`} />;
   }
   const pages = query.isError && !retryableRead(query.error) ? [] : query.data?.pages ?? [];
@@ -75,7 +78,7 @@ export function DirectoryResults<T extends { id: string }>({ name, visible, sear
             {`${online ? '' : 'Offline · '}Saved ${label}`}
           </Text>
           {online && !query.error && (
-            <Button label="Retry full list" variant="quiet" loading={query.isRefetching} onPress={() => void query.refetch()} />
+            <Button label="Retry full list" variant="quiet" onPress={() => void query.refetch()} />
           )}
         </View>
       )}

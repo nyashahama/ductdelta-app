@@ -33,7 +33,7 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
       <SearchField input={field} label="Search units" value={q} onChange={setQ} placeholder="Site or serial" maxLength={equipmentSearchLimit} testID="asset-search" />
       {!q && !keyboardOpen ? <Text variant="footnote" tone="secondary">Search by site, address, make, model or serial.</Text> : null}
       <DirectoryResults<Asset> name="assets" visible={visible} search={q}
-        fetchPage={(term, cursor) => listAssets(api, { q: term || undefined, cursor })}
+        fetchPage={(term, cursor, signal) => listAssets(api, { q: term || undefined, cursor }, signal)}
         readSaved={term => cache.savedAssets(term)}
         remember={items => cache.rememberDirectory('assets', items)}
         render={asset => (

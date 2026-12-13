@@ -117,7 +117,7 @@ export function SitePicker({ value, onChange, onClear, primary = false, disabled
           <>
             <SearchField input={input} label="Search sites" value={q} onChange={setQ} placeholder="Name or address" maxLength={200} testID="site-search" />
             <DirectoryResults<Site> name="sites" visible={open} search={q}
-              fetchPage={(term, cursor) => listSites(api, term || undefined, cursor)}
+              fetchPage={(term, cursor, signal) => listSites(api, term || undefined, cursor, signal)}
               readSaved={term => cache.savedSites(term)}
               remember={items => cache.rememberDirectory('sites', items)}
               render={site => (

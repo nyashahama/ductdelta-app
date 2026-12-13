@@ -95,9 +95,10 @@ export const listDevices = (api: ApiClient, signal?: AbortSignal) =>
 export const revokeDevice = (api: ApiClient, id: string) =>
   api.request('DELETE', `/v1/auth/sessions/${id}`, { schema: empty });
 
-export const listSites = (api: ApiClient, q?: string, cursor?: string | null) => api.get('/v1/sites', pageOf(SiteSchema), { query: { q, cursor, limit: 50 } });
-export const listAssets = (api: ApiClient, query: { site_id?: string; q?: string; cursor?: string | null }) =>
-  api.get('/v1/assets', pageOf(AssetSchema), { query: { ...query, limit: 50 } });
+export const listSites = (api: ApiClient, q?: string, cursor?: string | null, signal?: AbortSignal) =>
+  api.get('/v1/sites', pageOf(SiteSchema), { query: { q, cursor, limit: 50 }, signal });
+export const listAssets = (api: ApiClient, query: { site_id?: string; q?: string; cursor?: string | null }, signal?: AbortSignal) =>
+  api.get('/v1/assets', pageOf(AssetSchema), { query: { ...query, limit: 50 }, signal });
 export const findUnit = (api: ApiClient, manufacturer: string, serial: string, signal: AbortSignal) =>
   api.get('/v1/assets', pageOf(AssetSchema), { query: { manufacturer, serial, limit: 1 }, signal, timeoutMs: 3_500 });
 export const getAsset = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/assets/${id}`, AssetDetailSchema, { signal });

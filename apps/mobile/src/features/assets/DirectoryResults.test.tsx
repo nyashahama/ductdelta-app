@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import { NetworkError } from '@/api/errors';
@@ -51,7 +51,7 @@ it('shows saved units in batches and finds a serial beyond the first batch', asy
   await fireEvent.press(screen.getByRole('button', { name: 'More units' }));
   expect(screen.getByText('Saved 76')).toBeVisible();
   expect(screen.queryByText('More units')).toBeNull();
-  expect(readSaved).toHaveBeenCalledTimes(2);
+  expect(readSaved.mock.calls).toEqual([[''], ['76'], ['']]);
   expect(fetchPage).not.toHaveBeenCalled();
   await search('Saved');
   expect(await screen.findByText('Saved 1')).toBeVisible();
@@ -73,4 +73,37 @@ it('can browse saved sites during an outage then retry the live list', async () 
   expect(screen.queryByText('Saved 1')).toBeNull();
   expect(screen.queryByText('Retry full list')).toBeNull();
   expect(screen.queryByRole('header', { name: 'Saved sites' })).toBeNull();
+});
+
+it.each(['assets', 'sites'] as const)('refreshes a repeated %s search before offering the previous address', async name => {
+  mockOnline = true;
+  const { fetchPage, search } = await openDirectory(name);
+  fetchPage.mockResolvedValueOnce({ items: [{ id: 'West entrance' }] });
+  await search('North');
+  expect(await screen.findByText('West entrance')).toBeVisible();
+  await search('South');
+  expect(await screen.findByText('Live')).toBeVisible();
+  let finish!: () => void;
+  const waiting = new Promise<void>(resolve => { finish = resolve; });
+  fetchPage.mockImplementationOnce(async () => {
+    await waiting;
+    return { items: [{ id: 'East entrance' }] };
+  });
+  await search('North');
+  await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(4));
+  expect(screen.queryByText('West entrance')).toBeNull();
+  expect(screen.queryByText('Live')).toBeNull();
+  finish();
+  expect(await screen.findByText('East entrance')).toBeVisible();
+});
+
+it('rereads saved matches after a site changes on the phone', async () => {
+  mockOnline = false;
+  const { readSaved, search } = await openDirectory('sites');
+  await search('76');
+  expect(await screen.findByText('Saved 76')).toBeVisible();
+  readSaved.mockResolvedValueOnce({ items: [{ id: 'New site' }], _offline: { savedAt: '2026-12-13T05:00:00Z' } });
+  await search('');
+  expect(await screen.findByText('New site')).toBeVisible();
+  expect(screen.queryByText('Saved 1')).toBeNull();
 });

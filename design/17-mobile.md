@@ -1120,9 +1120,11 @@ The site and unit pickers search the full directory online and can load the
 next 50 results. When showing saved choices, search the whole saved
 directory and show 50 matches at a time. More sites or More units reveals
 the next group without another read. Start with the first group for a new
-query. Offline, label the limited search clearly. Keep the latest
-200 results for each picker, plus equipment and sites from saved job or
-unit details. Match a unit by site name, address, manufacturer, model or
+query. Check the current directory again when a search repeats. Do not
+offer the earlier location while checking. If the phone is offline,
+read the latest saved choices again and label the limited search clearly.
+Keep the latest 200 results for each picker, plus equipment and sites
+from saved job or unit details. Match a unit by site name, address, manufacturer, model or
 serial. Keep the serial and street visible when choosing between units.
 On a narrow phone or at large type, give the unit details the space used
 by its decorative icon. Label saved results above the first match and
