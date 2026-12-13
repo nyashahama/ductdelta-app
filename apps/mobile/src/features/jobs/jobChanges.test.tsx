@@ -22,19 +22,20 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => moc
 const mockToast = jest.fn();
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
+const mockPush = jest.fn();
 const mockRefetch = jest.fn();
 jest.mock('expo-router', () => ({
   useIsFocused: () => true, Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
-  router: { back: () => mockBack(), canGoBack: () => false, replace: (path: string) => mockReplace(path) },
+  router: { push: (path: unknown) => mockPush(path), back: () => mockBack(), canGoBack: () => false, replace: (path: string) => mockReplace(path) },
 }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => 'mutation' }));
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ engine: { submit: mockSubmit } }) }));
 jest.mock('@/features/jobs/useJobScreen', () => ({
   useJobScreen: () => ({
     view: mockVisit(), rows: [],
-    actions: mockVisit().job.status === 'closed'
+    actions: mockVisit().actions ?? (mockVisit().job.status === 'closed'
       ? { mine: true, open: false, identify: false, cancel: false }
-      : { mine: true, open: true, identify: true, cancel: true },
+      : { mine: true, open: true, start: true, identify: true, cancel: true }),
     query: { refetch: mockRefetch, isRefetching: false },
   }),
 }));
@@ -152,6 +153,92 @@ it('checks the linked diagnosis again when access changes before resuming it', a
   mockSession.mockReturnValue({ data: { ...session, events: [] } });
   await view.rerender(<JobDetailScreen />);
   expect(screen.getByRole('button', { name: 'Review conclusion' })).toBeEnabled();
+});
+
+const ended = { id: 'visit', job_id: 'job', status: 'abandoned', step_count: 2, created_at: '2026-04-02T10:00:00Z' };
+const ready = { id: 'job', status: 'in_progress', asset_id: 'unit', session: ended };
+const endedLog = { ...ended, events: [{ id: 'last', kind: 'abandoned', seq: 3, payload: { v: 1, reason: 'other' } }] };
+const logButton = () => screen.queryByRole('button', { name: /^View visit log/ });
+
+it('opens the confirmed, read-only log from an open job without changing Start diagnosis', async () => {
+  mockVisit.mockReturnValue({ job: ready });
+  mockSession.mockReturnValue({ data: endedLog });
+  const view = await render(<JobDetailScreen />);
+  expect(mockSession).toHaveBeenCalledWith('visit');
+  expect(screen.getByRole('button', { name: 'Start diagnosis' })).toBeEnabled();
+  expect(screen.queryByText('Resume diagnosis')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: /View visit log.*Diagnosis ended.*2 steps/ }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/session/[id]', params: { id: 'visit', history: 'show' } });
+
+  mockOnline.mockReturnValue(false);
+  await view.rerender(<JobDetailScreen />);
+  expect(logButton()).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Diagnosis needs a connection' })).toBeDisabled();
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
+
+it('shows the reason for ending a diagnosis instead of labelling the start time as the end', async () => {
+  const data = { ...ended, events: [
+    { id: 'symptom', kind: 'symptom', seq: 1, payload: { text: 'No cooling' } },
+    { id: 'stop', kind: 'abandoned', seq: 2, payload: { reason: 'wrong_asset' } },
+  ] };
+  mockVisit.mockReturnValue({ job: ready });
+  mockSession.mockReturnValue({ data });
+  await render(<JobDetailScreen />);
+  expect(screen.getByRole('button', { name: 'View visit log, Diagnosis ended · Wrong unit · 2 steps' })).toBeEnabled();
+});
+
+it('explains how to recover an uncached ended log without taking over the new diagnosis action', async () => {
+  mockVisit.mockReturnValue({ job: ready });
+  const retry = jest.fn();
+  mockSession.mockReturnValue({ error: new Error('retry'), refetch: retry, isError: true });
+  mockOnline.mockReturnValue(false);
+  const view = await render(<JobDetailScreen />);
+  expect(screen.getByText(/Reconnect for the visit log/)).toBeVisible();
+  expect(logButton()).toBeNull();
+  mockOnline.mockReturnValue(true);
+  await view.rerender(<JobDetailScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: /Retry visit log/ }));
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Start diagnosis' })).toBeEnabled();
+  mockSession.mockReturnValue({ data: endedLog });
+  await view.rerender(<JobDetailScreen />);
+  expect(logButton()).toBeEnabled();
+});
+
+it('withholds an ended log after a denial or a mismatched copy and keeps the job available', async () => {
+  mockVisit.mockReturnValue({ job: ready });
+  mockSession.mockReturnValue({ data: endedLog });
+  const view = await render(<JobDetailScreen />);
+  expect(logButton()).toBeVisible();
+  for (const state of [
+    { error: new ApiError(403, null), data: endedLog },
+    { data: { ...endedLog, job_id: 'other' } },
+    { data: { ...endedLog, id: 'different' } },
+    { data: { ...endedLog, status: 'active' } },
+  ]) {
+    mockSession.mockReturnValue(state);
+    await view.rerender(<JobDetailScreen />);
+    expect(logButton()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start diagnosis' })).toBeEnabled();
+    expect(screen.queryByText('Resume diagnosis')).toBeNull();
+  }
+});
+
+it('does not load a previous log when the current visit is assigned elsewhere, ending or changing units', async () => {
+  mockSession.mockReturnValue({ data: endedLog });
+  for (const changes of [
+    { actions: { open: false, mine: false } },
+    { pendingAbandon: true, actions: { open: false, mine: true } },
+    { pendingAsset: { id: 'new', pending: true } },
+    { job: { ...ready, session: { ...ended, job_id: 'other' } } },
+  ]) {
+    mockVisit.mockReturnValue({ job: ready, ...changes });
+    const view = await render(<JobDetailScreen />);
+    expect(logButton()).toBeNull();
+    expect(mockSession).not.toHaveBeenCalledWith('visit');
+    await view.unmount();
+  }
 });
 
 it('allows the first check to stream, then refreshes a saved check when another phone advances the visit', async () => {

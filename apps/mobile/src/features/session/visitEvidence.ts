@@ -14,6 +14,10 @@ function reason(labels: Record<string, string>, value: unknown, fallback: string
   return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value]! : fallback;
 }
 
+export function endReason(value: unknown) {
+  return reason(abandonReasonLabels, value, '');
+}
+
 /** Observations outside the step answers. Never render private file keys. */
 export function visitEvidence(
   events: readonly SessionEvent[],
@@ -61,7 +65,7 @@ export function visitEvidence(
       case 'conclusion_rejected':
         return { title: 'Requested another check', detail: text(p.reason) };
       case 'abandoned':
-        return { title: reason(abandonReasonLabels, p.reason, 'Diagnosis ended'), detail: note };
+        return { title: endReason(p.reason) || 'Diagnosis ended', detail: note };
     }
   }
 

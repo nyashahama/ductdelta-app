@@ -2324,16 +2324,39 @@ def field_day(page, context):
     back.click()
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_contain_text("Ending diagnosis", timeout=WAIT)
     expect(page.get_by_test_id(f"resume-{day['diagnose_job']}")).to_have_count(0)
+    # The acknowledgement may be the last successful response before the
+    # phone leaves coverage. Block a later log read from masking any loss.
+    old_log = f"**/v1/sessions/{old_visit}"
+    page.route(old_log, lambda route: route.abort("connectionreset"))
     context.set_offline(False)
     page.get_by_role("tab", name="Profile").click()
     expect(page.get_by_text("Everything synced")).to_be_visible(timeout=WAIT)
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, abandoned = api("GET", f"/v1/sessions/{old_visit}", token)
     assert abandoned["status"] == "abandoned"
+    assert abandoned["equipment_at_start"]["id"] == day["asset"]
+    assert sum(item["kind"] == "abandoned" for item in abandoned["events"]) == 1
     page.get_by_role("tab", name="Day").click()
 
-    step("diagnose the fan that will not spin")
+    step("read the confirmed ending offline without another visit download")
     page.get_by_test_id(f"job-{day['diagnose_job']}").click()
+    log_button = page.get_by_role("button", name=re.compile("^View visit log"))
+    expect(log_button).to_contain_text("Something else", timeout=WAIT)
+    context.set_offline(True)
+    expect(page.get_by_test_id("job-primary")).to_contain_text("Diagnosis needs a connection", timeout=WAIT)
+    log_button.click()
+    expect(page.get_by_test_id("visit-issue")).to_contain_text("AC2291047", timeout=WAIT)
+    expect(page.get_by_test_id("visit-notes").get_by_text("Something else", exact=True)).to_have_count(1)
+    expect(page.get_by_test_id("correct-last")).to_have_count(0)
+    expect(page.get_by_test_id("take-photo")).to_have_count(0)
+    shot(page, "07c-ended-log")
+    audit(page, "ended visit log")
+    page.get_by_role("button", name="Close sheet", exact=True).click()
+    expect(log_button).to_be_visible(timeout=WAIT)
+    page.unroute(old_log)
+    context.set_offline(False)
+
+    step("diagnose the fan that will not spin")
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
     shot(page, "08-job-ready")
     page.get_by_test_id("job-primary").click()

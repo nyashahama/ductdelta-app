@@ -41,6 +41,7 @@ import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
 import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
 import { chromeScale, type } from '@/ui/tokens';
+import { useWorkTime } from '@/ui/useWorkTime';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels, visitUnit } from '@/ui/format';
 
@@ -51,6 +52,7 @@ export default function SessionScreen() {
 
 function SessionFlow({ id, history, reading }: { id: string; history?: string; reading?: string }) {
   const insets = useSafeAreaInsets();
+  const { dateTime } = useWorkTime();
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 375;
   // "Stop waiting" detaches the stream until the session moves on.
@@ -76,9 +78,13 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const [deciding, setDeciding] = useState(false);
   const submitting = useRef(false);
 
-  const unit = visitUnit(job.data?.asset);
-  const unitName = equipmentName(job.data?.asset) || 'Diagnosis';
-  const site = job.data?.asset?.site_name?.trim() || undefined;
+  // The job can be relinked after a diagnosis ends. Its current unit
+  // and manual do not necessarily belong to this log.
+  const ended = view?.status === 'abandoned';
+  const equipment = ended ? query.data?.equipment_at_start : job.data?.asset;
+  const unit = visitUnit(equipment);
+  const unitName = equipmentName(equipment) || 'Diagnosis';
+  const site = ended ? undefined : job.data?.asset?.site_name?.trim() || undefined;
   const card = view?.awaiting ?? null;
   const currentReading = card?.kind === 'test' ? card.seq : undefined;
   const draftQuery = useReadingDraft(id, currentReading);
@@ -143,7 +149,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       <View style={[styles.visitRow, { minHeight: connectionHeight }]}>
         <Text variant="footnote" chrome style={[styles.flex, dark && styles.barDetail]} tone="secondary" numberOfLines={2}
           accessibilityLabel={unit.spoken ?? undefined}>
-          {unit.caption || 'Current visit'}
+          {unit.caption || (ended ? 'Diagnosis ended' : 'Current visit')}
         </Text>
         <VisitConnection savedVisit={savedVisit} draft={checkingDraft || instrument || !!editReading || resuming} />
       </View>
@@ -166,6 +172,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const lead = leadingHypothesis(view.hypotheses);
   const lastStep = [...view.steps].reverse().find((s) => s.response);
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
+  const ending = ended && showHistory ? query.data?.events.find(event => event.kind === 'abandoned') : undefined;
   const entries = showHistory ? visitEvidence([...(query.data?.events ?? []), ...live.queued], view) : [];
 
   function answer(event: TechEventInput, attachments: AttachmentInput[] = [], onSaved?: (online: boolean) => void) {
@@ -321,7 +328,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const active = view.status === 'active' || view.status === 'concluded';
   const repair = active && sessionDraftRoute(repairs, id);
   const manualDraft = repairs?.session[id] === 'manual';
-  const asset = job.data?.asset;
+  const asset = ended ? undefined : job.data?.asset;
   const jobId = live.jobId;
   const openManual = asset?.has_manuals && asset.equipment_model_id && jobId
     ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId } })
@@ -730,11 +737,18 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       ) : null}
       <HypothesesSheet visible={sheet === 'hypotheses'} onClose={() => setSheet(null)} hypotheses={view.hypotheses} />
       <MenuSheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title="Diagnosis" items={menu} />
-      <VisitGallery sessionId={id} log={{ visible: showHistory, onClose: () => setShowHistory(false), subtitle: site ?? unitName }}>
+      <VisitGallery sessionId={id} log={{
+        visible: showHistory, subtitle: ending ? `Ended ${dateTime(ending.client_created_at ?? ending.created_at)}` : site ?? unitName,
+        onClose: ended && history === 'show' ? leave : () => setShowHistory(false),
+      }}>
         {savedVisit && <Banner tone="info">Showing the saved visit log.</Banner>}
+        {ended && !equipment ? <Banner tone="info">Original equipment unavailable.</Banner>
+          : ended && equipment && job.data?.asset_id && equipment.id !== job.data.asset_id ? (
+            <Banner tone="info">The job now has a different unit. This log shows the original equipment.</Banner>
+          ) : null}
         <StepHistory steps={view.steps} correctableSeq={correctable?.card.seq ?? null} onCorrect={() => { setShowHistory(false); openCorrection(); }} />
         {view.symptom ? (
-          <VisitIssue text={view.symptom} equipment={equipmentName(job.data?.asset)} serial={job.data?.asset?.serial} />
+          <VisitIssue text={view.symptom} equipment={equipmentName(equipment)} serial={equipment?.serial} />
         ) : null}
         <VisitNotes entries={entries} />
         {!lastStep && !entries.length ? <Text variant="body" tone="secondary">Your answers, notes and photos will appear here.</Text> : null}

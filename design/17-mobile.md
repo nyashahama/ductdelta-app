@@ -886,6 +886,15 @@ reply includes an end event, verify the ID, author, sequence, reason and note.
 Save it once with the original equipment label. Keep both when an older
 response arrives later. Accept older servers that only send the session.
 Restore job actions once the server confirms or refuses the change.
+On an open job, give the technician a read-only visit log for its latest
+ended diagnosis. Show the reason and step count on the job. Show the end
+time in the company calendar when the event is available. Closing the log
+returns to the job. Starting a new diagnosis stays a separate action.
+Only open a matching, readable log. Offer a retry or ask the technician
+to reconnect if no copy is available. Never link through a refusal.
+The unit can change after the diagnosis ends. Show its original label
+from the diagnosis and flag any difference. If the original is unknown,
+say so. Never substitute the job's current serial or service manual.
 A lead or admin can see team jobs. Only the assignee gets a shortcut to
 continue a diagnosis or close the job. A refused job opens the change that
 needs review. A rejected unit change leaves the confirmed unit in place.

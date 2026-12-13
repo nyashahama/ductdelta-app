@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { recordUnavailable } from '@/api/errors';
-import type { Asset } from '@/api/schemas';
+import type { Asset, Session } from '@/api/schemas';
 import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
@@ -14,6 +14,7 @@ import { jobDiagnosis } from '@/features/jobs/jobView';
 import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
+import { endReason } from '@/features/session/visitEvidence';
 import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { useOnline } from '@/offline/network';
@@ -23,7 +24,7 @@ import { equipmentName, jobStatusLook, sessionStatusLabel, visitHeading } from '
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function JobDetailScreen() {
-  const { dateTime, relativeTime, relativeTimeInSentence } = useWorkTime();
+  const { dateTime, relativeTimeInSentence } = useWorkTime();
   const { height, width, fontScale } = useWindowDimensions();
   const compact = height < 640;
   const tight = width / fontScale < 290 && height / fontScale < 510;
@@ -33,7 +34,8 @@ export default function JobDetailScreen() {
   const { query, view, actions, blocked, rows } = useJobScreen(id);
   const linked = view?.job.session;
   const visitId = actions?.open && !view.pendingAsset && linked?.job_id === id &&
-    (linked.status === 'active' || linked.status === 'concluded') ? linked.id : undefined;
+    linked.status !== 'closed' ? linked.id : undefined;
+  const ended = !!visitId && linked?.status === 'abandoned';
   const visit = useSessionQuery(visitId);
   const missingStep = useMissingStep(visit, linked);
   const unavailable = !!visitId && recordUnavailable(visit.error);
@@ -169,7 +171,7 @@ export default function JobDetailScreen() {
     primary = { label: 'View sync status', icon: 'arrow-right', onPress: () => router.push('/sync') };
   } else if (actions.identify && !hasUnit) {
     primary = { label: 'Scan the nameplate', icon: 'camera-outline', onPress: () => identify() };
-  } else if (unavailable || (visitId && !activeSession)) {
+  } else if (visitId && !ended && !activeSession) {
     primary = { label: 'Refresh job', icon: 'arrow-right', onPress: refreshJob };
   } else if (open && activeSession && missingStep) {
     primary = { label: 'Update visit', icon: 'arrow-right', onPress: () => router.push({ pathname: '/session/[id]', params: { id: activeSession.id } }) };
@@ -304,12 +306,7 @@ export default function JobDetailScreen() {
         {session ? (
           <>
             <SectionHeader title="Diagnosis" />
-            <ListRow
-              icon="stethoscope"
-              title={unavailable ? 'Diagnosis unavailable' : view.pendingAbandon ? 'Ending diagnosis' : sessionStatusLabel(session.status)}
-              subtitle={session.step_count ? `${session.step_count} ${session.step_count === 1 ? 'step' : 'steps'} · ${relativeTime(session.created_at)}` : relativeTime(session.created_at)}
-              onPress={open && activeSession ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } }) : undefined}
-            />
+            <DiagnosisRow session={session} visit={visit} available={!!visitId} ending={view.pendingAbandon} />
           </>
         ) : null}
 
@@ -358,6 +355,41 @@ export default function JobDetailScreen() {
       </Sheet>
     </>
   );
+}
+
+function DiagnosisRow({ session, visit, available, ending }: {
+  session: Session;
+  visit: ReturnType<typeof useSessionQuery>;
+  available: boolean;
+  ending: boolean;
+}) {
+  const online = useOnline();
+  const { relativeTime } = useWorkTime();
+  const steps = session.step_count ? `${session.step_count} ${session.step_count === 1 ? 'step' : 'steps'}` : null;
+  const denied = available && recordUnavailable(visit.error);
+  if (available && session.status === 'abandoned' && !ending) {
+    const log = visit.data;
+    if (!denied && log?.id === session.id && log.job_id === session.job_id &&
+        log.status === 'abandoned' && log.events.length) {
+      const event = log.events.find(entry => entry.kind === 'abandoned');
+      const details = ['Diagnosis ended', endReason(event?.payload.reason), steps].filter(Boolean).join(' · ');
+      return <ListRow icon="history" title="View visit log" subtitle={details}
+        accessibilityLabel={`View visit log, ${details}`}
+        onPress={() => router.push({ pathname: '/session/[id]', params: { id: session.id, history: 'show' } })} />;
+    }
+    if (!denied && !visit.isPending && !visit.isFetching) {
+      return online ? (
+        <ListRow icon="history" title="Retry visit log" subtitle="Diagnosis ended" onPress={() => void visit.refetch()} />
+      ) : <ListRow icon="history" title="Diagnosis ended" subtitle="Reconnect for the visit log" />;
+    }
+    return <ListRow icon="history" title="Diagnosis ended" subtitle={denied ? 'Visit log unavailable' : 'Loading visit log…'} />;
+  }
+
+  const resume = available && !denied && !ending && (session.status === 'active' || session.status === 'concluded');
+  const details = [steps, relativeTime(session.created_at)].filter(Boolean).join(' · ');
+  return <ListRow icon="stethoscope" title={denied ? 'Diagnosis unavailable' : ending ? 'Ending diagnosis' : sessionStatusLabel(session.status)}
+    subtitle={details}
+    onPress={resume ? () => router.push({ pathname: '/session/[id]', params: { id: session.id } }) : undefined} />;
 }
 
 const styles = StyleSheet.create({
