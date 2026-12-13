@@ -162,12 +162,12 @@ export class Cache {
     return this.store.transaction(async db => {
       if (signal.aborted || !await ownsData(db, this.userId)) return null;
       const savedAt = new Date().toISOString();
-      // A slow list must not roll back a newer job or a receipt that arrived
-      // while this request was in flight, including one at the same version.
+      // Compare versions first. At equal versions keep a receipt saved
+      // during the request, even if the response is still marked open.
       const newer = await db.getAllAsync<{ id: string; payload_json: string }>(`
         SELECT j.id, j.payload_json FROM json_each(?) AS item
         JOIN cached_jobs AS j ON j.id = json_extract(item.value, '$.id')
-        WHERE j.updated_at > ? OR json_extract(j.payload_json, '$.version') > json_extract(item.value, '$.version')
+        WHERE (json_extract(j.payload_json, '$.version'), j.updated_at) > (json_extract(item.value, '$.version'), ?)
       `, [JSON.stringify(page.items), new Date(startedAt).toISOString()]);
       const keep = new Map(newer.map(row => [row.id, JSON.parse(row.payload_json) as JobDetail]));
       const fresh = page.items.filter(job => job.fix_record_ids !== undefined && !keep.has(job.id));

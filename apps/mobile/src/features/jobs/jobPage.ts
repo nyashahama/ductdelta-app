@@ -72,7 +72,8 @@ export async function saveJobPage(
   for (const job of saved.fresh) {
     const key = ['job', job.id];
     const state = client.getQueryState<JobDetail>(key);
-    if (state && (state.dataUpdatedAt > startedAt || (state.data?.version ?? 0) > job.version)) continue;
+    if (state?.data && (state.data.version > job.version ||
+      (state.data.version === job.version && state.dataUpdatedAt > startedAt))) continue;
     client.setQueryData(key, job);
     updates.push(job);
   }

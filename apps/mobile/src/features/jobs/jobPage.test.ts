@@ -60,6 +60,36 @@ it('keeps a newer visit when a slow search or list request finishes after a repa
   expect(client.getQueryData(['job', job.id])).toMatchObject(recent);
 });
 
+it('keeps the higher server version when a slower History request started before Day was saved', async () => {
+  const { cache, client } = await setup();
+  const signal = new AbortController().signal;
+  const started = Date.now() - 5000;
+  const list = ['jobs', 'me'];
+  const initial = { items: [expanded], next_cursor: 'next' };
+  await saveJobPage(cache, client, { scope: 'me', storageKey: 'jobs:me' }, initial, Date.now(), signal);
+  client.setQueryData(list, { pages: [initial], pageParams: [null] });
+  const closed = { ...expanded, status: 'closed' as const, version: 2, closed_at: '2026-12-01T09:15:00Z' };
+  const history = await saveJobPage(cache, client, { scope: 'me', history: true }, { items: [closed] }, started, signal);
+  expect(history.items).toEqual([closed]);
+  expect(client.getQueryData(['job', job.id])).toEqual(closed);
+  expect(client.getQueryData(list)).toEqual({ pages: [{ ...initial, items: [closed] }], pageParams: [null] });
+  expect((await cache.savedJobPage('jobs:me'))?.items).toEqual([closed]);
+});
+
+it('omits a superseded search match but leaves the next page and other visits available', async () => {
+  const { cache, client } = await setup();
+  const signal = new AbortController().signal;
+  const second = { ...expanded, id: 'second' };
+  const replacement = { ...expanded, asset: { ...asset, model_text: 'Fresh' }, version: 3 };
+  await saveJobPage(cache, client, { scope: 'anyone' }, { items: [replacement] }, Date.now(), signal);
+  const matches = await saveJobPage(cache, client, { scope: 'me', term: 'ARC-48' }, {
+    items: [expanded, second], next_cursor: 'next',
+  }, Date.now(), signal);
+  expect(matches).toEqual({ items: [second], next_cursor: 'next' });
+  expect(client.getQueryData(['job', job.id])).toEqual(replacement);
+  expect(await cache.get('cached_jobs', second.id)).toMatchObject(second);
+});
+
 it('ignores a cancelled read and a page received after an account switch', async () => {
   const { cache, client } = await setup();
   const ac = new AbortController();
