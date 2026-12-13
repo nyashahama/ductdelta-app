@@ -206,7 +206,11 @@ clip. An explicit retry may repeat provider work. Only `POST /v1/sessions`
 with the reviewed symptom, `source: voice` and `audio_key` attaches the clip.
 If speech is unavailable, return 503 and keep typed entry available.
 
-For a step answer, the server records the audio event before requesting a transcript.
+For a step answer or a voice note, the server records the audio event before
+requesting a transcript. In every sync request, finish the writes before
+transcribing recordings. Once the clip is accepted, a transcription outage
+must not block a later note, answer or request to end the visit. A failed
+recording write still blocks dependent changes.
 The direct event endpoint and sync allow 14 seconds for this work in the mobile
 request. A retryable 503 can arrive while the server continues transcribing.
 Retry with the original event ID to receive the same stored event. When the

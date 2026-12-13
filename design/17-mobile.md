@@ -479,9 +479,10 @@ stateDiagram-v2
      transaction retries with the original IDs without waiting for an app restart.
    - The server records audio before calling the transcription provider. A
      `503` can mean the check is still running or the provider failed. Retry
-     with the same event ID. A grouped response can acknowledge the other
-     committed items while returning `503` for audio. If that session can
-     no longer transcribe the clip, its receipt includes
+     with the same event ID. Even without a step answer, a sync response
+     acknowledges other committed items while returning `503` for audio.
+     A technician can type a note or end the visit while speech is down.
+     If that session can no longer transcribe the clip, its receipt includes
      `transcript_status: unavailable`. A completed transcript stays available
      for replay after the original audio is purged.
 5. **"Needs attention" actions (`src/app/sync/attention.tsx`):**
