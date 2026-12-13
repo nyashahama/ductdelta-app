@@ -136,13 +136,20 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   // Reserve the comparison row before the first digit. Moving the decimal
   // point under a gloved finger can change the order of magnitude.
   const statusWidth = short && !stacked ? Math.floor((width - 64) * 0.42) : undefined;
-  const abbreviated = statusWidth && gauge?.status && gauge.status.length * 7.5 * fontScale > statusWidth - 17;
-  const comparison = abbreviated ? (gauge.result === 'below' ? readingText.low : gauge.result === 'above' ? readingText.high : readingText.inRange) : gauge?.status;
+  // Allow for the dot and gap. A wrapped comparison would shift the keys.
+  const space = (statusWidth ?? Math.min(width, 560) - (compact ? 64 : 80)) - 17;
+  const characters = Math.floor(space / ((short ? 7.5 : 9) * fontScale));
+  let comparison = gauge?.status;
+  if (comparison && comparison.length > characters) {
+    if (gauge?.result === 'below') comparison = readingText.below.length <= characters ? readingText.below : readingText.low;
+    else if (gauge?.result === 'above') comparison = readingText.above.length <= characters ? readingText.above : readingText.high;
+    else comparison = readingText.inRange;
+  }
   const status = gauge ? (
     <View style={[styles.status, statusWidth ? { width: statusWidth, justifyContent: 'flex-end' } : null, { minHeight: Math.max(tight ? 20 : 24, Math.ceil((short ? 17 : 20) * fontScale) + 1) }]}>
       {gauge.status && <>
         <View style={[styles.dot, { backgroundColor: gauge.outside ? '#FF6B29' : '#91F5D0' }]} />
-        <Text variant={short ? 'footnote' : 'subhead'} tone="inverse" accessibilityLabel={gauge.status}
+        <Text variant={short ? 'footnote' : 'subhead'} tone="inverse" accessibilityLabel={gauge.detail ?? undefined}
           style={[styles.strong, styles.difference]}>{comparison}</Text>
       </>}
     </View>

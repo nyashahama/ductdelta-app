@@ -2886,6 +2886,12 @@ def field_day(page, context):
     expect(page.get_by_test_id("instrument-value")).to_have_text("2.1", timeout=WAIT)
     expect(page.get_by_text("Draft saved", exact=True)).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("visit-connection")).to_contain_text("Online", timeout=WAIT)
+    comparison = page.get_by_text("2.6 µF below range", exact=True)
+    expect(comparison).to_be_visible()
+    expect(comparison).to_have_accessible_name("2.6 µF below the expected range")
+    expect(page.get_by_test_id("record-instrument")).to_contain_text("2.1 µF")
+    value_box = instrument.bounding_box()
+    assert value_box["y"] + value_box["height"] <= comparison.bounding_box()["y"] + 1
     shot(page, "12b-instrument")
     edit_from_sync(page)
     page.goto(base + "/")

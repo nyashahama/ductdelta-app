@@ -1,11 +1,10 @@
 export const readingText = {
   within: 'Within range',
   difference: (value: string, unit: string, direction: 'below' | 'above') => {
-    const below = direction === 'below';
     const amount = value === '0' ? 'Less than 0.001' : value;
     return {
-      status: `${value === '0' ? '<0.001' : value} ${unit} ${below ? 'low' : 'high'}`,
-      detail: `${amount} ${unit} ${below ? 'below' : 'above'} the expected range`,
+      status: `${value === '0' ? '<0.001' : value} ${unit} ${direction} range`,
+      detail: `${amount} ${unit} ${direction} the expected range`,
     };
   },
   pressure: 'Pressure',

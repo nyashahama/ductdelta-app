@@ -123,7 +123,7 @@ describe('formatNumber', () => {
 describe('reading gauge', () => {
   it('keeps the six scale marks distinct for a large resistance without rounding the result', () => {
     const gauge = readingGauge({ value: 10.5, tolerance: 1.5, unit: 'ohm' }, { value: 1e12, unit: 'ohm' })!;
-    expect(gauge.status).toBe('999999999988 Ω high');
+    expect(gauge.status).toBe('999999999988 Ω above range');
     expect(Array.from({ length: 6 }, (_, i) => gaugeMark(gauge.minimum + (gauge.maximum - gauge.minimum) * i / 5)))
       .toEqual(['0', '200G', '400G', '600G', '800G', '1T']);
     expect(gaugeMark(24.5)).toBe('24.5');
@@ -144,7 +144,7 @@ describe('reading gauge', () => {
 
   it('shows the expected band and the reading relative to it on one scale', () => {
     const gauge = readingGauge({ value: 80, tolerance: 40, unit: 'Pa' }, { value: 165, unit: 'Pa' });
-    expect(gauge).toMatchObject({ minimum: 0, maximum: 200, expectedBand: [0.2, 0.6], marker: 0.825, status: '45 Pa high' });
+    expect(gauge).toMatchObject({ minimum: 0, maximum: 200, expectedBand: [0.2, 0.6], marker: 0.825, status: '45 Pa above range' });
   });
 
   it('does not infer a reading or compare an incompatible unit', () => {
@@ -203,10 +203,10 @@ describe('the company display units', () => {
   it('puts the dial and delta in meter units but applies the original server boundary', () => {
     const expected = { value: 68, unit: 'degF' as const, tolerance: 9 };
     expect(readingGauge(expected, { value: 14, unit: 'degC' }, 'degC')).toMatchObject({
-      status: '1 °C low', expected: { value: 20, tolerance: 5, unit: 'degC' },
+      status: '1 °C below range', expected: { value: 20, tolerance: 5, unit: 'degC' },
     });
     const tiny = { value: 1, unit: 'inWC' as const, tolerance: 0 };
     expect(readingGauge(tiny, { value: 249.0889101, unit: 'Pa' }, 'Pa')?.status).toBe('Within range');
-    expect(readingGauge(tiny, { value: 249.088911, unit: 'Pa' }, 'Pa')?.status).toBe('<0.001 Pa high');
+    expect(readingGauge(tiny, { value: 249.088911, unit: 'Pa' }, 'Pa')?.status).toBe('<0.001 Pa above range');
   });
 });

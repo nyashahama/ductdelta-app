@@ -122,6 +122,27 @@ it('shows the full resistance on the meter and confirmation before submission', 
   expect(submit).toHaveBeenCalledWith({ value: 1e12, unit: 'ohm' }, true);
 });
 
+it.each([[320, 568], [390, 844]])('separates the meter value from the distance outside its range at %i × %i', async (width, height) => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width, height, scale: 2, fontScale: 1 });
+  const renderValue = (value: number) => <ReadingInstrument card={card} reading={{ unit: 'degC', value }} saved />;
+  const view = await render(renderValue(14));
+  expect(screen.getByTestId('instrument-value')).toHaveTextContent('14');
+  expect(screen.getByText('1 °C below range')).toBeVisible();
+  expect(screen.getByText('Expected 15–25 °C')).toBeVisible();
+  await view.rerender(renderValue(27));
+  expect(screen.getByTestId('instrument-value')).toHaveTextContent('27');
+  expect(screen.getByText('2 °C above range')).toBeVisible();
+  await view.rerender(renderValue(25));
+  expect(screen.getByText('Within range')).toBeVisible();
+});
+
+it('reads the full difference when there is only space for the direction beside a short keypad', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 1 });
+  await render(<ReadingSheet visible card={card} initialUnit="degC" initialText="14" onClose={jest.fn()} onSubmit={jest.fn()} />);
+  expect(screen.getByTestId('reading-value')).toHaveTextContent('14');
+  expect(screen.getByLabelText('1 °C below the expected range')).toHaveTextContent('Below range');
+});
+
 it('keeps the typed precision and unit visible on an unfinished instrument', async () => {
   const unfinished = { unit: 'degC', text: '0.123456789012345' } as const;
   const view = await render(<ReadingInstrument card={card} draft={unfinished} reading={null} saved />);

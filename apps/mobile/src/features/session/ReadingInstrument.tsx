@@ -93,8 +93,7 @@ export function ReadingInstrument({ card, reading, draft, saved, previous }: {
           {unit && <Text variant="headline" style={styles.light}>{unitLabel(unit)}</Text>}
         </View>
         {gauge && <CompactScale gauge={gauge} />}
-        {gauge?.status && <Text variant="smallStrong" tone="inverse" align="center">{gauge.status}</Text>}
-      </> : <View style={{ width: size, height: (gauge ? 218 : 104) * scale, alignSelf: 'center' }}>
+      </> : <View style={{ width: size, minHeight: (gauge ? 204 : 104) * scale, alignSelf: 'center' }}>
         {gauge ? (
           <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
             {Array.from({ length: 101 }, (_, index) => {
@@ -115,15 +114,17 @@ export function ReadingInstrument({ card, reading, draft, saved, previous }: {
             {marker ? <View style={[styles.marker, { left: marker.x - 7, top: marker.y - 7, backgroundColor: gauge.outside ? dial.orange : dial.aqua }]} /> : null}
           </View>
         ) : null}
-        <View style={[styles.amount, { top: (gauge ? 103 : 8) * scale }]}>
+        <View style={[styles.amount, { paddingTop: (gauge ? 103 : 8) * scale }]}>
           <View style={styles.inline}>
             <Text variant="display2" tone="inverse" testID="instrument-value" numberOfLines={1} adjustsFontSizeToFit
               style={[styles.value, readoutStyle(value, size - 136 - unitSpace, 78 * scale, fontScale), { lineHeight: 84 * scale }]}>{value}</Text>
             {unit ? <Text variant="headline" style={styles.light}>{unitLabel(unit)}</Text> : null}
           </View>
-          {gauge?.status ? <Text variant="subhead" tone="inverse" align="center" style={styles.bold}>{gauge.status}</Text> : null}
         </View>
       </View>}
+      {gauge?.status ? (
+        <Text variant="smallStrong" tone="inverse" align="center" accessibilityLabel={gauge.detail ?? undefined}>{gauge.status}</Text>
+      ) : null}
       {gauge ? <View style={[styles.inline, styles.expected]}><View style={styles.dot} /><Text variant="subhead" style={styles.light}>{readingText.expectedValue(rangeText(gauge.expected))}</Text></View> : null}
     </View>
   );
@@ -142,10 +143,9 @@ const styles = StyleSheet.create({
   tick: { position: 'absolute', borderRadius: 2 },
   axis: { position: 'absolute', color: dial.ghost, fontFamily: 'Geist-500', fontSize: 13, lineHeight: 18, textAlign: 'center', width: 54 },
   marker: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
-  amount: { position: 'absolute', left: 40, right: 40, alignItems: 'center', gap: 0 },
+  amount: { paddingHorizontal: 40, alignItems: 'center' },
   value: { fontFamily: 'Geist-600', flexShrink: 1 },
   light: { color: dial.ghost, fontFamily: 'Geist-600', flexShrink: 1 },
-  bold: { fontFamily: 'Geist-600' },
   expected: { justifyContent: 'center', minHeight: 24 },
   dot: { backgroundColor: dial.aqua, width: 8, height: 8, borderRadius: 4 },
 });

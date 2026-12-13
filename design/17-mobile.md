@@ -1576,9 +1576,12 @@ increment must retain the reading’s decimal precision.
 A tap on Record while a new value
 is still being drawn must never send the previous reading. The expected
 value and an available range comparison stay beside the reading. Reserve
-space for the comparison. On a short screen with a long difference, show
-High or Low. Keep the full difference on the instrument and in the
-accessible name. Abbreviate the scale marks where needed, never the
+space for the comparison. Distinguish the measured value from the difference
+to the nearest limit. Label the difference as above or below range on the
+instrument and in the conclusion. Keep the label below the dial, clear of
+the ticks. When the keypad has little space, show Above range or Below range,
+then High or Low if even that would wrap. Keep the full difference on the
+instrument and in the accessible name. Abbreviate the scale marks where needed, never the
 reading. Keep the entered digits, including unfinished decimals, visible on
 Day and the instrument. In the log, let Correct wrap below a long value.
 Show warnings below the keypad without shifting
