@@ -4,6 +4,8 @@ import { View } from 'react-native';
 import type { Asset } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
 import { DraftContents } from '@/features/fix/RepairDraft';
+import type { FixForm } from '@/features/fix/fixForm';
+import { readRepairDraft } from '@/features/fix/repairDraftStore';
 import { fixFromRecord } from '@/features/fix/fixRecord';
 import { useAsset, type useJob } from '@/features/jobs/queries';
 import { commonText, syncText } from '@/messages';
@@ -23,11 +25,11 @@ type Props = {
   site: SiteChoice | null;
   refreshJob: ReturnType<typeof useJob>['refetch'];
   busy: boolean;
-  onConfirm: (asset: Asset) => void;
+  onConfirm: (asset: Asset, draft?: FixForm) => void;
   onClose: () => void;
 };
 
-type Check = 'checking' | 'unavailable' | 'changed' | Asset;
+type Check = 'checking' | 'unavailable' | 'changed' | { unit: Asset; draft?: FixForm };
 
 /** The conflict identifies a candidate. Use live copies of both records
  * for confirmation. Never turn a saved directory hit into a replacement. */
@@ -70,33 +72,40 @@ export function UnitConflictReview(props: Props) {
 // again before the confirmation action can return.
 function CheckSelection({ review, site, refreshJob, busy, onConfirm, label, hasPhoto }: Props & { label: React.ReactNode; hasPhoto: boolean }) {
   const { user } = useSignedIn();
+  const { store } = useData();
   const { refetch: refreshUnit } = useAsset(review.existing.id);
   const [attempt, setAttempt] = useState(0);
   const [check, setCheck] = useState<Check>('checking');
   const { manufacturer_text: make, serial, model_text: model } = review.entered;
   const unitId = review.existing.id;
+  const typedId = review.entered.id;
+  const submitted = !!review.fix;
   const { resource_id: jobId, if_match: version } = review.link;
 
   useEffect(() => {
     let active = true;
     const options = { cancelRefetch: false };
-    void Promise.all([refreshJob(options), refreshUnit(options)]).then(([jobResult, unitResult]) => {
+    const pending = readRepairDraft(store, user.id, {
+      kind: 'job', id: jobId, assetId: typedId, proposal: null, evidence: null, fixCount: 0,
+    });
+    void Promise.all([refreshJob(options), refreshUnit(options), pending]).then(([jobResult, unitResult, pending]) => {
       if (!active) return;
       const { data: job } = jobResult;
       const { data: unit } = unitResult;
       if (jobResult.isError || unitResult.isError || !job || !unit || job._offline || unit._offline) {
         setCheck('unavailable');
       } else if (job.id !== jobId || job.assigned_to !== user.id || job.asset_id || job.asset ||
-          version !== `"${job.version}"` || unit.id !== unitId || !sameUnit(unit, make, serial)) {
+          version !== `"${job.version}"` || unit.id !== unitId || !sameUnit(unit, make, serial) ||
+          (pending && (submitted || pending.status !== 'ready' || pending.after !== null))) {
         setCheck('changed');
       } else {
-        setCheck(unit);
+        setCheck({ unit, draft: pending?.form });
       }
     }).catch(() => { if (active) setCheck('unavailable'); });
     return () => { active = false; };
-  }, [attempt, jobId, make, refreshJob, refreshUnit, serial, unitId, user.id, version]);
+  }, [attempt, jobId, make, refreshJob, refreshUnit, serial, store, submitted, typedId, unitId, user.id, version]);
 
-  const form = useMemo(() => review.fix ? {
+  const queuedForm = useMemo(() => review.fix ? {
     ...fixFromRecord(review.fix, null), symptom: review.fix.symptom ?? '',
   } : null, [review.fix]);
   if (check === 'checking') return <Loading label={syncText.checkingUnit} />;
@@ -109,9 +118,10 @@ function CheckSelection({ review, site, refreshJob, busy, onConfirm, label, hasP
       }} />
     </>;
   }
+  const form = check.draft ?? queuedForm;
   return (
     <View style={{ gap: space.lg }}>
-      <MatchingUnit unit={check} saved={false} site={site} model={model} checkLabel={false} />
+      <MatchingUnit unit={check.unit} saved={false} site={site} model={model} checkLabel={false} />
       {label}
       {form && <>
         <Text variant="headline">{syncText.heldReport}</Text>
@@ -122,7 +132,7 @@ function CheckSelection({ review, site, refreshJob, busy, onConfirm, label, hasP
         {hasPhoto ? syncText.replaceWithPhoto : syncText.replaceSetup}
       </Text>
       <Button label={form ? syncText.linkAndKeep : syncText.useUnit} block size="large"
-        onPress={() => onConfirm(check)} loading={busy} testID="confirm-matching-unit" />
+        onPress={() => onConfirm(check.unit, check.draft)} loading={busy} testID="confirm-matching-unit" />
     </View>
   );
 }

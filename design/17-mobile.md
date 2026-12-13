@@ -1340,6 +1340,11 @@ that same transaction. Do not send it, overwrite a newer draft, reuse
 the failed request IDs or infer the meaning of an unrecognised field or
 attachment. Keep the draft even if the new selection fails. Require the
 technician to check it and submit again for the right job and unit.
+For an unfinished manual draft, show its actual fields first. Change
+only the reviewed unit and the default refrigerant, after checking that
+the draft still matches the previously selected unit and the displayed
+contents. Preserve pending codes and incomplete numbers exactly. A
+later edit, deletion, different unit or repair must block replacement.
 
 From a job, diagnosis or unit, Service manual opens the matching model only.
 Back returns to the originating screen. Never substitute another model if the

@@ -18,6 +18,11 @@ jest.mock('@/features/session/useSessionLive', () => ({
 const mockReports = jest.fn();
 const mockOnline = jest.fn();
 const mockRefetchUnit = jest.fn();
+const mockReadRepair = jest.fn();
+const mockRepairIndex = jest.fn();
+jest.mock('@/features/fix/repairDraftStore', () => ({
+  ...jest.requireActual('@/features/fix/repairDraftStore'), readRepairDraft: (...args: unknown[]) => mockReadRepair(...args),
+}));
 const mockLabel = jest.fn();
 const mockOutbox = { refusedLabel: mockLabel };
 jest.mock('@/offline/files', () => ({
@@ -60,7 +65,7 @@ jest.mock('@/features/assets/AssetPicker', () => {
     visible ? <Button title="Select unit" onPress={() => { onPick({ id: 'unit' }); onPick({ id: 'unit' }); }} /> : null };
 });
 jest.mock('@/features/assets/siteDraft', () => ({ useSiteDrafts: () => mockSiteDrafts() }));
-jest.mock('@/features/fix/repairIndex', () => ({ useRepairIndex: () => null, sessionDraftRoute: () => null }));
+jest.mock('@/features/fix/repairIndex', () => ({ useRepairIndex: () => mockRepairIndex(), sessionDraftRoute: () => null }));
 jest.mock('@/features/sync/SyncBanner', () => ({ SyncBanner: () => null }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => mockToast }));
@@ -85,6 +90,8 @@ jest.mock('react-native-reanimated', () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockSubmit.mockReset();
+  mockReadRepair.mockReset().mockResolvedValue(null);
+  mockRepairIndex.mockReset();
   mockOnline.mockReturnValue(true);
   mockSession.mockReturnValue({});
   mockReports.mockReturnValue({ data: new Map() });
@@ -573,6 +580,25 @@ it.each(['offline', 'disconnected', 'refused', 'job changed', 'job assigned', 'u
     if (reason === 'offline') expect(mockRefetchUnit).not.toHaveBeenCalled();
   },
 );
+
+it('shows the actual unfinished report before switching the draft to the matching unit', async () => {
+  pendingEquipment(false);
+  mockRepairIndex.mockReturnValue({ job: { job: 'manual' }, session: {} });
+  const form = { root_cause: 'Loose mount', action: 'Waiting on parts', fault_codes: [], pendingCode: 'E7', parts: [],
+    refrigerant: [{ key: 'r', refrigerant: 'R-410A', recovered: '0', charged: '0,25' }] };
+  mockReadRepair.mockResolvedValue({ status: 'ready', form, after: null });
+  await render(<JobDetailScreen />);
+  expect(screen.getByTestId('job-primary')).toHaveTextContent('Review matching unit');
+  await fireEvent.press(screen.getByTestId('job-primary'));
+  expect(screen.getByText('Waiting on parts')).toBeVisible();
+  expect(screen.getByText(/0,25 lb/)).toBeVisible();
+  expect(screen.getByText('E7')).toBeVisible();
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('confirm-matching-unit'));
+  expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({
+    replaceUnit: { creation: 'create', link: 'link', draft: form },
+  }), 'local');
+});
 
 it('waits for the saved label before offering to remove it', async () => {
   pendingEquipment(false);

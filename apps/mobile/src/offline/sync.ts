@@ -239,7 +239,7 @@ export class SyncEngine {
     try {
       const files = await this.deps.outbox.enqueue(input);
       if (files.length) this.deps.onFilesReleased?.(files);
-      if (input.replaceUnit?.report) this.deps.onDraftRestored?.();
+      if (input.replaceUnit?.report || input.replaceUnit?.draft) this.deps.onDraftRestored?.();
     } catch (error) {
       this.waiters.delete(input.id);
       throw error;

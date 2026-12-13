@@ -156,6 +156,48 @@ it('keeps a requeued setup if an older discard sheet is still open', async () =>
   expect(await outbox.pending(2)).toHaveLength(2);
 });
 
+const incomplete = {
+  ...emptyFix('R-407C'), action: '  Work in progress ', pendingCode: 'e7',
+  parts: [{ key: 'first', part_number: 'M-12', description: 'Grille', quantity: '1,' }],
+  refrigerant: [{ key: 'next', refrigerant: 'r410', recovered: '0', charged: '0,25' }],
+};
+const typedContext = jobRepairContext(job, 'typed');
+
+it('keeps the unfinished fields exactly as reviewed when the technician confirms a matching unit', async () => {
+  const { store, engine, restored, outbox } = await conflict(false);
+  await writeRepairDraft(store, 'tech', typedContext, { form: incomplete, after: null });
+  const read = await readRepairDraft(store, 'tech', typedContext);
+  expect(read!.form.parts[0]!.key).not.toEqual('first');
+  await engine.submit({ ...replacement, replaceUnit: { creation: 'setup', link: 'select', draft: read!.form } });
+  expect(restored).toHaveBeenCalledTimes(1);
+  expect((await outbox.all()).map(item => JSON.parse(item.body_json))).toEqual([{ asset_id: 'existing' }]);
+  expect(await readRepairDraft(store, 'tech', context)).toMatchObject({
+    status: 'ready', form: {
+      unitRefrigerant: 'R-410A', action: '  Work in progress ', pendingCode: 'e7',
+      parts: [{ part_number: 'M-12', quantity: '1,' }], refrigerant: [{ charged: '0,25' }],
+    },
+  });
+});
+
+it.each(['another unit', 'reopened', 'new diagnosis', 'updated', 'deleted', 'queued report'])(
+  'never overwrites an unfinished draft or removes the setup after %s', async reason => {
+    const { store, engine, release, outbox } = await conflict(reason === 'queued report');
+    const source = { ...typedContext, assetId: reason === 'another unit' ? 'other' : typedContext.assetId,
+      fixCount: reason === 'reopened' ? 1 : 0, proposal: reason === 'new diagnosis' ? 5 : null };
+    if (reason !== 'deleted') await writeRepairDraft(store, 'tech', source, {
+      form: reason === 'updated' ? { ...incomplete, action: 'Edited since review' } : incomplete, after: null,
+    });
+    const before = await outbox.all();
+    const approve = { ...replacement, replaceUnit: { creation: 'setup', link: 'select', draft: incomplete,
+      report: reason === 'queued report' ? 'close' : undefined } };
+    await expect(engine.submit(approve)).rejects.toThrow();
+    expect(release).not.toHaveBeenCalled();
+    expect(await outbox.all()).toEqual(before);
+    expect((await readRepairDraft(store, 'tech', source))?.form.action).toBe(
+      reason === 'deleted' ? undefined : reason === 'updated' ? 'Edited since review' : incomplete.action);
+  },
+);
+
 it('can replace a pair without a report and cannot replay the confirmation', async () => {
   const { outbox, store, engine, release } = await conflict(false);
   const approve = { ...replacement, replaceUnit: { creation: 'setup', link: 'select' } };

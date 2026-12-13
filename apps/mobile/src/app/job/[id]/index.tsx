@@ -80,7 +80,7 @@ export default function JobDetailScreen() {
   const address = hasUnit ? (pendingAsset ?? asset)?.site_address : siteDraft?.address;
   const activeSession = !unavailable && session && (session.status === 'active' || session.status === 'concluded') ? session : null;
 
-  const candidate = actions.identify && !hasUnit && !view.local && !repairs?.job[id] ? reviewUnit(id, rows) : null;
+  const candidate = actions.identify && !hasUnit && !view.local ? reviewUnit(id, rows) : null;
   const duplicate = candidate?.link.if_match === `"${job.version}"` ? candidate : null;
 
   async function chooseAsset(selected: Asset, replaceUnit?: UnitReplacement) {
@@ -103,7 +103,7 @@ export default function JobDetailScreen() {
       });
       if (!outcome) return;
       setReviewing(null);
-      if (replaceUnit?.report && outcome.state !== 'rejected') toast(syncText.keptReport);
+      if ((replaceUnit?.report || replaceUnit?.draft) && outcome.state !== 'rejected') toast(syncText.keptReport);
       if (outcome.state === 'applied') {
         toast('Unit added to the job');
         void query.refetch();
@@ -340,7 +340,7 @@ export default function JobDetailScreen() {
 
       {duplicate && reviewing === duplicate.create.id && (
         <UnitConflictReview review={duplicate} site={siteDraft ?? null} busy={busy} refreshJob={query.refetch}
-          onConfirm={unit => void chooseAsset(unit, duplicate.ids)} onClose={() => { if (!saving.current) setReviewing(null); }} />
+          onConfirm={(unit, draft) => void chooseAsset(unit, { ...duplicate.ids, draft })} onClose={() => { if (!saving.current) setReviewing(null); }} />
       )}
       <AssetPicker visible={picking} onClose={() => setPicking(false)} onPick={(a) => void chooseAsset(a)} onScan={() => {
         if (saving.current) return;

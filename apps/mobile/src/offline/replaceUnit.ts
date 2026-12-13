@@ -2,15 +2,22 @@ import { z } from 'zod';
 
 import { AssetSchema, JobDetailSchema, PartUsedSchema, RefrigerantEntrySchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
+import type { FixForm } from '@/features/fix/fixForm';
 import { fixFromRecord } from '@/features/fix/fixRecord';
-import { jobRepairContext, repairDraftKey } from '@/features/fix/repairDraftStore';
+import { jobRepairContext, repairDraftKey, savedRepair } from '@/features/fix/repairDraftStore';
 
 import type { SqlDatabase } from './database';
 import { duplicateUnit } from './duplicateUnit';
 import type { AttachmentRow, OutboxRow, Submission } from './outbox';
 import { workOwner } from './workOwner';
 
-export type UnitReplacement = { creation: string; link: string; report?: string };
+export type UnitReplacement = {
+  creation: string;
+  link: string;
+  report?: string;
+  /** Reviewed on this phone. Never sent with the unit choice. */
+  draft?: FixForm;
+};
 
 const manualClose = z.strictObject({
   expected_asset_id: z.string().min(1),
@@ -67,9 +74,10 @@ export async function prepareUnitReplacement(db: SqlDatabase, userId: string, in
       (file.uploaded_key ?? file.local_ref) !== review.entered.nameplate_photo_key)) throw new ReviewChanged();
 
   const key = repairDraftKey(userId, 'job', resourceId);
-  const current = await db.getFirstAsync<{ job: string; unit: string }>(`
-    SELECT j.payload_json AS job, a.payload_json AS unit FROM cached_jobs j JOIN cached_assets a ON a.id = ?
-    WHERE j.id = ? AND NOT EXISTS (SELECT 1 FROM sync_meta WHERE key = ?)`, [review.existing.id, resourceId, key]);
+  const current = await db.getFirstAsync<{ job: string; unit: string; draft: string | null }>(`
+    SELECT j.payload_json AS job, a.payload_json AS unit, d.value AS draft
+      FROM cached_jobs j JOIN cached_assets a ON a.id = ?
+      LEFT JOIN sync_meta d ON d.key = ? WHERE j.id = ?`, [review.existing.id, key, resourceId]);
   if (!current) throw new ReviewChanged();
   const job = JobDetailSchema.parse(JSON.parse(current.job));
   const unit = AssetSchema.parse(JSON.parse(current.unit));
@@ -79,7 +87,16 @@ export async function prepareUnitReplacement(db: SqlDatabase, userId: string, in
       unit.id !== review.existing.id || !sameUnit(unit, review.entered.manufacturer_text, review.entered.serial) ||
       JSON.stringify(unit) !== JSON.stringify(AssetSchema.parse(input.unitPreview))) throw new ReviewChanged();
 
-  if (review.fix) {
+  if (current.draft !== null || ids.draft) {
+    if (!current.draft || !ids.draft || review.fix) throw new ReviewChanged();
+    const stored = savedRepair.parse(JSON.parse(current.draft));
+    if (stored.assetId !== review.entered.id || (stored.fixCount ?? 0) !== 0 ||
+        stored.proposal !== null || stored.after !== null || stored.evidence !== null ||
+        JSON.stringify(stored.form) !== JSON.stringify(savedRepair.shape.form.parse(ids.draft))) throw new ReviewChanged();
+    // Preserve incomplete decimals, spelling and unsubmitted fault codes.
+    await db.runAsync(`UPDATE sync_meta SET value = json_set(value, '$.assetId', ?, '$.form.unitRefrigerant', ?)
+      WHERE key = ?`, [unit.id, unit.refrigerant ?? null, key]);
+  } else if (review.fix) {
     const form = fixFromRecord(review.fix, unit.refrigerant ?? null);
     form.symptom = review.fix.symptom ?? '';
     const draft = { ...jobRepairContext(job, unit.id), after: null, form };
