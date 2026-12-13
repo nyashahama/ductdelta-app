@@ -8,6 +8,7 @@ import { updateFixRecord } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { FixRecord } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
+import { commonText, repairText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Card, Screen, SectionHeader, Sheet, Text, useToast } from '@/ui';
@@ -73,7 +74,7 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
   const [leaving, setLeaving] = useState(false);
   const allowExit = usePreventRemove(!unchanged && !leaving, ({ repeat }) => {
     if (sending.current) {
-      toast('Saving your edits. Wait for confirmation.', 'info');
+      toast(repairText.savingEdits, 'info');
       return;
     }
     setExit({ repeat });
@@ -88,7 +89,7 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
 
   async function copyEdits() {
     const copied = await Clipboard.setStringAsync(editSummary(report), { android: { isSensitive: true } }).catch(() => false);
-    toast(copied ? 'Edits copied' : 'Could not copy the edits. Select the text in each field.', copied ? 'success' : 'warning');
+    toast(copied ? repairText.editsCopied : repairText.copyEditsFailed, copied ? 'success' : 'warning');
   }
 
   function rememberReport(updated: FixRecord) {
@@ -117,7 +118,7 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
       void queries.invalidateQueries({ queryKey: ['asset', fix.asset_id] });
       void queries.invalidateQueries({ queryKey: ['jobs'] });
       void queries.invalidateQueries({ queryKey: ['job', fix.job_id] });
-      toast('Repair report updated');
+      toast(repairText.updated);
       setLeaving(true);
       allowExit();
       onDismiss();
@@ -138,46 +139,46 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
 
   return (
     <>
-      <Stack.Screen options={{ title: siteName ?? 'Repair report' }} />
+      <Stack.Screen options={{ title: siteName ?? commonText.repairReport }} />
       <Screen scrollProps={scroll.scrollProps} topInset={false}
-        secondaryAction={<Button label={hasNewer ? 'View updated report' : changed || !allowed ? 'Back to report' : 'Cancel'} variant="quiet" block onPress={onDismiss} disabled={busy} />}
+        secondaryAction={<Button label={hasNewer ? repairText.viewUpdated : changed || !allowed ? repairText.backToReport : commonText.cancel} variant="quiet" block onPress={onDismiss} disabled={busy} />}
         footer={changed || !allowed
-          ? <Button label="Copy my edits" size="large" icon="content-copy" block onPress={() => void copyEdits()} />
-          : <Button label="Save changes" size="large" block loading={busy} disabled={!online || tooLong || unchanged} onPress={() => void save()} testID="save-report" />}
+          ? <Button label={repairText.copyEdits} size="large" icon="content-copy" block onPress={() => void copyEdits()} />
+          : <Button label={commonText.saveChanges} size="large" block loading={busy} disabled={!online || tooLong || unchanged} onPress={() => void save()} testID="save-report" />}
       >
-        <Text variant="display" accessibilityRole="header">Repair details</Text>
+        <Text variant="display" accessibilityRole="header">{repairText.details}</Text>
         <ReportUnit name={unit} serial={serial} />
         {changed || !allowed ? (
-          <Banner tone="danger" title={changed ? 'This report changed while you were editing.' : 'The editing window has closed.'}>
-            Copy your edits before leaving this screen. They won’t replace the saved report.
+          <Banner tone="danger" title={changed ? repairText.editConflict : repairText.windowClosed}>
+            {repairText.editsWarning}
           </Banner>
-        ) : !online ? <Banner tone="offline">Reconnect to edit the report.</Banner> : null}
+        ) : !online ? <Banner tone="offline">{repairText.editOffline}</Banner> : null}
         {error && !changed && allowed ? <Banner tone="danger">{error}</Banner> : null}
         {hasNewer ? (
           <>
             <Card tone="outline" testID="saved-repair">
-              <SectionHeader title="Saved report" />
+              <SectionHeader title={repairText.savedReport} />
               <RepairFields fix={fix} includeCause />
             </Card>
-            <SectionHeader title="Your unsaved edits" />
+            <SectionHeader title={repairText.yourEdits} />
           </>
         ) : conflict ? (
-          <Button label="Reload saved report" variant="ghost" icon="refresh" disabled={!online}
+          <Button label={repairText.reload} variant="ghost" icon="refresh" disabled={!online}
             onPress={() => void queries.invalidateQueries({ queryKey: ['fix-record', fix.id] })} />
         ) : null}
         {initial.evidence && <FollowUpReading evidence={initial.evidence} after={after} changeAfter={setAfter} busy={busy} />}
         <FixRecordForm busy={busy} scroll={scroll} form={form} onChange={next => { if (!sending.current) setForm(next); }} errors={errors} symptom="hidden" mode="edit" />
-        {tooLong && <Banner tone="danger">Shorten the service notes to leave room for the repair check.</Banner>}
+        {tooLong && <Banner tone="danger">{repairText.shortenNotes}</Banner>}
         {user.role === 'tech' && allowed && !changed ? (
-          <Banner tone="info">You can edit for 24 hours or until a lead reviews the report.</Banner>
+          <Banner tone="info">{repairText.editTime}</Banner>
         ) : null}
       </Screen>
-      <Sheet visible={!!exit} onClose={() => setExit(null)} title="Discard report edits?" testID="discard-report-edits"
+      <Sheet visible={!!exit} onClose={() => setExit(null)} title={repairText.discardEditsTitle} testID="discard-report-edits"
         footer={<>
-          <Button label="Keep editing" size="large" block onPress={() => setExit(null)} />
-          <Button label="Discard edits" variant="danger" block onPress={discard} />
+          <Button label={commonText.keepEditing} size="large" block onPress={() => setExit(null)} />
+          <Button label={commonText.discardEdits} variant="danger" block onPress={discard} />
         </>}>
-        <Text>Your changes will be lost. The saved report will stay as it is.</Text>
+        <Text>{repairText.loseChanges}</Text>
       </Sheet>
     </>
   );

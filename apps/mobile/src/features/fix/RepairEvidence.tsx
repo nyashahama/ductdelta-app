@@ -4,6 +4,7 @@ import type { Quantity, StoredStepCard } from '@/api/schemas';
 import type { SessionView } from '@/features/session/model';
 import { rangeText } from '@/features/session/ReadingInstrument';
 import { compareToExpected, expectedIn, readingInputText, unitLabel } from '@/features/session/units';
+import { readingText } from '@/messages';
 import { color, Icon, palette, Text } from '@/ui';
 
 import { readRecheck } from './recheck';
@@ -25,7 +26,7 @@ export function RepairEvidence({ evidence, notes }: { evidence: Evidence; notes?
   const upper = range ? range.value + (range.tolerance ?? 0) : 0;
   const max = Math.max(Math.abs(quantity.value), Math.abs(upper), Math.abs(after ?? 0), 0.001);
   const state = after === null ? null : compareToExpected(after, quantity.unit, card.expected);
-  const status = state === 'within' ? 'Within range' : state === 'below' ? 'Below range' : state === 'above' ? 'Above range' : 'Expected';
+  const status = state === 'within' ? readingText.within : state === 'below' ? readingText.below : state === 'above' ? readingText.above : readingText.expected;
   const positive = state === 'within';
   const signed = quantity.value < 0 || (after !== null && after < 0);
   return (
@@ -40,7 +41,7 @@ export function RepairEvidence({ evidence, notes }: { evidence: Evidence; notes?
         return (
           <View style={styles.measurement} key={index}>
             <View style={styles.reading}>
-              <Text variant="subhead" tone="inverse">{index ? 'After' : 'Before'}</Text>
+              <Text variant="subhead" tone="inverse">{index ? readingText.after : readingText.before}</Text>
               <Text variant="bodyStrong" align="right" tone="inverse">{readingInputText(value)}</Text>
             </View>
             <View style={styles.track} testID={index ? 'reading-track-after' : 'reading-track-before'}>

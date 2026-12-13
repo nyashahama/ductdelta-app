@@ -20,6 +20,7 @@ import { visitEvidence } from '@/features/session/visitEvidence';
 import { VisitNotes } from '@/features/session/VisitNotes';
 import { VisitGallery, VisitPhoto } from '@/features/session/VisitPhoto';
 import { useSessionQuery } from '@/features/session/useSessionLive';
+import { commonText, repairText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, EmptyState, ListRow, Loading, Screen, SectionHeader, space, Tag, Text } from '@/ui';
 import { equipmentName, outcomeLook } from '@/ui/format';
@@ -38,9 +39,9 @@ export default function FixRecordScreen() {
   const asset = useAsset(record.data?.asset_id);
   const session = useSessionQuery(record.data?.session_id ?? undefined);
 
-  if (record.isPending && (!record.data || view === 'edit')) return <Loading label="Loading fix record" />;
+  if (record.isPending && (!record.data || view === 'edit')) return <Loading label={repairText.loadingFix} />;
   if (!record.data || recordUnavailable(record.error)) {
-    return <RecordUnavailable title="Fix record not available" error={record.error} retry={() => void record.refetch()} />;
+    return <RecordUnavailable title={repairText.unavailable} error={record.error} retry={() => void record.refetch()} />;
   }
 
   const fix = record.data;
@@ -62,7 +63,7 @@ export default function FixRecordScreen() {
   }
   const equipment = !recordUnavailable(asset.error) && asset.data?.id === fix.asset_id ? asset.data : undefined;
   const unit = equipmentName(equipment);
-  const header = equipment?.model_text || unit || 'Repair report';
+  const header = equipment?.model_text || unit || commonText.repairReport;
   const identification = <ReportUnit name={equipment?.site_name} serial={equipment?.serial} />;
   const outcome = outcomeLook(fix.outcome);
   const refused = recordUnavailable(session.error);
@@ -70,7 +71,7 @@ export default function FixRecordScreen() {
     ? session.data : undefined;
   const retryTranscript = !refused && session.error && online ? () => void session.refetch() : undefined;
   const transcriptError = isOffline(session.error)
-    ? 'Reconnect to load the transcript.' : session.error ? describeError(session.error) : undefined;
+    ? repairText.transcriptOffline : session.error ? describeError(session.error) : undefined;
   const diagnosis = transcript && deriveSession(transcript.events, transcript.status);
   const steps = diagnosis?.steps ?? [];
   const entries = transcript && diagnosis ? visitEvidence(transcript.events, diagnosis) : [];
@@ -79,7 +80,7 @@ export default function FixRecordScreen() {
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;
 
   if (view === 'edit' && !record.opening) {
-    if (fix.session_id && session.isPending) return <Loading label="Loading repair readings" />;
+    if (fix.session_id && session.isPending) return <Loading label={repairText.loadingReadings} />;
     return <RepairDetails key={id} fix={fix} evidence={evidence} siteName={equipment?.site_name}
       unit={unit} serial={equipment?.serial} unitRefrigerant={equipment?.refrigerant ?? null} onDismiss={viewRepair} />;
   }
@@ -88,19 +89,19 @@ export default function FixRecordScreen() {
     return (
       <>
         <Stack.Screen options={{ title: header }} />
-        <Screen topInset={false} scrollLabel="Session transcript" footer={<Button label="View repair" size="large" block onPress={viewRepair} />}>
+        <Screen topInset={false} scrollLabel={repairText.transcript} footer={<Button label={repairText.viewRepair} size="large" block onPress={viewRepair} />}>
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
-          <Text variant="display" accessibilityRole="header">Session transcript</Text>
+          <Text variant="display" accessibilityRole="header">{repairText.transcript}</Text>
           {identification}
-          {!transcript && session.isPending && fix.session_id ? <Loading label="Loading transcript" /> : null}
+          {!transcript && session.isPending && fix.session_id ? <Loading label={repairText.loadingTranscript} /> : null}
           {(!session.isPending || !fix.session_id) && !transcript ? (
-            <EmptyState icon="message-text-outline" title="Transcript unavailable" message={transcriptError}
-              actionLabel="Retry transcript" onAction={retryTranscript} />
+            <EmptyState icon="message-text-outline" title={repairText.transcriptUnavailable} message={transcriptError}
+              actionLabel={repairText.retryTranscript} onAction={retryTranscript} />
           ) : null}
-          {transcript?._offline ? <Banner tone="info">Showing the saved transcript.</Banner> : null}
+          {transcript?._offline ? <Banner tone="info">{repairText.savedTranscript}</Banner> : null}
           {transcript ? (
             <VisitGallery key={transcript.id} sessionId={transcript.id}>
-              <ListRow icon="check" title="Repair recorded" subtitle={fix.action} />
+              <ListRow icon="check" title={repairText.recorded} subtitle={fix.action} />
               {[...steps].reverse().map((step) => (
                 <View key={step.card.seq} style={styles.step}>
                   <View style={styles.stepNumber}><Text variant="footnote" tone="action">{step.card.step_number}</Text></View>
@@ -112,7 +113,7 @@ export default function FixRecordScreen() {
                     ) : step.response ? <Text variant="subhead">{responseText(step.correctedBy ?? step.response, tenant.unit_system)}</Text> : null}
                     {step.earlier.length > 0 ? (
                       <Text variant="footnote" tone="secondary" selectable>
-                        {`${step.earlier.length === 1 ? 'Earlier answer' : 'Earlier answers'} · ${step.earlier.map(answer => responseText(answer, tenant.unit_system)).join(', then ')}`}
+                        {repairText.earlierAnswers(step.earlier.map(answer => responseText(answer, tenant.unit_system)))}
                       </Text>
                     ) : null}
                     {step.card.citations.map((citation) => (
@@ -128,7 +129,7 @@ export default function FixRecordScreen() {
                 </View>
               ))}
               <VisitNotes entries={entries} />
-              <ListRow icon="note-text-outline" title="Reported symptom" subtitle={fix.symptom} />
+              <ListRow icon="note-text-outline" title={commonText.reportedSymptom} subtitle={fix.symptom} />
             </VisitGallery>
           ) : null}
         </Screen>
@@ -140,14 +141,14 @@ export default function FixRecordScreen() {
     <>
       <ServiceSummary {...handoff} site={equipment?.site_name} unit={unit} />
       <Stack.Screen options={{ title: header }} />
-      <Screen topInset={false} scrollLabel="Repair report" refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
+      <Screen topInset={false} scrollLabel={commonText.repairReport} refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
         <>
-          <Button label="Copy summary" size="large" block onPress={() => void handoff.copy(fix.fsm_summary)} testID="copy-fsm" />
-          <Button label={fromUnit === 'summary' ? 'Back to unit' : fromUnit === 'history' || fromHistory === 'true' ? 'Back to history' : 'Back to job'}
+          <Button label={repairText.copyShort} size="large" block onPress={() => void handoff.copy(fix.fsm_summary)} testID="copy-fsm" />
+          <Button label={fromUnit === 'summary' ? commonText.backToUnit : fromUnit === 'history' || fromHistory === 'true' ? commonText.backToHistory : commonText.backToJob}
             variant="quiet" block onPress={returnToVisit} />
         </>
       }>
-        {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTimeInSentence(fix._offline.savedAt)}.`}</Banner> : null}
+        {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{commonText.showSaved(relativeTimeInSentence(fix._offline.savedAt))}</Banner> : null}
         <View style={styles.head}>
           <Tag label={outcome.label} tone={fix.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} />
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
@@ -158,12 +159,12 @@ export default function FixRecordScreen() {
         {evidence && <RepairEvidence evidence={evidence} notes={fix.notes} />}
         <RepairFields fix={{ ...fix, notes }} />
         {transcript ? (
-          <ListRow icon="message-text-outline" title="Session transcript"
-            subtitle={`${steps.length + entries.length + 2} entries · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}`}
+          <ListRow icon="message-text-outline" title={repairText.transcript}
+            subtitle={repairText.transcriptCounts(steps.length + entries.length + 2, sourceCount)}
             onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'transcript' } })} />
         ) : fix.session_id && !refused && transcriptError ? (
-          <Banner tone="info" title="Transcript unavailable"
-            action={retryTranscript && <Button label="Retry transcript" variant="secondary" loading={session.isFetching} onPress={retryTranscript} />}>
+          <Banner tone="info" title={repairText.transcriptUnavailable}
+            action={retryTranscript && <Button label={repairText.retryTranscript} variant="secondary" loading={session.isFetching} onPress={retryTranscript} />}>
             {transcriptError}
           </Banner>
         ) : null}
@@ -171,8 +172,8 @@ export default function FixRecordScreen() {
           <ReportVisitLogs report={fix} userId={user.id}
             permitted={equipment?.history.find(item => item.job_id === fix.job_id)?.can_open_job} />
         ) : null}
-        {online && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title="Edit report" onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
-        <SectionHeader title="Service summary" />
+        {online && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title={repairText.edit} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
+        <SectionHeader title={repairText.serviceSummary} />
         <Text variant="callout" selectable>{fix.fsm_summary}</Text>
       </Screen>
     </>

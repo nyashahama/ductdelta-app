@@ -13,4 +13,9 @@ export const readingText = {
   test: 'Test',
   measurement: 'Measurement',
   finishEntering: 'Finish entering the reading',
+  below: 'Below range',
+  above: 'Above range',
+  expected: 'Expected',
+  after: 'After',
+  before: 'Before',
 } as const;

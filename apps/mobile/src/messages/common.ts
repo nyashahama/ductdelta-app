@@ -127,4 +127,8 @@ export const commonText = {
   workDone: 'Work done',
   notes: 'Notes',
   part: 'Part',
+  backToHistory: 'Back to history',
+  backToJob: 'Back to job',
+  saveChanges: 'Save changes',
+  discardEdits: 'Discard edits',
 } as const;

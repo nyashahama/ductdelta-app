@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 
+import { commonText } from '@/messages';
 import { Text } from '@/ui';
 
 /** Keep the full serial together on short lines. A report can concern one
@@ -14,8 +15,8 @@ export function ReportUnit({ name, serial, order }: {
   return (
     <View>
       {name ? <Text variant="subhead" tone="secondary">{name}</Text> : null}
-      {number ? <Text variant="smallStrong" accessibilityLabel={`Serial number ${number}`}>{`S/N ${number}`}</Text> : null}
-      {order ? <Text variant="subhead" tone="secondary">{`Work order ${order}`}</Text> : null}
+      {number ? <Text variant="smallStrong" accessibilityLabel={commonText.serialSpoken(number)}>{commonText.serialShort(number)}</Text> : null}
+      {order ? <Text variant="subhead" tone="secondary">{commonText.workOrder(order)}</Text> : null}
     </View>
   );
 }
