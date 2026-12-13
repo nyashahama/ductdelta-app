@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useCanGoBack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -71,7 +71,8 @@ function HistoryEntry({ item, full, saved }: { item: AssetDetail['history'][numb
 
 export default function AssetScreen() {
   const { calendarDate, relativeTime } = useWorkTime();
-  const { id, view } = useLocalSearchParams<{ id: string; view?: 'history' }>();
+  const { id, view, fromVisit } = useLocalSearchParams<{ id: string; view?: 'history'; fromVisit?: string }>();
+  const canGoBack = useCanGoBack();
   const asset = useAsset(id);
   const online = useOnline();
   const saved = !online || !!asset.data?._offline;
@@ -85,6 +86,8 @@ export default function AssetScreen() {
   }
   const unit = asset.data;
   const full = view === 'history';
+  const backLabel = full && (!canGoBack || fromVisit !== 'true') ? 'Back to unit'
+    : canGoBack ? 'Back to visit' : 'Back to Day';
   const hasPlate = !!unit.nameplate_photo_key && !unit.nameplate_photo_key.startsWith(localRefPrefix);
   const history = full ? unit.history : unit.history.filter((item) => item.status === 'closed').slice(0, 2);
   const name = unit.model_text || equipmentName(unit) || 'Unit';
@@ -162,7 +165,7 @@ export default function AssetScreen() {
         initialNumToRender={8}
       />
       <ScreenFooter>
-        <Button label={full ? 'Back to unit' : 'Back to visit'} size="large" block onPress={() => router.canGoBack() ? router.back() : router.replace(full ? { pathname: '/asset/[id]', params: { id } } : '/')} />
+        <Button label={backLabel} size="large" block onPress={() => router.canGoBack() ? router.back() : router.replace(full ? { pathname: '/asset/[id]', params: { id } } : '/')} />
       </ScreenFooter>
       {hasPlate && plate === unit.id ? (
         <PhotoModal close={closePlate}>

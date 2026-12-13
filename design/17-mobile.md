@@ -1090,7 +1090,10 @@ different model ID blocks the download and offers to refresh the unit.
 Offline, a saved job can supply the unit
 details and local visit history. Label that history as incomplete.
 Open a completed repair directly from Previous repairs or Service history
-and return to the same screen. A previously confirmed report can remain
+and return to the same screen. On Equipment and Service history, name
+the return button for its destination. Return to the visit when it opened
+either screen, or to the unit when it opened history. A direct link to
+history can open its unit. A direct link to equipment returns to Day. A previously confirmed report can remain
 accessible after reassignment. For current work, prefer the accessible job.
 Offline, check both the job and report against the saved unit and signed-in
 account. Show the shared summary without a link when no destination is

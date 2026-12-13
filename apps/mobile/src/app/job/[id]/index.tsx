@@ -277,7 +277,7 @@ export default function JobDetailScreen() {
             <Divider />
             {asset.refrigerant || asset.voltage ? <ListRow title="Nameplate" subtitle={[asset.refrigerant, asset.voltage].filter(Boolean).join(' · ')} /> : null}
             <ListRow title="Service manual" icon="book-open-variant" subtitle={asset.has_manuals ? 'On file' : 'No matching manual'} onPress={asset.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId: id } }) : undefined} />
-            <ListRow title="Service history" icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history' } })} />
+            <ListRow title="Service history" icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history', fromVisit: 'true' } })} />
           </>
         ) : pendingAsset ? (
           <ListRow icon="layers-outline" title={unitName || 'Equipment'} subtitle="Saved on this phone" />
