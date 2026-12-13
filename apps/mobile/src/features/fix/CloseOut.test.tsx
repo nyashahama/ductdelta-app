@@ -1,0 +1,124 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+import { Cache } from '@/offline/cache';
+import { cacheOwnerKey, prepare, type LocalStore } from '@/offline/database';
+import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
+
+import { CloseOut } from './CloseOut';
+import { RepairDetails } from './RepairDetails';
+import { emptyFix, type FixForm } from './fixForm';
+import { readRepairDraft } from './repairDraftStore';
+
+let mockStore: LocalStore;
+const mockRequest = jest.fn(() => new Promise<never>(() => {}));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('../draftNavigation.testutil').routerHooks, Stack: { Screen: () => null },
+}));
+jest.mock('@/auth/session', () => ({
+  useSignedIn: () => ({ user: { id: 'me', role: 'tech' } }), useApi: () => ({ request: mockRequest }),
+}));
+jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => jest.fn() }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore }) }));
+jest.mock('@/offline/network', () => ({ useOnline: () => true }));
+jest.mock('@/features/capture/PhotoViewer', () => ({}));
+jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
+jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
+jest.mock('@/ui/reveal', () => ({ revealInForm: jest.fn() }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+jest.mock('react-native-reanimated', () => {
+  const View = jest.requireActual('react-native').View;
+  const transition = { duration: () => transition, reduceMotion: () => transition };
+  return { createAnimatedComponent: (component: unknown) => component, View,
+    FadeIn: transition, FadeOut: transition, LinearTransition: transition, ReduceMotion: { System: 'system' },
+    useSharedValue: () => ({ set: jest.fn() }), useReducedMotion: () => true, useAnimatedStyle: () => ({}) };
+});
+
+const job = { kind: 'job', id: 'job', assetId: 'unit', proposal: null, evidence: null } as const;
+async function openRepair(initial: Partial<FixForm> = {}) {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  const submit = jest.fn(() => new Promise<never>(() => {}));
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CloseOut context={job} initial={{ ...emptyFix('R-410A'), root_cause: 'Loose mount', action: 'Checked', ...initial }}
+        symptom="optional" unitName="Outdoor unit" defaultSymptom="Noise" accepted={false} submitLabel="Close job" onSubmit={submit} />
+    </QueryClientProvider>,
+  );
+  await screen.findByTestId('fix-action');
+  return submit;
+}
+
+it('submits the last work entered even if Save is in the same batch', async () => {
+  const submit = await openRepair();
+  await act(async () => {
+    await fireEvent.changeText(screen.getByTestId('fix-action'), 'Secured mount');
+    await fireEvent.press(screen.getByTestId('submit-fix'));
+  });
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ action: 'Secured mount' }));
+});
+
+it('preserves adjacent field edits and the part number when the quantity changes immediately', async () => {
+  await openRepair();
+  await fireEvent.press(screen.getByText('Parts'));
+  await fireEvent.press(screen.getByTestId('add-part'));
+  await act(async () => {
+    await fireEvent.changeText(screen.getByTestId('fix-action'), 'Replaced clips');
+    await fireEvent.changeText(screen.getByLabelText('Part number'), 'CP9');
+    await fireEvent.changeText(screen.getByLabelText('Qty'), '3');
+  });
+  expect(screen.getByLabelText('Part number')).toHaveDisplayValue('CP9');
+  expect(await readRepairDraft(mockStore, 'me', job)).toMatchObject({
+    form: { action: 'Replaced clips', parts: [{ part_number: 'CP9', quantity: '3' }] },
+  });
+});
+
+it('validates the last two weights together before sending the report', async () => {
+  const submit = await openRepair();
+  await fireEvent.press(screen.getByText('Refrigerant'));
+  await fireEvent.press(screen.getByText('Add refrigerant'));
+  const save = screen.getByTestId('submit-fix');
+  await act(async () => {
+    await fireEvent.changeText(screen.getByLabelText('Recovered (lb)'), '1,25');
+    await fireEvent.changeText(screen.getByLabelText('Charged (lb)'), '-2');
+    await fireEvent.press(save);
+  });
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByText('Use at least 0.')).toBeVisible();
+  await act(async () => {
+    await fireEvent.changeText(screen.getByLabelText('Charged (lb)'), '2');
+    await fireEvent.press(save);
+  });
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    refrigerant: [{ refrigerant: 'R-410A', recovered_lb: 1.25, charged_lb: 2 }],
+  }));
+});
+
+it('removes just the selected occurrence of a repeated code from a suggested report', async () => {
+  await openRepair({ fault_codes: ['E7', 'E8', 'E7'] });
+  await fireEvent.press(screen.getByText('Fault codes'));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Remove fault code E7' })[1]!);
+  expect(await readRepairDraft(mockStore, 'me', job)).toMatchObject({ form: { fault_codes: ['E7', 'E8'] } });
+});
+
+it('sends the last edit and uses the open report version when updating a completed repair', async () => {
+  const fix = {
+    id: 'record', job_id: 'job', asset_id: 'unit', symptom: 'Noise', root_cause: 'Loose mount', action: 'Checked',
+    parts_used: [], refrigerant: [], confirmed_by: 'me', version: 2, fsm_summary: 'Report', outcome: 'pending' as const,
+    confirmed_at: new Date().toISOString(), editable_until: new Date(Date.now() + 3600_000).toISOString(),
+  };
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RepairDetails fix={fix} unit="Outdoor unit" unitRefrigerant={null} onDismiss={jest.fn()} />
+    </QueryClientProvider>,
+  );
+  const action = screen.getByTestId('fix-action');
+  await fireEvent.changeText(action, 'Secured');
+  await act(async () => {
+    await fireEvent.changeText(action, 'Secured and retested');
+    await fireEvent.press(screen.getByTestId('save-report'));
+  });
+  expect(mockRequest).toHaveBeenCalledWith('PATCH', '/v1/fix-records/record', expect.objectContaining({
+    ifMatch: 2, body: expect.objectContaining({ action: 'Secured and retested' }),
+  }));
+});

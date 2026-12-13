@@ -23,6 +23,8 @@ import { canEditFix, editSummary, fixFromRecord, newerReport, toFixPatch } from 
 import { encodeRecheck, splitRecheck } from './recheck';
 import type { Evidence } from './RepairEvidence';
 import { useCanEditFix } from './useCanEditFix';
+import { useRepairEntry } from './useRepairEntry';
+import type { RepairDraft } from './repairDraftStore';
 
 type Props = {
   fix: FixRecord;
@@ -49,14 +51,20 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
     ...(evidence ? splitRecheck(fix.notes, evidence.card, evidence.quantity) : { after: null, notes: fix.notes ?? '' }),
   }));
   const { version } = initial;
-  const [form, setForm] = useState(() => ({ ...fixFromRecord(fix, unitRefrigerant), notes: initial.notes }));
-  const [after, setAfter] = useState(initial.after);
-  const report = initial.evidence && after !== null
-    ? { ...form, notes: encodeRecheck(form.notes, initial.evidence.card, initial.evidence.quantity, after, initial.original) }
-    : form;
+  const { draft, read, changeForm, changeAfter } = useRepairEntry(() => ({
+    form: { ...fixFromRecord(fix, unitRefrigerant), notes: initial.notes }, after: initial.after,
+  }));
+
+  function reportFor({ form, after }: RepairDraft) {
+    return initial.evidence && after !== null
+      ? { ...form, notes: encodeRecheck(form.notes, initial.evidence.card, initial.evidence.quantity, after, initial.original) }
+      : form;
+  }
+
+  const { form, after } = draft;
+  const report = reportFor(draft);
   const tooLong = report.notes.length > fixLimits.notes;
-  const patch = toFixPatch(report);
-  const fingerprint = JSON.stringify(patch);
+  const fingerprint = JSON.stringify(toFixPatch(report));
   const [opened] = useState(fingerprint);
   // Allow validation of partial quantities even if their numeric fallback
   // happens to match the saved value.
@@ -88,7 +96,7 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
   }
 
   async function copyEdits() {
-    const copied = await Clipboard.setStringAsync(editSummary(report), { android: { isSensitive: true } }).catch(() => false);
+    const copied = await Clipboard.setStringAsync(editSummary(reportFor(read())), { android: { isSensitive: true } }).catch(() => false);
     toast(copied ? repairText.editsCopied : repairText.copyEditsFailed, copied ? 'success' : 'warning');
   }
 
@@ -102,15 +110,19 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
   }
 
   async function save() {
-    if (sending.current || changed || unchanged || tooLong || !online || !canEditFix(fix, user)) return;
-    const errors = validateFix(form, { symptomRequired: false });
+    if (sending.current || changed || !online || !canEditFix(fix, user)) return;
+    const latest = reportFor(read());
+    const errors = validateFix(latest, { symptomRequired: false });
     setErrors(errors);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length || latest.notes.length > fixLimits.notes) return;
+    const patch = toFixPatch(latest);
+    const fingerprint = JSON.stringify(patch);
+    if (fingerprint === opened) return;
     sending.current = true;
     setBusy(true);
     setError(null);
-    if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: uuidv7() };
     try {
+      if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: uuidv7() };
       const response = await updateFixRecord(api, fix.id, version, request.current.key, patch);
       const updated = newerReport(fix, response);
       if (!updated) throw new ContractError('repair report', 'Expected an updated copy of this report');
@@ -166,8 +178,8 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
           <Button label={repairText.reload} variant="ghost" icon="refresh" disabled={!online}
             onPress={() => void queries.invalidateQueries({ queryKey: ['fix-record', fix.id] })} />
         ) : null}
-        {initial.evidence && <FollowUpReading evidence={initial.evidence} after={after} changeAfter={setAfter} busy={busy} />}
-        <FixRecordForm busy={busy} scroll={scroll} form={form} onChange={next => { if (!sending.current) setForm(next); }} errors={errors} symptom="hidden" mode="edit" />
+        {initial.evidence && <FollowUpReading evidence={initial.evidence} after={after} changeAfter={changeAfter} busy={busy} />}
+        <FixRecordForm busy={busy} scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom="hidden" mode="edit" />
         {tooLong && <Banner tone="danger">{repairText.shortenNotes}</Banner>}
         {user.role === 'tech' && allowed && !changed ? (
           <Banner tone="info">{repairText.editTime}</Banner>

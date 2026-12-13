@@ -6,13 +6,14 @@ import { assetText, commonText, repairText } from '@/messages';
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch, type } from '@/ui';
 
 import { RepairSection, useNewEntry, type useRepairScroll } from './RepairSection';
-import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm } from './fixForm';
+import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm, type PartRow, type RefrigerantRow } from './fixForm';
+import type { FormChange } from './useRepairEntry';
 
 type Props = {
   form: FixForm;
   busy?: boolean;
   scroll: ReturnType<typeof useRepairScroll>;
-  onChange: (form: FixForm) => void;
+  onChange: (change: FormChange) => void;
   errors: FixErrors;
   /** Show the symptom field: required when the job has none. */
   symptom: 'required' | 'optional' | 'hidden';
@@ -30,7 +31,7 @@ function useSection(attempt: FixErrors, field: 'parts' | 'refrigerant' | 'fault_
   return { expanded, toggle: () => choose({ expanded: !expanded, attempt }) };
 }
 
-export function FixRecordForm({ form, busy = false, onChange, scroll, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+export function FixRecordForm({ form, busy = false, onChange: set, scroll, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
   const { fontScale } = useWindowDimensions();
   const { reveal, invalid } = scroll;
   // Leave room for 99999999.99, both input borders and the text padding.
@@ -76,10 +77,39 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
     faultCodes.length > 1 ? repairText.codeCount(faultCodes.length) : faultCodes[0],
     mode !== 'repair' && form.notes.trim() ? repairText.notesAdded : null,
   ].filter(Boolean).join(' · ');
-  const set = (patch: Partial<FixForm>) => onChange({ ...form, ...patch });
+  function changePart(key: string, patch: Partial<PartRow>) {
+    set(current => ({ parts: current.parts.map(p => p.key === key ? { ...p, ...patch } : p) }));
+  }
+
+  function addPart() {
+    set(({ parts }) => parts.length < fixLimits.parts
+      ? { parts: [...parts, { key: rowKey(), part_number: '', description: '', quantity: '1' }] }
+      : null);
+  }
+
+  function changeGas(key: string, patch: Partial<RefrigerantRow>) {
+    set(current => ({ refrigerant: current.refrigerant.map(row => row.key === key ? { ...row, ...patch } : row) }));
+  }
+
+  function addGas() {
+    set(({ refrigerant, unitRefrigerant }) => refrigerant.length < fixLimits.refrigerant
+      ? { refrigerant: [...refrigerant, { key: rowKey(), refrigerant: unitRefrigerant ?? '', recovered: '0', charged: '0' }] }
+      : null);
+  }
 
   function addCode() {
-    if (code.trim() && !codeError && !busy) set({ fault_codes: faultCodes, pendingCode: '' });
+    if (busy) return;
+    set(current => {
+      const values = enteredCodes(current);
+      return current.pendingCode?.trim() && !faultCodeError(values) ? { fault_codes: values, pendingCode: '' } : null;
+    });
+  }
+
+  function removeCode(index: number, value: string) {
+    set(({ fault_codes }) => {
+      const target = fault_codes[index] === value ? index : fault_codes.indexOf(value);
+      return target >= 0 ? { fault_codes: fault_codes.filter((_, i) => i !== target) } : null;
+    });
   }
 
   return (
@@ -142,7 +172,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {repairText.numberedPart(index + 1)}
                 </Text>
-                <IconButton disabled={busy} icon="trash-can-outline" label={repairText.removePart(index + 1)} onPress={() => set({ parts: form.parts.filter((p) => p.key !== part.key) })} />
+                <IconButton disabled={busy} icon="trash-can-outline" label={repairText.removePart(index + 1)} onPress={() => set(({ parts }) => ({ parts: parts.filter(p => p.key !== part.key) }))} />
               </View>
               <View style={styles.pair}>
                 <View style={column}>
@@ -151,7 +181,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                     label={commonText.partNumber}
                     {...rowError('parts', part.key, 'part_number')}
                     value={part.part_number}
-                    onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, part_number: text } : p)) })}
+                    onChangeText={(text) => changePart(part.key, { part_number: text })}
                     autoCapitalize="characters"
                     autoCorrect={false}
                     maxLength={fixLimits.partNumber}
@@ -163,7 +193,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                     label={repairText.quantity}
                     {...rowError('parts', part.key, 'quantity')}
                     value={part.quantity}
-                    onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, quantity: text } : p)) })}
+                    onChangeText={(text) => changePart(part.key, { quantity: text })}
                     keyboardType="decimal-pad"
                     inputMode="decimal"
                   />
@@ -173,7 +203,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 editable={!busy}
                 label={commonText.description}
                 value={part.description}
-                onChangeText={(text) => set({ parts: form.parts.map((p) => (p.key === part.key ? { ...p, description: text } : p)) })}
+                onChangeText={(text) => changePart(part.key, { description: text })}
                 maxLength={fixLimits.partDescription}
                 hint={commonText.optional}
               />
@@ -185,7 +215,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
               label={repairText.addPart}
               variant="ghost"
               icon="plus"
-              onPress={() => set({ parts: [...form.parts, { key: rowKey(), part_number: '', description: '', quantity: '1' }] })}
+              onPress={addPart}
               testID="add-part"
             />
           ) : null}
@@ -206,7 +236,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 <Text variant="subhead" tone="secondary" style={styles.bold}>
                   {repairText.numberedGas(index + 1)}
                 </Text>
-                <IconButton disabled={busy} icon="trash-can-outline" label={repairText.removeGas(index + 1)} onPress={() => set({ refrigerant: form.refrigerant.filter((r) => r.key !== entry.key) })} />
+                <IconButton disabled={busy} icon="trash-can-outline" label={repairText.removeGas(index + 1)} onPress={() => set(({ refrigerant }) => ({ refrigerant: refrigerant.filter(row => row.key !== entry.key) }))} />
               </View>
               <TextField
                 editable={!busy}
@@ -214,7 +244,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 maxLength={20}
                 {...rowError('refrigerant', entry.key, 'refrigerant')}
                 value={entry.refrigerant}
-                onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, refrigerant: text } : r)) })}
+                onChangeText={(text) => changeGas(entry.key, { refrigerant: text })}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 placeholder={assetText.exampleGas}
@@ -226,7 +256,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                     label={repairText.recoveredLb}
                     {...rowError('refrigerant', entry.key, 'recovered')}
                     value={entry.recovered}
-                    onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, recovered: text } : r)) })}
+                    onChangeText={(text) => changeGas(entry.key, { recovered: text })}
                     keyboardType="decimal-pad"
                     inputMode="decimal"
                   />
@@ -237,7 +267,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                     label={repairText.chargedLb}
                     {...rowError('refrigerant', entry.key, 'charged')}
                     value={entry.charged}
-                    onChangeText={(text) => set({ refrigerant: form.refrigerant.map((r) => (r.key === entry.key ? { ...r, charged: text } : r)) })}
+                    onChangeText={(text) => changeGas(entry.key, { charged: text })}
                     keyboardType="decimal-pad"
                     inputMode="decimal"
                   />
@@ -251,7 +281,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
               label={repairText.addGas}
               variant="ghost"
               icon="plus"
-              onPress={() => set({ refrigerant: [...form.refrigerant, { key: rowKey(), refrigerant: form.unitRefrigerant ?? '', recovered: '0', charged: '0' }] })}
+              onPress={addGas}
             />
           ) : null}
         </View>
@@ -273,7 +303,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 <Animated.View key={`${index}-${c}`} style={styles.codeWrap} entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} layout={layout}>
                   <PressableScale
                     disabled={busy}
-                    onPress={() => set({ fault_codes: form.fault_codes.filter((_, i) => i !== index) })}
+                    onPress={() => removeCode(index, c)}
                     accessibilityRole="button"
                     accessibilityLabel={repairText.removeCode(c)}
                     style={styles.code}

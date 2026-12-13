@@ -11,6 +11,7 @@ import { useData } from '@/offline/DataProvider';
 import { Banner, Button, Card, ListRow, Loading, Screen, Sheet, space, Text } from '@/ui';
 
 import type { FixForm } from './fixForm';
+import { useRepairEntry } from './useRepairEntry';
 import {
   discardRepairDraft, jobRepairContext, readRepairDraft, writeRepairDraft,
   type RepairContext, type RepairDraft, type RepairSnapshot,
@@ -139,14 +140,13 @@ export function RepairDraftGate({ context, children }: {
 export function useRepairDraft(context: RepairContext, initial: FixForm, restored: Restored | null) {
   const { user } = useSignedIn();
   const { store } = useData();
-  const [draft, setDraft] = useState<RepairDraft>(restored ?? { form: initial, after: null });
+  const { draft, read, changeForm, changeAfter } = useRepairEntry(() => restored ?? { form: initial, after: null }, update);
   const [status, setStatus] = useState<'clean' | 'saving' | 'saved' | 'failed'>(restored ? 'saved' : 'clean');
   const latest = useRef(0);
   const exit = useDraftExit(draft, status, () => setStatus('clean'));
 
   function update(next: RepairDraft) {
     exit.keep();
-    setDraft(next);
     setStatus('saving');
     const revision = ++latest.current;
     // LocalStore serializes these writes with the final outbox transaction.
@@ -156,10 +156,7 @@ export function useRepairDraft(context: RepairContext, initial: FixForm, restore
   }
 
   return {
-    ...draft,
-    changeForm: (form: FixForm) => update({ form, after: draft.after }),
-    changeAfter: (after: number | null) => update({ form: draft.form, after }),
-    status, exit,
-    retry: () => { if (status === 'failed') update(draft); },
+    ...draft, read, changeForm, changeAfter, status, exit,
+    retry: () => { if (status === 'failed') update(read()); },
   };
 }

@@ -1031,6 +1031,11 @@ that technician's site and manual repair drafts for the closed job, even
 when expiry cleared the job cache before replay. Never apply a close
 receipt for a different job from the saved session.
 
+Apply edits in input order. Saving, copying or validating a repair must
+include the last change, even when it arrives with the button press.
+Keep adjacent fields, quantities and the follow-up reading in the same
+draft. This also applies to changes to a completed report.
+
 If a warning or the keyboard reduces the available height, keep the
 focused repair input in view. Prefer its validation message and label
 when showing a correction. Do not move a visible entry or another screen.

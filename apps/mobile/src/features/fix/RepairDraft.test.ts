@@ -27,6 +27,15 @@ beforeEach(async () => {
   await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
 });
 
+it('keeps a follow-up reading and the work entered in the same batch', async () => {
+  const { result } = await renderHook(() => useRepairDraft(session, initial, null));
+  await act(async () => {
+    result.current.changeForm(updated);
+    result.current.changeAfter(4.8);
+  });
+  expect(await storage.readRepairDraft(mockStore, 'me', session)).toMatchObject({ after: 4.8, form: updated });
+});
+
 it('waits for the newest repair before continuing Back once', async () => {
   let first!: (ok: boolean) => void;
   let last!: (ok: boolean) => void;

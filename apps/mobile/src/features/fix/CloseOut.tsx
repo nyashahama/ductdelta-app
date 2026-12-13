@@ -69,7 +69,7 @@ export function CloseOut(props: Props) {
 }
 
 function Report({ context, restored, initial, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
-  const { form, after, changeForm, changeAfter, status, exit, retry } = useRepairDraft(context, initial, restored);
+  const { form, after, read, changeForm, changeAfter, status, exit, retry } = useRepairDraft(context, initial, restored);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +81,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
 
   async function submit() {
     if (sending.current) return;
+    const { form, after } = read();
     const report = evidence && after !== null
       ? { ...form, notes: encodeRecheck(form.notes, evidence.card, evidence.quantity, after) }
       : form;
