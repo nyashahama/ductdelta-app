@@ -613,7 +613,8 @@ Use the signed-in company’s time zone for Day, History, reports, search result
 device activity and save times. Update the day when the app resumes or midnight
 passes. Count calendar days across daylight-saving changes. An installation
 date has no time of day and does not move. If the phone cannot recognise the
-company zone, use UTC.
+company zone, use UTC. In a sentence, write “saved just now” or “saved
+yesterday”. Keep names in dates capitalised, as in “saved 1 May”.
 
 Sign-in uses the system email and one-time-code fields. The address stays visible
 beside Change email. With the keyboard open, make room for the field and

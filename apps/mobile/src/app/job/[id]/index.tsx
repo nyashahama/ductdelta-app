@@ -23,7 +23,7 @@ import { equipmentName, jobStatusLook, sessionStatusLabel, visitHeading } from '
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function JobDetailScreen() {
-  const { dateTime, relativeTime } = useWorkTime();
+  const { dateTime, relativeTime, relativeTimeInSentence } = useWorkTime();
   const { height, width, fontScale } = useWindowDimensions();
   const compact = height < 640;
   const tight = width / fontScale < 290 && height / fontScale < 510;
@@ -137,7 +137,7 @@ export default function JobDetailScreen() {
   const place = pendingAsset?.site_name ?? asset?.site_name ?? (!hasUnit ? siteDraft?.name : null) ?? unitName;
   const visitName = place || 'Job details';
   const model = unitName !== visitName ? unitName : null;
-  const savedAge = view.offlineCopy ? relativeTime(view.offlineCopy).toLowerCase() : null;
+  const savedAge = view.offlineCopy ? relativeTimeInSentence(view.offlineCopy) : null;
   const savedCopy = savedAge && tight && !online ? `Saved ${savedAge}`
     : savedAge ? `Showing the copy saved ${savedAge}.` : undefined;
   const issue = job.reported_fault?.trim();

@@ -25,7 +25,7 @@ import { equipmentName, outcomeLook } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function FixRecordScreen() {
-  const { calendarDate, relativeTime } = useWorkTime();
+  const { calendarDate, relativeTimeInSentence } = useWorkTime();
   const { id, view, fromHistory, fromUnit } = useLocalSearchParams<{
     id: string; view?: 'edit' | 'transcript'; fromHistory?: string; fromUnit?: 'summary' | 'history';
   }>();
@@ -146,7 +146,7 @@ export default function FixRecordScreen() {
             variant="quiet" block onPress={returnToVisit} />
         </>
       }>
-        {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(fix._offline.savedAt).toLowerCase()}.`}</Banner> : null}
+        {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTimeInSentence(fix._offline.savedAt)}.`}</Banner> : null}
         <View style={styles.head}>
           <Tag label={outcome.label} tone={fix.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} />
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>

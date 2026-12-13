@@ -78,7 +78,7 @@ function HistoryEntry({ item, full, saved, opened }: {
 }
 
 export default function AssetScreen() {
-  const { calendarDate, dateTime, relativeTime } = useWorkTime();
+  const { calendarDate, dateTime, relativeTimeInSentence } = useWorkTime();
   const { id, view, fromVisit } = useLocalSearchParams<{ id: string; view?: 'history'; fromVisit?: string }>();
   const canGoBack = useCanGoBack();
   const asset = useAsset(id);
@@ -119,7 +119,7 @@ export default function AssetScreen() {
       {unit._offline?.partial ? (
         full && compact ? <Banner tone="offline">Saved visits only</Banner> :
           <Banner tone="offline" title={full ? 'Saved visits' : 'Saved job details'}>Reconnect for full history.</Banner>
-      ) : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(unit._offline.savedAt).toLowerCase()}.`}</Banner> : null}
+      ) : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTimeInSentence(unit._offline.savedAt)}.`}</Banner> : null}
       {saved && links.isError ? (
         <Banner tone="info" title="Couldn’t check saved visits"
           action={<Button label="Try again" variant="secondary" onPress={() => void links.refetch()} />}>

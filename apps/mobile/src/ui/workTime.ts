@@ -19,6 +19,7 @@ export function workTime(zone: string) {
   const preciseClock = new Intl.DateTimeFormat('en-GB', { ...clockOptions, second: '2-digit' });
   const zonedClock = new Intl.DateTimeFormat('en-GB', { ...clockOptions, timeZoneName: 'short' });
   const date = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric' });
+  const monthDay = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short' });
   const label = new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' });
   const parts = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric', month: 'numeric', year: 'numeric' });
 
@@ -80,7 +81,12 @@ export function workTime(zone: string) {
     if (days === 0) return `${Math.floor(delta / hour)} h ago`;
     if (days === 1) return 'Yesterday';
     if (new Date(visit).getUTCFullYear() !== new Date(today).getUTCFullYear()) return date.format(then);
-    return days < 6 ? label.format(then) : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(then);
+    return days < 6 ? label.format(then) : monthDay.format(then);
+  }
+
+  function relativeTimeInSentence(iso: string, now = Date.now()) {
+    const age = relativeTime(iso, now);
+    return age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age;
   }
 
   function calendarDate(value: string, { year = 'auto', now = Date.now() }: { year?: 'auto' | 'always'; now?: number } = {}) {
@@ -95,7 +101,7 @@ export function workTime(zone: string) {
     }).format(stamp);
   }
 
-  return { calendarDate, dateTime, isToday, relativeTime, shortDate, syncTime, time, todayLabel, visitDay };
+  return { calendarDate, dateTime, isToday, relativeTime, relativeTimeInSentence, shortDate, syncTime, time, todayLabel, visitDay };
 }
 
 type VisitTime = { id: string; at: string; group?: string };

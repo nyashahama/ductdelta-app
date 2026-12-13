@@ -39,7 +39,7 @@ function Details({ title, fields }: { title: string; fields: [string, string][] 
 }
 
 function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: OutboxRow; selected: boolean; retry: boolean; onRetry: () => Promise<void>; onDiscard: () => void }) {
-  const { dateTime, relativeTime } = useWorkTime();
+  const { dateTime, relativeTimeInSentence } = useWorkTime();
   const [open, setOpen] = useState(selected);
   const [busy, setBusy] = useState(false);
   const online = useOnline();
@@ -81,7 +81,7 @@ function AttentionCard({ row, selected, retry, onRetry, onDiscard }: { row: Outb
               {label.detail}
             </Text>
           ) : null}
-          <Text variant="footnote" tone="muted">{`Saved ${relativeTime(row.created_at).toLowerCase()}`}</Text>
+          <Text variant="footnote" tone="muted">{`Saved ${relativeTimeInSentence(row.created_at)}`}</Text>
         </View>
       </View>
       <Text variant="body">{describeProblem(row)}</Text>

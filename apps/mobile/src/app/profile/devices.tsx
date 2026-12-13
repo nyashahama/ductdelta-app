@@ -15,7 +15,7 @@ import { useRetryDelay, waitLabel } from '@/ui/useRetryDelay';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function Devices() {
-  const { relativeTime } = useWorkTime();
+  const { relativeTimeInSentence } = useWorkTime();
   const api = useApi();
   const online = useOnline();
   const toast = useToast();
@@ -118,7 +118,7 @@ export default function Devices() {
                   <ListRow
                     icon={device.kind === 'cookie' ? 'monitor' : 'cellphone'}
                     title={deviceName(device.kind, device.user_agent)}
-                    subtitle={`Active ${relativeTime(device.last_seen_at).toLowerCase()}`}
+                    subtitle={`Active ${relativeTimeInSentence(device.last_seen_at)}`}
                     trailing={device.current ? <Tag label="This phone" tone="brand" /> : undefined}
                     onPress={device.current ? undefined : () => setSelected(device)}
                   />

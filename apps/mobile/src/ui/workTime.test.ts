@@ -18,6 +18,15 @@ it('places visits on the company day even while travelling across midnight and N
   expect(pacific.calendarDate(instant, { now })).toContain('December 31, 2026');
 });
 
+it('reads naturally after Saved or Active and preserves names in older dates', () => {
+  const now = Date.parse('2026-05-18T13:00:00Z');
+  expect(cape.relativeTimeInSentence('2026-05-18T12:59:48Z', now)).toBe('just now');
+  expect(cape.relativeTimeInSentence('2026-05-17T08:00:00Z', now)).toBe('yesterday');
+  expect(cape.relativeTimeInSentence('2026-05-14T23:30:00Z', now)).toMatch(/^Fri,? 15 May$/);
+  expect(cape.relativeTimeInSentence('2026-04-30T23:30:00Z', now)).toBe('1 May');
+  expect(cape.relativeTimeInSentence('2025-04-30T23:30:00Z', now)).toBe('1 May 2025');
+});
+
 it('includes the company time zone and the date of an earlier sync', () => {
   const at = Date.parse('2026-12-31T23:35:00Z');
   const now = Date.parse('2027-01-01T08:05:00Z');
