@@ -1635,6 +1635,12 @@ the correction editor, including Android Back, returns to the check
 without submitting or leaving the diagnosis. Back from its keypad first
 returns to the editor.
 
+Use a three-line preview for a previous typed response on the next
+question or inspection. Keep Correct beside it and open the full text
+in the editor. While sending or waiting, keep the answer preview short
+and open its complete entry in the visit log on tap. The preview never
+changes the text sent to the server.
+
 In the visit log,
 show the complete step title, current answer and most recently replaced
 answer. Keep all earlier answers in order in the completed transcript.

@@ -11,7 +11,7 @@ import type { StepRecord } from './model';
 
 const mockCopy = jest.fn();
 jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mockCopy(...args) }));
-jest.mock('expo-router', () => ({ useIsFocused: () => true, router: { push: jest.fn() } }));
+jest.mock('expo-router', () => ({ useIsFocused: () => true, useFocusEffect: jest.fn(), router: { push: jest.fn() } }));
 jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ tenant: { unit_system: 'imperial' } }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
@@ -47,7 +47,7 @@ it('identifies the recording in flight instead of confirming a previous reading'
   const props = {
     progress: [], stream: 'idle' as const, waitingToSend: false, online: true, retrying: false, retryAllowedAt: null,
     lastAnswer: '81 °F', lastCard: measurement, detached: false, onStopWaiting: jest.fn(), onResume: jest.fn(),
-    onSync: jest.fn(), onViewQueue: jest.fn(),
+    onSync: jest.fn(), onViewQueue: jest.fn(), onVisitLog: jest.fn(),
   };
   const rendered = await render(<ProgressFeed {...props} sendingVoice />);
   expect(screen.getByText('Sending voice answer')).toBeVisible();
@@ -55,6 +55,19 @@ it('identifies the recording in flight instead of confirming a previous reading'
   expect(screen.queryByText('Waiting for the assistant')).toBeNull();
   await rendered.rerender(<ProgressFeed {...props} sendingVoice={false} />);
   expect(screen.getByText(/81 °F/)).toBeVisible();
+});
+
+it.each(['sending', 'offline', 'detached'])('opens the full answer in the log from the %s preview', async status => {
+  const answer = 'Lights dim without warning. '.repeat(40).trim();
+  const log = jest.fn();
+  const resume = jest.fn();
+  await render(<ProgressFeed progress={[]} stream={status === 'sending' ? 'connecting' : 'idle'} waitingToSend={status !== 'detached'} sendingVoice={false}
+    online={status !== 'offline'} retrying={false} retryAllowedAt={null} detached={status === 'detached'}
+    lastAnswer={answer} lastCard={null} onStopWaiting={jest.fn()} onSync={jest.fn()} onViewQueue={jest.fn()}
+    onResume={resume} onVisitLog={log} />);
+  await fireEvent.press(screen.getByRole('button', { name: /^You recorded: Lights dim/ }));
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(resume).not.toHaveBeenCalled();
 });
 
 it.each(['ask', 'inspect'] as const)('offers one direct typed fallback on a recorded %s without losing other actions', async kind => {

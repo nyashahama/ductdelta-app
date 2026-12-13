@@ -493,6 +493,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                 lastAnswer={lastAnswerText}
                 lastCard={sending === 'audio' ? card : lastStep?.card ?? view.card}
                 onSync={() => { void engine.trigger('manual'); void query.refetch(); }}
+                onVisitLog={() => setShowHistory(true)}
                 onViewQueue={() => router.push('/sync' as Href)}
                 onResume={() => { setDetachedAt(null); void query.refetch(); }}
                 detached={detached}

@@ -23,9 +23,9 @@ export function StepAnswers({ card, previous, awaitingTranscript, onChoose, onTy
   return (
     <>
       {previous ? (
-        <View style={styles.savedAnswer}>
+        <View style={[styles.savedAnswer, previous.kind !== 'reading' && styles.wrapText]}>
           <Icon name="check-all" tint={color.verified.text} size={20} />
-          <Text variant="subhead" style={styles.previous}>{
+          <Text variant="subhead" style={styles.previous} numberOfLines={previous.kind === 'reading' ? undefined : 3}>{
             previous.kind === 'reading' ? readingText.valueSaved(responseText(previous)) : visitText.youRecorded(responseText(previous))
           }</Text>
           <Button label={commonText.correct} variant="quiet" iconRight="pencil-outline" onPress={onCorrect} testID="correct-last" />
@@ -65,7 +65,8 @@ function Choices({ choices, onChoose }: { choices: string[]; onChoose: (choice: 
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  previous: { flex: 1, fontFamily: 'Geist-600' },
+  wrapText: { paddingVertical: 8 },
+  previous: { flex: 1, minWidth: 0, fontFamily: 'Geist-600' },
   choiceList: { gap: 10 },
   choiceRow: { flexDirection: 'row', gap: 10 },
   savedAnswer: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 15, backgroundColor: color.bg.surface, minHeight: 58 },

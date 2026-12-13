@@ -4,7 +4,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import type { ProgressStage, StoredStepCard } from '@/api/schemas';
 import { CheckConnection } from '@/features/sync/CheckConnection';
 import { commonText, syncText, visitText } from '@/messages';
-import { Button, color, Icon, Text, type IconName } from '@/ui';
+import { Button, color, Icon, PressableScale, Text, type IconName } from '@/ui';
 import { useNow } from '@/ui/clock';
 
 import { Citations } from './StepCardView';
@@ -38,6 +38,7 @@ type Props = {
   onResume: () => void;
   onSync: () => void;
   onViewQueue: () => void;
+  onVisitLog: () => void;
 };
 
 function ProgressTitle({ title, copy, icon }: { title: string; copy?: string; icon?: IconName }) {
@@ -50,10 +51,13 @@ function ProgressTitle({ title, copy, icon }: { title: string; copy?: string; ic
   );
 }
 
-export function ProgressFeed({ progress, stream, waitingToSend, sendingVoice, retrying, retryAllowedAt, online, lastAnswer: recorded, lastCard, detached, onStopWaiting, onResume, onSync, onViewQueue }: Props) {
+export function ProgressFeed({
+  progress, stream, waitingToSend, sendingVoice, retrying, retryAllowedAt, online, lastAnswer, lastCard, detached,
+  onStopWaiting, onResume, onSync, onViewQueue, onVisitLog,
+}: Props) {
   // The new recording has no transcript yet. A previous answer would
   // sound like the result of this recording.
-  const lastAnswer = sendingVoice ? null : recorded;
+  const preview = !sendingVoice && lastAnswer ? <SavedAnswer answer={lastAnswer} onPress={onVisitLog} /> : null;
   const now = useNow(true);
   const [since] = useState(now);
   const slow = now - since > patienceMs;
@@ -67,7 +71,7 @@ export function ProgressFeed({ progress, stream, waitingToSend, sendingVoice, re
     return (
       <View style={styles.root} testID={waitingToSend ? 'queued-answer' : 'offline-wait'} accessibilityLiveRegion="polite">
         <ProgressTitle icon={online ? 'cloud-upload-outline' : 'wifi-off'} title={waitingToSend ? syncText.savedOnPhone : commonText.waitingConnection} copy={copy} />
-        {lastAnswer ? <SavedAnswer answer={lastAnswer} /> : null}
+        {preview}
         {lastCard ? <Citations card={lastCard} compact /> : null}
         <View style={styles.actions}>
           {!online ? <CheckConnection /> : !delayed && (
@@ -83,7 +87,7 @@ export function ProgressFeed({ progress, stream, waitingToSend, sendingVoice, re
     return (
       <View style={styles.root} testID="detached" accessibilityLiveRegion="polite">
         <ProgressTitle icon="clock-outline" title={visitText.inProgress} copy={visitText.backgroundHint} />
-        {lastAnswer ? <SavedAnswer answer={lastAnswer} /> : null}
+        {preview}
         <View style={styles.actions}>
           <Button label={visitText.openCheck} iconRight="arrow-right" size="large" block onPress={onResume} />
         </View>
@@ -102,7 +106,7 @@ export function ProgressFeed({ progress, stream, waitingToSend, sendingVoice, re
         copy={reconnecting ? visitText.connectionDropped : slow ? visitText.takingLong : undefined}
         icon={reconnecting ? 'refresh' : undefined}
       />
-      {lastAnswer ? <SavedAnswer answer={lastAnswer} /> : null}
+      {preview}
       <View>
         {steps.map((step, index) => {
           const current = index === steps.length - 1;
@@ -128,12 +132,15 @@ export function ProgressFeed({ progress, stream, waitingToSend, sendingVoice, re
   );
 }
 
-function SavedAnswer({ answer }: { answer: string }) {
+function SavedAnswer({ answer, onPress }: { answer: string; onPress: () => void }) {
+  const label = visitText.youRecorded(answer);
   return (
-    <View style={styles.saved}>
+    <PressableScale style={styles.saved} accessibilityRole="button" accessibilityLabel={label}
+      accessibilityHint={commonText.viewLog} onPress={onPress}>
       <Icon name="check-all" size={20} tint={color.verified.text} />
-      <Text variant="subhead" style={styles.flex}>{visitText.youRecorded(answer)}</Text>
-    </View>
+      <Text variant="subhead" style={styles.flex} numberOfLines={3}>{label}</Text>
+      <Icon name="chevron-right" size={20} tint={color.text.secondary} />
+    </PressableScale>
   );
 }
 
@@ -143,7 +150,7 @@ const styles = StyleSheet.create({
   badge: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: color.action.secondaryBg },
   stage: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, minHeight: 58, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border.subtle },
   stageIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: color.bg.surface, alignItems: 'center', justifyContent: 'center' },
-  flex: { flex: 1, gap: 2 },
+  flex: { flex: 1, minWidth: 0, gap: 2 },
   saved: { flexDirection: 'row', gap: 10, minHeight: 48, alignItems: 'center', padding: 12, borderRadius: 14, backgroundColor: color.bg.surface },
   actions: { flex: 1, justifyContent: 'flex-end', gap: 6 },
 });

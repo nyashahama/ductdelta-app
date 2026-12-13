@@ -194,6 +194,40 @@ def check_delayed_speech(page, context, session_id):
     return text
 
 
+def check_long_answer(page, context):
+    step("keep a long typed answer in the log and the next action on screen")
+    # A scanned identifier can be longer than the phone is wide. The root
+    # page still fits even if the visit itself scrolls sideways.
+    answer = "Waiting for a call. Asset tag ".ljust(4000, "W")
+    page.get_by_test_id("session-menu").click()
+    page.get_by_test_id("menu-type").click()
+    page.get_by_test_id("text-answer-input").fill(answer)
+    context.set_offline(True)
+    page.get_by_test_id("text-answer-submit").click()
+    saved = page.get_by_test_id("queued-answer").get_by_role("button", name=re.compile("^You recorded: Waiting for"))
+    expect(saved).to_be_visible(timeout=WAIT)
+    assert saved.evaluate("el => el.scrollWidth <= el.clientWidth + 1 && el.offsetHeight < 200")
+    saved.click()
+    expect(page.get_by_test_id("step-history")).to_contain_text(answer)
+    close = page.get_by_role("button", name="Close sheet", exact=True)
+    close.click()
+    context.set_offline(False)
+    correct = page.get_by_test_id("correct-last")
+    expect(correct).to_be_visible(timeout=WAIT)
+    correct.scroll_into_view_if_needed()
+    assert correct.evaluate("""el => {
+        const row = el.parentElement
+        return row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight < 200 &&
+          row.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth + 1
+    }"""), "the previous answer shifted the next check off the phone"
+    expect(page.get_by_test_id("choice-Contact lead")).to_be_visible()
+    shot(page, "07ac-long-answer")
+    correct.click()
+    expect(page.get_by_label("Corrected answer", exact=True)).to_have_value(answer)
+    close.click()
+    return answer
+
+
 def change_reading_on_second_phone(page, context, job_id):
     token = page.evaluate("localStorage.getItem('dd.token')")
     _, job = api("GET", f"/v1/jobs/{job_id}", token)
@@ -2563,6 +2597,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("step-title")).to_be_visible(timeout=WAIT)
     assert page.url.split("/session/")[1].split("?")[0] == old_visit
     retained_note = check_delayed_speech(page, context, old_visit)
+    full_answer = check_long_answer(page, context)
     context.set_offline(True)
     page.get_by_test_id("session-menu").click()
     page.get_by_test_id("menu-abandon").click()
@@ -2590,7 +2625,8 @@ def field_day(page, context):
     assert abandoned["status"] == "abandoned"
     events = abandoned["events"]
     assert sum(e["kind"] == "audio" for e in events) == 1
-    assert [e["payload"]["choice"] for e in events if e["kind"] == "answer"] == ["Could not check"]
+    answers = [e["payload"] for e in events if e["kind"] == "answer"]
+    assert len(answers) == 2 and answers[0]["choice"] == "Could not check" and answers[1]["text"] == full_answer
     assert [e["payload"]["text"] for e in events if e["kind"] == "note"] == [retained_note]
     assert abandoned["equipment_at_start"]["id"] == day["asset"]
     assert sum(item["kind"] == "abandoned" for item in abandoned["events"]) == 1
