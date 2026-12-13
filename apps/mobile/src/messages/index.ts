@@ -2,6 +2,7 @@ export { commonText } from './common';
 export { deviceText } from './device';
 export { draftText } from './draft';
 export { errorText } from './error';
+export { mutationText } from './mutation';
 export { navigationText } from './navigation';
 export { profileText } from './profile';
 export { reasonText } from './reason';

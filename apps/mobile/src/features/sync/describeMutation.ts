@@ -1,6 +1,6 @@
 import { AssetSchema, JobSchema, QuantitySchema, RepairConflictSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
-import { syncText } from '@/messages';
+import { commonText, mutationText, syncText } from '@/messages';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { abandonReasonLabels, feedbackReasonLabels, jobStatusLook, quantityText, skipReasonLabels } from '@/ui/format';
 
@@ -37,22 +37,22 @@ function reasonAndNote(payload: Record<string, unknown>) {
 }
 
 const eventTitles: Record<string, string> = {
-  reading: 'Reading',
-  answer: 'Answer',
-  skip: 'Skip step',
-  correction: 'Correction',
-  feedback: 'Feedback on a step',
-  note: 'Note',
-  photo: 'Photo',
-  audio: 'Voice answer',
-  resumed: 'Resume diagnosis',
+  reading: commonText.reading,
+  answer: commonText.answer,
+  skip: commonText.skipStep,
+  correction: commonText.correction,
+  feedback: mutationText.feedback,
+  note: commonText.note,
+  photo: commonText.photo,
+  audio: mutationText.voiceAnswer,
+  resumed: commonText.resumeDiagnosis,
 };
 
 function eventLabel(body: Record<string, unknown>): MutationLabel {
   const kind = text(body.kind) ?? '';
   const payload = record(body.payload);
   let detail: string | null = null;
-  if (kind === 'audio' && !payload.for_card_seq) return { title: 'Voice note', detail };
+  if (kind === 'audio' && !payload.for_card_seq) return { title: commonText.voiceNote, detail };
   if (kind === 'reading') {
     const quantity = QuantitySchema.safeParse(payload.quantity);
     detail = quantity.success ? quantityText(quantity.data) : null;
@@ -67,7 +67,7 @@ function eventLabel(body: Record<string, unknown>): MutationLabel {
   } else if (kind === 'skip' || kind === 'feedback') {
     detail = reasonAndNote(payload);
   }
-  return { title: Object.hasOwn(eventTitles, kind) ? eventTitles[kind]! : 'Diagnosis step', detail };
+  return { title: Object.hasOwn(eventTitles, kind) ? eventTitles[kind]! : mutationText.step, detail };
 }
 
 /** A conflict can only take the technician back to the job saved on this phone. */
@@ -85,7 +85,7 @@ export function repairConflict(row: OutboxRow) {
     const body = parseBody(row);
     if (!parsed.success || parsed.data.job_id !== row.resource_id || parsed.data.asset_id !== body.expected_asset_id) return null;
     const { status, confirmed_at, root_cause, action } = parsed.data;
-    const reason = status === 'in_progress' ? 'This job was reopened after another repair.' : 'This job was already closed.';
+    const reason = status === 'in_progress' ? mutationText.reopenedRepair : mutationText.alreadyClosed;
     return { reason, confirmed: { confirmed_at, root_cause, action } };
   } catch {
     return null;
@@ -129,7 +129,7 @@ function cancellationDetail(row: OutboxRow): string | null {
   const order = text(current.external_ref);
   const fault = text(current.reported_fault);
   if (!order && !fault) return null;
-  return [order ? `Work order ${order}` : 'Updated job', fault].filter(Boolean).join(' · ');
+  return [order ? commonText.workOrder(order) : mutationText.updatedJob, fault].filter(Boolean).join(' · ');
 }
 
 /** What a queued change was, in the words the technician used. */
@@ -142,77 +142,77 @@ export function describeMutation(row: OutboxRow): MutationLabel {
   switch (resource) {
     case 'jobs':
       if (!nested) {
-        return { title: 'New job', detail: text(body.reported_fault) };
+        return { title: commonText.newJob, detail: text(body.reported_fault) };
       }
       if (action === 'cancel') {
-        return { title: 'Cancel a job', detail: cancellationDetail(row) };
+        return { title: mutationText.cancelJob, detail: cancellationDetail(row) };
       }
       if (action === 'close') {
-        return { title: 'Fix record', detail: fixCause };
+        return { title: commonText.fixRecord, detail: fixCause };
       }
-      return { title: row.method === 'PATCH' && 'asset_id' in body ? 'Unit for a job' : 'Job details', detail: text(body.reported_fault) };
+      return { title: row.method === 'PATCH' && 'asset_id' in body ? mutationText.unitLink : commonText.jobDetails, detail: text(body.reported_fault) };
     case 'sites':
-      return { title: 'New site', detail: text(body.name) };
+      return { title: commonText.newSite, detail: text(body.name) };
     case 'assets':
-      return { title: 'New unit', detail: [text(body.manufacturer_text), text(body.model_text)].filter(Boolean).join(' ') || null };
+      return { title: mutationText.newUnit, detail: [text(body.manufacturer_text), text(body.model_text)].filter(Boolean).join(' ') || null };
     case 'sessions':
       if (!nested) {
-        return { title: 'Start diagnosis', detail: text(body.symptom) };
+        return { title: commonText.startDiagnosis, detail: text(body.symptom) };
       }
       switch (action) {
         case 'events':
           return eventLabel(body);
         case 'conclusion':
-          return { title: body.decision === 'reject' ? 'Request another check'
-            : body.decision === 'accept' ? 'Accept diagnosis' : 'Diagnosis decision', detail: text(body.reason) };
+          return { title: body.decision === 'reject' ? mutationText.anotherCheck
+            : body.decision === 'accept' ? mutationText.acceptDiagnosis : mutationText.decision, detail: text(body.reason) };
         case 'abandon':
-          return { title: 'End diagnosis', detail: reasonAndNote(body) };
+          return { title: commonText.endDiagnosis, detail: reasonAndNote(body) };
         case 'close':
-          return { title: 'Fix record', detail: fixCause };
+          return { title: commonText.fixRecord, detail: fixCause };
       }
       break;
   }
-  return { title: 'Change', detail: null };
+  return { title: mutationText.change, detail: null };
 }
 
 /** Why the server refused it, and what that means for the technician. */
 export function describeProblem(row: OutboxRow): string {
   if (row.last_error?.startsWith('file_missing:')) {
-    return 'The photo or recording is missing from this phone. Add it again from the visit.';
+    return mutationText.missingEvidence;
   }
   switch (row.last_status_code) {
     case 409:
     case 412:
       if (cancellationJob(row)) {
-        return 'The job changed before your cancellation arrived. Discard this request before cancelling again. The job stays unchanged.';
+        return mutationText.changedCancellation;
       }
       if (row.path === '/v1/assets' && row.method === 'POST' && row.last_status_code === 409) {
         return serverCopy(row)
-          ? 'A unit with this manufacturer and serial number is already on file. Compare the details below. Copy any pending report before discarding changes, then choose the existing unit on the job.'
-          : 'The server could not accept this unit. Check the manufacturer and serial number before trying again.';
+          ? mutationText.duplicateUnit
+          : mutationText.unitRefused;
       }
       if (row.last_error?.startsWith('invalid_transition:') && row.path?.endsWith('/events') &&
           row.body_json && parseBody({ body_json: row.body_json }).kind === 'correction') {
-        return 'The diagnosis changed. Review the saved result before correcting it again. This edit stays on your phone until you discard it.';
+        return mutationText.changedCorrection;
       }
       if (row.path?.endsWith('/abandon')) {
-        return 'The server couldn’t apply this request to end the diagnosis. Check the current visit before trying again.';
+        return mutationText.endRefused;
       }
       if (row.path?.endsWith('/close')) {
         const conflict = repairConflict(row);
-        if (conflict) return `${conflict.reason} Compare the reports before discarding your copy.`;
-        return 'The server couldn’t apply this report. Check the job and unit before recording the repair again. You can copy the report below.';
+        if (conflict) return mutationText.compareReports(conflict.reason);
+        return mutationText.reportRefused;
       }
-      return 'This was changed on the server after you saved yours. Show your lead the details, or drop yours.';
+      return mutationText.changedRecord;
     case 424:
-      return 'Waiting on an earlier change that needs attention. Fix that one first.';
+      return mutationText.dependency;
     case 403:
-      return 'You are no longer allowed to make this change. Ask your dispatcher.';
+      return mutationText.noPermission;
     case 404:
     case 410:
-      return 'What this change was for no longer exists on the server.';
+      return mutationText.removed;
   }
-  return serverMessage(row.last_error) ?? 'The server could not accept this change.';
+  return serverMessage(row.last_error) ?? mutationText.refused;
 }
 
 /** "version_mismatch: Someone else changed this record." → "Someone else changed this record." */
@@ -242,7 +242,7 @@ export function reportFields(fix: unknown, formatTime: (iso: string) => string):
 
 const metadata = new Set(['v', 'version', 'site_version', 'expected_fix_count', 'id', 'key', 'assigned_to', 'confirmed_by', 'reviewed_by', 'card_seq', 'for_card_seq', 'corrects_seq']);
 const evidence: Record<string, string> = {
-  nameplate_photo_key: 'Nameplate photo', photo_key: 'Photo', audio_key: 'Voice recording',
+  nameplate_photo_key: commonText.nameplatePhoto, photo_key: commonText.photo, audio_key: mutationText.voiceRecording,
 };
 const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
@@ -267,9 +267,9 @@ export function readableFields(value: unknown, formatTime: (iso: string) => stri
         if (name === 'payload') {
           walk(item, path);
         } else if (name === 'photo_keys' && Array.isArray(item)) {
-          if (item.length) out.push(['Photos', String(item.length)]);
+          if (item.length) out.push([mutationText.photos, String(item.length)]);
         } else if (name.endsWith('_key')) {
-          if (item && evidence[name]) out.push(['Evidence', evidence[name]]);
+          if (item && evidence[name]) out.push([mutationText.evidence, evidence[name]]);
         } else if (name === 'quantity' && item && typeof item === 'object') {
           const reading = QuantitySchema.safeParse(item);
           if (reading.success) walk(quantityText(reading.data), [...path, 'reading']);
