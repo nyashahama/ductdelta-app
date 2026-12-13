@@ -21,6 +21,13 @@ type Props = {
 
 export function SearchField({ input, label, onFocus, onChange, ...props }: Props) {
   const [focused, setFocused] = useState(false);
+
+  function clearSearch() {
+    onChange('');
+    releaseHiddenFocus(focused);
+    input.current?.focus();
+  }
+
   return (
     <View style={[styles.search, focused && styles.focus]}>
       <Icon name="magnify" size={22} tint={color.text.secondary} />
@@ -28,7 +35,7 @@ export function SearchField({ input, label, onFocus, onChange, ...props }: Props
         accessibilityLabel={label} placeholderTextColor={color.text.secondary} returnKeyType="search"
         onPress={() => releaseHiddenFocus(focused)}
         onFocus={() => { setFocused(true); onFocus?.(); }} onBlur={() => setFocused(false)} onChangeText={onChange} />
-      {!!props.value && <IconButton icon="close" label="Clear search" onPress={() => { onChange(''); input.current?.focus(); }} />}
+      {!!props.value && <IconButton icon="close" label="Clear search" onPress={clearSearch} />}
     </View>
   );
 }

@@ -635,7 +635,9 @@ or a code rejection. Restore the full guidance on keyboard dismissal
 without losing the address. Keep the form below the system status bar.
 On Android, a second tap on a field must bring the keyboard back after Back or a failed submission,
 including for codes and search fields. Keep the text and leave a visible
-keyboard alone. Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
+keyboard alone. The clear button inside a search field erases the
+query and brings back the keyboard so the technician can type again.
+Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
 and the resend action together on short screens. When space is limited,
 move Check your email into the header and leave out the extra explanation.
 With a short window or large text and the keypad open, use Email code,
