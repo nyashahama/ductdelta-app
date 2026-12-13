@@ -40,4 +40,5 @@ export const draftText = {
   removeIssue: 'This removes the site choice and issue from this form.',
   discard: 'Discard draft',
   keep: 'Keep draft',
+  retrySaving: 'Retry saving draft',
 } as const;

@@ -133,4 +133,12 @@ export const repairText = {
   readingBefore: (value: string, unit: string) => `${value} ${unit} before repair`,
   readingAfter: (value: string, unit: string) => `${value} ${unit} after repair`,
   gasAmounts: (recovered: number, charged: number) => `${recovered} lb recovered · ${charged} lb charged`,
+  drafting: 'Drafting the fix record from your diagnosis…',
+  writeMyself: 'Write it myself',
+  closeSaveReport: 'Close & save report',
+  checkDraft: 'Drafted from your diagnosis. Check before saving.',
+  assistantFailed: 'The assistant could not draft this',
+  acceptedFallback: 'Filled in from the accepted conclusion where possible. Check it carefully.',
+  fromConclusion: 'Filled in from the conclusion',
+  checkWork: 'Review the cause and work completed before closing.',
 } as const;

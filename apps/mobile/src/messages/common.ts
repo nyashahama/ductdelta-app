@@ -131,4 +131,12 @@ export const commonText = {
   backToJob: 'Back to job',
   saveChanges: 'Save changes',
   discardEdits: 'Discard edits',
+  thisJob: 'This job',
+  moreActions: 'More actions',
+  voice: 'Voice',
+  skip: 'Skip',
+  correct: 'Correct',
+  takePhoto: 'Take photo',
+  typeAnswer: 'Type answer',
+  reason: 'Reason',
 } as const;

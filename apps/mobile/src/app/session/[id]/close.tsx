@@ -15,6 +15,7 @@ import { emptyFix, fixFromAcceptedDraft } from '@/features/fix/fixForm';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession, type SessionView } from '@/features/session/model';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
+import { commonText, repairText, visitText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Icon, Loading, space, Text } from '@/ui';
@@ -25,7 +26,7 @@ export default function CloseSession() {
   const { id, manual: manualParam, priorJob } = useLocalSearchParams<{ id: string; manual?: string; priorJob?: string }>();
   const [submitting, setSubmitting] = useState(false);
   const { session, rows, job, blocked } = useVisitScreen(id, submitting ? 'receipt' : 'close');
-  if (blocked || !session.data || !job.data) return blocked ?? <Loading label="Loading diagnosis" />;
+  if (blocked || !session.data || !job.data) return blocked ?? <Loading label={visitText.loading} />;
   if (priorJob !== undefined) {
     return <EarlierRepair key={JSON.stringify([id, priorJob, job.data.asset_id])} job={job.data} jobId={priorJob} visitId={id} />;
   }
@@ -93,8 +94,8 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
         evidence: evidence && JSON.stringify([evidence.card.seq, evidence.quantity.value, evidence.quantity.unit]) }}
       loadingInitial={requestDraft && draft.isPending && (
         <View style={styles.drafting}>
-          <Loading label="Drafting the fix record from your diagnosis…" />
-          <Button label="Write it myself" variant="quiet" onPress={() => setManual(true)} />
+          <Loading label={repairText.drafting} />
+          <Button label={repairText.writeMyself} variant="quiet" onPress={() => setManual(true)} />
         </View>
       )}
       initial={initial}
@@ -106,29 +107,29 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
       externalRef={job.external_ref}
       evidence={evidence}
       accepted={accepted}
-      submitLabel="Close & save report"
+      submitLabel={repairText.closeSaveReport}
       onSubmit={submit}
       intro={
         <View style={styles.intro}>
           <View style={styles.unit}>
             <Photo kind="unit" style={{ width: 52, height: 52, borderRadius: 14 }} />
             <View style={styles.flex}>
-              <Text variant="title3">{job.asset?.site_name || unitName || 'This job'}</Text>
+              <Text variant="title3">{job.asset?.site_name || unitName || commonText.thisJob}</Text>
               <ReportUnit name={job.asset?.site_name ? unitName : null} serial={job.asset?.serial} order={job.external_ref} />
             </View>
           </View>
           {intro === 'draft' && <View style={styles.unit}>
             <Icon name="creation" size={19} tint={color.action.primary} />
-            <Text variant="smallStrong" tone="action" style={styles.flex}>Drafted from your diagnosis. Check before saving.</Text>
+            <Text variant="smallStrong" tone="action" style={styles.flex}>{repairText.checkDraft}</Text>
           </View>}
           {intro === 'fallback' ? (
-            <Banner tone="unverified" title="The assistant could not draft this">
-              Filled in from the accepted conclusion where possible. Check it carefully.
+            <Banner tone="unverified" title={repairText.assistantFailed}>
+              {repairText.acceptedFallback}
             </Banner>
           ) : null}
           {intro === 'conclusion' ? (
-            <Banner tone="info" title="Filled in from the conclusion">
-              Review the cause and work completed before closing.
+            <Banner tone="info" title={repairText.fromConclusion}>
+              {repairText.checkWork}
             </Banner>
           ) : null}
         </View>
