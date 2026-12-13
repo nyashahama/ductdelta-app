@@ -22,6 +22,10 @@ export function useRepairIndex() {
   }).data;
 }
 
+export function earlierRepairRoute(jobId: string, visitId: string): Href {
+  return { pathname: '/session/[id]/close', params: { id: visitId, priorJob: jobId } };
+}
+
 export function sessionDraftRoute(index: RepairIndex | undefined, id: string): Href | null {
   const mode = index?.session[id];
   if (!mode) return null;

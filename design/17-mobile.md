@@ -845,7 +845,11 @@ technician review it through the current diagnosis. Moving the report
 requires an explicit choice. Recheck the account, assigned job, unit,
 active or concluded diagnosis, saved text and pending changes in one
 transaction. Never replace an existing diagnosis draft, auto-accept a
-suggestion or submit a report during this move.
+suggestion or submit a report during this move. Link the earlier draft
+from Profile, the job and the visit menu. Show the unit, serial and
+saved fields. If both reports exist, keep both and offer the current
+one separately. A carried symptom is editable before saving the report.
+Clearing it uses the diagnosis symptom.
 
 Keep an unfinished repair in the signed-in technician's SQLite drafts.
 Mark the visit on Day and offer Resume repair draft on the job and the

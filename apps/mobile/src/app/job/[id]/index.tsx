@@ -7,7 +7,7 @@ import type { Asset } from '@/api/schemas';
 import { uuidv7 } from '@/api/ids';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
-import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
+import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SiteAddress } from '@/features/assets/SiteAddress';
 import { issuePreview } from '@/features/jobs/day';
 import { jobDiagnosis } from '@/features/jobs/jobView';
@@ -305,6 +305,10 @@ export default function JobDetailScreen() {
           </>
         ) : null}
 
+        {open && activeSession && !missingStep && repairs?.job[id] ? (
+          <ListRow icon="file-document-outline" title="Earlier repair draft" subtitle="Started before this diagnosis"
+            onPress={() => router.push(earlierRepairRoute(id, activeSession.id))} />
+        ) : null}
         {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title="Change equipment" onPress={busy ? undefined : () => setPicking(true)} /> : null}
         {actions.cancel ? (
           <ListRow icon="dots-horizontal" title="Manage job" onPress={busy ? undefined : () => { setCancelError(false); setPanel('manage'); }} />

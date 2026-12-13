@@ -12,7 +12,7 @@ import { CameraModal } from '@/features/capture/CameraModal';
 import { FramedCamera } from '@/features/capture/FramedCamera';
 import type { CapturedPhoto } from '@/features/capture/photo';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
-import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
+import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SavedFaultCodes } from '@/features/library/SavedFaultCodes';
 import { HypothesesSheet, MenuSheet, ReasonSheet, TextSheet } from '@/features/session/AnswerSheets';
 import { ConclusionCard } from '@/features/session/ConclusionCard';
@@ -333,6 +333,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: 'Add a note', detail: 'Something DuctDelta should know', onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: 'Add a photo', onPress: () => setCamera('evidence') }] : []),
     ...(repair ? [{ icon: 'file-document-outline' as IconName, label: 'Resume repair draft', onPress: () => router.push(repair) }] : []),
+    ...(active && jobId && repairs?.job[jobId] ? [{
+      icon: 'file-document-outline' as IconName, label: 'Earlier repair draft',
+      onPress: () => router.push(earlierRepairRoute(jobId, id)),
+    }] : []),
     ...(active && !manualDraft ? [{ icon: 'clipboard-check-outline' as IconName, label: 'Close out with what I found', detail: 'Write the fix record now', onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
     ...(openManual ? [{
       icon: 'book-open-variant' as IconName, label: 'Service manual', testID: 'menu-manual',

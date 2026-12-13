@@ -116,6 +116,9 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
   if (busy) return <Loading label="Saving repair report" />;
 
   const guided = symptom === 'hidden';
+  // A manual draft begun before diagnosis can override the visit symptom.
+  // Keep the override editable even while the technician clears the field.
+  const carriedSymptom = guided && !!restored?.form.symptom.trim();
   // Keep the reason for a failed save above the keyboard on narrow phones.
   const saveLabel = online ? (compact && guided ? 'Close & save' : submitLabel)
     : compact ? 'Save report' : 'Save report offline';
@@ -150,7 +153,9 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
         {restored?.changedReading && after === null && <Banner tone="unverified">The original reading changed. Add a new follow-up reading.</Banner>}
         {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
         {!online ? <Banner tone="offline">Save the report to send it when you reconnect.</Banner> : null}
-        <FixRecordForm scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
+        <FixRecordForm scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
+          symptom={carriedSymptom ? 'optional' : symptom}
+          symptomHint={carriedSymptom ? 'Leave blank to use the diagnosis symptom.' : symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
       <DraftExitSheet name="repair draft" exit={exit} />
     </>

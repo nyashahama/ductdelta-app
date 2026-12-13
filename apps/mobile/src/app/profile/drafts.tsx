@@ -3,6 +3,7 @@ import { router, useIsFocused, type Href } from 'expo-router';
 import { FlatList } from 'react-native';
 
 import { useSignedIn } from '@/auth/session';
+import { earlierRepairRoute } from '@/features/fix/repairIndex';
 import { backToProfile } from '@/features/me/ProfileDetails';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useData } from '@/offline/DataProvider';
@@ -16,7 +17,9 @@ function action(target: NonNullable<DraftSummary['target']>): { title: string; i
     case 'new': return { title: 'New job', icon: 'briefcase-outline', href: '/job/new' };
     case 'site': return { title: 'Equipment', icon: 'layers-outline', href: { pathname: '/job/[id]', params: { id: target.id } } };
     case 'reading': return { title: 'Reading', icon: 'gauge', href: { pathname: '/session/[id]', params: { id: target.id, reading: String(target.cardSeq) } } };
-    case 'job-repair': return { title: 'Repair report', icon: 'clipboard-outline', href: { pathname: '/job/[id]/close', params: { id: target.id } } };
+    case 'job-repair': return target.visit
+      ? { title: 'Earlier repair draft', icon: 'clipboard-outline', href: earlierRepairRoute(target.id, target.visit) }
+      : { title: 'Repair report', icon: 'clipboard-outline', href: { pathname: '/job/[id]/close', params: { id: target.id } } };
     case 'session-repair': return {
       title: 'Repair report', icon: 'clipboard-outline',
       href: { pathname: '/session/[id]/close', params: target.manual ? { id: target.id, manual: '1' } : { id: target.id } },

@@ -25,7 +25,7 @@ export function moveEarlierRepair(
     if (!row) return false;
     const job = JobDetailSchema.parse(JSON.parse(row.job));
     const session = SessionSchema.parse(JSON.parse(row.visit));
-    if (job.id !== jobId || job.assigned_to !== user.id || job.asset_id !== assetId ||
+    if (job.id !== jobId || job.assigned_to !== user.id || job.asset_id !== assetId || (job.asset && job.asset.id !== assetId) ||
       job.session?.id !== visitId || job.session.job_id !== jobId || session.id !== visitId) return false;
     const rows = await db.getAllAsync<OutboxRow>('SELECT * FROM outbox_mutations WHERE user_id = ?', [workOwner(user.id)]);
     if (sessionRestriction(job, session, user, rows)) return false;

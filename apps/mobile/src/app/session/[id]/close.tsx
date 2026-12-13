@@ -8,6 +8,7 @@ import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { ReportUnit } from '@/features/fix/ReportUnit';
+import { EarlierRepair } from '@/features/fix/EarlierRepair';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { lastRepairReading } from '@/features/fix/RepairEvidence';
 import { emptyFix, fixFromAcceptedDraft } from '@/features/fix/fixForm';
@@ -21,10 +22,13 @@ import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 
 export default function CloseSession() {
-  const { id, manual: manualParam } = useLocalSearchParams<{ id: string; manual?: string }>();
+  const { id, manual: manualParam, priorJob } = useLocalSearchParams<{ id: string; manual?: string; priorJob?: string }>();
   const [submitting, setSubmitting] = useState(false);
   const { session, rows, job, blocked } = useVisitScreen(id, submitting ? 'receipt' : 'close');
   if (blocked || !session.data || !job.data) return blocked ?? <Loading label="Loading diagnosis" />;
+  if (priorJob !== undefined) {
+    return <EarlierRepair key={JSON.stringify([id, priorJob, job.data.asset_id])} job={job.data} jobId={priorJob} visitId={id} />;
+  }
   const { events, status } = session.data;
   const view = deriveSession([...events, ...queuedEvents(rows, id, events)], status);
   const acceptedOnServer = events.some(e => e.kind === 'conclusion_accepted' && e.payload.card_seq === view.conclusion?.cardSeq);

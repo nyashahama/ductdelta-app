@@ -1,17 +1,38 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
+import { View } from 'react-native';
 
 import { useSignedIn } from '@/auth/session';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useDraftExit } from '@/features/useDraftExit';
 import { useData } from '@/offline/DataProvider';
-import { Banner, Button, Card, Loading, Screen, Sheet, Text } from '@/ui';
+import { Banner, Button, Card, Loading, Screen, Sheet, space, Text } from '@/ui';
 
 import { enteredCodes, type FixForm } from './fixForm';
 import { readRepairDraft, writeRepairDraft, type RepairContext, type RepairDraft } from './repairDraftStore';
 
 export type Restored = RepairDraft & { changedReading: boolean };
+
+export function DraftContents({ form }: { form: FixForm }) {
+  const fields = [
+    ['Symptom', form.symptom], ['Cause', form.root_cause], ['Work done', form.action], ['Notes', form.notes],
+    ['Fault codes', enteredCodes(form).join(' · ')],
+    ['Parts', form.parts.map(p => `${p.quantity} × ${p.part_number} ${p.description}`).join('\n')],
+    ['Refrigerant', form.refrigerant.map(r =>
+      `${r.refrigerant} · ${r.recovered || '—'} lb recovered · ${r.charged || '—'} lb charged`).join('\n')],
+  ];
+  return (
+    <Card style={{ gap: space.sm }}>
+      {fields.map(([label, value]) => value ? (
+        <View key={label}>
+          <Text variant="smallStrong" tone="secondary">{label}</Text>
+          <Text selectable>{value}</Text>
+        </View>
+      ) : null)}
+    </Card>
+  );
+}
 
 export function RepairDraftGate({ context, children }: {
   context: RepairContext;
@@ -55,12 +76,7 @@ export function RepairDraftGate({ context, children }: {
           Check the unit, diagnosis and previous notes before starting a new report.
         </Banner>
       )}
-      <Card>
-        {[form.symptom, form.root_cause, form.action, form.notes, enteredCodes(form).join(' · '),
-          ...form.parts.map(p => `${p.quantity} × ${p.part_number} ${p.description}`),
-          ...form.refrigerant.map(r => `${r.refrigerant} · ${r.recovered} lb recovered · ${r.charged} lb charged`)]
-          .filter(Boolean).map((line, index) => <Text key={index} selectable>{line}</Text>)}
-      </Card>
+      <DraftContents form={form} />
       {failed && <Banner tone="danger">Could not clear the old draft. Try again.</Banner>}
       <Button label={manual ? 'Start from suggestion' : 'Start a new report'} variant={manual ? 'secondary' : 'primary'} onPress={() => setConfirm(true)} />
       <Sheet title="Discard the previous draft?" subtitle="The old draft will be removed from this phone."
