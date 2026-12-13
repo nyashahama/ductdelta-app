@@ -28,10 +28,21 @@ type Check = 'checking' | 'unavailable' | 'changed' | Asset;
 
 /** The conflict identifies a candidate. Use live copies of both records
  * for confirmation. Never turn a saved directory hit into a replacement. */
-export function UnitConflictReview({ review, site, refreshJob, busy, onConfirm, onClose }: Props) {
-  const { user } = useSignedIn();
+export function UnitConflictReview(props: Props) {
   const online = useOnline();
-  const { refetch: refreshUnit } = useAsset(online ? review.existing.id : null);
+  return (
+    <Sheet visible expanded title={syncText.matchingUnit} onClose={props.onClose}>
+      {online ? <CheckSelection {...props} /> : <Banner tone="offline">{syncText.reconnectUnit}</Banner>}
+      <Button label={syncText.keepForReview} block variant="quiet" disabled={props.busy} onPress={props.onClose} />
+    </Sheet>
+  );
+}
+
+// Disconnecting unmounts this check. Reconnection must verify both records
+// again before the confirmation action can return.
+function CheckSelection({ review, site, refreshJob, busy, onConfirm }: Props) {
+  const { user } = useSignedIn();
+  const { refetch: refreshUnit } = useAsset(review.existing.id);
   const [attempt, setAttempt] = useState(0);
   const [check, setCheck] = useState<Check>('checking');
   const { manufacturer_text: make, serial, model_text: model } = review.entered;
@@ -39,8 +50,6 @@ export function UnitConflictReview({ review, site, refreshJob, busy, onConfirm, 
   const { resource_id: jobId, if_match: version } = review.link;
 
   useEffect(() => {
-    setCheck('checking');
-    if (!online) return;
     let active = true;
     const options = { cancelRefetch: false };
     void Promise.all([refreshJob(options), refreshUnit(options)]).then(([jobResult, unitResult]) => {
@@ -57,34 +66,34 @@ export function UnitConflictReview({ review, site, refreshJob, busy, onConfirm, 
       }
     }).catch(() => { if (active) setCheck('unavailable'); });
     return () => { active = false; };
-  }, [attempt, jobId, make, online, refreshJob, refreshUnit, serial, unitId, user.id, version]);
+  }, [attempt, jobId, make, refreshJob, refreshUnit, serial, unitId, user.id, version]);
 
   const form = useMemo(() => review.fix ? {
     ...fixFromRecord(review.fix, null), symptom: review.fix.symptom ?? '',
   } : null, [review.fix]);
+  if (check === 'checking') return <Loading label={syncText.checkingUnit} />;
+  if (typeof check === 'string') {
+    return <>
+      <Banner tone="unverified">{check === 'changed' ? syncText.reviewChanged : syncText.checkUnitFailed}</Banner>
+      <Button label={commonText.tryAgain} block onPress={() => {
+        setCheck('checking');
+        setAttempt(count => count + 1);
+      }} />
+    </>;
+  }
   return (
-    <Sheet visible expanded title={syncText.matchingUnit} onClose={onClose}>
-      {!online ? <Banner tone="offline">{syncText.reconnectUnit}</Banner>
-        : check === 'checking' ? <Loading label={syncText.checkingUnit} />
-        : typeof check === 'string' ? <>
-          <Banner tone="unverified">{check === 'changed' ? syncText.reviewChanged : syncText.checkUnitFailed}</Banner>
-          <Button label={commonText.tryAgain} block onPress={() => setAttempt(count => count + 1)} />
-        </> : (
-          <View style={{ gap: space.lg }}>
-            <MatchingUnit unit={check} saved={false} site={site} model={model} checkLabel={false} />
-            {form && <>
-              <Text variant="headline">{syncText.heldReport}</Text>
-              <DraftContents form={form} />
-              <Text variant="callout">{syncText.returnDraft}</Text>
-            </>}
-            <Text variant="callout" tone="secondary">
-              {review.entered.nameplate_photo_key ? syncText.replaceWithPhoto : syncText.replaceSetup}
-            </Text>
-            <Button label={form ? syncText.linkAndKeep : syncText.useUnit} block size="large"
-              onPress={() => onConfirm(check)} loading={busy} testID="confirm-matching-unit" />
-          </View>
-        )}
-      <Button label={syncText.keepForReview} block variant="quiet" disabled={busy} onPress={onClose} />
-    </Sheet>
+    <View style={{ gap: space.lg }}>
+      <MatchingUnit unit={check} saved={false} site={site} model={model} checkLabel={false} />
+      {form && <>
+        <Text variant="headline">{syncText.heldReport}</Text>
+        <DraftContents form={form} />
+        <Text variant="callout">{syncText.returnDraft}</Text>
+      </>}
+      <Text variant="callout" tone="secondary">
+        {review.entered.nameplate_photo_key ? syncText.replaceWithPhoto : syncText.replaceSetup}
+      </Text>
+      <Button label={form ? syncText.linkAndKeep : syncText.useUnit} block size="large"
+        onPress={() => onConfirm(check)} loading={busy} testID="confirm-matching-unit" />
+    </View>
   );
 }

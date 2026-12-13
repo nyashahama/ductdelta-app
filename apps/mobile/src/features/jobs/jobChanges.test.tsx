@@ -559,3 +559,24 @@ it.each(['offline', 'disconnected', 'refused', 'job changed', 'job assigned', 'u
     if (reason === 'offline') expect(mockRefetchUnit).not.toHaveBeenCalled();
   },
 );
+
+it('withholds the previous match while both records refresh after losing signal', async () => {
+  pendingEquipment(true);
+  const view = await render(<JobDetailScreen />);
+  await fireEvent.press(screen.getByTestId('job-primary'));
+  expect(screen.getByTestId('confirm-matching-unit')).toBeVisible();
+  mockOnline.mockReturnValue(false);
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.queryByTestId('confirm-matching-unit')).toBeNull();
+  let refreshed!: (answer: unknown) => void;
+  mockRefetchUnit.mockReturnValueOnce(new Promise(resolve => { refreshed = resolve; }));
+  mockOnline.mockReturnValue(true);
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.queryByTestId('confirm-matching-unit')).toBeNull();
+  await act(async () => { refreshed({ data: { ...onFile, serial: 'Another' } }); });
+  expect(screen.getByText(/changed since/)).toBeVisible();
+  expect(screen.queryByTestId('confirm-matching-unit')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(screen.getByTestId('confirm-matching-unit')).toBeVisible();
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
