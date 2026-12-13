@@ -141,6 +141,32 @@ it('opens each kind of draft without accepting a proposal or sending a change', 
   expect(mockLeave).not.toHaveBeenCalled();
 });
 
+it('distinguishes same-site repair drafts and opens the indicated work without exposing form fields', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const item = (key: string, serial: string) => ({ key, site: 'Clinic', serial, target: { kind: 'job-repair', id: key } });
+  mockDrafts.mockResolvedValue([
+    item('north', 'WT-201'), item('south', 'WT-203'),
+    { ...item('changed', ''), site: null, unitChanged: true, reference: 'WO-774' },
+    { ...item('unique', 'AR-101'), site: 'Parkside' },
+    { ...item('morning', ''), site: 'Depot', openedAt: '2026-12-12T06:00:00Z' },
+    { ...item('later', ''), site: 'Depot', openedAt: '2026-12-12T09:12:00Z' },
+    { ...item('call', 'PL-33'), site: 'Factory', openedAt: '2026-12-12T10:30:00Z' },
+    { ...item('return', 'PL-33'), site: 'Factory', openedAt: '2026-12-12T11:42:00Z' },
+  ]);
+  await render(<QueryClientProvider client={client}><Drafts /></QueryClientProvider>);
+  const south = await screen.findByRole('button', { name: /Repair report.*Clinic.*WT-203/ });
+  expect(within(south).getByText(/S\/N WT-203/)).toBeVisible();
+  expect(screen.getByRole('button', { name: /Repair report.*Clinic.*WT-201/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Repair report.*WO-774.*Unit changed/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Repair report, Parkside' })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Repair report.*Depot.*Opened.*06:00/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Repair report.*Depot.*Opened.*09:12/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Factory.*PL-33.*10:30/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Factory.*PL-33.*11:42/ })).toBeVisible();
+  await fireEvent.press(south);
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/job/[id]/close', params: { id: 'south' } });
+});
+
 it('distinguishes unavailable draft storage from an empty phone and retries', async () => {
   mockDrafts.mockRejectedValueOnce(new Error('Busy')).mockResolvedValue([]);
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });

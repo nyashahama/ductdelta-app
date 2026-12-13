@@ -56,6 +56,43 @@ it('lists the owner’s unfinished forms after restart without exposing readings
   expect((await readDraftIndex(store, 'me')).some(d => d.target?.kind === 'session-repair' && d.target.id === session)).toBe(false);
 });
 
+it('names the selected repair unit until its assignment changes or access ends', async () => {
+  const { store, cache } = await setup();
+  const ctx = { kind: 'job' as const, id: nextJob, assetId: 'east', proposal: null, evidence: null };
+  const first = { id: 'east', site_name: 'Clinic', site_address: 'Private road', serial: 'WT-201', version: 1 };
+  const second = { ...first, id: 'west', site_name: 'Warehouse', serial: 'WT-209' };
+  const saveJob = (asset: typeof first, assigned_to = 'me') => cache.put('cached_jobs', nextJob, {
+    id: nextJob, assigned_to, asset, asset_id: asset.id, status: 'open', external_ref: 'WO-121', opened_at: '2026-12-10T11:15:00Z',
+  });
+  await saveJob(first);
+  await writeRepairDraft(store, 'me', ctx, { form: { ...emptyFix(null), action: 'Private repair' }, after: null });
+  const item = async () => (await readDraftIndex(store, 'me')).find(d => d.target?.kind === 'job-repair');
+  expect(await item()).toMatchObject({ site: 'Clinic', serial: 'WT-201', reference: 'WO-121', unitChanged: false, openedAt: '2026-12-10T11:15:00Z' });
+  await saveJob(second);
+  const changed = await item();
+  expect(changed).toMatchObject({ site: null, serial: null, reference: 'WO-121', unitChanged: true });
+  expect(JSON.stringify(changed)).not.toMatch(/Warehouse|Clinic|WT-|Private/);
+  await saveJob(second, 'other');
+  expect(await item()).toMatchObject({ site: null, reference: null, serial: null, unitChanged: false });
+});
+
+it('recognises a unit selected offline only for the owner and until a refusal', async () => {
+  const { store } = await setup();
+  const outbox = new Outbox(store, 'me');
+  const selection = { id: 'west', site_name: 'Corner shop', manufacturer_text: 'Field', model_text: 'WT', serial: 'WT-301' };
+  await outbox.enqueue({
+    method: 'PATCH', id: 'selection', path: `/v1/jobs/${job}`, resourceId: job,
+    body: { asset_id: selection.id }, unitPreview: selection,
+  });
+  const ctx = { kind: 'job' as const, id: job, assetId: selection.id, proposal: null, evidence: null };
+  await writeRepairDraft(store, 'me', ctx, { form: emptyFix(null), after: null });
+  const item = async () => (await readDraftIndex(store, 'me')).find(d => d.target?.kind === 'job-repair');
+  expect(await item()).toMatchObject({ site: 'Corner shop', serial: 'WT-301', unitChanged: false });
+  expect(await readDraftIndex(store, 'other')).toEqual([]);
+  await outbox.needsAttention('selection', 409, null, 'Job changed');
+  expect(await item()).toMatchObject({ site: null, serial: null, unitChanged: true });
+});
+
 it('preserves earlier measurements when typing and clearing another check in the same visit', async () => {
   const { store, cache } = await setup();
   const next = { cardSeq: 10, stepNumber: 4, text: '4.5', unit: 'uF' as const };

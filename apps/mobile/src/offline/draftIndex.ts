@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
 import { savedRepair } from '@/features/fix/repairDraftStore';
+import { pendingUnits } from '@/features/jobs/jobView';
 import { savedReading } from '@/features/session/readingDraftStore';
 
 import { ownsData, type LocalStore } from './database';
 import { currentUnit, savedLocations } from './locations';
+import type { OutboxRow } from './outbox';
 import { newJobDraftSchema, readSiteChoice, type SiteChoice } from './siteDrafts';
 import { unfinishedDrafts } from './unfinishedDrafts';
 import { workOwner } from './workOwner';
@@ -19,10 +21,13 @@ export type DraftSummary = {
   site: string | null;
   reference: string | null;
   step: number | null;
+  serial: string | null;
+  unitChanged: boolean;
+  openedAt: string | null;
 };
 
 type Draft = { key: string; body: string | null };
-type Destination = { target: Target; site?: SiteChoice | null; step?: number };
+type Destination = { target: Target; site?: SiteChoice | null; step?: number; repairUnit?: string | null };
 
 // A damaged entry stays on the phone. Use the same validation as its editor,
 // then return only the fields needed to recognise the visit.
@@ -48,8 +53,9 @@ function destination({ key, body }: Draft): Destination | null {
   }
   const repair = savedRepair.safeParse(JSON.parse(body));
   if (!repair.success) return null;
-  if (key === `repair:job:${id}`) return { target: { kind: 'job-repair', id } };
-  if (key === `repair:session:${id}`) return { target: { kind: 'session-repair', id, manual: repair.data.proposal === null } };
+  const { assetId: repairUnit, proposal } = repair.data;
+  if (key === `repair:job:${id}`) return { target: { kind: 'job-repair', id }, repairUnit };
+  if (key === `repair:session:${id}`) return { target: { kind: 'session-repair', id, manual: proposal === null }, repairUnit };
   return null;
 }
 
@@ -69,17 +75,21 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
     const drafts = await db.getAllAsync<Draft>(sql, params);
     if (!drafts.length) return [];
     const locations = await savedLocations(db);
-    type Job = { id: string; session: string | null; unit: string | null; reference: string | null };
+    const selections = pendingUnits(await db.getAllAsync<OutboxRow>(`
+      SELECT * FROM outbox_mutations WHERE user_id = ?
+       AND ((method = 'PATCH' AND path GLOB '/v1/jobs/*') OR (method = 'POST' AND path = '/v1/assets'))
+       ORDER BY seq`, [workOwner(userId)]));
+    type Job = { id: string; session: string | null; unit: string | null; reference: string | null; openedAt: string | null };
     const jobs = await db.getAllAsync<Job>(`
       SELECT id, json_extract(payload_json, '$.external_ref') AS reference,
-             json_extract(payload_json, '$.asset_id') AS unit,
+             json_extract(payload_json, '$.asset_id') AS unit, json_extract(payload_json, '$.opened_at') AS openedAt,
              CASE WHEN json_extract(payload_json, '$.session.job_id') = id
                   THEN json_extract(payload_json, '$.session.id') END AS session
         FROM cached_jobs
        WHERE json_extract(payload_json, '$.assigned_to') = ?
          AND json_extract(payload_json, '$.status') IN ('open', 'in_progress')
       UNION ALL
-      SELECT resource_id, NULL, NULL, NULL FROM outbox_mutations AS local
+      SELECT resource_id, NULL, NULL, created_at, NULL FROM outbox_mutations AS local
        WHERE local.user_id = ? AND method = 'POST' AND path = '/v1/jobs'
          AND NOT EXISTS (SELECT 1 FROM cached_jobs WHERE id = local.resource_id)`, [userId, workOwner(userId)]);
     const byJob = new Map(jobs.map(job => [job.id, job]));
@@ -91,8 +101,14 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
       const job = !target || target.kind === 'new' ? undefined
         : target.kind === 'reading' || target.kind === 'session-repair'
           ? bySession.get(target.id) : byJob.get(target.id);
-      const unit = job?.unit ? locations.units.get(job.unit) : undefined;
-      let site = unit ? currentUnit(unit, locations).site_name ?? null : null;
+      // Session drafts belong to the confirmed diagnosis. Only a standalone
+      // repair can start against a selection that has not yet reached dispatch.
+      const selected = job && target?.kind === 'job-repair' ? selections.get(job.id) : undefined;
+      const unitId = selected?.id ?? job?.unit;
+      const unitChanged = !!job && entry?.repairUnit !== undefined && entry.repairUnit !== unitId;
+      const savedUnit = unitId && !unitChanged ? locations.units.get(unitId) : undefined;
+      const unit = savedUnit ? currentUnit(savedUnit, locations) : unitChanged ? undefined : selected;
+      let site = unit?.site_name ?? null;
       const choice = entry?.site;
       if (choice && (target?.kind === 'new' || (target?.kind === 'site' && job))) {
         const saved = choice.kind === 'existing' ? locations.byId.get(choice.id) : undefined;
@@ -100,8 +116,9 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
       }
       return {
         key: draft.key, target, site: typeof site === 'string' ? site : null,
-        reference: job?.reference ?? null,
-        step: entry?.step ?? null,
+        reference: job?.reference ?? null, openedAt: job?.openedAt ?? null,
+        serial: typeof unit?.serial === 'string' && target?.kind !== 'site' ? unit.serial.trim() || null : null,
+        step: entry?.step ?? null, unitChanged,
       };
     }).sort(draftOrder);
   });

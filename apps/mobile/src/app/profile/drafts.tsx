@@ -9,6 +9,7 @@ import { useData } from '@/offline/DataProvider';
 import { readDraftIndex, type DraftSummary } from '@/offline/draftIndex';
 import { Divider, EmptyState, ListRow, Loading, Screen, space, Text, type IconName } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 function action(target: NonNullable<DraftSummary['target']>): { title: string; icon: IconName; href: Href } {
   switch (target.kind) {
@@ -23,17 +24,40 @@ function action(target: NonNullable<DraftSummary['target']>): { title: string; i
   }
 }
 
-function DraftRow({ item }: { item: DraftSummary }) {
-  if (!item.target) return <ListRow title="Draft unavailable" subtitle="This version can’t open the draft. It stays on this phone." icon="alert-circle-outline" />;
-  const { title, href, icon } = action(item.target);
-  const detail = [item.site, item.reference, item.step ? `Step ${item.step}` : null].filter(Boolean).join(' · ');
+function draftRows(drafts: DraftSummary[], dateTime: (iso: string) => string) {
+  const counts = new Map<string, number>();
+  const serials = new Map<string, number>();
+  const rows = drafts.map(item => {
+    const link = item.target && action(item.target);
+    const detail = [item.site, item.reference, item.step && `Step ${item.step}`, item.unitChanged && 'Unit changed'].filter(Boolean).join(' · ');
+    const group = `${link?.title} ${detail}`.trim().replace(/\s+/g, ' ').toLowerCase();
+    const unit = JSON.stringify([group, item.serial?.toLowerCase()]);
+    counts.set(group, (counts.get(group) ?? 0) + 1);
+    serials.set(unit, (serials.get(unit) ?? 0) + 1);
+    return { item, link, group, unit, detail };
+  });
+  return rows.map(({ item, link, group, unit, detail }) => {
+    if (link && counts.get(group) !== 1) {
+      const serial = item.serial && `S/N ${item.serial}`;
+      const opened = (!serial || serials.get(unit) !== 1) && item.openedAt && dateTime(item.openedAt);
+      detail = [detail, serial, opened && `Opened ${opened}`].filter(Boolean).join('\n');
+    }
+    return { key: item.key, link, detail };
+  });
+}
+
+function DraftRow({ item }: { item: ReturnType<typeof draftRows>[number] }) {
+  if (!item.link) return <ListRow title="Draft unavailable" subtitle="This version can’t open the draft. It stays on this phone." icon="alert-circle-outline" />;
+  const { title, href, icon } = item.link;
+  const { detail } = item;
   return <ListRow title={title} icon={icon} subtitle={detail || null}
-    accessibilityLabel={detail ? `${title}, ${detail}` : title} onPress={() => router.push(href)} />;
+    accessibilityLabel={detail ? `${title}, ${detail.replace(/\n/g, ', ')}` : title} onPress={() => router.push(href)} />;
 }
 
 export default function Drafts() {
   const { user } = useSignedIn();
   const { store } = useData();
+  const { dateTime } = useWorkTime();
   const drafts = useQuery({
     queryKey: ['drafts', user.id, 'list'], queryFn: () => readDraftIndex(store, user.id),
     enabled: useIsFocused(), networkMode: 'always', retry: false, staleTime: 0, gcTime: 0,
@@ -44,7 +68,7 @@ export default function Drafts() {
       <TopBar title="Drafts" onBack={backToProfile} />
       <Screen scroll={false} topInset={false} contentStyle={{ paddingHorizontal: space.xxl }}>
         {drafts.isPending || drafts.isFetching ? <Loading label="Checking drafts" /> : (
-          <FlatList data={drafts.data} renderItem={({ item }) => <DraftRow item={item} />}
+          <FlatList data={draftRows(drafts.data, dateTime)} renderItem={({ item }) => <DraftRow item={item} />}
             ItemSeparatorComponent={Divider} contentContainerStyle={{ paddingBottom: space.xxl }}
             ListHeaderComponent={drafts.data.length ? (
               <Text variant="subhead" tone="secondary" style={{ marginBottom: space.md }}>Choose a draft to continue. Opening it won’t submit your work.</Text>

@@ -112,7 +112,12 @@ src/app/
   The draft list reads the same owner and API namespace as that count.
   Show a saved site or work order only for a matching assignment, a new
   job or a job still being created on the phone. Use the latest saved site
-  name. Leave readings, addresses, faults and notes inside their forms.
+  name. For matching draft labels, put the unit serial on its own line.
+  Use the job’s local opening date and time when the serial is missing
+  or repeated. Mark a repair for a different unit as Unit changed and
+  withhold the site and serial. Count unconfirmed equipment on a standalone
+  repair until the selection is refused. Leave readings, addresses, faults
+  and notes inside their forms.
   Validate each saved form before routing to it, including the unit and
   step of a reading. A damaged draft must not hide other work or produce
   a navigation link. Never count a failed read as a successful submission.
