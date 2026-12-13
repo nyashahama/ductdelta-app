@@ -1,7 +1,8 @@
 import { AssetSchema, JobSchema, QuantitySchema, RepairConflictSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
+import { syncText } from '@/messages';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
-import { abandonReasonLabels, feedbackReasonLabels, quantityText, skipReasonLabels } from '@/ui/format';
+import { abandonReasonLabels, feedbackReasonLabels, jobStatusLook, quantityText, skipReasonLabels } from '@/ui/format';
 
 export type MutationLabel = { title: string; detail: string | null };
 
@@ -13,7 +14,7 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
-function selectedReason(labels: Record<string, string>, value: unknown) {
+function knownLabel(labels: Record<string, string>, value: unknown) {
   return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : undefined;
 }
 
@@ -21,12 +22,12 @@ function selectedReason(labels: Record<string, string>, value: unknown) {
 export function changeForDisplay(row: OutboxRow): Record<string, unknown> {
   const body = parseBody(row);
   if (row.path.endsWith('/abandon')) {
-    return { ...body, reason: selectedReason(abandonReasonLabels, body.reason) };
+    return { ...body, reason: knownLabel(abandonReasonLabels, body.reason) };
   }
   if (row.path.endsWith('/events') && (body.kind === 'skip' || body.kind === 'feedback')) {
     const payload = record(body.payload);
     const labels = body.kind === 'skip' ? skipReasonLabels : feedbackReasonLabels;
-    return { ...body, payload: { ...payload, reason: selectedReason(labels, payload.reason) } };
+    return { ...body, payload: { ...payload, reason: knownLabel(labels, payload.reason) } };
   }
   return body;
 }
@@ -239,7 +240,7 @@ export function reportFields(fix: unknown, formatTime: (iso: string) => string):
   return readableFields(Object.fromEntries(Object.entries(record(fix)).map(([key, value]) => [labels[key] ?? key, value])), formatTime);
 }
 
-const metadata = new Set(['v', 'version', 'id', 'key', 'assigned_to', 'confirmed_by', 'reviewed_by', 'card_seq', 'for_card_seq', 'corrects_seq']);
+const metadata = new Set(['v', 'version', 'site_version', 'expected_fix_count', 'id', 'key', 'assigned_to', 'confirmed_by', 'reviewed_by', 'card_seq', 'for_card_seq', 'corrects_seq']);
 const evidence: Record<string, string> = {
   nameplate_photo_key: 'Nameplate photo', photo_key: 'Photo', audio_key: 'Voice recording',
 };
@@ -278,10 +279,12 @@ export function readableFields(value: unknown, formatTime: (iso: string) => stri
         }
       }
     } else if (inner !== '') {
-      const label = path.map(part => part === 'client_created_at' ? 'recorded' : part.replaceAll('_', ' ')).join(' › ');
+      const label = path.map(part => knownLabel(syncText.fields, part) ?? part.replaceAll('_', ' ')).join(' › ');
       const time = key.endsWith('_at') && typeof inner === 'string' && instant.test(inner);
-      const text = typeof inner === 'boolean' ? (inner ? 'yes' : 'no') : time ? formatTime(inner) : String(inner);
-      out.push([label.charAt(0).toUpperCase() + label.slice(1), text]);
+      const status = key === 'status' ? JobSchema.shape.status.safeParse(inner) : null;
+      const value = typeof inner === 'boolean' ? (inner ? syncText.yes : syncText.no)
+        : time ? formatTime(inner) : status?.success ? jobStatusLook(status.data).label : String(inner);
+      out.push([label.charAt(0).toUpperCase() + label.slice(1), value]);
     }
   };
   walk(value, []);

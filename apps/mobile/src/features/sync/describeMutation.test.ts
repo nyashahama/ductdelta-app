@@ -88,7 +88,7 @@ describe('matching job and unit conflicts', () => {
     expect(describeProblem(duplicate)).toMatch(/serial number.*already on file/);
     const fields = readableFields(serverCopy(duplicate), s => s);
     expect(fields).toContainEqual(['Site name', 'West Laundry']);
-    expect(fields).toContainEqual(['Serial', 'Ac23']);
+    expect(fields).toContainEqual(['Serial number', 'Ac23']);
     expect(JSON.stringify(fields)).toContain('AR-48');
     expect(JSON.stringify(fields)).not.toMatch(/private|Never show|Site version|Has manuals|store|existing/);
   });
@@ -194,8 +194,18 @@ describe('readableFields', () => {
     };
     expect(readableFields(job, at)).toEqual([
       ['Reported fault', 'Front desk thermostat: customer called back'],
-      ['Status', 'open'],
+      ['Status', 'Open'],
       ['Opened at', 'at 2026-12-11'],
+    ]);
+  });
+
+  it('names the fields used to compare equipment without rewriting the technician’s values', () => {
+    expect(readableFields({
+      manufacturer_text: 'Aurora', model_text: 'AR_48', serial: 'open', status: 'in_progress',
+      external_ref: 'North_123', reported_fault: 'in_progress', expected_fix_count: 0, site_version: 2,
+    }, at)).toEqual([
+      ['Manufacturer', 'Aurora'], ['Model', 'AR_48'], ['Serial number', 'open'], ['Status', 'In progress'],
+      ['Work order', 'North_123'], ['Reported fault', 'in_progress'],
     ]);
   });
 
@@ -229,7 +239,7 @@ describe('readableFields', () => {
 
   it('describes a saved nameplate on a rejected unit without displaying its storage path', () => {
     expect(readableFields({ nameplate_photo_key: 't/example/uploads/plate.jpg', serial: 'AR48' }, at))
-      .toEqual([['Evidence', 'Nameplate photo'], ['Serial', 'AR48']]);
+      .toEqual([['Evidence', 'Nameplate photo'], ['Serial number', 'AR48']]);
   });
 
   it('keeps the original reading together with the meter unit', () => {

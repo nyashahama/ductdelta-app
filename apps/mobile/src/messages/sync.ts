@@ -1,4 +1,10 @@
 export const syncText = {
+  fields: {
+    manufacturer_text: 'manufacturer', model_text: 'model', serial: 'serial number',
+    external_ref: 'work order', client_created_at: 'recorded',
+  },
+  yes: 'yes',
+  no: 'no',
   checkingSaved: 'Checking saved work',
   checkSaved: 'Check saved work',
   synced: 'Everything synced',
