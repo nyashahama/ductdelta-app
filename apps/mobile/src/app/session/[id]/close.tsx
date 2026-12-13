@@ -72,7 +72,9 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
   async function submit(fix: FixRecordInput) {
     const mutation = uuidv7();
     setSubmitting(true);
-    const outcome = await engine.submit({
+    // A refusal also has a saved receipt. Only a failed local write
+    // returns to the editor while the queue refreshes.
+    return engine.submit({
       id: mutation,
       resourceId: id,
       method: 'POST',
@@ -83,8 +85,6 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
       setSubmitting(false);
       throw error;
     });
-    if (outcome.state === 'rejected') setSubmitting(false);
-    return outcome;
   }
 
   return (

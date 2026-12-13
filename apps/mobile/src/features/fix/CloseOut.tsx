@@ -11,6 +11,7 @@ import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { DraftRetry } from '@/features/DraftRetry';
 import { VisitIssue } from '@/features/session/VisitNotes';
 import { repairConflict } from '@/features/sync/describeMutation';
+import { commonText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
@@ -197,7 +198,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
     <>
       <ServiceSummary {...handoff} site={siteName} unit={unitName} />
       <Stack.Screen options={{ title: fix ? 'Visit complete' : 'Repair report', headerRight: () => canCopy ? <IconButton icon="content-copy" label="Copy service summary" onPress={() => void handoff.copy(summary)} /> : null }} />
-      <Screen topInset={false} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
+      <Screen topInset={false} scrollLabel={commonText.repairReport} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
           {canCopy ? <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
             <Button label={refused ? 'Review unsent report' : 'View sync status'} size="large" block onPress={() => router.replace(refused

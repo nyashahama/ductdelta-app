@@ -943,6 +943,35 @@ def review_reopened_report(page, context, dispatcher):
     shot(page, "20fc-return-visit")
 
 
+def review_immediate_refusal(page, token, job, replacement):
+    step("keep an immediately refused report and review the original repair")
+    path = "/v1/jobs/" + job["id"]
+    page.goto(base + "/job/" + job["id"] + "/close")
+    expect(page.get_by_text("S/N AC2291047", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_test_id("fix-root-cause").fill("Loose mount")
+    page.get_by_test_id("fix-action").fill("Secured bracket")
+    api("PATCH", path, token, {"asset_id": replacement}, {"If-Match": f'"{job["version"]}"'})
+    with page.expect_response(base + "/v1/sync", timeout=WAIT) as sent:
+        page.get_by_test_id("submit-fix").click()
+    assert [r["status"] for r in sent.value.json()["results"]] == [409]
+    receipt = page.get_by_test_id("fix-done")
+    expect(receipt).to_contain_text("Report needs review", timeout=WAIT)
+    expect(receipt).to_contain_text("S/N AC2291047")
+    expect(receipt).to_contain_text("Secured bracket")
+    expect(page.get_by_test_id("copy-fsm")).to_have_count(0)
+    shot(page, "20ea-refused-now")
+    audit(page, "immediately refused report")
+    page.get_by_role("button", name="Review unsent report", exact=True).click()
+    expect(page.get_by_text("Secured bracket", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_test_id("attention-discard").click()
+    page.get_by_test_id("confirm-discard").click()
+    expect(page.get_by_text("Nothing to review")).to_be_visible(timeout=WAIT)
+    _, changed = api("GET", path, token)
+    assert changed["status"] == "open" and changed["asset_id"] == replacement and not changed.get("fix_record_id")
+    api("PATCH", path, token, {"asset_id": job["asset_id"]}, {"If-Match": f'"{changed["version"]}"'})
+    return api("GET", path, token)[1]
+
+
 def review_refused_report(page, context, replacement):
     step("confirm a matching unit without creating another unit or site")
     token = page.evaluate("localStorage.getItem('dd.token')")
@@ -968,6 +997,8 @@ def review_refused_report(page, context, replacement):
     page.remove_listener("request", capture_setup)
     _, job = api("GET", job_path, token)
     assert job["asset_id"] == day["asset"] and not writes, (job, writes)
+
+    job = review_immediate_refusal(page, token, job, replacement)
 
     step("recover a refused offline report on the job where the equipment changed")
     page.goto(f"{base}/job/{job_id}/close")

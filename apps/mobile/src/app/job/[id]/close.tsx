@@ -23,9 +23,11 @@ export default function CloseJob() {
   const context = jobRepairContext(job, asset?.id ?? job.asset_id ?? null);
 
   async function submit(fix: FixRecordInput) {
-    setSubmitting(true);
     const mutation = uuidv7();
-    const outcome = await engine.submit({
+    setSubmitting(true);
+    // A refusal also has a saved receipt. Only a failed local write
+    // returns to the editor while the queue refreshes.
+    return engine.submit({
       id: mutation,
       resourceId: job.id,
       method: 'POST',
@@ -36,8 +38,6 @@ export default function CloseJob() {
       setSubmitting(false);
       throw error;
     });
-    if (outcome.state === 'rejected') setSubmitting(false);
-    return outcome;
   }
 
   return (

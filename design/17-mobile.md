@@ -946,6 +946,10 @@ needs review. A rejected unit change leaves the confirmed unit in place.
 Mark a refused manual or current session report on Day. On that job and
 active visit, open the exact unsent report first, with its details expanded.
 Keep the visit available while the technician reviews the refusal.
+If the server refuses a report as it is saved, keep the original unit
+and work on screen. Open the refused change from the receipt, even if
+the job already shows a different unit. Only return to the editor when
+the phone could not save the report.
 Show the report in field language. Let the technician copy their work
 without IDs. Copying neither discards the original nor submits a new one.
 A missing server record for a new, unsent job shows the local entry alone.
