@@ -151,4 +151,6 @@ export const commonText = {
   pastFix: 'Past fix',
   showFewer: 'Show fewer',
   send: 'Send',
+  search: 'Search',
+  manual: 'Manual',
 } as const;

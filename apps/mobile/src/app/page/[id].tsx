@@ -8,6 +8,7 @@ import { ApiError, ContractError, describeError, NetworkError, recordUnavailable
 import { getPage } from '@/api/endpoints';
 import { useApi } from '@/auth/session';
 import { ZoomableImage } from '@/features/library/ZoomableImage';
+import { commonText, libraryText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { deletePageImages } from '@/offline/pageImages';
 import { useOnline } from '@/offline/network';
@@ -66,7 +67,7 @@ function Reader({ id }: { id: string }) {
       // prefetch did not include it. Only its text can be trusted offline.
       const opened = client.getQueryData<ViewedPage>(['page', id, true]);
       if (opened) return { ...opened, image_url: null, offline: true, saved: false };
-      throw failure ?? new NetworkError('Page unavailable offline');
+      throw failure ?? new NetworkError(libraryText.offlinePage);
     },
     // A diagram can finish downloading while its text is already in memory.
     staleTime: query => query.state.data && 'offline' in query.state.data ? 0 : 5 * 60_000,
@@ -113,51 +114,51 @@ function Reader({ id }: { id: string }) {
   return (
     <View style={styles.root}>
       <TopBar
-        title={expanded ? 'Page detail' : data?.document_title ?? 'Manual'}
+        title={expanded ? libraryText.details : data?.document_title ?? commonText.manual}
         onBack={goBack}
         trailing={data ? (
           <IconButton
             icon={expanded ? 'magnify-minus-outline' : 'magnify-plus-outline'}
-            label={expanded ? 'Return to page' : 'Open page detail'}
+            label={expanded ? libraryText.returnPage : libraryText.openDetails}
             onPress={() => setExpanded(!expanded)}
             testID={expanded ? undefined : 'zoom-in'}
           />
         ) : undefined}
       />
       <View style={[styles.content, { paddingBottom: Math.max(insets.bottom, space.xl) }]}>
-        {page.isPending ? <Loading label="Loading page" /> : null}
+        {page.isPending ? <Loading label={libraryText.loadingPage} /> : null}
         {!page.isPending && !data ? (
           <EmptyState
             icon="cloud-off-outline"
-            title="Page unavailable"
-            message={page.error instanceof NetworkError ? 'This page is not saved on this phone. Reconnect or open a saved copy.' : page.error ? describeError(page.error) : undefined}
-            actionLabel="Try again"
+            title={libraryText.unavailablePage}
+            message={page.error instanceof NetworkError ? libraryText.offlineHint : page.error ? describeError(page.error) : undefined}
+            actionLabel={commonText.tryAgain}
             onAction={() => void page.refetch()}
           />
         ) : null}
         {data ? (
           <ScrollView contentContainerStyle={styles.reading} tabIndex={Platform.OS === 'web' ? 0 : undefined}
-            accessibilityLabel={Platform.OS === 'web' ? 'Manual page' : undefined}>
+            accessibilityLabel={Platform.OS === 'web' ? commonText.manualPage : undefined}>
             <View style={styles.metadata}>
-              <Text variant="footnote" tone="secondary" style={styles.mono}>{`PAGE ${data.number}`}</Text>
+              <Text variant="footnote" tone="secondary" style={styles.mono}>{libraryText.pageTitle(data.number)}</Text>
               {saved ? (
                 <Text variant="subhead" tone={scanSaved ? 'verified' : 'secondary'}>
-                  {scanSaved ? (offline ? 'Saved offline' : 'Saved to phone') : 'Text saved'}
+                  {scanSaved ? (offline ? libraryText.savedOffline : libraryText.savedPhone) : libraryText.textSaved}
                 </Text>
               ) : null}
             </View>
             {offline && !image ? (
-              <Banner tone="offline" icon="cloud-off-outline" title="Showing page text offline.">
-                {saved ? 'Connect to view the scan.' : 'This copy is temporary. Reconnect before leaving the app to see the scan.'}
+              <Banner tone="offline" icon="cloud-off-outline" title={libraryText.showingText}>
+                {saved ? libraryText.connectScan : libraryText.temporary}
               </Banner>
             ) : scanFailed ? (
-              <Banner tone="info" title="Scan unavailable">You can still read the page text.</Banner>
+              <Banner tone="info" title={libraryText.noScan}>{libraryText.textAvailable}</Banner>
             ) : null}
             {online && (scanFailed || offline) ? (
-              <Button label="Retry scan" variant="quiet" icon="refresh" loading={page.isFetching} onPress={() => void retryScan()} />
+              <Button label={libraryText.retryScan} variant="quiet" icon="refresh" loading={page.isFetching} onPress={() => void retryScan()} />
             ) : null}
             {data.warnings.length > 0 ? (
-              <Banner tone="safety" title="Warnings on this page">
+              <Banner tone="safety" title={libraryText.warnings}>
                 {data.warnings.join('\n')}
               </Banner>
             ) : null}
@@ -166,8 +167,8 @@ function Reader({ id }: { id: string }) {
                 value={shown}
                 onChange={setTab}
                 options={[
-                  { value: 'page', label: 'Page' },
-                  { value: 'text', label: 'Text' },
+                  { value: 'page', label: libraryText.page },
+                  { value: 'text', label: libraryText.text },
                 ]}
                 testID="page-tab"
               />
@@ -175,17 +176,17 @@ function Reader({ id }: { id: string }) {
             {shown === 'page' && image ? (
               <View style={styles.scan}>
                 <ZoomableImage source={offline ? { uri: image } : { uri: image, cacheKey: `page-${data.id}` }}
-                  label={`${data.document_title}, page ${data.number}`} expanded={expanded} onError={() => setFailedImage(image)} />
+                  label={libraryText.pageLabel(data.document_title, data.number)} expanded={expanded} onError={() => setFailedImage(image)} />
               </View>
             ) : (
               <View style={styles.textBox}>
                 <Text variant="footnote" tone="action" style={styles.mono}>{data.document_title.toUpperCase()}</Text>
                 <View style={styles.paperRule} />
                 <Text variant={expanded ? 'title2' : 'callout'} selectable>
-                  {data.text || 'This page has no text.'}
+                  {data.text || libraryText.noText}
                 </Text>
                 <View style={styles.paperFoot}>
-                  <Text variant="footnote" tone="secondary" style={styles.mono}>{`PAGE ${data.number}`}</Text>
+                  <Text variant="footnote" tone="secondary" style={styles.mono}>{libraryText.pageTitle(data.number)}</Text>
                 </View>
               </View>
             )}
@@ -194,12 +195,12 @@ function Reader({ id }: { id: string }) {
         {data ? (
           <View style={styles.actions}>
             {!expanded && previous ? (
-              <IconButton icon="chevron-left" tone="tinted" label={`Previous page, page ${data.number - 1}`}
+              <IconButton icon="chevron-left" tone="tinted" label={libraryText.previousPage(data.number - 1)}
                 onPress={() => turnPage(previous)} />
             ) : null}
-            <Button label={expanded ? 'Return to page' : 'Done reading'} size="large" style={styles.done} onPress={goBack} />
+            <Button label={expanded ? libraryText.returnPage : libraryText.doneReading} size="large" style={styles.done} onPress={goBack} />
             {!expanded && next ? (
-              <IconButton icon="chevron-right" tone="tinted" label={`Next page, page ${data.number + 1}`}
+              <IconButton icon="chevron-right" tone="tinted" label={libraryText.nextPage(data.number + 1)}
                 onPress={() => turnPage(next)} />
             ) : null}
           </View>

@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 
 import { useSignedIn } from '@/auth/session';
 import { apiBaseUrl } from '@/config';
+import { jobText, libraryText } from '@/messages';
 import { Banner, Button, Text } from '@/ui';
 
 export function ManualHelp({ warning, disabled }: { warning?: boolean; disabled?: boolean }) {
@@ -23,18 +24,18 @@ export function ManualHelp({ warning, disabled }: { warning?: boolean; disabled?
   return (
     <>
       {warning && (
-        <Banner tone="unverified" title="No matching manual">
-          {canUpload ? 'Suggested checks are unverified. Confirm them against the manufacturer’s instructions.'
-            : 'Suggested checks are unverified. Ask your lead to add the manual.'}
+        <Banner tone="unverified" title={jobText.noMatchingManual}>
+          {canUpload ? libraryText.missingManualAdmin
+            : libraryText.missingManualTech}
         </Banner>
       )}
       {canUpload ? (
-        <Button label="Upload manual on web" variant="secondary" icon="open-in-new" disabled={disabled} block onPress={openUpload} />
+        <Button label={libraryText.upload} variant="secondary" icon="open-in-new" disabled={disabled} block onPress={openUpload} />
       ) : !warning && (
-        <Text variant="callout" align="center" tone="secondary">Ask your lead to add a missing manual.</Text>
+        <Text variant="callout" align="center" tone="secondary">{libraryText.askLead}</Text>
       )}
       {canUpload && failed && (
-        <Banner tone="danger">Couldn’t open the browser. Open Manuals in the DuctDelta web app to add a PDF.</Banner>
+        <Banner tone="danger">{libraryText.webFailed}</Banner>
       )}
     </>
   );

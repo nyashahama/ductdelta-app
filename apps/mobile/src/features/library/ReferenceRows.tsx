@@ -3,6 +3,7 @@ import { memo } from 'react';
 import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { FaultCode, Part } from '@/api/schemas';
+import { libraryText } from '@/messages';
 import { color, Icon, type IconName, PressableScale, space, Text } from '@/ui';
 
 export function useCompactReferences() {
@@ -19,13 +20,13 @@ export const ReferenceRow = memo(function ReferenceRow({ id, label, number, icon
   id: string; label: string; number: number; icon: IconName;
   detail?: string; source?: string; accessibilityLabel?: string; compact: boolean;
 }) {
-  const page = <Text variant="footnote" tone="secondary" style={styles.mono}>{`p. ${number}`}</Text>;
+  const page = <Text variant="footnote" tone="secondary" style={styles.mono}>{libraryText.shortPage(number)}</Text>;
   return (
     <PressableScale
       depth={0.985}
       onPress={() => openPage(id)}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? `${label}, page ${number}`}
+      accessibilityLabel={accessibilityLabel ?? libraryText.pageLabel(label, number)}
       style={styles.reference}
     >
       <View style={styles.thumbnail}>
@@ -44,7 +45,7 @@ export const ReferenceRow = memo(function ReferenceRow({ id, label, number, icon
 });
 
 function sourceLabel(title: string, item: Part | FaultCode, detail?: string) {
-  return [title, item.document_title, `page ${item.page_number}`, detail].filter(Boolean).join(', ');
+  return [title, item.document_title, libraryText.pageReference(item.page_number), detail].filter(Boolean).join(', ');
 }
 
 export function PartRow({ part, compact }: { part: Part; compact: boolean }) {
@@ -56,13 +57,13 @@ export function PartRow({ part, compact }: { part: Part; compact: boolean }) {
 }
 
 export function FaultCodeRow({ code, compact, brief = false }: { code: FaultCode; compact: boolean; brief?: boolean }) {
-  const detail = !brief && code.probable_causes.length ? `Likely: ${code.probable_causes.join(', ')}` : undefined;
+  const detail = !brief && code.probable_causes.length ? libraryText.likelyCauses(code.probable_causes) : undefined;
   return (
     <ReferenceRow
       compact={compact}
       id={code.page_id}
       label={`${code.code} · ${code.meaning}`}
-      accessibilityLabel={sourceLabel(`Fault code ${code.code}: ${code.meaning}`, code, detail)}
+      accessibilityLabel={sourceLabel(libraryText.faultLabel(code.code, code.meaning), code, detail)}
       number={code.page_number}
       source={code.document_title}
       detail={detail}

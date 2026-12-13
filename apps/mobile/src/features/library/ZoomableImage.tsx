@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { captureText, libraryText } from '@/messages';
 import { color, IconButton, Loading, radius, shadow, space } from '@/ui';
 
 import { fitPage, limitPan, zoomOffset } from './fitPage';
@@ -124,15 +125,15 @@ export function ZoomableImage({ source, label, expanded = false, photo = false, 
             />
           </Animated.View>
           {!ratio ? (
-            <View style={styles.loading}><Loading label={photo ? 'Opening photo' : 'Opening page'} /></View>
+            <View style={styles.loading}><Loading label={photo ? captureText.openingPhoto : libraryText.openingPage} /></View>
           ) : null}
         </View>
       </GestureDetector>
       {expanded && ratio ? (
         <View style={styles.controls}>
-          <IconButton icon="magnify-minus-outline" label="Zoom out" tone="filled" onPress={() => zoomTo(scale.get() / 1.6)} />
-          <IconButton icon="fit-to-screen-outline" label={photo ? 'Fit photo' : 'Fit page'} tone="filled" onPress={() => zoomTo(1)} />
-          <IconButton icon="magnify-plus-outline" label="Zoom in" tone="filled"
+          <IconButton icon="magnify-minus-outline" label={libraryText.zoomOut} tone="filled" onPress={() => zoomTo(scale.get() / 1.6)} />
+          <IconButton icon="fit-to-screen-outline" label={photo ? libraryText.fitPhoto : libraryText.fitPage} tone="filled" onPress={() => zoomTo(1)} />
+          <IconButton icon="magnify-plus-outline" label={libraryText.zoomIn} tone="filled"
             onPress={() => zoomTo(scale.get() * 1.6, photo ? 0 : -width / 2, photo ? 0 : -height / 2)} />
         </View>
       ) : null}

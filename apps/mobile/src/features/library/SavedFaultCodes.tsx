@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import type { Asset } from '@/api/schemas';
 import { useLibraryPrefetch } from '@/features/jobs/queries';
+import { libraryText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { Button, Text } from '@/ui';
 
@@ -22,10 +23,10 @@ export function SavedFaultCodes({ asset }: { asset: Asset }) {
   if (download?.data === 'changed' || !codes?.length) return null;
   return (
     <View>
-      <Text variant="title3" accessibilityRole="header">Saved fault codes</Text>
+      <Text variant="title3" accessibilityRole="header">{libraryText.savedCodes}</Text>
       {codes.slice(0, limit).map((code) => <FaultCodeRow compact={compact} key={code.id} code={code} />)}
       {codes.length > limit ? (
-        <Button variant="quiet" block label="Show more codes" onPress={() => setLimit(n => n + 10)} />
+        <Button variant="quiet" block label={libraryText.moreCodes} onPress={() => setLimit(n => n + 10)} />
       ) : null}
     </View>
   );

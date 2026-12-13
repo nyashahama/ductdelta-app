@@ -8,6 +8,7 @@ import { searchLibrary, searchModels } from '@/api/endpoints';
 import { equipmentSearchLimit, type EquipmentModel, type Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import type { useLibraryPrefetch } from '@/features/jobs/queries';
+import { commonText, libraryText } from '@/messages';
 import { snippet, type SavedMatches, type SavedPageSummary } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -104,7 +105,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const moreSaved = (preview && pages.length > 3) || (scoped && (total.data ?? 0) > pages.length);
 
   const textOnly = manualPages.some(page => !page.has_scan);
-  const savedLabel = textOnly ? 'Text saved' : 'Saved';
+  const savedLabel = textOnly ? libraryText.textSaved : libraryText.saved;
   // With a single model chip the cover can share its label. With several
   // unselected chips keep the model name next to its manual.
   const sharedLabel = compact && (!!model || quickModels.length === 1);
@@ -173,28 +174,28 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         <Text variant="title2" accessibilityRole="header" testID="manual-model">{fixedModel.label}</Text>
       ) : searchingView || savedOnly ? (
         <View style={styles.searchHeader}>
-          <IconButton icon="arrow-left" label="Back to library" onPress={() => savedOnly ? router.setParams({ saved: '' }) : leaveSearch()} />
-          <Text accessibilityRole="header" variant="bodyStrong" align="center" style={styles.flex}>{savedOnly ? 'Saved pages' : 'Search'}</Text>
+          <IconButton icon="arrow-left" label={libraryText.backLibrary} onPress={() => savedOnly ? router.setParams({ saved: '' }) : leaveSearch()} />
+          <Text accessibilityRole="header" variant="bodyStrong" align="center" style={styles.flex}>{savedOnly ? commonText.savedPages : commonText.search}</Text>
           <View style={styles.trailing}>
-            {online ? <IconButton icon="tune-variant" label="Filter by model" onPress={() => setPicking(true)} testID="model-filter" /> : null}
+            {online ? <IconButton icon="tune-variant" label={libraryText.filterModel} onPress={() => setPicking(true)} testID="model-filter" /> : null}
           </View>
         </View>
       ) : (
         <LargeHeader
-          title="Library"
+          title={commonText.library}
           trailing={online ? (
             <View style={styles.filterCircle}>
-              <IconButton icon="tune-variant" label="Filter by model" onPress={() => setPicking(true)} testID="model-filter" />
+              <IconButton icon="tune-variant" label={libraryText.filterModel} onPress={() => setPicking(true)} testID="model-filter" />
             </View>
           ) : (
             <View style={styles.offline}>
-              <Tag tone="dark" label="Offline" icon={compact ? undefined : 'cloud-off-outline'} />
+              <Tag tone="dark" label={commonText.offline} icon={compact ? undefined : 'cloud-off-outline'} />
             </View>
           )}
         />
       )}
-      <SearchField input={input} label="Search" testID="library-search" value={q} maxLength={300}
-        placeholder={narrow ? (compact ? 'Search' : 'Search manuals') : savedOnly ? 'Search saved pages' : 'Search codes, parts or symptoms'}
+      <SearchField input={input} label={commonText.search} testID="library-search" value={q} maxLength={300}
+        placeholder={narrow ? (compact ? commonText.search : libraryText.searchManuals) : savedOnly ? libraryText.searchSaved : libraryText.prompt}
         onFocus={() => setSearchingView(true)} onChange={value => {
           setQ(value);
           if (!value.trim()) { setKind(null); setManual(null); }
@@ -211,42 +212,42 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
         </ScrollView>
       ) : null}
       {!online && !savedOnly && (fixedModel || searchingView) && !q.trim() && first ? (
-        <Banner tone="offline" icon="cloud-off-outline">Saved pages only</Banner>
+        <Banner tone="offline" icon="cloud-off-outline">{libraryText.savedOnly}</Banner>
       ) : null}
 
       {online && download?.isError && !q.trim() ? (
         <View>
-          <Banner tone="info" title="Manual download failed">
-            {first ? 'These saved pages may be out of date.' : 'You can still search online. Retry to keep a copy on this phone.'}
+          <Banner tone="info" title={libraryText.downloadFailed}>
+            {first ? libraryText.outdated : libraryText.searchInstead}
           </Banner>
           {retryableRead(download.error) ? (
-            <Button label="Retry download" variant="quiet" icon="refresh" loading={download.isFetching} onPress={() => void download.refetch()} />
+            <Button label={libraryText.retryDownload} variant="quiet" icon="refresh" loading={download.isFetching} onPress={() => void download.refetch()} />
           ) : null}
         </View>
       ) : null}
       {online && download && !download.isError && incomplete && !q.trim() ? (
         <View>
-          <Banner tone="info" title={full ? 'Offline storage for manuals is full' : 'Some diagrams need a connection'}>
-            {full ? 'Text is saved. This phone keeps diagrams for open jobs. View the rest online.' : 'Page text is saved. Retry to save the missing diagrams on this phone.'}
+          <Banner tone="info" title={full ? libraryText.full : libraryText.diagramsOnline}>
+            {full ? libraryText.diagramsFull : libraryText.retryDiagrams}
           </Banner>
-          <Button label="Retry download" variant="quiet" icon="refresh" loading={download.isFetching} onPress={() => void download.refetch()} />
+          <Button label={libraryText.retryDownload} variant="quiet" icon="refresh" loading={download.isFetching} onPress={() => void download.refetch()} />
         </View>
       ) : null}
       {q.trim() ? (
         <View style={brief ? styles.briefResults : styles.results}>
           {settled && fallback ? (
             <View>
-              <Banner tone="info" title="Online search unavailable">Showing results from saved pages on this phone.</Banner>
-              <Button label="Retry online search" variant="quiet" icon="refresh" loading={onlineResults.isFetching} onPress={() => void onlineResults.refetch()} />
+              <Banner tone="info" title={libraryText.offlineSearch}>{libraryText.savedFallback}</Banner>
+              <Button label={libraryText.retryOnline} variant="quiet" icon="refresh" loading={onlineResults.isFetching} onPress={() => void onlineResults.refetch()} />
             </View>
           ) : null}
-          {refusal && onlineResults.isFetching && settled ? <Loading label="Checking access" /> :
-            (activeSearch.isFetching && !savedResults.isFetchingNextPage) || !settled ? <ActivityIndicator color={color.action.primary} accessibilityLabel="Searching manuals" /> : null}
+          {refusal && onlineResults.isFetching && settled ? <Loading label={commonText.checkingAccess} /> :
+            (activeSearch.isFetching && !savedResults.isFetchingNextPage) || !settled ? <ActivityIndicator color={color.action.primary} accessibilityLabel={libraryText.searching} /> : null}
           {failure && !(refusal && onlineResults.isFetching) && !(searchSaved && savedResults.isFetchNextPageError) ? (
             <Banner tone="danger" action={(refusal || unverifiedModel) && online ? (
-              <Button label="Retry online search" variant="quiet" onPress={() => void onlineResults.refetch()} />
+              <Button label={libraryText.retryOnline} variant="quiet" onPress={() => void onlineResults.refetch()} />
             ) : undefined}>
-              {unverifiedModel ? 'Could not verify the manual for this model. If this continues, ask your lead.' : describeError(failure)}
+              {unverifiedModel ? libraryText.verifyFailed : describeError(failure)}
             </Banner>
           ) : null}
           {resultCount || ((kind || showManualFilter) && !typing) ? (
@@ -259,7 +260,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
                   minHeight: 2 * type[heading].lineHeight * fontScale,
                 }]}>
                   <ResultsHeading variant={heading} checking={checking}
-                    title={`${resultCount}${more ? '+' : ''} ${searchSaved ? 'saved ' : ''}${resultCount === 1 ? 'match' : 'matches'}`} />
+                    title={libraryText.matches(resultCount, more, searchSaved)} />
                 </View>
               ) : null}
               {!typing && (
@@ -271,10 +272,10 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             </View>
           ) : null}
           {resultCount === 0 ? (
-            <EmptyState compact={narrow || typing} icon="magnify" title={searchSaved ? 'No saved matches' : 'No matching pages'}
-              message={kind ? `No results for “${term}” in ${pageTypeLabels[kind].toLowerCase()}.` :
-                `No results for “${term}”. ${model && !fixedModel ? 'Check your search or clear the model filter.' : 'Check the code or try different words.'}`}
-              actionLabel={kind ? 'Show all page types' : undefined} onAction={() => { setKind(null); showSearch(); }} />
+            <EmptyState compact={narrow || typing} icon="magnify" title={searchSaved ? libraryText.noSaved : libraryText.noMatches}
+              message={kind ? libraryText.emptyKind(term, pageTypeLabels[kind]) :
+                libraryText.emptySearch(term, !!model && !fixedModel)}
+              actionLabel={kind ? libraryText.allTypesCta : undefined} onAction={() => { setKind(null); showSearch(); }} />
           ) : null}
           {resultCount === 0 && onlineMatches && !kind ? <ManualHelp /> : null}
           {onlineMatches?.fault_codes.map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
@@ -289,22 +290,22 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             <>
               {!sharedLabel ? (
                 <View style={[styles.eyebrow, narrow && styles.tightEyebrow]}>
-                  <Text variant="footnote" tone="secondary" style={[styles.mono, styles.modelLabel]}>{fixedModel ? 'SERVICE MANUAL' : browseModel?.label.toUpperCase() ?? 'MANUALS'}</Text>
+                  <Text variant="footnote" tone="secondary" style={[styles.mono, styles.modelLabel]}>{fixedModel ? libraryText.service : browseModel?.label.toUpperCase() ?? libraryText.manualsTitle}</Text>
                   <Icon name={textOnly ? 'text-box-outline' : 'check-all'} size={17} tint={textOnly ? color.text.secondary : color.verified.text} />
                   <Text variant="footnote" tone={textOnly ? 'secondary' : 'verified'}>{savedLabel}</Text>
                 </View>
               ) : null}
-              <PressableScale accessibilityRole="button" accessibilityLabel={`Open ${first.document_title}`}
+              <PressableScale accessibilityRole="button" accessibilityLabel={libraryText.openTitle(first.document_title)}
                 accessibilityHint={sharedLabel ? savedLabel : undefined} depth={0.985} onPress={() => openPage(first.id)}
                 style={[styles.cover, compact && styles.tightCover]}>
                 <View style={[styles.coverCopy, compact && styles.tightCopy]}>
                   <View style={styles.coverMeta}>
-                    <Text variant="footnote" style={[styles.mono, styles.onDark]}>{`${manualPages.length} ${manualPages.length === 1 ? 'PAGE' : 'PAGES'}`}</Text>
+                    <Text variant="footnote" style={[styles.mono, styles.onDark]}>{libraryText.pageCount(manualPages.length).toUpperCase()}</Text>
                     {sharedLabel ? <Text variant="footnote" style={styles.onDark}>{savedLabel}</Text> : null}
                   </View>
                   <Text variant={compact ? 'headline' : 'title2'} tone="inverse">{first.document_title}</Text>
                   <View style={[styles.coverLink, compact && styles.tightLink]}>
-                    <Text variant="subhead" tone="inverse" style={styles.openLabel}>Open manual</Text>
+                    <Text variant="subhead" tone="inverse" style={styles.openLabel}>{libraryText.open}</Text>
                     <Icon name="arrow-top-right" size={17} tint="#91F5D0" />
                   </View>
                 </View>
@@ -313,24 +314,24 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
             </>
           ) : null}
           <ManualTools manuals={manuals} current={current} onChoose={setBook} />
-          <Text variant="title3" accessibilityRole="header">{preview && visitModel ? 'For this visit' : 'Available offline'}</Text>
+          <Text variant="title3" accessibilityRole="header">{preview && visitModel ? libraryText.forVisit : commonText.availableOffline}</Text>
           {!showCover ? <Text variant="subhead" tone="secondary">{current.title}</Text> : null}
         </View>
       ) : references.isPending || (online && download?.isFetching) ? (
-        <ActivityIndicator color={color.action.primary} accessibilityLabel="Loading manual pages" />
+        <ActivityIndicator color={color.action.primary} accessibilityLabel={libraryText.loading} />
       ) : online && download?.isError ? null : references.error ? (
         <Banner tone="danger">{describeError(references.error)}</Banner>
       ) : !online ? (
-        <Banner tone="offline" title={browseModel ? 'No saved pages for this model' : 'No saved pages'}>
-          Reconnect to check for manuals.
+        <Banner tone="offline" title={browseModel ? libraryText.noModelPages : libraryText.noSavedPages}>
+          {libraryText.reconnect}
         </Banner>
       ) : (
         <>
           <EmptyState
             compact={narrow}
             icon="book-search-outline"
-            title={savedOnly ? 'No saved pages' : 'Search your manuals'}
-            message={savedOnly ? 'Pages from the units on your jobs appear here when saved to this phone.' : 'Try a fault code, a part number or a symptom.'}
+            title={savedOnly ? libraryText.noSavedPages : libraryText.searchTitle}
+            message={savedOnly ? libraryText.howToStart : libraryText.searchHint}
           />
           {!savedOnly && <ManualHelp />}
         </>
@@ -357,7 +358,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           if ('part' in item) return <PartRow compact={compact} part={item.part} />;
           if ('hit' in item) return (
             <>
-              {item.heading && <Text variant="title3" style={styles.pagesHeading}>Saved pages</Text>}
+              {item.heading && <Text variant="title3" style={styles.pagesHeading}>{commonText.savedPages}</Text>}
               <ReferenceRow compact={compact} id={item.id} label={item.hit.document_title} number={item.hit.number}
                 detail={item.hit.snippet} icon="book-open-outline" />
             </>
@@ -367,22 +368,22 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           const document = manuals.length > 1 && label !== item.document_title ? `, ${item.document_title}` : '';
           return (
             <ReferenceRow compact={compact} id={item.id} label={label} number={item.number} icon={referenceIcon(item.kind)}
-              accessibilityLabel={`${label}, page ${item.number}${document}${noScan ? ', text only offline' : ''}`}
-              detail={noScan ? 'Text only offline' : undefined} />
+              accessibilityLabel={libraryText.referenceLabel(label, item.number, document, noScan)}
+              detail={noScan ? libraryText.textOnly : undefined} />
           );
         }}
         ListFooterComponent={q.trim() ? (
           <View style={styles.results}>
             {more && (
-              <Button label={savedResults.isFetchNextPageError ? 'Retry more matches' : 'More saved matches'} variant="secondary"
+              <Button label={savedResults.isFetchNextPageError ? libraryText.retryMore : libraryText.moreSaved} variant="secondary"
                 block disabled={savedResults.isFetching} loading={savedResults.isFetchingNextPage}
                 onPress={() => void savedResults.fetchNextPage({ cancelRefetch: false })} />
             )}
-            {online && !fixedModel ? <Button label="Change model" variant="secondary" block onPress={() => setPicking(true)} /> : null}
-            <Button label="Clear search" variant="quiet" block onPress={leaveSearch} />
+            {online && !fixedModel ? <Button label={libraryText.changeModel} variant="secondary" block onPress={() => setPicking(true)} /> : null}
+            <Button label={commonText.clearSearch} variant="quiet" block onPress={leaveSearch} />
           </View>
         ) : moreSaved ? (
-          <Button label="View saved pages" variant="quiet" block onPress={() => router.setParams({ saved: '1' })} />
+          <Button label={libraryText.viewSaved} variant="quiet" block onPress={() => router.setParams({ saved: '1' })} />
         ) : undefined}
       />
       <ModelSheet visible={picking} onClose={() => setPicking(false)} onPick={(item) => setModel({ id: item.id, label: `${item.manufacturer} ${item.family}` })} />
@@ -405,19 +406,19 @@ function ModelSheet({ visible, onClose, onPick }: { visible: boolean; onClose: (
     staleTime: 5 * 60_000,
   });
   return (
-    <Sheet visible={visible} onClose={onClose} focusOnShow={field} title="Filter by model">
-      <TextField ref={field} label="Model" value={q} maxLength={equipmentSearchLimit} onChangeText={setQ} placeholder="Search by manufacturer or model" autoCorrect={false} />
+    <Sheet visible={visible} onClose={onClose} focusOnShow={field} title={libraryText.filterModel}>
+      <TextField ref={field} label={commonText.model} value={q} maxLength={equipmentSearchLimit} onChangeText={setQ} placeholder={libraryText.modelPrompt} autoCorrect={false} />
       {!online ? (
-        <Text variant="callout" tone="secondary">Model search needs a connection.</Text>
+        <Text variant="callout" tone="secondary">{libraryText.modelOffline}</Text>
       ) : !text ? null : !settled || models.isFetching ? (
-        <ActivityIndicator color={color.action.primary} accessibilityLabel="Finding models" />
+        <ActivityIndicator color={color.action.primary} accessibilityLabel={libraryText.finding} />
       ) : models.error ? (
         <Banner tone="danger" action={retryableRead(models.error)
-          ? <Button label="Try again" variant="ghost" onPress={() => void models.refetch()} /> : undefined}>
+          ? <Button label={commonText.tryAgain} variant="ghost" onPress={() => void models.refetch()} /> : undefined}>
           {describeError(models.error)}
         </Banner>
       ) : models.data?.items.length === 0 ? (
-        <Text tone="secondary">No matching models.</Text>
+        <Text tone="secondary">{libraryText.noModels}</Text>
       ) : (
         models.data?.items.map((item) => (
           <PressableScale key={item.id} depth={0.985} onPress={() => { onPick(item); onClose(); }} accessibilityRole="button" style={styles.modelRow}>
