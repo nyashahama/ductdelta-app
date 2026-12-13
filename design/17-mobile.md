@@ -108,6 +108,8 @@ src/app/
   failed. When text is large, show a nonzero draft count with the waiting
   and attention counts so the technician can see all three before scrolling.
   Never claim all work has synced while the draft check is incomplete.
+  The Profile sync button announces the same details it displays, including
+  the time of the last sync and the number of saved pages when available.
   Opening the drafts list from sign-out replaces the confirmation and keeps
   the technician signed in. Return to the new job, equipment, reading or
   repair report through its regular access checks. Preserve manual entry.

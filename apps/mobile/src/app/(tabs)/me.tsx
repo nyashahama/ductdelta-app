@@ -40,7 +40,7 @@ export default function Me() {
     ];
 
   if (showDrafts) details.push({ title: 'Drafts', value: drafts.isError ? '—' : String(drafts.data) });
-  const summary = showCounts ? '. ' + details.map(detail => `${detail.title}, ${detail.value}`).join('. ') : '';
+  const summary = details.map(({ title, value }) => `${title}, ${value === '—' ? 'unavailable' : value}`).join('. ');
 
   return (
     <Screen contentStyle={[styles.content, compact && styles.compactContent]}>
@@ -62,7 +62,7 @@ export default function Me() {
       </View>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`Sync status: ${title}${summary}`}
+        accessibilityLabel={`Sync status: ${title}. ${summary}`}
         onPress={() => router.push('/sync')}
         style={[styles.syncCard, compact && styles.compactCard, !online && styles.offline]}
       >

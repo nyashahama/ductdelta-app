@@ -85,6 +85,19 @@ it('shows drafts alongside waiting and refused counts when large type pushes the
   }
 });
 
+it('announces the last confirmed sync and number of saved pages on the Profile action', async () => {
+  mockSync.mockReturnValue({
+    pending: 0, needsAttention: 0, phase: 'idle', lastSyncedAt: Date.parse('2026-02-01T08:57:00Z'),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
+  await screen.findByText('2 pages');
+  const label = /Everything synced.*Last sync, .*08:57 UTC.*Available offline, 2 pages/;
+  const status = screen.getByRole('button', { name: label });
+  await fireEvent.press(status);
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+});
+
 it('announces both counts on the Profile action and opens the saved work offline', async () => {
   mockOnline.mockReturnValue(false);
   mockSync.mockReturnValue({ pending: 3, needsAttention: 1, phase: 'offline' });

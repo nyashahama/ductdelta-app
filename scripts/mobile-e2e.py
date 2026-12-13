@@ -3082,6 +3082,8 @@ def field_day(page, context):
     step("check the last confirmed sync after restarting the app")
     page.goto(base + "/me")
     status = page.get_by_role("button", name="Sync status: Everything synced")
+    expect(status).to_have_accessible_name(
+        re.compile(r"Last sync, .*\d\d:\d\d UTC.*Available offline, \d+ pages?"), timeout=WAIT)
     expect(status).to_contain_text(re.compile(r"\d\d:\d\d UTC"), timeout=WAIT)
     status.click()
     expect(page.get_by_text("All caught up", exact=True)).to_be_visible(timeout=WAIT)
