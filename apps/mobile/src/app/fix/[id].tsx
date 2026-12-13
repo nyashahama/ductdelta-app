@@ -72,7 +72,7 @@ export default function FixRecordScreen() {
     ? 'Reconnect to load the transcript.' : session.error ? describeError(session.error) : undefined;
   const diagnosis = transcript && deriveSession(transcript.events, transcript.status);
   const steps = diagnosis?.steps ?? [];
-  const entries = transcript ? visitEvidence(transcript.events) : [];
+  const entries = transcript && diagnosis ? visitEvidence(transcript.events, diagnosis) : [];
   const evidence = diagnosis && lastRepairReading(diagnosis);
   const notes = evidence ? splitRecheck(fix.notes, evidence.card, evidence.quantity).notes : fix.notes;
   const sourceCount = new Set(steps.flatMap((step) => step.card.citations.map((source) => `${source.source}:${source.id}`))).size;

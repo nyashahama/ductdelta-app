@@ -524,6 +524,9 @@ Record the time of the last accepted change with its local receipt. Show
 the company time zone and, for earlier days, the date. A refused change or
 an empty queue never advances that time. Hide the time until there is a
 confirmation for this account. Offer manual send only for waiting changes.
+Show Awaiting confirmation once a change has been sent for replay, even
+after the phone goes offline. A server can record a change before the
+phone receives its receipt. Keep Waiting to send for untried changes.
 
 After replay, refresh each changed session once per batch, including
 when many notes or readings were saved together. Publish each receipt
@@ -538,8 +541,8 @@ For a close or abandonment, refresh the queue and the affected job once.
 A refusal also refreshes the affected record so the technician can review
 the current state. Do not fetch unrelated job details for each saved step.
 
-Notes, extra photos and feedback without a replacement step do not need
-the next card. Confirm their save after SQLite commits and let the technician
+Notes, including recordings without a step, extra photos and feedback
+without a replacement step do not need the next card. Confirm their save after SQLite commits and let the technician
 continue while they upload. Distinguish saved on this phone from sent.
 Clear a submitted note or feedback form only after that save. Refused
 changes still go to Needs attention.
@@ -548,6 +551,11 @@ The visit log and the completed session transcript show field notes,
 extra photo entries, spoken observations, feedback and reasons for skipping
 or declining a check. Show the latest first, use the company clock and mark
 pending entries until sync confirms them. Keep answers with their checks.
+Use Voice note for an observation and Voice answer for a spoken step
+response in both the log and Sync status. Account for each recording
+once, including a late transcript when a typed answer reached the step
+first. Make a missing transcript explicit while the visit is active and
+mark it unavailable when the session ends without one.
 Show the symptom that actually started the diagnosis, including the
 technician’s edits, with the unit and serial in the visit log. Display the
 serial on its own line and let technicians select the number separately.

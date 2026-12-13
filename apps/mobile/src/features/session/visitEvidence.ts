@@ -1,5 +1,7 @@
-import type { SessionEvent } from '@/api/schemas';
+import type { SessionEvent, SessionStatus } from '@/api/schemas';
 import { abandonReasonLabels, feedbackReasonLabels } from '@/ui/format';
+
+import type { StepRecord } from './model';
 
 type Detail = { title: string; detail?: string; photo?: { kind: 'fault' | 'visit'; count: number } };
 export type VisitEntry = Detail & { id: string; at: string; pending: boolean };
@@ -13,12 +15,16 @@ function reason(labels: Record<string, string>, value: unknown, fallback: string
 }
 
 /** Observations outside the step answers. Never render private file keys. */
-export function visitEvidence(events: readonly SessionEvent[]): VisitEntry[] {
-  const transcripts = new Map<number, string>();
-  for (const { kind, payload } of events) {
+export function visitEvidence(
+  events: readonly SessionEvent[],
+  view: { status: SessionStatus; steps: readonly Pick<StepRecord, 'response'>[] },
+): VisitEntry[] {
+  const answered = new Set(view.steps.flatMap(({ response }) => response?.kind === 'voice' ? [response.seq] : []));
+  const transcripts = new Map<number, { seq: number; text: string }>();
+  for (const { kind, seq, payload } of events) {
     if (kind !== 'transcript' || typeof payload.audio_seq !== 'number') continue;
     const spoken = text(payload.text);
-    if (spoken) transcripts.set(payload.audio_seq, spoken);
+    if (spoken) transcripts.set(payload.audio_seq, { seq, text: spoken });
   }
 
   function observation({ kind, seq, payload: p }: SessionEvent): Detail | undefined {
@@ -37,9 +43,16 @@ export function visitEvidence(events: readonly SessionEvent[]): VisitEntry[] {
       case 'photo':
         if (!p.for_card_seq && text(p.key)) return { title: 'Visit photo', detail: text(p.caption), photo: { kind: 'visit', count: 1 } };
         break;
-      case 'audio':
-        if (!p.for_card_seq) return { title: 'Voice note', detail: transcripts.get(seq) };
-        break;
+      case 'audio': {
+        // A late transcript may have arrived after a typed answer. Only
+        // omit it when that exact transcript already appears on the step.
+        const transcript = transcripts.get(seq);
+        if (transcript && answered.has(transcript.seq)) break;
+        return {
+          title: p.for_card_seq ? 'Voice answer' : 'Voice note',
+          detail: transcript?.text ?? (view.status === 'active' ? 'No transcript yet.' : 'Transcript unavailable.'),
+        };
+      }
       case 'feedback':
         return { title: reason(feedbackReasonLabels, p.reason, 'Step feedback'), detail: note };
       case 'skip':

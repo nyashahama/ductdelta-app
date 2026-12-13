@@ -291,6 +291,22 @@ it('says Online while a reading is still a draft and keeps connection problems v
   expect(screen.getByText('2 waiting')).toBeVisible();
 });
 
+it.each([true, false])('distinguishes a recording awaiting confirmation from one still to send (online %s)', async online => {
+  mockOnline.mockReturnValue(online);
+  mockSync.mockReturnValue({ phase: online ? 'backoff' : 'offline', pending: 1, needsAttention: 0, nextAttemptAt: Date.now() + 5000 });
+  const voice = { id: 'voice', status: 'pending', path: '/v1/sessions/s/events', method: 'POST', body_json: '{"kind":"audio","payload":{"key":"private"}}' };
+  mockRows.mockReturnValue({ loaded: true, failed: false, rows: [{ ...voice, attempts: 0 }] });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const status = () => <QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>;
+  const view = await render(status());
+  expect(screen.getByText('Waiting to send')).toBeVisible();
+  mockRows.mockReturnValue({ loaded: true, failed: false, rows: [{ ...voice, attempts: 1, last_status_code: 503 }] });
+  await view.rerender(status());
+  expect(screen.getByText('Awaiting confirmation')).toBeVisible();
+  expect(screen.getByText('Voice note')).toBeVisible();
+  expect(screen.queryByText(/private/)).toBeNull();
+});
+
 it('offers a queue review instead of an early retry while the server is busy', async () => {
   const retryAt = Date.now() + 20_000;
   const snapshot = { phase: 'backoff', pending: 1, needsAttention: 0, nextAttemptAt: retryAt };

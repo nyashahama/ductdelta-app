@@ -31,6 +31,8 @@ describe('describeMutation', () => {
     [{ path: '/v1/sites', body_json: '{"name":"Riverside Dental"}' }, 'New site', 'Riverside Dental'],
     [{ path: '/v1/assets', body_json: '{"manufacturer_text":"Carrier","model_text":"48TC"}' }, 'New unit', 'Carrier 48TC'],
     [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"reading","payload":{"quantity":{"value":4.2,"unit":"VAC"}}}' }, 'Reading', '4.2 V AC'],
+    [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"audio","payload":{"key":"private"}}' }, 'Voice note', null],
+    [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"audio","payload":{"key":"private","for_card_seq":3}}' }, 'Voice answer', null],
     [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"answer","payload":{"choice":"Yes"}}' }, 'Answer', 'Yes'],
     [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"correction","payload":{"replacement":{"quantity":{"value":3.1,"unit":"uF"}}}}' }, 'Correction', '3.1 µF'],
     [{ path: '/v1/sessions/s1/events', body_json: '{"kind":"correction","payload":{"replacement":{"text":"Moves freely"}}}' }, 'Correction', 'Moves freely'],

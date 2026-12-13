@@ -28,6 +28,7 @@ function eventLabel(body: Record<string, unknown>): MutationLabel {
   const kind = text(body.kind) ?? '';
   const payload = record(body.payload);
   let detail: string | null = null;
+  if (kind === 'audio' && !payload.for_card_seq) return { title: 'Voice note', detail };
   if (kind === 'reading') {
     const quantity = QuantitySchema.safeParse(payload.quantity);
     detail = quantity.success ? quantityText(quantity.data) : null;

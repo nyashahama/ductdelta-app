@@ -287,6 +287,14 @@ export function leadingHypothesis(hypotheses: Hypothesis[]): Hypothesis | null {
   return [...hypotheses].sort((a, b) => b.likelihood - a.likelihood)[0] ?? null;
 }
 
+// Extra observations can release the form as soon as the outbox has
+// saved them. A direct answer still waits for the server's next step.
+export function isVisitObservation(event: TechEventInput): boolean {
+  return event.kind === 'note' ||
+    ((event.kind === 'photo' || event.kind === 'audio') && !event.payload.for_card_seq) ||
+    (event.kind === 'feedback' && !event.payload.request_alternative);
+}
+
 /** Whether submitting this event puts the active card into the next-step wait state. */
 export function answersCurrentCard(event: TechEventInput, card: Pick<StoredStepCard, 'seq' | 'kind'>): boolean {
   if (!('for_card_seq' in event.payload) || event.payload.for_card_seq !== card.seq) {

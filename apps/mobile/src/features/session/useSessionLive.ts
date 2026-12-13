@@ -19,7 +19,7 @@ import type { AttachmentInput, OutboxRow } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
 
 import { cardEvent, errorEvent, mergeEvents, queuedEvents } from './events';
-import { deriveSession } from './model';
+import { deriveSession, isVisitObservation } from './model';
 import { followStream, type StreamFrame } from './stream';
 
 export type ProgressStep = { stage: ProgressStage; detail?: string; at: number };
@@ -213,9 +213,6 @@ export function useSessionLive(id: string, { detached, rows, query }: {
 
   const send = useCallback(
     async (event: TechEventInput, attachments: AttachmentInput[] = []): Promise<MutationOutcome> => {
-      const evidence = event.kind === 'note' ||
-        (event.kind === 'photo' && !event.payload.for_card_seq) ||
-        (event.kind === 'feedback' && !event.payload.request_alternative);
       return engine.submit({
         id: event.id,
         resourceId: id,
@@ -223,7 +220,7 @@ export function useSessionLive(id: string, { detached, rows, query }: {
         path: `/v1/sessions/${id}/events`,
         body: { ...event, client_created_at: new Date().toISOString() },
         attachments,
-      }, evidence ? 'local' : 'server');
+      }, isVisitObservation(event) ? 'local' : 'server');
     },
     [engine, id],
   );

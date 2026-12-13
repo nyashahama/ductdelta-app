@@ -41,6 +41,8 @@ export default function SyncStatus() {
   }
   const busy = sync.phase === 'uploading' || sync.phase === 'replaying' || sync.phase === 'reconciling';
   const queued = rows.filter((row) => row.status !== 'needs_attention');
+  const queueTitle = (busy && online) || queued.some(row => row.attempts > 0)
+    ? 'Awaiting confirmation' : 'Waiting to send';
   const rejected = rows.filter((row) => row.status === 'needs_attention');
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
   const delayed = (sync.retryAllowedAt ?? 0) > now;
@@ -54,7 +56,7 @@ export default function SyncStatus() {
   } else if (rejected.length) {
     status = { title: 'Needs attention', message: 'Review the changes the server could not accept. They stay on this phone until you resolve them.', icon: 'alert-circle-outline', tone: 'danger' };
   } else if (queued.length) {
-    status = { title: 'Waiting to send', message: 'Your changes stay on this phone until the server confirms it has received them.', icon: 'cloud-upload-outline' };
+    status = { title: queueTitle, message: 'Your changes stay on this phone until the server confirms it has received them.', icon: 'cloud-upload-outline' };
   } else if (drafts.isError) {
     status = { title: 'Check saved work', message: 'Couldn’t count your drafts. Open drafts to try again.', icon: 'alert-circle-outline' };
   } else if (drafts.isPending || drafts.isFetching) {
@@ -91,7 +93,7 @@ export default function SyncStatus() {
         {unfinished ? <ListRow icon="pencil-outline" title={unfinished} onPress={() => router.push('/profile/drafts')} /> : null}
         {queued.length ? (
           <View>
-            <Text variant="kicker" tone="secondary">{busy && online ? 'Awaiting confirmation' : 'Waiting to send'}</Text>
+            <Text variant="kicker" tone="secondary">{queueTitle}</Text>
             {queued.map((row) => {
               const item = describeMutation(row);
               return <ListRow key={row.id} icon="cloud-upload-outline" title={item.title} subtitle={item.detail ?? undefined} />;

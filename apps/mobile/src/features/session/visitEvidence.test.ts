@@ -15,7 +15,7 @@ it('lists extra observations newest first, including notes saved on the phone', 
     { ...item(3, 'note', { text: 'Gate closed' }), client_created_at: '2026-11-12T10:00:00Z' },
     note,
   ];
-  const result = visitEvidence(events);
+  const result = visitEvidence(events, { status: 'active', steps: [] });
   expect(result).toMatchObject([
     { detail: 'Key at reception', pending: true },
     { title: 'Source does not say that', detail: 'Wrong diagram' },
@@ -38,7 +38,25 @@ it('shows a spoken note once and keeps answers in their diagnostic steps', () =>
     item(7, 'skip', { reason: 'no_access', note: 'Locked' }),
     item(8, 'conclusion_rejected', { reason: 'Already replaced' }),
     item(9, 'abandoned', { reason: 'escalated', note: 'Lead on the way' }),
-  ]);
+  ], { status: 'abandoned', steps: [{ response: { kind: 'voice', seq: 4, text: 'It runs' } }] });
   expect(result.map(entry => entry.detail)).toEqual(['Lead on the way', 'Already replaced', 'Locked', 'Frost visible']);
   expect(result[0]?.title).toBe('Escalated to someone else');
+});
+
+it('accounts for each recording when speech fails or a typed answer arrives first', () => {
+  const events = [
+    item(1, 'audio', { key: 'private/voice' }),
+    item(2, 'audio', { for_card_seq: 1, key: 'private/answer' }),
+  ];
+  expect(visitEvidence(events, { status: 'active', steps: [] })).toMatchObject([
+    { title: 'Voice answer', detail: 'No transcript yet.' },
+    { title: 'Voice note', detail: 'No transcript yet.' },
+  ]);
+  const closed = visitEvidence([...events, item(4, 'transcript', { audio_seq: 2, text: 'Coil is clear' })],
+    { status: 'closed', steps: [{ response: { kind: 'answer', seq: 3, text: 'Clear' } }] });
+  expect(closed).toMatchObject([
+    { title: 'Voice answer', detail: 'Coil is clear' },
+    { title: 'Voice note', detail: 'Transcript unavailable.' },
+  ]);
+  expect(JSON.stringify(closed)).not.toContain('private/');
 });

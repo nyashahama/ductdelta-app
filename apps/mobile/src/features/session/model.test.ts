@@ -1,6 +1,6 @@
 import type { SessionEvent } from '@/api/schemas';
 
-import { visitPreview, answersCurrentCard, deriveSession, leadingHypothesis } from './model';
+import { visitPreview, answersCurrentCard, isVisitObservation, deriveSession, leadingHypothesis } from './model';
 import { checkReading, compareToExpected, compatibleUnits, pressKey } from './units';
 
 let seq = 0;
@@ -130,6 +130,15 @@ describe('reading pad', () => {
     expect(compareToExpected(25, 'VAC', expected)).toBe('within');
     expect(compareToExpected(25, 'VDC', expected)).toBeNull();
   });
+});
+
+it('saves a voice note locally without waiting for transcription and keeps spoken answers tied to the step', () => {
+  const note = { id: 'clip', kind: 'audio', payload: { v: 1, key: 'recording', duration_ms: 3120 } } as const;
+  const answer = { ...note, payload: { ...note.payload, for_card_seq: 3 } };
+  expect(isVisitObservation(note)).toBe(true);
+  expect(isVisitObservation(answer)).toBe(false);
+  expect(answersCurrentCard(answer, { seq: 3, kind: 'ask' })).toBe(true);
+  expect(answersCurrentCard(note, { seq: 3, kind: 'test' })).toBe(false);
 });
 
 it('only waits for a new card when the submitted event can advance the current step', () => {

@@ -166,7 +166,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const lead = leadingHypothesis(view.hypotheses);
   const lastStep = [...view.steps].reverse().find((s) => s.response);
   const lastAnswerText = lastStep ? responseText(lastStep.correctedBy ?? lastStep.response) : null;
-  const entries = showHistory ? visitEvidence([...(query.data?.events ?? []), ...live.queued]) : [];
+  const entries = showHistory ? visitEvidence([...(query.data?.events ?? []), ...live.queued], view) : [];
 
   function answer(event: TechEventInput, attachments: AttachmentInput[] = [], onSaved?: (online: boolean) => void) {
     if (submitting.current) {
@@ -227,10 +227,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     try {
       const kept = await keepFile(clip.uri, `${eventId}.m4a`);
       const attachment: AttachmentInput = { localRef: `${localRefPrefix}${eventId}`, kind: 'audio', contentType: 'audio/mp4', localUri: kept.uri, bytes: kept.bytes };
+      const step = card && card.kind !== 'test' ? card.seq : undefined;
+      const label = step ? 'Voice answer' : 'Voice note';
       answer(
-        { id: eventId, kind: 'audio', payload: card && card.kind !== 'test' ? { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs), for_card_seq: card.seq } : { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs) } },
+        { id: eventId, kind: 'audio', payload: { v: 1, key: attachment.localRef, duration_ms: Math.round(clip.durationMs), for_card_seq: step } },
         [attachment],
-        (sent) => toast(sent ? 'Voice answer sent' : 'Voice answer saved on this phone'),
+        (sent) => toast(sent ? `${label} sent` : `${label} saved on this phone`),
       );
     } catch (e) {
       setError(describeError(e));
