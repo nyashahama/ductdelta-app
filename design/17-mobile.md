@@ -425,7 +425,10 @@ stateDiagram-v2
 **Exact rules:**
 1. **Triggers:** network transitions offline → online, app returns to foreground, new
    mutation enqueued while online, or user taps "Sync now". Single-flight lock prevents
-   overlapping sync runs. When an upload slot or batch response gives a
+   overlapping sync runs. If two forms submit the same change ID while
+   the first is waiting, reject the second save locally. Keep the first
+   receipt or refusal with its original form. Allow retry after a failed
+   local save. When an upload slot or batch response gives a
    positive `Retry-After`, wait at least that many seconds before sending
    again. Keep the wait when resuming the app, reconnecting or queuing more
    work. Show the countdown and give access to saved work during the wait.

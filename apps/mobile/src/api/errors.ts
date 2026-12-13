@@ -29,6 +29,9 @@ export class NetworkError extends Error {
   }
 }
 
+/** Another form still owns the result for the same saved change. */
+export class SaveInProgressError extends Error {}
+
 /** The response did not match the contract this build was written for. */
 export class ContractError extends Error {
   constructor(readonly path: string, detail: string) {
@@ -76,6 +79,7 @@ function retryInterval(seconds: number): string {
 
 /** Plain-language copy for an error, written for a technician on a roof. */
 export function describeError(error: unknown): string {
+  if (error instanceof SaveInProgressError) return errorText.saving;
   if (error instanceof NetworkError) {
     return error.timedOut
       ? errorText.timedOut

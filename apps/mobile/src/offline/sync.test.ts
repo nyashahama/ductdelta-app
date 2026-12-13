@@ -1,4 +1,4 @@
-import { ApiError, ContractError, NetworkError } from '@/api/errors';
+import { ApiError, ContractError, describeError, NetworkError, SaveInProgressError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import type { SyncResult, UploadSlot } from '@/api/schemas';
 
@@ -562,6 +562,65 @@ describe('SyncEngine', () => {
     await e.trigger('manual');
     expect(t.batches.map(b => b[0]!.id)).toEqual([job.id, job.id]);
     expect(timers).toEqual([]);
+  });
+
+  it.each([201, 409])('delivers status %i to the first save when two forms use one draft ID', async status => {
+    const { outbox } = await setup();
+    const t = transport(row => status === 201 ? { id: row.id, status, body: row.body }
+      : { id: row.id, status, problem: { code: 'conflict' } });
+    const { e, timers } = engine(outbox, t);
+    const job = mutation();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const send = t.sync;
+    t.sync = async rows => {
+      const receipt = await send(rows);
+      entered.resolve();
+      await release.promise;
+      return receipt;
+    };
+    const first = e.submit(job);
+    await entered.promise;
+    const other = await e.submit({ ...job, body: { id: job.id, reported_fault: 'Other entry' } }, 'local')
+      .catch(error => error);
+    release.resolve();
+    await e.trigger('foreground');
+    expect(await Promise.race([first, Promise.resolve('still waiting')])).toMatchObject({
+      status, state: status === 201 ? 'applied' : 'rejected',
+    });
+    expect(describeError(other)).toMatch(/already being saved.*check sync/i);
+    expect(t.batches.flat()).toEqual([expect.objectContaining({ id: job.id, body: job.body })]);
+    expect(timers).toHaveLength(0);
+    const queued = await outbox.all();
+    expect(queued).toHaveLength(status === 201 ? 0 : 1);
+    if (queued.length) expect(queued[0]?.status).toBe('needs_attention');
+  });
+
+  it('allows the same change to be saved again after the first local write failed', async () => {
+    const { outbox } = await setup();
+    const { e } = engine(outbox, transport(), { value: false });
+    const job = mutation();
+    jest.spyOn(outbox, 'enqueue').mockRejectedValueOnce(new Error('storage full'));
+    await expect(e.submit(job)).rejects.toThrow('storage full');
+    await expect(e.submit(job)).resolves.toMatchObject({ state: 'queued', reason: 'offline' });
+    expect(await outbox.all()).toHaveLength(1);
+  });
+
+  it('keeps the ID reserved after a fast receipt until the local save returns', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const { e } = engine(outbox, t);
+    const job = mutation();
+    const enqueue = outbox.enqueue.bind(outbox);
+    jest.spyOn(outbox, 'enqueue').mockImplementationOnce(async input => {
+      const files = await enqueue(input);
+      await e.trigger('foreground');
+      expect(await outbox.get(job.id)).toBeNull();
+      await expect(e.submit(job, 'local')).rejects.toBeInstanceOf(SaveInProgressError);
+      return files;
+    });
+    await expect(e.submit(job)).resolves.toMatchObject({ state: 'applied', status: 201 });
+    expect(t.batches).toHaveLength(1);
   });
 
   it('does not lose a fast acknowledgement when a foreground sync starts during submit', async () => {

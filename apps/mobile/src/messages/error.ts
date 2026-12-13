@@ -2,6 +2,7 @@ export const errorText = {
   timedOut: 'The connection timed out. Check your signal and try again.',
   reconnect: 'No connection. Reconnect and try again.',
   unreadable: 'This version of the app could not read the reply. Update the app and try again.',
+  saving: 'This change is already being saved. Check sync status before trying again.',
   unexpected: 'Something went wrong. Try again.',
   validation: 'Check the highlighted details and try again.',
   invalidCode: 'That code did not work. Check the latest email and try again.',

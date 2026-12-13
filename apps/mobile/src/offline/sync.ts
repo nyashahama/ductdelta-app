@@ -5,7 +5,7 @@
  * network or server errors. One run at a time. Every mutation is written to the
  * outbox before it is sent, so nothing a technician enters is lost.
  */
-import { ApiError, ContractError, describeError, NetworkError } from '@/api/errors';
+import { ApiError, ContractError, describeError, NetworkError, SaveInProgressError } from '@/api/errors';
 import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
 import { syncText } from '@/messages';
 
@@ -156,6 +156,7 @@ export class SyncEngine {
   private state: SyncSnapshot = { phase: 'idle', countsFailed: false, pending: 0, needsAttention: 0, nextAttemptAt: null, retryAllowedAt: null, lastError: null, lastSyncedAt: null };
   private readonly listeners = new Set<(snapshot: SyncSnapshot) => void>();
   private readonly waiters = new Map<string, Waiter>();
+  private readonly submitting = new Set<string>();
   private running: Promise<void> | null = null;
   private rerun = false;
   private failures = 0;
@@ -228,6 +229,18 @@ export class SyncEngine {
    * and refusal path as other mutations.
    */
   async submit(input: Submission, waitFor: ReplyWait = 'server'): Promise<MutationOutcome> {
+    // A second save from the same draft must not replace the first
+    // listener. A fast acknowledgement can remove it before enqueue returns.
+    if (this.submitting.has(input.id)) throw new SaveInProgressError();
+    this.submitting.add(input.id);
+    try {
+      return await this.save(input, waitFor);
+    } finally {
+      this.submitting.delete(input.id);
+    }
+  }
+
+  private async save(input: Submission, waitFor: ReplyWait): Promise<MutationOutcome> {
     // Foreground sync can see the row as soon as its transaction commits.
     // Subscribe before enqueue so even that first acknowledgement reaches the form.
     let cancelDeadline: (() => void) | undefined;
