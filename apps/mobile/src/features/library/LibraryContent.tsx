@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native';
@@ -8,7 +8,7 @@ import { searchLibrary, searchModels } from '@/api/endpoints';
 import { equipmentSearchLimit, type EquipmentModel, type Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import type { useLibraryPrefetch } from '@/features/jobs/queries';
-import { snippet, type SavedPageSummary } from '@/offline/cache';
+import { snippet, type SavedMatches, type SavedPageSummary } from '@/offline/cache';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { useListAccess } from '@/offline/useListAccess';
@@ -131,7 +131,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
       documentId: manual?.id, offset: pageParam,
     }),
     getNextPageParam: batch => batch.next,
-    select: savedMatches,
+    select: useCallback((data: InfiniteData<SavedMatches>) => savedMatches(data.pages, term), [term]),
   });
 
   // A saved match is useful while the request runs. A local miss cannot

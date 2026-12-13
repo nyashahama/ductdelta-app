@@ -147,14 +147,19 @@ it('opens the numbered page from the chosen manual without mounting both books',
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: '1-30' } });
 });
 
-it('opens the saved page from a part whose number is missing in the page text', async () => {
+it('offers an exact saved part before a fault mentioning it and opens the page even when its text lacks the number', async () => {
   mockOnline = false;
   mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
   await mockCache.putMeta('owner_user_id', 'tech');
   const manual = { document_id: 'm', document_title: 'AR-48' };
   await mockCache.putLibrary('tech', 'model', [{
     ...manual, id: 'catalogue', number: 6, kind: 'parts', text: 'Components', warnings: [], image_url: '',
-  }], [], [{
+  }, {
+    ...manual, id: 'alarms', number: 3, kind: 'fault_table', text: 'Faults', warnings: [], image_url: '',
+  }], [{
+    ...manual, id: 'fault', page_id: 'alarms', page_number: 3, code: '7',
+    meaning: 'Inlet sensor fault (003-420)', probable_causes: [],
+  }], [{
     ...manual, id: 'inlet', page_id: 'catalogue', page_number: 6, part_number: '003-420', description: 'Inlet sensor',
   }]);
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
@@ -164,9 +169,11 @@ it('opens the saved page from a part whose number is missing in the page text', 
     </QueryClientProvider>
   );
   await fireEvent.changeText(screen.getByTestId('library-search'), '003-420');
-  const result = await screen.findByRole('button', { name: '003-420, AR-48, page 6, Inlet sensor' });
+  expect(await screen.findByRole('button', { name: '003-420, AR-48, page 6, Inlet sensor' })).toBeVisible();
   expect(screen.getByText('Inlet sensor')).toBeVisible();
-  await fireEvent.press(result);
+  const matches = screen.getAllByRole('button', { name: /^(003-420,|Fault code 7:)/ });
+  expect(matches).toHaveLength(2);
+  await fireEvent.press(matches[0]!);
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'catalogue' } });
 });
 

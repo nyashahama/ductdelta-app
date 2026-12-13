@@ -1298,7 +1298,9 @@ of partial matches, ignoring case. Let the technician clear the page
 type without losing the search. From saved results, load up to 20 fault
 codes, 20 parts and 20 matching pages per batch. Indicate when more are
 available. Search part numbers and descriptions even where the page text
-omits the number. Put exact part numbers before partial part matches.
+omits the number. Within each saved batch show exact fault codes and
+exact part numbers first, then partial matches. A fault description
+that mentions a part must leave that part's own result above it.
 Show the description and open the cited page as in live search.
 For parts and fault codes, include the manual title and page number in
 the button's accessible name. Announce the part description or the
