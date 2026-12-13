@@ -511,6 +511,9 @@ stateDiagram-v2
      Ignore stale retry and discard actions once a row leaves review.
      Not offered for `409`/`412`: the same `If-Match`
      would conflict again, so a conflict is shown to the lead or discarded.
+   - For an unsent new job, include its saved site name in the queue, review
+     and discard sheet when the stored job IDs agree. Leave the address off
+     the summary. Warn that discarding the job also removes its site choice.
    - For matching summaries in a queue section, show when each change was
      saved in company time. Use seconds and then queue order to resolve
      ties. Repeat the time in the accessible name, on the review card and

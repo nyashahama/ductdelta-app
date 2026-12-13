@@ -9,7 +9,7 @@ import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
 import { cancellationJob, canRetry, changeForDisplay, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
-import { displayChanges, type DisplayChange } from '@/features/sync/displayChanges';
+import { isNewJob, useDisplayChanges, type DisplayChange } from '@/features/sync/displayChanges';
 import { syncText } from '@/messages';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
@@ -86,6 +86,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
         </View>
         <View style={styles.flex}>
           <Text variant="headline">{label.title}</Text>
+          {item.site && <Text variant="bodyStrong">{item.site}</Text>}
           {label.detail ? (
             <Text variant="callout" tone="secondary" numberOfLines={2}>
               {label.detail}
@@ -155,11 +156,11 @@ export default function AttentionScreen() {
   const toast = useToast();
   const online = useOnline();
   const { rows, loaded, failed, retry: retryStorage } = useOutboxRows();
-  const { dateTime } = useWorkTime();
   const [discarding, setDiscarding] = useState<DisplayChange | null>(null);
-  if (failed) return <StorageUnavailable retry={retryStorage} />;
-  const attention = rows.filter((r) => r.status === 'needs_attention');
+  const attention = rows.filter(r => r.status === 'needs_attention');
   if (change) attention.sort((a, b) => Number(b.id === change) - Number(a.id === change));
+  const items = useDisplayChanges(attention);
+  if (failed) return <StorageUnavailable retry={retryStorage} />;
 
   async function retry(row: OutboxRow) {
     if (!await outbox.retry(row.id)) {
@@ -202,7 +203,7 @@ export default function AttentionScreen() {
             </Text>
             {!online && attention.some(row => canRetry(row, attention))
               ? <Banner tone="offline">Connect to try again where available.</Banner> : null}
-            {displayChanges(attention, dateTime).map(item => (
+            {items.map(item => (
               <AttentionCard key={item.row.id} item={item} retry={canRetry(item.row, attention)}
                 selected={item.row.id === change} onRetry={() => retry(item.row)} onDiscard={() => setDiscarding(item)} />
             ))}
@@ -212,7 +213,8 @@ export default function AttentionScreen() {
           visible={discarding !== null}
           onClose={() => setDiscarding(null)}
           title="Discard this change?"
-          subtitle="It is deleted from this phone, with any photo or recording attached. This cannot be undone."
+          subtitle={discarding && isNewJob(discarding.row) ? syncText.discardJob
+            : 'It is deleted from this phone, with any photo or recording attached. This cannot be undone.'}
           footer={
             <View style={styles.sheetActions}>
               <Button
@@ -236,6 +238,7 @@ export default function AttentionScreen() {
           {discarding ? (
             <View style={styles.preview} testID="discard-preview">
               <Text variant="headline">{discarding.label.title}</Text>
+              {discarding.site && <Text variant="bodyStrong">{discarding.site}</Text>}
               {discarding.savedAt && <Text variant="subhead">{syncText.savedAt(discarding.savedAt)}</Text>}
               {discarding.label.detail && (
                 <Text variant="callout" tone="secondary">{discarding.label.detail}</Text>

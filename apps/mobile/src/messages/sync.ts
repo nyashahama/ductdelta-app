@@ -11,6 +11,7 @@ export const syncText = {
   pending: 'Pending',
   waiting: 'Waiting',
   lastSync: 'Last sync',
+  discardJob: 'This removes the unsent job and any saved site choice from this phone. This cannot be undone.',
   savedAt: (time: string) => `Saved ${time}`,
   savedHere: (time: string) => `Saved on this phone ${time}`,
   attentionCount: (count: number) => count === 1 ? '1 change needs attention' : `${count} changes need attention`,

@@ -7,7 +7,7 @@ import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavaila
 import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
 import { backToProfile, DetailIntro, DetailLine } from '@/features/me/ProfileDetails';
 import { CheckConnection } from '@/features/sync/CheckConnection';
-import { displayChanges } from '@/features/sync/displayChanges';
+import { useDisplayChanges } from '@/features/sync/displayChanges';
 import { syncText } from '@/messages';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -20,12 +20,13 @@ import { useWorkTime } from '@/ui/useWorkTime';
 
 function WaitingChanges({ title, rows }: { title: string; rows: OutboxRow[] }) {
   const { dateTime } = useWorkTime();
-  if (!rows.length) return null;
+  const changes = useDisplayChanges(rows);
+  if (!changes.length) return null;
   return (
     <View>
       <Text variant="kicker" tone="secondary" accessibilityRole="header">{title}</Text>
-      {displayChanges(rows, dateTime).map(({ row, label, savedAt }) => {
-        const summary = [label.detail, savedAt && syncText.savedAt(savedAt)].filter(Boolean).join('\n');
+      {changes.map(({ row, label, site, savedAt }) => {
+        const summary = [site, label.detail, savedAt && syncText.savedAt(savedAt)].filter(Boolean).join('\n');
         return <ListRow key={row.id} icon="cloud-upload-outline" title={label.title}
           subtitle={summary || dateTime(row.created_at, 'second')} />;
       })}
@@ -34,11 +35,12 @@ function WaitingChanges({ title, rows }: { title: string; rows: OutboxRow[] }) {
 }
 
 export default function SyncStatus() {
-  const { dateTime, syncTime } = useWorkTime();
+  const { syncTime } = useWorkTime();
   const sync = useSyncState();
   const { engine } = useData();
   const online = useOnline();
   const { rows, failed, loaded, retry } = useOutboxRows();
+  const rejected = useDisplayChanges(rows.filter(row => row.status === 'needs_attention'));
   const cached = useSavedPageCount();
   const drafts = useDraftCount();
   const unfinished = draftLink(drafts);
@@ -61,7 +63,6 @@ export default function SyncStatus() {
   const wasSent = (row: OutboxRow) => row.status === 'syncing' || row.attempts > 0;
   const sent = queued.filter(wasSent);
   const unsent = queued.filter(row => !wasSent(row));
-  const rejected = rows.filter((row) => row.status === 'needs_attention');
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
   const delayed = (sync.retryAllowedAt ?? 0) > now;
   let status: { title: string; message: string; icon: IconName; tone?: 'danger' | 'verified' };
@@ -114,8 +115,8 @@ export default function SyncStatus() {
         {rejected.length ? (
           <View>
             <Text variant="kicker" tone="danger">Needs attention</Text>
-            {displayChanges(rejected, dateTime).map(({ row, label, savedAt }) => {
-              const lines = [label.detail, savedAt && syncText.savedAt(savedAt)].filter(Boolean);
+            {rejected.map(({ row, label, site, savedAt }) => {
+              const lines = [site, label.detail, savedAt && syncText.savedAt(savedAt)].filter(Boolean);
               return (
                 <ListRow
                   key={row.id}

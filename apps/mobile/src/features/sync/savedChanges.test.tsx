@@ -24,13 +24,14 @@ const mockRetry = jest.fn();
 const mockRows = jest.fn();
 const mockEngine = { refreshCounts: jest.fn(async () => false) };
 const mockDraftCount = jest.fn();
+const mockSiteDrafts = jest.fn();
 const mockDrafts = jest.fn();
 jest.mock('@/offline/draftIndex', () => ({ readDraftIndex: () => mockDrafts() }));
 jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
 const mockOnline = jest.fn();
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/offline/DataProvider', () => ({
-  useData: () => ({ engine: mockEngine, cache: { pageCount: async () => 2, draftCount: () => mockDraftCount() } }),
+  useData: () => ({ engine: mockEngine, cache: { pageCount: async () => 2, draftCount: () => mockDraftCount(), siteDrafts: () => mockSiteDrafts() } }),
   useSyncState: () => mockSync(),
 }));
 jest.mock('@/auth/session', () => ({
@@ -53,11 +54,17 @@ jest.mock('react-native-reanimated', () => ({
   useAnimatedStyle: () => ({}),
 }));
 
+// Local reads should not keep a five-minute cache timer after unmount.
+function testClient() {
+  return new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+}
+
 beforeEach(() => {
   mockOnline.mockReturnValue(true);
   mockRetry.mockReset();
   mockEngine.refreshCounts.mockClear();
   mockDraftCount.mockReset().mockResolvedValue(0);
+  mockSiteDrafts.mockReset().mockResolvedValue({});
   mockLeave.mockReset();
   mockCopy.mockReset();
   mockOpen.mockReset();
@@ -74,7 +81,7 @@ it('shows drafts alongside waiting and refused counts when large type pushes the
     mockOnline.mockReturnValue(false);
     mockDraftCount.mockResolvedValue(2);
     mockSync.mockReturnValue({ pending: 1, needsAttention: 0, phase: 'offline' });
-    const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+    const client = testClient();
     await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
     await screen.findByRole('button', { name: '2 unfinished drafts' });
     const status = screen.getByRole('button', { name: /Sync status: Offline.*Waiting, 1.*Needs attention, 0.*Drafts, 2/ });
@@ -88,7 +95,7 @@ it('shows drafts alongside waiting and refused counts when large type pushes the
 
 it('does not claim a clear queue when the latest count failed', async () => {
   mockSync.mockReturnValue({ phase: 'idle', countsFailed: true, pending: 0, needsAttention: 0 });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
   await waitFor(() => expect(screen.queryByText('Checking saved work')).toBeNull());
   expect(screen.queryByText('Everything synced')).toBeNull();
@@ -116,7 +123,7 @@ it('links both the active check and the workday to the saved changes when counts
 it('rechecks the queue from On this phone and offers retry if the count still fails', async () => {
   mockSync.mockReturnValue({ phase: 'idle', countsFailed: true, pending: 0, needsAttention: 0 });
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: false, retry: mockRetry });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
   expect(mockEngine.refreshCounts).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Couldn’t confirm sync')).toBeVisible();
@@ -131,7 +138,7 @@ it('announces the last confirmed sync and number of saved pages on the Profile a
   mockSync.mockReturnValue({
     pending: 0, needsAttention: 0, phase: 'idle', lastSyncedAt: Date.parse('2026-02-01T08:57:00Z'),
   });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
   await screen.findByText('2 pages');
   const label = /Everything synced.*Last sync, .*08:57 UTC.*Available offline, 2 pages/;
@@ -143,7 +150,7 @@ it('announces the last confirmed sync and number of saved pages on the Profile a
 it('announces both counts on the Profile action and opens the saved work offline', async () => {
   mockOnline.mockReturnValue(false);
   mockSync.mockReturnValue({ pending: 3, needsAttention: 1, phase: 'offline' });
-  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><Me /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><Me /></QueryClientProvider>);
   const status = await screen.findByRole('button', { name: /Sync status: .*Waiting, 3.*Needs attention, 1/ });
   await fireEvent.press(status);
   expect(mockOpen).toHaveBeenCalledWith('/sync');
@@ -153,7 +160,7 @@ it('announces both counts on the Profile action and opens the saved work offline
 it.each([Me, SyncStatus])('lists unfinished work separately from a clear queue in %p', async Page => {
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
   mockDraftCount.mockResolvedValue(2);
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><Page /></QueryClientProvider>);
   const link = await screen.findByRole('button', { name: '2 unfinished drafts' });
   expect(screen.queryByText(/Everything synced|All caught up/)).toBeNull();
@@ -164,7 +171,7 @@ it.each([Me, SyncStatus])('lists unfinished work separately from a clear queue i
 it.each([Me, SyncStatus])('keeps a draft check reachable after local storage fails in %p', async Page => {
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
   mockDraftCount.mockRejectedValue(new Error('Busy'));
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><Page /></QueryClientProvider>);
   await fireEvent.press(await screen.findByRole('button', { name: 'Check saved drafts' }));
   expect(screen.queryByText(/Everything synced|All caught up/)).toBeNull();
@@ -184,7 +191,7 @@ it('opens each kind of draft without accepting a proposal or sending a change', 
     ...targets.map(([target], i) => ({ key: String(i), target, site: `Site ${i}`, step: target.kind === 'reading' ? 3 : null })),
     { key: 'damaged', target: null },
   ]);
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><Drafts /></QueryClientProvider>);
   expect(await screen.findByText('Draft unavailable')).toBeVisible();
   expect(screen.queryByRole('button', { name: /Draft unavailable/ })).toBeNull();
@@ -197,7 +204,7 @@ it('opens each kind of draft without accepting a proposal or sending a change', 
 });
 
 it('distinguishes same-site repair drafts and opens the indicated work without exposing form fields', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   const item = (key: string, serial: string) => ({ key, site: 'Clinic', serial, target: { kind: 'job-repair', id: key } });
   mockDrafts.mockResolvedValue([
     item('north', 'WT-201'), item('south', 'WT-203'),
@@ -227,7 +234,7 @@ it('distinguishes same-site repair drafts and opens the indicated work without e
 
 it('distinguishes unavailable draft storage from an empty phone and retries', async () => {
   mockDrafts.mockRejectedValueOnce(new Error('Busy')).mockResolvedValue([]);
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><Drafts /></QueryClientProvider>);
   await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
   expect(await screen.findByText('No unfinished drafts')).toBeVisible();
@@ -295,7 +302,7 @@ it.each([true, false])('distinguishes a recording awaiting confirmation from one
   mockSync.mockReturnValue({ phase: online ? 'backoff' : 'offline', pending: 1, needsAttention: 0, nextAttemptAt: Date.now() + 5000 });
   const voice = { id: 'voice', status: 'pending', path: '/v1/sessions/s/events', method: 'POST', body_json: '{"kind":"audio","payload":{"key":"private"}}' };
   mockRows.mockReturnValue({ loaded: true, failed: false, rows: [{ ...voice, attempts: 0 }] });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   const status = () => <QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>;
   const view = await render(status());
   expect(screen.getByText('Waiting to send')).toBeVisible();
@@ -316,7 +323,7 @@ it('separates sent recordings from new captures and identifies them by time with
     { ...voice, id: 'next', status: 'syncing', attempts: 0, created_at: '2026-12-13T06:01:30Z' },
     { ...voice, id: 'last', attempts: 0, created_at: '2026-12-13T06:01:41Z' },
   ] });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
   expect(screen.getByText('Awaiting confirmation').parent).toHaveTextContent(/06:01:03.*06:01:30/);
   expect(screen.getByText('Waiting to send').parent).toHaveTextContent(/13 Dec 2026, 06:01:41/);
@@ -336,7 +343,7 @@ it('offers a queue review instead of an early retry while the server is busy', a
   mockRows.mockReturnValue({ loaded: true, failed: false, rows: [
     { id: 'work', status: 'pending', path: '/v1/jobs', method: 'POST', body_json: '{}' },
   ] });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   const status = () => <QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>;
   await view.rerender(status());
   expect(screen.getByTestId('sync-now')).toBeDisabled();
@@ -360,7 +367,7 @@ it('links a refused cancellation to its own review even when other work is waiti
 });
 
 it.each([SyncStatus, Attention])('offers recovery if the queue cannot be read on %p', async (Page) => {
-  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><Page /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><Page /></QueryClientProvider>);
   expect(screen.queryByText('All caught up')).toBeNull();
   expect(screen.queryByText('Nothing to review')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
@@ -373,7 +380,7 @@ it.each([
   [[{ status: 'pending' }, { status: 'syncing' }], '2 changes haven’t synced yet.'],
 ] as const)('distinguishes an empty review list from a finished sync with %j', async (rows, message) => {
   mockRows.mockReturnValue({ rows, loaded: true, failed: false });
-  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
   expect(screen.getByRole('header', { name: 'Nothing to review' })).toBeVisible();
   expect(screen.getByText(message)).toBeVisible();
   expect(screen.getByRole('button', { name: 'View sync status' })).toBeEnabled();
@@ -383,7 +390,7 @@ it.each([0, 2])('distinguishes an empty queue with %i drafts when offline', asyn
   mockOnline.mockReturnValue(false);
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
   mockDraftCount.mockResolvedValue(count);
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
   expect(await screen.findByRole('header', { name: count ? 'Saved drafts' : 'Offline' })).toBeVisible();
   expect(screen.getByText(count ? /Open a draft to finish it/ : /Nothing is waiting to send/)).toBeVisible();
@@ -395,7 +402,7 @@ it('keeps the safe exit available and pauses deletion while a receipt updates th
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
   let finish!: (n: number) => void;
   mockDraftCount.mockResolvedValueOnce(1).mockImplementationOnce(() => new Promise<number>(resolve => { finish = resolve; }));
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><SignOut /></QueryClientProvider>);
   expect(await screen.findByRole('header', { name: 'Delete 1 draft?' })).toBeVisible();
   await act(async () => { void client.invalidateQueries({ queryKey: ['drafts'] }); });
@@ -409,7 +416,7 @@ it('keeps the safe exit available and pauses deletion while a receipt updates th
 });
 
 it('warns on sign-out when the queue cannot be checked', async () => {
-  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SignOut /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><SignOut /></QueryClientProvider>);
   expect(await screen.findByRole('button', { name: 'Delete and sign out' })).toBeTruthy();
   expect(screen.queryByText(/Your changes are synced/)).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
@@ -420,7 +427,7 @@ it('warns on sign-out when the queue cannot be checked', async () => {
 it('counts waiting and refused changes with drafts before sign-out, then opens the queue for review', async () => {
   mockRows.mockReturnValue({ rows: [{ status: 'pending' }, { status: 'needs_attention' }], loaded: true, failed: false });
   mockDraftCount.mockResolvedValueOnce(1);
-  await render(<QueryClientProvider client={new QueryClient()}><SignOut /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><SignOut /></QueryClientProvider>);
   expect(await screen.findByRole('header', { name: 'Delete 1 draft and 2 unsent changes?' })).toBeVisible();
   await fireEvent.press(screen.getByText('Review unsent work'));
   expect(mockOpen).toHaveBeenCalledWith('/sync');
@@ -440,7 +447,7 @@ it('rechecks drafts after a failed read and lets the technician return to them w
 
 it('warns when a local change exists before the sync counters catch up', async () => {
   mockRows.mockReturnValue({ rows: [{ id: 'queued', status: 'pending' }], loaded: true, failed: false, retry: mockRetry });
-  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SignOut /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><SignOut /></QueryClientProvider>);
   expect(await screen.findByText('Review unsent work')).toBeTruthy();
 });
 
@@ -477,7 +484,7 @@ it('distinguishes matching waiting changes by save order even within the same se
   mockRows.mockReturnValue({ loaded: true, failed: false, rows: [
     { ...note, id: 'z', seq: 4 }, { ...note, id: 'a', seq: 5 },
   ] });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
   const waiting = screen.getByText('Waiting to send').parent;
   expect(waiting).toHaveTextContent(/Filter changed.*12:30:09 · 1 of 2.*Filter changed.*12:30:09 · 2 of 2/);
@@ -490,7 +497,7 @@ it('identifies the exact rejected change in the queue, the review and the discar
   ];
   mockRows.mockReturnValue({ rows, loaded: true, failed: false });
   mockSync.mockReturnValue({ phase: 'idle', pending: 0, needsAttention: 2 });
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+  const client = testClient();
   const view = await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
   await fireEvent.press(screen.getByRole('button', { name: /Cancel a job.*Front desk called.*12:30:20/ }));
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'second' } });
@@ -508,6 +515,36 @@ it('identifies the exact rejected change in the queue, the review and the discar
   expect(screen.getByTestId('attention-second')).toBeVisible();
 });
 
+it('keeps the matching local site visible from a rejected job through discard without exposing the address', async () => {
+  const job = {
+    id: 'first', resource_id: 'office', created_at: '2026-12-02T12:30:00Z', status: 'needs_attention',
+    method: 'POST', path: '/v1/jobs', last_status_code: 409,
+    body_json: JSON.stringify({ id: 'office', reported_fault: 'Fan noisy' }),
+  };
+  const mismatched = { ...job, id: 'second', resource_id: 'warehouse' };
+  mockSiteDrafts.mockResolvedValue({
+    office: { kind: 'new', name: 'West Laundry', address: 'Staff entrance' },
+    warehouse: { kind: 'new', name: 'Unrelated site', address: 'Private' },
+  });
+  mockRows.mockReturnValue({ rows: [job, mismatched], loaded: true, failed: false });
+  mockSync.mockReturnValue({ phase: 'idle', pending: 0, needsAttention: 2 });
+  const client = testClient();
+  const view = await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  const action = await screen.findByRole('button', { name: /New job.*West Laundry.*Fan noisy/ });
+  expect(screen.queryByText(/Unrelated site|Private|Staff entrance/)).toBeNull();
+  await fireEvent.press(action);
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'first' } });
+  await view.rerender(<QueryClientProvider client={client}><Attention /></QueryClientProvider>);
+  const card = within(screen.getByTestId('attention-first'));
+  expect(card.getByText('West Laundry')).toBeVisible();
+  expect(within(screen.getByTestId('attention-second')).queryByText(/West Laundry|Unrelated site/)).toBeNull();
+  await fireEvent.press(card.getByTestId('attention-discard'));
+  const preview = within(screen.getByTestId('discard-preview'));
+  expect(preview.getByText('West Laundry')).toBeVisible();
+  expect(preview.queryByText(/Staff entrance|Private/)).toBeNull();
+  expect(screen.getByText(/site choice/i)).toBeVisible();
+});
+
 const priorRepair = {
   job_id: 'office', asset_id: 'unit', status: 'in_progress', confirmed_at: '2026-12-02T12:35:00Z',
   root_cause: 'Rattling cover', action: 'Secured cover',
@@ -522,7 +559,7 @@ it.each([['in_progress', /job was reopened/i], ['closed', /job was already close
   'compares the waiting report with the matching confirmation when the job status is %s', async (status, reason) => {
     const row = { ...refusedReport, server_current: JSON.stringify({ ...priorRepair, status, extra: 'Internal status' }) };
     mockRows.mockReturnValue({ rows: [row], loaded: true, failed: false });
-    await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+    await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
     expect(screen.getByText(reason)).toBeVisible();
     await fireEvent.press(screen.getByTestId('attention-details'));
     expect(screen.getByText('Changed mount')).toBeVisible();
@@ -539,7 +576,7 @@ it.each([{ job_id: 'other' }, { asset_id: 'other' }, { status: 'unknown' }, { co
   'ignores a mismatched or malformed confirmation %j', async change => {
     const row = { ...refusedReport, server_current: JSON.stringify({ ...priorRepair, ...change }) };
     mockRows.mockReturnValue({ rows: [row], loaded: true, failed: false });
-    await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+    await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
     await fireEvent.press(screen.getByTestId('attention-details'));
     expect(screen.getByText('Changed mount')).toBeVisible();
     expect(screen.queryByText('Secured cover')).toBeNull();
@@ -553,7 +590,7 @@ it('names each refused cancellation in the list and selects the matching one', a
     server_current: JSON.stringify({ id: 'kitchen', reported_fault: 'Freezer leak' }),
   };
   mockRows.mockReturnValue({ rows: [refusedCancel, second], loaded: true, failed: false });
-  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SyncStatus /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><SyncStatus /></QueryClientProvider>);
   expect(screen.getByRole('button', { name: /Cancel a job.*Front desk called/ })).toBeVisible();
   await fireEvent.press(screen.getByRole('button', { name: /Cancel a job.*Freezer leak/ }));
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'second' } });
@@ -561,7 +598,7 @@ it('names each refused cancellation in the list and selects the matching one', a
 
 it.each([409, 412])('opens the original job after a %i cancellation conflict without retrying', async last_status_code => {
   mockRows.mockReturnValue({ rows: [{ ...refusedCancel, last_status_code }], loaded: true, failed: false });
-  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
   expect(screen.getByText(/cancellation.*discard/i)).toBeVisible();
   expect(screen.queryByTestId('attention-retry')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'View job' }));
@@ -571,7 +608,7 @@ it.each([409, 412])('opens the original job after a %i cancellation conflict wit
 
 it.each([{ last_status_code: 403 }, { resource_id: 'different' }])('keeps inaccessible or mismatched jobs out of review %j', async change => {
   mockRows.mockReturnValue({ rows: [{ ...refusedCancel, ...change }], loaded: true, failed: false });
-  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
   await fireEvent.press(screen.getByTestId('attention-details'));
   expect(screen.queryByText(/Front desk called/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'View job' })).toBeNull();
@@ -580,7 +617,7 @@ it.each([{ last_status_code: 403 }, { resource_id: 'different' }])('keeps inacce
 it('only suggests reconnecting to retry when a request can be retried', async () => {
   mockOnline.mockReturnValue(false);
   mockRows.mockReturnValue({ rows: [refusedCancel], loaded: true, failed: false });
-  const client = new QueryClient();
+  const client = testClient();
   const review = () => <QueryClientProvider client={client}><Attention /></QueryClientProvider>;
   const view = await render(review());
   expect(screen.queryByText(/Connect to try/)).toBeNull();
@@ -600,7 +637,7 @@ it('recovers the refused correction and opens that diagnosis without replaying s
   };
   mockRows.mockReturnValue({ rows: [change], loaded: true, failed: false });
   mockCopy.mockResolvedValueOnce(true);
-  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
   expect(screen.getByText('3.1 µF')).toBeTruthy();
   expect(screen.getByText(/Review the saved result/)).toBeTruthy();
   expect(screen.queryByTestId('attention-retry')).toBeNull();
@@ -620,7 +657,7 @@ it('keeps a refused end request distinct from a successful ending and preserves 
   };
   mockRows.mockReturnValue({ rows: [change], loaded: true, failed: false });
   mockCopy.mockResolvedValueOnce(true);
-  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
   expect(screen.getByText('End diagnosis')).toBeVisible();
   expect(screen.getByText('Wrong unit · Try the left office')).toBeVisible();
   await fireEvent.press(screen.getByTestId('attention-details'));
@@ -640,7 +677,7 @@ it('warns if copying the only local copy of a refused note fails', async () => {
   };
   mockRows.mockReturnValue({ rows: [change], loaded: true, failed: false });
   mockCopy.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('Permission denied'));
-  await render(<QueryClientProvider client={new QueryClient()}><Attention /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
   const copy = screen.getByRole('button', { name: 'Copy note' });
   await fireEvent.press(copy);
   await fireEvent.press(copy);
@@ -653,7 +690,7 @@ it('warns if copying the only local copy of a refused note fails', async () => {
 it('warns and keeps sign-out available if the phone cannot clear its data', async () => {
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: false });
   mockLeave.mockRejectedValueOnce(new Error('Storage unavailable'));
-  await render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}><SignOut /></QueryClientProvider>);
+  await render(<QueryClientProvider client={testClient()}><SignOut /></QueryClientProvider>);
   await waitFor(() => expect(screen.getByTestId('confirm-sign-out')).toBeEnabled());
   await fireEvent.press(screen.getByTestId('confirm-sign-out'));
   expect(mockToast).toHaveBeenCalledWith(expect.any(String), 'warning');
