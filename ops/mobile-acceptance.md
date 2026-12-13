@@ -12,7 +12,8 @@ revision, device, OS, network conditions and result of each run.
    date, site addresses and revisions, unit lookup by make and serial, manual
    model IDs on downloads and search results, offline part references,
    scoped nameplate and visit photo previews, history access
-   flags, voice symptom preview, equipment checks at start and close, and
+   flags, the ended diagnosis index, original unit labels and end receipts,
+   voice symptom preview, equipment checks at start and close, and
    the expected result and proposal checks during replay. Keep supporting the prior
    app while its users update. See [08 Interfaces](../design/08-interfaces.md).
 2. Use `com.ductdelta.mobile` for both the Android package and iOS bundle.
@@ -104,6 +105,9 @@ gap. Scroll to the last job search result while typing.
 | Reopen Equipment after confirming a scan | Compare the serial with the zoomed nameplate. Interrupt the first request and retry. Disconnect and check that the serial remains visible and the preview requires a connection. |
 | End a diagnosis, lose the first reply and block subsequent visit reads | Choose escalation and record a note. Reconnect and verify a single event after replay. Go offline, open View visit log from the job and confirm the note, reason and serial. Close the log to return to the job. Check that correcting a reading and capturing new evidence are unavailable. |
 | Change equipment after ending a diagnosis on the wrong unit | Check the new unit on the job and start form. The log must show the original serial and explain that the equipment changed. On an older visit without a label it must leave the unit unknown. Deny access to the old log and check that the job still offers the authorized next action. |
+| Start again on the corrected unit and cut coverage after the confirmation | Block all following job and session reads. Return to the job, resume and relaunch offline. The current visit uses the replacement unit. Earlier visit log shows the original serial, reason and note without live controls. Check again after reconnecting. |
+| End two diagnoses and sign one manual report | Open the repair from History. Check the company time, original unit, end reason and note for each earlier log. Reopen the job and end another diagnosis. That later log must stay off the earlier report. Deny access to the job and check again offline. |
+| End the same visit from two devices | Queue a wrong-unit request with a note offline. End the diagnosis by escalation on the second device. Reconnect the first phone. In Needs attention, copy the original note and discard the refused request. Confirm that only the escalation was recorded. |
 | Reopen photos in the visit log and completed transcript | Zoom a pending photo offline. Reconnect, step through the fault photos and retry a failed preview. Check that the previous image clears and a different account cannot open it. |
 | Enter 5.01 in quick succession and repeat with enlarged text | All four taps register. The number and decimal keys stay in place when the range appears. A changed value requires a new confirmation before recording an unusual result. |
 | Open Start over on a saved job | Check the first visible frame and the settled prompt at large text sizes. Keep draft and Discard draft must stay in place. Choose Keep draft immediately and after the prompt settles. Verify the issue and site both survive. |
