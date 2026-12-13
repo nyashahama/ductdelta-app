@@ -580,7 +580,9 @@ larger type does not move the letters into an unshaded area.
 Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
 Show the step, safety notices, sync state and matching unit immediately.
 An interrupted entrance animation must never hide these while the actions
-are available.
+are available. If Studio artwork fails, use a matching symbol for a tile
+and the dark background for a caption. Drop missing artwork above the
+sign-in form. Keep evidence photos distinct.
 
 ### Field screens
 

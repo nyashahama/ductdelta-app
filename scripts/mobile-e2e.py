@@ -1759,14 +1759,21 @@ def field_day(page, context):
     expect(page.get_by_test_id("new-job")).to_be_visible(timeout=WAIT)
 
     step("keep controls visible when artwork cannot load")
+    page.route("**/assets/assets/studio.*.png", lambda route: route.abort("internetdisconnected"))
     page.route("**/assets/icons/*", lambda route: route.abort("internetdisconnected"))
     page.reload()
     add = page.get_by_test_id("new-job")
     expect(add).to_be_visible(timeout=WAIT)
     expect(add).not_to_be_empty()
     expect(add).to_have_text(re.compile(r"\S"))
+    if page.viewport_size["width"] >= 300:
+        row = page.get_by_test_id(f"job-{day['diagnose_job']}")
+        symbol = row.get_by_test_id("studio-fallback")
+        expect(symbol).to_be_visible(timeout=WAIT)
+        expect(symbol).to_have_text(re.compile(r"\S"))
     shot(page, "03b-blocked-icons")
     page.unroute("**/assets/icons/*")
+    page.unroute("**/assets/assets/studio.*.png")
 
     step("refresh the stored sign-in deadline after reopening an active session")
     page.evaluate("""() => {
