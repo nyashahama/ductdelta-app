@@ -92,6 +92,15 @@ export function enteredCodes(form: FixForm): string[] {
   return codes;
 }
 
+// Uppercasing can expand a character. Validate the exact strings sent to
+// the API, which counts Unicode code points rather than UTF-16 units.
+export function faultCodeError(codes: string[]) {
+  if (codes.length > fixLimits.faultCodes) return 'Remove a code before adding another.';
+  if (codes.some(code => Array.from(code).length > fixLimits.faultCode)) {
+    return 'Use at most 40 characters per fault code.';
+  }
+}
+
 export function validateFix(form: FixForm, { symptomRequired }: { symptomRequired: boolean }): FixErrors {
   const errors: FixErrors = {};
   if (symptomRequired && !form.symptom.trim()) {
@@ -129,9 +138,8 @@ export function validateFix(form: FixForm, { symptomRequired }: { symptomRequire
     }
     if (errors.refrigerant) break;
   }
-  if (enteredCodes(form).length > fixLimits.faultCodes) {
-    errors.fault_codes = 'Remove a code before adding another.';
-  }
+  const codeError = faultCodeError(enteredCodes(form));
+  if (codeError) errors.fault_codes = codeError;
   return errors;
 }
 

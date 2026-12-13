@@ -150,6 +150,18 @@ it.each([
   expect(issue?.message).toMatch(advice);
 });
 
+it('checks the fault code the server will receive after uppercasing and deduplication', () => {
+  const check = (pendingCode: string, fault_codes: string[] = []) =>
+    validateFix({ ...filled, fault_codes, pendingCode }, { symptomRequired: true }).fault_codes;
+  expect(check('E'.repeat(39) + 'ß')).toMatch(/40 characters/);
+  expect(check('E'.repeat(38) + 'ß')).toBeUndefined();
+  expect(check('🌡'.repeat(40))).toBeUndefined();
+  expect(check('', ['E'.repeat(41)])).toMatch(/40 characters/);
+  const full = Array.from({ length: 20 }, (_, index) => 'E' + index);
+  expect(check('e9', full)).toBeUndefined();
+  expect(check('e20', full)).toMatch(/Remove a code/);
+});
+
 it('accepts decimal keypad commas and keeps a final typed fault code even if Add was not pressed', () => {
   const form = { ...filled, pendingCode: ' e9 ', parts: [{ ...filled.parts[0]!, quantity: '99999999.99' }],
     refrigerant: [{ ...filled.refrigerant[0]!, recovered: '999999,99', charged: ',25' }] };

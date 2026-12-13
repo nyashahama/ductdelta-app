@@ -5,7 +5,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch, type } from '@/ui';
 
 import { RepairSection, useNewEntry, type useRepairScroll } from './RepairSection';
-import { enteredCodes, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm } from './fixForm';
+import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm } from './fixForm';
 
 type Props = {
   form: FixForm;
@@ -69,6 +69,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
   const gasText = form.refrigerant.length > 1 ? `${form.refrigerant.length} refrigerant entries`
     : form.refrigerant[0]?.refrigerant.trim() || (form.refrigerant.length ? 'Type needed' : 'None used');
   const faultCodes = enteredCodes(form);
+  const codeError = faultCodeError(faultCodes);
   const details = [
     faultCodes.length > 1 ? `${faultCodes.length} fault codes` : faultCodes[0],
     mode !== 'repair' && form.notes.trim() ? 'Notes added' : null,
@@ -76,8 +77,7 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
   const set = (patch: Partial<FixForm>) => onChange({ ...form, ...patch });
 
   function addCode() {
-    const values = enteredCodes(form);
-    if (values.length <= fixLimits.faultCodes) set({ fault_codes: values, pendingCode: '' });
+    if (code.trim() && !codeError && !busy) set({ fault_codes: faultCodes, pendingCode: '' });
   }
 
   return (
@@ -264,14 +264,14 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
         reveal={reveal}
       >
         <View style={styles.root}>
-          <SectionHeader title="Fault codes" />
+          {mode !== 'repair' ? <SectionHeader title="Fault codes" /> : null}
           {form.fault_codes.length > 0 ? (
             <View style={styles.codes}>
-              {form.fault_codes.map((c) => (
-                <Animated.View key={c} entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} layout={layout}>
+              {form.fault_codes.map((c, index) => (
+                <Animated.View key={`${index}-${c}`} style={styles.codeWrap} entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} layout={layout}>
                   <PressableScale
                     disabled={busy}
-                    onPress={() => set({ fault_codes: form.fault_codes.filter((x) => x !== c) })}
+                    onPress={() => set({ fault_codes: form.fault_codes.filter((_, i) => i !== index) })}
                     accessibilityRole="button"
                     accessibilityLabel={`Remove fault code ${c}`}
                     style={styles.code}
@@ -292,17 +292,16 @@ export function FixRecordForm({ form, busy = false, onChange, scroll, errors: su
                 label="Add a fault code"
                 value={code}
                 {...(firstKey === 'fault_codes' ? invalid : {})}
-                error={errors.fault_codes}
+                error={codeError}
                 onChangeText={pendingCode => set({ pendingCode })}
                 onSubmitEditing={addCode}
                 autoCapitalize="characters"
                 autoCorrect={false}
-                maxLength={fixLimits.faultCode}
                 returnKeyType="done"
                 placeholder="e.g. E4"
               />
             </View>
-            <Button label="Add" variant="secondary" onPress={addCode} disabled={busy || !code.trim() || form.fault_codes.length >= fixLimits.faultCodes} style={styles.addButton} />
+            <Button label="Add" variant="secondary" onPress={addCode} disabled={busy || !code.trim() || !!codeError} style={styles.addButton} />
           </View>
           {mode !== 'repair' ? <TextField editable={!busy} label="Service notes" value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
         </View>
@@ -325,16 +324,18 @@ const styles = StyleSheet.create({
   causeInput: { ...reportInput, minHeight: 56 },
   actionInput: { ...reportInput, minHeight: 86 },
   codes: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  codeWrap: { maxWidth: '100%' },
   code: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
     minHeight: touch.min,
     paddingHorizontal: space.md,
-    borderRadius: radius.pill,
+    paddingVertical: space.sm,
+    borderRadius: radius.card,
     backgroundColor: color.bg.sunken,
   },
-  tabular: { fontVariant: ['tabular-nums'] },
+  tabular: { minWidth: 0, flexShrink: 1, fontVariant: ['tabular-nums'] },
   addRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
   addButton: { minHeight: 56 },
   flex: { flex: 1 },
