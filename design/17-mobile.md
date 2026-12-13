@@ -874,9 +874,10 @@ Label the saved copy on Day and on the step itself. On an offline job,
 show the time of the saved copy and the number waiting in one notice.
 Keep a refused change actionable alongside the saved time. Keep the safety notes
 in view. Only show Synced when the live visit is available and the queue
-is clear. While editing a reading or displaying its unsent digits, show
-Online on the check and View sync on Day. Offline, retry and review
-notices still take priority. Keep the copy readable through a temporary service outage
+is clear. Show Online on the check while editing a reading or answer,
+reviewing an unsent edit, or displaying unsent digits. On Day, show View
+sync with a draft reading. Offline, retry and review notices still take
+priority. Keep the copy readable through a temporary service outage
 and replace it when the server responds, even with an empty list. If a
 refresh fails after a successful load, label the last good Day, job, visit,
 unit, report, transcript or History as saved. When signal drops during a
@@ -1635,7 +1636,10 @@ Repeated corrections target the original event. Send the ID of the result
 being edited, including when it is a correction awaiting sync. If another
 result arrives while the editor or keypad is open, stop the save. Show the
 saved result and the unsent edit together until the technician returns to
-review the check. Never apply the edit to a different answer. Back from
+review the check. While correcting, keep the visit log available for
+reference. Hide More actions and the log’s Correct button until the
+editor or review closes. Opening and closing the log must preserve the
+proposed value. Never apply the edit to a different answer. Back from
 the correction editor, including Android Back, returns to the check
 without submitting or leaving the diagnosis. Back from its keypad first
 returns to the editor.

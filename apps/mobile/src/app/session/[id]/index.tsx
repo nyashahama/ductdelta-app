@@ -118,6 +118,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ? editing : null;
   const refreshed = conflict && view?.steps.find((step) => step.card.seq === conflict.stepSeq);
   const editReading = originalAnswer?.kind === 'reading' && correcting && !conflict;
+  const reviewingEdit = correcting || sheet === 'text' || !!earlierAnswer;
   const dark = !conflict && (instrument || editReading);
   const editedQuantity = editReading ? correctionValue ?? originalAnswer.quantity : null;
 
@@ -156,14 +157,14 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           <Text variant={narrowTitle ? 'smallStrong' : 'headline'} chrome accessibilityRole="header" tone={dark ? 'inverse' : 'primary'} numberOfLines={2}>{site ?? unitName}</Text>
         </View>
         <RoundAction icon="history" label={commonText.visitLog} onPress={() => setShowHistory(true)} dark={dark} testID="session-history" />
-        <RoundAction icon="dots-horizontal" label={commonText.moreActions} onPress={() => setSheet('menu')} dark={dark} testID="session-menu" />
+        {!correcting && <RoundAction icon="dots-horizontal" label={commonText.moreActions} onPress={() => setSheet('menu')} dark={dark} testID="session-menu" />}
       </View>
       <View style={[styles.visitRow, { minHeight: connectionHeight }]}>
         <Text variant="footnote" chrome style={[styles.flex, dark && styles.barDetail]} tone="secondary" numberOfLines={2}
           accessibilityLabel={unit.spoken ?? undefined}>
           {unit.caption || (ended ? statusText.ended : visitText.current)}
         </Text>
-        <VisitConnection savedVisit={savedVisit} draft={checkingDraft || instrument || !!editReading || resuming} />
+        <VisitConnection savedVisit={savedVisit} draft={checkingDraft || instrument || reviewingEdit || resuming} />
       </View>
     </View>
   );
@@ -744,7 +745,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         onClose: ended && history === 'show' ? leave : () => setShowHistory(false),
       }}>
         <VisitLogContents view={view} entries={entries} saved={savedVisit} equipment={equipment} jobAssetId={job.data?.asset_id}
-          correction={correctable ? { seq: correctable.card.seq, open: () => { setShowHistory(false); openCorrection(); } } : undefined} />
+          correction={correctable && !correcting ? { seq: correctable.card.seq, open: () => { setShowHistory(false); openCorrection(); } } : undefined} />
       </VisitGallery>
       <MenuSheet visible={sheet === 'differentFinding'} onClose={() => setSheet(null)} title={visitText.disagree} items={[
         { icon: 'clipboard-check-outline', label: visitText.writeFindings, onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) },
