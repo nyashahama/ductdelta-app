@@ -14,8 +14,8 @@ import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
 
-function PastVisit({ job, first, reports, reference }: {
-  job: JobListItem; first: boolean; reports?: ReadonlyMap<string, string>; reference?: string;
+function PastVisit({ job, first, compact, reports, reference }: {
+  job: JobListItem; first: boolean; compact: boolean; reports?: ReadonlyMap<string, string>; reference?: string;
 }) {
   const { visitDay, isToday } = useWorkTime();
   const detail = useListedJob(job);
@@ -53,15 +53,15 @@ function PastVisit({ job, first, reports, reference }: {
   }
   return (
     <PressableScale style={styles.row} onPress={open} accessibilityRole="button">
-      <View style={styles.date}>
+      {!compact && <View style={styles.date}>
         <Text variant="title2">{day}</Text>
         <Text variant="kicker" tone="secondary">{month}</Text>
-      </View>
+      </View>}
       <View style={styles.copy}>
         <Text variant="headline">{title}</Text>
         {reference && <Text variant="footnote" tone="secondary">{reference}</Text>}
         {job.reported_fault && <Text variant="subhead" tone="secondary" numberOfLines={3}>{issuePreview(job.reported_fault)}</Text>}
-        <Text variant="footnote" tone="secondary">{status}   ·   {year}</Text>
+        <Text variant="footnote" tone="secondary">{status} · {compact ? `${day} ${month} ${year}` : year}</Text>
       </View>
       <Icon name="chevron-right" size={18} />
     </PressableScale>
@@ -78,8 +78,10 @@ export default function History() {
   const failed = !!jobs.refusal || (jobs.isError && !jobs.isFetchNextPageError && !jobs.opening);
   const { history } = workday(failed ? [] : jobs.visits);
   const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 300;
   const references = visitReferences(history, clock, { separateLines: width / fontScale < 380 });
   const checking = jobs.opening && jobs.isFetching;
+  const showSaved = jobs.saved && history.length > 0 && !failed;
   const available = jobs.saved ? reports.data ?? new Map<string, string>() : undefined;
   const retry = <Button label="Try again" variant="secondary" onPress={() => void jobs.refetch()} />;
   const back = () => router.canGoBack() ? router.back() : router.replace('/');
@@ -92,17 +94,19 @@ export default function History() {
       <FlatList data={history} keyExtractor={item => item.id} contentContainerStyle={styles.content}
         initialNumToRender={6} windowSize={7} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
         ListHeaderComponent={<View style={styles.heading}>
-          <ResultsHeading title={checking ? 'Saved visits' : 'Past visits'} variant="display" checking={checking} />
+          <ResultsHeading title={checking || (compact && showSaved) ? 'Saved visits' : 'Past visits'}
+            variant={compact ? 'title2' : 'display'} checking={checking} />
           {jobs.refusal && jobs.isFetching ? <Loading label="Checking access" /> :
           failed ? <Banner tone="danger" title="History unavailable" action={online || !jobs.refusal ? retry : undefined}>
             {describeError(jobs.refusal ?? jobs.error)}
-          </Banner> : jobs.saved && history.length > 0 && !checking ? (
-            <Banner title="Saved visits" tone={online ? 'info' : 'offline'} action={online && !jobs.isFetching ? retry : undefined}>
-              Only visits on this phone are shown. Reconnect for the full history.
+          </Banner> : showSaved && !checking ? (
+            <Banner title={compact ? undefined : 'Saved visits'} tone={online ? 'info' : 'offline'} action={online && !jobs.isFetching ? retry : undefined}>
+              {online ? 'Full history unavailable.' : compact ? 'Reconnect for full history.' :
+                'Only visits on this phone are shown. Reconnect for the full history.'}
             </Banner>
           ) : null}
         </View>}
-        renderItem={({ item, index }) => <PastVisit job={item} first={index === 0} reports={available} reference={references.get(item.id)} />}
+        renderItem={({ item, index }) => <PastVisit job={item} compact={compact} first={index === 0} reports={available} reference={references.get(item.id)} />}
         ListFooterComponent={!failed && jobs.hasNextPage ? <Button label={jobs.isFetchNextPageError ? 'Retry loading visits' : 'Load earlier visits'}
           variant="quiet" loading={jobs.isFetchingNextPage} onPress={() => void jobs.fetchNextPage()} /> : undefined}
         ListEmptyComponent={failed || jobs.hasNextPage ? undefined : jobs.isPending ? <Loading label="Loading visits" /> :

@@ -1,6 +1,6 @@
 import { router, Stack, useCanGoBack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AssetDetail } from '@/api/schemas';
@@ -89,6 +89,8 @@ export default function AssetScreen() {
   const links = useSavedUnitLinks(id, saved);
   const insets = useSafeAreaInsets();
   const full = view === 'history';
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 300;
   const entries = asset.data?.history;
   const { history, times } = useMemo(() => {
     const visits = entries ?? [];
@@ -108,14 +110,14 @@ export default function AssetScreen() {
   const family = full ? equipmentName(unit) : unit.model_text && unit.manufacturer_text;
   const serviceHistory = () => router.push({ pathname: '/asset/[id]', params: { id, view: 'history' } });
   const header = (
-    <View style={styles.header}>
+    <View style={[styles.header, compact && styles.tight]}>
       {!full && !hasPlate ? <Photo kind="unit" style={styles.photo} /> : null}
       <View style={styles.heading}>
         {family ? <Text variant="kicker" tone="action">{family}</Text> : null}
-        <Text variant="display" accessibilityRole="header">{full ? 'Service history' : name}</Text>
+        <Text variant={compact ? 'title2' : 'display'} accessibilityRole="header">{full ? 'Service history' : name}</Text>
       </View>
-      {unit._offline?.partial ? <Banner tone="offline" title="Saved job details">
-        Only visits saved on this phone are shown. Reconnect for the full service history.
+      {unit._offline?.partial ? <Banner tone="offline" title={full ? 'Saved visits' : 'Saved job details'}>
+        Reconnect for full history.
       </Banner> : unit._offline ? <Banner tone="info" icon="cloud-off-outline">{`Showing the copy saved ${relativeTime(unit._offline.savedAt).toLowerCase()}.`}</Banner> : null}
       {saved && links.isError ? (
         <Banner tone="info" title="Couldn’t check saved visits"
@@ -196,6 +198,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 24, paddingTop: space.md, width: '100%', maxWidth: 720, alignSelf: 'center' },
   header: { gap: space.lg, paddingBottom: space.sm },
   heading: { gap: space.sm },
+  tight: { gap: space.sm },
   historyHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   historyTitle: { flexGrow: 1 },
   plate: { paddingTop: space.md },

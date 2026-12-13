@@ -44,6 +44,7 @@ export default function FindJob() {
   const { user } = useSignedIn();
   const clock = useWorkTime();
   const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 300;
   const scope = params.scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me';
   const { store, cache } = useData();
   const client = useQueryClient();
@@ -99,7 +100,7 @@ export default function FindJob() {
         <SearchField input={input} label="Search jobs" placeholder={width / fontScale < 320 ? 'Site or serial' : 'Site, work order or fault'} testID="job-search"
           autoFocus value={search} maxLength={200} onChange={setSearch} />
         <FlatList data={results} keyExtractor={item => item.id}
-          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={styles.list}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={[styles.list, compact && styles.compactList]}
           ListHeaderComponent={<>
             {!offline && !failed && !loading && matches.length > 0 && <ResultsHeading variant="subhead" tone="secondary"
               title={showingMatches ? 'Searching saved jobs' : matchLabel} checking={showingMatches} />}
@@ -129,5 +130,6 @@ export default function FindJob() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg.canvas },
   content: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: space.xl, paddingTop: space.xs },
+  compactList: { paddingTop: space.sm, gap: space.xs },
   list: { paddingTop: space.lg, paddingBottom: space.xxxl, gap: space.sm },
 });

@@ -741,7 +741,11 @@ time in the company time zone on each result and in its accessible name.
 For past jobs use the time the job closed or was cancelled. Use the
 same rule as Day for matching minutes and seconds. Keep the same
 dates and times when searching saved jobs offline. On a narrow screen, give
-that space to the job details before decorative artwork. Back
+that space to the job details before decorative artwork. At large type on
+small phones, keep the first search match’s timestamp above the keyboard.
+On History, move the date beside the status so that the site, address,
+serial and time have the full row. Keep the heading stable between the
+initial cache check and the live reply. Back
 from the job restores the search. Each list can request more jobs in pages of 50.
 If a History, job search or manual search request is slow, show matching
 saved records for that filter while checking for updates. Keep the local
@@ -1186,7 +1190,9 @@ Back returns to the originating screen. Never substitute another model if the
 unit changed or is inaccessible. Download one unit per model. A missing or
 different model ID blocks the download and offers to refresh the unit.
 Offline, a saved job can supply the unit
-details and local visit history. Label that history as incomplete.
+details and local visit history. Label that history as incomplete. At
+large type keep that notice short enough to show the serial and the first
+reported issue without scrolling on a small phone.
 Lead each Service history row with the reported fault or cause. Show
 the job status and when it opened in company time. Include the cause
 if it differs from the heading. On Previous repairs, lead with the cause
