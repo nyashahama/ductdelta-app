@@ -23,6 +23,11 @@
   `site_version` changes when a site is edited independently of the unit.
   `GET /v1/assets?q=…` matches site names and addresses as well as the
   manufacturer, model and serial.
+- The unit, job and equipment catalogue searches accept a literal substring
+  of the displayed make and model (manufacturer and family for catalogue
+  entries). Join the two names with a space. Ignore case and surrounding
+  query whitespace. Allow 201 characters for two 100-character names and
+  the space. Keep the separate nameplate match exact as described above.
 - Each history entry in `GET /v1/assets/{id}` tells the viewer whether the
   job is accessible (`can_open_job`). Include `fix_record_id` for a readable
   report, including one the viewer confirmed before reassignment. Include
@@ -32,7 +37,7 @@
   equipment version. Each destination checks access again.
 - `GET /v1/jobs?q=…` searches the caller's accessible visits by site name, address,
   work order, reported fault, manufacturer, model or serial. Match a literal
-  case-insensitive substring up to 200 characters. Apply assignment, asset and
+  case-insensitive substring up to 201 characters. Apply assignment, asset and
   status filters before the existing cursor. Blank queries list all matches.
 - `GET /v1/jobs?view=day` puts work in progress first, then open jobs,
   then past visits. Order each group by descending opening time for current

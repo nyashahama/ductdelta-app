@@ -728,7 +728,10 @@ On narrow History screens put the serial on its own line so a short
 number stays together.
 
 Search jobs from Day or History by site name, address, work order, fault,
-make, model or serial. Keep the current assignment
+make, model or serial. Accept the displayed make and model together in
+job and unit search, including saved equipment and unsent work. The model
+filter in Library also accepts the displayed manufacturer and family.
+Allow both names and the separating space. Keep the current assignment
 scope. Include matching unsent work on this phone. When disconnected, clearly
 label results from saved job details and previously opened list pages.
 While the technician edits the query, hide the old results and wait for the

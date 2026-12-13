@@ -5,6 +5,7 @@ import { FlatList, Platform, StyleSheet, useWindowDimensions, View, type TextInp
 
 import { listJobs } from '@/api/endpoints';
 import { describeError, recordUnavailable, retryableRead } from '@/api/errors';
+import { equipmentSearchLimit } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { distinctJobs, searchVisitDates, visitEquipment, workday } from '@/features/jobs/day';
@@ -102,7 +103,7 @@ export default function FindJob() {
       <TopBar title={scope === 'anyone' ? 'Search team jobs' : 'Search jobs'} />
       <View style={styles.content}>
         <SearchField input={input} label="Search jobs" placeholder={width / fontScale < 320 ? 'Site or serial' : 'Site, work order or fault'} testID="job-search"
-          autoFocus value={search} maxLength={200} onChange={setSearch} />
+          autoFocus value={search} maxLength={equipmentSearchLimit} onChange={setSearch} />
         <FlatList data={results} keyExtractor={item => item.id}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} keyboardShouldPersistTaps="handled" initialNumToRender={6} windowSize={7} contentContainerStyle={[styles.list, compact && styles.compactList]}
           ListHeaderComponent={<>

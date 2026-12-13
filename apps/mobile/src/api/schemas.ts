@@ -100,6 +100,9 @@ export const AuthSessionSchema = z.object({
   current: z.boolean(),
 });
 
+// The search field accepts a 100-character make, a space and a 100-character model.
+export const equipmentSearchLimit = 201;
+
 export const EquipmentModelSchema = z.object({
   id,
   manufacturer: z.string(),

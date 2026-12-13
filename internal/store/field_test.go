@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -170,7 +171,7 @@ func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
 	if _, created, err := f.app.CreateAsset(ctx, f.tech, input); err != nil || created {
 		t.Fatalf("asset retry created = %t, %v", created, err)
 	}
-	for _, query := range []string{"synthetic", "tRaNe", "ysc", "A-74", "CEDAR ROAD"} {
+	for _, query := range []string{"synthetic", "tRaNe", "ysc", "  TRANE ysc  ", "A-74", "CEDAR ROAD"} {
 		found, err := f.app.Assets(ctx, f.tech, domain.AssetFilter{Query: query, Limit: 50})
 		if err != nil || len(found) != 1 || found[0].ID != first {
 			t.Errorf("find unit by %q: got %d matches, %v", query, len(found), err)
@@ -213,6 +214,27 @@ func TestConfirmedAssetDuplicatesAndTenantIsolation(t *testing.T) {
 	}
 }
 
+func TestEquipmentSearchAcceptsBothFullLengthNames(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	for _, tc := range []struct {
+		query string
+		want  error
+	}{
+		{strings.Repeat("ü", 100) + " " + strings.Repeat("x", 100), nil},
+		{strings.Repeat("x", 202), domain.ErrBadRequest},
+	} {
+		_, models := f.app.EquipmentModels(ctx, f.tech, tc.query)
+		_, assets := f.app.Assets(ctx, f.tech, domain.AssetFilter{Query: tc.query, Limit: 1})
+		_, jobs := f.app.Jobs(ctx, f.tech, domain.JobFilter{Query: tc.query, Limit: 1})
+		for name, err := range map[string]error{"models": models, "assets": assets, "jobs": jobs} {
+			if !errors.Is(err, tc.want) {
+				t.Errorf("%s search: got %v, want %v", name, err, tc.want)
+			}
+		}
+	}
+}
+
 func TestEquipmentCatalogueRolesAndAssetMatching(t *testing.T) {
 	f := openFieldTest(t)
 	ctx := t.Context()
@@ -237,9 +259,14 @@ func TestEquipmentCatalogueRolesAndAssetMatching(t *testing.T) {
 	if items, err := f.app.EquipmentModels(ctx, f.tech, "voyager"); err != nil || len(items) != 1 || items[0].ID != modelID {
 		t.Fatalf("own catalogue search = %+v, %v", items, err)
 	}
+	if items, err := f.app.EquipmentModels(ctx, f.tech, "  TRANE voyager "); err != nil || len(items) != 1 || items[0].ID != modelID {
+		t.Errorf("search by the displayed model = %+v, %v", items, err)
+	}
 	// A tenant's contribution is private to that tenant.
-	if items, err := f.app.EquipmentModels(ctx, f.other, "voyager"); err != nil || len(items) != 0 {
-		t.Fatalf("foreign tenant sees contribution = %+v, %v", items, err)
+	for _, query := range []string{"voyager", "Trane Voyager"} {
+		if items, err := f.app.EquipmentModels(ctx, f.other, query); err != nil || len(items) != 0 {
+			t.Fatalf("foreign tenant sees contribution = %+v, %v", items, err)
+		}
 	}
 	jobID := createFixJob(t, f)
 	job, err := f.app.JobDetail(ctx, f.tech, jobID)
@@ -738,6 +765,7 @@ func TestJobSearchUsesTheWholeAssignmentAndPreservesScope(t *testing.T) {
 	}{
 		{f.tech, "  Garden LANE  ", 1, linked.ID}, {f.other, address, 0, domain.JobID{}},
 		{f.tech, "  House hotel  ", 1, linked.ID}, {f.tech, "aurora", 1, linked.ID},
+		{f.tech, "AuRoRa ARC-68", 1, linked.ID}, {f.other, "Aurora ARC-68", 0, domain.JobID{}},
 		{f.tech, "arc-68", 1, linked.ID}, {f.tech, "z-48", 1, linked.ID},
 		{f.tech, "fan", 2, domain.JobID{}}, {f.tech, "WO_45", 1, noUnit.ID},
 		{f.tech, "%", 0, domain.JobID{}}, {f.tech, "wo%45", 0, domain.JobID{}},

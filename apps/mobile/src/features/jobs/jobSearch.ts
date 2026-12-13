@@ -3,6 +3,7 @@ import { ownsData, type LocalStore } from '@/offline/database';
 import { currentUnit, savedLocations } from '@/offline/locations';
 import type { OutboxRow } from '@/offline/outbox';
 import type { SiteChoice } from '@/offline/siteDrafts';
+import { equipmentName } from '@/ui/format';
 
 import { hasPendingAbandon, hasPendingClose } from './jobView';
 import { mergeJobs, type JobListItem } from './queuedJobs';
@@ -37,7 +38,7 @@ export async function savedVisits(store: LocalStore, user: Pick<User, 'id' | 'ro
 export function matchesVisit(job: JobListItem, detail: JobDetail | undefined, term: string): boolean {
   const unit = job.pendingAsset ?? (detail?.asset?.id === job.asset_id ? detail?.asset : null);
   return [job.reported_fault, job.external_ref, job.draftSite, job.draftAddress,
-    unit?.site_name, unit?.site_address, unit?.manufacturer_text, unit?.model_text, unit?.serial]
+    unit?.site_name, unit?.site_address, equipmentName(unit), unit?.serial]
     .some(value => value?.toLowerCase().includes(term));
 }
 

@@ -206,8 +206,7 @@ WHERE ($1::uuid IS NULL OR assets.id < $1)
   AND ($3::uuid IS NULL OR assets.site_id = $3)
   AND ($4::text = '' OR strpos(lower(s.name), lower($4)) > 0
     OR strpos(lower(s.address), lower($4)) > 0
-    OR strpos(lower(assets.manufacturer_text), lower($4)) > 0
-    OR strpos(lower(assets.model_text), lower($4)) > 0
+    OR strpos(lower(assets.manufacturer_text || ' ' || assets.model_text), lower($4)) > 0
     OR strpos(lower(coalesce(assets.serial, '')), lower($4)) > 0)
 ORDER BY assets.id DESC
 LIMIT $5::bigint

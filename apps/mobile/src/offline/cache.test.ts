@@ -436,7 +436,7 @@ it('finds saved units by site, make, model and serial even if only a job was ope
   const unit = { id: 'abc', site_id: 'site', site_name: 'North Depot', site_address: '47 Hill Road', model_text: 'AC-42',
     manufacturer_text: 'Aurora', serial: 'W441', version: 1, has_manuals: true };
   await cache.put('cached_jobs', 'work', { asset: unit });
-  for (const term of ['depOT', 'auRoRA', 'ac-42', 'w44', '47 HiLL']) {
+  for (const term of ['depOT', 'auRoRA', 'ac-42', ' AuROra AC-42 ', 'w44', '47 HiLL']) {
     expect((await cache.savedAssets(term))?.items).toEqual([unit]);
   }
   await cache.rememberDirectory('assets', [{ ...unit, version: 2, serial: 'REVISED' }]);

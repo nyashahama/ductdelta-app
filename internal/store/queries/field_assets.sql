@@ -28,8 +28,7 @@ WHERE (sqlc.narg(before_id)::uuid IS NULL OR assets.id < sqlc.narg(before_id))
   AND (sqlc.narg(site_filter)::uuid IS NULL OR assets.site_id = sqlc.narg(site_filter))
   AND (sqlc.arg(query)::text = '' OR strpos(lower(s.name), lower(sqlc.arg(query))) > 0
     OR strpos(lower(s.address), lower(sqlc.arg(query))) > 0
-    OR strpos(lower(assets.manufacturer_text), lower(sqlc.arg(query))) > 0
-    OR strpos(lower(assets.model_text), lower(sqlc.arg(query))) > 0
+    OR strpos(lower(assets.manufacturer_text || ' ' || assets.model_text), lower(sqlc.arg(query))) > 0
     OR strpos(lower(coalesce(assets.serial, '')), lower(sqlc.arg(query))) > 0)
 ORDER BY assets.id DESC
 LIMIT sqlc.arg(page_size)::bigint;

@@ -1827,6 +1827,8 @@ def field_day(page, context):
     page.set_viewport_size(search_screen)
     lookup.fill("AR-48")
     expect(target).to_contain_text("Aurora Comfort AR-48", timeout=WAIT)
+    lookup.fill("Aurora Comfort AR-48TC")
+    expect(target).to_contain_text("Aurora Comfort AR-48TC", timeout=WAIT)
     lookup.fill("Weak cooling")
     expect(page.get_by_text("Weak cooling in the afternoon", exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "03a-saved-jobs")

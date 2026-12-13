@@ -5,7 +5,7 @@ import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindo
 
 import { describeError, retryableRead } from '@/api/errors';
 import { searchLibrary, searchModels } from '@/api/endpoints';
-import type { EquipmentModel, Page } from '@/api/schemas';
+import { equipmentSearchLimit, type EquipmentModel, type Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import type { useLibraryPrefetch } from '@/features/jobs/queries';
 import type { SavedPageSummary } from '@/offline/cache';
@@ -397,7 +397,7 @@ function ModelSheet({ visible, onClose, onPick }: { visible: boolean; onClose: (
   const models = useQuery({ queryKey: ['models', term], enabled: visible && online && term.length >= 1, queryFn: () => searchModels(api, term), staleTime: 5 * 60_000 });
   return (
     <Sheet visible={visible} onClose={onClose} focusOnShow={field} title="Filter by model">
-      <TextField ref={field} label="Model" value={q} onChangeText={setQ} placeholder="Search by manufacturer or model" autoCorrect={false} />
+      <TextField ref={field} label="Model" value={q} maxLength={equipmentSearchLimit} onChangeText={setQ} placeholder="Search by manufacturer or model" autoCorrect={false} />
       {!online ? (
         <Text variant="callout" tone="secondary">Model search needs a connection.</Text>
       ) : models.isFetching ? (

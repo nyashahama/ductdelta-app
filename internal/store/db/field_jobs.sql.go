@@ -232,8 +232,7 @@ WITH ranked AS (
         WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
           AND (strpos(lower(s.name), lower($10)) > 0
             OR strpos(lower(s.address), lower($10)) > 0
-            OR strpos(lower(a.manufacturer_text), lower($10)) > 0
-            OR strpos(lower(a.model_text), lower($10)) > 0
+            OR strpos(lower(a.manufacturer_text || ' ' || a.model_text), lower($10)) > 0
             OR strpos(lower(a.serial), lower($10)) > 0)
       ))
 )

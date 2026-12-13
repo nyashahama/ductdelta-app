@@ -36,7 +36,7 @@ it('matches visits, earlier pages and new offline jobs once, with the newest det
   const rows = await outbox.all();
   const sites = await cache.siteDrafts();
   const find = (term: string) => visitResults(term, undefined, saved, rows, sites).map(j => j.id);
-  for (const term of ['hotel', 'ar-52', '  AUROra ', 'S-487', 'Fan noise', 'wo-87', 'BAY road']) expect(find(term)).toEqual(['j']);
+  for (const term of ['hotel', 'ar-52', ' AUrora AR-52 ', '  AUROra ', 'S-487', 'Fan noise', 'wo-87', 'BAY road']) expect(find(term)).toEqual(['j']);
   expect(find('harbor')).toEqual(['pending', 'j']);
   expect(find('Old issue')).toEqual([]);
   expect(find('Heater')).toEqual(['earlier']);

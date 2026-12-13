@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { listAssets } from '@/api/endpoints';
-import type { Asset } from '@/api/schemas';
+import { equipmentSearchLimit, type Asset } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
 import { Button, color, Icon, PressableScale, radius, Sheet, space, Text } from '@/ui';
@@ -28,7 +28,7 @@ export function AssetPicker({ visible, onClose, onPick, onScan }: { visible: boo
       title="Choose a unit"
       footer={keyboardOpen ? null : scan}
     >
-      <SearchField input={field} label="Search units" value={q} onChange={setQ} placeholder="Site or serial" maxLength={200} testID="asset-search" />
+      <SearchField input={field} label="Search units" value={q} onChange={setQ} placeholder="Site or serial" maxLength={equipmentSearchLimit} testID="asset-search" />
       {!q && !keyboardOpen ? <Text variant="footnote" tone="secondary">Search by site, address, make, model or serial.</Text> : null}
       <DirectoryResults<Asset> name="assets" visible={visible} search={q}
         fetchPage={(term, cursor) => listAssets(api, { q: term || undefined, cursor })}

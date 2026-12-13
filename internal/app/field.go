@@ -74,11 +74,14 @@ func (f *Field) Job(ctx context.Context, principal auth.Principal, id domain.Job
 	return f.repo.GetJob(ctx, principal, id)
 }
 
+// A technician can paste the displayed make and model, each up to 100 characters.
+const equipmentSearchLimit = 100 + 1 + 100
+
 func (f *Field) Jobs(ctx context.Context, principal auth.Principal, filter domain.JobFilter) ([]domain.JobRecord, error) {
 	if err := auth.Require(principal, auth.UseOwnJobs, auth.Resource{TenantID: principal.TenantID, OwnerID: principal.UserID}); err != nil {
 		return nil, err
 	}
-	if filter.Limit < 1 || filter.Limit > 101 || !optionalFieldText(&filter.Query, 200) {
+	if filter.Limit < 1 || filter.Limit > 101 || !optionalFieldText(&filter.Query, equipmentSearchLimit) {
 		return nil, domain.ErrBadRequest
 	}
 	if filter.Status != "" && !validJobStatus(filter.Status) {

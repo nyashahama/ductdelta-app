@@ -51,6 +51,6 @@ export async function savedAssets(db: SqlDatabase, term: string) {
   const saved = await savedLocations(db);
   if (!saved.units.size) return directory<Asset>(db, 'assets');
   const items = [...saved.units.values()].map(unit => currentUnit(unit, saved))
-    .filter(a => matches(term, [a.site_name, a.site_address, a.manufacturer_text, a.model_text, a.serial]));
+    .filter(a => matches(term, [a.site_name, a.site_address, `${a.manufacturer_text} ${a.model_text}`, a.serial]));
   return { items, _offline: { savedAt: saved.savedAt } };
 }

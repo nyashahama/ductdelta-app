@@ -134,7 +134,7 @@ func (f *Field) Assets(ctx context.Context, actor auth.Principal, filter domain.
 	if err := fieldAccess(actor); err != nil {
 		return nil, err
 	}
-	if filter.Limit < 1 || filter.Limit > 101 || !optionalFieldText(&filter.Query, 200) {
+	if filter.Limit < 1 || filter.Limit > 101 || !optionalFieldText(&filter.Query, equipmentSearchLimit) {
 		return nil, domain.ErrBadRequest
 	}
 	if filter.Manufacturer != "" || filter.Serial != "" {
@@ -144,6 +144,7 @@ func (f *Field) Assets(ctx context.Context, actor auth.Principal, filter domain.
 			return nil, domain.ErrBadRequest
 		}
 	}
+	filter.Query = strings.TrimSpace(filter.Query)
 	return f.repo.ListAssets(ctx, actor, filter)
 }
 

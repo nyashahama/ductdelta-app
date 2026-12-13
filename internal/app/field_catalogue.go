@@ -14,7 +14,7 @@ func (f *Field) EquipmentModels(ctx context.Context, actor auth.Principal, query
 	if err := fieldAccess(actor); err != nil {
 		return nil, err
 	}
-	if !optionalFieldText(&query, 100) {
+	if !optionalFieldText(&query, equipmentSearchLimit) {
 		return nil, domain.ErrBadRequest
 	}
 	return f.repo.ListEquipmentModels(ctx, actor, strings.TrimSpace(query))
