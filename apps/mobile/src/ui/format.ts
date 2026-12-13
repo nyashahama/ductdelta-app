@@ -5,10 +5,11 @@ import type { ChipTone } from './Chip';
 import type { IconName } from './Icon';
 
 export function initials(name: string): string {
-  const words = name.trim().split(/\s+/);
+  // Uppercasing can expand a letter. Take one initial from each end after conversion.
+  const words = name.trim().normalize('NFC').toUpperCase().split(/\s+/);
   const first = Array.from(words[0] ?? '')[0] ?? '';
   const last = words.length > 1 ? Array.from(words.at(-1) ?? '')[0] ?? '' : '';
-  return (first + last).toUpperCase();
+  return first + last;
 }
 
 export function jobStatusLook(status: JobStatus): { label: string; tone: ChipTone; icon: IconName } {

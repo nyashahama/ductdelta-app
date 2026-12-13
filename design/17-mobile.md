@@ -1029,7 +1029,10 @@ offline copy, offer retry. Only confirm a local save once it has succeeded.
 Day promotes a single actionable visit after a completed report, with its
 site and reported fault visible even if the artwork is unavailable. A pending
 end or a refused job remains in the list for review. Use the signed-in
-technician’s initials on Day and Profile. If a control’s artwork cannot load,
+technician’s initials on Day and Profile. Keep one uppercase initial
+per name, including accented letters. Fit two wide initials in the
+badge at large text sizes and keep the full name on Profile.
+If a control’s artwork cannot load,
 show the matching glyph from the bundled icon font. Manual Page and Text tabs
 keep the 48 dp minimum. Let keyboard users scroll the job information even
 when the only available actions are in its footer. Keep the last field of a

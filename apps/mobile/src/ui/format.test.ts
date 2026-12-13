@@ -63,5 +63,7 @@ it('identifies the signed-in technician by first and last initials, including si
   expect(initials('  Alex   Sam Rivera ')).toBe('AR');
   expect(initials('éloïse d’Arcy')).toBe('ÉD');
   expect(initials('李')).toBe('李');
+  expect(initials('A\u0301ngel Gómez')).toBe('ÁG');
+  expect(initials('ßilva West')).toBe('SW');
   expect(initials('   ')).toBe('');
 });
