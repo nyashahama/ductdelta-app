@@ -46,4 +46,8 @@ export const commonText = {
   unitChanged: 'Unit changed',
   step: (step: number) => `Step ${step}`,
   opened: (when: string) => `Opened ${when}`,
+  hideDetails: 'Hide details',
+  showDetails: 'Show details',
+  openDiagnosis: 'Open diagnosis',
+  keep: 'Keep it',
 } as const;

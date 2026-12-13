@@ -1,14 +1,11 @@
 import { router } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { commonText, syncText } from '@/messages';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, color, Icon, PressableScale, radius, space, Text } from '@/ui';
 import { useNow } from '@/ui/clock';
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
 
 type BannerProps = {
   refusedReport?: string;
@@ -18,11 +15,11 @@ type BannerProps = {
 
 function reviewLink({ refusedReport, refusedCancellation }: BannerProps) {
   if (refusedReport) return {
-    id: refusedReport, title: 'Review unsent report', detail: 'This report is still on your phone. Check why it didn’t send.',
+    id: refusedReport, title: syncText.reviewUnsentReport, detail: syncText.reportOnPhone,
   };
   if (refusedCancellation) return {
-    id: refusedCancellation.id, title: 'Review cancellation',
-    detail: refusedCancellation.changed ? 'The job changed. Your cancellation was not accepted.' : 'Your cancellation was not accepted. Check the details.',
+    id: refusedCancellation.id, title: syncText.reviewCancel,
+    detail: refusedCancellation.changed ? syncText.cancellationChanged : syncText.cancellationRefused,
   };
 }
 
@@ -59,16 +56,16 @@ function useSyncNotice(props: BannerProps = {}) {
   const content = {
     unchecked: {
       icon: 'alert-circle-outline' as const,
-      title: 'Check saved work',
-      detail: online ? 'Couldn’t count changes on this phone.' : 'Offline. Couldn’t count changes on this phone.',
+      title: syncText.checkSaved,
+      detail: online ? syncText.noCounts : syncText.offlineNoCounts,
       bg: color.unverified.bg,
       fg: color.unverified.text,
       onPress: () => router.push('/sync'),
     },
     attention: {
       icon: 'alert-circle-outline' as const,
-      title: review?.title ?? `${plural(sync.needsAttention, 'change')} need${sync.needsAttention === 1 ? 's' : ''} attention`,
-      detail: review?.detail ?? (sync.needsAttention === 1 ? 'The server did not accept it. Tap to review.' : 'The server did not accept them. Tap to review.'),
+      title: review?.title ?? syncText.attentionCount(sync.needsAttention),
+      detail: review?.detail ?? (sync.needsAttention === 1 ? syncText.reviewOne : syncText.reviewSeveral),
       bg: color.danger.bg,
       fg: color.danger.text,
       onPress: () => router.push(review
@@ -77,24 +74,24 @@ function useSyncNotice(props: BannerProps = {}) {
     },
     offline: {
       icon: 'cloud-off-outline' as const,
-      title: savedCopy && sync.pending > 0 ? `Offline · ${sync.pending} waiting` : 'Offline',
-      detail: savedCopy ?? (sync.pending > 0 ? `${plural(sync.pending, 'change')} saved on this phone` : 'Your work saves on this phone'),
+      title: savedCopy && sync.pending > 0 ? syncText.offlineWaiting(sync.pending) : commonText.offline,
+      detail: savedCopy ?? (sync.pending > 0 ? syncText.savedCount(sync.pending) : syncText.savesHere),
       bg: color.offline.bg,
       fg: color.offline.text,
       onPress: undefined,
     },
     retry: {
       icon: 'cloud-sync-outline' as const,
-      title: `${plural(sync.pending, 'change')} waiting`,
-      detail: delayed ? `Trying again in ${seconds} s. View saved work.`
-        : seconds > 0 ? `Trying again in ${seconds} s. Tap to send now.` : 'Tap to send now.',
+      title: syncText.waitingCount(sync.pending),
+      detail: delayed ? syncText.delayedRetry(seconds)
+        : seconds > 0 ? syncText.manualRetry(seconds) : syncText.tapToSend,
       bg: color.unverified.bg,
       fg: color.unverified.text,
       onPress: delayed ? () => router.push('/sync') : () => void engine.trigger('manual'),
     },
     sending: {
       icon: 'cloud-upload-outline' as const,
-      title: `Sending ${plural(sync.pending, 'change')}`,
+      title: syncText.sendingCount(sync.pending),
       detail: undefined,
       bg: color.info.bg,
       fg: color.info.text,
@@ -108,21 +105,21 @@ function useSyncNotice(props: BannerProps = {}) {
 /** Keep the link in the header so a signal change cannot move an answer under a tap. */
 export function VisitConnection({ savedVisit, draft = false }: { savedVisit: boolean; draft?: boolean }) {
   const { sync, notice } = useSyncNotice();
-  const info = savedVisit ? 'Saved visit' : sync.phase !== 'idle' ? 'Checking' : draft ? 'Online' : null;
+  const info = savedVisit ? syncText.savedVisit : sync.phase !== 'idle' ? syncText.checking : draft ? syncText.online : null;
   const content = notice?.content ?? (info
     ? { icon: 'cloud-outline' as const, title: info, detail: undefined, bg: color.info.bg, fg: color.info.text }
-    : { icon: 'check-all' as const, title: 'Synced', detail: undefined, bg: color.verified.bg, fg: color.verified.text });
-  const label = notice?.tone === 'unchecked' ? 'Check sync'
-    : notice?.tone === 'attention' ? `${sync.needsAttention} to review`
-    : notice?.tone === 'retry' && notice.delayed ? `${sync.pending} waiting`
-    : notice?.tone === 'retry' ? `Retry ${sync.pending}`
-    : notice?.tone === 'sending' ? `Sending ${sync.pending}`
+    : { icon: 'check-all' as const, title: syncText.confirmed, detail: undefined, bg: color.verified.bg, fg: color.verified.text });
+  const label = notice?.tone === 'unchecked' ? syncText.checkSync
+    : notice?.tone === 'attention' ? syncText.shortReview(sync.needsAttention)
+    : notice?.tone === 'retry' && notice.delayed ? syncText.shortWaiting(sync.pending)
+    : notice?.tone === 'retry' ? syncText.shortRetry(sync.pending)
+    : notice?.tone === 'sending' ? syncText.shortSending(sync.pending)
     : content.title;
-  const hint = notice?.tone === 'offline' && sync.pending ? `${sync.pending} waiting`
-    : notice && savedVisit ? 'Saved visit' : null;
+  const hint = notice?.tone === 'offline' && sync.pending ? syncText.shortWaiting(sync.pending)
+    : notice && savedVisit ? syncText.savedVisit : null;
   return (
     <PressableScale accessibilityRole="button" accessibilityLiveRegion="polite"
-      accessibilityLabel={[content.title, content.detail, notice && savedVisit && 'Saved visit'].filter(Boolean).join('. ')}
+      accessibilityLabel={[content.title, content.detail, notice && savedVisit && syncText.savedVisit].filter(Boolean).join('. ')}
       onPress={notice?.content.onPress ?? (() => router.push('/sync'))}
       testID="visit-connection" style={styles.link}>
       <View style={[styles.badge, { backgroundColor: content.bg }]}>

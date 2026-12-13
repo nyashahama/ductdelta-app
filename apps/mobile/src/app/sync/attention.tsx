@@ -10,7 +10,7 @@ import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
 import { cancellationJob, canRetry, changeForDisplay, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
 import { isNewJob, useDisplayChanges, type DisplayChange } from '@/features/sync/displayChanges';
-import { syncText } from '@/messages';
+import { commonText, syncText } from '@/messages';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -68,11 +68,10 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   async function copyDetails() {
     const text = note ?? correction ?? report.map(([label, value]) => `${label}: ${value}`).join('\n');
     if (!text) return;
-    const kind = note ? 'Note' : correction ? 'Correction' : 'Report';
-    const failed = `Could not copy the ${kind.toLowerCase()}. Select the text in the details.`;
+    const { success, failed } = note ? syncText.copiedNote : correction ? syncText.copiedCorrection : syncText.copiedReport;
     try {
       const copied = await Clipboard.setStringAsync(text, { android: { isSensitive: true } });
-      toast(copied ? `${kind} copied` : failed, copied ? 'success' : 'warning');
+      toast(copied ? success : failed, copied ? 'success' : 'warning');
     } catch {
       toast(failed, 'warning');
     }
@@ -97,7 +96,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
       </View>
       <Text variant="body">{describeProblem(row)}</Text>
       <Button
-        label={open ? 'Hide details' : 'Show details'}
+        label={open ? commonText.hideDetails : commonText.showDetails}
         iconRight={open ? 'chevron-up' : 'chevron-down'}
         variant="quiet"
         expanded={open}
@@ -105,23 +104,23 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
         style={styles.disclosure}
         testID="attention-details"
       />
-      {report.length > 0 && <Button label="Copy report" icon="content-copy" block onPress={() => void copyDetails()} />}
+      {report.length > 0 && <Button label={syncText.copyReport} icon="content-copy" block onPress={() => void copyDetails()} />}
       {open ? (
         <View style={styles.open}>
           <Text variant="footnote" tone="secondary">{syncText.savedHere(savedAt || dateTime(row.created_at))}</Text>
           {said && !conflict && said !== describeProblem(row) ? (
             <Text variant="footnote" tone="secondary" selectable>
-              {`Server said: ${said}`}
+              {syncText.serverSaid(said)}
             </Text>
           ) : null}
-          {yours.length > 0 ? <Details title="Your change" fields={yours} /> : null}
-          {theirs.length > 0 ? <Details title={conflict ? 'Confirmed report' : 'What the server has now'} fields={theirs} /> : null}
+          {yours.length > 0 ? <Details title={syncText.yourChange} fields={yours} /> : null}
+          {theirs.length > 0 ? <Details title={conflict ? syncText.confirmedReport : syncText.serverVersion} fields={theirs} /> : null}
         </View>
       ) : null}
       <View style={styles.actions}>
         {retry ? (
           <Button
-            label="Try again"
+            label={commonText.tryAgain}
             icon="refresh"
             loading={busy}
             disabled={!online}
@@ -133,15 +132,15 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
             testID="attention-retry"
           />
         ) : null}
-        {job ? <Button label="View job" iconRight="arrow-right" block
+        {job ? <Button label={commonText.viewJob} iconRight="arrow-right" block
           onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: job } })} /> : null}
         {!retry && correction ? <>
-          {row.last_status_code === 409 && <Button label="Open diagnosis" iconRight="arrow-right" block
+          {row.last_status_code === 409 && <Button label={commonText.openDiagnosis} iconRight="arrow-right" block
             onPress={() => router.dismissTo({ pathname: '/session/[id]', params: { id: row.resource_id } })} />}
-          <Button label="Copy correction" icon="content-copy" variant="secondary" block onPress={() => void copyDetails()} />
+          <Button label={syncText.copyCorrection} icon="content-copy" variant="secondary" block onPress={() => void copyDetails()} />
         </> : null}
-        {!retry && note ? <Button label="Copy note" icon="content-copy" onPress={() => void copyDetails()} block /> : null}
-        <Button label={body.kind === 'note' ? 'Discard note' : 'Discard change'} icon="delete-outline" variant="ghost"
+        {!retry && note ? <Button label={syncText.copyNote} icon="content-copy" onPress={() => void copyDetails()} block /> : null}
+        <Button label={body.kind === 'note' ? syncText.discardNote : syncText.discardChange} icon="delete-outline" variant="ghost"
           accessibilityHint={savedAt ? saved : undefined} disabled={busy} onPress={onDiscard} block testID="attention-discard" />
       </View>
     </Animated.View>
@@ -164,45 +163,45 @@ export default function AttentionScreen() {
 
   async function retry(row: OutboxRow) {
     if (!await outbox.retry(row.id)) {
-      toast('This change is no longer ready to retry.', 'warning');
+      toast(syncText.alreadyRetried, 'warning');
       return;
     }
     await engine.refreshCounts();
     haptics.tap();
-    toast('Queued to send again', 'info');
+    toast(syncText.retryQueued, 'info');
     void engine.trigger('manual');
   }
 
   async function discard(row: OutboxRow) {
     const files = await outbox.discard(row.id);
     if (!files) {
-      toast('This change already left the review list.', 'warning');
+      toast(syncText.noLongerRefused, 'warning');
       return;
     }
     deleteFiles(files);
     invalidateFor(queryClient, [{ row }]);
     await engine.refreshCounts();
     haptics.warning();
-    toast('Change discarded');
+    toast(syncText.discarded);
   }
 
   return (
     <>
-      <TopBar title="Needs attention" onBack={backToProfile} />
+      <TopBar title={syncText.needsAttention} onBack={backToProfile} />
       <Screen topInset={false} contentStyle={styles.screen} footer={loaded && !attention.length ? (
-        <Button label="View sync status" size="large" block onPress={() => router.replace('/sync')} />
+        <Button label={syncText.viewStatus} size="large" block onPress={() => router.replace('/sync')} />
       ) : undefined}>
-        {!loaded ? <Loading label="Loading changes" /> : attention.length === 0 ? (
-          <DetailIntro title="Nothing to review" icon={rows.length ? 'cloud-upload-outline' : 'check-all'}
-            tone={rows.length ? 'brand' : 'verified'} message={rows.length === 0 ? 'Nothing is waiting to send.'
-              : rows.length === 1 ? '1 change hasn’t synced yet.' : `${rows.length} changes haven’t synced yet.`} />
+        {!loaded ? <Loading label={syncText.loading} /> : attention.length === 0 ? (
+          <DetailIntro title={syncText.nothingToReview} icon={rows.length ? 'cloud-upload-outline' : 'check-all'}
+            tone={rows.length ? 'brand' : 'verified'} message={rows.length === 0 ? syncText.nothingQueued
+              : syncText.notSynced(rows.length)} />
         ) : (
           <>
             <Text variant="body" tone="secondary">
-              The server could not accept these changes. They are still on this phone.
+              {syncText.refused}
             </Text>
             {!online && attention.some(row => canRetry(row, attention))
-              ? <Banner tone="offline">Connect to try again where available.</Banner> : null}
+              ? <Banner tone="offline">{syncText.reconnectRetry}</Banner> : null}
             {items.map(item => (
               <AttentionCard key={item.row.id} item={item} retry={canRetry(item.row, attention)}
                 selected={item.row.id === change} onRetry={() => retry(item.row)} onDiscard={() => setDiscarding(item)} />
@@ -212,13 +211,13 @@ export default function AttentionScreen() {
         <Sheet
           visible={discarding !== null}
           onClose={() => setDiscarding(null)}
-          title="Discard this change?"
+          title={syncText.confirmDiscard}
           subtitle={discarding && isNewJob(discarding.row) ? syncText.discardJob
-            : 'It is deleted from this phone, with any photo or recording attached. This cannot be undone.'}
+            : syncText.deleteAttachments}
           footer={
             <View style={styles.sheetActions}>
               <Button
-                label="Discard change"
+                label={syncText.discardChange}
                 variant="danger"
                 size="large"
                 block
@@ -231,7 +230,7 @@ export default function AttentionScreen() {
                 }}
                 testID="confirm-discard"
               />
-              <Button label="Keep it" variant="secondary" size="large" block onPress={() => setDiscarding(null)} />
+              <Button label={commonText.keep} variant="secondary" size="large" block onPress={() => setDiscarding(null)} />
             </View>
           }
         >

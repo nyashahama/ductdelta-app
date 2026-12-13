@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
+import { syncText } from '@/messages';
 import { refreshNetwork } from '@/offline/network';
 import { Button, useToast } from '@/ui';
 
@@ -19,9 +20,9 @@ export function CheckConnection() {
     const online = await refreshNetwork();
     setChecking(false);
     if (!focused.current || online) return;
-    if (online === null) toast('Couldn’t check the connection. Try again.', 'warning');
-    else toast('Still offline. Check Wi-Fi or mobile data.', 'info');
+    if (online === null) toast(syncText.connectionFailed, 'warning');
+    else toast(syncText.stillOffline, 'info');
   }
 
-  return <Button label="Check connection" size="large" block iconRight="refresh" loading={checking} onPress={check} />;
+  return <Button label={syncText.checkConnection} size="large" block iconRight="refresh" loading={checking} onPress={check} />;
 }
