@@ -52,8 +52,8 @@ function retryAfter(headers: Headers): number | null {
 }
 
 // WebKit can report a departing page as visible and even deliver a final
-// reconnect. Wait for a live frame before starting its reads. Cancelling
-// the query or reaching its deadline must still work in a suspended tab.
+// reconnect. Wait for a live frame before reads and replay of saved
+// changes. A suspended tab must still honour cancellation and deadlines.
 function nextPageFrame(signal: AbortSignal): Promise<void> {
   return new Promise(resolve => {
     const frame = requestAnimationFrame(() => {
@@ -130,7 +130,8 @@ export class ApiClient {
     options.signal?.addEventListener('abort', onAbort);
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? defaultTimeoutMs);
     try {
-      if (method === 'GET' && Platform.OS === 'web') {
+      const replay = method === 'POST' && path === '/v1/sync';
+      if (Platform.OS === 'web' && (method === 'GET' || replay)) {
         if (!controller.signal.aborted) await nextPageFrame(controller.signal);
         if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Request aborted');
         this.checkSession(token);

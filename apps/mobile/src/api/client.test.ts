@@ -144,15 +144,38 @@ describe('when the phone browser is leaving a visit', () => {
   });
   afterEach(() => { jest.restoreAllMocks(); });
 
-  it('starts the queued sync straight away and refreshes the workday when the page renders again', async () => {
-    const requests: string[] = [];
-    const { api } = setup(async url => { requests.push(new URL(url).pathname); return reply(200); });
-    const workday = api.request('GET', '/v1/jobs');
-    await api.request('POST', '/v1/sync');
-    expect(requests).toEqual(['/v1/sync']);
+  it.each([['GET', '/v1/jobs'], ['POST', '/v1/sync']] as const)(
+    'starts %s %s only when the page renders again and never delays direct writes',
+    async (method, path) => {
+      const requests: string[] = [];
+      const { api } = setup(async url => { requests.push(new URL(url).pathname); return reply(200); });
+      const waiting = api.request(method, path);
+      await api.request('POST', '/v1/auth/sign-out');
+      expect(requests).toEqual(['/v1/auth/sign-out']);
+      paint?.();
+      await waiting;
+      expect(requests).toEqual(['/v1/auth/sign-out', path]);
+    }
+  );
+
+  it('leaves a queued batch on the phone if the account changes while waiting for a frame', async () => {
+    const send = jest.fn(async () => reply(200));
+    const { api, switchSession, unauthorized } = setup(send);
+    const batch = api.request('POST', '/v1/sync', { body: { mutations: [] } });
+    switchSession();
     paint?.();
-    await workday;
-    expect(requests).toEqual(['/v1/sync', '/v1/jobs']);
+    await expect(batch).rejects.toMatchObject({ status: 401 });
+    expect(send).not.toHaveBeenCalled();
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it.each(['android', 'ios'] as const)('sends queued work on %s without waiting for a render', async os => {
+    jest.replaceProperty(Platform, 'OS', os);
+    const send = jest.fn(async () => reply(200));
+    const { api } = setup(send);
+    await api.request('POST', '/v1/sync');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
   });
 
   it('settles a cancelled refresh even if the page never paints again', async () => {

@@ -146,10 +146,12 @@ src/app/
   `X-App-Version: <semver from expo-constants>`, `X-Request-ID: <uuidv7>`, and
   `Idempotency-Key: <uuidv7>` on all non-entity mutating actions (`cancel`, `reopen`,
   `close`, `review`, `PATCH`).
-- **Browser reads:** wait for the next frame before starting a JSON read.
-  A reconnect can arrive as the page closes. Honour cancellation and the
-  request deadline during that wait, and check that the sign-in is still the
-  same before sending. Start writes, sync and native requests immediately.
+- **Browser navigation.** Wait for the next frame before a JSON read or
+  a sync batch. Save changes locally first. A reconnect can arrive as
+  the page closes. Keep the queue for the next page if the current one
+  goes away. Honour cancellation and the deadline during the wait and
+  recheck the sign-in before sending. Start other writes and all native
+  requests immediately.
 - **426 Upgrade Required:** global interceptor opens a blocking update screen linking to
   the App Store / Play Store listing; local unsynced outbox items are preserved untouched
   across app updates. When the API explicitly returns `upgrade_required`, remember
