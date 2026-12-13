@@ -83,4 +83,7 @@ export const commonText = {
   serialNumber: 'Serial number',
   site: 'Site',
   showSaved: (when: string) => `Showing the copy saved ${when}.`,
+  openSettings: 'Open Settings',
+  photos: 'Photos',
+  visitLog: 'Visit log',
 } as const;

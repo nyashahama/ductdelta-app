@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { defaultTimeoutMs, type ApiClient } from '@/api/client';
 import { useSession } from '@/auth/session';
 import { ZoomableImage } from '@/features/library/ZoomableImage';
+import { captureText, commonText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { fileExists, previewUri } from '@/offline/files';
 import { onlineNow, useOnline } from '@/offline/network';
@@ -75,12 +76,12 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
   if (failed) {
     return (
       <View style={styles.center}>
-        <Text align="center" accessibilityRole="alert">{online ? 'Could not open this photo.' : 'Reconnect to view this photo.'}</Text>
-        <Button label="Retry photo" icon="refresh" variant="secondary" disabled={!online} onPress={retry} />
+        <Text align="center" accessibilityRole="alert">{online ? captureText.photoFailed : captureText.reconnect}</Text>
+        <Button label={captureText.retryPhoto} icon="refresh" variant="secondary" disabled={!online} onPress={retry} />
       </View>
     );
   }
-  if (!source) return <View style={styles.center}><Loading label="Opening photo" /></View>;
+  if (!source) return <View style={styles.center}><Loading label={captureText.openingPhoto} /></View>;
   return (
     <ZoomableImage source={source} label={label} photo expanded onLoad={() => clearTimeout(timer.current)}
       onError={() => {
@@ -113,15 +114,15 @@ export function PhotoViewer({ entry, title, count = 1, close }: {
   const path = 'assetId' in entry
     ? `/v1/assets/${encodeURIComponent(entry.assetId)}/nameplate`
     : `/v1/sessions/${encodeURIComponent(entry.sessionId)}/events/${encodeURIComponent(entry.eventId)}/photos/${number}`;
-  const label = title + (multiple ? ` ${number} of ${count}` : '');
+  const label = title + (multiple ? ` ${commonText.position(number, count)}` : '');
   return (
     <GestureHandlerRootView style={styles.viewer}>
       <TopBar title={label} onBack={close} />
       <Screen scroll={false} topInset={false} contentStyle={styles.content} footer={
         <View style={styles.actions}>
-          {multiple ? <IconButton icon="chevron-left" label="Previous photo" tone="tinted" disabled={number === 1} onPress={() => setNumber(number - 1)} /> : null}
-          <Button label="Close photo" size="large" style={styles.close} onPress={close} />
-          {multiple ? <IconButton icon="chevron-right" label="Next photo" tone="tinted" disabled={number === count} onPress={() => setNumber(number + 1)} /> : null}
+          {multiple ? <IconButton icon="chevron-left" label={captureText.previous} tone="tinted" disabled={number === 1} onPress={() => setNumber(number - 1)} /> : null}
+          <Button label={captureText.closePhoto} size="large" style={styles.close} onPress={close} />
+          {multiple ? <IconButton icon="chevron-right" label={captureText.next} tone="tinted" disabled={number === count} onPress={() => setNumber(number + 1)} /> : null}
         </View>
       }>
         <Preview key={`${path}:${attempt}`} path={path} label={label}

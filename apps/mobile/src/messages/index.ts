@@ -1,4 +1,5 @@
 export { assetText } from './asset';
+export { captureText } from './capture';
 export { commonText } from './common';
 export { deviceText } from './device';
 export { draftText } from './draft';

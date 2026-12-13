@@ -7,6 +7,7 @@ import { ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, View } fr
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { captureText, commonText } from '@/messages';
 import { deleteFiles } from '@/offline/files';
 import { useAppActive } from '@/offline/appState';
 import { Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, space, Text, type IconName } from '@/ui';
@@ -75,7 +76,7 @@ function useCameraAccess(visible: boolean) {
 }
 
 /** Full-screen capture with a framing guide, torch and library fallback. */
-export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual: manual, manualLabel = 'Type it in', layout, onClose: close }: Props) {
+export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, onManual: manual, manualLabel = captureText.typeInstead, layout, onClose: close }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<PhotoCamera>(null);
   const focused = useIsFocused();
@@ -122,17 +123,17 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       }
       const result = await requestPermission();
       if (result && !result.granted) {
-        setError(Platform.OS === 'web' ? 'Enable camera access in the browser’s site settings or choose a photo.' :
-          'Camera access is off. You can still choose a photo.');
+        setError(Platform.OS === 'web' ? captureText.webPermission :
+          captureText.denied);
       }
     } catch {
-      setError('Could not open the camera. Choose a photo or check your camera settings.');
+      setError(captureText.openFailed);
     }
   }
 
   const nativeSettings = Platform.OS !== 'web' && permission?.canAskAgain === false;
   const permissionAction = (
-    <Button label={nativeSettings ? 'Open Settings' : 'Allow camera'} size="large" block
+    <Button label={nativeSettings ? commonText.openSettings : captureText.allow} size="large" block
       loading={waiting} onPress={() => void allow()} testID="allow-camera" />
   );
 
@@ -160,7 +161,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       else deleteFiles([photo.localUri]);
     } catch {
       if (selecting.current === attempt) {
-        setError(from === 'library' ? 'Couldn’t open this photo. Try another photo.' : 'Couldn’t save the photo. Try again or choose a photo.');
+        setError(from === 'library' ? captureText.chooseFailed : captureText.saveFailed);
         haptics.error();
       }
     } finally {
@@ -194,14 +195,14 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const topBar = (
     <View style={[styles.topBar, { paddingTop: topInset + space.sm }]}>
       {focused && (Platform.OS === 'android' ? <StatusBar hidden style="dark" /> : <StatusBar style="light" />)}
-      <IconButton icon={nameplate ? "arrow-left" : "close"} label="Close camera" tone="inverse" onPress={onClose} testID="camera-close" />
+      <IconButton icon={nameplate ? "arrow-left" : "close"} label={captureText.closeCamera} tone="inverse" onPress={onClose} testID="camera-close" />
       <Text variant="headline" tone="inverse" align="center" style={styles.title} chrome>
         {title}
       </Text>
       {nameplate ? (
-        <IconButton icon="help-circle-outline" label="Camera help" tone="inverse" onPress={() => setHelp((shown) => !shown)} />
+        <IconButton icon="help-circle-outline" label={captureText.help} tone="inverse" onPress={() => setHelp((shown) => !shown)} />
       ) : permission?.granted && Platform.OS !== 'web' ? (
-        <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />
+        <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? captureText.torchOff : captureText.torchOn} tone="inverse" onPress={() => setTorch((t) => !t)} />
       ) : (
         <View style={styles.spacer48} />
       )}
@@ -214,7 +215,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         {topBar}
         <View style={styles.center}>
           <ActivityIndicator color={color.text.inverse} />
-          <Text tone="inverse" align="center" accessibilityLiveRegion="polite">Checking camera access…</Text>
+          <Text tone="inverse" align="center" accessibilityLiveRegion="polite">{captureText.checkingPermission}</Text>
         </View>
       </View>
     );
@@ -224,7 +225,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     return (
       <View style={styles.nameplatePermissionRoot}>
         <View style={[styles.permissionHeader, { paddingTop: insets.top + space.sm }]}>
-          <IconButton icon="arrow-left" label="Close camera" onPress={onClose} testID="camera-close" />
+          <IconButton icon="arrow-left" label={captureText.closeCamera} onPress={onClose} testID="camera-close" />
           <Text variant="headline" align="center" style={styles.title} chrome>{title}</Text>
           <View style={styles.spacer48} />
         </View>
@@ -235,9 +236,9 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
           </>
         }>
           <View style={styles.permissionBadge}><Icon name="camera-outline" size={28} tint={color.action.primary} /></View>
-          <Text variant="display" accessibilityRole="header">{permission ? 'Allow camera access' : 'Couldn’t check camera access'}</Text>
-          <Text variant="body" tone="secondary">DuctDelta reads equipment labels with your camera. You can choose a photo or enter the details by hand.</Text>
-          <ListRow icon="image-multiple-outline" title="Choose a photo" onPress={() => void library()} />
+          <Text variant="display" accessibilityRole="header">{permission ? captureText.allowAccess : captureText.checkFailed}</Text>
+          <Text variant="body" tone="secondary">{captureText.explain}</Text>
+          <ListRow icon="image-multiple-outline" title={captureText.choose} onPress={() => void library()} />
           {error ? <Text variant="callout" tone="danger">{error}</Text> : null}
         </Screen>
       </View>
@@ -253,15 +254,15 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
             <Icon name="camera-outline" size={40} tint={color.text.inverse} />
           </View>
           <Text variant="title2" tone="inverse" align="center">
-            {permission ? 'Allow the camera' : 'Couldn’t check camera access'}
+            {permission ? captureText.allowCamera : captureText.checkFailed}
           </Text>
           <Text variant="body" tone="inverse" align="center" style={styles.soft}>
-            {detail ?? 'DuctDelta reads details from a photo so you do not have to type them.'}
+            {detail ?? captureText.typeLess}
           </Text>
           {error ? <Text variant="callout" tone="inverse" align="center">{error}</Text> : null}
           {permissionAction}
           <View style={styles.permissionLinks}>
-            <DarkAction icon="image-multiple-outline" label="Choose a photo" onPress={library} />
+            <DarkAction icon="image-multiple-outline" label={captureText.choose} onPress={library} />
             {manual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} /> : null}
           </View>
         </ScrollView>
@@ -304,14 +305,14 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
             {status === 'failed' || status === 'slow' ? (
               <>
                 <Text accessibilityLiveRegion="polite" tone="inverse" align="center">
-                  {status === 'failed' ? 'Camera unavailable' : 'Still waiting for a picture'}
+                  {status === 'failed' ? captureText.unavailable : captureText.waiting}
                 </Text>
-                <Button label="Try camera again" onPress={restart} />
+                <Button label={captureText.retry} onPress={restart} />
               </>
             ) : (
               <>
                 <ActivityIndicator color={color.text.inverse} />
-                <Text accessibilityLiveRegion="polite" tone="inverse" align="center">Opening camera…</Text>
+                <Text accessibilityLiveRegion="polite" tone="inverse" align="center">{captureText.opening}</Text>
               </>
             )}
           </View>
@@ -327,7 +328,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       disabled={busy || !ready}
       depth={0.92}
       accessibilityRole="button"
-      accessibilityLabel="Take photo"
+      accessibilityLabel={captureText.takePhoto}
       accessibilityState={{ disabled: busy || !ready, busy }}
       style={[styles.shutter, nameplate && styles.nameplateShutterRing]}
       testID="shutter"
@@ -342,12 +343,12 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         {topBar}
         <View style={styles.preview}>{preview}</View>
         <View style={[styles.nameplateControls, { paddingBottom: insets.bottom + space.md }]}>
-          <Text variant="subhead" tone="inverse" align="center" chrome>{error ?? (help ? 'Keep the camera close to the label and tilt it to avoid glare.' : hint)}</Text>
+          <Text variant="subhead" tone="inverse" align="center" chrome>{error ?? (help ? captureText.avoidGlare : hint)}</Text>
           <View style={styles.nameplateShutter}>
-            <IconButton icon="image-multiple-outline" label="Photos" tone="inverse" onPress={() => void library()} />
+            <IconButton icon="image-multiple-outline" label={commonText.photos} tone="inverse" onPress={() => void library()} />
             {shutter}
             {Platform.OS === 'web' ? <View style={styles.spacer48} /> :
-              <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? 'Turn torch off' : 'Turn torch on'} tone="inverse" onPress={() => setTorch((t) => !t)} />}
+              <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? captureText.torchOff : captureText.torchOn} tone="inverse" onPress={() => setTorch((t) => !t)} />}
           </View>
           {manual ? (
             <PressableScale style={styles.nameplateManual} accessibilityLabel={manualLabel} accessibilityRole="button" testID="manual-entry" onPress={onManual}>
@@ -368,7 +369,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       <View style={styles.preview}>{preview}</View>
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.lg }]}>
-        <DarkAction icon="image-multiple-outline" label="Photos" onPress={library} />
+        <DarkAction icon="image-multiple-outline" label={commonText.photos} onPress={library} />
         {shutter}
         {manual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} testID="manual-entry" /> : <View style={styles.actionSpace} />}
       </View>
