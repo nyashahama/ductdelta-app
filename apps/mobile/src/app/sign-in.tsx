@@ -6,6 +6,7 @@ import { ApiError, describeError, NetworkError } from '@/api/errors';
 import { normalizeEmail, useSession } from '@/auth/session';
 import { apiConfigured } from '@/config';
 import { CodeField } from '@/features/auth/CodeField';
+import { commonText, signInText } from '@/messages';
 import { Photo } from '@/ui/Photo';
 import { TopBar } from '@/ui/TopBar';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
@@ -20,7 +21,7 @@ type SignInError = { message: string; brief?: string };
 
 function requestError(error: unknown): SignInError {
   const message = describeError(error);
-  if (error instanceof NetworkError) return { message, brief: error.timedOut ? 'Timed out.' : 'No connection.' };
+  if (error instanceof NetworkError) return { message, brief: error.timedOut ? commonText.timedOut : commonText.noConnection };
   return { message };
 }
 
@@ -45,16 +46,16 @@ export default function SignIn() {
   const [verifyWait, setVerifyWait] = useRetryDelay(address);
 
   const reason = state.status === 'signedOut' ? state.reason : null;
-  const title = reason === 'serverChanged' ? 'Server changed' : reason === 'expired' ? 'Sign in again' : 'Welcome back';
+  const title = reason === 'serverChanged' ? signInText.serverChanged : reason === 'expired' ? signInText.again : signInText.welcome;
   const guidance = reason === 'serverChanged'
-    ? 'Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.'
-    : reason === 'expired' ? 'Your session ended. Sign in with the same account to continue your saved work.'
-      : 'Enter your work email to receive a sign-in code.';
+    ? signInText.restoreServer
+    : reason === 'expired' ? signInText.sessionEnded
+      : signInText.requestCode;
 
   async function sendCode() {
     if (submitting.current || cooldown) return;
     if (!emailPattern.test(address)) {
-      setError({ message: 'Enter the email address your company invited.', brief: 'Invalid email.' });
+      setError({ message: signInText.enterInvitedEmail, brief: signInText.invalidEmail });
       haptics.error();
       return;
     }
@@ -71,7 +72,7 @@ export default function SignIn() {
     } catch (e) {
       if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) {
         setCooldown(e.retryAfterSeconds);
-        setError({ message: 'Too many code requests.', brief: 'Too many tries.' });
+        setError({ message: signInText.requestLimit, brief: signInText.triesLimit });
       } else setError(requestError(e));
       haptics.error();
     } finally {
@@ -94,9 +95,9 @@ export default function SignIn() {
       const rejected = e instanceof ApiError && e.status === 401;
       if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) {
         setVerifyWait(e.retryAfterSeconds);
-        setError({ message: 'Too many attempts.' });
+        setError({ message: signInText.attemptLimit });
       } else if (rejected) {
-        setError({ message: 'Enter the newest code sent to the address above.', brief: 'Try the latest code.' });
+        setError({ message: signInText.rejected, brief: signInText.latest });
       } else setError(requestError(e));
       setRetry(!rejected);
       if (rejected) setCode('');
@@ -125,51 +126,57 @@ export default function SignIn() {
     return () => back.remove();
   }, [step, changeEmail]);
 
-  const verifyLabel = verifyWait ? 'Try again in ' + waitLabel(verifyWait) : retry ? 'Try sign-in again' : 'Verify & sign in';
+  const verifyLabel = verifyWait
+    ? commonText.retryIn(waitLabel(verifyWait))
+    : retry ? signInText.retry : signInText.verify;
   const codeInHeader = keyboardOpen || available < 540;
   const compactCode = step === 'code' && (codeInHeader || height < 700 || available < 640);
   const compactEmail = step === 'email' && available < (keyboardOpen ? 640 : 510);
   const fieldOnly = compactEmail && keyboardOpen && apiConfigured;
   const feedback = (step === 'email' ? fieldOnly : shortCode) && error?.brief ? error.brief : error?.message;
-  const resendLabel = !cooldown ? 'Send a new code' : (shortCode ? 'Resend in ' : 'Send a new code in ') + waitLabel(cooldown);
+  const resendIn = shortCode ? signInText.shortResendIn : signInText.resendIn;
+  const resendLabel = cooldown ? resendIn(waitLabel(cooldown)) : signInText.resend;
   const welcome = !artFailed && step === 'email' && (!reason || reason === 'signedOut') && apiConfigured && !keyboardOpen && !compactEmail;
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      {step === 'code' && <TopBar title={shortCode ? 'Email code' : codeInHeader ? 'Check your email' : 'Sign in'} backLabel={keyboardOpen ? 'Change email' : 'Back'} onBack={changeEmail} />}
+      {step === 'code' && (
+        <TopBar title={shortCode ? signInText.emailCode : codeInHeader ? signInText.checkEmail : signInText.title}
+          backLabel={keyboardOpen ? signInText.changeEmail : commonText.back} onBack={changeEmail} />
+      )}
       <ScrollView style={[styles.root, step === 'email' && !welcome && { marginTop: insets.top }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {welcome && <Photo kind="unit" onUnavailable={() => setArtFailed(true)} style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
         <View style={[styles.panel, (compactCode || compactEmail) && styles.compact, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : compactEmail ? 20 : 36 }]}>
           {step === 'email' ? <>
             {!keyboardOpen && <Wordmark />}
             {!fieldOnly && <Text variant={compactEmail ? 'title2' : 'display'} accessibilityRole="header">
-              {!apiConfigured ? 'Setup incomplete' : title}
+              {!apiConfigured ? signInText.setupIncomplete : title}
             </Text>}
             {!apiConfigured ? (
-              <Banner tone="danger" title="No server address">
-                This installation has no server address. Ask your administrator for a current build.
+              <Banner tone="danger" title={signInText.noServer}>
+                {signInText.updateBuild}
               </Banner>
             ) : <>
               {fieldOnly ? null : reason === 'unconfirmed' && !keyboardOpen ? (
-                <Banner tone="unverified" title="Signed out on this phone">
-                  The server could not confirm sign-out. Sign in again and check Signed-in devices in Profile.
+                <Banner tone="unverified" title={signInText.signedOutLocally}>
+                  {signInText.checkDevices}
                 </Banner>
               ) : <Text tone="secondary">{guidance}</Text>}
-              <TextField label="Work email" testID="email" value={email}
+              <TextField label={signInText.workEmail} testID="email" value={email}
                 onChangeText={(value) => { setEmail(value); setError(null); }}
                 onSubmitEditing={() => { if (!cooldown) void sendCode(); }}
-                placeholder={width / fontScale < 200 ? 'me@work.test' : 'you@company.com'} keyboardType="email-address" inputMode="email"
+                placeholder={width / fontScale < 200 ? signInText.shortPlaceholder : signInText.placeholder} keyboardType="email-address" inputMode="email"
                 textContentType="emailAddress" autoComplete="email" autoCapitalize="none" autoCorrect={false}
                 returnKeyType="send" editable={!busy} error={feedback} />
-              <Button label={cooldown ? 'Try again in ' + waitLabel(cooldown) : 'Send code'} size="large" block
+              <Button label={cooldown ? commonText.retryIn(waitLabel(cooldown)) : signInText.send} size="large" block
                 loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim() || !!cooldown} />
-              {!keyboardOpen && !compactEmail && <Text variant="subhead" align="center" tone="secondary">Use your company account.</Text>}
+              {!keyboardOpen && !compactEmail && <Text variant="subhead" align="center" tone="secondary">{signInText.companyAccount}</Text>}
             </>}
           </> : <>
             {!compactCode && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
-            {!codeInHeader && <Text variant={compactCode ? 'title1' : 'display'} accessibilityRole="header">Check your email</Text>}
+            {!codeInHeader && <Text variant={compactCode ? 'title1' : 'display'} accessibilityRole="header">{signInText.checkEmail}</Text>}
             <View style={{ gap: 3 }}>
               <Text variant="bodyStrong" selectable>{address}</Text>
-              {!codeInHeader && <Text tone="secondary">If that address has an account, a code is on its way.</Text>}
+              {!codeInHeader && <Text tone="secondary">{signInText.codeOnTheWay}</Text>}
             </View>
             <CodeField value={code} busy={busy} error={!!error} onChange={digits => {
               setCode(digits);
@@ -178,8 +185,8 @@ export default function SignIn() {
               if (digits.length === 6) void submit(digits);
             }} />
             {error ? <Text accessibilityLiveRegion="polite" tone="danger">{feedback}</Text>
-              : <Text tone="secondary">{shortCode ? 'Use within 10 min' : 'Enter the six digits within 10 minutes.'}</Text>}
-            {!keyboardOpen && <ListRow title="Change email" icon="square-edit-outline" onPress={busy ? undefined : changeEmail} />}
+              : <Text tone="secondary">{shortCode ? signInText.shortExpiry : signInText.expiry}</Text>}
+            {!keyboardOpen && <ListRow title={signInText.changeEmail} icon="square-edit-outline" onPress={busy ? undefined : changeEmail} />}
             {!keyboardOpen && <View style={{ flex: 1 }} />}
             {(!keyboardOpen || code.length === 6 || !!verifyWait) && (
               <Button label={verifyLabel} size="large" block

@@ -5,6 +5,12 @@ following Continuous Native Generation (CNG — never hand-editing `ios/` or `an
 and `apps/mobile/AGENTS.md`. All API types and runtime validation schemas are derived
 from [openapi.yaml](openapi.yaml) (`zod`).
 
+The English message catalogue lives in `apps/mobile/src/messages`. Screens
+import named sections from `@/messages`. Keep visible labels, screen reader
+prompts, errors and wait messages together there. Format complete messages
+with typed functions when values vary. Keep server content, stored values,
+route names and API codes independent of the words shown on screen.
+
 ## 1. Navigation tree (`apps/mobile/src/app/`)
 
 ```text
