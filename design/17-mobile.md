@@ -1422,7 +1422,10 @@ screens against a real server in Chromium. It is a verification target, not a pr
   sign in with an emailed code; identify a unit from a fake-camera nameplate; diagnose
   with a reading resumed after reload, correct it offline and again with the next
   check open. Require an answer to that check and use the latest reading in the
-  conclusion, handoff and saved report. Add a follow-up reading
+  conclusion, handoff and saved report. Drop a successful conclusion reply,
+  reopen Day with the replay held and confirm the same event ID appears
+  exactly once before and after the phone reports it synced. Reopen the
+  edited repair draft offline. Add a follow-up reading
   and copy the FSM summary; look up a fault code and zoom its page; read the unit's
   history; create a job and cancel another with no signal; settle the resulting conflict
   under Needs attention; check Profile and sign out. The scripted checkpoints are checked with axe

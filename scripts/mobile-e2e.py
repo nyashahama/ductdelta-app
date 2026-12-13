@@ -2673,20 +2673,52 @@ def field_day(page, context):
     assert work.evaluate("el => el.clientHeight + 1 >= el.scrollHeight"), "shorter repair still needs scrolling"
     expect(page.get_by_test_id("repair-draft-status")).to_contain_text("Draft saved")
     assert len(held) == 1
-    with page.expect_response(lambda r: r.url == base + "/v1/sync" and r.ok, timeout=WAIT):
+    original = held[0].request.post_data_json
+    [change] = original["mutations"]
+    assert change["path"] == f"/v1/sessions/{session_id}/conclusion"
+    event_id = change["body"]["event_id"]
+    committed = []
+
+    def lose_acceptance_reply(route):
+        # The server commits the decision, but the phone never gets the receipt.
+        committed.append(route.fetch())
+        route.abort("connectionreset")
+
+    page.route("**/v1/sync", lose_acceptance_reply, times=1)
+    with page.expect_request("**/v1/sync", timeout=WAIT) as retry:
         started = time.monotonic()
         held.pop().fulfill(status=503, headers={"Retry-After": "3"}, json={"code": "unavailable"})
         page.evaluate('window.dispatchEvent(new Event("visibilitychange"))')
     assert time.monotonic() - started >= 2.98, "foreground skipped the server’s sync wait"
-    _, updated = api("GET", f"/v1/sessions/{session_id}", token)
-    assert sum(e["kind"] == "conclusion_accepted" for e in updated["events"]) == 1
+    assert retry.value.post_data_json == original
+    assert retry.value.response() is None
+    [reply] = committed
+    [result] = reply.json()["results"]
+    assert reply.ok and result["id"] == change["id"] and 200 <= result["status"] < 300
+
+    def confirm_one_acceptance():
+        _, saved = api("GET", f"/v1/sessions/{session_id}", token)
+        assert [e["id"] for e in saved["events"] if e["kind"] == "conclusion_accepted"] == [event_id]
+
     expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")
-    assert not drafts, "replaced an open report when the acceptance synced"
+    assert not drafts, "requested a second draft while editing the report"
     page.remove_listener("request", watch_draft)
 
-    step("return from Day to the draft for the accepted conclusion")
-    page.goto(base + "/")
+    step("recover a lost acceptance receipt and return to the same repair draft from Day")
+    page.route("**/v1/sync", lambda route: held.append(route), times=1)
+    with page.expect_request("**/v1/sync", timeout=WAIT) as replay:
+        page.goto(base + "/")
+    assert replay.value.post_data_json == original
+    confirm_one_acceptance()
     expect(resume_report).to_contain_text("Resume repair draft", timeout=WAIT)
+    expect(page.get_by_test_id("sync-banner")).to_contain_text("Sending 1 change", timeout=WAIT)
+    shot(page, "14c-replaying-acceptance")
+    assert len(held) == 1
+    with page.expect_response(lambda r: r.url == base + "/v1/sync" and r.ok, timeout=WAIT):
+        held.pop().continue_()
+    # A response alone does not prove the local queue has reconciled.
+    expect(page.get_by_text("Synced", exact=True)).to_be_visible(timeout=WAIT)
+    confirm_one_acceptance()
     shot(page, "14c-guided-draft")
     context.set_offline(True)
     expect(page.get_by_text("Saved here", exact=True)).to_be_visible(timeout=WAIT)
