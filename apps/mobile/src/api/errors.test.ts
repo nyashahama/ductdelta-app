@@ -7,6 +7,13 @@ it('does not promise that an interrupted upload, login or read has been saved', 
   }
 });
 
+it('offers typing only for a speech outage', () => {
+  expect(describeError(new ApiError(503, { code: 'degraded', degraded_features: ['typed_input'] })))
+    .toBe('Voice transcription is unavailable. You can type instead.');
+  expect(describeError(new ApiError(503, { code: 'degraded', degraded_features: ['brain'] })))
+    .toBe('The assistant is unavailable right now.');
+});
+
 it('offers a retry for a temporary read failure but leaves missing or unauthorized records alone', () => {
   for (const status of [400, 401, 403, 404, 410, 422]) {
     expect(retryableRead(new ApiError(status, null))).toBe(false);

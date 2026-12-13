@@ -122,7 +122,9 @@ export function describeError(error: unknown): string {
     case 'storage_pressure':
       return 'The server cannot accept new files right now. Try again later.';
     case 'degraded':
-      return 'The assistant is unavailable right now.';
+      return error.problem?.degraded_features?.includes('typed_input')
+        ? 'Voice transcription is unavailable. You can type instead.'
+        : 'The assistant is unavailable right now.';
     case 'dependency_failed':
       return 'An earlier change this depends on was not accepted.';
     default:

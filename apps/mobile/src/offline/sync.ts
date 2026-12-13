@@ -315,7 +315,7 @@ export class SyncEngine {
     return this.running;
   }
 
-  private backoff(error: unknown): void {
+  private backoff(error: unknown, message = describeError(error)): void {
     if (this.paused) return;
     const now = this.now();
     const requested = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
@@ -323,7 +323,7 @@ export class SyncEngine {
     this.set({
       phase: 'backoff', nextAttemptAt: now + delay,
       retryAllowedAt: requested > 0 ? now + requested : null,
-      lastError: describeError(error),
+      lastError: message,
     });
     this.resolveAllQueued('retrying');
     this.scheduleRetry(delay);
@@ -407,7 +407,10 @@ export class SyncEngine {
           return 'stop';
         }
         if (transient(error)) {
-          this.backoff(error);
+          const interrupted = attachment.kind === 'photo'
+            ? 'Photo upload interrupted. The photo is saved on this phone.'
+            : 'Recording upload interrupted. The recording is saved on this phone.';
+          this.backoff(error, error instanceof NetworkError ? interrupted : undefined);
           return 'stop';
         }
         const row = batch.find((r) => r.id === attachment.mutation_id);
@@ -483,7 +486,8 @@ export class SyncEngine {
         await outbox.retryLater([row.id], result.status, describeError(error));
         this.resolve(row.id, { state: 'queued', reason: 'retrying' });
         retry = true;
-        retryError = error;
+        // A dependent 424 must not hide the reason the first change was delayed.
+        retryError ??= error;
       } else {
         const error = new ApiError(result.status, result.problem ?? null);
         await this.reject(row, result.status, result.problem ?? null, describeError(error));

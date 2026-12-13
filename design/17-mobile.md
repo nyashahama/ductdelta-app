@@ -481,6 +481,9 @@ stateDiagram-v2
      `503` can mean the check is still running or the provider failed. Retry
      with the same event ID. Even without a step answer, a sync response
      acknowledges other committed items while returning `503` for audio.
+     When the server offers typed input, explain that transcription is
+     unavailable and the technician can type instead. Show the first error
+     ahead of any later change that depends on it.
      A technician can type a note or end the visit while speech is down.
      If that session can no longer transcribe the clip, its receipt includes
      `transcript_status: unavailable`. A completed transcript stays available
@@ -1133,6 +1136,9 @@ The next action leads to a missing
 manufacturer, model or site before offering to save the equipment.
 An attachment missing from the phone needs review and a new capture.
 Only a successful upload response permits the change to continue.
+If a queued photo or recording upload loses its connection, name the
+interrupted upload and confirm the copy on this phone. Reserve that
+assurance for files already saved with their change.
 
 The site and unit pickers search the full directory online and can load the
 next 50 results. When showing saved choices, search the whole saved

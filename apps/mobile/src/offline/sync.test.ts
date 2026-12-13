@@ -419,6 +419,58 @@ describe('SyncEngine', () => {
     expect(released).toEqual(['file:///p.jpg']);
   });
 
+  it.each(['photo', 'audio'] as const)('keeps %s available when storage cannot be reached', async kind => {
+    const { outbox } = await setup();
+    const t = transport();
+    jest.spyOn(t, 'put').mockRejectedValueOnce(new NetworkError('private storage URL'));
+    const { e, released } = engine(outbox, t);
+    const m = mutation({
+      body: { key: 'local://media' },
+      attachments: [{ localRef: 'local://media', kind, contentType: kind === 'photo' ? 'image/jpeg' : 'audio/mp4',
+        localUri: 'file:///media', bytes: 9 }],
+    });
+    await expect(e.submit(m)).resolves.toEqual({ state: 'queued', reason: 'retrying' });
+    expect(e.snapshot().lastError).toBe(kind === 'photo'
+      ? 'Photo upload interrupted. The photo is saved on this phone.'
+      : 'Recording upload interrupted. The recording is saved on this phone.');
+    expect(released).toEqual([]);
+    expect(t.batches).toEqual([]);
+    await e.trigger('manual');
+    expect(t.batches[0]?.[0]).toMatchObject({ id: m.id, body: { key: 't/1/uploads/2.jpg' } });
+    expect(released).toEqual(['file:///media']);
+    expect(e.snapshot()).toMatchObject({ phase: 'idle', pending: 0, lastError: null });
+  });
+
+  it('confirms later notes while speech is unavailable and retries the same audio without a second upload', async () => {
+    const { outbox } = await setup();
+    const voice = mutation({
+      path: '/v1/sessions/session/events',
+      body: { kind: 'audio', payload: { key: 'local://voice' } },
+      attachments: [{ localRef: 'local://voice', kind: 'audio', contentType: 'audio/mp4', localUri: 'file:///clip', bytes: 9 }],
+    });
+    const note = mutation({ path: voice.path, resourceId: voice.resourceId, body: { kind: 'note', payload: { text: 'Outside' } } });
+    let closed = false;
+    const t = transport(m => {
+      if (m.id === note.id) return { id: m.id, status: 201 };
+      if (!closed) return { id: m.id, status: 503, problem: { code: 'degraded', degraded_features: ['typed_input'] } };
+      return { id: m.id, status: 200, body: { transcript_status: 'unavailable' } };
+    });
+    const { e, released, applied } = engine(outbox, t);
+    await outbox.enqueue(voice);
+    await outbox.enqueue(note);
+    await e.trigger('online');
+    expect(e.snapshot()).toMatchObject({ pending: 1, phase: 'backoff', lastError: 'Voice transcription is unavailable. You can type instead.' });
+    expect(applied).toEqual([note.id]);
+    expect(released).toEqual([]);
+    closed = true;
+    await e.trigger('manual');
+    expect(t.puts).toEqual(['file:///clip']);
+    expect(t.batches[1]).toEqual([t.batches[0]![0]]);
+    expect(released).toEqual(['file:///clip']);
+    expect(applied).toEqual([note.id, voice.id]);
+    expect(e.snapshot()).toMatchObject({ pending: 0, phase: 'idle', lastError: null });
+  });
+
   it('holds a refused mutation for review and keeps the rest moving', async () => {
     const { outbox } = await setup();
     const bad = mutation();
@@ -518,13 +570,15 @@ describe('SyncEngine', () => {
     const { outbox } = await setup();
     const job = mutation();
     const change = mutation({ resourceId: job.resourceId });
-    const t = transport(m => m.id === job.id ? { id: m.id, status: 429 } : { id: m.id, status: 424 });
+    const t = transport(m => m.id === job.id
+      ? { id: m.id, status: 429, problem: { code: 'rate_limited' } }
+      : { id: m.id, status: 424, problem: { code: 'dependency_failed' } });
     const { e } = engine(outbox, t);
     await outbox.enqueue(job);
     await outbox.enqueue(change);
     await e.trigger('start');
     expect(await outbox.status()).toEqual({ pending: 2, needsAttention: 0, lastSyncedAt: null });
-    expect(e.snapshot().phase).toBe('backoff');
+    expect(e.snapshot()).toMatchObject({ phase: 'backoff', lastError: 'Too many attempts. Wait a few minutes and try again.' });
   });
 
   it('recovers an interrupted reconciliation without waiting for the phone to restart', async () => {
