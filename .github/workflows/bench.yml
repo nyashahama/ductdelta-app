@@ -16,7 +16,7 @@ jobs:
       PG_BINDIR: /usr/lib/postgresql/18/bin
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Install PostgreSQL 18 and certified pgvector (no default cluster)
