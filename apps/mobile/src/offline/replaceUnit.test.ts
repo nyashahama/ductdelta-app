@@ -9,6 +9,9 @@ import { Outbox, type Submission } from './outbox';
 import { reviewUnit } from './replaceUnit';
 import { SyncEngine } from './sync';
 
+const mockExists = jest.fn();
+jest.mock('./files', () => ({ fileExists: (uri: string) => mockExists(uri) }));
+
 const job: JobDetail = {
   id: 'visit', version: 3, assigned_to: 'tech', status: 'open', opened_at: '2026-12-12T08:30:00Z',
 };
@@ -102,6 +105,50 @@ async function failedScan(withReport: boolean) {
   await outbox.needsAttention('setup', 404, { code: 'upload_not_found' }, 'Unavailable');
   return { store, outbox };
 }
+
+const confirmedLabel = { creation: 'setup', link: 'select' };
+
+it('removes only a confirmed missing label while keeping the original unit, link and report', async () => {
+  const { outbox, store } = await failedScan(true);
+  const omit = { withoutPhoto: { ...confirmedLabel, report: 'close' } };
+  const original = await outbox.all();
+  mockExists.mockReturnValue(true);
+  expect(await outbox.retry('setup', omit)).toBe(false);
+  expect(mockExists).toHaveBeenCalledWith(photo.localUri);
+  mockExists.mockReturnValue(false);
+  expect(await new Outbox(store, 'other').retry('setup', omit)).toBe(false);
+  expect(await outbox.retry('select', omit)).toBe(false);
+  expect(await outbox.retry('setup', { withoutPhoto: confirmedLabel })).toBe(false);
+  expect(await outbox.retry('setup', { withoutPhoto: { ...omit.withoutPhoto, link: 'other' } })).toBe(false);
+  expect(await outbox.all()).toEqual(original);
+  expect(await outbox.retry('setup', omit)).toBe(true);
+  expect(await outbox.retry('setup', omit)).toBe(false);
+  expect(await outbox.attachments(['setup'])).toEqual([]);
+  const rows = await outbox.pending(5);
+  expect(rows.map(row => row.id)).toEqual(['setup', 'select', 'close']);
+  expect(JSON.parse(rows[0]!.body_json)).toEqual({ ...JSON.parse(original[0]!.body_json), nameplate_photo_key: null });
+  expect(rows[1]).toMatchObject({ body_json: original[1]!.body_json, if_match: '"3"', idempotency_key: 'select' });
+  expect(rows[2]?.body_json).toBe(original[2]!.body_json);
+});
+
+it('can save a reviewed older scan with no remaining local attachment', async () => {
+  const { outbox, store } = await failedScan(false);
+  await store.db.runAsync('DELETE FROM local_attachments WHERE mutation_id = ?', ['setup']);
+  await outbox.needsAttention('setup', 410, { code: 'file_missing' }, 'No file');
+  expect(await outbox.retry('setup', { withoutPhoto: confirmedLabel })).toBe(true);
+  expect(JSON.parse((await outbox.get('setup'))!.body_json)).toMatchObject({ serial: 'Ac23', nameplate_photo_key: null });
+  expect((await outbox.pending(5)).map(row => row.id)).toEqual(['setup', 'select']);
+});
+
+it('never strips evidence for a different refusal or a changed attachment', async () => {
+  const { outbox, store } = await failedScan(false);
+  mockExists.mockReturnValue(false);
+  await store.db.runAsync('UPDATE local_attachments SET uploaded_key = ? WHERE mutation_id = ?', ['different', 'setup']);
+  expect(await outbox.retry('setup', { withoutPhoto: confirmedLabel })).toBe(false);
+  await outbox.needsAttention('setup', 404, { code: 'not_found' }, 'No access');
+  expect(await outbox.retry('setup', { withoutPhoto: confirmedLabel })).toBe(false);
+  expect(await outbox.attachments(['setup'])).toHaveLength(1);
+});
 
 it('opens the retained label only for its owner and the failed upload', async () => {
   const { store, outbox } = await failedScan(false);

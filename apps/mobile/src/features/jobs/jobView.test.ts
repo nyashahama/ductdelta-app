@@ -47,6 +47,7 @@ it('offers the saved nameplate for review only on the matching unassigned job', 
   const selected = (change: OutboxRow, assignment: OutboxRow, job: JobDetail = server) =>
     jobView(jobId, job, [change, assignment])?.refusedNameplate;
   expect(selected(plate, link)).toBe(plate.id);
+  expect(selected({ ...plate, last_status_code: 410, last_error: 'file_missing: No file' }, link)).toBe(plate.id);
   expect(selected(plate, { ...link, resource_id: 'other' })).toBeUndefined();
   expect(selected(plate, { ...link, body_json: '{"asset_id":"other"}' })).toBeUndefined();
   expect(selected(plate, { ...link, if_match: '"2"' })).toBeUndefined();

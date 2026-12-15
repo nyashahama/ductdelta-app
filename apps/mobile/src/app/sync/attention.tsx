@@ -17,6 +17,7 @@ import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import type { OutboxRow } from '@/offline/outbox';
+import type { UnitReplacement } from '@/offline/replaceUnit';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, haptics, Icon, Loading, radius, Screen, Sheet, space, Text, useToast } from '@/ui';
 import { TopBar } from '@/ui/TopBar';
@@ -42,11 +43,35 @@ function Details({ title, fields }: { title: string; fields: [string, string][] 
   );
 }
 
+function SaveWithoutPhoto({ unit, fields, disabled, save }: {
+  unit: UnitReplacement;
+  fields: [string, string][];
+  disabled: boolean;
+  save: (unit: UnitReplacement) => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const cancel = () => setConfirm(false);
+  return <>
+    <Button label={syncText.withoutPhoto} block disabled={disabled} onPress={() => setConfirm(true)} />
+    <Sheet visible={confirm} title={syncText.confirmWithoutPhoto} onClose={cancel}
+      subtitle={syncText.withoutPhotoHint} footer={
+        <View style={styles.sheetActions}>
+          <Button label={syncText.withoutPhoto} size="large" block disabled={disabled}
+            testID="confirm-without-photo" onPress={() => { cancel(); save(unit); }} />
+          <Button label={commonText.cancel} variant="secondary" size="large" block onPress={cancel} />
+        </View>
+      }>
+      {unit.report && <Text variant="bodyStrong">{syncText.withoutPhotoReport}</Text>}
+      <Details title={syncText.yourChange} fields={fields} />
+    </Sheet>
+  </>;
+}
+
 function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   item: DisplayChange;
   selected: boolean;
   retry: boolean;
-  onRetry: () => Promise<void>;
+  onRetry: (withoutPhoto?: UnitReplacement) => Promise<void>;
   onDiscard: () => void;
 }) {
   const { row, label, savedAt } = item;
@@ -60,20 +85,23 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   const conflict = repairConflict(row);
   const showPlate = !!item.nameplate && !dependent && row.last_status_code === 404;
   const { photo } = useRefusedLabel(row, showPlate);
+  const missing = item.nameplate && !dependent && (row.last_status_code === 410 || photo === null);
   const job = item.unit || item.heldSerial || conflict ? row.resource_id : cancellationJob(row);
   const jobButton = job ? <Button label={commonText.viewJob} iconRight="arrow-right" block
     onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: job } })} /> : null;
-  const problem = item.heldSerial ? syncText.reportNeedsUnit(item.heldSerial)
+  const problem = missing ? syncText.missingLabel
+    : item.heldSerial ? syncText.reportNeedsUnit(item.heldSerial)
     : item.nameplate ? dependent ? syncText.waitingForLabel : describeProblem(row)
     : item.unit ? dependent ? syncText.unitHeld : syncText.unitDuplicate : describeProblem(row);
   const heldReport = item.unit?.report;
-  const said = serverMessage(row.last_error);
-  const body = changeForDisplay(row);
+  const said = missing ? null : serverMessage(row.last_error);
+  const change = changeForDisplay(row);
+  const body = missing ? { ...change, nameplate_photo_key: null } : change;
   const endNote = row.path.endsWith('/abandon') && typeof body.note === 'string' && body.note.trim() ? body.note : null;
   const note = body.kind === 'note' ? label.detail : endNote;
   const correction = body.kind === 'correction' && row.path === `/v1/sessions/${row.resource_id}/events` ? label.detail : null;
   const report = row.path.endsWith('/close') ? reportFields(body.fix_record, dateTime) : [];
-  const yours = open ? (report.length ? report : readableFields(body, dateTime)) : [];
+  const yours = open || missing ? (report.length ? report : readableFields(body, dateTime)) : [];
 
   async function copyDetails() {
     const text = note ?? correction ?? report.map(([label, value]) => `${label}: ${value}`).join('\n');
@@ -86,12 +114,15 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
       toast(failed, 'warning');
     }
   }
-  const retryButton = retry ? (
+  function send(withoutPhoto?: UnitReplacement) {
+    if (busy || !online) return;
+    setBusy(true);
+    void onRetry(withoutPhoto).catch((error: unknown) => toast(describeError(error), 'warning')).finally(() => setBusy(false));
+  }
+
+  const retryButton = retry && !missing ? (
     <Button label={commonText.tryAgain} icon="refresh" loading={busy} disabled={!online} block testID="attention-retry"
-      onPress={() => {
-        setBusy(true);
-        void onRetry().catch((error: unknown) => toast(describeError(error), 'warning')).finally(() => setBusy(false));
-      }} />
+      onPress={() => send()} />
   ) : null;
   const theirs = !open ? [] : conflict ? reportFields(conflict.confirmed, dateTime) : readableFields(serverCopy(row), dateTime);
   return (
@@ -112,9 +143,10 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
         </View>
       </View>
       <Text variant="body">{problem}</Text>
-      {showPlate && (photo ? <NameplatePhoto uri={photo} closeLabel={captureText.closePhoto} />
-        : photo === null ? <Banner tone="unverified">{syncText.noLabelPhoto}</Banner> : <Loading label={syncText.openingLabel} />)}
-      {showPlate && retryButton}
+      {showPlate && photo === undefined && <Loading label={syncText.openingLabel} />}
+      {photo && <NameplatePhoto uri={photo} closeLabel={captureText.closePhoto} />}
+      {photo && retryButton}
+      {missing && item.unit && <SaveWithoutPhoto unit={item.unit} fields={yours} disabled={busy || !online} save={send} />}
       <Button
         label={open ? commonText.hideDetails : commonText.showDetails}
         iconRight={open ? 'chevron-up' : 'chevron-down'}
@@ -178,9 +210,9 @@ export default function AttentionScreen() {
   const ordered = first ? [...items].sort((a, b) => Number(b.row.id === first) - Number(a.row.id === first)) : items;
   if (failed) return <StorageUnavailable retry={retryStorage} />;
 
-  async function retry(row: OutboxRow) {
-    if (!await outbox.retry(row.id)) {
-      toast(syncText.alreadyRetried, 'warning');
+  async function retry(row: OutboxRow, withoutPhoto?: UnitReplacement) {
+    if (!await outbox.retry(row.id, withoutPhoto ? { withoutPhoto } : undefined)) {
+      toast(withoutPhoto ? syncText.photoChanged : syncText.alreadyRetried, 'warning');
       return;
     }
     await engine.refreshCounts();
@@ -219,11 +251,11 @@ export default function AttentionScreen() {
           <>
             {!items.every(item => item.nameplate) &&
               <Text variant="body" tone="secondary">{syncText.refused}</Text>}
-            {!online && attention.some(row => canRetry(row, attention))
+            {!online && items.some(item => item.nameplate || canRetry(item.row, attention))
               ? <Banner tone="offline">{syncText.reconnectRetry}</Banner> : null}
             {ordered.map(item => (
               <AttentionCard key={item.row.id} item={item} retry={canRetry(item.row, attention)}
-                selected={item.row.id === first} onRetry={() => retry(item.row)} onDiscard={() => setDiscarding(item)} />
+                selected={item.row.id === first} onRetry={withoutPhoto => retry(item.row, withoutPhoto)} onDiscard={() => setDiscarding(item)} />
             ))}
           </>
         )}

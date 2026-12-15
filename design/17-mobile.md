@@ -531,6 +531,15 @@ stateDiagram-v2
      from either change. Discard the unsent unit and its exact link
      together only after confirmation. Protect a dependent repair report
      until the technician reviews it separately.
+   - Older phones can have reviewed nameplate details without the original
+     file. If a refused nameplate has no local copy, offer **Save without
+     photo** in place of retry. Show all unit details and identify any
+     waiting report. Require a separate confirmation. Recheck the owner,
+     missing file, exact unit, link and held report in the retry transaction.
+     Omit only the missing nameplate. The unit still goes through the usual
+     manual-entry checks and the job keeps its version precondition.
+     Cancelling leaves all changes untouched. Never omit a visit observation
+     or an available file through this action.
    - `5xx`, `408`, `429`, incomplete reply or network timeout: reset `status = 'pending'`,
      increment `attempts` and enter `Backoff` (`min(2^attempts, 60)` seconds with ±20% jitter).
      A subsequent `424` on that resource waits for the same retry. Retrying a rejected

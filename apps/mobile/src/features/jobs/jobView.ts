@@ -130,7 +130,7 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
   const rejectedChange = !server && creation?.status === 'needs_attention' ? creation.id : undefined;
   return {
     job, local: !server, rejectedChange, refusedReport: refusedReport(job, rows), refusedCancellation,
-    refusedNameplate: plate?.expired && plate.link.if_match === `"${job.version}"` ? plate.create.id : undefined,
+    refusedNameplate: plate && plate.link.if_match === `"${job.version}"` ? plate.create.id : undefined,
     pendingAsset, pendingClose, pendingCancel, pendingAbandon, offlineCopy: server?._offline?.savedAt ?? null,
   };
 }

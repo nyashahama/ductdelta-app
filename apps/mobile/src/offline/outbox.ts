@@ -7,6 +7,7 @@ import { errorText, syncText } from '@/messages';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
 import { refusedNameplate } from './duplicateUnit';
+import { fileExists } from './files';
 import { prepareUnitReplacement, reviewUnit, type UnitReplacement } from './replaceUnit';
 import { newJobDraftKey, siteDraftKey, type SiteChoice } from './siteDrafts';
 import { workOwner } from './workOwner';
@@ -324,8 +325,29 @@ export class Outbox {
     ));
   }
 
+  /** A missing file can only be omitted from the exact reviewed unit.
+   * Recheck the queue and the file under the same lock as the retry. */
+  private async omitMissingPhoto(db: SqlDatabase, job: string, id: string, reviewed: UnitReplacement) {
+    const rows = await db.getAllAsync<OutboxRow>(
+      'SELECT * FROM outbox_mutations WHERE user_id = ? AND resource_id = ?', [this.owner, job],
+    );
+    const pair = refusedNameplate(job, rows);
+    if (!pair || pair.create.id !== id || reviewed.creation !== id || pair.link.id !== reviewed.link ||
+        pair.ids.report !== reviewed.report || pair.later.length !== (reviewed.report ? 1 : 0)) return false;
+    const files = await db.getAllAsync<AttachmentRow>('SELECT * FROM local_attachments WHERE mutation_id = ?', [id]);
+    const [file] = files;
+    if (files.length > 1 || (file && (file.kind !== 'photo' || fileExists(file.local_uri) ||
+        (file.uploaded_key ?? file.local_ref) !== pair.entered.nameplate_photo_key))) return false;
+    if (file) await db.runAsync('DELETE FROM local_attachments WHERE mutation_id = ? AND local_ref = ?', [id, file.local_ref]);
+    await db.runAsync(
+      `UPDATE outbox_mutations SET body_json = json_set(body_json, '$.nameplate_photo_key', NULL)
+       WHERE user_id = ? AND id = ?`, [this.owner, id],
+    );
+    return true;
+  }
+
   /** Requeues a rejected mutation and the later ones that failed because of it. */
-  async retry(id: string): Promise<boolean> {
+  async retry(id: string, options?: { withoutPhoto: UnitReplacement }): Promise<boolean> {
     return this.store.transaction(async (db) => {
       if (!await ownsData(db, this.userId)) return false;
       const row = await db.getFirstAsync<Pick<OutboxRow, 'seq' | 'resource_id' | 'last_status_code'>>(
@@ -333,6 +355,7 @@ export class Outbox {
          WHERE user_id = ? AND id = ? AND status = 'needs_attention'`, [this.owner, id],
       );
       if (!row) return false;
+      if (options && !await this.omitMissingPhoto(db, row.resource_id, id, options.withoutPhoto)) return false;
       const rejected = `FROM outbox_mutations WHERE user_id = ? AND resource_id = ? AND status = 'needs_attention'`;
       const params = [this.owner, row.resource_id, row.seq];
       if (row.last_status_code === 424 && await db.getFirstAsync(`SELECT 1 ${rejected} AND seq < ?`, params)) return false;

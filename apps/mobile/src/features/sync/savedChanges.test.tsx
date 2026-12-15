@@ -21,7 +21,7 @@ jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useT
 jest.mock('expo-clipboard', () => ({ setStringAsync: (message: string) => mockCopy(message) }));
 
 const mockLabel = jest.fn();
-const mockOutbox = { refusedLabel: mockLabel };
+const mockOutbox = { refusedLabel: mockLabel, retry: jest.fn() };
 jest.mock('@/offline/files', () => ({ fileExists: () => true, previewUri: (file: string) => file }));
 jest.mock('@/features/assets/NameplatePhoto', () => ({
   NameplatePhoto: ({ uri }: { uri: string }) => {
@@ -31,7 +31,7 @@ jest.mock('@/features/assets/NameplatePhoto', () => ({
 }));
 const mockRetry = jest.fn();
 const mockRows = jest.fn();
-const mockEngine = { refreshCounts: jest.fn(async () => false) };
+const mockEngine = { refreshCounts: jest.fn(async () => false), trigger: jest.fn() };
 const mockDraftCount = jest.fn();
 const mockSiteDrafts = jest.fn();
 const mockDrafts = jest.fn();
@@ -73,6 +73,8 @@ beforeEach(() => {
   mockOnline.mockReturnValue(true);
   mockChange.mockReset();
   mockLabel.mockReset();
+  mockOutbox.retry.mockReset();
+  mockEngine.trigger.mockReset();
   mockRetry.mockReset();
   mockEngine.refreshCounts.mockClear();
   mockDraftCount.mockReset().mockResolvedValue(0);
@@ -582,6 +584,31 @@ const expiredLabel = {
   last_status_code: 404, server_current: null,
   body_json: JSON.stringify({ ...JSON.parse(unitConflict.body_json), nameplate_photo_key: 'local://private' }),
 };
+
+it.each([404, 410])('confirms saving without a lost photo after a %i and keeps the typed details on cancel', async status => {
+  mockLabel.mockResolvedValue(null);
+  const unit = status === 410 ? { ...expiredLabel, last_status_code: status, last_error: 'file_missing: Missing file' } : expiredLabel;
+  mockRows.mockReturnValue({ rows: [heldLink, unit], loaded: true, failed: false });
+  mockOutbox.retry.mockResolvedValue(true);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  const card = within(screen.getByTestId('attention-setup'));
+  const save = await card.findByRole('button', { name: 'Save without photo' });
+  expect(card.queryByTestId('attention-retry')).toBeNull();
+  expect(card.queryByText(/try again to send/i)).toBeNull();
+  await fireEvent.press(save);
+  const confirmation = screen.getByTestId('confirm-without-photo');
+  expect(confirmation).toBeVisible();
+  expect(screen.getByText(/link the unit to the job/i)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(mockOutbox.retry).not.toHaveBeenCalled();
+  expect(card.getByText(/Ac12/)).toBeVisible();
+  await fireEvent.press(save);
+  await fireEvent.press(screen.getByTestId('confirm-without-photo'));
+  await waitFor(() => expect(mockOutbox.retry).toHaveBeenCalledWith('setup', {
+    withoutPhoto: { creation: 'setup', link: 'link' },
+  }));
+  expect(mockEngine.trigger).toHaveBeenCalledWith('manual');
+});
 
 it('opens the missing photo first when the save directs the technician to the blocked link', async () => {
   mockChange.mockReturnValue(heldLink.id);
