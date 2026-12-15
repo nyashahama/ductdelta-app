@@ -160,16 +160,19 @@ export class Outbox {
 
   // Keep a photo readable through upload, until the visit acknowledges it.
   // Never trust a file path or storage key from the rendered event.
-  visitPhoto(sessionId: string, eventId: string): Promise<string | null> {
+  visitPhoto(sessionId: string, eventId: string, source: 'queued' | 'expired' = 'queued'): Promise<string | null> {
     return this.store.write(async db => {
       if (!await ownsData(db, this.userId)) return null;
       const row = await db.getFirstAsync<{ local_uri: string }>(
         `SELECT a.local_uri FROM local_attachments a JOIN outbox_mutations m ON a.mutation_id = m.id
          WHERE m.user_id = ? AND m.resource_id = ? AND m.id = ? AND m.method = 'POST' AND m.path = ?
-           AND m.status IN ('pending', 'syncing') AND a.kind = 'photo'
+           AND a.kind = 'photo'
+           AND ((? = 'queued' AND m.status IN ('pending', 'syncing'))
+             OR (? = 'expired' AND m.status = 'needs_attention' AND m.last_status_code = 404
+                 AND m.last_error GLOB 'upload_not_found:*' AND a.uploaded_key IS NULL))
            AND json_extract(m.body_json, '$.id') = m.id AND json_extract(m.body_json, '$.kind') = 'photo'
            AND json_extract(m.body_json, '$.payload.key') = coalesce(a.uploaded_key, a.local_ref)`,
-        [this.owner, sessionId, eventId, `/v1/sessions/${sessionId}/events`],
+        [this.owner, sessionId, eventId, `/v1/sessions/${sessionId}/events`, source, source],
       );
       return row?.local_uri ?? null;
     });

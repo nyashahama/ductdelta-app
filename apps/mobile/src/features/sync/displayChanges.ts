@@ -2,7 +2,7 @@ import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { commonText } from '@/messages';
 import { refusedNameplate } from '@/offline/duplicateUnit';
 import { reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
-import { parseBody, type OutboxRow } from '@/offline/outbox';
+import { localRefPrefix, parseBody, type OutboxRow } from '@/offline/outbox';
 import { useWorkTime } from '@/ui/useWorkTime';
 import { distinctVisitTimes } from '@/ui/workTime';
 
@@ -16,7 +16,17 @@ export type DisplayChange = {
   unit?: UnitReplacement;
   nameplate?: boolean;
   heldSerial?: string;
+  photo?: 'step' | 'visit';
 };
+
+function expiredPhoto(row: OutboxRow): DisplayChange['photo'] {
+  if (row.status !== 'needs_attention' || row.last_status_code !== 404 || !row.last_error?.startsWith('upload_not_found:') ||
+      row.method !== 'POST' || !row.resource_id || row.path !== `/v1/sessions/${row.resource_id}/events`) return;
+  const { id, kind, payload } = parseBody(row);
+  if (id !== row.id || kind !== 'photo' || !payload || typeof payload !== 'object' ||
+      !('key' in payload) || typeof payload.key !== 'string' || !payload.key.startsWith(localRefPrefix)) return;
+  return 'for_card_seq' in payload && payload.for_card_seq ? 'step' : 'visit';
+}
 
 export function isNewJob(row: OutboxRow) {
   return row.method === 'POST' && row.path === '/v1/jobs';
@@ -59,5 +69,5 @@ export function useDisplayChanges(rows: OutboxRow[]): DisplayChange[] {
   const times = distinctVisitTimes(changes.flatMap(({ row, group }) =>
     counts.get(group) === 1 ? [] : [{ id: row.id, at: row.created_at, sequence: row.seq, group }]
   ), dateTime);
-  return changes.map(({ row, label, site, unit, heldSerial, nameplate }) => ({ row, label, site, unit, heldSerial, nameplate, savedAt: times.get(row.id) }));
+  return changes.map(({ row, label, site, unit, heldSerial, nameplate }) => ({ row, label, site, unit, heldSerial, nameplate, photo: expiredPhoto(row), savedAt: times.get(row.id) }));
 }

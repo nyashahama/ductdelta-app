@@ -21,7 +21,15 @@ jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useT
 jest.mock('expo-clipboard', () => ({ setStringAsync: (message: string) => mockCopy(message) }));
 
 const mockLabel = jest.fn();
-const mockOutbox = { refusedLabel: mockLabel, retry: jest.fn() };
+const mockVisitPhoto = jest.fn();
+const mockPhotoApi = { readPhoto: jest.fn() };
+jest.mock('react-native-gesture-handler', () => ({ GestureHandlerRootView: jest.requireActual('react-native').View }));
+jest.mock('@/features/library/ZoomableImage', () => {
+  const { Image } = jest.requireActual('react-native');
+  return { ZoomableImage: ({ source, label }: { source: { uri: string }; label: string }) =>
+    <Image accessibilityLabel={label} testID="review-preview" source={source} /> };
+});
+const mockOutbox = { visitPhoto: mockVisitPhoto, refusedLabel: mockLabel, retry: jest.fn() };
 jest.mock('@/offline/files', () => ({ fileExists: () => true, previewUri: (file: string) => file }));
 jest.mock('@/features/assets/NameplatePhoto', () => ({
   NameplatePhoto: ({ uri }: { uri: string }) => {
@@ -38,13 +46,13 @@ const mockDrafts = jest.fn();
 jest.mock('@/offline/draftIndex', () => ({ readDraftIndex: () => mockDrafts() }));
 jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
 const mockOnline = jest.fn();
-jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
+jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline(), onlineNow: () => mockOnline() }));
 jest.mock('@/offline/DataProvider', () => ({
   useData: () => ({ outbox: mockOutbox, engine: mockEngine, cache: { pageCount: async () => 2, draftCount: () => mockDraftCount(), siteDrafts: () => mockSiteDrafts() } }),
   useSyncState: () => mockSync(),
 }));
 jest.mock('@/auth/session', () => ({
-  useSignedIn: () => ({ user: { id: 'tech', name: 'Tech', role: 'tech' }, tenant: { name: 'Field service' } }), useSession: () => ({ signOut: mockLeave }),
+  useSignedIn: () => ({ user: { id: 'tech', name: 'Tech', role: 'tech' }, tenant: { name: 'Field service' } }), useSession: () => ({ api: mockPhotoApi, signOut: mockLeave }),
 }));
 const mockChange = jest.fn();
 const mockDismissTo = jest.fn();
@@ -73,6 +81,8 @@ beforeEach(() => {
   mockOnline.mockReturnValue(true);
   mockChange.mockReset();
   mockLabel.mockReset();
+  mockVisitPhoto.mockReset();
+  mockPhotoApi.readPhoto.mockReset();
   mockOutbox.retry.mockReset();
   mockEngine.trigger.mockReset();
   mockRetry.mockReset();
@@ -584,6 +594,48 @@ const expiredLabel = {
   last_status_code: 404, server_current: null,
   body_json: JSON.stringify({ ...JSON.parse(unitConflict.body_json), nameplate_photo_key: 'local://private' }),
 };
+
+it.each([['visit', undefined], ['step', 7]] as const)('opens the %s photo from its refusal without sending it', async (kind, step) => {
+  const shot = {
+    ...expiredLabel, id: 'shot', resource_id: 'visit', path: '/v1/sessions/visit/events',
+    body_json: JSON.stringify({ id: 'shot', kind: 'photo', payload: { key: 'local://private', for_card_seq: step } }),
+  };
+  mockOnline.mockReturnValue(false);
+  mockVisitPhoto.mockResolvedValue('file:///pending/held.jpg');
+  mockRows.mockReturnValue({ rows: [shot], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  const open = screen.getByRole('button', { name: `View ${kind} photo` });
+  expect(open).toBeEnabled();
+  expect(screen.getByTestId('attention-retry')).toBeDisabled();
+  await fireEvent.press(open);
+  const preview = await screen.findByTestId('review-preview');
+  expect(preview).toHaveProp('source', { uri: 'file:///pending/held.jpg' });
+  expect(mockVisitPhoto).toHaveBeenCalledWith('visit', 'shot', 'expired');
+  await fireEvent.press(screen.getByRole('button', { name: 'Close photo' }));
+  expect(screen.queryByTestId('review-preview')).toBeNull();
+  mockVisitPhoto.mockResolvedValue(null);
+  mockOnline.mockReturnValue(true);
+  await fireEvent.press(open);
+  expect(await screen.findByText('Could not open this photo.')).toBeVisible();
+  expect(mockPhotoApi.readPhoto).not.toHaveBeenCalled();
+  expect(screen.queryByText(/local:\/\//)).toBeNull();
+  expect(mockOutbox.retry).not.toHaveBeenCalled();
+});
+
+it('keeps refused photo access out of missing visits, recordings and mismatched events', async () => {
+  const shot = {
+    ...expiredLabel, id: 'shot', resource_id: 'visit', path: '/v1/sessions/visit/events',
+    body_json: JSON.stringify({ id: 'shot', kind: 'photo', payload: { key: 'local://private' } }),
+  };
+  const rows = [
+    { ...shot, last_error: 'not_found: Missing visit' },
+    { ...shot, id: 'another' },
+    { ...shot, id: 'audio', body_json: JSON.stringify({ id: 'audio', kind: 'audio', payload: { key: 'local://file' } }) },
+  ];
+  mockRows.mockReturnValue({ rows, loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  expect(screen.queryByRole('button', { name: /View .* photo/ })).toBeNull();
+});
 
 it.each([404, 410])('confirms saving without a lost photo after a %i and keeps the typed details on cancel', async status => {
   mockLabel.mockResolvedValue(null);

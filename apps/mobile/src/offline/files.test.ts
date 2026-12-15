@@ -162,6 +162,39 @@ it('retains a transferred fault photo for offline review without another upload 
   expect(await box.complete('shot')).toEqual([localUri]);
 });
 
+it('reads a refused photo only for its own expired upload until retry', async () => {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'a');
+  await cache.putMeta('owner_user_id', 'a');
+  const box = new Outbox(store, 'a');
+  const key = 't/a/uploads/123';
+  const localUri = 'pending/' + photo;
+  const read = () => box.visitPhoto('visit', 'shot', 'expired');
+  await box.enqueue({
+    id: 'shot', resourceId: 'visit', method: 'POST', path: '/v1/sessions/visit/events',
+    body: { id: 'shot', kind: 'photo', payload: { v: 1, key } },
+    attachments: [{ localRef: 'local://' + photo, localUri, kind: 'photo', contentType: 'image/jpeg', bytes: 21, uploadedKey: key }],
+  });
+  expect(await read()).toBeNull();
+  await box.markSyncing(['shot']);
+  await box.needsAttention('shot', 404, { code: 'not_found' }, 'Missing visit');
+  expect(await read()).toBeNull();
+  await box.retry('shot');
+  await box.markSyncing(['shot']);
+  await box.needsAttention('shot', 404, { code: 'upload_not_found' }, 'Expired');
+  expect(await box.visitPhoto('visit', 'shot')).toBeNull();
+  expect(await read()).toBe(localUri);
+  expect(await box.visitPhoto('another', 'shot', 'expired')).toBeNull();
+  expect(await box.visitPhoto('visit', 'another', 'expired')).toBeNull();
+  expect(await new Outbox(store, 'b').visitPhoto('visit', 'shot', 'expired')).toBeNull();
+  await cache.putMeta('owner_user_id', 'b');
+  expect(await read()).toBeNull();
+  await cache.putMeta('owner_user_id', 'a');
+  await box.retry('shot');
+  expect(await read()).toBeNull();
+  expect(await box.visitPhoto('visit', 'shot')).toBe(localUri);
+});
+
 it('keeps the unsent visit photo readable only for its technician, event and visit until sync confirms it', async () => {
   const store = await prepare(nodeDatabase());
   const cache = new Cache(store, 'a');

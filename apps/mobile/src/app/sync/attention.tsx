@@ -8,6 +8,7 @@ import Animated, { FadeOut } from 'react-native-reanimated';
 import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
+import { PhotoModal, PhotoViewer } from '@/features/capture/PhotoViewer';
 import { NameplatePhoto } from '@/features/assets/NameplatePhoto';
 import { useRefusedLabel } from '@/features/assets/useRefusedLabel';
 import { cancellationJob, canRetry, changeForDisplay, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
@@ -64,6 +65,18 @@ function SaveWithoutPhoto({ unit, fields, disabled, save }: {
       {unit.report && <Text variant="bodyStrong">{syncText.withoutPhotoReport}</Text>}
       <Details title={syncText.yourChange} fields={fields} />
     </Sheet>
+  </>;
+}
+
+function ReviewPhoto({ row, kind }: { row: OutboxRow; kind: 'step' | 'visit' }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return <>
+    <Button label={captureText.viewPhoto(kind, 1)} variant="secondary" icon="image-outline" block onPress={() => setOpen(true)} />
+    {open && <PhotoModal close={close}>
+      <PhotoViewer title={kind === 'step' ? captureText.stepPhoto : captureText.visitPhoto} close={close}
+        entries={[{ sessionId: row.resource_id, eventId: row.id, expired: true }]} />
+    </PhotoModal>}
   </>;
 }
 
@@ -145,7 +158,8 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
       <Text variant="body">{problem}</Text>
       {showPlate && photo === undefined && <Loading label={syncText.openingLabel} />}
       {photo && <NameplatePhoto uri={photo} closeLabel={captureText.closePhoto} />}
-      {photo && retryButton}
+      {item.photo && <ReviewPhoto row={row} kind={item.photo} />}
+      {(photo || item.photo) && retryButton}
       {missing && item.unit && <SaveWithoutPhoto unit={item.unit} fields={yours} disabled={busy || !online} save={send} />}
       <Button
         label={open ? commonText.hideDetails : commonText.showDetails}
@@ -172,7 +186,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
         </View>
       ) : null}
       <View style={styles.actions}>
-        {!showPlate && retryButton}
+        {!showPlate && !item.photo && retryButton}
         {!item.heldSerial && jobButton}
         {!retry && correction ? <>
           {row.last_status_code === 409 && <Button label={commonText.openDiagnosis} iconRight="arrow-right" block
@@ -249,7 +263,7 @@ export default function AttentionScreen() {
               : syncText.notSynced(rows.length)} />
         ) : (
           <>
-            {!items.every(item => item.nameplate) &&
+            {!items.every(item => item.nameplate || item.photo) &&
               <Text variant="body" tone="secondary">{syncText.refused}</Text>}
             {!online && items.some(item => item.nameplate || canRetry(item.row, attention))
               ? <Banner tone="offline">{syncText.reconnectRetry}</Banner> : null}

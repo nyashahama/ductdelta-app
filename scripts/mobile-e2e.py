@@ -446,6 +446,60 @@ def open_private_photo(page, button, url):
     return result
 
 
+def recover_expired_visit_photo(page):
+    step("check the original visit photo offline after the server removes its upload")
+
+    def expire(route):
+        change, = route.request.post_data_json["mutations"]
+        assert change["body"]["kind"] == "photo" and change["body"]["id"] == change["id"]
+        key = change["body"]["payload"]["key"]
+        expired = page.request.post(base + "/__e2e/expire-photo", params={"key": key})
+        assert expired.status == 204, expired.status
+        route.continue_()
+
+    page.route("**/v1/sync", expire, times=1)
+    with page.expect_response(sync_reply, timeout=WAIT) as refused:
+        page.context.set_offline(False)
+    result, = sync_results(refused.value)
+    assert (result["status"], result["problem"]["code"]) == (404, "upload_not_found")
+    photo, = refused.value.request.post_data_json["mutations"]
+    original = photo["body"]["payload"]["key"]
+    entry = page.get_by_test_id("visit-connection")
+    expect(entry).to_contain_text("1 to review", timeout=WAIT)
+    entry.click()
+    card = page.get_by_test_id("attention-" + photo["id"])
+    retry = card.get_by_test_id("attention-retry")
+    expect(retry).to_be_enabled(timeout=WAIT)
+    page.context.set_offline(True)
+    expect(retry).to_be_disabled(timeout=WAIT)
+    show = card.get_by_role("button", name="View visit photo", exact=True)
+    expect(show).to_be_in_viewport(ratio=0.99)
+    expect(card).not_to_contain_text(original)
+    shot(page, "10da-review-visit-photo")
+    audit(page, "expired visit photo")
+    show.click()
+    image = page.get_by_role("img", name="Visit photo", exact=True)
+    expect(image).to_be_visible(timeout=WAIT)
+    assert image.evaluate("async img => {await img.decode(); return img.naturalWidth > 0}")
+    page.get_by_role("button", name="Zoom in", exact=True).click()
+    shot(page, "10db-review-zoom")
+    page.get_by_role("button", name="Close photo", exact=True).click()
+    expect(retry).to_be_in_viewport(ratio=0.99)
+    page.context.set_offline(False)
+    expect(retry).to_be_enabled(timeout=WAIT)
+    with page.expect_response(sync_reply, timeout=WAIT) as replay:
+        retry.click()
+    accepted, = sync_results(replay.value)
+    assert accepted["status"] == 201
+    repeated, = replay.value.request.post_data_json["mutations"]
+    replacement = repeated["body"]["payload"]["key"]
+    assert replacement and replacement != original
+    photo["body"]["payload"]["key"] = replacement
+    assert repeated == photo, "Only the expired photo key may change on retry"
+    expect(page.get_by_text("Nothing to review", exact=True)).to_be_visible(timeout=WAIT)
+    page.go_back()
+
+
 def check_visit_photos(page, context, confirmed_issue):
     step("inspect a visit photo offline, then reopen the confirmed photos")
     history = page.get_by_test_id("session-history")
@@ -481,7 +535,7 @@ def check_visit_photos(page, context, confirmed_issue):
     expect(page.get_by_text("Reconnect to view this photo.", exact=True)).to_be_visible()
     close.click()
     page.get_by_role("button", name="Close sheet", exact=True).click()
-    context.set_offline(False)
+    recover_expired_visit_photo(page)
     history.click()
     expect(log).not_to_contain_text("Saved on this phone", timeout=WAIT)
     # A reconnect can exhaust the same allowance as a private photo read.

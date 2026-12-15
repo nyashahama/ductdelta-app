@@ -524,6 +524,13 @@ stateDiagram-v2
      its dependants with the same IDs and version checks. A lost reply,
      the age of a queued file or an ordinary `404` does not permit a new
      upload. If no local file remains, explain that it is missing.
+     In Needs attention, let the technician open a retained visit or
+     step photo before deciding to retry or discard it. Keep review
+     available offline. Load the photo on request only from this
+     technician's expired upload, with the same session, event and
+     restored reference. Do not request a server preview for that event.
+     Closing the photo returns to the same change. Keep **Try again**
+     above the full details and wait for a connection to enable it.
      Show a retained nameplate beside the corrected unit details. Let
      the technician zoom it offline and return to the same change.
      Keep the retry next to the photo, above the full list of fields.
