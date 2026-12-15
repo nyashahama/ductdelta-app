@@ -790,7 +790,12 @@ def review_report(page, context, job_id, token):
     expect(page.get_by_text(note, exact=True)).to_be_visible(timeout=WAIT)
 
     page.get_by_role("button", name=re.compile("^Back to (history|job)")).click()
-    expect(page.get_by_text("Past visits", exact=True).or_(page.get_by_test_id("job-primary")).first).to_be_visible(timeout=WAIT)
+    job = page.get_by_test_id("job-primary").filter(visible=True)
+    expect(page.get_by_text("Past visits", exact=True).or_(job).first).to_be_visible(timeout=WAIT)
+    # Opening the old close link replaces the whole document. Verify the
+    # returned job has finished rendering before leaving that screen.
+    if job.is_visible():
+        check_studio_art(page)
 
 
 def check_studio_art(page):
