@@ -1334,6 +1334,10 @@ Before Back discards a changed symptom, photo or attached recording, let
 the technician keep editing or discard the changes. An unchanged screen
 closes directly. Never interrupt a confirmed start, a recovered start or
 completion of a manual report with this warning.
+Before a foreground photo or recording upload, a slot request refused
+for one second can retry twice under the same sign-in. Respect cancellation.
+Do not repeat the file transfer on a lost reply. Queued uploads use the
+normal sync backoff.
 While sending fault photos, show the current photo and total. Stop sending
 or Back cancels the upload and returns to editing with all attachments.
 A late upload reply must not start a diagnosis or interfere with a later

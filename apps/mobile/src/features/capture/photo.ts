@@ -50,7 +50,9 @@ export async function pickPhoto(): Promise<CapturedPhoto | null> {
 /** Upload immediately for identification or a diagnosis that needs a connection. */
 export async function uploadNow(api: ApiClient, file: Omit<AttachmentInput, 'localRef'>, signal?: AbortSignal): Promise<string> {
   if (signal?.aborted) throw new Error('Upload cancelled.');
-  const slot = await createUpload(api, { kind: file.kind, content_type: file.contentType, bytes: file.bytes }, signal);
+  // Rate limiting happens before a slot is issued. Sync has its own backoff.
+  const slot = await createUpload(api, { kind: file.kind, content_type: file.contentType, bytes: file.bytes },
+    { signal, retryBriefRefusal: true });
   if (signal?.aborted) throw new Error('Upload cancelled.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120_000);

@@ -16,7 +16,7 @@ export type RequestOptions<T> = {
   headers?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
-  /** Only for a write with a stable entity ID or idempotency key. */
+  /** Only for actions safe to repeat after an explicit pre-admission refusal. */
   retryBriefRefusal?: boolean;
   /** Skip the global 401 handler (used while signing in). */
   anonymous?: boolean;

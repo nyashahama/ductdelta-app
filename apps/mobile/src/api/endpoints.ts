@@ -144,7 +144,9 @@ export const getPage = (api: ApiClient, id: string, signal?: AbortSignal) => api
 export const prefetchLibrary = (api: ApiClient, assetIds: string[], signal?: AbortSignal) =>
   api.get('/v1/library/prefetch', PrefetchSchema, { query: { asset_ids: assetIds.join(',') }, signal, timeoutMs: 60_000 });
 
-export const createUpload = (api: ApiClient, body: { kind: 'photo' | 'audio'; content_type: string; bytes: number }, signal?: AbortSignal) =>
-  api.post('/v1/uploads', body, UploadSlotSchema, { signal });
+export const createUpload = (
+  api: ApiClient, body: { kind: 'photo' | 'audio'; content_type: string; bytes: number },
+  options?: { signal?: AbortSignal; retryBriefRefusal?: boolean },
+) => api.post('/v1/uploads', body, UploadSlotSchema, options);
 
 export { SessionPositionSchema };

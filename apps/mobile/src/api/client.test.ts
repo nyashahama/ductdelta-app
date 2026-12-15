@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 import { ApiClient } from './client';
-import { endpointCatalog, listJobs, prefetchLibrary, searchLibrary, signOut, startSession, updateFixRecord } from './endpoints';
+import { createUpload, endpointCatalog, listJobs, prefetchLibrary, searchLibrary, signOut, startSession, updateFixRecord } from './endpoints';
 import { ApiError, ContractError, NetworkError } from './errors';
 
 function setup(fetcher: (url: string, init: RequestInit) => Promise<unknown>) {
@@ -133,6 +133,13 @@ it('treats an interrupted success body as a network failure so sync can retry sa
 
 const limited = (seconds = 1) => ({
   ...reply(429, '{"code":"rate_limited"}'), headers: new Headers({ 'Retry-After': String(seconds) }),
+});
+
+it('returns a refused upload slot to the sync engine for its own backoff', async () => {
+  const send = jest.fn().mockResolvedValue(limited());
+  await expect(createUpload(setup(send).api, { kind: 'audio', content_type: 'audio/mp4', bytes: 1024 }))
+    .rejects.toMatchObject({ status: 429, retryAfterSeconds: 1 });
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 describe('starting a diagnosis', () => {

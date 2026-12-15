@@ -2748,7 +2748,11 @@ def field_day(page, context):
     expect(page.get_by_test_id("symptom")).to_have_value(confirmed_issue)
     expect(page.get_by_role("button", name="Remove photo", exact=True)).to_have_count(2)
     expect(page.get_by_test_id("start-session")).to_be_enabled()
-    page.get_by_test_id("start-session").click()
+    page.route(upload_url, lambda route: route.fulfill(
+        status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
+    ), times=1)
+    with page.expect_request("**/v1/sessions", timeout=WAIT):
+        page.get_by_test_id("start-session").click()
     page.wait_for_timeout(500)
     shot(page, "10-thinking")
     expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
