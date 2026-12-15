@@ -92,12 +92,19 @@ Examples
 | | |
 |---|---|
 | Actor | Tech |
-| Inputs | Accept the brain's conclusion or write their own; what was done; parts used (number, description, qty); refrigerant recovered/charged (type, lb); notes |
+| Inputs | Accept the brain's conclusion or write their own; what was done; test result or reason verification was unavailable; parts used (number, description, qty); refrigerant recovered/charged (type, lb); notes |
 | Rules | The tech accepts the conclusion, or rejects it with a reason, which sends the brain back to diagnosing (12 §Kinds). A conclusion needs at least one citation or it is presented as "unverified, consider escalating". The tech's confirmed cause is authoritative; the brain's top causes are stored alongside. Closing sets the session to *closed* and the job to *closed* in one transaction. The tech can edit their fix record for 24 hours or until a lead reviews it |
 | Result | Fix record saved; confirmation screen with a summary to copy into the FSM job notes |
-| Failure | Missing required fields (cause, action) → inline errors |
+| Failure | Missing cause, action, verification or part quantity → inline errors |
 
-Example: given the session concluded "pitted contactor contacts" citing page 88, when the tech accepts it and adds part HN52KC024 ×1, then a fix record with outcome *pending* exists for the asset.
+Accepting a cause never records a proposed repair or parts as used. Web and mobile
+require the technician to enter the work, any installed parts and quantities, and
+a verification result or reason. Store verification in notes, prefixed with
+`Verification: `. A mobile follow-up measurement also satisfies this requirement.
+
+Example: the tech accepts "pitted contactor contacts", records replacing the
+contactor, adds HN52KC024 ×1 and reports that the unit restarted normally.
+The fix record starts with outcome *pending*.
 
 ### UC8 Work offline and sync [R1, mobile]
 | | |

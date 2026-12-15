@@ -267,16 +267,12 @@ func domainValidationMessage(err error) (string, bool) {
 	return "", false
 }
 
-func diagnosisFixDraft(data fieldSessionData) domain.FixDraft {
+// Accepting a cause supplies no evidence of work, checks or materials.
+func diagnosisFixDraft(data fieldSessionData, suggestion domain.FixDraft) domain.FixDraft {
 	draft := domain.FixDraft{FaultCodes: []string{}, PartsUsed: []domain.FixPart{}}
-	if !data.conclusionAccepted() {
-		return draft
-	}
-	conclusion := data.State.Conclusion
-	draft.RootCause, draft.Action = conclusion.Cause, conclusion.Action
-	for _, part := range conclusion.Parts {
-		description := part.Description
-		draft.PartsUsed = append(draft.PartsUsed, domain.FixPart{PartNumber: part.PartNumber, Description: &description, Quantity: 1})
+	if data.conclusionAccepted() {
+		draft.RootCause = data.State.Conclusion.Cause
+		draft.FaultCodes = append(draft.FaultCodes, suggestion.FaultCodes...)
 	}
 	return draft
 }
@@ -290,9 +286,9 @@ func (h fieldHandlers) fixDraft(w http.ResponseWriter, r *http.Request) {
 	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.draftState())
 	if err != nil {
 		w.Header().Set("X-DuctDelta-Draft", "fallback")
-		draft = diagnosisFixDraft(data)
+		draft = domain.FixDraft{}
 	}
-	identityJSON(w, http.StatusOK, draft)
+	identityJSON(w, http.StatusOK, diagnosisFixDraft(data, draft))
 }
 
 func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request) {
@@ -307,14 +303,16 @@ func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request
 	}
 	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.draftState())
 	if err != nil {
-		draft = diagnosisFixDraft(data)
+		draft = domain.FixDraft{}
 		form.Message = "The assistant draft is unavailable. Review the details and enter the repair you performed."
 	}
+	draft = diagnosisFixDraft(data, draft)
 	form.Fix.FaultCodes = draft.FaultCodes
-	form.Fix.RootCause, form.Fix.Action = draft.RootCause, draft.Action
+	form.Fix.RootCause = draft.RootCause
 	form.Fix.AcceptedBrainConclusion = data.conclusionAccepted()
-	// Suggested parts may be useful context, but the confirmed ledger must
-	// represent parts actually installed by the technician.
+	if form.Fix.AcceptedBrainConclusion {
+		form.Suggestions = data.State.Conclusion.Parts
+	}
 	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Confirm fix", form.CSRF, requireBackOffice(r) == nil, fixForm(form)))
 }
 

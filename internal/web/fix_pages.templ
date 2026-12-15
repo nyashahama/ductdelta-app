@@ -30,12 +30,22 @@ templ fixForm(data fixFormData) {
 		<textarea id="fix-root-cause" name="root_cause" maxlength="2000" required>{ data.Fix.RootCause }</textarea>
 		<label for="fix-action">Action taken</label>
 		<textarea id="fix-action" name="action" maxlength="4000" required>{ data.Fix.Action }</textarea>
+		if !data.Existing {
+			<label for="fix-verification">Verification — test result or why you could not verify the repair</label>
+			<textarea id="fix-verification" name="verification" maxlength="500" required>{ data.Verification }</textarea>
+		}
 		<label for="fix-fault-codes">Fault codes, separated by commas</label>
 		<input id="fix-fault-codes" name="fault_codes" value={ strings.Join(data.Fix.FaultCodes, ", ") } maxlength="819"/>
 		<label for="fix-notes">Notes</label>
 		<textarea id="fix-notes" name="notes" maxlength="4000">{ textValue(data.Fix.Notes) }</textarea>
 		<details open?={ len(data.Fix.PartsUsed)>0 }>
 			<summary>Parts used</summary>
+			if len(data.Suggestions) > 0 {
+				<p>Suggested part numbers. Enter only what you used.</p>
+				for _, part := range data.Suggestions {
+					<code>{ part.PartNumber }</code>
+				}
+			}
 			<div data-field-rows data-limit="30">
 				if len(data.Fix.PartsUsed) == 0 {
 					@partLedgerRow(domain.FixPart{})

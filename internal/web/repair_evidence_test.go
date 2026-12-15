@@ -1,0 +1,48 @@
+package web
+
+import (
+	"net/url"
+	"testing"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+func TestDiagnosisDraftNeverConfirmsSuggestedWork(t *testing.T) {
+	data := fieldSessionData{
+		State:  domain.State{Status: domain.SessionConcluded, Awaiting: &domain.Awaiting{CardSeq: 4}, Conclusion: &domain.Conclusion{Cause: "Worn belt", Action: "Replace belt and check rotation", Parts: []domain.SuggestedPart{{PartNumber: "B1"}}}},
+		Events: []domain.Event{{Kind: domain.EventConclusionAccepted, Payload: []byte(`{"v":1,"card_seq":4}`)}},
+	}
+	model := diagnosisFixDraft(data, domain.FixDraft{Action: "Verified rotation", PartsUsed: []domain.FixPart{{PartNumber: "B1", Quantity: 1}}, FaultCodes: []string{"E1"}})
+	if model.Action != "" || len(model.PartsUsed) != 0 || len(model.FaultCodes) != 1 {
+		t.Fatalf("model: %+v", model)
+	}
+	draft := diagnosisFixDraft(data, domain.FixDraft{})
+	if draft.RootCause != "Worn belt" || draft.Action != "" || len(draft.PartsUsed) != 0 {
+		t.Fatalf("fallback: %+v", draft)
+	}
+}
+
+func TestCloseRequiresVerificationWithoutDuplicatingItOnRetry(t *testing.T) {
+	notes := "Original"
+	form := fixFormData{Fix: domain.FixInput{Notes: &notes, Action: "Changed belt"}}
+	if _, err := form.confirmedFix(); err == nil {
+		t.Fatal("closed without verification")
+	}
+	form.Verification = "Unable to run with site power off"
+	for range 2 {
+		fix, err := form.confirmedFix()
+		if err != nil || textValue(fix.Notes) != "Verification: Unable to run with site power off\nOriginal" || textValue(form.Fix.Notes) != "Original" {
+			t.Fatalf("confirmation: %+v %v", fix, err)
+		}
+	}
+}
+
+func TestMissingQuantityPreservesOtherEntriesForRetry(t *testing.T) {
+	form, err := parseFixLedger(fixFormData{Verification: "No vibration"}, url.Values{
+		"part_number": {"B1", "B2"}, "part_description": {"", ""}, "part_quantity": {"", "2"},
+		"refrigerant": {"R410A"}, "recovered_lb": {"0"}, "charged_lb": {"1"},
+	})
+	if err == nil || len(form.Fix.PartsUsed) != 2 || len(form.Fix.Refrigerant) != 1 || form.Verification != "No vibration" {
+		t.Fatalf("retry lost data: %+v %v", form, err)
+	}
+}

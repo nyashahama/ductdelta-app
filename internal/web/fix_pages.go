@@ -18,6 +18,8 @@ type fixFormData struct {
 	Version           int
 	Existing          bool
 	Message           string
+	Verification      string
+	Suggestions       []domain.SuggestedPart
 }
 
 func (h fieldHandlers) closeJobPage(w http.ResponseWriter, r *http.Request) {
@@ -52,10 +54,23 @@ func (h fieldHandlers) submitJobClose(w http.ResponseWriter, r *http.Request) {
 	h.submitFixForm(w, r, domain.FixClose{JobID: id}, "Close without diagnosis")
 }
 
+func (data fixFormData) confirmedFix() (domain.FixInput, error) {
+	fix := data.Fix
+	verification := strings.TrimSpace(data.Verification)
+	if verification == "" {
+		return fix, &domain.ValidationError{Fields: []domain.FieldError{{Field: "verification", Message: "Enter the test result or why you could not verify the repair."}}}
+	}
+	notes := strings.TrimSpace("Verification: " + verification + "\n" + textValue(fix.Notes))
+	fix.Notes = &notes
+	return fix, nil
+}
+
 func (h fieldHandlers) submitFixForm(w http.ResponseWriter, r *http.Request, close domain.FixClose, title string) {
 	data, err := h.parseFixForm(r, false)
 	if err == nil {
-		close.Fix = data.Fix
+		close.Fix, err = data.confirmedFix()
+	}
+	if err == nil {
 		close.Key, err = fieldKey(data.Key)
 	}
 	if err == nil {
@@ -86,6 +101,7 @@ func (h fieldHandlers) parseFixForm(r *http.Request, existing bool) (fixFormData
 	}
 	fields := r.PostForm
 	data.Key = fields.Get("idempotency_key")
+	data.Verification = fields.Get("verification")
 	rawID := fields.Get("fix_id")
 	if existing {
 		rawID = r.PathValue("id")
@@ -117,6 +133,7 @@ func parseFixLedger(data fixFormData, fields url.Values) (fixFormData, error) {
 	if len(parts) != len(descriptions) || len(parts) != len(quantities) || len(parts) > 30 {
 		return data, domain.ErrBadRequest
 	}
+	var firstError error
 	for i, part := range parts {
 		if part == "" && descriptions[i] == "" && quantities[i] == "" {
 			continue
@@ -127,8 +144,8 @@ func parseFixLedger(data fixFormData, fields url.Values) (fixFormData, error) {
 		}
 		quantity, err := strconv.ParseFloat(quantities[i], 64)
 		data.Fix.PartsUsed = append(data.Fix.PartsUsed, domain.FixPart{PartNumber: part, Description: description, Quantity: quantity})
-		if err != nil {
-			return data, &domain.ValidationError{Fields: []domain.FieldError{{Field: "parts_used", Message: "Enter a quantity for each part used."}}}
+		if err != nil && firstError == nil {
+			firstError = &domain.ValidationError{Fields: []domain.FieldError{{Field: "parts_used", Message: "Enter a quantity for each part used."}}}
 		}
 	}
 	refrigerants, recovered, charged := fields["refrigerant"], fields["recovered_lb"], fields["charged_lb"]
@@ -144,11 +161,11 @@ func parseFixLedger(data fixFormData, fields url.Values) (fixFormData, error) {
 		data.Fix.Refrigerant = append(data.Fix.Refrigerant, domain.FixRefrigerant{
 			Refrigerant: refrigerant, RecoveredLB: recoveredLB, ChargedLB: chargedLB,
 		})
-		if recoveryErr != nil || chargeErr != nil {
-			return data, &domain.ValidationError{Fields: []domain.FieldError{{Field: "refrigerant", Message: "Enter refrigerant amounts in pounds."}}}
+		if (recoveryErr != nil || chargeErr != nil) && firstError == nil {
+			firstError = &domain.ValidationError{Fields: []domain.FieldError{{Field: "refrigerant", Message: "Enter refrigerant amounts in pounds."}}}
 		}
 	}
-	return data, nil
+	return data, firstError
 }
 
 func parseOptionalQuantity(raw string) (float64, error) {
