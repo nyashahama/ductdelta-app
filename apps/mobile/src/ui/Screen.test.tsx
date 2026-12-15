@@ -135,7 +135,7 @@ it.each(['android', 'ios'] as const)('keeps feedback for a later %s field visibl
   scrollTo.mockClear();
   jest.useFakeTimers();
   try {
-    await fireEvent(screen.getByLabelText('Report'), 'focusCapture', { target: input });
+    await fireEvent(screen.getByLabelText('Report'), 'focus', { target: input });
     jest.advanceTimersByTime(32);
     expect(scrollTo).toHaveBeenCalledWith({ y: 67, animated: false });
   } finally {

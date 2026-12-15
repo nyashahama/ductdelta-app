@@ -77,14 +77,17 @@ export function Screen({
   const Frame = Platform.OS === 'ios' ? IOSForm : View;
   const ownScroll = useRef<ScrollViewInstance>(null);
   const scroller = scrollProps?.ref ?? ownScroll;
-  function resized() {
+  function revealFocusedField() {
     if (scrollProps?.showFeedback?.()) return;
     // A storage warning can shorten the form after the keyboard is open.
     if (Platform.OS === 'web') {
       const host = scroller.current;
       const active = document.activeElement;
-      if (host instanceof HTMLElement && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
-        && host.contains(active)) active.scrollIntoView({ block: 'nearest' });
+      if (!(host instanceof HTMLElement) || !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+        || !host.contains(active)) return;
+      const group = active.parentElement;
+      const target = group && group.getBoundingClientRect().height <= host.clientHeight ? group : active;
+      target.scrollIntoView({ block: 'nearest' });
       return;
     }
     const input = TextInput.State.currentlyFocusedInput();
@@ -100,10 +103,10 @@ export function Screen({
       {scroll ? (
         <ScrollView
           ref={scroller}
-          onLayout={scrollProps || Platform.OS === 'ios' ? resized : undefined}
+          onLayout={scrollProps || Platform.OS === 'ios' ? revealFocusedField : undefined}
           // Moving between two entries with the keyboard up may not resize
           // the form. Wait for the input to become the first responder.
-          onFocusCapture={scrollProps && Platform.OS !== 'web' ? () => { requestAnimationFrame(resized); } : undefined}
+          onFocus={scrollProps ? () => { requestAnimationFrame(revealFocusedField); } : undefined}
           style={styles.root}
           tabIndex={Platform.OS === 'web' && scrollLabel ? 0 : undefined}
           accessibilityLabel={scrollLabel}

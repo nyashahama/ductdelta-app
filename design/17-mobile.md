@@ -1235,7 +1235,8 @@ Allow for both the navigation bar and a header inside the screen. Reveal
 the focused entry when the form resizes, with priority for its validation
 message. When moving to another field with the keyboard open, keep the
 label, input and explanation together when they fit. If space is tight,
-prioritise the input. Do not move another screen behind it. When starting a diagnosis
+prioritise the input. Apply this on the phone and when a browser viewport
+shrinks during entry. Do not move another screen behind it. When starting a diagnosis
 or saving an edited report fails, bring the reason into view, even from the
 opposite end of the form. Keep the entered values and let the technician
 scroll back to them. Keep the last job search result above the keyboard. On Android, keep the stack above the keyboard even when
