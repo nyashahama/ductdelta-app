@@ -102,6 +102,14 @@ def put_object(key, data, content_type):
         assert reply.status == 200, key
 
 
+def expire_uploaded_photo(page, key):
+    url = f"{base}/fixture/{key}"
+    assert page.request.head(url).status == 200, "missing photo before expiry"
+    expired = page.request.post(base + "/__e2e/expire-photo", params={"key": key})
+    assert expired.status == 204, expired.status
+    assert page.request.head(url).status == 404, "expired photo bytes are still available"
+
+
 def api(method, path, token, body=None, headers=None):
     request = urllib.request.Request(
         base + path,
@@ -453,8 +461,7 @@ def recover_expired_visit_photo(page):
         change, = route.request.post_data_json["mutations"]
         assert change["body"]["kind"] == "photo" and change["body"]["id"] == change["id"]
         key = change["body"]["payload"]["key"]
-        expired = page.request.post(base + "/__e2e/expire-photo", params={"key": key})
-        assert expired.status == 204, expired.status
+        expire_uploaded_photo(page, key)
         route.continue_()
 
     page.route("**/v1/sync", expire, times=1)
@@ -1099,8 +1106,7 @@ def recover_expired_nameplate(page, held):
     unit, link = submitted
     original = unit["body"]["nameplate_photo_key"]
     assert unit["path"] == "/v1/assets" and original and link["body"]["asset_id"] == unit["body"]["id"]
-    expired = page.request.post(base + "/__e2e/expire-photo", params={"key": original})
-    assert expired.status == 204, expired.status
+    expire_uploaded_photo(page, original)
     with page.expect_response(sync_reply, timeout=WAIT) as refused:
         held.continue_()
     results = sync_results(refused.value)

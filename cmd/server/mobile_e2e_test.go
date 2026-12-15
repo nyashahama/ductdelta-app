@@ -107,7 +107,7 @@ func TestMobileFieldFlow(t *testing.T) {
 			return
 		}
 		objects.mu.Lock()
-		delete(objects.items, "/"+key)
+		delete(objects.items, key) // StripPrefix removed the entire /fixture/ path prefix.
 		objects.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	})
