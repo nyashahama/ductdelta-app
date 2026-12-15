@@ -1,8 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Image } from 'expo-image';
 import { router, Stack, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
 import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { startSession } from '@/api/endpoints';
@@ -15,6 +14,7 @@ import { FramedCamera } from '@/features/capture/FramedCamera';
 import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
 import { carrySymptom } from '@/features/fix/repairDraftStore';
+import { FaultPhotos } from '@/features/jobs/FaultPhotos';
 import { IssueReview } from '@/features/jobs/IssueReview';
 import { issueObservations } from '@/features/jobs/issueObservations';
 import { sessionRestriction } from '@/features/jobs/jobView';
@@ -25,7 +25,7 @@ import { captureText, commonText, errorText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { rememberSessionStart } from '@/offline/receipts';
-import { Banner, Button, color, haptics, Icon, IconButton, ListRow, Loading, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField, useToast } from '@/ui';
+import { Banner, Button, color, haptics, Icon, ListRow, Loading, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 import { useRetryLabel } from '@/ui/useRetryDelay';
@@ -408,22 +408,15 @@ export default function StartDiagnosis() {
           />
         ) : null}
         <SectionHeader title={commonText.photos} action={<Text variant="footnote" tone="muted">{commonText.optional}</Text>} />
-        <View style={styles.photos}>
-          {photos.map((photo) => (
-            <View key={photo.localRef} style={styles.photo}>
-              <Image cachePolicy="none" source={{ uri: photo.previewUri }} style={styles.photoImage} contentFit="cover" accessibilityLabel={captureText.faultPhoto} />
-              <View style={styles.remove}>
-                <IconButton icon="close" label={captureText.removePhoto} tone="inverse" disabled={stage !== 'idle'} onPress={() => setPhotos((list) => list.filter((p) => p !== photo))} />
-              </View>
-            </View>
-          ))}
+        <FaultPhotos photos={photos} disabled={stage !== 'idle'}
+          remove={photo => setPhotos(list => list.filter(item => item !== photo))}>
           {photos.length < maxPhotos ? (
             <PressableScale disabled={stage !== 'idle'} onPress={() => { Keyboard.dismiss(); setConfirmed(job.asset_id ?? null); setCamera(true); }} accessibilityRole="button" accessibilityLabel={captureText.addPhoto} style={styles.addPhoto}>
               <Icon name="camera-plus-outline" size={22} tint={color.action.primary} />
               <Text variant="subhead" tone="action">{captureText.addPhoto}</Text>
             </PressableScale>
           ) : null}
-        </View>
+        </FaultPhotos>
         <Text variant="footnote" tone="muted">
           {jobText.photoHint}
         </Text>
@@ -476,9 +469,5 @@ export default function StartDiagnosis() {
 const styles = StyleSheet.create({
   hero: { width: '100%', height: 158, borderRadius: 20, overflow: 'hidden' },
   symptom: { minHeight: 86, backgroundColor: color.bg.surface, borderColor: color.border.subtle },
-  photos: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, alignItems: 'center' },
-  photo: { width: 96, height: 96, borderRadius: 14, overflow: 'hidden' },
-  photoImage: { width: '100%', height: '100%' },
-  remove: { position: 'absolute', top: 2, right: 2 },
   addPhoto: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

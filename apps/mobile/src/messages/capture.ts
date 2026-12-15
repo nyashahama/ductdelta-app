@@ -36,6 +36,7 @@ export const captureText = {
   visitPhoto: 'Visit photo',
   stepPhoto: 'Step photo',
   viewPhoto: (kind: 'fault' | 'visit' | 'step', count: number) => `View ${kind} photo${count > 1 ? 's' : ''}`,
+  remove: 'Remove',
   removePhoto: 'Remove photo',
   addPhoto: 'Add photo',
   sendingPhoto: (photoNumber: number, total: number) => `Sending photo ${photoNumber} of ${total}`,

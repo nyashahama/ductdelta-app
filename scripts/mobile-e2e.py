@@ -396,14 +396,22 @@ def close_delayed_camera(page):
         "window.lateTracks.length && window.lateTracks.every(track => track.readyState === 'ended')",
         timeout=3500,
     )
-    expect(page.get_by_role("button", name="Remove photo", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name=re.compile("^Remove photo"))).to_have_count(0)
 
 
 def attach_issue_photos(page):
     for _ in range(2):
         page.get_by_role("button", name="Add photo", exact=True).click()
         capture_visit_photo(page)
-    remove = page.get_by_role("button", name="Remove photo", exact=True)
+    remove = page.get_by_role("button", name=re.compile("^Remove photo"))
+    expect(remove).to_have_count(2)
+    page.get_by_role("button", name="View fault photo 2 of 2", exact=True).click()
+    expect(page.get_by_role("img", name="Fault photo 2 of 2", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Zoom in", exact=True).click()
+    page.get_by_role("button", name="Previous photo", exact=True).click()
+    expect(page.get_by_role("img", name="Fault photo 1 of 2", exact=True)).to_be_visible(timeout=WAIT)
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="Remove photo 2 of 2", exact=True)).to_be_enabled()
     expect(remove).to_have_count(2)
     page.get_by_role("button", name="Close without diagnosis", exact=True).click()
     expect(page.get_by_text("Continue without attachments?", exact=True)).to_be_visible()
@@ -1144,6 +1152,12 @@ def review_existing_diagnosis(page, context, token):
     page.get_by_role("button", name="Open without adding", exact=True).click()
     page.get_by_role("button", name="Back to review", exact=True).click()
     context.set_offline(True)
+    page.get_by_role("button", name="View fault photo 1 of 2", exact=True).click()
+    expect(page.get_by_role("img", name="Fault photo 1 of 2", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Next photo", exact=True).click()
+    expect(page.get_by_role("img", name="Fault photo 2 of 2", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Close photo", exact=True).click()
+    expect(page.get_by_role("button", name=re.compile("^Remove photo"))).to_have_count(0)
     add.click()
     expect(page.get_by_test_id("session-history")).to_be_visible(timeout=WAIT)
     page.get_by_test_id("session-history").click()
@@ -2860,7 +2874,7 @@ def field_day(page, context):
     shot(page, "09-keep-issue")
     page.get_by_role("button", name="Keep editing", exact=True).click()
     expect(page.get_by_test_id("symptom")).to_have_value(confirmed_issue)
-    expect(page.get_by_role("button", name="Remove photo", exact=True)).to_have_count(2)
+    expect(page.get_by_role("button", name=re.compile("^Remove photo"))).to_have_count(2)
     step("stop a delayed upload and retry with both original photos")
     upload_url = base + "/v1/uploads"
     held = []
@@ -2873,7 +2887,7 @@ def field_day(page, context):
     shot(page, "09a-sending")
     stop.click()
     expect(page.get_by_test_id("symptom")).to_have_value(confirmed_issue)
-    expect(page.get_by_role("button", name="Remove photo", exact=True)).to_have_count(2)
+    expect(page.get_by_role("button", name=re.compile("^Remove photo"))).to_have_count(2)
     expect(page.get_by_test_id("start-session")).to_be_enabled()
     page.route(upload_url, lambda route: route.fulfill(
         status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},

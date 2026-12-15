@@ -36,7 +36,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('expo-file-system', () => ({ File: class { size = 2345; } }));
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn(), removeQueries: jest.fn() }) }));
-jest.mock('@/auth/session', () => ({ useApi: () => mockApi, useSignedIn: () => ({ user: { id: 'tech', role: 'tech' } }) }));
+jest.mock('@/auth/session', () => ({ useApi: () => mockApi, useSession: () => ({ api: mockApi }), useSignedIn: () => ({ user: { id: 'tech', role: 'tech' } }) }));
 jest.mock('@/features/fix/repairDraftStore', () => ({ carrySymptom: (...args: unknown[]) => mockCarry(...args) }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => mockUUID() }));
 jest.mock('@/features/session/useSessionLive', () => ({ useSessionQuery: () => mockVisit() }));
@@ -46,6 +46,12 @@ jest.mock('@/api/endpoints', () => ({
   transcribeSymptom: (...args: unknown[]) => mockTranscript(...args),
 }));
 jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({ ...mockLiveJob(), query: { refetch: mockRefresh } }) }));
+jest.mock('react-native-gesture-handler', () => ({ GestureHandlerRootView: jest.requireActual('react-native').View }));
+jest.mock('@/features/library/ZoomableImage', () => {
+  const { Image } = jest.requireActual('react-native');
+  return { ZoomableImage: ({ source, label }: { source: { uri: string }; label: string }) =>
+    <Image accessibilityLabel={label} testID="preview" source={source} /> };
+});
 jest.mock('@/features/capture/FramedCamera', () => {
   const { Button } = jest.requireActual('react-native');
   let counter = 0;
@@ -89,7 +95,7 @@ beforeEach(() => {
   mockSubmit.mockResolvedValue({ state: 'queued', reason: 'sending' });
   mockVisit.mockReturnValue({ data: { ...otherVisit, events: [{ kind: 'symptom', payload: { text: 'Fan stopped' } }] } });
   mockJob.asset.has_manuals = true;
-  mockUpload.mockResolvedValue('clip-key');
+  mockUpload.mockReset().mockResolvedValue('clip-key');
   mockCarry.mockResolvedValue({ kind: 'ready' });
   mockTranscript.mockResolvedValue({ text: 'A faint click', confidence: 0.97 });
   mockRemember.mockResolvedValue('saved');
@@ -342,9 +348,11 @@ it('can replace one photo after a partial upload without sending the retained ph
   const start = screen.getByTestId('start-session');
   await fireEvent.press(start);
   expect(mockStart).not.toHaveBeenCalled();
-  const remove = screen.getAllByLabelText('Remove photo');
-  expect(remove).toHaveLength(3);
-  await fireEvent.press(remove[0]!);
+  expect(screen.getByRole('button', { name: 'View fault photo 1 of 3' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'View fault photo 3 of 3' })).toBeEnabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Remove photo 1 of 3' }));
+  expect(screen.getByRole('button', { name: 'Remove photo 1 of 2' })).toBeEnabled();
+  expect(screen.queryByLabelText('Remove photo 3 of 3')).toBeNull();
   await attachFaultPhoto();
   await fireEvent.press(start);
   expect(mockUpload).toHaveBeenCalledTimes(5);
@@ -570,4 +578,33 @@ it('ends transcript review when the job is no longer available', async () => {
   expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
   expect(mockSubmit).not.toHaveBeenCalled();
   expect(mockStart).not.toHaveBeenCalled();
+});
+
+it.each(['one', 'both'])('holds the open photo when a refresh confirms %s of the attachments', async confirmed => {
+  mockStart.mockResolvedValueOnce({ session: otherVisit });
+  mockUpload.mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+  await render(<StartDiagnosis />);
+  await attachFaultPhoto();
+  await attachFaultPhoto();
+  await fireEvent.press(screen.getByTestId('start-session'));
+  await fireEvent.press(screen.getByRole('button', { name: 'View fault photo 1 of 2' }));
+  const image = screen.getByTestId('preview').props.source;
+  await fireEvent.press(screen.getByLabelText('Next photo'));
+  const second = screen.getByTestId('preview').props.source;
+  expect(second).not.toEqual(image);
+  mockVisit.mockReturnValue({ data: { ...otherVisit, events: [
+    { kind: 'symptom', payload: { text: 'Fan stopped', photo_keys: confirmed === 'one' ? ['first'] : ['first', 'second'] } },
+  ] } });
+  await screen.rerender(<StartDiagnosis />);
+  expect(screen.getByTestId('preview')).toHaveProp('source', second);
+  expect(screen.getByLabelText('Fault photo 2 of 2')).toBeVisible();
+  await fireEvent.press(screen.getByText('Close photo'));
+  if (confirmed === 'one') expect(screen.getByRole('button', { name: 'View fault photo' })).toBeEnabled();
+  else expect(screen.queryByRole('button', { name: /View fault photo/ })).toBeNull();
+  expect(screen.queryByText('Remove')).toBeNull();
+  await fireEvent.press(screen.getByText('Add to visit log'));
+  const { body } = mockSubmit.mock.calls[0][0];
+  if (confirmed === 'one') expect(body.payload.key).toBe('second');
+  else expect(body).toMatchObject({ kind: 'note', payload: { text: 'Warm air' } });
+  expect(mockUpload).toHaveBeenCalledTimes(2);
 });

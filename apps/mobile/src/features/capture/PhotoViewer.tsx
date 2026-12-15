@@ -17,7 +17,7 @@ import { TopBar } from '@/ui/TopBar';
 import { useRetryLabel } from '@/ui/useRetryDelay';
 
 type Visit = { sessionId: string; eventId: string };
-type Entry = (Visit & { photo: number }) | { assetId: string };
+type Entry = (Visit & { photo: number }) | { assetId: string } | { previewUri: string };
 
 /** Native image loaders hide HTTP status and Retry-After. Give the decoder
  * only the server's bounded preview, without writing a file to disk. */
@@ -44,14 +44,16 @@ async function remotePhoto(api: ApiClient, path: string, signal: AbortSignal): P
   return { uri: url };
 }
 
-function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; label: string; retry: () => void }) {
+function Preview({ path, local, visit, label, retry }: {
+  path?: string; local?: string; visit?: Visit; label: string; retry: () => void;
+}) {
   const sessionId = visit?.sessionId;
   const eventId = visit?.eventId;
   const { api } = useSession();
   const { outbox } = useData();
   const online = useOnline();
   const [source, setSource] = useState<ImageSource | null>(null);
-  const [retryLabel, delayRetry] = useRetryLabel(path);
+  const [retryLabel, delayRetry] = useRetryLabel(path ?? '');
   const [failure, setFailure] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -63,13 +65,17 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
       setFailure(captureText.photoFailed);
     }, defaultTimeoutMs);
     async function open() {
+      if (local !== undefined) {
+        setSource({ uri: local });
+        return;
+      }
       const file = sessionId && eventId && await outbox.visitPhoto(sessionId, eventId);
       if (signal.aborted) return;
       if (file && fileExists(file)) {
         setSource({ uri: previewUri(file) });
         return;
       }
-      if (!onlineNow()) throw new Error('Offline');
+      if (!path || !onlineNow()) throw new Error('Photo unavailable');
       const image = await remotePhoto(api, path, signal);
       if (!signal.aborted) setSource(image);
     }
@@ -86,13 +92,14 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
       clearTimeout(timer.current);
       request.abort();
     };
-  }, [api, delayRetry, eventId, outbox, path, sessionId]);
+  }, [api, delayRetry, eventId, local, outbox, path, sessionId]);
 
   if (failure) {
+    const offline = !online && local === undefined;
     return (
       <View style={styles.center}>
-        <Text align="center" accessibilityRole="alert">{online ? failure : captureText.reconnect}</Text>
-        <Button label={retryLabel ?? captureText.retryPhoto} icon="refresh" variant="secondary" disabled={!online || !!retryLabel} onPress={retry} />
+        <Text align="center" accessibilityRole="alert">{offline ? captureText.reconnect : failure}</Text>
+        <Button label={retryLabel ?? captureText.retryPhoto} icon="refresh" variant="secondary" disabled={offline || !!retryLabel} onPress={retry} />
       </View>
     );
   }
@@ -125,7 +132,7 @@ export function PhotoViewer({ entries, title, initial = 0, close }: {
   const count = entries.length;
   const [attempt, setAttempt] = useState(0);
   const multiple = count > 1;
-  const path = 'assetId' in entry
+  const path = 'previewUri' in entry ? undefined : 'assetId' in entry
     ? `/v1/assets/${encodeURIComponent(entry.assetId)}/nameplate`
     : `/v1/sessions/${encodeURIComponent(entry.sessionId)}/events/${encodeURIComponent(entry.eventId)}/photos/${entry.photo}`;
   const label = title + (multiple ? ` ${commonText.position(index + 1, count)}` : '');
@@ -139,7 +146,8 @@ export function PhotoViewer({ entries, title, initial = 0, close }: {
           {multiple ? <IconButton icon="chevron-right" label={captureText.next} tone="tinted" disabled={index === count - 1} onPress={() => setIndex(index + 1)} /> : null}
         </View>
       }>
-        <Preview key={`${path}:${attempt}`} path={path} label={label}
+        <Preview key={`${path}:${index}:${attempt}`} path={path} label={label}
+          local={'previewUri' in entry ? entry.previewUri : undefined}
           visit={'sessionId' in entry && entry.photo === 1 ? entry : undefined}
           retry={() => setAttempt(attempt + 1)} />
       </Screen>

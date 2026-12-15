@@ -1,12 +1,13 @@
-import { Image } from 'expo-image';
 import { useRef } from 'react';
-import { StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 
 import type { Session } from '@/api/schemas';
 import type { CapturedPhoto } from '@/features/capture/photo';
 import { useSessionQuery } from '@/features/session/useSessionLive';
-import { captureText, commonText, jobText } from '@/messages';
-import { Banner, Button, Loading, Screen, SectionHeader, space, Text } from '@/ui';
+import { commonText, jobText } from '@/messages';
+import { Banner, Button, Loading, Screen, SectionHeader, Text } from '@/ui';
+
+import { FaultPhotos } from './FaultPhotos';
 
 type Props = {
   session: Session;
@@ -60,12 +61,7 @@ export function IssueReview({ session, text, photos, sent, audioKey, voiceRefuse
       )}
       <SectionHeader title={jobText.onThisPhone} />
       {!!text && <Text selectable>{text}</Text>}
-      {pending.length > 0 && (
-        <View style={styles.photos}>
-          {pending.map(photo => <Image key={photo.localRef} cachePolicy="none" source={{ uri: photo.previewUri }}
-            contentFit="cover" accessibilityLabel={captureText.faultPhoto} style={styles.photo} />)}
-        </View>
-      )}
+      <FaultPhotos photos={pending} disabled={busy} />
       {!active ? <Banner tone="unverified">{jobText.visitEnded}</Banner> : known ? (
         <Text tone="secondary">{note ? jobText.keepAsNote : pending.length ? jobText.keepPhotos : jobText.alreadyRecorded}</Text>
       ) : null}
@@ -73,8 +69,3 @@ export function IssueReview({ session, text, photos, sent, audioKey, voiceRefuse
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  photos: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  photo: { width: 80, height: 80, borderRadius: 12 },
-});

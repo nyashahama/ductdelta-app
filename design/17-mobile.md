@@ -1291,6 +1291,13 @@ cancelled shot without applying them to another capture. Until the shot
 finishes or is cancelled, disable the shutter and photo picker.
 For a fault photo, explain that the technician can take or choose a picture
 of the problem. Reserve the equipment label explanation for a nameplate.
+Open any fault thumbnail to inspect the full photo before sending it. Use
+the same zoom and navigation during comparison with an existing visit.
+Read these images directly from this phone, even offline. Give Remove a
+separate target under the thumbnail on the editable issue only. Number
+the controls when there are several photos, including after a removal.
+Keep the open photo and order stable if the visit confirms one or more
+attachments in the meantime. Send only the ones still missing.
 Start web camera previews on screen. A video that starts below the
 viewport during a transition can stall in WebKit. Respect reduced
 motion on phones and release the camera as soon as the view closes.
