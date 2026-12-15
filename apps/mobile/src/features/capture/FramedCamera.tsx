@@ -81,9 +81,16 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   const camera = useRef<PhotoCamera>(null);
   const focused = useIsFocused();
   const foreground = useAppActive();
-  const [source, setSource] = useState<'camera' | 'library' | null>(null);
-  const busy = source !== null;
-  const visible = focused && foreground && source !== 'library';
+  const [selection, setSelection] = useState<'camera' | 'slowShot' | 'library' | null>(null);
+  const busy = selection !== null;
+  const visible = focused && foreground && selection !== 'library';
+  // A driver can take several seconds to deliver a valid shot. Let the
+  // technician decide when to give up on it instead of dropping it on a timer.
+  useEffect(() => {
+    if (selection !== 'camera') return;
+    const timer = setTimeout(() => setSelection(current => current === 'camera' ? 'slowShot' : current), 8000);
+    return () => clearTimeout(timer);
+  }, [selection]);
   const { permission, requestPermission, waiting } = useCameraAccess(visible);
   const [{ attempt, status }, setPreview] = useState<{ attempt: number; status: PreviewStatus }>({ attempt: 0, status: 'opening' });
   const ready = status === 'ready';
@@ -138,15 +145,24 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   );
 
   const selecting = useRef<symbol | null>(null);
-  useEffect(() => () => { selecting.current = null; }, [focused]);
+  useEffect(() => () => {
+    selecting.current = null;
+    setSelection(null);
+  }, [focused]);
+  function cancelShot() {
+    selecting.current = null;
+    setSelection(null);
+    setTorch(false);
+    restart();
+  }
   const onClose = () => { selecting.current = null; close(); };
   function onManual() { selecting.current = null; manual?.(); }
 
-  async function choosePhoto(from: 'camera' | 'library', acquire: () => Promise<CapturedPhoto | null>) {
+  async function choosePhoto(from: 'camera' | 'library', acquire: (attempt: symbol) => Promise<CapturedPhoto | null>) {
     if (!focused || selecting.current) return;
     const attempt = Symbol();
     selecting.current = attempt;
-    setSource(from);
+    setSelection(from);
     // Some Android pickers leave the activity visible. Release the camera
     // before opening the picker and while decoding the selected image.
     if (from === 'library') {
@@ -155,7 +171,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
     }
     setError(null);
     try {
-      const photo = await acquire();
+      const photo = await acquire(attempt);
       if (!photo) return;
       if (selecting.current === attempt) onCaptured(photo);
       else deleteFiles([photo.localUri]);
@@ -165,9 +181,9 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         haptics.error();
       }
     } finally {
-      if (!selecting.current || selecting.current === attempt) {
+      if (selecting.current === attempt) {
         selecting.current = null;
-        setSource(null);
+        setSelection(null);
       }
     }
   }
@@ -175,11 +191,12 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
   function capture() {
     const lens = camera.current;
     if (!lens || !ready) return;
-    return choosePhoto('camera', async () => {
+    void choosePhoto('camera', async attempt => {
       haptics.firm();
       flash.set(withSequence(withTiming(0.85, { duration: 60 }), withTiming(0, { duration: 260 })));
       const shot = await lens.takePictureAsync({ quality: 1, exif: false });
       try {
+        if (selecting.current !== attempt) return null;
         return await preparePhoto(shot.uri, shot.width, shot.height);
       } finally {
         // This is the camera's temporary original. Never delete a gallery source.
@@ -257,7 +274,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
             {permission ? captureText.allowCamera : captureText.checkFailed}
           </Text>
           <Text variant="body" tone="inverse" align="center" style={styles.soft}>
-            {detail ?? captureText.typeLess}
+            {detail ?? captureText.attachFault}
           </Text>
           {error ? <Text variant="callout" tone="inverse" align="center">{error}</Text> : null}
           {permissionAction}
@@ -299,10 +316,15 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
           <View style={[styles.mask, styles.maskBottom]} />
         </View>
       )}
-      {visible && !ready && (
+      {visible && (selection === 'slowShot' || (!busy && !ready)) && (
         <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="box-none">
           <View style={styles.preparing}>
-            {status === 'failed' || status === 'slow' ? (
+            {selection === 'slowShot' ? (
+              <>
+                <Text accessibilityLiveRegion="polite" tone="inverse" chrome align="center">{captureText.slowShot}</Text>
+                <Button label={captureText.cancelShot} onPress={cancelShot} />
+              </>
+            ) : status === 'failed' || status === 'slow' ? (
               <>
                 <Text accessibilityLiveRegion="polite" tone="inverse" align="center">
                   {status === 'failed' ? captureText.unavailable : captureText.waiting}
@@ -345,7 +367,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
         <View style={[styles.nameplateControls, { paddingBottom: insets.bottom + space.md }]}>
           <Text variant="subhead" tone="inverse" align="center" chrome>{error ?? (help ? captureText.avoidGlare : hint)}</Text>
           <View style={styles.nameplateShutter}>
-            <IconButton icon="image-multiple-outline" label={commonText.photos} tone="inverse" onPress={() => void library()} />
+            <IconButton icon="image-multiple-outline" label={commonText.photos} disabled={busy} tone="inverse" onPress={() => void library()} />
             {shutter}
             {Platform.OS === 'web' ? <View style={styles.spacer48} /> :
               <IconButton icon={torch ? 'flashlight' : 'flashlight-off'} label={torch ? captureText.torchOff : captureText.torchOn} tone="inverse" onPress={() => setTorch((t) => !t)} />}
@@ -369,7 +391,7 @@ export function FramedCamera({ title, hint, detail, aspect = 1.5, onCaptured, on
       <View style={styles.preview}>{preview}</View>
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.lg }]}>
-        <DarkAction icon="image-multiple-outline" label={commonText.photos} onPress={library} />
+        <DarkAction icon="image-multiple-outline" label={commonText.photos} disabled={busy} onPress={library} />
         {shutter}
         {manual ? <DarkAction icon="keyboard-outline" label={manualLabel} onPress={onManual} testID="manual-entry" /> : <View style={styles.actionSpace} />}
       </View>
@@ -386,9 +408,10 @@ function Corner({ style }: { style: object }) {
   );
 }
 
-function DarkAction({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID?: string }) {
+function DarkAction({ icon, label, onPress, testID, disabled = false }: { icon: IconName; label: string; onPress: () => void; testID?: string; disabled?: boolean }) {
   return (
-    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.darkAction} testID={testID}>
+    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
+      accessibilityState={{ disabled }} style={[styles.darkAction, disabled && styles.disabled]} testID={testID}>
       <View style={styles.darkIcon}>
         <Icon name={icon} size={24} tint={color.text.inverse} />
       </View>
@@ -434,6 +457,7 @@ const styles = StyleSheet.create({
   flash: { backgroundColor: '#FFFFFF' },
   hint: { paddingHorizontal: space.xl, paddingBottom: space.md },
   soft: { opacity: 0.86 },
+  disabled: { opacity: 0.5 },
   bottomBar: {
     paddingHorizontal: space.md,
     flexDirection: 'row',

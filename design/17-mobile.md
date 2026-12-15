@@ -1271,6 +1271,13 @@ and manual entry available.
 If no preview arrives within eight seconds, offer the same retry. A late
 first frame can still make the shutter available. After a retry, only the
 new camera can enable the shutter or report an error.
+If a shot takes eight seconds, say it is still saving and offer Cancel shot.
+A late shot counts if the technician waits. Cancelling restarts the camera
+with the torch off and keeps earlier photos. Remove late files from the
+cancelled shot without applying them to another capture. Until the shot
+finishes or is cancelled, disable the shutter and photo picker.
+For a fault photo, explain that the technician can take or choose a picture
+of the problem. Reserve the equipment label explanation for a nameplate.
 Start web camera previews on screen. A video that starts below the
 viewport during a transition can stall in WebKit. Respect reduced
 motion on phones and release the camera as soon as the view closes.
