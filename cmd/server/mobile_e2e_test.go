@@ -96,6 +96,21 @@ func TestMobileFieldFlow(t *testing.T) {
 	mux.Handle("/static/", proxy)
 	mux.Handle("/assets/library.css", proxy)
 	mux.Handle("/fixture/", http.StripPrefix("/fixture/", objects))
+	// Reproduce the state after the daily sweep while the phone is offline.
+	// Only unclaimed photos in this disposable field day are eligible.
+	mux.HandleFunc("POST /__e2e/expire-photo", func(w http.ResponseWriter, r *http.Request) {
+		key := r.URL.Query().Get("key")
+		tag, err := owner.Exec(r.Context(), `DELETE FROM uploads
+			WHERE tenant_id=$1 AND key=$2 AND kind='photo' AND referenced_at IS NULL`, tenant.String(), key)
+		if err != nil || tag.RowsAffected() != 1 {
+			http.Error(w, "expected one unclaimed field photo", http.StatusConflict)
+			return
+		}
+		objects.mu.Lock()
+		delete(objects.items, "/"+key)
+		objects.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /__e2e/assistant", func(w http.ResponseWriter, r *http.Request) {
 		assistant.down.Store(r.URL.Query().Get("down") == "1")
 		w.WriteHeader(http.StatusNoContent)

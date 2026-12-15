@@ -1034,6 +1034,44 @@ def sync_results(response):
     return response.json()["results"]
 
 
+def recover_expired_nameplate(page, held):
+    step("recover a nameplate after overnight cleanup without scanning the unit again")
+    submitted = held.request.post_data_json["mutations"]
+    unit, link = submitted
+    original = unit["body"]["nameplate_photo_key"]
+    assert unit["path"] == "/v1/assets" and original and link["body"]["asset_id"] == unit["body"]["id"]
+    expired = page.request.post(base + "/__e2e/expire-photo", params={"key": original})
+    assert expired.status == 204, expired.status
+    with page.expect_response(sync_reply, timeout=WAIT) as refused:
+        held.continue_()
+    results = sync_results(refused.value)
+    assert [(r["status"], r["problem"]["code"]) for r in results] == [
+        (404, "upload_not_found"), (424, "dependency_failed")
+    ]
+    primary = page.get_by_test_id("job-primary")
+    expect(primary).to_contain_text("Review nameplate photo", timeout=WAIT)
+    expect(primary).to_be_in_viewport(ratio=0.99)
+    shot(page, "06f-review-upload")
+    primary.click()
+    card = page.get_by_test_id("attention-" + unit["id"])
+    expect(card).to_contain_text("Try again to send the file from this phone.", timeout=WAIT)
+    expect(card).to_contain_text(unit["body"]["serial"])
+    expect(card).not_to_contain_text(original)
+    expect(page.get_by_test_id("attention-" + link["id"]).get_by_test_id("attention-retry")).to_have_count(0)
+    shot(page, "06g-expired-nameplate")
+    with page.expect_response(sync_reply, timeout=WAIT) as replay:
+        card.get_by_test_id("attention-retry").click(timeout=WAIT)
+    recovered = sync_results(replay.value)
+    repeated = replay.value.request.post_data_json["mutations"]
+    replacement = repeated[0]["body"]["nameplate_photo_key"]
+    assert replacement and replacement != original
+    unit["body"]["nameplate_photo_key"] = replacement
+    assert repeated == submitted, "Only the expired photo key may change on retry"
+    assert [r["status"] for r in recovered] == [201, 200]
+    expect(page.get_by_text("Nothing to review", exact=True)).to_be_visible(timeout=WAIT)
+    page.go_back()
+
+
 def review_duplicate_unit(page, context):
     step("recover a held manual report when another device registers the same serial")
     page.goto(base + "/")
@@ -2710,7 +2748,7 @@ def field_day(page, context):
     expect(page.get_by_text("Maple Street Bakery", exact=True).filter(visible=True).first).to_be_visible()
     expect(page.get_by_text("48 Maple Street", exact=True).filter(visible=True)).to_be_visible()
     assert len(held) == 1
-    held.pop().continue_()
+    recover_expired_nameplate(page, held.pop())
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
     expect(page.get_by_test_id("job-primary")).to_be_enabled(timeout=WAIT)
     expect(page.get_by_role("button", name="Open in Maps, 48 Maple Street")).to_be_visible()
