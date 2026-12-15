@@ -121,14 +121,14 @@ func TestNextStepUsesToolEvidence(t *testing.T) {
 		if len(last.Tools) != 1 || last.Tools[0].ID != tool.ID {
 			t.Fatal("tool result missing from continuation")
 		}
-		return llm.TurnResult{Output: json.RawMessage(`{"kind":"test","title":"Record reading","instruction":"Read the meter.","expected":{"value":24,"unit":"VAC"},"safety":[],"hypotheses":[],"citations":[{"source":"page","id":"synthetic","claim":"Target reading"}]}`)}, nil
+		return llm.TurnResult{Output: json.RawMessage(`{"kind":"test","title":"Record reading","instruction":"Read the meter.","expected":{"value":24,"unit":"VAC"},"safety":[],"hypotheses":[],"citations":[{"source":"page","id":"synthetic","claim":"The target reading is 24 VAC."}]}`)}, nil
 	})
 	retrieval := retrievalFunc(func(_ context.Context, _ domain.TenantID, _ Context, got llm.ToolCall) (ToolResult, error) {
 		if got.Name != tool.Name {
 			t.Errorf("tool = %s", got.Name)
 		}
 		return ToolResult{Text: `{"hits":[{"page_id":"synthetic"}]}`, Sources: map[domain.SourceRef]domain.SourceMeta{
-			{Source: domain.SourcePage, ID: "synthetic"}: {Label: "Manual p. 1", Warnings: []string{"Keep the case intact."}},
+			{Source: domain.SourcePage, ID: "synthetic"}: {Label: "Manual p. 1", Text: "The target reading is 24 VAC.", Warnings: []string{"Keep the case intact."}},
 		}}, nil
 	})
 	out, err := New(model, retrieval).NextStep(t.Context(), Input{Events: []domain.Event{

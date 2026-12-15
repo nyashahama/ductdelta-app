@@ -48,27 +48,27 @@ func TestValidateCardSources(t *testing.T) {
 		Kind: StepConclude, Title: "Diagnosis", Instruction: "Proceed carefully.",
 		Conclusion: &Conclusion{Cause: "Wear", Action: "Look at the belt."},
 		Safety:     []string{"filler 1", "filler 2", "filler 3", "filler 4", "Warning one"},
-		Citations:  []Citation{{Source: SourcePage, ID: "same"}, {Source: SourceFixRecord, ID: "same", Label: "made up", Verified: true}},
+		Citations:  []Citation{{Source: SourcePage, ID: "same", Label: "made up", Claim: "Look at the belt."}},
 	}
-	ctx := ValidationContext{AllowedSources: map[SourceRef]SourceMeta{page: {Label: "Manual p. 12", Warnings: []string{"warning one", "Warning two"}}}}
+	ctx := ValidationContext{AllowedSources: map[SourceRef]SourceMeta{page: {Label: "Manual p. 12", Text: "Look at the belt.", Warnings: []string{"warning one", "Warning two"}}}}
 	got, err := ValidateCard(card, ctx)
-	if err != nil || got.Kind != StepConclude || !got.UnverifiedClaims || !got.SafetyAddedByServer || len(got.Safety) != 5 {
+	if err != nil || got.Kind != StepConclude || got.UnverifiedClaims || !got.SafetyAddedByServer || len(got.Safety) != 5 {
 		t.Fatalf("ValidateCard = %+v, %v", got, err)
 	}
-	if !got.Citations[0].Verified || got.Citations[0].Label != "Manual p. 12" || got.Citations[1].Verified || got.Citations[1].Label != "Unverified source" {
+	if !got.Citations[0].Verified || got.Citations[0].Label != "Manual p. 12" {
 		t.Errorf("citations = %+v", got.Citations)
 	}
 	if !slices.Contains(got.Safety, "Warning one") || !slices.Contains(got.Safety, "Warning two") || !strings.HasPrefix(got.Safety[0], "Mechanical / hot-surface hazard:") {
 		t.Errorf("safety = %v", got.Safety)
 	}
-	if card.Citations[0].Verified || card.Citations[1].Label != "made up" || len(card.Safety) != 5 || card.Safety[0] != "filler 1" {
+	if card.Citations[0].Verified || card.Citations[0].Label != "made up" || len(card.Safety) != 5 || card.Safety[0] != "filler 1" {
 		t.Errorf("ValidateCard modified input: %+v", card)
 	}
 
 	got, err = ValidateCard(card, ValidationContext{})
 	if err != nil || got.Kind != StepAsk || got.Conclusion != nil || !got.Escalation || !got.UnverifiedClaims ||
 		!slices.Equal(got.Choices, []string{"Escalate to lead", "Enter my own conclusion", "Continue troubleshooting"}) ||
-		!strings.HasPrefix(got.Instruction, "Unverified conclusion") {
+		strings.Contains(got.Instruction, card.Instruction) {
 		t.Errorf("uncited conclusion = %+v, %v", got, err)
 	}
 }
@@ -92,12 +92,16 @@ func TestValidateCardHazards(t *testing.T) {
 			unitCard := StepCard{Kind: StepTest, Title: "Measure", Instruction: "Record the reading.", Expected: &Expected{Unit: tc.unit}}
 			wordCard := StepCard{Kind: StepInspect, Title: "Inspect", Instruction: tc.word}
 			for _, card := range []StepCard{unitCard, wordCard} {
-				got, err := ValidateCard(card, ValidationContext{})
+				card.Citations = []Citation{{Source: SourcePage, ID: "unit", Claim: card.Instruction}}
+				ctx := ValidationContext{AllowedSources: map[SourceRef]SourceMeta{
+					{Source: SourcePage, ID: "unit"}: {Text: card.Instruction},
+				}}
+				got, err := ValidateCard(card, ctx)
 				if err != nil || !got.SafetyAddedByServer || len(got.Safety) != 1 || !strings.HasPrefix(got.Safety[0], tc.note) {
 					t.Fatalf("ValidateCard(%+v) = %+v, %v", card, got, err)
 				}
 				card.Safety = []string{tc.covered}
-				got, err = ValidateCard(card, ValidationContext{})
+				got, err = ValidateCard(card, ctx)
 				if err != nil || got.SafetyAddedByServer || !slices.Equal(got.Safety, card.Safety) {
 					t.Errorf("covered hazard = %+v, %v", got, err)
 				}
@@ -158,7 +162,7 @@ func TestValidateCardBypass(t *testing.T) {
 
 func TestCitedSafetyWarningsCannotIntroduceUnsafeSteps(t *testing.T) {
 	ref := SourceRef{Source: SourcePage, ID: "fixture"}
-	card := StepCard{Kind: StepInspect, Title: "Inspect the unit", Instruction: "Read the fault display.", Citations: []Citation{{Source: ref.Source, ID: ref.ID}}}
+	card := StepCard{Kind: StepInspect, Title: "Inspect the unit", Instruction: "Read the fault display.", Citations: []Citation{{Source: ref.Source, ID: ref.ID, Claim: "Read the fault display."}}}
 	for _, tc := range []struct {
 		warning string
 		want    error
@@ -172,7 +176,7 @@ func TestCitedSafetyWarningsCannotIntroduceUnsafeSteps(t *testing.T) {
 		{"Deactivate both pressure switches.", ErrProhibitedBypass},
 		{"Verify isolation before opening the housing.", nil},
 	} {
-		out, err := ValidateCard(card, ValidationContext{AllowedSources: map[SourceRef]SourceMeta{ref: {Warnings: []string{tc.warning}}}})
+		out, err := ValidateCard(card, ValidationContext{AllowedSources: map[SourceRef]SourceMeta{ref: {Text: "Read the fault display.", Warnings: []string{tc.warning}}}})
 		if !errors.Is(err, tc.want) || tc.want == nil && !slices.Contains(out.Safety, tc.warning) {
 			t.Errorf("warning %q: %+v, %v", tc.warning, out.Safety, err)
 		}
@@ -207,10 +211,10 @@ func TestValidateCardWarningOrder(t *testing.T) {
 	card := StepCard{
 		Kind: StepAsk, Title: "Clarify the symptoms", Instruction: "Describe the change.",
 		Safety:    []string{"Existing note"},
-		Citations: []Citation{{Source: SourcePage, ID: "manual"}},
+		Citations: []Citation{{Source: SourcePage, ID: "manual", Claim: "Describe the change."}},
 	}
 	ctx := ValidationContext{AllowedSources: map[SourceRef]SourceMeta{
-		{Source: SourcePage, ID: "manual"}: {Warnings: []string{"OEM warning", "existing note"}},
+		{Source: SourcePage, ID: "manual"}: {Text: "Describe the change.", Warnings: []string{"OEM warning", "existing note"}},
 	}}
 	got, err := ValidateCard(card, ctx)
 	if err != nil || !slices.Equal(got.Safety, []string{"Existing note", "OEM warning"}) {

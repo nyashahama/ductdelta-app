@@ -574,7 +574,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"instruction": "Turn off power at the disconnect and discharge the capacitor. Remove the FAN wire and measure FAN to C on the capacitance range.",
 			"expected":    map[string]any{"value": 5, "unit": "uF", "tolerance": 0.3},
 			"safety":      []string{"Discharge the capacitor before touching its terminals."},
-			"citations":   cite(capacitor, "The fan section is rated 5 µF, 4.7 to 5.3 µF in range."),
+			"citations":   cite(capacitor, "FAN to C: 5 µF plus or minus 6 percent, 4.7 to 5.3 µF."),
 			"hypotheses":  hypotheses,
 		}
 	case results.answer == "":
@@ -583,7 +583,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"instruction": "With power still off, give the fan blade a firm spin. A healthy motor turns freely and coasts.",
 			"choices":     []string{"Spins freely", "Stiff or seized", "Could not check"},
 			"safety":      []string{},
-			"citations":   cite(fan, "A healthy fan turns freely and coasts when spun by hand."),
+			"citations":   cite(fan, "With power off, spin the fan blade by hand. It should turn freely and coast."),
 			"hypotheses":  hypotheses,
 		}
 	case *results.reading < 4.7 && results.answer == "Spins freely":
@@ -591,7 +591,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"kind": "conclude", "title": "Replace the dual run capacitor",
 			"instruction": "The fan section of the capacitor is below its rated range, and the fan turns freely, so the motor is not seized.",
 			"safety":      []string{},
-			"citations":   cite(capacitor, "Replace the capacitor if either section reads outside its range."),
+			"citations":   cite(capacitor, "FAN to C: 5 µF plus or minus 6 percent, 4.7 to 5.3 µF. Replace the capacitor, part CAP-4505, if either section reads outside its range."),
 			"hypotheses":  []map[string]any{{"cause": "Failed fan run capacitor", "likelihood": 0.88}, {"cause": "Open fan motor winding", "likelihood": 0.08}},
 			"conclusion": map[string]any{
 				"cause":  fmt.Sprintf("Failed fan run capacitor: the fan section reads %s µF against a 5 µF rating.", strconv.FormatFloat(*results.reading, 'f', -1, 64)),
@@ -604,7 +604,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"kind": "conclude", "title": "Replace the outdoor fan motor",
 			"instruction": "The capacitor reads in range, so the motor is the likely fault.",
 			"safety":      []string{},
-			"citations":   cite(fan, "Replace a stiff or seized motor."),
+			"citations":   cite(fan, "Replace a stiff or seized motor with part MTR-1081."),
 			"hypotheses":  []map[string]any{{"cause": "Seized outdoor fan motor", "likelihood": 0.7}},
 			"conclusion": map[string]any{
 				"cause": "Outdoor fan motor has failed.", "action": "Replace the outdoor fan motor and confirm it runs at rated current.", "confidence": 0.7,

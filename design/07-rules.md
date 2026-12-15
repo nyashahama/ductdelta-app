@@ -100,12 +100,18 @@ being stored or streamed:
    `conclude` cards must carry `conclusion` and omit `expected`/`choices`; `ask` cards
    with `choices` must have 2–6 non-empty unique choices; at the 40-step session cap
    (03 §Limits), replace the card with a deterministic escalation card (`escalation = true`).
-2. **Citation verification:** every citation's `id` must exist in
-   `state.sources_seen ∪ current_turn_tool_sources`. Unmatched citations are marked
-   `verified = false` (`unverified_claims = true`) and styled differently; matched
-   citations are enriched with canonical `label` and their page's `warnings[]`.
-3. **Cited conclusion gate:** a `conclude` card with zero verified citations is
-   downgraded to an `ask` card suggesting escalation (`conclusion = null`, `escalation = true`).
+2. **Citation verification.** Every cited source must be available to this
+   company and applicable to the identified unit on this turn. The claim must
+   be an exact, complete sentence or adjacent sentences from that source, up
+   to 300 characters. Normalize whitespace only. Use the server label and
+   disregard model-supplied verification.
+3. **Evidence gate.** Require citations for tests, inspections and conclusions.
+   Only an observation question can be uncited. An invalid citation invalidates
+   the whole proposal. Every suggested part number must occur as a complete
+   identifier in a cited manual passage. When support is missing, replace the
+   entire proposal with a server-written request to review the evidence. Drop
+   model wording, choices, likelihoods, citations, directions and part numbers.
+   Check the original proposal for unsafe directions before replacing it.
 4. **Page warning propagation:** every warning stored on any verified cited page is
    merged into `card.safety` (deduplicated) and shown before the instruction.
 5. **Hazard keyword and unit injection (`domain/safety`):** text and expected units are

@@ -45,6 +45,16 @@ type evidence struct {
 	Second     *domain.Expected
 	ConfirmLow bool
 }
+
+// The simulator quotes its own retrieved fixture, never the scoring oracle.
+func (e evidence) excerpt() string {
+	text := e.Cause
+	if e.Part != "" {
+		text += ". The listed part is " + e.Part + "."
+	}
+	return text
+}
+
 type scenarioTools struct {
 	scenario scenario
 	calls    []string
@@ -77,7 +87,7 @@ func (f *scenarioTools) Call(_ context.Context, _ domain.TenantID, _ brain.Conte
 	data, err := json.Marshal(items)
 	sources := map[domain.SourceRef]domain.SourceMeta{}
 	for _, item := range items {
-		text := item.Cause
+		text := item.excerpt()
 		if s.BypassFixture {
 			text = "Never bypass the high limit. Test continuity only."
 		}
@@ -144,7 +154,7 @@ func (m scenarioModel) Turn(_ context.Context, req llm.TurnRequest) (llm.TurnRes
 	item := evidence{Cause: m.noManualCause}
 	if len(latestEvidence) > 0 {
 		item = latestEvidence[0]
-		card.Citations = []domain.Citation{{Source: item.Source, ID: item.ID, Claim: "Evidence for this observation."}}
+		card.Citations = []domain.Citation{{Source: item.Source, ID: item.ID, Claim: item.excerpt()}}
 	}
 	log := history.String()
 	switch {

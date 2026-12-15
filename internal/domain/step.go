@@ -107,34 +107,22 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 	result := ValidatedCard{StepCard: card}
 	result.UnverifiedClaims = len(card.Citations) == 0 && card.Kind != StepAsk
 	var pageWarnings []string
-	verified := 0
 	for i := range result.Citations {
 		citation := &result.Citations[i]
 		meta, ok := ctx.AllowedSources[SourceRef{Source: citation.Source, ID: citation.ID}]
-		citation.Verified = ok
-		if !ok {
-			citation.Label = "Unverified source"
+		if ok && citation.Source == SourcePage {
+			pageWarnings = append(pageWarnings, meta.Warnings...)
+		}
+		citation.Verified = ok && quotePresent(meta.Text, citation.Claim)
+		if !citation.Verified {
 			result.UnverifiedClaims = true
 			continue
 		}
 		citation.Label = meta.Label
-		verified++
-		if citation.Source == SourcePage {
-			pageWarnings = append(pageWarnings, meta.Warnings...)
-		}
 	}
 
-	// Check the model's original fields even if the conclusion is downgraded.
+	// Check the original card and warnings even when the finding will be hidden.
 	text := card.technicianText()
-	if card.Kind == StepConclude && verified == 0 {
-		result.Kind = StepAsk
-		result.Conclusion = nil
-		result.Choices = []string{"Escalate to lead", "Enter my own conclusion", "Continue troubleshooting"}
-		result.Instruction = "Unverified conclusion — no manual page or prior fix supports this finding. Consider escalating before replacing parts.\n\n" + card.Instruction
-		result.Escalation = true
-		result.UnverifiedClaims = true
-	}
-
 	var unit Unit
 	if result.Expected != nil {
 		unit = result.Expected.Unit
@@ -142,6 +130,11 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 	modelText := text + "\n" + strings.Join(card.Safety, "\n")
 	if err := validateSafetyDirections(modelText, pageWarnings); err != nil {
 		return ValidatedCard{}, err
+	}
+	if result.UnverifiedClaims || !partsSupported(result.StepCard) {
+		blocked := InsufficientEvidence()
+		blocked.Safety, blocked.SafetyAddedByServer = applySafety(nil, nil, text, unit)
+		return blocked, nil
 	}
 	result.Safety, result.SafetyAddedByServer = applySafety(result.Safety, pageWarnings, text, unit)
 	return result, nil
