@@ -160,6 +160,28 @@ export class ApiClient {
     }
   }
 
+  /** The viewer owns the deadline, including decoding. A retry belongs
+   * to the original visit and must never borrow a new login's credentials. */
+  async readPhoto(path: string, signal: AbortSignal): Promise<Blob> {
+    const token = this.config.getToken();
+    return retryShortLimit(async () => {
+      if (signal.aborted) throw new Error('Photo closed');
+      this.checkSession(token);
+      const response = await (this.config.fetch ?? fetch)(this.url(path), {
+        headers: this.headers({ Accept: 'image/jpeg, image/png' }),
+        signal, cache: 'no-store', redirect: 'error',
+      });
+      if (signal.aborted) throw new Error('Photo closed');
+      if (!response.ok) await this.read(path, response, {}, token);
+      if (!['image/jpeg', 'image/png'].includes(response.headers.get('Content-Type') ?? '')) {
+        throw new ContractError(path, 'invalid photo type');
+      }
+      const photo = await response.blob();
+      this.checkSession(token);
+      return photo;
+    });
+  }
+
   private async read<T>(path: string, response: Response, options: RequestOptions<T>, token: string | null): Promise<ApiResponse<T>> {
     const text = await response.text();
     this.checkSession(token);

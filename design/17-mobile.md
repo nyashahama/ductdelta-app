@@ -627,8 +627,11 @@ Open a fault, visit or step photo from its own entry. Let technicians zoom
 and move between the fault photos without losing their place in the log.
 A pending photo can be opened from this technician's upload queue offline.
 Once confirmed, request a private preview by session, event and photo number
-only when opened. Do not save that preview in the image cache. On failure,
-clear the previous image, explain when a connection is needed and offer retry.
+only when opened. Do not save that preview in the image cache. Apply the
+same one-second rate limit rule as other reads. Stop retrying when the
+viewer closes, the selected photo changes or the login ends. A longer
+limit shows the requested wait. On failure, clear the previous image,
+explain when a connection is needed and offer retry.
 Unit details offer View nameplate beside the serial when the unit has a
 confirmed scan. Retrieve it only on request, by unit ID, with the same zoom,
 retry and cache rules. A saved unit can still show its serial offline.

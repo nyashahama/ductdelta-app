@@ -58,7 +58,7 @@ export function shortRateLimit(error: unknown): boolean {
     error.retryAfterSeconds !== null && error.retryAfterSeconds <= 1;
 }
 
-/** For account checks and sign-out, which run outside the query cache.
+/** For account checks, sign-out and photos, which run outside the query cache.
  * Only a short, explicit refusal is safe to retry here. */
 export async function retryShortLimit<T>(send: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {

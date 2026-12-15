@@ -131,6 +131,83 @@ it('treats an interrupted success body as a network failure so sync can retry sa
   await expect(api.request('POST', '/v1/sync')).rejects.toBeInstanceOf(NetworkError);
 });
 
+describe('private photo previews', () => {
+  const path = '/v1/sessions/visit/events/issue/photos/1';
+  const limited = (seconds = 1) => ({
+    ...reply(429, '{"code":"rate_limited"}'), headers: new Headers({ 'Retry-After': String(seconds) }),
+  });
+  const photo = { ...reply(200), headers: new Headers({ 'Content-Type': 'image/jpeg' }), blob: async () => new Blob() };
+
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('keeps the same photo through two brief refusals and requests it privately each time', async () => {
+    const send = jest.fn().mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited()).mockResolvedValue(photo);
+    const { api } = setup(send);
+    const { signal } = new AbortController();
+    const result = api.readPhoto(path, signal);
+    await jest.advanceTimersByTimeAsync(999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(send).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toBeInstanceOf(Blob);
+    expect(send).toHaveBeenCalledTimes(3);
+    for (const [url, init] of send.mock.calls) {
+      expect(url).toBe('https://api.test' + path);
+      expect(init).toMatchObject({ cache: 'no-store', redirect: 'error', signal,
+        headers: { Authorization: 'Bearer original', Accept: 'image/jpeg, image/png' } });
+    }
+  });
+
+  it.each(['dismiss', 'change login'])('stops reading the old visit on %s during backoff', async action => {
+    const send = jest.fn().mockResolvedValueOnce(limited()).mockResolvedValue(photo);
+    const { api, switchSession, unauthorized } = setup(send);
+    const request = new AbortController();
+    const result = expect(api.readPhoto(path, request.signal)).rejects.toThrow();
+    await jest.advanceTimersByTimeAsync(500);
+    if (action === 'dismiss') request.abort();
+    else switchSession();
+    await jest.advanceTimersByTimeAsync(3000);
+    await result;
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('returns control after the third brief refusal', async () => {
+    const send = jest.fn().mockResolvedValue(limited());
+    const result = expect(setup(send).api.readPhoto(path, new AbortController().signal))
+      .rejects.toMatchObject({ status: 429, retryAfterSeconds: 1 });
+    await jest.advanceTimersByTimeAsync(3000);
+    await result;
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it('checks the login again after a private image finishes downloading', async () => {
+    const { api, switchSession, unauthorized } = setup(async () => ({
+      ...photo, blob: async () => { switchSession(); return new Blob(); },
+    }));
+    await expect(api.readPhoto(path, new AbortController().signal)).rejects.toMatchObject({ status: 401 });
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('handles a revoked photo session without another profile request', async () => {
+    const send = jest.fn().mockResolvedValue(reply(401));
+    const { api, unauthorized } = setup(send);
+    await expect(api.readPhoto(path, new AbortController().signal)).rejects.toMatchObject({ status: 401 });
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([limited(8), reply(403), reply(503), reply(200, 'not an image')])(
+    'leaves a longer refusal or invalid response for manual recovery ($status)', async response => {
+      const send = jest.fn().mockResolvedValue(response);
+      await expect(setup(send).api.readPhoto(path, new AbortController().signal)).rejects.toThrow();
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
 describe('when the phone browser is leaving a visit', () => {
   let paint: (() => void) | undefined;
   beforeEach(() => {

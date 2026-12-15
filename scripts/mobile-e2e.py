@@ -411,6 +411,25 @@ def attach_issue_photos(page):
     expect(remove).to_have_count(2)
 
 
+def open_private_photo(page, button, url):
+    replies = []
+
+    def finished(response):
+        if not url.fullmatch(response.url):
+            return False
+        replies.append(response)
+        return response.status != 429
+
+    with page.expect_response(finished, timeout=WAIT) as loaded:
+        button.click()
+    result = loaded.value
+    assert len(replies) <= 3 and all(r.headers.get("retry-after") == "1" for r in replies[:-1])
+    assert result.status == 200, [r.status for r in replies]
+    assert result.headers["cache-control"] == "private, no-store"
+    assert result.headers["x-content-type-options"] == "nosniff"
+    return result
+
+
 def check_visit_photos(page, context, confirmed_issue):
     step("inspect a visit photo offline, then reopen the confirmed photos")
     history = page.get_by_test_id("session-history")
@@ -449,10 +468,13 @@ def check_visit_photos(page, context, confirmed_issue):
     context.set_offline(False)
     history.click()
     expect(log).not_to_contain_text("Saved on this phone", timeout=WAIT)
-    with page.expect_response("**/events/*/photos/1", timeout=WAIT) as loaded:
-        open_fault.click()
-    response = loaded.value
-    assert response.ok and response.headers["cache-control"] == "private, no-store"
+    # A reconnect can exhaust the same allowance as a private photo read.
+    # A one-second refusal should not require another tap.
+    first = re.compile(re.escape(base) + r"/v1/sessions/[^/]+/events/[^/]+/photos/1")
+    page.route(first, lambda route: route.fulfill(
+        status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
+    ), times=1)
+    response = open_private_photo(page, open_fault, first)
     assert response.headers["content-type"] == "image/jpeg"
     verify_image("Fault photo 1 of 2")
     page.route("**/events/*/photos/2", lambda route: route.abort("connectionreset"), times=1)
@@ -2495,16 +2517,12 @@ def field_day(page, context):
     expect(unit.get_by_text("Aurora Comfort", exact=True)).to_be_visible()
     expect(unit.get_by_role("heading", name="AR-48TC", exact=True)).to_be_visible()
     shot(page, "07-unit-details")
-    src = "**/v1/assets/*/nameplate"
+    src = re.compile(re.escape(base) + r"/v1/assets/[^/]+/nameplate")
     page.route(src, lambda route: route.abort("connectionreset"), times=1)
     label.click()
     expect(page.get_by_role("button", name="Retry photo", exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "07-unit-label-retry")
-    with page.expect_response(src, timeout=WAIT) as image:
-        page.get_by_role("button", name="Retry photo", exact=True).click()
-    reply = image.value
-    assert reply.status == 200 and reply.headers["cache-control"] == "private, no-store"
-    assert reply.headers["x-content-type-options"] == "nosniff"
+    reply = open_private_photo(page, page.get_by_role("button", name="Retry photo", exact=True), src)
     assert page.request.get(reply.url).status == 401
     scan = Image.open(BytesIO(reply.body()))
     scan.load()

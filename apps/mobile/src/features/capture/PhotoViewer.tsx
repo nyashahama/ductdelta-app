@@ -4,6 +4,7 @@ import { Modal, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { defaultTimeoutMs, type ApiClient } from '@/api/client';
+import { ApiError, describeError } from '@/api/errors';
 import { useSession } from '@/auth/session';
 import { ZoomableImage } from '@/features/library/ZoomableImage';
 import { captureText, commonText } from '@/messages';
@@ -16,17 +17,25 @@ import { TopBar } from '@/ui/TopBar';
 type Visit = { sessionId: string; eventId: string };
 type Entry = Visit | { assetId: string };
 
-/** Keep the bearer in request headers. On web own the object URL so we can
- * release the image when the technician changes photos or dismisses the viewer. */
+/** Native image loaders hide HTTP status and Retry-After. Give the decoder
+ * only the server's bounded preview, without writing a file to disk. */
 async function remotePhoto(api: ApiClient, path: string, signal: AbortSignal): Promise<ImageSource> {
-  const uri = api.url(path);
-  const headers = api.headers({ Accept: 'image/jpeg, image/png' });
-  if (Platform.OS !== 'web') return { uri, headers };
-  const response = await fetch(uri, { headers, signal, cache: 'no-store', redirect: 'error' });
-  if (!response.ok || !['image/jpeg', 'image/png'].includes(response.headers.get('Content-Type') ?? '')) {
-    throw new Error('Photo unavailable');
+  const blob = await api.readPhoto(path, signal);
+  if (Platform.OS !== 'web') {
+    try {
+      if (signal.aborted) throw new Error('Photo closed');
+      return await new Promise<ImageSource>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string'
+          ? resolve({ uri: reader.result }) : reject(new Error('Invalid photo'));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+    } finally {
+      // React Native's Blob has an explicit release method.
+      if ('close' in blob && typeof blob.close === 'function') blob.close();
+    }
   }
-  const blob = await response.blob();
   if (signal.aborted) throw new Error('Photo closed');
   const url = URL.createObjectURL(blob);
   signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true });
@@ -36,11 +45,11 @@ async function remotePhoto(api: ApiClient, path: string, signal: AbortSignal): P
 function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; label: string; retry: () => void }) {
   const sessionId = visit?.sessionId;
   const eventId = visit?.eventId;
-  const { api, refreshProfile } = useSession();
+  const { api } = useSession();
   const { outbox } = useData();
   const online = useOnline();
   const [source, setSource] = useState<ImageSource | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -48,7 +57,7 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
     const { signal } = request;
     timer.current = setTimeout(() => {
       request.abort();
-      setFailed(true);
+      setFailure(captureText.photoFailed);
     }, defaultTimeoutMs);
     async function open() {
       const file = sessionId && eventId && await outbox.visitPhoto(sessionId, eventId);
@@ -61,22 +70,21 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
       const image = await remotePhoto(api, path, signal);
       if (!signal.aborted) setSource(image);
     }
-    open().catch(() => {
+    open().catch(error => {
       if (signal.aborted) return;
       clearTimeout(timer.current);
-      setFailed(true);
-      if (onlineNow()) void refreshProfile().catch(() => undefined);
+      setFailure(error instanceof ApiError && error.status === 429 ? describeError(error) : captureText.photoFailed);
     });
     return () => {
       clearTimeout(timer.current);
       request.abort();
     };
-  }, [api, eventId, outbox, path, refreshProfile, sessionId]);
+  }, [api, eventId, outbox, path, sessionId]);
 
-  if (failed) {
+  if (failure) {
     return (
       <View style={styles.center}>
-        <Text align="center" accessibilityRole="alert">{online ? captureText.photoFailed : captureText.reconnect}</Text>
+        <Text align="center" accessibilityRole="alert">{online ? failure : captureText.reconnect}</Text>
         <Button label={captureText.retryPhoto} icon="refresh" variant="secondary" disabled={!online} onPress={retry} />
       </View>
     );
@@ -86,10 +94,7 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
     <ZoomableImage source={source} label={label} photo expanded onLoad={() => clearTimeout(timer.current)}
       onError={() => {
         clearTimeout(timer.current);
-        setFailed(true);
-        // Native image loaders hide the HTTP status. Check for expiry or
-        // a required update through the regular authenticated client.
-        if (source.headers && onlineNow()) void refreshProfile().catch(() => undefined);
+        setFailure(captureText.photoFailed);
       }} />
   );
 }
