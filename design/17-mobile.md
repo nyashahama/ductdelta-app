@@ -1296,6 +1296,9 @@ the same zoom and navigation during comparison with an existing visit.
 Read these images directly from this phone, even offline. Give Remove a
 separate target under the thumbnail on the editable issue only. Number
 the controls when there are several photos, including after a removal.
+After capture, show the new thumbnail and its Remove control above the
+fixed actions. Keep the whole group in view when it fits. Leave the
+scroll position alone during ordinary edits.
 Keep the open photo and order stable if the visit confirms one or more
 attachments in the meantime. Send only the ones still missing.
 Start web camera previews on screen. A video that starts below the

@@ -400,10 +400,18 @@ def close_delayed_camera(page):
 
 
 def attach_issue_photos(page):
-    for _ in range(2):
-        page.get_by_role("button", name="Add photo", exact=True).click()
-        capture_visit_photo(page)
+    add = page.get_by_role("button", name="Add photo", exact=True)
+    preview = page.get_by_role("button", name=re.compile("^View fault photo"))
     remove = page.get_by_role("button", name=re.compile("^Remove photo"))
+    add.evaluate("el => el.scrollIntoView({block: 'end'})")
+    for count in (1, 2, 3):
+        add.click()
+        capture_visit_photo(page)
+        expect(remove).to_have_count(count)
+        expect(preview.last).to_be_in_viewport(ratio=0.98)
+        expect(remove.last).to_be_in_viewport(ratio=0.98)
+    shot(page, "09a-review-photos")
+    remove.last.click()
     expect(remove).to_have_count(2)
     page.get_by_role("button", name="View fault photo 2 of 2", exact=True).click()
     expect(page.get_by_role("img", name="Fault photo 2 of 2", exact=True)).to_be_visible(timeout=WAIT)

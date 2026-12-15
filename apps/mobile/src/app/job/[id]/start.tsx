@@ -408,7 +408,7 @@ export default function StartDiagnosis() {
           />
         ) : null}
         <SectionHeader title={commonText.photos} action={<Text variant="footnote" tone="muted">{commonText.optional}</Text>} />
-        <FaultPhotos photos={photos} disabled={stage !== 'idle'}
+        <FaultPhotos photos={photos} disabled={stage !== 'idle'} revealIn={scroller}
           remove={photo => setPhotos(list => list.filter(item => item !== photo))}>
           {photos.length < maxPhotos ? (
             <PressableScale disabled={stage !== 'idle'} onPress={() => { Keyboard.dismiss(); setConfirmed(job.asset_id ?? null); setCamera(true); }} accessibilityRole="button" accessibilityLabel={captureText.addPhoto} style={styles.addPhoto}>

@@ -4,8 +4,9 @@ import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react
 
 import { assetText, commonText, repairText } from '@/messages';
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch, type } from '@/ui';
+import { useNewEntry } from '@/ui/useNewEntry';
 
-import { RepairSection, useNewEntry, type useRepairScroll } from './RepairSection';
+import { RepairSection, type useRepairScroll } from './RepairSection';
 import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm, type PartRow, type RefrigerantRow } from './fixForm';
 import type { FormChange } from './useRepairEntry';
 

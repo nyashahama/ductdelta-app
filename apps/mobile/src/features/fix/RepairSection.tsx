@@ -4,8 +4,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { color, Icon, ListRow, space } from '@/ui';
 import { revealInForm } from '@/ui/reveal';
-
-export type Reveal = (target: ViewInstance | null) => void;
+import type { Reveal } from '@/ui/useNewEntry';
 
 /** Reveal the whole entry if it fits. Otherwise prioritise its first field. */
 export function useRepairScroll() {
@@ -29,17 +28,6 @@ export function useRepairScroll() {
     invalid: { ref: input, fieldRef: field, onFocus: () => requestAnimationFrame(showFeedback) },
     reveal,
   };
-}
-
-/** Reveal the new row or its first warning, leaving ordinary edits in place. */
-export function useNewEntry(count: number, reveal: Reveal, warning = false) {
-  const last = useRef<ViewInstance>(null);
-  const previous = useRef({ count, warning });
-  useLayoutEffect(() => {
-    if (count > previous.current.count || (warning && !previous.current.warning)) reveal(last.current);
-    previous.current = { count, warning };
-  }, [count, reveal, warning]);
-  return last;
 }
 
 type Props = Pick<ComponentProps<typeof ListRow>, 'title' | 'subtitle' | 'icon'> & {

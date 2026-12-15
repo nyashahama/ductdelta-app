@@ -1,27 +1,34 @@
 import { Image } from 'expo-image';
-import { useState, type ReactNode } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Keyboard, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import type { CapturedPhoto } from '@/features/capture/photo';
 import { PhotoModal, PhotoViewer } from '@/features/capture/PhotoViewer';
 import { captureText, commonText } from '@/messages';
 import { color, Icon, PressableScale, space, Text, touch } from '@/ui';
+import { revealInForm } from '@/ui/reveal';
+import { useNewEntry } from '@/ui/useNewEntry';
 
 /** Tapping a thumbnail must never remove the photo, even with gloves on. */
-export function FaultPhotos({ photos, disabled, remove, children }: {
+export function FaultPhotos({ photos, disabled, remove, revealIn, children }: {
   children?: ReactNode;
   photos: CapturedPhoto[];
   disabled: boolean;
   remove?: (photo: CapturedPhoto) => void;
+  revealIn?: RefObject<ScrollViewInstance | null>;
 }) {
   // The confirmed visit can remove an entry from the unsent list while
   // a different photo is enlarged. Keep this review in its original order.
   const [preview, setPreview] = useState<{ entries: CapturedPhoto[]; initial: number } | null>(null);
   const close = () => setPreview(null);
+  const group = useRef<ViewInstance>(null);
+  const latest = useNewEntry(photos.length, tile => {
+    if (revealIn) revealInForm(revealIn.current, tile, false, group.current);
+  });
   const tiles = photos.map((photo, index) => {
     const position = photos.length > 1 ? ' ' + commonText.position(index + 1, photos.length) : '';
     return (
-      <View key={photo.localRef} style={styles.item}>
+      <View key={photo.localRef} ref={index === photos.length - 1 ? latest : undefined} style={styles.item}>
         <PressableScale style={styles.preview} accessibilityRole="button" disabled={disabled}
           accessibilityLabel={captureText.viewPhoto('fault', 1) + position}
           onPress={() => { Keyboard.dismiss(); setPreview({ entries: photos, initial: index }); }}>
@@ -42,7 +49,7 @@ export function FaultPhotos({ photos, disabled, remove, children }: {
   });
   return (
     <>
-      {tiles.length > 0 || children ? <View style={styles.photos}>{tiles}{children}</View> : null}
+      {tiles.length > 0 || children ? <View ref={group} style={styles.photos}>{tiles}{children}</View> : null}
       {preview && (
         <PhotoModal close={close}>
           <PhotoViewer title={captureText.faultPhoto} {...preview} close={close} />
