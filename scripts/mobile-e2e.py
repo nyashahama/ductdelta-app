@@ -570,22 +570,40 @@ def review_report(page, context, job_id, token):
     expect(action).to_have_value(changed)
     context.set_offline(False)
     expect(save).to_be_enabled(timeout=WAIT)
-    keys = []
+    edits = []
     held = []
+    before_retry = 0
+
+    def saving(request):
+        return request.method == "PATCH" and request.url == base + path
+
+    def lose_commit(patch):
+        nonlocal before_retry
+        response = patch.fetch()
+        if response.status == 429:
+            # The limiter runs before dispatch. Let the phone retry and
+            # drop only the first reply that committed an edit.
+            assert response.headers.get("retry-after") == "1" and len(edits) < 3
+            return patch.fulfill(response=response)
+        assert response.status == 200, response.status
+        before_retry = len(edits)
+        patch.abort("connectionreset")
 
     def lost_patch(route):
-        if route.request.method != "PATCH":
+        request = route.request
+        if not saving(request):
             return route.continue_()
-        keys.append(route.request.headers["idempotency-key"])
-        if len(keys) == 1:
+        edits.append((request.headers["idempotency-key"], request.headers["if-match"], request.post_data))
+        if len(edits) == 1:
             held.append(route)
             return
-        # Only the lost response needs interception. Let the actual retry
-        # reach the server and browser without fulfilling it a second time.
+        if not before_retry:
+            return lose_commit(route)
+        # The manual retry should reach the server and browser directly.
         return route.continue_()
 
     page.route(base + path, lost_patch)
-    with page.expect_request(lambda req: req.method == "PATCH" and req.url == base + path, timeout=WAIT):
+    with page.expect_request(saving, timeout=WAIT):
         save.click()
     expect(action).not_to_be_editable()
     expect(notes).not_to_be_editable()
@@ -593,9 +611,7 @@ def review_report(page, context, job_id, token):
     page.go_back()
     expect(discard).to_have_count(0)
     expect(action).to_have_value(changed)
-    response = held[0].fetch()
-    assert response.status == 200, response.status
-    held[0].abort("connectionreset")
+    lose_commit(held[0])
     expect(page.get_by_text("No connection. Reconnect and try again.", exact=True)).to_be_visible(timeout=WAIT)
     expect(action).to_be_editable()
     expect(notes).to_be_editable()
@@ -604,7 +620,8 @@ def review_report(page, context, job_id, token):
     save.click()
     expect(page.get_by_text(changed, exact=True)).to_be_visible(timeout=WAIT)
     page.unroute(base + path)
-    assert len(keys) == 2 and keys[0] == keys[1]
+    assert 1 <= before_retry <= 3 and 1 <= len(edits) - before_retry <= 3
+    assert len(set(edits)) == 1
     _, edited = api("GET", path, token)
     assert edited["version"] == original["version"] + 1 and edited["action"] == changed
     assert edited["notes"] == original["notes"] + "\n" + added
