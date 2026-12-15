@@ -1389,8 +1389,12 @@ def add_observations(page, context):
     step("make two fresh notes and give feedback offline without replacing the step")
     context.set_offline(True)
     notes = ["Access from the yard", "Spare key with reception"]
-    for text in notes:
-        page.get_by_test_id("tool-note").click()
+    for index, text in enumerate(notes):
+        if index == 0:
+            page.get_by_test_id("tool-note").click()
+        else:
+            page.get_by_test_id("session-menu").click()
+            page.get_by_test_id("menu-note").click()
         entry = page.get_by_test_id("note-input")
         expect(entry).to_be_focused()
         expect(entry).to_have_value("")
@@ -2826,7 +2830,8 @@ def field_day(page, context):
     page.get_by_test_id("session-menu").click()
     expect(page.get_by_test_id("menu-note")).to_be_visible()
     expect(page.get_by_test_id("menu-type")).to_have_count(0)
-    page.get_by_role("button", name="Close sheet", exact=True).click()
+    # A visible sheet must already own Escape, even on its first frame.
+    page.keyboard.press("Escape")
     expect(page.get_by_test_id("menu-note")).to_have_count(0)
     shot(page, "11-step-test")
     audit(page, "test step")
@@ -2840,11 +2845,13 @@ def field_day(page, context):
     check_coverage_change(page, context, "11c-connection", enter_reading)
     enter_reading.click()
     expect(page.get_by_test_id("reading-sheet")).to_be_visible(timeout=WAIT)
+    page.keyboard.press("Escape")
+    expect(page.get_by_test_id("reading-sheet")).to_have_count(0)
+    enter_reading.click()
     expect(page.get_by_test_id("reading-sheet")).to_contain_text("Measure the fan side of the run capacitor")
     expect(page.get_by_test_id("reading-value")).to_have_text("—")
     expect(page.get_by_test_id("record-reading")).to_be_disabled()
-    # WebKit can sample different points in the slide for adjacent keys.
-    # Compare their positions only once the sheet is stationary.
+    # Compare all the key positions after the screen settles.
     wait_for_motion(page)
     # The readout and every row are usable together on a 320 × 568 phone.
     expect(page.get_by_test_id("key-sign")).to_be_in_viewport(ratio=1)

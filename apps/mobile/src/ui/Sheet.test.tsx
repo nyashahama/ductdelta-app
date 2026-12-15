@@ -62,6 +62,21 @@ it.each(['closed', 'replaced', 'blurred', 'unmounted'])('cancels keyboard recove
   expect(next).not.toHaveBeenCalled();
 });
 
+it.each(['open', 'closed', 'replaced'])('recovers focus intercepted by the departing web menu only for the still-open field (%s)', async state => {
+  jest.replaceProperty(Platform, 'OS', 'web');
+  const { focus, input, sheet } = request();
+  focus.mockImplementationOnce(() => {});
+  await render(sheet());
+  await fireEvent(screen.root!, 'show');
+  expect(focus).toHaveBeenCalledTimes(1);
+  if (state === 'closed') await screen.rerender(sheet(false));
+  const replacement = jest.fn();
+  if (state === 'replaced') input.current = { focus: replacement } as unknown as TextInputInstance;
+  await act(() => { jest.advanceTimersByTime(20); });
+  expect(focus).toHaveBeenCalledTimes(state === 'open' ? 2 : 1);
+  expect(replacement).not.toHaveBeenCalled();
+});
+
 it('still focuses immediately when an iOS sheet is presented', async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   const { focus, sheet } = request();

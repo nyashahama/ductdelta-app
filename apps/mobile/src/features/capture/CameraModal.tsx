@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Modal, Platform } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+
+import { AppModal } from '@/ui/AppModal';
 
 type Props = {
   visible?: boolean;
@@ -11,11 +11,10 @@ type Props = {
 /** WebKit can leave a live stream without frames if its video starts off screen.
  * Release the camera immediately on close, even during the native exit animation. */
 export function CameraModal({ visible = true, onClose, children }: Props) {
-  const reduced = useReducedMotion();
   return (
-    <Modal visible={visible} animationType={Platform.OS === 'web' || reduced ? 'none' : 'slide'}
+    <AppModal visible={visible} animationType="slide"
       presentationStyle="fullScreen" onRequestClose={onClose} statusBarTranslucent>
       {visible ? children : null}
-    </Modal>
+    </AppModal>
   );
 }

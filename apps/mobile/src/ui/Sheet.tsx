@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { commonText } from '@/messages';
 
+import { AppModal } from './AppModal';
 import { IconButton } from './Button';
 import { Text } from './Text';
 import { color, radius, space } from './tokens';
@@ -38,7 +38,6 @@ export function Sheet({
   testID?: string;
 }) {
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
   const body = useRef<ScrollViewInstance>(null);
   // Credit the space already reserved for the home indicator when the
   // keyboard opens, so the focused field never jumps between two layouts.
@@ -58,6 +57,14 @@ export function Sheet({
     const field = focusOnShow?.current;
     if (Platform.OS !== 'android') {
       field?.focus();
+      // A menu closing in the same commit can still intercept focus.
+      // Let it release the field before a single retry.
+      if (Platform.OS === 'web' && field && !field.isFocused()) {
+        clearTimeout(pendingFocus.current);
+        pendingFocus.current = setTimeout(() => {
+          if (focusOnShow?.current === field) field.focus();
+        }, 0);
+      }
       return;
     }
     if (field) {
@@ -80,9 +87,7 @@ export function Sheet({
   }
 
   return (
-    // Keep every action stationary from its first frame. A fading dialog
-    // on web must release its focus trap before the next screen opens.
-    <Modal visible={visible} transparent animationType={reducedMotion || (Platform.OS === 'web' && !visible) ? 'none' : 'fade'}
+    <AppModal visible={visible} transparent animationType="fade"
       statusBarTranslucent navigationBarTranslucent onRequestClose={detail?.onClose ?? onClose} onShow={shown}>
       <KeyboardAvoidingView style={[styles.fill, detail && styles.hidden]} behavior={Platform.OS === 'web' ? undefined : 'padding'}
         keyboardVerticalOffset={space.sm - bottom}>
@@ -128,7 +133,7 @@ export function Sheet({
         </View>
       </KeyboardAvoidingView>
       {detail?.content}
-    </Modal>
+    </AppModal>
   );
 }
 

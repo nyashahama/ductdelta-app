@@ -1,6 +1,6 @@
 import type { ImageSource } from 'expo-image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { defaultTimeoutMs, type ApiClient } from '@/api/client';
@@ -12,6 +12,7 @@ import { useData } from '@/offline/DataProvider';
 import { fileExists, previewUri } from '@/offline/files';
 import { onlineNow, useOnline } from '@/offline/network';
 import { Button, color, IconButton, Loading, Screen, space, Text } from '@/ui';
+import { AppModal } from '@/ui/AppModal';
 import { TopBar } from '@/ui/TopBar';
 
 type Visit = { sessionId: string; eventId: string };
@@ -101,9 +102,9 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
 
 export function PhotoModal({ children, close }: { children: ReactNode; close: () => void }) {
   return (
-    <Modal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
+    <AppModal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
       {children}
-    </Modal>
+    </AppModal>
   );
 }
 

@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Keyboard, Modal, StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ZoomableImage } from '@/features/library/ZoomableImage';
 import { assetText, commonText } from '@/messages';
 import { Banner, Button, color, Icon, PressableScale, Screen, space } from '@/ui';
+import { AppModal } from '@/ui/AppModal';
 import { TopBar } from '@/ui/TopBar';
 
 /** Keep typed corrections in the form while checking them against the original label. */
@@ -25,9 +26,9 @@ export function NameplatePhoto({ uri, onEnlarge }: { uri: string; onEnlarge?: ()
         <View style={styles.zoom}><Icon name="magnify-plus-outline" size={22} tint={color.text.inverse} /></View>
       </PressableScale>
       {expanded &&
-        <Modal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
+        <AppModal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
           <NameplateDetail uri={uri} close={close} onError={() => setFailed(true)} />
-        </Modal>}
+        </AppModal>}
     </>
   );
 }

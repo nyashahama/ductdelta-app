@@ -789,8 +789,8 @@ in reach. When offline, include past visits saved from other pages and
 accepted changes. Label that list. When the job but not its report is
 available, open the saved job and explain that the report needs a connection.
 
-Keep sheet actions still from the first visible frame. Fade the sheet
-in place unless motion is reduced. Never slide a destructive action over
+Keep sheet actions still from the first visible frame. On a phone, fade
+the sheet in place unless motion is reduced. Never slide a destructive action over
 the button that keeps a technician’s work. In a two-stage confirmation,
 a repeated tap on the first action must not authorise deletion.
 During a delayed draft save, anchor Keep editing at the bottom of the
@@ -1749,8 +1749,11 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - `expo-sqlite` runs as WebAssembly, which needs cross-origin isolation:
   `metro.config.js` sends `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: credentialless`, and a server hosting the build must too.
-  Dismiss web sheets immediately on close so a fading menu cannot take focus
-  back from the next screen’s first field.
+  A web dialog must own focus and respond to Escape from its first
+  visible frame. In a photo detail, return to the same entry in the log.
+  Dismiss dialogs immediately on close so a menu cannot take focus back
+  from the next screen’s first field. Respect reduced motion on native
+  dialogs, including the reading keypad and service summary.
   Use a profile with persistent site storage. If the browser cannot open the database,
   offer retry and explain how to check site storage without clearing unsent work.
 - The bearer token is kept in `localStorage` (`src/auth/credentials.web.ts`), page images are

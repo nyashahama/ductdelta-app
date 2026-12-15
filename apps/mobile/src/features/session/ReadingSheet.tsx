@@ -1,13 +1,14 @@
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useRef, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
 import { commonText, draftText, readingText } from '@/messages';
 import { Banner, Button, Chip, color, haptics, Icon, IconButton, PressableScale, Text } from '@/ui';
+import { AppModal } from '@/ui/AppModal';
 
 import { rangeText } from './ReadingInstrument';
 import { CardNotices, Citations } from './StepCardView';
@@ -185,7 +186,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
   );
 
   return (
-    <Modal visible={visible && focused} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={back}
+    <AppModal visible={visible && focused} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={back}
       onShow={() => scroller.current?.scrollTo({ y: 0, animated: false })}>
       <StatusBar style="dark" />
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: Math.max(16, insets.bottom) }]} accessibilityViewIsModal testID="reading-sheet">
@@ -284,7 +285,7 @@ export function ReadingSheet({ visible, onClose, card, context, initial, previou
           </View>
         </View>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

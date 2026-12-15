@@ -8,6 +8,7 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => moc
 jest.mock('expo-router', () => ({}));
 jest.mock('@/ui', () => ({ color: { bg: { surface: 'white' } }, haptics: { success: () => mockSuccess() } }));
 jest.mock('@/ui/TopBar', () => ({}));
+jest.mock('@/ui/AppModal', () => ({}));
 
 const summary = 'Harbor View Dental · Unit 3\nCleaned filter.';
 

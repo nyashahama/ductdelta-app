@@ -1,10 +1,11 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { commonText, repairText } from '@/messages';
 import { Button, color, Divider, haptics, Icon, Screen, Text } from '@/ui';
+import { AppModal } from '@/ui/AppModal';
 import { TopBar } from '@/ui/TopBar';
 
 type Handoff = { text: string; copied: boolean };
@@ -28,7 +29,7 @@ export function ServiceSummary({ result, dismiss, site, unit }: {
   if (!result) return null;
   const { text, copied } = result;
   return (
-    <Modal visible animationType="slide" onRequestClose={dismiss}>
+    <AppModal visible animationType="slide" onRequestClose={dismiss}>
       <TopBar title={repairText.serviceSummary} onBack={dismiss} />
       <Screen topInset={false} scrollLabel={repairText.serviceSummary} footer={
         <>
@@ -52,7 +53,7 @@ export function ServiceSummary({ result, dismiss, site, unit }: {
           <Text selectable testID="copied-summary">{text}</Text>
         </View>
       </Screen>
-    </Modal>
+    </AppModal>
   );
 }
 
