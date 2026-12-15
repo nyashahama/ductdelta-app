@@ -1205,7 +1205,7 @@ and leave a different job’s known sessions and reports alone.
 For these removals, refused unit details, workday lists and manual pages,
 record a pending removal before waiting for the main database. Keep only
 the owner, record type, ID or assignment filter, and time in a separate
-SQLite store. Use the request start time when comparing visit receipts.
+SQLite store on phones. Use the request start time when comparing visit receipts.
 Clear the entry after the transaction commits. On restart, finish any
 removals before showing saved work. Remove the scan of a refused page.
 If storage fails, keep the workday closed until
@@ -1809,7 +1809,12 @@ screens against a real server in Chromium. It is a verification target, not a pr
   Dismiss dialogs immediately on close so a menu cannot take focus back
   from the next screen’s first field. Respect reduced motion on native
   dialogs, including the reading keypad and service summary.
-  Use a profile with persistent site storage. If the browser cannot open the database,
+  Use a profile with persistent site storage. A browser may handle
+  asynchronous SQLite reads but lack synchronous worker calls. Record
+  pending access removals immediately in a separate localStorage key per
+  removal. Carry over any pending SQLite markers before opening saved
+  work. Keep the old marker until the new one is stored.
+  If the browser cannot open the database,
   offer retry and explain how to check site storage without clearing unsent work.
 - The bearer token is kept in `localStorage` (`src/auth/credentials.web.ts`), page images are
   not saved for offline use, and hold-to-talk is hidden because browsers record WebM,

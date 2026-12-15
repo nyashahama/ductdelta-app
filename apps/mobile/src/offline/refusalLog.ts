@@ -1,10 +1,14 @@
-import type { SQLiteStorage } from 'expo-sqlite/kv-store';
 import { z } from 'zod';
 
 import { Cache, type RecordKey } from './cache';
 import type { LocalStore } from './database';
 
-type Storage = Pick<SQLiteStorage, 'getAllKeysAsync' | 'setItemSync' | 'removeItemSync'>;
+type RemovalStore = {
+  getAllKeysAsync(): Promise<string[]>;
+  setItemSync(key: string, value: string): void;
+  removeItemSync(key: string): void;
+};
+
 export type ListOrPage = readonly ['workday', 'me' | 'anyone'] | readonly ['page', string];
 const removal = z.union([
   z.tuple([z.string(), z.enum(['session', 'job', 'asset', 'fix-record', 'page']), z.string(), z.int().nonnegative()]),
@@ -17,7 +21,7 @@ const removal = z.union([
 export class RefusalLog {
   private readonly unwritten = new Set<string>();
 
-  constructor(private readonly storage: Storage, readonly onFailure: () => void) {}
+  constructor(private readonly storage: RemovalStore, readonly onFailure: () => void) {}
 
   remember(user: string, [kind, id]: RecordKey | ListOrPage, startedAt: number) {
     const key = JSON.stringify([user, kind, id, startedAt]);

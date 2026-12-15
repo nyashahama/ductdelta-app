@@ -4,6 +4,7 @@ import { ApiError, ContractError, NetworkError } from '@/api/errors';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
 import { saveJobPage } from '@/features/jobs/jobPage';
 
+import { browserRemovals } from './browserRemovals';
 import { Cache, cacheOwnerKey } from './cache';
 import { prepare } from './database';
 import { nodeDatabase } from './nodeDatabase.testutil';
@@ -33,6 +34,50 @@ async function setup(refusals?: RefusalLog) {
   const outbox = new Outbox(store, 'tech');
   return { cache, client, outbox, store };
 }
+
+function browserSite() {
+  const values = new Map([['dd.profile', 'Keep this']]);
+  const site = {
+    get length() { return values.size; },
+    key: (index: number) => [...values.keys()][index] ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+  return { site, values };
+}
+
+it('recovers withdrawn access in a browser with no synchronous SQLite worker', async () => {
+  const { site, values } = browserSite();
+  const previous = { getAllKeysAsync: async () => [], removeItemAsync: jest.fn() };
+  const open = () => new RefusalLog(browserRemovals(previous, () => site), jest.fn());
+  const first = open();
+  const { store, cache } = await setup(first);
+  first.remember('tech', ['job', job.id], Date.now());
+  // The server refusal arrived but the browser closed before the removal transaction.
+  expect(values.size).toBe(2);
+  await open().recover(store);
+  expect(await cache.get('cached_jobs', job.id)).toBeNull();
+  expect(await cache.get('cached_jobs', other.id)).toMatchObject(other);
+  expect(values).toEqual(new Map([['dd.profile', 'Keep this']]));
+});
+
+it('never drops an older browser removal if moving it to site storage fails', async () => {
+  const { site, values } = browserSite();
+  const keys = new Set([JSON.stringify(['tech', 'job', job.id, Date.now() + 60_000])]);
+  const previous = {
+    getAllKeysAsync: async () => [...keys],
+    removeItemAsync: async (key: string) => keys.delete(key),
+  };
+  const { store, cache } = await setup();
+  const open = () => new RefusalLog(browserRemovals(previous, () => site), jest.fn());
+  jest.spyOn(site, 'setItem').mockImplementationOnce(() => { throw new Error('No space'); });
+  await expect(open().recover(store)).rejects.toThrow('No space');
+  expect(keys.size).toBe(1);
+  await open().recover(store);
+  expect(keys.size).toBe(0);
+  expect(await cache.get('cached_jobs', job.id)).toBeNull();
+  expect(values).toEqual(new Map([['dd.profile', 'Keep this']]));
+});
 
 function deviceStorage() {
   const keys = new Set<string>();

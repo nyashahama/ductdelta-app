@@ -13,6 +13,7 @@ import { commonText, syncText } from '@/messages';
 import { EmptyState, Screen } from '@/ui';
 import { LaunchScreen } from '@/ui/LaunchScreen';
 
+import { browserRemovals } from './browserRemovals';
 import { Cache, cacheOwnerKey } from './cache';
 import { deleteUnusedCaptures } from './captures';
 import { bindLegacyWork, LocalStore, migrate, wipeTenantData } from './database';
@@ -27,7 +28,8 @@ import { SyncEngine, type SyncSnapshot, type SyncTransport } from './sync';
 type Data = { store: LocalStore; outbox: Outbox; cache: Cache; engine: SyncEngine };
 
 const DataContext = createContext<Data | null>(null);
-const pendingRemovals = new SQLiteStorage('ductdelta-refusals.db');
+const removalDb = new SQLiteStorage('ductdelta-refusals.db');
+const pendingRemovals = Platform.OS === 'web' ? browserRemovals(removalDb) : removalDb;
 
 export function useData(): Data {
   const value = useContext(DataContext);
