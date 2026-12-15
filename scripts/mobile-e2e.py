@@ -651,9 +651,26 @@ def review_report(page, context, job_id, token):
     _, previous = api("GET", path, token)
     note = "Checked again by the service lead"
     api("PATCH", path, token, {"notes": note}, {"If-Match": f'"{previous["version"]}"'})
-    page.route(base + path, lambda route: route.abort() if route.request.method == "GET" else route.continue_())
+    attempts = []
+
+    def stale_save(route):
+        request = route.request
+        if request.method == "GET":
+            return route.abort()
+        assert request.method == "PATCH"
+        attempts.append((time.monotonic(), request.headers["if-match"],
+                         request.headers["idempotency-key"], request.post_data))
+        if len(attempts) == 1:
+            return route.fulfill(status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"})
+        return route.continue_()
+
+    page.route(base + path, stale_save)
     with page.expect_response(lambda r: r.url == base + path and r.status == 412, timeout=8000):
         save.click()
+    assert 2 <= len(attempts) <= 3
+    assert attempts[1][0] - attempts[0][0] >= 0.98
+    assert attempts[0][1] == f'"{previous["version"]}"'
+    assert all(item[1:] == attempts[0][1:] for item in attempts[1:])
     expect(saved.get_by_text(note, exact=True)).to_be_visible(timeout=5000)
     expect(action).to_have_value(draft)
     expect(save).to_have_count(0)
@@ -2592,16 +2609,23 @@ def field_day(page, context):
         change["expected_asset_id"] = "01999724-7596-7707-8a20-fd53f31d5011"
         route.continue_(post_data=json.dumps(change))
 
-    page.route("**/v1/sessions", stale_unit, times=1)
+    page.route("**/v1/sessions", stale_unit)
     page.get_by_test_id("start-session").click()
     expect(page.get_by_test_id("check-start-unit")).to_be_visible(timeout=WAIT)
+    page.unroute("**/v1/sessions", stale_unit)
     page.get_by_test_id("check-start-unit").click()
     expect(page.get_by_test_id("job-primary")).to_contain_text("Start diagnosis", timeout=WAIT)
     page.get_by_test_id("job-primary").click()
     accepted = []
+    starts = []
 
     def lose_start_reply(route):
+        starts.append(route.request.post_data)
+        if len(starts) == 1:
+            return route.fulfill(status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"})
         result = route.fetch()
+        if result.status == 429:
+            return route.fulfill(response=result)
         assert result.status == 201, result.status
         accepted.append(result.json()["session"]["id"])
         route.abort("connectionreset")
@@ -2613,6 +2637,7 @@ def field_day(page, context):
     stopped = page.get_by_test_id("assistant-stopped")
     expect(stopped).to_be_visible(timeout=WAIT)
     assert opening.value.post_data_json["expected_asset_id"] == day["asset"]
+    assert 2 <= len(starts) <= 3 and len(set(starts)) == 1
     old_visit = page.url.split("/session/")[1].split("?")[0]
     assert accepted == [old_visit], (accepted, old_visit)
     page.unroute("**/v1/sessions")

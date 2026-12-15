@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 import { ApiClient } from './client';
-import { endpointCatalog, listJobs, prefetchLibrary, searchLibrary, signOut } from './endpoints';
+import { endpointCatalog, listJobs, prefetchLibrary, searchLibrary, signOut, startSession, updateFixRecord } from './endpoints';
 import { ApiError, ContractError, NetworkError } from './errors';
 
 function setup(fetcher: (url: string, init: RequestInit) => Promise<unknown>) {
@@ -131,11 +131,96 @@ it('treats an interrupted success body as a network failure so sync can retry sa
   await expect(api.request('POST', '/v1/sync')).rejects.toBeInstanceOf(NetworkError);
 });
 
+const limited = (seconds = 1) => ({
+  ...reply(429, '{"code":"rate_limited"}'), headers: new Headers({ 'Retry-After': String(seconds) }),
+});
+
+describe('starting a diagnosis', () => {
+  const session = { id: 'visit', job_id: 'job', expected_asset_id: 'unit', symptom: 'Noise', source: 'typed' as const };
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('keeps the session ID and original symptom through a brief rate limit', async () => {
+    const send = jest.fn().mockResolvedValueOnce(limited()).mockResolvedValue(reply(409));
+    const draft = { ...session };
+    const result = expect(startSession(setup(send).api, draft)).rejects.toMatchObject({ status: 409 });
+    await jest.advanceTimersByTimeAsync(500);
+    draft.symptom = 'Different issue';
+    await jest.advanceTimersByTimeAsync(500);
+    await result;
+    expect(send).toHaveBeenCalledTimes(2);
+    for (const [, request] of send.mock.calls) expect(JSON.parse(request.body)).toEqual(session);
+  });
+
+  it('honours cancellation during the wait', async () => {
+    const send = jest.fn().mockResolvedValue(limited());
+    const controller = new AbortController();
+    const result = expect(startSession(setup(send).api, session, controller.signal)).rejects.not.toBeInstanceOf(ApiError);
+    await jest.advanceTimersByTimeAsync(500);
+    controller.abort();
+    await jest.advanceTimersByTimeAsync(3000);
+    await result;
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not silently repeat a refused sync batch or sign-in', async () => {
+    const send = jest.fn().mockResolvedValue(limited());
+    const { api } = setup(send);
+    for (const path of ['/v1/sync', '/v1/auth/email/start']) {
+      const result = expect(api.request('POST', path, { body: { id: 'visit' } })).rejects.toMatchObject({ status: 429 });
+      await jest.advanceTimersByTimeAsync(3000);
+      await result;
+    }
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('saving an edited report', () => {
+  const body = { action: 'Secured mount', root_cause: 'Loose', fault_codes: [], parts_used: [], refrigerant: [] };
+  const save = (api: ApiClient) => updateFixRecord(api, 'report', 4, 'edit', body);
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('waits for a brief refusal and keeps the precondition, key and edit on a conflict', async () => {
+    const send = jest.fn().mockResolvedValueOnce(limited()).mockResolvedValue(reply(412, '{"code":"version_mismatch"}'));
+    const result = expect(save(setup(send).api)).rejects.toMatchObject({ status: 412 });
+    await jest.advanceTimersByTimeAsync(999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await result;
+    expect(send).toHaveBeenCalledTimes(2);
+    for (const [url, request] of send.mock.calls) {
+      expect(url).toBe('https://api.test/v1/fix-records/report');
+      expect(request).toMatchObject({
+        method: 'PATCH', body: JSON.stringify(body),
+        headers: { 'If-Match': '"4"', 'Idempotency-Key': 'edit', Authorization: 'Bearer original' },
+      });
+    }
+  });
+
+  it('does not replay the edit after another sign-in during the wait', async () => {
+    const send = jest.fn().mockResolvedValue(limited());
+    const { api, switchSession, unauthorized } = setup(send);
+    const result = expect(save(api)).rejects.toMatchObject({ status: 401 });
+    await jest.advanceTimersByTimeAsync(500);
+    switchSession();
+    await jest.advanceTimersByTimeAsync(500);
+    await result;
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it.each([limited(8), reply(403), reply(429), reply(503)])('leaves a $status refusal to the editor without a short wait', async response => {
+    const send = jest.fn().mockResolvedValue(response);
+    const result = expect(save(setup(send).api)).rejects.toMatchObject({ status: response.status });
+    await jest.advanceTimersByTimeAsync(5000);
+    await result;
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('private photo previews', () => {
   const path = '/v1/sessions/visit/events/issue/photos/1';
-  const limited = (seconds = 1) => ({
-    ...reply(429, '{"code":"rate_limited"}'), headers: new Headers({ 'Retry-After': String(seconds) }),
-  });
   const photo = { ...reply(200), headers: new Headers({ 'Content-Type': 'image/jpeg' }), blob: async () => new Blob() };
 
   beforeEach(() => { jest.useFakeTimers(); });

@@ -123,7 +123,7 @@ export const startSession = (
   api: ApiClient,
   body: { id: string; job_id: string; expected_asset_id: string; symptom: string; source: 'typed' | 'voice'; audio_key?: string; photo_keys?: string[] },
   signal?: AbortSignal,
-) => api.post('/v1/sessions', body, SessionPositionSchema, { timeoutMs: 30_000, signal });
+) => api.post('/v1/sessions', body, SessionPositionSchema, { timeoutMs: 30_000, signal, retryBriefRefusal: true });
 
 export async function getFixDraft(api: ApiClient, sessionId: string): Promise<{ draft: FixRecordDraft; fallback: boolean }> {
   const response = await api.request('GET', `/v1/sessions/${sessionId}/fix-draft`, { schema: FixRecordDraftSchema, timeoutMs: 30_000 });
@@ -132,7 +132,9 @@ export async function getFixDraft(api: ApiClient, sessionId: string): Promise<{ 
 
 export const getFixRecord = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/fix-records/${id}`, FixRecordSchema, { signal });
 export const updateFixRecord = (api: ApiClient, id: string, version: number, idempotencyKey: string, body: Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>) =>
-  api.request('PATCH', `/v1/fix-records/${id}`, { body, ifMatch: version, idempotencyKey, schema: FixRecordSchema }).then(({ data }) => data);
+  api.request('PATCH', `/v1/fix-records/${id}`, {
+    body, ifMatch: version, idempotencyKey, schema: FixRecordSchema, retryBriefRefusal: true,
+  }).then(({ data }) => data);
 
 export const searchLibrary = (api: ApiClient, q: string, equipmentModelId: string | undefined, kind: Page['kind'] | null, signal: AbortSignal) =>
   api.get('/v1/library/search', LibrarySearchSchema.refine(result => result.equipment_model_id === equipmentModelId), {

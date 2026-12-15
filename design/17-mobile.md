@@ -182,6 +182,11 @@ src/app/
 - A read that receives HTTP 429 with a one-second `Retry-After` keeps its
   current query and retries up to twice, after one and two seconds.
   Longer limits display the requested wait.
+- Starting a diagnosis or editing a completed report can also retry up
+  to twice after this short refusal. Keep the original session ID or
+  report version and idempotency key, and the exact submitted body.
+  Stop on cancellation, deadline or change of sign-in. A lost reply
+  still uses the separate recovery flow for that action.
 - **Permissions (`app.json` config plugins):**
   - On Android keep the camera, autofocus, microphone and Wi-Fi optional.
     A technician can type, choose saved photos and sync over mobile data.

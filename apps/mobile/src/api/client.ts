@@ -16,6 +16,8 @@ export type RequestOptions<T> = {
   headers?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Only for a write with a stable entity ID or idempotency key. */
+  retryBriefRefusal?: boolean;
   /** Skip the global 401 handler (used while signing in). */
   anonymous?: boolean;
 };
@@ -133,16 +135,18 @@ export class ApiClient {
       const replay = method === 'POST' && path === '/v1/sync';
       if (Platform.OS === 'web' && (method === 'GET' || replay)) {
         if (!controller.signal.aborted) await nextPageFrame(controller.signal);
+      }
+      const url = this.url(path, options.query);
+      const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+      const send = async () => {
         if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Request aborted');
         this.checkSession(token);
-      }
-      const response = await (this.config.fetch ?? fetch)(this.url(path, options.query), {
-        method,
-        headers: this.headers(extra, options.anonymous),
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        signal: controller.signal,
-      });
-      return await this.read(path, response, options, token);
+        const response = await (this.config.fetch ?? fetch)(url, {
+          method, headers: this.headers(extra, options.anonymous), body, signal: controller.signal,
+        });
+        return this.read(path, response, options, token);
+      };
+      return await (options.retryBriefRefusal ? retryShortLimit(send) : send());
     } catch (error) {
       if (options.signal?.aborted || error instanceof ApiError || error instanceof ContractError) {
         throw error;
