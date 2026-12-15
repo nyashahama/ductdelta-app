@@ -96,6 +96,7 @@ func TestProblemExtensionFields(t *testing.T) {
 		{&domain.ValidationError{Fields: []domain.FieldError{{Field: "unit", Message: "unsupported"}}}, 422, `"field":"unit"`},
 		{fmt.Errorf("db update: %w", &domain.VersionMismatchError{Current: 3}), 412, `"current":3`},
 		{&domain.RateLimitError{RetryAfter: 1500 * time.Millisecond}, 429, `"rate_limited"`},
+		{domain.ErrUploadNotFound, 404, `"code":"not_found"`},
 		{&domain.DegradedError{DegradedFeatures: []string{"brain"}}, 503, `"degraded_features":["brain"]`},
 	} {
 		w := httptest.NewRecorder()

@@ -73,6 +73,11 @@ func WriteProblem(w http.ResponseWriter, r *http.Request, err error) {
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		p.Status, p.Code = 413, "too_large"
 	}
+	// Only a refused sync item can safely replace its unclaimed file.
+	// All missing, purged and unowned upload keys get the same reply.
+	if errors.Is(err, domain.ErrUploadNotFound) && r.Context().Value(deferredSyncResponseKey{}) != nil {
+		p.Code = "upload_not_found"
+	}
 	if v, ok := errors.AsType[*domain.ValidationError](err); ok {
 		p.Errors = v.Fields
 	}

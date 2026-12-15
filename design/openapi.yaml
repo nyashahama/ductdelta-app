@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DuctDelta API
-  version: 1.3.0
+  version: 1.4.0
   summary: Field-diagnosis copilot for commercial HVAC/R technicians.
   description: |
     The contract between the mobile app, the server and any future client.
@@ -1406,6 +1406,11 @@ paths:
         idempotency key. Pending photo or
         audio attachments are uploaded via `POST /v1/uploads` and direct `PUT` to
         object storage before calling `/v1/sync`. Items are applied in order.
+        A per-item 404 with code `upload_not_found` means that a required
+        upload could not be linked. Missing, purged and inaccessible keys
+        are indistinguishable. A client with the original file may upload it
+        again and replace its key on that refused item, preserving all IDs.
+        Other 404s and uncertain outcomes do not permit replacing a key.
         A failed write does not stop unrelated items. Later items with the same
         `resource_id` are skipped with status `424` (`dependency_failed`).
         If the failure is transient, retry the skipped items with it. If an
@@ -1615,7 +1620,7 @@ components:
         code:
           type: string
           description: Stable machine code (design/08-interfaces.md).
-          examples: [validation, invalid_code, not_found, conflict, invalid_transition, idempotency_mismatch, version_mismatch, dependency_failed]
+          examples: [validation, invalid_code, not_found, upload_not_found, conflict, invalid_transition, idempotency_mismatch, version_mismatch, dependency_failed]
         detail: { type: string }
         errors:
           type: array

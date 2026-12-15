@@ -66,7 +66,7 @@ func referenceUploads(ctx context.Context, tx pgx.Tx, user domain.UserID, kind s
 			return err
 		}
 		if !matching {
-			return domain.ErrNotFound
+			return domain.ErrUploadNotFound
 		}
 		if !referenced {
 			return &UnverifiedUpload{Key: key, Kind: kind}

@@ -77,6 +77,7 @@
 | 401 | `unauthenticated`, `invalid_code` | Missing/expired token, or invalid/expired sign-in code |
 | 403 | `forbidden` | Role not allowed |
 | 404 | `not_found` | Missing, or in another tenant (never revealed) |
+| 404 | `upload_not_found` | One `/v1/sync` item could not link an upload. A missing, purged, wrong-kind or unowned slot gives the same reply. Return no key. This refusal permits replacing the missing upload on retry. |
 | 409 | `conflict`, `invalid_transition`, `idempotency_mismatch` | State does not allow it |
 | 412 | `version_mismatch` | `If-Match` failed |
 | 413 | `too_large` | Upload limits |

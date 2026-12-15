@@ -15,6 +15,7 @@ var (
 	ErrInvalidCode          = errors.New("invalid code")
 	ErrForbidden            = errors.New("forbidden")
 	ErrNotFound             = errors.New("not found")
+	ErrUploadNotFound       = fmt.Errorf("upload: %w", ErrNotFound)
 	ErrConflict             = errors.New("conflict")
 	ErrInvalidTransition    = errors.New("invalid transition")
 	ErrIdempotencyMismatch  = errors.New("idempotency mismatch")
