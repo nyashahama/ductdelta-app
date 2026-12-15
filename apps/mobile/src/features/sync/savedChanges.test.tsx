@@ -42,6 +42,8 @@ const mockRows = jest.fn();
 const mockEngine = { refreshCounts: jest.fn(async () => false), trigger: jest.fn() };
 const mockDraftCount = jest.fn();
 const mockSiteDrafts = jest.fn();
+const mockVisits = jest.fn();
+jest.mock('@/features/jobs/jobSearch', () => ({ savedVisits: () => mockVisits() }));
 const mockDrafts = jest.fn();
 jest.mock('@/offline/draftIndex', () => ({ readDraftIndex: () => mockDrafts() }));
 jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
@@ -89,6 +91,7 @@ beforeEach(() => {
   mockEngine.refreshCounts.mockClear();
   mockDraftCount.mockReset().mockResolvedValue(0);
   mockSiteDrafts.mockReset().mockResolvedValue({});
+  mockVisits.mockReset().mockResolvedValue([]);
   mockLeave.mockReset();
   mockCopy.mockReset();
   mockOpen.mockReset();
@@ -595,10 +598,90 @@ const expiredLabel = {
   body_json: JSON.stringify({ ...JSON.parse(unitConflict.body_json), nameplate_photo_key: 'local://private' }),
 };
 
+const visitShot = {
+  ...expiredLabel, id: 'shot', resource_id: 'visit', path: '/v1/sessions/visit/events',
+  body_json: JSON.stringify({ id: 'shot', kind: 'photo', payload: { key: 'local://private' } }),
+};
+
+const assignedJob = {
+  id: 'job', assigned_to: 'tech', status: 'in_progress', asset_id: 'unit',
+  session: { id: 'visit', job_id: 'job', status: 'active' },
+  asset: { id: 'unit', site_name: 'West Laundry', site_address: 'Private driveway', serial: 'AC-7' },
+};
+
+it('identifies the visit on waiting and refused evidence through review and discard while offline', async () => {
+  mockOnline.mockReturnValue(false);
+  mockVisits.mockResolvedValue([assignedJob]);
+  const clip = {
+    ...visitShot, id: 'clip', status: 'pending', last_status_code: null, last_error: null,
+    body_json: JSON.stringify({ id: 'clip', kind: 'audio', payload: { key: 'local://clip' } }),
+  };
+  mockRows.mockReturnValue({ rows: [visitShot, clip], loaded: true, failed: false });
+  mockSync.mockReturnValue({ phase: 'offline', pending: 1, needsAttention: 1 });
+  const client = testClient();
+  const view = await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  const title = 'West Laundry · S/N AC-7';
+  const review = await screen.findByRole('button', { name: 'Photo, ' + title });
+  expect(screen.getAllByText(title)).toHaveLength(2);
+  expect(screen.queryByText(/Private driveway|local:\/\//)).toBeNull();
+  await fireEvent.press(review);
+  expect(mockOpen).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'shot' } });
+  await view.rerender(<QueryClientProvider client={client}><Attention /></QueryClientProvider>);
+  const card = within(screen.getByTestId('attention-shot'));
+  expect(await card.findByText(title)).toBeVisible();
+  await fireEvent.press(card.getByTestId('attention-discard'));
+  expect(within(screen.getByTestId('discard-preview')).getByText(title)).toBeVisible();
+  await act(async () => { client.setQueryData(['saved-visits', 'tech', 'me'], []); });
+  await waitFor(() => expect(screen.queryAllByText(title)).toHaveLength(0));
+  expect(screen.getByTestId('confirm-discard')).toBeEnabled();
+});
+
+it('leaves the visit unnamed for mismatches, access refusals and other assignments', async () => {
+  const denied = { ...visitShot, id: 'denied', last_status_code: 403, last_error: 'forbidden: No access',
+    body_json: JSON.stringify({ id: 'denied', kind: 'photo' }) };
+  const mismatched = { ...visitShot, id: 'mismatch' };
+  mockVisits.mockResolvedValue([assignedJob]);
+  mockRows.mockReturnValue({ rows: [visitShot, denied, mismatched], loaded: true, failed: false });
+  const client = testClient();
+  await render(<QueryClientProvider client={client}><Attention /></QueryClientProvider>);
+  expect(await screen.findAllByText(/West Laundry/)).toHaveLength(1);
+  expect(within(screen.getByTestId('attention-shot')).getByText(/West Laundry/)).toBeVisible();
+  const duplicate = { ...assignedJob, id: 'other', session: { ...assignedJob.session, job_id: 'other' } };
+  for (const jobs of [
+    [assignedJob, duplicate],
+    [{ ...assignedJob, assigned_to: 'someone-else' }], [{ ...assignedJob, assigned_to: null }],
+    [{ ...assignedJob, asset_id: 'replacement' }], [{ ...assignedJob, status: 'closed' }],
+    [{ ...assignedJob, session: { ...assignedJob.session, id: 'another' } }],
+    [{ ...assignedJob, session: { ...assignedJob.session, job_id: 'different' } }],
+    [{ ...assignedJob, session: { ...assignedJob.session, status: 'abandoned' } }],
+  ]) {
+    await act(async () => { client.setQueryData(['saved-visits', 'tech', 'me'], jobs); });
+    await waitFor(() => expect(screen.queryByText(/West Laundry|AC-7/)).toBeNull());
+    await act(async () => { client.setQueryData(['saved-visits', 'tech', 'me'], [assignedJob]); });
+    expect(await screen.findByText(/West Laundry/)).toBeVisible();
+  }
+});
+
+it('distinguishes photos from two visits without a site or serial on one of them', async () => {
+  mockVisits.mockResolvedValue([assignedJob, {
+    ...assignedJob, id: 'two', asset: { id: 'u2' }, asset_id: 'u2', external_ref: 'R-29',
+    session: { id: 'next', job_id: 'two', status: 'concluded' },
+  }]);
+  const second = { ...visitShot, id: 'second', resource_id: 'next', path: '/v1/sessions/next/events',
+    body_json: JSON.stringify({ id: 'second', kind: 'photo', payload: { key: 'local://other' } }) };
+  mockRows.mockReturnValue({ rows: [visitShot, second], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  const first = within(screen.getByTestId('attention-shot'));
+  const other = within(screen.getByTestId('attention-second'));
+  expect(await first.findByText('West Laundry · S/N AC-7')).toBeVisible();
+  expect(other.getByText('Work order R-29')).toBeVisible();
+  expect(first.queryByText(/R-29/)).toBeNull();
+  expect(other.queryByText(/West Laundry|AC-7/)).toBeNull();
+});
+
 it.each([['visit', undefined], ['step', 7]] as const)('opens the %s photo from its refusal without sending it', async (kind, step) => {
   const shot = {
-    ...expiredLabel, id: 'shot', resource_id: 'visit', path: '/v1/sessions/visit/events',
-    body_json: JSON.stringify({ id: 'shot', kind: 'photo', payload: { key: 'local://private', for_card_seq: step } }),
+    ...visitShot, body_json: JSON.stringify({ id: 'shot', kind: 'photo', payload: { key: 'local://private', for_card_seq: step } }),
   };
   mockOnline.mockReturnValue(false);
   mockVisitPhoto.mockResolvedValue('file:///pending/held.jpg');
@@ -623,14 +706,10 @@ it.each([['visit', undefined], ['step', 7]] as const)('opens the %s photo from i
 });
 
 it('keeps refused photo access out of missing visits, recordings and mismatched events', async () => {
-  const shot = {
-    ...expiredLabel, id: 'shot', resource_id: 'visit', path: '/v1/sessions/visit/events',
-    body_json: JSON.stringify({ id: 'shot', kind: 'photo', payload: { key: 'local://private' } }),
-  };
   const rows = [
-    { ...shot, last_error: 'not_found: Missing visit' },
-    { ...shot, id: 'another' },
-    { ...shot, id: 'audio', body_json: JSON.stringify({ id: 'audio', kind: 'audio', payload: { key: 'local://file' } }) },
+    { ...visitShot, last_error: 'not_found: Missing visit' },
+    { ...visitShot, id: 'another' },
+    { ...visitShot, id: 'audio', body_json: JSON.stringify({ id: 'audio', kind: 'audio', payload: { key: 'local://file' } }) },
   ];
   mockRows.mockReturnValue({ rows, loaded: true, failed: false });
   await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { FlatList, Platform, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
@@ -11,9 +11,10 @@ import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { distinctJobs, searchVisitDates, visitEquipment, workday } from '@/features/jobs/day';
 import { JobRow } from '@/features/jobs/JobRow';
 import { saveJobPage } from '@/features/jobs/jobPage';
-import { savedVisits, visitResults } from '@/features/jobs/jobSearch';
+import { visitResults } from '@/features/jobs/jobSearch';
 import { useListedJob } from '@/features/jobs/queries';
 import type { JobListItem } from '@/features/jobs/queuedJobs';
+import { useSavedVisits } from '@/features/jobs/useSavedVisits';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { assetText, commonText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
@@ -48,7 +49,7 @@ export default function FindJob() {
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 300;
   const scope = params.scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me';
-  const { store, cache } = useData();
+  const { cache } = useData();
   const client = useQueryClient();
   const api = useApi();
   const online = useOnline();
@@ -58,10 +59,7 @@ export default function FindJob() {
   const settled = search.trim() === term;
   const local = useOutboxRows();
   const sites = useSiteDrafts();
-  const saved = useQuery({
-    queryKey: ['saved-visits', user.id, scope], queryFn: () => savedVisits(store, user, scope),
-    staleTime: 0, gcTime: 0, retry: false,
-  });
+  const saved = useSavedVisits(scope);
   const access = useListAccess(['job-search', scope, term.toLowerCase()]);
   const lookup = useInfiniteQuery({
     queryKey: ['job-search', user.id, scope, term],

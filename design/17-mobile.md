@@ -573,6 +573,12 @@ stateDiagram-v2
    - For an unsent new job, include its saved site name in the queue, review
      and discard sheet when the stored job IDs agree. Leave the address off
      the summary. Warn that discarding the job also removes its site choice.
+   - Identify a queued visit event by site and serial number in the list,
+     accessible name, review and discard sheet. Fall back to the work order
+     if both are missing. Use only an unambiguous saved match for the signed-in
+     technician's current assignment, visit and unit. Hide the label if access
+     is refused or the match disappears, even during confirmation. Omit the
+     address and keep the original change selected.
    - For matching summaries in a queue section, show when each change was
      saved in company time. Use seconds and then queue order to resolve
      ties. Repeat the time in the accessible name, on the review card and

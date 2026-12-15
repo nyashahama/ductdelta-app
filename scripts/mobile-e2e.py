@@ -475,10 +475,13 @@ def recover_expired_visit_photo(page):
     expect(entry).to_contain_text("1 to review", timeout=WAIT)
     entry.click()
     card = page.get_by_test_id("attention-" + photo["id"])
+    visit = "Harbor View Dental · S/N AC2291047"
+    expect(card).to_contain_text(visit, timeout=WAIT)
     retry = card.get_by_test_id("attention-retry")
     expect(retry).to_be_enabled(timeout=WAIT)
     page.context.set_offline(True)
     expect(retry).to_be_disabled(timeout=WAIT)
+    expect(card).to_contain_text(visit)
     show = card.get_by_role("button", name="View visit photo", exact=True)
     expect(show).to_be_in_viewport(ratio=0.99)
     expect(card).not_to_contain_text(original)

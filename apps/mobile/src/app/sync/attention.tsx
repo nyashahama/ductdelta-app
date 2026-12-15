@@ -218,6 +218,7 @@ export default function AttentionScreen() {
   const [discarding, setDiscarding] = useState<DisplayChange | null>(null);
   const attention = rows.filter(r => r.status === 'needs_attention');
   const items = useDisplayChanges(attention);
+  const discardingSite = discarding && items.find(item => item.row.id === discarding.row.id)?.site;
   // The form saves the link last. If the upload failed, open its remedy first.
   const selected = items.find(item => item.row.id === change);
   const first = selected?.nameplate ? selected.unit?.creation : change;
@@ -301,7 +302,7 @@ export default function AttentionScreen() {
           {discarding ? (
             <View style={styles.preview} testID="discard-preview">
               <Text variant="headline">{discarding.label.title}</Text>
-              {discarding.site && <Text variant="bodyStrong">{discarding.site}</Text>}
+              {discardingSite && <Text variant="bodyStrong">{discardingSite}</Text>}
               {discarding.savedAt && <Text variant="subhead">{syncText.savedAt(discarding.savedAt)}</Text>}
               {discarding.label.detail && (
                 <Text variant="callout" tone="secondary">{discarding.label.detail}</Text>
