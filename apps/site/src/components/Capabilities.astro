@@ -2,26 +2,26 @@
 const items = [
   {
     title: "Identify the unit",
-    body: "A nameplate photo becomes make, model and serial, matched to the manuals you uploaded and the unit's earlier visits.",
-    points: ["Nameplate photo, no typing", "Manuals linked by model", "Past jobs on the same asset"],
+    body: "Review the details from a nameplate photo. Correct the model and serial number before you use the manuals or service history.",
+    points: ["Check the nameplate", "Manuals linked by model", "Past jobs on the same asset"],
     visual: "plate",
   },
   {
     title: "Guide the diagnosis",
-    body: "One step at a time: what to measure, where, the value to expect and the safety note before it. Readings by keypad or push-to-talk.",
-    points: ["Safety note before every live step", "Expected value and tolerance", "Correct a wrong reading anytime"],
+    body: "Connect to start guidance or get the next check. Enter numeric readings on the keypad and confirm the units. Use the microphone for voice notes or spoken answers where available.",
+    points: ["Review safety notes first", "Expected value and tolerance", "Correct a reading"],
     visual: "steps",
   },
   {
-    title: "Get the part right",
-    body: "Conclusions name the cause and the part numbers from the parts list, with the manual page that proves it.",
-    points: ["Cause with likelihood", "OEM part numbers", "Source opens in one tap"],
+    title: "Check the suggested part",
+    body: "Open the manufacturer’s parts list and check that the suggestion fits this model. A previous company repair gives context. It cannot establish the specification.",
+    points: ["Possible cause", "OEM part numbers", "Check the cited page"],
     visual: "part",
   },
   {
     title: "Learn from every fix",
-    body: "Each job closes as a structured fix record. At 30 and 90 days DuctDelta checks whether the unit came back, and fixes that held rank first next time.",
-    points: ["Structured close-out", "Automatic callback check", "Summary for your job system"],
+    body: "Confirm what you found, the work you did and the parts you used. DuctDelta checks recorded visits for a related fault. Only your lead can confirm a repair held.",
+    points: ["Structured close-out", "Review related returns", "Summary for your job system"],
     visual: "record",
   },
 ];
@@ -32,9 +32,9 @@ const items = [
     <div class="top">
       <div class="title">
         <span class="eyebrow" data-reveal>What it does</span>
-        <h2 id="caps-title" class="h2" data-reveal="80">Four jobs, one app<br />in every tech's pocket</h2>
+        <h2 id="caps-title" class="h2" data-reveal="80">One call, from arrival<br />to follow-up</h2>
       </div>
-      <a class="btn btn--night" href="/pilot" data-reveal>Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+      <a class="btn btn--night" href="/pilot" data-reveal>Request a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
     </div>
 
     <div class="acc" data-accordion data-reveal>
@@ -55,42 +55,41 @@ const items = [
                     {item.visual === "plate" && (
                       <div class="v-plate">
                         <div class="photo">
-                          <span>MODEL</span><b>RT48-C08-A2A5</b>
-                          <span>SERIAL</span><b>2419C12345</b>
-                          <span>R-410A</span><b>208/230-3-60</b>
+                          <span>MODEL</span><b>AR-48TC</b>
+                          <span>SERIAL</span><b>AC2291047</b>
+                          <span>R-454B</span><b>208/230-1-60</b>
                         </div>
                         <div class="matches">
-                          <div><i class="ok" />RTU-48 Service Manual<small>212 pages</small></div>
-                          <div><i class="ok" />RTU-48 Wiring Diagrams<small>36 pages</small></div>
-                          <div><i class="ok" />RT-48 Parts List<small>58 pages</small></div>
-                          <div><i />3 earlier visits<small>Last: 14 Aug</small></div>
+                          <div><i class="ok" />AR-48 Service Manual<small>6 pages</small></div>
+                          <div><i class="ok" />Wiring diagram<small>Page 5</small></div>
+                          <div><i class="ok" />Parts list<small>Page 6</small></div>
+                          <div><i />Previous visits<small>Unit history</small></div>
                         </div>
                       </div>
                     )}
                     {item.visual === "steps" && (
                       <ol class="v-steps">
-                        <li class="done"><span>01</span>Thermostat calling for cooling<b>Yes</b></li>
-                        <li class="done"><span>02</span>Line voltage L1–L2<b>229 V</b></li>
-                        <li class="now"><span>03</span>Contactor coil A1–A2<b>24.6 VAC</b></li>
-                        <li><span>04</span>Voltage across contacts<b>—</b></li>
+                        <li class="done"><span>01</span>Cooling requested<b>Yes</b></li>
+                        <li class="done"><span>02</span>Outdoor fan running<b>No</b></li>
+                        <li class="now"><span>03</span>Fan capacitor<b>Low</b></li>
+                        <li><span>04</span>Fan movement<b>—</b></li>
                       </ol>
                     )}
                     {item.visual === "part" && (
                       <div class="v-part">
-                        <span class="tag">Conclusion</span>
-                        <strong>Pitted contactor contacts</strong>
-                        <div class="bar"><span class="w82" /><em>0.82</em></div>
-                        <div class="row"><span>Part</span><b>Contactor, 2-pole 40 A, 24 V coil</b></div>
-                        <div class="row"><span>OEM no.</span><b>CT-2P40-24</b></div>
-                        <div class="row"><span>Source</span><b class="s">RT-48 Parts List · p.14</b></div>
+                        <span class="tag">Possible cause</span>
+                        <strong>Failed fan capacitor</strong>
+                        <div class="row"><span>Part</span><b>Dual run capacitor</b></div>
+                        <div class="row"><span>OEM no.</span><b>CAP-4505</b></div>
+                        <div class="row"><span>Source</span><b class="s">AR-48 Parts List · p.6</b></div>
                       </div>
                     )}
                     {item.visual === "record" && (
                       <div class="v-record">
                         <div class="tl"><span>Day 0</span><i class="on" /><em>Fix closed</em></div>
-                        <div class="tl"><span>Day 30</span><i class="on" /><em>No related job</em></div>
-                        <div class="tl"><span>Day 90</span><i class="on" /><em>Labelled: held</em></div>
-                        <div class="tl"><span>Next time</span><i class="sig" /><em>Ranked first for this fault</em></div>
+                        <div class="tl"><span>Day 30</span><i class="on" /><em>No return recorded</em></div>
+                        <div class="tl"><span>Day 90</span><i class="on" /><em>Outcome unknown</em></div>
+                        <div class="tl"><span>Review</span><i class="sig" /><em>Lead checks job history</em></div>
                       </div>
                     )}
                   </div>
@@ -274,27 +273,6 @@ const items = [
     font-size: 24px;
     font-weight: 500;
     letter-spacing: -0.025em;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 6px;
-    background: var(--night-3);
-    margin: 4px 40px 8px 0;
-    position: relative;
-  }
-  .bar span {
-    width: 82%;
-    height: 100%;
-    background: var(--signal);
-  }
-  .bar em {
-    position: absolute;
-    right: -40px;
-    font-style: normal;
-    font-family: var(--mono);
-    font-size: 12px;
   }
   .row {
     display: flex;
