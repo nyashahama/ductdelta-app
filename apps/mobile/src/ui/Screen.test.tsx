@@ -102,3 +102,43 @@ it.each(['android', 'ios'] as const)('reveals the focused %s input on resize wit
   await resize();
   expect(scrollTo).toHaveBeenCalledTimes(4);
 });
+
+it.each(['android', 'ios'] as const)('keeps feedback for a later %s field visible when the keyboard opens', async os => {
+  jest.replaceProperty(Platform, 'OS', os);
+  const ref: { current: ScrollViewInstance | null } = { current: null };
+  const showFeedback = jest.fn().mockReturnValue(false);
+  await render(
+    <Screen scrollLabel="Report" scrollProps={{ ref, showFeedback }}>
+      <TextInput accessibilityLabel="Part number" />
+    </Screen>,
+  );
+  const scrollTo = jest.fn();
+  const group = {
+    contains: (node: unknown) => node === input,
+    getBoundingClientRect: () => ({ top: 446, bottom: 612, height: 166 }),
+  };
+  const input = {
+    parentElement: group, getBoundingClientRect: () => ({ top: 482, bottom: 559, height: 77 }),
+  } as unknown as ViewInstance;
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(input);
+  ref.current = {
+    contains: () => true, scrollTo, scrollTop: 20,
+    getBoundingClientRect: () => ({ top: 110, bottom: 581, height: 471 }),
+  } as unknown as ScrollViewInstance;
+  await fireEvent(screen.getByLabelText('Report'), 'layout', {
+    persist: jest.fn(), nativeEvent: { layout: { x: 0, y: 110, width: 540, height: 471 } },
+  });
+  // The input fits already, but the two-line explanation below it does not.
+  expect(scrollTo).toHaveBeenCalledWith({ y: 67, animated: false });
+
+  // Switching from Qty with the keyboard up may not resize the form.
+  scrollTo.mockClear();
+  jest.useFakeTimers();
+  try {
+    await fireEvent(screen.getByLabelText('Report'), 'focusCapture', { target: input });
+    jest.advanceTimersByTime(32);
+    expect(scrollTo).toHaveBeenCalledWith({ y: 67, animated: false });
+  } finally {
+    jest.useRealTimers();
+  }
+});

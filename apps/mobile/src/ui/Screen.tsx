@@ -89,7 +89,10 @@ export function Screen({
     }
     const input = TextInput.State.currentlyFocusedInput();
     // A sheet or another route may own the first responder.
-    if (input && scroller.current?.contains(input)) revealInForm(scroller.current, input, false, scrollProps?.field?.current);
+    if (!input || !scroller.current?.contains(input)) return;
+    // TextField places the label and feedback alongside the input. During
+    // manual corrections this may be a different field from the first error.
+    revealInForm(scroller.current, input, false, scrollProps?.field?.current ?? input.parentElement);
   }
   return (
     <Frame style={[styles.root, topInset && { paddingTop: insets.top }]} testID={testID}>
@@ -98,6 +101,9 @@ export function Screen({
         <ScrollView
           ref={scroller}
           onLayout={scrollProps || Platform.OS === 'ios' ? resized : undefined}
+          // Moving between two entries with the keyboard up may not resize
+          // the form. Wait for the input to become the first responder.
+          onFocusCapture={scrollProps && Platform.OS !== 'web' ? () => { requestAnimationFrame(resized); } : undefined}
           style={styles.root}
           tabIndex={Platform.OS === 'web' && scrollLabel ? 0 : undefined}
           accessibilityLabel={scrollLabel}

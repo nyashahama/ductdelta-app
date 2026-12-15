@@ -3,7 +3,7 @@ import type { ScrollViewInstance, ViewInstance } from 'react-native';
 import { space } from './tokens';
 
 /** Move only as far as necessary. Keep the start of a tall entry in reach. */
-export function revealInForm(scroll: ScrollViewInstance | null, target: ViewInstance | null, animated: boolean, field?: ViewInstance | null) {
+export function revealInForm(scroll: ScrollViewInstance | null, target: ViewInstance | null, animated: boolean, field?: ViewInstance['parentElement']) {
   if (!scroll || !target) return;
   const viewport = scroll.getBoundingClientRect();
   const group = field?.contains(target) ? field.getBoundingClientRect() : null;
