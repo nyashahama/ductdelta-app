@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { router, Stack, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { startSession } from '@/api/endpoints';
@@ -45,6 +45,7 @@ export default function StartDiagnosis() {
   const [stage, setStage] = useState<'idle' | 'photos' | 'starting' | 'opening'>('idle');
   const [error, setError] = useState<string | null>(null);
 
+  const scroller = useRef<ScrollViewInstance>(null);
   const [conflict, setConflict] = useState(false);
   const active = useRef<AbortController | null>(null);
   const uploading = useRef<AbortController | null>(null);
@@ -120,6 +121,7 @@ export default function StartDiagnosis() {
     const trimmed = text.trim();
     const assetId = job.asset_id;
     if (!trimmed || !assetId || active.current || !online) return;
+    Keyboard.dismiss();
     const controller = new AbortController();
     active.current = controller;
     setConfirmed(assetId);
@@ -234,6 +236,7 @@ export default function StartDiagnosis() {
     <>
       <Stack.Screen options={{ title: narrow && asset?.site_name ? jobText.confirmIssue : asset?.site_name ?? commonText.startDiagnosis }} />
       <Screen
+        scrollProps={{ ref: scroller }}
         topInset={false}
         secondaryAction={stage === 'photos' ? (
           <Button label={jobText.stopPhotos} variant="secondary" block onPress={stopPhotos} />
@@ -302,7 +305,7 @@ export default function StartDiagnosis() {
         <Text variant="footnote" tone="muted">
           {jobText.photoHint}
         </Text>
-        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {error ? <Banner tone="danger" revealIn={scroller}>{error}</Banner> : null}
       </Screen>
       <Sheet visible={!!exit} onClose={() => setExit(null)} title={jobText.discardIssue}
         footer={<>

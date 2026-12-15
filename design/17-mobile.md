@@ -1202,8 +1202,10 @@ long form reachable while typing. On iOS, raise the form and its primary
 action together, including inside a sheet presented by the native stack.
 Allow for both the navigation bar and a header inside the screen. Reveal
 the focused entry when the form resizes, with priority for its validation
-message. Do not move another screen behind it. Keep the last job search
-result above the keyboard. On Android, keep the stack above the keyboard even when
+message. Do not move another screen behind it. When starting a diagnosis
+or saving an edited report fails, bring the reason into view, even from the
+opposite end of the form. Keep the entered values and let the technician
+scroll back to them. Keep the last job search result above the keyboard. On Android, keep the stack above the keyboard even when
 the system draws the activity edge to edge. Adjust sheets separately
 because they use their own window. Focus a typed answer, a note or a
 model search when its sheet opens so the keyboard appears without a

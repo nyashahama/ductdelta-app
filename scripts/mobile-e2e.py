@@ -612,7 +612,7 @@ def review_report(page, context, job_id, token):
     expect(discard).to_have_count(0)
     expect(action).to_have_value(changed)
     lose_commit(held[0])
-    expect(page.get_by_text("No connection. Reconnect and try again.", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("No connection. Reconnect and try again.", exact=True)).to_be_in_viewport(ratio=0.99, timeout=WAIT)
     expect(action).to_be_editable()
     expect(notes).to_be_editable()
     expect(action).to_have_value(changed)
@@ -647,7 +647,7 @@ def review_report(page, context, job_id, token):
         resume_after_idle(page)
     expect(save).to_have_count(0, timeout=WAIT)
     expect(action).to_have_value(draft)
-    expect(page.get_by_text("This report changed while you were editing.", exact=False)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("This report changed while you were editing.", exact=False)).to_be_in_viewport(ratio=0.99, timeout=WAIT)
     saved = page.get_by_test_id("saved-repair")
     expect(saved.get_by_text(latest, exact=True)).to_be_visible(timeout=5000)
     expect(saved.get_by_text(original["root_cause"], exact=True)).to_be_visible()
@@ -2624,6 +2624,18 @@ def field_day(page, context):
     step("end a diagnosis offline, then start again after the change is confirmed")
     page.get_by_test_id(f"job-{day['diagnose_job']}").click()
     page.get_by_test_id("job-primary").click()
+
+    # A rejection at the far end of a long form must be readable from the
+    # pinned button. Keep the issue open for correction.
+    issue = page.get_by_test_id("symptom")
+    expect(issue).to_have_value(re.compile("fan does not spin"), timeout=WAIT)
+    reported = issue.input_value()
+    page.route("**/v1/sessions", lambda route: route.fulfill(
+        status=400, json={"code": "validation", "detail": "Check the issue before starting."},
+    ), times=1)
+    page.get_by_test_id("start-session").click()
+    expect(page.get_by_text("Check the issue before starting.", exact=True)).to_be_in_viewport(ratio=0.99, timeout=WAIT)
+    expect(issue).to_have_value(reported)
 
     def stale_unit(route):
         change = route.request.post_data_json

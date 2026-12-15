@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './Pressable';
+import { revealInForm } from './reveal';
 import { Text, type Tone } from './Text';
 import { color, radius, space, touch } from './tokens';
 
@@ -53,6 +54,7 @@ export function Banner({
   children,
   icon,
   action,
+  revealIn,
   testID,
 }: {
   tone: BannerTone;
@@ -60,12 +62,19 @@ export function Banner({
   children?: ReactNode;
   icon?: IconName;
   action?: ReactNode;
+  /** Reveal a new form error once, without pinning it above the fields. */
+  revealIn?: RefObject<ScrollViewInstance | null>;
   testID?: string;
 }) {
+  const target = useRef<ViewInstance>(null);
+  useLayoutEffect(() => {
+    if (revealIn) revealInForm(revealIn.current, target.current, false);
+  }, [revealIn]);
   const look = bannerLooks[tone];
   const fg = look.text === 'inverse' ? color.offline.text : undefined;
   return (
     <View
+      ref={target}
       testID={testID}
       accessibilityRole={tone === 'danger' || tone === 'safety' ? 'alert' : undefined}
       style={[styles.banner, { backgroundColor: look.bg, borderColor: look.border }]}

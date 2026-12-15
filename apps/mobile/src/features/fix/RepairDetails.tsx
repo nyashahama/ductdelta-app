@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, usePreventRemove } from 'expo-router';
 import { useRef, useState } from 'react';
+import { Keyboard } from 'react-native';
 
 import { ApiError, ContractError, describeError } from '@/api/errors';
 import { updateFixRecord } from '@/api/endpoints';
@@ -118,6 +119,7 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
     const patch = toFixPatch(latest);
     const fingerprint = JSON.stringify(patch);
     if (fingerprint === opened) return;
+    Keyboard.dismiss();
     sending.current = true;
     setBusy(true);
     setError(null);
@@ -161,11 +163,11 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
         <Text variant="display" accessibilityRole="header">{repairText.details}</Text>
         <ReportUnit name={unit} serial={serial} />
         {changed || !allowed ? (
-          <Banner tone="danger" title={changed ? repairText.editConflict : repairText.windowClosed}>
+          <Banner tone="danger" revealIn={scroll.scrollProps.ref} title={changed ? repairText.editConflict : repairText.windowClosed}>
             {repairText.editsWarning}
           </Banner>
         ) : !online ? <Banner tone="offline">{repairText.editOffline}</Banner> : null}
-        {error && !changed && allowed ? <Banner tone="danger">{error}</Banner> : null}
+        {error && !changed && allowed ? <Banner tone="danger" revealIn={scroll.scrollProps.ref}>{error}</Banner> : null}
         {hasNewer ? (
           <>
             <Card tone="outline" testID="saved-repair">
