@@ -697,6 +697,8 @@ photo. Align the shading with the first line of text so a longer site or
 larger type does not move the letters into an unshaded area.
 `tokens.test.ts` fails the build if any text pair drops below 7:1. Motion uses
 Reanimated with `ReduceMotion.System`, so it stops when the OS asks.
+Press feedback must preserve the dimmed appearance of unavailable icons
+and voice controls. Restore full contrast when the action becomes available.
 Show the step, safety notices, sync state and matching unit immediately.
 An interrupted entrance animation must never hide these while the actions
 are available. If Studio artwork fails, use a matching symbol for a tile
