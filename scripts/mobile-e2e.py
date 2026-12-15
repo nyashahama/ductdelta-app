@@ -1142,7 +1142,7 @@ def review_existing_diagnosis(page, context, token):
     shot(page, "26da-review-issue")
     audit(page, "second issue")
     page.get_by_role("button", name="Open without adding", exact=True).click()
-    page.get_by_role("button", name="Keep editing", exact=True).click()
+    page.get_by_role("button", name="Back to review", exact=True).click()
     context.set_offline(True)
     add.click()
     expect(page.get_by_test_id("session-history")).to_be_visible(timeout=WAIT)

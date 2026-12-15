@@ -1133,7 +1133,14 @@ this review when a refresh finds an active diagnosis while the technician
 is entering the issue. Never report unsent work as synced. For an active
 visit on the same job and unit, offer to add the new words as a note and
 any additional photos as observations. Skip matching words and photos.
-Explain that this copies the reviewed words without attaching a voice clip.
+If a transcript is arriving or being corrected, finish that review before
+comparing the two issues. Keep the corrections and explain that only
+approved words can be added, without attaching the voice clip. If the
+transcription is refused because the visit already started, refresh the
+job. Keep earlier typed notes and photos on the same unit and explain
+that the recording was not added. Never continue a review after losing
+access to the job or switching units. Cancelling a discard returns to
+the comparison with Back to review.
 Keep the current check and the visit’s original symptom intact. Save the
 observations in one local transaction before leaving. Keep them available
 if that write fails. Confirm before discarding unsent work. Withhold the

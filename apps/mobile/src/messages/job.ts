@@ -132,6 +132,8 @@ export const jobText = {
   keepAsNote: 'Add your issue as a note and include any photos. The current check stays the same.',
   keepPhotos: 'Add these photos to the visit log without changing the current check.',
   alreadyRecorded: 'The same words are already on the visit.',
+  backToReview: 'Back to review',
+  recordingNotAdded: 'The recording could not be transcribed and wasn’t added to this visit.',
   confirmedWords: 'Only the reviewed words can be added. The recording won’t be attached.',
   visitEnded: 'The visit is no longer taking observations. You can select and copy your words.',
   logSaved: 'Visit notes saved on this phone',

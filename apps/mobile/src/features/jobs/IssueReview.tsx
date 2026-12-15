@@ -14,6 +14,7 @@ type Props = {
   photos: CapturedPhoto[];
   sent?: ReadonlyMap<CapturedPhoto, string>;
   audioKey: string | null;
+  voiceRefused: boolean;
   busy: boolean;
   failed: boolean;
   add: (note: string, pending: CapturedPhoto[]) => void;
@@ -22,7 +23,7 @@ type Props = {
 };
 
 /** A resumed diagnosis keeps its original symptom, including after a lost reply. */
-export function IssueReview({ session, text, photos, sent, audioKey, busy, failed, add, open, leave }: Props) {
+export function IssueReview({ session, text, photos, sent, audioKey, voiceRefused, busy, failed, add, open, leave }: Props) {
   const scroll = useRef<ScrollViewInstance>(null);
   const { data, isFetching, refetch } = useSessionQuery(session.id);
   const visit = data?.id === session.id && data.job_id === session.job_id ? data : null;
@@ -45,6 +46,7 @@ export function IssueReview({ session, text, photos, sent, audioKey, busy, faile
             disabled={busy} onPress={recordedAll ? open : leave} />}
       secondaryAction={canAdd && <Button label={jobText.openWithoutAdding} block variant="quiet" disabled={busy} onPress={leave} />}>
       <Text variant="title2" accessibilityRole="header">{jobText.alreadyStarted}</Text>
+      {voiceRefused && <Banner tone="unverified">{jobText.recordingNotAdded}</Banner>}
       {failed && <Banner tone="danger" revealIn={scroll}>{jobText.symptomFailed}</Banner>}
       {known ? (
         <>

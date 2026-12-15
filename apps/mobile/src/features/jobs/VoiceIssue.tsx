@@ -15,6 +15,8 @@ type Props = {
   job: string;
   unit: string;
   issue: string;
+  visitStarted: boolean;
+  onReviewUnit: (unit: string | null) => void;
   disabled: boolean;
   onUse: (text: string, key: string) => void;
   onConflict: () => void;
@@ -33,15 +35,19 @@ function release(take: Take | null) {
 }
 
 /** A recording stays separate from the job until the technician checks it. */
-export function VoiceIssue({ job, unit, issue, disabled, onUse, onConflict }: Props) {
+export function VoiceIssue({ job, unit, issue, visitStarted, disabled, onReviewUnit, onUse, onConflict }: Props) {
   const api = useApi();
   const current = useRef<Take | null>(null);
   const [review, setReview] = useState<Review | null>(null);
-  useEffect(() => () => release(current.current), []);
+  useEffect(() => () => {
+    release(current.current);
+    onReviewUnit(null);
+  }, [onReviewUnit]);
 
   function discard() {
     release(current.current);
     current.current = null;
+    onReviewUnit(null);
     setReview(null);
   }
 
@@ -74,6 +80,7 @@ export function VoiceIssue({ job, unit, issue, disabled, onUse, onConflict }: Pr
   }
 
   function recorded(clip: VoiceClip) {
+    onReviewUnit(unit);
     current.current = { uri: clip.uri };
     void transcribe(current.current);
   }
@@ -98,7 +105,7 @@ export function VoiceIssue({ job, unit, issue, disabled, onUse, onConflict }: Pr
               <TextField label={jobText.heard} multiline value={review.text} maxLength={4000}
                 flag={review.uncertain ? assetText.checkField : null} onChangeText={value => setReview({ ...review, text: value })} />
               <Text variant="callout" tone="secondary">
-                {tooLong ? jobText.shorten : jobText.attached}
+                {tooLong ? jobText.shorten : visitStarted ? jobText.confirmedWords : jobText.attached}
               </Text>
               <Button label={issue.trim() ? jobText.addIssue : jobText.useTranscript} disabled={!text || tooLong}
                 onPress={() => { onUse(combined, review.key); discard(); }} size="large" block />

@@ -25,7 +25,7 @@ import { captureText, commonText, errorText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { rememberSessionStart } from '@/offline/receipts';
-import { Banner, Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField, useToast } from '@/ui';
+import { Banner, Button, color, haptics, Icon, IconButton, ListRow, Loading, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 import { useRetryLabel } from '@/ui/useRetryDelay';
@@ -61,18 +61,23 @@ export default function StartDiagnosis() {
 
   const [retryLabel, delayRetry] = useRetryLabel(id);
   const scroller = useRef<ScrollViewInstance>(null);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<'start' | 'voice' | null>(null);
   const active = useRef<AbortController | null>(null);
   const uploading = useRef<AbortController | null>(null);
   const [photoNumber, setPhotoNumber] = useState(1);
   const [confirmed, setConfirmed] = useState<string | null>(null);
-  const { query, view, blocked, rows = [] } = useJobScreen(id, stage === 'idle' ? 'start' : undefined, confirmed);
+  const [voiceUnit, setVoiceUnit] = useState<string | null>(null);
+  const editingUnit = confirmed ?? voiceUnit;
+  const { query, view, blocked, rows = [] } = useJobScreen(id, stage === 'idle' ? 'start' : undefined, editingUnit);
   useEffect(() => () => active.current?.abort(), []);
   const focused = useIsFocused();
   const toast = useToast();
   const [exit, setExit] = useState<{ repeat: () => void } | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const unitChanged = conflict || (!!confirmed && view?.job.asset_id !== confirmed);
+  const session = view?.job.session;
+  const current = resumed ?? (session?.status === 'active' || session?.status === 'concluded' ? session : null);
+  const unitChanged = conflict === 'start' || (conflict === 'voice' && !current) ||
+    (!!editingUnit && view?.job.asset_id !== editingUnit);
   const hasMedia = !!audioKey || photos.length > 0;
   const edited = hasMedia || (symptom !== null && symptom.trim() !== (view?.job.reported_fault ?? '').trim());
   // A report can close the job above this form. Only the visible issue
@@ -118,6 +123,7 @@ export default function StartDiagnosis() {
   if (!view) return blocked;
   const job = view.job;
   if (unitChanged) {
+    if (conflict === 'voice' && query.isFetching) return <Loading label={jobText.checkingVisit} />;
     return (
       <Screen topInset={false}>
         <Banner tone="unverified" title={jobText.checkEquipment}>
@@ -216,7 +222,7 @@ export default function StartDiagnosis() {
         setAttempt(null);
       }
       if (requested && e instanceof ApiError && e.status === 409) {
-        setConflict(true);
+        setConflict('start');
       } else if (e instanceof ApiError && e.status === 429) {
         // A refused request never reached the job. Keep the form open.
         if (e.retryAfterSeconds) delayRetry(e.retryAfterSeconds);
@@ -273,7 +279,7 @@ export default function StartDiagnosis() {
   const discardSheet = (
     <Sheet visible={!!exit} onClose={() => setExit(null)} title={jobText.discardIssue}
       footer={<>
-        <Button label={commonText.keepEditing} size="large" block onPress={() => setExit(null)} />
+        <Button label={current ? jobText.backToReview : commonText.keepEditing} size="large" block onPress={() => setExit(null)} />
         <Button label={commonText.discardChanges} variant="danger" block onPress={discard} />
       </>}>
       <Text>{hasMedia
@@ -282,8 +288,7 @@ export default function StartDiagnosis() {
     </Sheet>
   );
   const asset = job.asset;
-  const current = resumed ?? (job.session?.status === 'active' || job.session?.status === 'concluded' ? job.session : null);
-  if (current && confirmed && !camera && !leaving && (stage === 'idle' || stage === 'logging')) {
+  if (current && confirmed && !voiceUnit && !camera && !leaving && (stage === 'idle' || stage === 'logging')) {
     if (sessionRestriction(job, current, user, rows)) {
       return (
         <>
@@ -301,7 +306,7 @@ export default function StartDiagnosis() {
       <>
         <Stack.Screen options={{ title: asset?.site_name ?? commonText.openVisit }} />
         <IssueReview session={current} text={text.trim()} photos={photos} sent={attempt?.keys} audioKey={audioKey}
-          busy={stage === 'logging'} failed={logFailed} add={(note, pending) => void addToLog(current, note, pending)}
+          voiceRefused={conflict === 'voice'} busy={stage === 'logging'} failed={logFailed} add={(note, pending) => void addToLog(current, note, pending)}
           open={() => openSession(current.id)} leave={() => setExit({ repeat: () => openSession(current.id) })} />
         {discardSheet}
       </>
@@ -385,7 +390,13 @@ export default function StartDiagnosis() {
             onPress={stage === 'idle' ? () => setAudioKey(null) : undefined} />
         ) : voiceSupported && job.asset_id ? (
           <VoiceIssue key={job.asset_id} job={id} unit={job.asset_id} issue={text}
-            disabled={!online || stage !== 'idle' || camera} onConflict={() => setConflict(true)}
+            disabled={!online || stage !== 'idle' || camera} visitStarted={!!current} onReviewUnit={setVoiceUnit}
+            onConflict={() => {
+              // A 409 may mean this same unit has just started a visit.
+              setConfirmed(job.asset_id ?? null);
+              setConflict('voice');
+              void query.refetch();
+            }}
             onUse={(value, key) => { setConfirmed(job.asset_id ?? null); setSymptom(value); setAudioKey(key); }} />
         ) : null}
         {asset ? (

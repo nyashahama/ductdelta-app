@@ -221,7 +221,7 @@ it.each(['started', 'already'])('checks whose start succeeded when only the job 
   if (id === 'already') {
     expect(mockReplace).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText('Open without adding'));
-    await fireEvent.press(screen.getByText('Keep editing'));
+    await fireEvent.press(screen.getByText('Back to review'));
     expect(screen.getByText('Rattling outside')).toBeVisible();
     await fireEvent.press(screen.getByText('Open without adding'));
     await fireEvent.press(screen.getByText('Discard changes'));
@@ -502,4 +502,72 @@ it('warns about unverified checks before starting without blocking the technicia
   expect(screen.queryByText('Upload manual on web')).toBeNull();
   await fireEvent.press(screen.getByTestId('start-session'));
   expect(mockStart).toHaveBeenCalledTimes(1);
+});
+
+it('keeps corrected speech open when another device starts this job during review', async () => {
+  await render(<StartDiagnosis />);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Warm lobby');
+  await fireEvent.press(screen.getByTestId('talk'));
+  await fireEvent.changeText(screen.getByDisplayValue('A faint click'), 'Clicks after lunch');
+  mockLiveJob.mockReturnValue({ view: { job: { ...mockJob, status: 'in_progress', session: otherVisit } }, rows: [] });
+  await screen.rerender(<StartDiagnosis />);
+  expect(screen.getByDisplayValue('Clicks after lunch')).toBeVisible();
+  expect(screen.getByText('Only the reviewed words can be added. The recording won’t be attached.')).toBeVisible();
+  expect(mockRemove).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Add to issue'));
+  expect(screen.getByText('Warm lobby\nClicks after lunch')).toBeVisible();
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Add to visit log'));
+  const [observation] = mockSubmit.mock.calls[0];
+  expect(observation.body).toMatchObject({ kind: 'note', payload: { text: 'Warm lobby\nClicks after lunch' } });
+  expect(JSON.stringify(observation)).not.toContain('clip-key');
+  expect(mockStart).not.toHaveBeenCalled();
+});
+
+it('retains the pending transcript on the same unit until the technician discards it', async () => {
+  let respond!: () => void;
+  mockTranscript.mockImplementationOnce(() => new Promise(resolve => {
+    respond = () => resolve({ text: 'Intermittent noise', confidence: 0.95 });
+  }));
+  await render(<StartDiagnosis />);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Room too warm');
+  await fireEvent.press(screen.getByTestId('talk'));
+  mockLiveJob.mockReturnValue({ view: { job: { ...mockJob, session: otherVisit } }, rows: [] });
+  await screen.rerender(<StartDiagnosis />);
+  await act(async () => respond());
+  expect(screen.getByDisplayValue('Intermittent noise')).toBeVisible();
+  await fireEvent.press(screen.getByText('Discard recording'));
+  expect(screen.getByText('Room too warm')).toBeVisible();
+  expect(screen.queryByText('Intermittent noise')).toBeNull();
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+});
+
+it('recovers the typed issue if the server refused speech because this visit already started', async () => {
+  mockTranscript.mockRejectedValueOnce(new ApiError(409, { code: 'conflict' }));
+  await render(<StartDiagnosis />);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Motor is noisy');
+  await fireEvent.press(screen.getByTestId('talk'));
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+  mockLiveJob.mockReturnValue({ view: { job: { ...mockJob, status: 'in_progress', session: otherVisit } }, rows: [] });
+  await screen.rerender(<StartDiagnosis />);
+  expect(screen.getByText('Motor is noisy')).toBeVisible();
+  expect(screen.getByText('The recording could not be transcribed and wasn’t added to this visit.')).toBeVisible();
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  await fireEvent.press(screen.getByText('Add to visit log'));
+  expect(mockSubmit.mock.calls[0][0].body).toMatchObject({ kind: 'note', payload: { text: 'Motor is noisy' } });
+  expect(mockStart).not.toHaveBeenCalled();
+});
+
+it('ends transcript review when the job is no longer available', async () => {
+  await render(<StartDiagnosis />);
+  await fireEvent.press(screen.getByTestId('talk'));
+  expect(screen.getByDisplayValue('A faint click')).toBeVisible();
+  mockLiveJob.mockReturnValue({ blocked: null });
+  await screen.rerender(<StartDiagnosis />);
+  expect(screen.queryByDisplayValue('A faint click')).toBeNull();
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(mockStart).not.toHaveBeenCalled();
 });
