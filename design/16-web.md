@@ -145,3 +145,11 @@ and are omitted from navigation for Leads.
 - Every `<head>` includes `<meta name="csrf-token" content="…">`, and `<body hx-headers='{"X-CSRF-Token": "…"}'>` automatically attaches CSRF to all HTMX mutations; plain `<form>` elements include `<input type="hidden" name="_csrf" value="…">`.
 - Validation errors (`422`) re-render the form fragment with HTTP `422` (configured in HTMX via `response-targets` / `hx-on::before-swap` so `422` swaps inline), highlighting invalid fields with `aria-invalid="true"` and `aria-describedby` pointing at plain-language error messages.
 - Flash notices use an `HttpOnly; SameSite=Lax` single-read cookie (`dd_flash`) cleared on render.
+
+### Office work orders
+
+Leads and administrators use `/admin/jobs/new` to search for a unit and enter
+a reference, fault and active technician. The technician's Day queue uses the
+existing job assignment. `/admin/jobs/{id}/assign` changes the technician on an
+untouched open job. Submit the displayed version and replay key. A stale form
+shows the latest assignment. Work already started stays with its technician.

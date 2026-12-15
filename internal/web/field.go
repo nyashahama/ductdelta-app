@@ -45,6 +45,7 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 		h.registerAdminUsers(mux)
 	}
 	h.registerCatalogueRoutes(mux)
+	h.registerOfficeRoutes(mux)
 	h.registerAssetRoutes(mux)
 	h.registerFixRoutes(mux)
 	mux.HandleFunc("GET /static/field.css", func(w http.ResponseWriter, _ *http.Request) {

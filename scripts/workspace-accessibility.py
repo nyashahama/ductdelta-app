@@ -13,7 +13,7 @@ axe = os.environ["AXE_CORE_JS"]
 routes = (
     "/app/jobs", "/app/library", "/app/me", "/admin/jobs", "/admin/assets",
     "/admin/fixes", "/admin/sites", "/admin/models", "/admin/users",
-    "/admin/documents", "/admin/imports", "/admin/exports",
+    "/admin/documents", "/admin/imports", "/admin/exports", "/admin/jobs/new",
 )
 issues = []
 
@@ -49,7 +49,7 @@ with sync_playwright() as driver:
         context = browser.new_context(viewport={"width": width, "height": height}, bypass_csp=True)
         page = context.new_page()
         audit(page, "/app/sign-in")
-        reply = context.request.post(base + "/v1/auth/email/verify", data={**account, "client": "web"})
+        reply = context.request.post(base + "/v1/auth/email/verify", data={"email":account["email"], "code":account["code"], "client": "web"})
         assert reply.status == 200
         for route in routes:
             audit(page, route)
@@ -94,6 +94,30 @@ with sync_playwright() as driver:
         expect(page.get_by_label("Serial number")).to_have_value(serial)
         page.reload()
         expect(page.get_by_label("Serial number")).to_have_value(serial)
+        page.goto(base + "/admin/jobs/new")
+        page.get_by_label("Unit", exact=True).select_option(index=1)
+        page.get_by_label("Technician", exact=True).select_option(index=1)
+        page.get_by_label("Work order reference").fill("WO-105")
+        page.get_by_label("Reported fault").fill("Fan stopped")
+        page.get_by_role("button", name="Create and assign").click()
+        job_path = page.url.removeprefix(base)
+        assert job_path.startswith("/admin/jobs/") and not job_path.endswith("/new"), job_path
+        field = browser.new_context()
+        assert field.request.post(base + "/v1/auth/email/verify", data={
+            "email": account["tech"], "code": account["techCode"], "client": "web"
+        }).status == 200
+        def workday():
+            result = field.request.get(base + "/v1/jobs?view=day&assigned=me&include=details")
+            assert result.status == 200
+            return [job["external_ref"] for job in result.json()["items"]]
+        assert workday() == ["WO-105"]
+        audit(page, job_path + "/assign")
+        check_page_width(page, job_path + "/assign")
+        page.get_by_label("Technician", exact=True).select_option(index=2)
+        page.get_by_role("button", name="Save assignment").click()
+        expect(page).to_have_url(base + job_path)
+        assert workday() == []
+        field.close()
         context.close()
     browser.close()
 if issues:

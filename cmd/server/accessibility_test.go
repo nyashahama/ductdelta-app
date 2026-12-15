@@ -52,18 +52,28 @@ func TestWorkspaceAccessibility(t *testing.T) {
 		if _, err := store.ProvisionTenant(ctx, pg.OwnerDSN, store.TenantSetup{Name: "Browser fixture", AdminName: "Synthetic operator", AdminEmail: email, TimeZone: "UTC", Units: "metric", Budget: "10"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := identity.RequestCode(ctx, email, app.RequestMeta{}); err != nil {
+		techEmail := "tech-" + email
+		if _, err := owner.Exec(ctx, `INSERT INTO users(id,tenant_id,email,name,role)
+			SELECT uuidv7(),tenant_id,'tech-'||email,'Avery','tech' FROM users WHERE email=$1
+			UNION ALL SELECT uuidv7(),tenant_id,'other-'||email,'Jordan','tech' FROM users WHERE email=$1`, email); err != nil {
 			t.Fatal(err)
 		}
-		var sealed string
-		if err := owner.QueryRow(ctx, "SELECT args->'vars'->>'SealedCode' FROM river.river_job WHERE kind='send_email' AND args->>'template'='sign_in_code' AND args->>'to'=$1", email).Scan(&sealed); err != nil {
-			t.Fatal(err)
+		getCode := func(email string) string {
+			if err := identity.RequestCode(ctx, email, app.RequestMeta{}); err != nil {
+				t.Fatal(err)
+			}
+			var sealed string
+			if err := owner.QueryRow(ctx, "SELECT args->'vars'->>'SealedCode' FROM river.river_job WHERE kind='send_email' AND args->>'template'='sign_in_code' AND args->>'to'=$1", email).Scan(&sealed); err != nil {
+				t.Fatal(err)
+			}
+			code, err := auth.OpenCode(secret, sealed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return code
 		}
-		code, err := auth.OpenCode(secret, sealed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		accounts = append(accounts, map[string]string{"email": email, "code": code})
+		accounts = append(accounts, map[string]string{"email": email, "code": getCode(email), "tech": techEmail, "techCode": getCode(techEmail)})
+
 	}
 	if _, err := owner.Exec(ctx, `WITH fixture_site AS (
 		INSERT INTO sites (id,tenant_id,name) SELECT uuidv7(),id,'Synthetic shop' FROM tenants RETURNING id,tenant_id

@@ -1,0 +1,74 @@
+package web
+
+import "strconv"
+import "github.com/nyashahama/ductdelta-app/internal/domain"
+
+templ officeJobForm(form dispatchForm) {
+	if form.Problem != "" {
+		<p role="alert">{ form.Problem }</p>
+	}
+	if form.Job == nil {
+		<form action="/admin/jobs/new" method="get">
+			<label for="find-unit">Find a unit by site, model or serial</label>
+			<input type="search" id="find-unit" name="q" value={ form.Query } maxlength="201"/>
+			<button type="submit" class="secondary">Find unit</button>
+		</form>
+		if len(form.Assets)==0 {
+			<p>No units found. Try another search or add the site and unit in <a href="/admin/setup">company setup</a>.</p>
+		} else if len(form.Assets)==100 {
+			<p>Showing the latest 100 matches. Narrow your search to find another unit.</p>
+		}
+	} else {
+		<h2>{ fieldJobTitle(form.Job.JobRecord) }</h2>
+		if form.Job.ExternalRef!=nil {
+			<p>Work order { *form.Job.ExternalRef }</p>
+		}
+		if form.Job.Asset!=nil {
+			<p>{ assetOption(*form.Job.Asset) }</p>
+		}
+	}
+	if len(form.Techs)==0 {
+		<p>No active technicians. Ask your administrator to <a href="/admin/setup">check team setup</a>.</p>
+	} else if form.Job!=nil {
+		if form.Job.Status!=domain.JobOpen || form.Job.Session!=nil || len(form.Job.EndedDiagnoses)>0 || form.Job.FixRecordID!=nil {
+			<p>Only open jobs with no recorded work can change hands.</p>
+		} else {
+			<form id="office-assignment" method="post">
+				<input type="hidden" name="_csrf" value={ form.CSRF }/>
+				<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+				<input type="hidden" name="version" value={ strconv.Itoa(form.Job.Version) }/>
+				@technicianChoice(form.Techs, form.Job.AssignedTo)
+				<button type="submit">Save assignment</button>
+			</form>
+		}
+	} else if len(form.Assets)>0 {
+		<form id="office-job" method="post">
+			<input type="hidden" name="_csrf" value={ form.CSRF }/>
+			<input type="hidden" name="id" value={ form.ID }/>
+			<label for="office-unit">Unit</label>
+			<select id="office-unit" name="asset_id" required>
+				<option value="">Choose a unit</option>
+				for _,asset:=range form.Assets {
+					<option value={ asset.ID.String() }>{ assetOption(asset) }</option>
+				}
+			</select>
+			@technicianChoice(form.Techs, nil)
+			<label for="office-reference">Work order reference</label>
+			<input id="office-reference" name="external_ref" required maxlength="100" value={ form.Reference }/>
+			<label for="office-fault">Reported fault</label>
+			<textarea id="office-fault" name="reported_fault" required maxlength="2000" rows="3">{ form.Fault }</textarea>
+			<button type="submit">Create and assign</button>
+		</form>
+	}
+	<a href="/admin/jobs">Company jobs</a>
+}
+
+templ technicianChoice(choices []domain.TechnicianChoice, current *domain.UserID) {
+	<label for="office-tech">Technician</label>
+	<select id="office-tech" name="assigned_to" required>
+		<option value="">Choose an active technician</option>
+		for _,tech:=range choices {
+			<option value={ tech.ID.String() } selected?={ current!=nil && *current==tech.ID }>{ tech.Name+" · "+tech.Email }</option>
+		}
+	</select>
+}
