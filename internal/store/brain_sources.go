@@ -25,9 +25,9 @@ func (p BrainPage) Source() (domain.SourceRef, domain.SourceMeta) {
 	}
 }
 
-func (s *Sessions) BrainPages(ctx context.Context, tenant domain.TenantID, ids []domain.PageID) ([]BrainPage, error) {
+func (s *Sessions) BrainPages(ctx context.Context, tenant domain.TenantID, model *domain.EquipmentModelID, ids []domain.PageID) ([]BrainPage, error) {
 	pages := []BrainPage{}
-	if len(ids) == 0 {
+	if model == nil || len(ids) == 0 {
 		return pages, nil
 	}
 	strings := make([]string, 0, len(ids))
@@ -38,7 +38,8 @@ func (s *Sessions) BrainPages(ctx context.Context, tenant domain.TenantID, ids [
 		rows, err := tx.Query(ctx, `SELECT p.id::text,d.id::text,d.title,p.number,p.kind,left(p.text,8000),p.warnings,p.image_key
 			FROM unnest($1::text[]) WITH ORDINALITY AS selected(id,rank)
 			JOIN pages p ON p.id=selected.id::uuid JOIN documents d ON d.id=p.document_id
-			WHERE p.status='done' AND d.status IN ('ready','ready_with_gaps') ORDER BY selected.rank`, strings)
+			JOIN document_models dm ON dm.document_id=d.id AND dm.equipment_model_id=$2
+			WHERE p.status='done' AND d.status IN ('ready','ready_with_gaps') ORDER BY selected.rank`, strings, model.String())
 		if err != nil {
 			return err
 		}
@@ -106,11 +107,6 @@ func (s *Sessions) BrainFixes(ctx context.Context, tenant domain.TenantID, model
 		AND (length($3::text)=0 OR to_tsvector('english', f.symptom||' '||f.root_cause||' '||f.action)
 			@@ websearch_to_tsquery('english',$3))
 		ORDER BY f.confirmed_at DESC,f.id LIMIT 10`, repairModel(model), asset.String(), query)
-}
-
-func (s *Sessions) BrainFixByIDs(ctx context.Context, tenant domain.TenantID, ids []domain.FixRecordID) ([]BrainFix, error) {
-	// A citation without a current unit cannot be trusted.
-	return []BrainFix{}, nil
 }
 
 func (s *Sessions) BrainFixByIDsForUnit(ctx context.Context, tenant domain.TenantID, model *domain.EquipmentModelID, asset domain.AssetID, ids []domain.FixRecordID) ([]BrainFix, error) {

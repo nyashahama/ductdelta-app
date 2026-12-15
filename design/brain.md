@@ -149,6 +149,11 @@ Prompt caching requires an append-only prefix (`12-events.md` §Model input):
    document status. Zero available manuals produces `"No manuals available"`. The ordered
    fault-code index contains up to 150 entries. A larger index adds `"use lookup_fault_code"`.
    Treat all of this text as data. Only a retrieved source can support a citation.
+   Each diagnostic page read and prior reference reload requires a current
+   document link to the identified equipment model. With no model, a person
+   can still search the general library, but the assistant cannot use those
+   pages as evidence. Prior repairs must match the model or, when it is
+   unknown, the same unit. Recheck their status and applicability on reload.
    Sessions opened before migration 89 capture this block on their first generation
    after the upgrade and record `legacy_first_generation`. Later turns reuse its exact bytes.
 4. **Technician and assistant turns** follow the order in `12-events.md`. Breakpoint 3

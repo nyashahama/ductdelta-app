@@ -96,11 +96,11 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 	allowed := maps.Clone(input.KnownSources)
 	var refs []domain.SourceRef
 	if resolver, ok := e.retrieval.(interface {
-		Known(context.Context, domain.TenantID, []domain.SourceRef) (map[domain.SourceRef]domain.SourceMeta, error)
+		Known(context.Context, domain.TenantID, Context, []domain.SourceRef) (map[domain.SourceRef]domain.SourceMeta, error)
 	}); ok {
 		refs = priorSourceRefs(input.Events)
 		if len(refs) > 0 {
-			known, err := resolver.Known(ctx, input.Tenant, refs)
+			known, err := resolver.Known(ctx, input.Tenant, input.Context, refs)
 			if err != nil {
 				return Step{}, err
 			}
