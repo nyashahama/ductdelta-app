@@ -289,6 +289,19 @@ the fault and the email of an active company member. Closed history can omit
 `assigned_email`. Import sites first, then assets, then work orders. Keep the
 same reference for each record on later runs. See [import rules](15-jobs.md#4-csv-import-specification-uc12-run_import).
 
+Administrators can download header-only templates under
+`/admin/imports/templates/{sites|assets|jobs}`. After applying the preview,
+`GET /admin/exports/work-orders.csv` reconciles each work order by external
+reference and DuctDelta job ID. Optional `from` and `through` dates apply to the
+opening date in company time, inclusive. Downloads are private and audited.
+There is one row per job, including jobs without a diagnosis or linked unit.
+The latest confirmed repair appears only on a closed job. Previous reports
+remain in the archive. The CSV separates imported notes from actual work, parts
+(JSON quantities and descriptions), technician notes, confirmation and outcome.
+It is an office report with internal notes, not a customer handout or upload
+template. CSVs over 50,000 jobs require a shorter date range. No dispatch
+provider connection is required.
+
 ## External integrations
 
 | Service | We send | We get | Contract notes |

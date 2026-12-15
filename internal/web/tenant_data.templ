@@ -3,12 +3,35 @@ package web
 import "github.com/nyashahama/ductdelta-app/internal/domain"
 
 templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
+	<p>Use the same reference for each site, unit and work order every time. A dry run checks the file before you apply changes.</p>
+	<div class="comparison">
+		<section>
+			<h2>1. Sites</h2>
+			<p>Give each site a reference and a name. Include an address for the crew.</p>
+			<a href="/admin/imports/templates/sites">Sites template</a>
+		</section>
+		<section>
+			<h2>2. Assets</h2>
+			<p>Link each unit to a site reference. Include the make, model and serial number if known.</p>
+			<a href="/admin/imports/templates/assets">Assets template</a>
+		</section>
+		<section>
+			<h2>3. Work orders</h2>
+			<p>Use the unit reference and opening date. Add a fault and an active teammate’s email for open work. Leave the closing date and resolution blank.</p>
+			<a href="/admin/imports/templates/jobs">Work orders template</a>
+		</section>
+	</div>
+	<details>
+		<summary>Dates, closed jobs and file limits</summary>
+		<p>Use YYYY-MM-DD for local dates or a timestamp with a time zone. For past work, include the closing date and any resolution notes. The email is optional for closed jobs.</p>
+		<p>Choose a UTF-8 CSV up to 50 MB with up to 50,000 rows. Keep references as text so leading zeroes survive.</p>
+	</details>
 	if csrf != "" {
 		<form id="import-upload">
 			<input type="hidden" name="_csrf" value={ csrf }/>
 			<input type="hidden" name="import_id" value={ newID }/>
 			<label for="import-kind">Records to import</label>
-			<select id="import-kind" name="kind"><option value="sites">Sites</option><option value="assets">Assets</option><option value="jobs">Job history</option></select>
+			<select id="import-kind" name="kind"><option value="sites">Sites</option><option value="assets">Assets</option><option value="jobs">Work orders and history</option></select>
 			<label for="import-file">CSV file</label>
 			<input id="import-file" type="file" name="file" accept=".csv,text/csv" required/>
 			<button type="submit">Run dry run</button>
@@ -16,6 +39,7 @@ templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
 		</form>
 		<script defer src="/assets/tenant-data.js"></script>
 	}
+	<h2>Recent imports</h2>
 	if len(items) == 0 {
 		<p>No imports have been requested.</p>
 	} else {
@@ -23,7 +47,7 @@ templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
 			for _, item := range items {
 				<li><a href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>{ importKindLabel(item.Kind) }</a>
 					<span class="tag">{ dataStatusLabel(item.Status) }</span>
-					<p>{ importModeLabel(item.Mode) }</p>
+					<p>{ importModeLabel(item.Mode) } · { dataCount(item.RowsTotal) } rows · { dataCount(item.RowsRejected) } rejected</p>
 				</li>
 			}
 		</ul>
@@ -45,26 +69,50 @@ templ importDetails(item domain.ImportRecord, csrf, newID string) {
 			<dt>Updated</dt><dd>{ dataCount(item.RowsUpdated) }</dd>
 		}
 		<dt>Rejected</dt><dd>{ dataCount(item.RowsRejected) }</dd>
+		if item.Status == "done" {
+			<dt>Unchanged</dt><dd>{ unchangedRows(item) }</dd>
+		}
 	</dl>
 	if item.FailureReason != nil {
 		<p>{ *item.FailureReason }</p>
 	}
 	if item.ErrorReportURL != nil {
 		<a href={ templ.URL(*item.ErrorReportURL) }>Download rejected rows</a>
+		<p>Correct these rows in the original file and <a href="/admin/imports">run a new dry run</a>. Rejected rows will be skipped.</p>
 	}
 	if item.Status == "done" && item.Mode == "dry_run" && csrf != "" {
-		<form method="post" action={ templ.SafeURL("/admin/imports/" + item.ID.String() + "/apply") }>
-			<input type="hidden" name="_csrf" value={ csrf }/>
-			<input type="hidden" name="import_id" value={ newID }/>
-			<button type="submit">Apply valid rows</button>
-		</form>
+		if hasImportChanges(item) {
+			<form method="post" action={ templ.SafeURL("/admin/imports/" + item.ID.String() + "/apply") }>
+				<input type="hidden" name="_csrf" value={ csrf }/>
+				<input type="hidden" name="import_id" value={ newID }/>
+				<button type="submit">Apply valid rows</button>
+			</form>
+		} else {
+			<p>No new or changed records to apply.</p>
+		}
+	}
+	if item.Status == "done" && item.Mode == "apply" && item.Kind == "jobs" {
+		<p><a href="/admin/jobs">Check team assignments</a> · <a href="/admin/exports">Download work orders</a></p>
 	}
 	if item.Status == "queued" || item.Status == "running" {
-		<a href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>Refresh progress</a>
+		<a data-import-progress={ item.ID.String() } href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>Refresh progress</a>
+		<script defer src="/assets/tenant-data.js"></script>
 	}
 }
 
 templ exportsOverview(list domain.ExportList, csrf, newID string) {
+	<h2>Work orders</h2>
+	<p>One row per job, including the unit, assignment and latest confirmed repair for closed jobs. Match the reference or job ID in your office system. The CSV includes internal notes.</p>
+	<form action="/admin/exports/work-orders.csv" method="get">
+		<p>Filter by opening date in your company’s time zone. Leave both fields blank for all jobs, up to 50,000.</p>
+		<label for="work-start">Opened from</label>
+		<input id="work-start" name="from" type="date"/>
+		<label for="work-end">Opened through</label>
+		<input id="work-end" name="through" type="date"/>
+		<button type="submit">Download work orders CSV</button>
+	</form>
+	<h2>Company archive</h2>
+	<p>Request a full copy of your company’s records and files.</p>
 	if csrf != "" {
 		<form method="post" action="/admin/exports">
 			<input type="hidden" name="_csrf" value={ csrf }/>

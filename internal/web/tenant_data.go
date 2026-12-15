@@ -32,9 +32,11 @@ func RegisterTenantData(mux *http.ServeMux, service *app.TenantData, identify fu
 	mux.HandleFunc("POST /v1/exports", h.api(h.createExport))
 	mux.HandleFunc("GET /v1/exports/{id}", h.api(h.getExport))
 	mux.HandleFunc("GET /admin/imports", h.page(h.importsPage))
+	mux.HandleFunc("GET /admin/imports/templates/{kind}", h.page(h.importTemplate))
 	mux.HandleFunc("GET /admin/imports/{id}", h.page(h.importPage))
 	mux.HandleFunc("POST /admin/imports/{id}/apply", h.page(h.applyPage))
 	mux.HandleFunc("GET /admin/exports", h.page(h.exportsPage))
+	mux.HandleFunc("GET /admin/exports/work-orders.csv", h.page(h.workOrders))
 	mux.HandleFunc("POST /admin/exports", h.page(h.requestExportPage))
 	mux.HandleFunc("GET /admin/exports/{id}", h.page(h.exportPage))
 	mux.HandleFunc("GET /assets/tenant-data.js", func(w http.ResponseWriter, _ *http.Request) {
@@ -273,8 +275,19 @@ func importKindLabel(kind string) string {
 	case "assets":
 		return "Assets"
 	case "jobs":
-		return "Job history"
+		return "Work orders and history"
 	default:
 		return kind
 	}
+}
+
+func hasImportChanges(item domain.ImportRecord) bool {
+	return item.RowsCreated != nil && *item.RowsCreated > 0 || item.RowsUpdated != nil && *item.RowsUpdated > 0
+}
+
+func unchangedRows(item domain.ImportRecord) string {
+	if item.RowsTotal == nil || item.RowsCreated == nil || item.RowsUpdated == nil || item.RowsRejected == nil {
+		return "—"
+	}
+	return strconv.Itoa(*item.RowsTotal - *item.RowsCreated - *item.RowsUpdated - *item.RowsRejected)
 }

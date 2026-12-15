@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -152,6 +153,11 @@ func TestTenantDataHTTP(t *testing.T) {
 	if !strings.Contains(view.Body.String(), "Run dry run") || !strings.Contains(view.Body.String(), "/assets/tenant-data.js") {
 		t.Fatalf("imports page form not rendered: %s", view.Body)
 	}
+	for _, path := range []string{"/admin/imports/templates/sites", "/admin/imports/templates/assets", "/admin/imports/templates/jobs"} {
+		if !strings.Contains(view.Body.String(), path) {
+			t.Fatalf("cannot reach template %s from the import page", path)
+		}
+	}
 	assertStatus(request(http.MethodPost, "/v1/imports", "admin", reject), 409)
 	preview := sites("dry_run")
 	if objects.reportAttempts.Load() != 2 {
@@ -287,6 +293,70 @@ func TestTenantDataHTTP(t *testing.T) {
 	runSQL(t, ctx, owner, `INSERT INTO fix_records(id,tenant_id,job_id,asset_id,symptom,root_cause,action,confirmed_by,editable_until,create_fingerprint)
 		SELECT uuidv7(),tenant_id,id,asset_id,'Synthetic symptom','Synthetic cause','Synthetic repair',$2,now(),decode(repeat('ab',32),'hex')
 		FROM jobs WHERE tenant_id=$1 AND external_ref='job-1'`, tenant, user)
+	runSQL(t, ctx, owner, "INSERT INTO jobs(id,tenant_id,external_ref,source) VALUES(uuidv7(),$1,'EXCLUDED','import')", other)
+	runSQL(t, ctx, owner, `INSERT INTO parts_used(tenant_id,fix_record_id,part_number,quantity) SELECT tenant_id,id,'CAP-TEST',2 FROM fix_records WHERE tenant_id=$1`, tenant)
+	runSQL(t, ctx, owner, "UPDATE fix_records SET notes=$2 WHERE tenant_id=$1", tenant, " =1+1,\nVerification: ran normally")
+	t.Run("work order downloads", func(t *testing.T) {
+		checkStatus := func(w *httptest.ResponseRecorder, want int) {
+			t.Helper()
+			if w.Code != want {
+				t.Fatalf("status = %d, want %d: %s", w.Code, want, w.Body)
+			}
+		}
+		const download = "/admin/exports/work-orders.csv"
+		const template = "/admin/imports/templates/jobs"
+		for _, role := range []string{"lead", "tech"} {
+			checkStatus(request("GET", download, role, nil), http.StatusForbidden)
+			checkStatus(request("GET", template, role, nil), http.StatusForbidden)
+		}
+		checkStatus(request("GET", template+"x", "admin", nil), http.StatusNotFound)
+		checkStatus(request("GET", download+"?from=2026-01-01&through=2025-01-01", "admin", nil), http.StatusBadRequest)
+		checkStatus(request("GET", download+"?from=no", "admin", nil), http.StatusBadRequest)
+		read := func(path string, wantRows int) [][]string {
+			t.Helper()
+			w := request("GET", path, "admin", nil)
+			checkStatus(w, http.StatusOK)
+			if !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") ||
+				!strings.HasPrefix(w.Header().Get("Content-Type"), "text/csv") || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+				t.Fatalf("missing download headers: %v", w.Header())
+			}
+			rows, err := csv.NewReader(w.Body).ReadAll()
+			if err != nil || len(rows) != wantRows+1 {
+				t.Fatalf("CSV rows = %q, %v", rows, err)
+			}
+			return rows
+		}
+		header := read(template, 0)[0]
+		if strings.Join(header, ",") != "external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes,assigned_email" {
+			t.Fatalf("template = %q", header)
+		}
+		summary := read(download, 2)
+		if err := owner.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE tenant_id=$1 AND user_id=$2
+			AND action='work_orders_exported' AND detail->>'rows'='2' AND request_id IS NOT NULL`, tenant, user).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("audited work order downloads = %d, %v", count, err)
+		}
+		if !strings.Contains(request("GET", "/admin/exports", "admin", nil).Body.String(), download) {
+			t.Fatal("missing link to the report from data exports")
+		}
+		indexed := make(map[string]map[string]string)
+		for _, row := range summary[1:] {
+			item := make(map[string]string)
+			for i, name := range summary[0] {
+				item[name] = row[i]
+			}
+			indexed[item["external_ref"]] = item
+		}
+		open, closed := indexed["WO-7"], indexed["job-1"]
+		if open["assigned_email"] != "field@example.test" || open["status"] != "open" || open["action"] != "" ||
+			closed["asset_external_ref"] != "asset-1" || closed["site"] != "First Site Updated" ||
+			closed["root_cause"] != "Synthetic cause" || closed["action"] != "Synthetic repair" ||
+			!strings.Contains(closed["parts_used"], "CAP-TEST") || closed["notes"] != "' =1+1,\nVerification: ran normally" {
+			t.Fatalf("work orders = %q", summary)
+		}
+		read(download+"?from=2026-06-01&through=2026-06-01", 1)
+		read(download+"?from=2023-06-01&through=2023-06-01", 1)
+		read(download+"?through=2023-05-31", 0)
+	})
 	photo := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
 	audio := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
 	photoData, audioData := archiveMediaFixture(t)
