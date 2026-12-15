@@ -98,6 +98,12 @@ export async function prepareUnitReplacement(db: SqlDatabase, userId: string, in
       WHERE key = ?`, [unit.id, unit.refrigerant ?? null, key]);
   } else if (review.fix) {
     const form = fixFromRecord(review.fix, unit.refrigerant ?? null);
+    // Restore the separate verification entry without duplicating it on retry.
+    const [line, ...notes] = form.notes.split('\n');
+    if (line?.startsWith('Verification: ')) {
+      form.verification = line.slice('Verification: '.length);
+      form.notes = notes.join('\n');
+    }
     form.symptom = review.fix.symptom ?? '';
     const draft = { ...jobRepairContext(job, unit.id), after: null, form };
     await db.runAsync('INSERT INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(draft)]);

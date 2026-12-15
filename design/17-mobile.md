@@ -1158,7 +1158,13 @@ When the acceptance is queued, use the accepted conclusion on this phone
 for the repair report. Request a server draft only after the server records
 acceptance for that same proposal. A blank draft cannot remove the accepted
 cause. Later sync must not replace an open form or the technician's edits.
-Keep a short proposed cause and repair readable without scrolling inside
+Start work and parts empty, including offline and on assistant failure.
+Choosing a suggested part adds an editable row with no quantity. Keep
+verification text in the local draft. Require a test result, reason or
+follow-up reading before sending. Older guided drafts may include prefilled
+work. Preserve the text and require separate confirmation of the work and
+quantities before allowing close.
+Keep a short cause and technician-entered repair readable without scrolling inside
 the fields. In a browser, grow each field with the text up to six lines.
 Let long entries scroll within it so the other fields remain in reach.
 

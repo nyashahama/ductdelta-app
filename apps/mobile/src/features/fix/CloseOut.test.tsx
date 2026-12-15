@@ -9,7 +9,7 @@ import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 import { CloseOut } from './CloseOut';
 import { RepairDetails } from './RepairDetails';
 import { emptyFix, type FixForm } from './fixForm';
-import { readRepairDraft } from './repairDraftStore';
+import { readRepairDraft, writeRepairDraft } from './repairDraftStore';
 
 let mockStore: LocalStore;
 const mockRequest = jest.fn(() => new Promise<never>(() => {}));
@@ -36,19 +36,59 @@ jest.mock('react-native-reanimated', () => {
 });
 
 const job = { kind: 'job', id: 'job', assetId: 'unit', proposal: null, evidence: null } as const;
-async function openRepair(initial: Partial<FixForm> = {}) {
+async function openRepair(initial: Partial<FixForm> = {}, suggestedParts?: { part_number: string; description: string }[]) {
   mockStore = await prepare(nodeDatabase());
   await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
   const submit = jest.fn(() => new Promise<never>(() => {}));
   await render(
     <QueryClientProvider client={new QueryClient()}>
-      <CloseOut context={job} initial={{ ...emptyFix('R-410A'), root_cause: 'Loose mount', action: 'Checked', ...initial }}
+      <CloseOut context={job} suggestedParts={suggestedParts} initial={{ ...emptyFix('R-410A'), root_cause: 'Loose mount', action: 'Checked', verification: 'Ran quietly', ...initial }}
         symptom="optional" unitName="Outdoor unit" defaultSymptom="Noise" accepted={false} submitLabel="Close job" onSubmit={submit} />
     </QueryClientProvider>,
   );
   await screen.findByTestId('fix-action');
   return submit;
 }
+
+it('preserves legacy suggested work but requires a deliberate review before closing', async () => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  const context = { ...job, kind: 'session' as const, proposal: 4 };
+  await writeRepairDraft(mockStore, 'me', context, {
+    form: { ...emptyFix(), root_cause: 'Loose mount', action: 'Replace mount' }, after: null,
+  });
+  const submit = jest.fn(() => new Promise<never>(() => {}));
+  await render(<QueryClientProvider client={new QueryClient()}>
+    <CloseOut context={context} initial={emptyFix()} symptom="hidden" unitName="Fan" defaultSymptom="Noise"
+      accepted submitLabel="Close" onSubmit={submit} />
+  </QueryClientProvider>);
+  expect(await screen.findByTestId('fix-action')).toHaveDisplayValue('Replace mount');
+  expect(screen.queryByTestId('submit-fix')).toBeNull();
+  await fireEvent.changeText(screen.getByTestId('fix-action'), 'Secured mount');
+  await fireEvent.press(screen.getByTestId('confirm-work'));
+  await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Ran quietly');
+  await fireEvent.press(screen.getByTestId('submit-fix'));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ action: 'Secured mount' }));
+});
+
+it('requires a technician verification or reason and an explicit quantity', async () => {
+  const submit = await openRepair({ verification: '' }, [{ part_number: 'CP9', description: 'Clip' }]);
+  const save = screen.getByTestId('submit-fix');
+  await fireEvent.press(save);
+  expect(submit).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Power unavailable');
+  await fireEvent.press(screen.getByText('Parts'));
+  expect(screen.queryByLabelText('Part number')).toBeNull();
+  await fireEvent.press(screen.getByText('I used CP9'));
+  expect(screen.getByLabelText('Qty')).toHaveDisplayValue('');
+  await fireEvent.press(save);
+  expect(submit).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText('Qty'), '3');
+  await fireEvent.press(save);
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    notes: 'Verification: Power unavailable', parts_used: [{ part_number: 'CP9', quantity: 3, description: 'Clip' }],
+  }));
+});
 
 it('submits the last work entered even if Save is in the same batch', async () => {
   const submit = await openRepair();

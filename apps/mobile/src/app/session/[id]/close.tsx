@@ -99,6 +99,7 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
         </View>
       )}
       initial={initial}
+      suggestedParts={accepted ? view.conclusion?.parts : undefined}
       symptom="hidden"
       unitName={unitName}
       serial={job.asset?.serial}

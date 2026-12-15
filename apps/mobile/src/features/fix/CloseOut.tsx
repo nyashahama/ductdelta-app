@@ -5,7 +5,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
-import { FixRecordSchema, type FixRecord, type FixRecordInput } from '@/api/schemas';
+import { FixRecordSchema, type Conclusion, type FixRecord, type FixRecordInput } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { DraftRetry } from '@/features/DraftRetry';
@@ -44,6 +44,7 @@ type Props = HandoffContext & {
   context: RepairContext;
   loadingInitial?: ReactNode;
   initial: FixForm;
+  suggestedParts?: Conclusion['parts'];
   symptom: 'required' | 'optional' | 'hidden';
   symptomHint?: string;
   siteName?: string | null;
@@ -68,7 +69,7 @@ export function CloseOut(props: Props) {
   );
 }
 
-function Report({ context, restored, initial, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
+function Report({ context, restored, initial, suggestedParts, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
   const { form, after, read, changeForm, changeAfter, status, exit, retry } = useRepairDraft(context, initial, restored);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
@@ -82,14 +83,16 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
   async function submit() {
     if (sending.current) return;
     const { form, after } = read();
-    const report = evidence && after !== null
-      ? { ...form, notes: encodeRecheck(form.notes, evidence.card, evidence.quantity, after) }
-      : form;
+    const verification = form.verification?.trim();
+    const notes = verification ? [`Verification: ${verification}`, form.notes.trim()].filter(Boolean).join('\n') : form.notes;
+    const report = { ...form, notes: evidence && after !== null
+      ? encodeRecheck(notes, evidence.card, evidence.quantity, after) : notes };
     if (report.notes.length > fixLimits.notes) {
       setError(repairText.shortenNotes);
       return;
     }
     const found = validateFix(report, { symptomRequired: symptom === 'required' });
+    if (!verification && !(evidence && after !== null)) found.verification = repairText.verificationHint;
     setErrors(found);
     if (Object.keys(found).length > 0) {
       setError(null);
@@ -140,7 +143,10 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
           <>
             {status === 'failed' && <DraftRetry retry={retry} />}
             {error ? <Banner tone="danger">{error}</Banner> : null}
-            <Button label={saveLabel} iconRight={guided && !compact ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
+            {accepted && restored && !form.workReviewed ? <>
+              <Banner tone="unverified">{repairText.checkLegacy}</Banner>
+              <Button label={repairText.confirmWork} block onPress={() => changeForm({ workReviewed: true })} testID="confirm-work" />
+            </> : <Button label={saveLabel} iconRight={guided && !compact ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />}
           </>
         }
       >
@@ -160,7 +166,7 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
         {restored?.changedReading && after === null && <Banner tone="unverified">{repairText.newReading}</Banner>}
         {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
         {!online ? <Banner tone="offline">{repairText.sendLater}</Banner> : null}
-        <FixRecordForm scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
+        <FixRecordForm suggestedParts={suggestedParts} measured={!!evidence && after !== null} scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
           symptom={carriedSymptom ? 'optional' : symptom}
           symptomHint={carriedSymptom ? repairText.diagnosisSymptom : symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>

@@ -1,7 +1,7 @@
 import { FixRecordSchema, type FixRecord, type FixRecordInput, type User } from '@/api/schemas';
 import { commonText, repairText } from '@/messages';
 
-import { fixFromDraft, rowKey, toFixInput, type FixForm } from './fixForm';
+import { emptyFix, rowKey, toFixInput, type FixForm } from './fixForm';
 
 export type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
 export type FixPatch = Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>;
@@ -23,7 +23,13 @@ export function canEditFix(record: EditAccess, user: Pick<User, 'id' | 'role'>, 
 
 export function fixFromRecord(record: Pick<FixRecord, 'root_cause' | 'action' | 'fault_codes' | 'parts_used' | 'refrigerant' | 'notes'>, unitRefrigerant: string | null): FixForm {
   return {
-    ...fixFromDraft(record, unitRefrigerant),
+    ...emptyFix(unitRefrigerant),
+    root_cause: record.root_cause,
+    action: record.action,
+    fault_codes: record.fault_codes ?? [],
+    parts: record.parts_used.map(p => ({
+      key: rowKey(), part_number: p.part_number, description: p.description ?? '', quantity: String(p.quantity),
+    })),
     notes: record.notes ?? '',
     refrigerant: record.refrigerant.map((entry) => ({
       key: rowKey(),

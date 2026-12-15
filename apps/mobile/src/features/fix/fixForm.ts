@@ -8,6 +8,8 @@ export type FixForm = {
   symptom: string;
   root_cause: string;
   action: string;
+  verification?: string;
+  workReviewed?: boolean;
   notes: string;
   fault_codes: string[];
   pendingCode?: string;
@@ -21,6 +23,7 @@ export type FixErrors = {
   symptom?: string;
   root_cause?: string;
   action?: string;
+  verification?: string;
   parts?: { key: string; field: 'part_number' | 'quantity'; message: string };
   refrigerant?: { key: string; field: 'refrigerant' | 'recovered' | 'charged'; message: string };
   fault_codes?: string;
@@ -41,26 +44,14 @@ export function emptyFix(unitRefrigerant: string | null = null): FixForm {
   return { symptom: '', root_cause: '', action: '', notes: '', fault_codes: [], parts: [], refrigerant: [], unitRefrigerant };
 }
 
-export function fixFromDraft(draft: FixRecordDraft, unitRefrigerant: string | null): FixForm {
-  return {
-    ...emptyFix(unitRefrigerant),
-    root_cause: draft.root_cause,
-    action: draft.action,
-    fault_codes: draft.fault_codes ?? [],
-    parts: (draft.parts_used ?? []).map((p) => ({ key: rowKey(), part_number: p.part_number, description: p.description ?? '', quantity: String(p.quantity) })),
-  };
-}
-
-// The technician chose this proposal. A draft can add details, but cannot
-// change the accepted cause. A blank fallback must not erase the local proposal.
+// Only the cause is accepted. Older servers may still send suggested work.
 export function fixFromAcceptedDraft(proposal: Conclusion, draft: FixRecordDraft | undefined, refrigerant: string | null): FixForm {
-  const populated = draft && (draft.root_cause.trim() || draft.action.trim() || draft.parts_used?.length);
-  return fixFromDraft({
+  return {
+    ...emptyFix(refrigerant),
     root_cause: proposal.cause,
-    action: draft?.action.trim() || proposal.action,
-    fault_codes: draft?.fault_codes,
-    parts_used: populated ? draft.parts_used : proposal.parts?.map(part => ({ ...part, quantity: 1 })),
-  }, refrigerant);
+    fault_codes: draft?.fault_codes ?? [],
+    workReviewed: true,
+  };
 }
 
 export function normalizeRefrigerant(text: string): string {
@@ -149,6 +140,7 @@ export function remainingFixErrors(form: FixForm, submitted: FixErrors): FixErro
   if (!Object.keys(submitted).length) return submitted;
   const errors = validateFix(form, { symptomRequired: !!submitted.symptom });
   if (!submitted.root_cause) delete errors.root_cause;
+  if (submitted.verification && !form.verification?.trim()) errors.verification = submitted.verification;
   if (!submitted.action) delete errors.action;
   if (!submitted.fault_codes) delete errors.fault_codes;
   if (errors.parts?.key !== submitted.parts?.key) delete errors.parts;

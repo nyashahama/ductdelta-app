@@ -1,4 +1,4 @@
-import { emptyFix, fixFromAcceptedDraft, fixFromDraft, fsmPreview, normalizeRefrigerant, remainingFixErrors, toFixInput, validateFix, type FixForm } from './fixForm';
+import { emptyFix, fixFromAcceptedDraft, fsmPreview, normalizeRefrigerant, remainingFixErrors, toFixInput, validateFix, type FixForm } from './fixForm';
 
 const filled: FixForm = {
   ...emptyFix(),
@@ -74,15 +74,6 @@ describe('helpers', () => {
   it('normalises refrigerant names', () => {
     expect(normalizeRefrigerant(' r-410a ')).toBe('R-410A');
     expect(normalizeRefrigerant('R22')).toBe('R22');
-  });
-
-  it('prefills from a draft and the unit refrigerant', () => {
-    const form = fixFromDraft({ root_cause: 'Bad contactor', action: 'Replace it', fault_codes: ['E1'], parts_used: [{ part_number: 'C1', quantity: 2 }] }, 'R-410A');
-    expect(form.root_cause).toBe('Bad contactor');
-    expect(form.fault_codes).toEqual(['E1']);
-    expect(form.parts.map((p) => [p.part_number, p.quantity])).toEqual([['C1', '2']]);
-    expect(form.refrigerant).toEqual([]);
-    expect(form.unitRefrigerant).toBe('R-410A');
   });
 
   it('includes the same unit, symptom and repair as the server in an offline handoff', () => {
@@ -179,19 +170,18 @@ describe('reviewing an accepted conclusion', () => {
 
   it('uses the accepted evidence when the server has not received the decision yet', () => {
     expect(fixFromAcceptedDraft(proposal, undefined, 'R-454B')).toMatchObject({
-      root_cause: proposal.cause, action: proposal.action, unitRefrigerant: 'R-454B',
-      parts: [{ part_number: 'F-22', quantity: '1' }],
+      root_cause: proposal.cause, action: '', unitRefrigerant: 'R-454B', parts: [],
     });
   });
 
   it('cannot replace the accepted cause with a blank fallback or a different model answer', () => {
     const incomplete = { root_cause: ' ', action: '', fault_codes: ['E9'], parts_used: [] };
     expect(fixFromAcceptedDraft(proposal, incomplete, null)).toMatchObject({
-      root_cause: proposal.cause, action: proposal.action, parts: [{ part_number: 'F-22' }], fault_codes: ['E9'],
+      root_cause: proposal.cause, action: '', parts: [], fault_codes: ['E9'],
     });
     expect(fixFromAcceptedDraft(proposal, { ...incomplete, root_cause: 'Changed', action: 'Actual work',
       parts_used: [{ part_number: 'F-22', quantity: 2 }] }, null)).toMatchObject({
-      root_cause: proposal.cause, action: 'Actual work', parts: [{ part_number: 'F-22', quantity: '2' }],
+      root_cause: proposal.cause, action: '', parts: [],
     });
   });
 });

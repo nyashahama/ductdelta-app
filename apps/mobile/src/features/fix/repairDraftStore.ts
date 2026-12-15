@@ -34,6 +34,7 @@ export const savedRepair = z.object({
   assetId: z.string().nullable(), proposal: z.number().nullable(), evidence: z.string().nullable(),
   fixCount: z.number().int().nonnegative().optional(), after: z.number().nullable(),
   form: z.object({
+    verification: z.string().optional(), workReviewed: z.boolean().optional(),
     symptom: z.string(), root_cause: z.string(), action: z.string(), notes: z.string(),
     fault_codes: z.array(z.string()), pendingCode: z.string().optional(), unitRefrigerant: z.string().nullable(),
     parts: z.array(z.object({ part_number: z.string(), description: z.string(), quantity: z.string() })),

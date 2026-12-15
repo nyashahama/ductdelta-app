@@ -919,6 +919,7 @@ def manual_visit(page, context):
     save.click()
     expect(action).to_be_focused()
     action.fill("Replaced the filter")
+    page.get_by_test_id("fix-verification").fill("Airflow restored")
     page.get_by_role("button", name="Parts", exact=True).click()
     expect(page.get_by_test_id("add-part")).to_be_in_viewport(ratio=0.98)
     page.get_by_test_id("add-part").click()
@@ -1071,7 +1072,7 @@ def manual_visit(page, context):
     assert job["status"] == "closed" and len(job["fix_record_ids"]) == 1, job
     _, fix = api("GET", "/v1/fix-records/" + job["fix_record_id"], token)
     assert fix["asset_id"] == job["asset_id"] and fix["root_cause"] == "Clogged filter"
-    assert fix["parts_used"][0]["quantity"] == 2 and fix["notes"] == "Checked airflow"
+    assert fix["parts_used"][0]["quantity"] == 2 and fix["notes"] == "Verification: Airflow restored\nChecked airflow"
     assert fix["refrigerant"] == [{"refrigerant": "R-410A", "recovered_lb": 0, "charged_lb": 0.25}], fix
     assert fix["fault_codes"] == ["E9"], fix
     expect(page.get_by_test_id("profile-initials").last).to_have_text("AR")
@@ -1201,6 +1202,7 @@ def review_duplicate_unit(page, context):
     action = page.get_by_test_id("fix-action")
     cause.fill("Split mount on office fan")
     action.fill("Changed mount and tightened cover")
+    page.get_by_test_id("fix-verification").fill("Fan ran quietly")
     page.get_by_role("button", name="Parts", exact=True).click()
     page.get_by_test_id("add-part").click()
     page.get_by_label("Part number", exact=True).fill("M-APP-12")
@@ -1274,6 +1276,7 @@ def review_duplicate_unit(page, context):
     primary.click()
     expect(cause).to_have_value("Split mount on office fan", timeout=WAIT)
     expect(action).to_have_value("Changed mount and tightened cover")
+    expect(page.get_by_test_id("fix-verification")).to_have_value("Fan ran quietly")
     page.get_by_test_id("submit-fix").click()
     expect(page.get_by_test_id("fix-done")).to_contain_text("Job closed", timeout=WAIT)
     _, job = api("GET", path, token)
@@ -1375,6 +1378,7 @@ def review_reopened_report(page, context, dispatcher):
     context.set_offline(True)
     page.get_by_test_id("fix-root-cause").fill("Mounts loose")
     page.get_by_test_id("fix-action").fill("Replaced front mount")
+    page.get_by_test_id("fix-verification").fill("No rattle on restart")
     expect(page.get_by_test_id("submit-fix")).to_contain_text("Save report offline", timeout=WAIT)
     page.get_by_test_id("submit-fix").click()
     receipt = page.get_by_test_id("fix-done")
@@ -1414,6 +1418,7 @@ def review_reopened_report(page, context, dispatcher):
     expect(page.get_by_test_id("fix-action")).to_have_value("", timeout=WAIT)
     page.get_by_test_id("fix-root-cause").fill("Loose mount")
     page.get_by_test_id("fix-action").fill("Secured bracket on return visit")
+    page.get_by_test_id("fix-verification").fill("No vibration")
     page.get_by_test_id("submit-fix").click()
     expect(receipt).to_contain_text("Job closed", timeout=WAIT)
     _, final = api("GET", path, token)
@@ -1428,6 +1433,7 @@ def review_immediate_refusal(page, token, job, replacement):
     expect(page.get_by_text("S/N AC2291047", exact=True)).to_be_visible(timeout=WAIT)
     page.get_by_test_id("fix-root-cause").fill("Loose mount")
     page.get_by_test_id("fix-action").fill("Secured bracket")
+    page.get_by_test_id("fix-verification").fill("No vibration")
     api("PATCH", path, token, {"asset_id": replacement}, {"If-Match": f'"{job["version"]}"'})
     with page.expect_response(sync_reply, timeout=WAIT) as sent:
         page.get_by_test_id("submit-fix").click()
@@ -1510,6 +1516,7 @@ def review_refused_report(page, context, replacement):
     expect(draft).to_have_value(revised)
     expect(page.get_by_test_id("fix-root-cause")).to_have_value("Loose grille")
     page.get_by_test_id("fix-action").fill("Secured reception air grille")
+    page.get_by_test_id("fix-verification").fill("Grille stayed in place")
     page.get_by_test_id("submit-fix").click()
     expect(page.get_by_test_id("fix-done")).to_contain_text("Saved on this phone", timeout=WAIT)
     expect(page.get_by_test_id("fix-done")).to_contain_text("S/N AC2291047")
@@ -1553,6 +1560,7 @@ def review_refused_report(page, context, replacement):
     expect(page.get_by_text("Save the report to send it when you reconnect.", exact=True)).to_be_visible()
     page.get_by_test_id("fix-root-cause").fill("Clogged inlet")
     page.get_by_test_id("fix-action").fill("Cleaned the inlet")
+    page.get_by_test_id("fix-verification").fill("Airflow restored")
     page.get_by_test_id("submit-fix").click()
     receipt = page.get_by_test_id("fix-done")
     expect(receipt).to_contain_text("Saved on this phone", timeout=WAIT)
@@ -3580,7 +3588,10 @@ def field_day(page, context):
     assert not drafts, "requested a server draft before the server had the accepted conclusion"
     expect(cause).to_have_value(re.compile("capacitor"))
     work = page.get_by_test_id("fix-action")
-    expect(work).to_have_value(re.compile("capacitor"))
+    expect(work).to_have_value("")
+    page.get_by_test_id("submit-fix").click()
+    expect(work).to_be_focused()
+    expect(page.get_by_test_id("fix-verification")).to_have_value("")
     for field in (cause, work):
         assert field.evaluate("el => el.clientHeight + 1 >= el.scrollHeight"), "suggested repair text is clipped"
     shot(page, "14b-pending-conclusion")
@@ -3660,9 +3671,15 @@ def field_day(page, context):
     resume_report.click()
     expect(page).to_have_url(f"{base}/session/{session_id}/close")
 
-    step("close out with the drafted fix record")
+    step("choose the installed part and record the measured repair check")
     expect(cause).to_have_value(re.compile("capacitor"), timeout=WAIT)
     expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")
+    page.get_by_role("button", name="Parts", exact=True).click()
+    expect(page.get_by_label("Part number", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="I used CAP-4505", exact=True).click()
+    expect(page.get_by_label("Qty", exact=True)).to_have_value("")
+    page.get_by_label("Qty", exact=True).fill("1")
+    page.get_by_role("button", name="Parts", exact=True).click()
     shot(page, "15-fix-record")
     audit(page, "fix record")
     details = page.get_by_role("button", name="Codes & notes", exact=True)
@@ -3705,7 +3722,7 @@ def field_day(page, context):
     audit(page, "service summary")
     summary = page.evaluate("navigator.clipboard.readText()")
     assert summary == offline_copy, (offline_copy, summary)
-    assert "CAP-4505" in summary, summary
+    assert "Parts used: CAP-4505" in summary, summary
     assert "step 1, ref 2" in summary and "3.1 µF before, 5 µF after" in summary, summary
     expect(page.get_by_test_id("copied-summary")).to_have_text(summary)
     page.get_by_test_id("summary-jobs").click()
