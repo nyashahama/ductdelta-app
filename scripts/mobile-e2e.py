@@ -1661,6 +1661,9 @@ def review_devices(page, context):
         raise AssertionError("other device stayed signed in")
     api("GET", "/v1/me", token)
     page.get_by_role("button", name="Done", exact=True).click()
+    # Finish the history change before the next check restarts the app.
+    expect(current).to_have_count(0)
+    expect(page.get_by_test_id("sign-out")).to_be_visible(timeout=WAIT)
 
 
 def add_observations(page, context):
