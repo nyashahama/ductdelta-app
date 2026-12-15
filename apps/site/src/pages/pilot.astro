@@ -2,6 +2,7 @@
 // Pilot request form. Rendered on the server so it works without JavaScript; a valid POST is
 // emailed to the support inbox through Resend and redirected to /pilot/thanks.
 import { createHash } from "node:crypto";
+import PilotEvidence from "../components/PilotEvidence.astro";
 import Page from "../layouts/Page.astro";
 import roofWalk from "../assets/photos/roof-walk.jpg";
 import {
@@ -68,11 +69,11 @@ const v = (k: string) => values[k] ?? "";
 ---
 
 <Page
-  title="Book a pilot call | DuctDelta"
+  title="Request a pilot call | DuctDelta"
   description="Apply for the DuctDelta pilot: guided HVAC/R diagnosis tested on your own jobs with three to five of your technicians."
   eyebrow="Pilot programme"
-  heading="Prove it on your own jobs."
-  intro="We are working with a small number of commercial HVAC/R service contractors. Tell us about your team and we'll set up a 30-minute call."
+  heading="Try it on your own jobs."
+  intro="Tell us about your crew. We’ll review your request and email you to arrange a 30-minute call. Your time is reserved once we both confirm it."
   image={roofWalk}
   cta={false}
 >
@@ -81,11 +82,11 @@ const v = (k: string) => values[k] ?? "";
       <aside class="what">
         <h2>What the pilot looks like</h2>
         <ol>
-          <li><span>01</span><div><h3>Load your manuals</h3><p>Service, wiring and parts manuals for the units you see most.</p></div></li>
-          <li><span>02</span><div><h3>Three to five techs, six weeks</h3><p>Live calls, with a lead reviewing every fix record.</p></div></li>
-          <li><span>03</span><div><h3>Measured against your baseline</h3><p>Time to diagnosis, first-time fix and callbacks from your own job history.</p></div></li>
+          <li><span>01</span><div><h3>Agree on a fixed quote</h3><p>Choose one equipment family and estimate call volume. We’ll quote a fixed fee and spell out the setup work, manual preparation, usage allowance, support and follow-up. Agree on extra costs and renewal terms before you commit.</p></div></li>
+          <li><span>02</span><div><h3>Prepare the first job</h3><p>Your office gathers authorised manuals and exports job history with unit IDs and dates. We help organise the manuals and match them to models. Allow time for your lead to check coverage and run a practice call.</p></div></li>
+          <li><span>03</span><div><h3>Three to five techs, six weeks</h3><p>Your lead reviews each fix. Compare diagnosis time with similar calls, including office and review time. Check returns against your full job history at 30 and 90 days after each repair.</p></div></li>
         </ol>
-        <p class="note">No long-term commitment. Your manuals and records stay in your company's account.</p>
+        <p class="note"><a href="#examples">See a sample note and results worksheet ↓</a></p>
       </aside>
 
       <form method="post" action="/pilot" class="form" novalidate>
@@ -137,11 +138,12 @@ const v = (k: string) => values[k] ?? "";
 
         <div class="submit">
           <button class="btn btn--signal" type="submit">Request a pilot call <span class="arrow" aria-hidden="true">↳</span></button>
-          <p>We use these details only to reply about the pilot. See our <a href="/privacy">privacy notice</a>.</p>
+          <p>Please leave out customer details. We use this information to reply about the pilot. See our <a href="/privacy">privacy notice</a>.</p>
         </div>
       </form>
     </div>
   </section>
+  <PilotEvidence />
 </Page>
 
 <style>
@@ -184,6 +186,7 @@ const v = (k: string) => values[k] ?? "";
     font-size: 15px;
     line-height: 1.55;
   }
+  .note a { color: var(--ink); text-decoration: underline var(--signal); text-underline-offset: 4px; }
   .what .note {
     margin-top: 24px;
     font-family: var(--mono);
