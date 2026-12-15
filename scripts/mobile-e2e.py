@@ -1106,6 +1106,58 @@ def review_duplicate_unit(page, context):
     assert fix["refrigerant"] == [{"refrigerant": "R-410A", "recovered_lb": 0, "charged_lb": 0.25}]
 
 
+def review_existing_diagnosis(page, context, token):
+    step("keep a second phone’s issue without answering a check or repeating an upload")
+    job_id = "01999724-7596-7707-8a20-fd53f31d57f4"
+    visit = "01999724-7596-7707-8a20-fd53f31d57f5"
+    issue = "The outdoor unit clicks late in the day"
+    original = "Not cooling today"
+    api("POST", "/v1/jobs", token, {
+        "id": job_id, "asset_id": day["asset"], "reported_fault": "Warm air",
+    })
+    page.goto(f"{base}/job/{job_id}/start")
+    page.get_by_test_id("symptom").fill(issue)
+    page.get_by_role("button", name="Add photo", exact=True).click()
+    capture_visit_photo(page)
+    api("POST", "/v1/sessions", token, {
+        "id": visit, "job_id": job_id, "expected_asset_id": day["asset"],
+        "symptom": original, "source": "typed",
+    })
+    with page.expect_request(base + "/v1/sessions", timeout=WAIT) as proposed:
+        page.get_by_test_id("start-session").click()
+    keys = proposed.value.post_data_json["photo_keys"]
+    expect(page.get_by_text(original, exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text(issue, exact=True)).to_be_visible(timeout=WAIT)
+    add = page.get_by_role("button", name="Add to visit log", exact=True)
+    expect(add).to_be_in_viewport(ratio=0.99)
+    shot(page, "26da-review-issue")
+    audit(page, "second issue")
+    page.get_by_role("button", name="Open without adding", exact=True).click()
+    page.get_by_role("button", name="Keep editing", exact=True).click()
+    context.set_offline(True)
+    add.click()
+    expect(page.get_by_test_id("session-history")).to_be_visible(timeout=WAIT)
+    page.get_by_test_id("session-history").click()
+    log = page.get_by_test_id("visit-notes")
+    expect(log).to_contain_text(issue, timeout=WAIT)
+    expect(log).to_contain_text("Saved on this phone")
+    log.get_by_role("button", name="View visit photo", exact=True).click()
+    expect(page.get_by_role("button", name="Fit photo", exact=True)).to_be_visible(timeout=WAIT)
+    page.get_by_role("button", name="Close photo", exact=True).click()
+    page.get_by_role("button", name="Close sheet", exact=True).click()
+    with page.expect_response(sync_reply, timeout=WAIT):
+        context.set_offline(False)
+    _, saved = api("GET", "/v1/sessions/" + visit, token)
+    assert saved["job_id"] == job_id
+    events = saved["events"]
+    assert [e["payload"]["text"] for e in events if e["kind"] == "symptom"] == [original]
+    assert [e["payload"]["text"] for e in events if e["kind"] == "note"] == [issue]
+    photos = [e["payload"] for e in events if e["kind"] == "photo"]
+    assert len(photos) == 1 and [photos[0]["key"]] == keys
+    assert not photos[0].get("for_card_seq")
+    expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
+
+
 def review_reopened_report(page, context, dispatcher):
     step("keep an earlier report from closing the next visit on the same unit")
     token = page.evaluate("localStorage.getItem('dd.token')")
@@ -3783,6 +3835,8 @@ def field_day(page, context):
     expect(page.get_by_role("heading", name=pending_fault, exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "26d-last-response")
     page.unroute(jobs_url)
+
+    review_existing_diagnosis(page, context, token)
 
     step("check the last confirmed sync after restarting the app")
     page.goto(base + "/me")
