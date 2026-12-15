@@ -4,6 +4,7 @@ import "time"
 
 // JobInput is the client-generated identity and original fields of a job.
 type JobInput struct {
+	ExternalRef   *string  `json:"external_ref,omitempty"`
 	ID            JobID    `json:"id"`
 	AssetID       *AssetID `json:"asset_id,omitempty"`
 	ReportedFault *string  `json:"reported_fault,omitempty"`

@@ -35,6 +35,10 @@
   access. Use it to compare a downloaded entry with the same job from a
   later workday or detail read. A change to the job does not change the
   equipment version. Each destination checks access again.
+- Leads and administrators may set an immutable `external_ref` on `POST /v1/jobs`.
+  Trim it to 1–100 characters. Each company can use a reference once across
+  office jobs and CSV imports. A duplicate returns 409. Change the assignee only
+  on an open job without a session or a fix, with the current job version.
 - `GET /v1/jobs?q=…` searches the caller's accessible visits by site name, address,
   work order, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 201 characters. Apply assignment, asset and

@@ -51,6 +51,16 @@ func (f *Field) CreateJob(ctx context.Context, principal auth.Principal, input d
 	if err := auth.Require(principal, auth.UseOwnJobs, auth.Resource{TenantID: principal.TenantID, OwnerID: principal.UserID}); err != nil {
 		return domain.JobRecord{}, false, err
 	}
+	if input.ExternalRef != nil {
+		if err := requireFieldLead(principal); err != nil {
+			return domain.JobRecord{}, false, err
+		}
+		ref := strings.TrimSpace(*input.ExternalRef)
+		if ref == "" || !optionalFieldText(&ref, 100) {
+			return domain.JobRecord{}, false, validate(validateField(nil, "external_ref", "Enter a work order reference up to 100 characters.", false))
+		}
+		input.ExternalRef = &ref
+	}
 	if input.AssignedTo == nil {
 		input.AssignedTo = &principal.UserID
 	} else if *input.AssignedTo != principal.UserID {

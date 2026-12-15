@@ -21,6 +21,21 @@ func (f *Field) UpdateJob(ctx context.Context, actor auth.Principal, input domai
 			if current.Status != string(domain.JobOpen) && current.Status != string(domain.JobInProgress) {
 				return current, domain.ErrInvalidTransition
 			}
+			if input.AssignedTo != nil && nullableFieldID(input.AssignedTo) != current.AssignedTo {
+				if current.Status != string(domain.JobOpen) {
+					return current, domain.ErrInvalidTransition
+				}
+				count, err := q.CountJobSessions(ctx, current.ID)
+				if err != nil {
+					return current, err
+				}
+				if count != 0 {
+					return current, domain.ErrInvalidTransition
+				}
+				if err := checkEquipmentChange(ctx, q, current.ID); err != nil {
+					return current, err
+				}
+			}
 			asset := nullableFieldID(input.AssetID)
 			if asset.Valid && asset != current.AssetID {
 				if err := checkEquipmentChange(ctx, q, current.ID); err != nil {

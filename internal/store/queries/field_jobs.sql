@@ -2,17 +2,17 @@
 SELECT * FROM jobs WHERE id = $1;
 
 -- name: InsertFieldJob :one
-INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint)
+INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint, external_ref)
 VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(asset_id), sqlc.arg(assigned_to),
-        sqlc.arg(created_by), sqlc.narg(reported_fault), sqlc.arg(create_fingerprint))
-ON CONFLICT (id) DO NOTHING
+        sqlc.arg(created_by), sqlc.narg(reported_fault), sqlc.arg(create_fingerprint), sqlc.narg(external_ref))
+ON CONFLICT DO NOTHING
 RETURNING *;
 
 -- name: FieldAssetExists :one
 SELECT EXISTS (SELECT 1 FROM assets WHERE id = sqlc.arg(id));
 
 -- name: ActiveFieldAssignee :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active);
+SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active FOR SHARE);
 
 -- name: ListFieldJobs :many
 WITH ranked AS (

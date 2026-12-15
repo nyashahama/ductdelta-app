@@ -12,7 +12,7 @@ import (
 )
 
 const activeFieldAssignee = `-- name: ActiveFieldAssignee :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND active)
+SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND active FOR SHARE)
 `
 
 func (q *Queries) ActiveFieldAssignee(ctx context.Context, userID pgtype.UUID) (bool, error) {
@@ -190,10 +190,10 @@ func (q *Queries) GetFieldJob(ctx context.Context, id pgtype.UUID) (Job, error) 
 }
 
 const insertFieldJob = `-- name: InsertFieldJob :one
-INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint)
+INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint, external_ref)
 VALUES ($1, $2, $3, $4,
-        $5, $6, $7)
-ON CONFLICT (id) DO NOTHING
+        $5, $6, $7, $8)
+ON CONFLICT DO NOTHING
 RETURNING id, tenant_id, asset_id, assigned_to, created_by, external_ref, reported_fault, source, status, opened_at, closed_at, resolution_notes, created_at, updated_at, version, create_fingerprint
 `
 
@@ -205,6 +205,7 @@ type InsertFieldJobParams struct {
 	CreatedBy         pgtype.UUID
 	ReportedFault     pgtype.Text
 	CreateFingerprint []byte
+	ExternalRef       pgtype.Text
 }
 
 func (q *Queries) InsertFieldJob(ctx context.Context, arg InsertFieldJobParams) (Job, error) {
@@ -216,6 +217,7 @@ func (q *Queries) InsertFieldJob(ctx context.Context, arg InsertFieldJobParams) 
 		arg.CreatedBy,
 		arg.ReportedFault,
 		arg.CreateFingerprint,
+		arg.ExternalRef,
 	)
 	var i Job
 	err := row.Scan(

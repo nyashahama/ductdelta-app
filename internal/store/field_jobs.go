@@ -35,7 +35,7 @@ func (f *Field) CreateJob(ctx context.Context, principal auth.Principal, input d
 		row, err = q.InsertFieldJob(ctx, db.InsertFieldJobParams{
 			ID: pgUUID(input.ID), TenantID: pgUUID(principal.TenantID), AssetID: nullableFieldID(input.AssetID),
 			AssignedTo: nullableFieldID(input.AssignedTo), CreatedBy: pgUUID(principal.UserID),
-			ReportedFault: fieldText(input.ReportedFault), CreateFingerprint: hash,
+			ReportedFault: fieldText(input.ReportedFault), CreateFingerprint: hash, ExternalRef: fieldText(input.ExternalRef),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			row, err = q.GetFieldJob(ctx, pgUUID(input.ID))

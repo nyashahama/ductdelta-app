@@ -590,6 +590,7 @@ paths:
                 asset_id: { $ref: '#/components/schemas/Id' }
                 reported_fault: { type: string, maxLength: 2000 }
                 assigned_to: { $ref: '#/components/schemas/Id' }
+                external_ref: { type: string, minLength: 1, maxLength: 100, description: Unique company work order reference for a lead or administrator. }
       responses:
         '201': { $ref: '#/components/responses/JobCreated' }
         '200': { $ref: '#/components/responses/JobCreated' }
