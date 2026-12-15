@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { Dimensions } from 'react-native';
 
-import { ApiError } from '@/api/errors';
+import { ApiError, NetworkError } from '@/api/errors';
 import StartDiagnosis from '@/app/job/[id]/start';
 
 const mockGuard = jest.fn();
@@ -10,6 +10,11 @@ const mockAllow = jest.fn();
 const mockFocused = jest.fn(() => true);
 const mockStart = jest.fn();
 const mockRefresh = jest.fn();
+const mockLiveJob = jest.fn();
+const mockVisit = jest.fn();
+const mockSubmit = jest.fn();
+const mockUUID = jest.fn();
+const otherVisit = { id: 'already', job_id: 'job', status: 'active' };
 const mockRemember = jest.fn();
 const mockStore = {};
 const mockPush = jest.fn();
@@ -21,7 +26,7 @@ const mockReplace = jest.fn();
 const mockDismiss = jest.fn();
 const mockApi = {};
 const mockClip = { uri: 'file:///issue.m4a', durationMs: 2000 };
-const mockJob = { id: 'job', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', site_name: 'Harbor View Dental', has_manuals: true, model_text: '48TC', manufacturer_text: 'Aurora' } };
+const mockJob = { id: 'job', status: 'open', assigned_to: 'tech', asset_id: 'unit', reported_fault: 'Warm air', asset: { id: 'unit', site_name: 'Harbor View Dental', has_manuals: true, model_text: '48TC', manufacturer_text: 'Aurora' } };
 
 jest.mock('expo-router', () => ({
   useIsFocused: () => mockFocused(),
@@ -33,13 +38,14 @@ jest.mock('expo-file-system', () => ({ File: class { size = 2345; } }));
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn(), removeQueries: jest.fn() }) }));
 jest.mock('@/auth/session', () => ({ useApi: () => mockApi, useSignedIn: () => ({ user: { id: 'tech', role: 'tech' } }) }));
 jest.mock('@/features/fix/repairDraftStore', () => ({ carrySymptom: (...args: unknown[]) => mockCarry(...args) }));
-jest.mock('@/api/ids', () => ({ uuidv7: () => 'session' }));
+jest.mock('@/api/ids', () => ({ uuidv7: () => mockUUID() }));
+jest.mock('@/features/session/useSessionLive', () => ({ useSessionQuery: () => mockVisit() }));
 jest.mock('@/config', () => ({ voiceSupported: true }));
 jest.mock('@/api/endpoints', () => ({
   startSession: (...args: unknown[]) => mockStart(...args),
   transcribeSymptom: (...args: unknown[]) => mockTranscript(...args),
 }));
-jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({ view: { job: mockJob }, query: { refetch: mockRefresh } }) }));
+jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({ ...mockLiveJob(), query: { refetch: mockRefresh } }) }));
 jest.mock('@/features/capture/FramedCamera', () => {
   const { Button } = jest.requireActual('react-native');
   let counter = 0;
@@ -56,7 +62,7 @@ jest.mock('@/features/session/TalkButton', () => {
   return { TalkButton: ({ onRecorded }: { onRecorded: (clip: typeof mockClip) => void }) =>
     <Button testID="talk" title="Describe by voice" onPress={() => onRecorded(mockClip)} /> };
 });
-jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore }) }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore, engine: { submit: mockSubmit } }) }));
 jest.mock('@/offline/receipts', () => ({ rememberSessionStart: (...args: unknown[]) => mockRemember(...args) }));
 jest.mock('@/offline/files', () => ({ deleteFiles: (uris: string[]) => mockRemove(uris) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
@@ -77,6 +83,11 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockFocused.mockReturnValue(true);
   mockRefresh.mockResolvedValue({ isSuccess: false });
+  mockLiveJob.mockReturnValue({ view: { job: mockJob }, rows: [] });
+  let id = 0;
+  mockUUID.mockImplementation(() => ++id === 1 ? 'started' : `event-${id}`);
+  mockSubmit.mockResolvedValue({ state: 'queued', reason: 'sending' });
+  mockVisit.mockReturnValue({ data: { ...otherVisit, events: [{ kind: 'symptom', payload: { text: 'Fan stopped' } }] } });
   mockJob.asset.has_manuals = true;
   mockUpload.mockResolvedValue('clip-key');
   mockCarry.mockResolvedValue({ kind: 'ready' });
@@ -130,6 +141,132 @@ it('waits for both local records before navigating to a confirmed start', async 
   expect(mockReplace).toHaveBeenCalledWith({ pathname: '/session/[id]', params: { id: 'started' } });
 });
 
+it('reviews an existing diagnosis and saves words and completed photos together before leaving', async () => {
+  mockStart.mockResolvedValueOnce({ session: otherVisit });
+  mockSubmit.mockRejectedValueOnce(new Error('storage full'));
+  await render(<StartDiagnosis />);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Vibration after lunch');
+  await attachFaultPhoto();
+  await fireEvent.press(screen.getByTestId('start-session'));
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(screen.getByText('Fan stopped')).toBeVisible();
+  expect(screen.getByText('Vibration after lunch')).toBeVisible();
+  expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(true);
+  await fireEvent.press(screen.getByText('Add to visit log'));
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(screen.getByText('Vibration after lunch')).toBeVisible();
+  expect(screen.getByText(/Check storage on this phone/)).toBeVisible();
+  let saved!: () => void;
+  mockSubmit.mockReturnValueOnce(new Promise(resolve => { saved = () => resolve({ state: 'queued' }); }));
+  await fireEvent.press(screen.getByText('Add to visit log'));
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(mockSubmit).toHaveBeenCalledTimes(2);
+  const [change, wait] = mockSubmit.mock.calls[1];
+  expect(wait).toBe('local');
+  expect(change).toMatchObject({
+    resourceId: 'already', path: '/v1/sessions/already/events', method: 'POST',
+    body: { kind: 'photo', payload: { v: 1, key: 'clip-key' } },
+    attachments: [{ uploadedKey: 'clip-key' }],
+    before: [{ path: '/v1/sessions/already/events', body: { kind: 'note', payload: { v: 1, text: 'Vibration after lunch' } } }],
+  });
+  expect(change.id).not.toBe(change.before[0].id);
+  expect(change.body.payload).not.toHaveProperty('for_card_seq');
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  await act(async () => saved());
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/session/[id]', params: { id: 'already' } });
+});
+
+it('reuses the same start and completed upload if the reply and job refresh were both lost', async () => {
+  mockStart.mockRejectedValueOnce(new NetworkError('lost'));
+  await render(<StartDiagnosis />);
+  await attachFaultPhoto();
+  const start = screen.getByTestId('start-session');
+  await fireEvent.press(start);
+  expect(mockReplace).not.toHaveBeenCalled();
+  await fireEvent.press(start);
+  expect(mockStart).toHaveBeenCalledTimes(2);
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  expect(mockStart.mock.calls[1][1]).toEqual(mockStart.mock.calls[0][1]);
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/session/[id]', params: { id: 'started' } });
+});
+
+it('adds only the changed note after an earlier start already saved the photos', async () => {
+  mockStart.mockRejectedValueOnce(new NetworkError('lost'));
+  const session = { ...otherVisit, id: 'started' };
+  mockStart.mockResolvedValueOnce({ session });
+  mockVisit.mockReturnValue({ data: { ...session, events: [
+    { kind: 'symptom', payload: { text: mockJob.reported_fault, photo_keys: ['clip-key'] } },
+  ] } });
+  await render(<StartDiagnosis />);
+  await attachFaultPhoto();
+  const start = screen.getByTestId('start-session');
+  await fireEvent.press(start);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Changed words');
+  await fireEvent.press(start);
+  expect(mockStart.mock.calls[1][1].id).not.toBe(mockStart.mock.calls[0][1].id);
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByText('Add to visit log'));
+  const [change] = mockSubmit.mock.calls[0];
+  expect(change).toMatchObject({ before: [], body: { kind: 'note', payload: { text: 'Changed words' } } });
+  expect(change.attachments).toBeUndefined();
+});
+
+it.each(['started', 'already'])('checks whose start succeeded when only the job can be recovered (%s)', async id => {
+  mockStart.mockRejectedValueOnce(new NetworkError('lost'));
+  mockRefresh.mockResolvedValueOnce({ isSuccess: true, data: { ...mockJob, session: { ...otherVisit, id } } });
+  await render(<StartDiagnosis />);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Rattling outside');
+  await fireEvent.press(screen.getByTestId('start-session'));
+  if (id === 'already') {
+    expect(mockReplace).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Open without adding'));
+    await fireEvent.press(screen.getByText('Keep editing'));
+    expect(screen.getByText('Rattling outside')).toBeVisible();
+    await fireEvent.press(screen.getByText('Open without adding'));
+    await fireEvent.press(screen.getByText('Discard changes'));
+  }
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(mockReplace).toHaveBeenCalledTimes(1);
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/session/[id]', params: { id } });
+});
+
+it.each([{ status: 'closed' }, { status: 'concluded' }, { job_id: 'unrelated' }])(
+  'never attaches an issue when the existing session no longer matches an active visit (%j)', async change => {
+    mockStart.mockResolvedValueOnce({ session: otherVisit });
+    mockVisit.mockReturnValue({ data: { ...otherVisit, ...change, events: [] } });
+    await render(<StartDiagnosis />);
+    await fireEvent.changeText(screen.getByTestId('symptom'), 'Vibration after lunch');
+    await fireEvent.press(screen.getByTestId('start-session'));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.getByText('Vibration after lunch')).toBeVisible();
+    expect(screen.queryByText('Add to visit log')).toBeNull();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['pending close', 'pending abandonment', 'replacement', 'assignment'])(
+  'does not offer to add observations after a change to the reviewed visit (%s)', async change => {
+    mockStart.mockResolvedValueOnce({ session: otherVisit });
+    await render(<StartDiagnosis />);
+    await fireEvent.changeText(screen.getByTestId('symptom'), 'Vibrates');
+    await fireEvent.press(screen.getByTestId('start-session'));
+    expect(screen.getByText('Add to visit log')).toBeVisible();
+    const job = { ...mockJob, session: { ...otherVisit, id: change === 'replacement' ? 'replacement' : otherVisit.id },
+      assigned_to: change === 'assignment' ? 'someone-else' : 'tech' };
+    const verb = change === 'pending close' ? 'close' : 'abandon';
+    const rows = change.startsWith('pending') ? [
+      { id: 'end', method: 'POST', path: `/v1/sessions/already/${verb}`, resource_id: 'already', status: 'pending' },
+    ] : [];
+    mockLiveJob.mockReturnValue({ view: { job }, rows });
+    // A newly active session must not inherit the decision about the first.
+    mockVisit.mockReturnValue({ data: { ...job.session, events: [{ kind: 'symptom', payload: { text: 'New fan' } }] } });
+    await screen.rerender(<StartDiagnosis />);
+    expect(screen.queryByText('Add to visit log')).toBeNull();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  },
+);
+
 it('returns to the job if a start reply is no longer current', async () => {
   mockRemember.mockResolvedValueOnce('changed');
   await render(<StartDiagnosis />);
@@ -147,6 +284,11 @@ it('only protects the visible issue and removes the warning when the text is res
   expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
   mockFocused.mockReturnValue(true);
   mockRefresh.mockResolvedValue({ isSuccess: false });
+  mockLiveJob.mockReturnValue({ view: { job: mockJob }, rows: [] });
+  let id = 0;
+  mockUUID.mockImplementation(() => ++id === 1 ? 'started' : `event-${id}`);
+  mockSubmit.mockResolvedValue({ state: 'queued', reason: 'sending' });
+  mockVisit.mockReturnValue({ data: { ...otherVisit, events: [{ kind: 'symptom', payload: { text: 'Fan stopped' } }] } });
   await screen.rerender(<StartDiagnosis />);
   expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(true);
   await fireEvent.changeText(screen.getByTestId('symptom'), mockJob.reported_fault);

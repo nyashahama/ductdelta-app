@@ -8,7 +8,7 @@ import { jobActions, jobView } from './jobView';
 import { useJob } from './queries';
 
 /** Resolve the same server and local state for every entry point, including deep links. */
-export function useJobScreen(id: string, action?: 'start' | 'close' | 'identify') {
+export function useJobScreen(id: string, action?: 'start' | 'close' | 'identify', reviewUnit?: string | null) {
   const { user } = useSignedIn();
   const query = useJob(id);
   const outbox = useOutboxRows();
@@ -23,7 +23,13 @@ export function useJobScreen(id: string, action?: 'start' | 'close' | 'identify'
       <RecordUnavailable title={jobText.unavailable} error={query.error} topInset={topInset} retry={() => void query.refetch()} /> };
   }
   const actions = jobActions(view, user);
-  if (action && !actions[action]) {
+  // A refresh may discover the visit while the technician is still writing.
+  // Only the original unit and an otherwise writable job permit review.
+  const session = view.job.session;
+  const reviewIssue = action === 'start' && !!reviewUnit && view.job.asset_id === reviewUnit &&
+    actions.open && !view.local && !view.pendingAsset && session?.job_id === id &&
+    (session.status === 'active' || session.status === 'concluded');
+  if (action && !actions[action] && !reviewIssue) {
     const message = !actions.mine ? jobText.assigned :
       view.pendingCancel || view.pendingAbandon || view.pendingClose || view.pendingAsset || view.rejectedChange
         ? jobText.checkChanges

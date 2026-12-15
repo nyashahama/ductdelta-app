@@ -1117,7 +1117,21 @@ resume. The technician can return to the right diagnosis if the next read
 fails. Warn when storage prevents an offline copy. Never reopen a job or
 switch its unit, assignment or active session from a stale reply.
 After a lost reply, read the current job once and open its active or concluded
-session only if the unit and job still match the review.
+session only if the unit and job still match the review. If that lookup also
+fails, a retry of the same issue uses the original session ID and uploaded
+files. Changing the issue starts a distinct request.
+
+A different session ID can mean that another phone started this diagnosis.
+Compare the saved symptom with the technician’s unsent issue. Also offer
+this review when a refresh finds an active diagnosis while the technician
+is entering the issue. Never report unsent work as synced. For an active
+visit on the same job and unit, offer to add the new words as a note and
+any additional photos as observations. Skip matching words and photos.
+Explain that this copies the reviewed words without attaching a voice clip.
+Keep the current check and the visit’s original symptom intact. Save the
+observations in one local transaction before leaving. Keep them available
+if that write fails. Confirm before discarding unsent work. Withhold the
+action if access changes or the visit ends, is being closed or is replaced.
 
 Closing without a diagnosis includes the reviewed unit as `expected_asset_id`
 and the job’s confirmed report count as `expected_fix_count`, even if zero.
