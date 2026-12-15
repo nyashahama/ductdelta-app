@@ -1259,6 +1259,11 @@ refrigerant entry, show the new row. If the row is taller than the
 available space, prioritise its first field. On a failed save, show the
 first invalid input with its label and explanation when they fit. Remove
 deleted inputs immediately so the next edit goes to the replacement.
+When several parts or refrigerants are present, include the row number
+after each field's visible label in its accessible name. Keep the names
+in step with the rows on removal. Associate the current correction, hint
+or scan warning with its own input. In a browser, mark a field invalid
+only while it has an error. Clear the link to the error when corrected.
 When a collapsed row opens on Save, move focus after it appears. Recheck
 that its correction is visible after focus and whenever the space above
 the keyboard changes. Give

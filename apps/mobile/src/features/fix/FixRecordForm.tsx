@@ -54,6 +54,12 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
     return () => cancelAnimationFrame(frame);
   }, [submitted, reveal, first, firstField]);
 
+  function rowLabel(section: 'parts' | 'refrigerant', index: number, label: string) {
+    if (form[section].length === 1) return { label };
+    const name = section === 'parts' ? repairText.partField : repairText.refrigerantField;
+    return { label, accessibilityLabel: name(label, index + 1) };
+  }
+
   function rowError(section: 'parts' | 'refrigerant', key: string, field: string) {
     const error = errors[section];
     if (error?.key !== key || error.field !== field) return {};
@@ -179,7 +185,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
                 <View style={column}>
                   <TextField
                     editable={!busy}
-                    label={commonText.partNumber}
+                    {...rowLabel('parts', index, commonText.partNumber)}
                     {...rowError('parts', part.key, 'part_number')}
                     value={part.part_number}
                     onChangeText={(text) => changePart(part.key, { part_number: text })}
@@ -191,7 +197,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
                 <View style={column}>
                   <TextField
                     editable={!busy}
-                    label={repairText.quantity}
+                    {...rowLabel('parts', index, repairText.quantity)}
                     {...rowError('parts', part.key, 'quantity')}
                     value={part.quantity}
                     onChangeText={(text) => changePart(part.key, { quantity: text })}
@@ -202,7 +208,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
               </View>
               <TextField
                 editable={!busy}
-                label={commonText.description}
+                {...rowLabel('parts', index, commonText.description)}
                 value={part.description}
                 onChangeText={(text) => changePart(part.key, { description: text })}
                 maxLength={fixLimits.partDescription}
@@ -241,7 +247,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
               </View>
               <TextField
                 editable={!busy}
-                label={commonText.type}
+                {...rowLabel('refrigerant', index, commonText.type)}
                 maxLength={20}
                 {...rowError('refrigerant', entry.key, 'refrigerant')}
                 value={entry.refrigerant}
@@ -254,7 +260,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
                 <View style={column}>
                   <TextField
                     editable={!busy}
-                    label={repairText.recoveredLb}
+                    {...rowLabel('refrigerant', index, repairText.recoveredLb)}
                     {...rowError('refrigerant', entry.key, 'recovered')}
                     value={entry.recovered}
                     onChangeText={(text) => changeGas(entry.key, { recovered: text })}
@@ -265,7 +271,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
                 <View style={column}>
                   <TextField
                     editable={!busy}
-                    label={repairText.chargedLb}
+                    {...rowLabel('refrigerant', index, repairText.chargedLb)}
                     {...rowError('refrigerant', entry.key, 'charged')}
                     value={entry.charged}
                     onChangeText={(text) => changeGas(entry.key, { charged: text })}

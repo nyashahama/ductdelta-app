@@ -857,6 +857,9 @@ def manual_visit(page, context):
     save.click()
     expect(action).to_be_focused()
     expect(missing_part).to_have_count(1)
+    expect(number).to_have_attribute("aria-invalid", "true")
+    expect(number).to_have_accessible_description("Enter a part number or remove this part.")
+    expect(page.get_by_label("Description", exact=True)).to_have_accessible_description("Optional")
     full_screen = page.viewport_size
     number.evaluate("el => el.scrollIntoView({block: 'center'})")
     number.click()
@@ -874,6 +877,8 @@ def manual_visit(page, context):
     page.set_viewport_size(full_screen)
     action.fill("Replaced the filter")
     number.fill("FL-123")
+    expect(number).not_to_have_attribute("aria-invalid", "true")
+    expect(number).to_have_accessible_description("")
     qty.fill("99999999,99")
     assert qty.evaluate("field => field.scrollWidth <= field.clientWidth + 1"), "valid quantity clipped"
     qty.fill("1.001")
@@ -893,7 +898,7 @@ def manual_visit(page, context):
     full_screen = page.viewport_size
     page.set_viewport_size({**full_screen, "height": 408})
     page.get_by_test_id("add-part").click()
-    part_number = page.get_by_label("Part number", exact=True).nth(1)
+    part_number = page.get_by_label("Part number, part 2", exact=True)
     expect(part_number).to_be_in_viewport(ratio=0.98)
     expect(missing_part).to_have_count(0)
     part_number.fill("Remove this")
@@ -901,10 +906,10 @@ def manual_visit(page, context):
     remove.click()
     page.get_by_test_id("add-part").click()
     part_number.fill("Second part")
-    expect(page.get_by_label("Part number", exact=True)).to_have_count(2)
+    expect(page.get_by_label("Part number, part 1", exact=True)).to_have_value("FL-123")
     expect(part_number).to_have_value("Second part")
     remove.click()
-    expect(page.get_by_label("Part number", exact=True)).to_have_count(1)
+    expect(number).to_have_value("FL-123")
 
     step("check refrigerant quantities and restore a decimal comma in the offline draft")
     page.get_by_role("button", name="Refrigerant", exact=True).click()
@@ -2573,7 +2578,14 @@ def field_day(page, context):
     assert photo.locator("img").evaluate("img => getComputedStyle(img).objectFit") == "contain"
     serial = page.get_by_test_id("serial")
     label_serial = "AC2304418"
+    # The assistant read the serial below the acceptance threshold. The
+    # input needs manual entry, with the warning attached to this field.
+    expect(serial).to_have_value("")
+    expect(serial).to_have_accessible_description("Not found")
+    expect(serial).not_to_have_attribute("aria-invalid", "true")
+    expect(page.get_by_test_id("model")).to_have_accessible_description("")
     serial.fill("Check this serial")
+    expect(serial).to_have_accessible_description("")
     photo.click()
     expect(page.get_by_role("button", name="Zoom in", exact=True)).to_be_visible(timeout=WAIT)
     enlarged = page.get_by_role("img", name="Nameplate photo")

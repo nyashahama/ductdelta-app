@@ -74,6 +74,33 @@ it('preserves adjacent field edits and the part number when the quantity changes
   });
 });
 
+it('identifies each part and refrigerant entry by row and keeps the selected values when another row is removed', async () => {
+  await openRepair();
+  await fireEvent.press(screen.getByText('Parts'));
+  await fireEvent.press(screen.getByTestId('add-part'));
+  await fireEvent.press(screen.getByTestId('add-part'));
+  await fireEvent.changeText(screen.getByLabelText('Part number, part 1'), 'FL-010');
+  await fireEvent.changeText(screen.getByLabelText('Part number, part 2'), 'FL-045');
+  await fireEvent.changeText(screen.getByLabelText('Qty, part 2'), '2');
+  await fireEvent.changeText(screen.getByLabelText('Description, part 2'), 'Air filter');
+  await fireEvent.press(screen.getByLabelText('Remove part 1'));
+  expect(screen.getByLabelText('Part number')).toHaveDisplayValue('FL-045');
+  expect(screen.getByLabelText('Qty')).toHaveDisplayValue('2');
+  expect(screen.getByLabelText('Description')).toHaveDisplayValue('Air filter');
+
+  await fireEvent.press(screen.getByText('Refrigerant'));
+  await fireEvent.press(screen.getByText('Add refrigerant'));
+  await fireEvent.press(screen.getByText('Add refrigerant'));
+  await fireEvent.changeText(screen.getByLabelText('Type, refrigerant 2'), 'R-123');
+  await fireEvent.changeText(screen.getByLabelText('Recovered (lb), refrigerant 2'), '3.40');
+  await fireEvent.changeText(screen.getByLabelText('Charged (lb), refrigerant 2'), '1.25');
+  expect(screen.getByLabelText('Recovered (lb), refrigerant 1')).toHaveDisplayValue('0');
+  await fireEvent.press(screen.getByLabelText('Remove refrigerant 1'));
+  expect(screen.getByLabelText('Type')).toHaveDisplayValue('R-123');
+  expect(screen.getByLabelText('Recovered (lb)')).toHaveDisplayValue('3.40');
+  expect(screen.getByLabelText('Charged (lb)')).toHaveDisplayValue('1.25');
+});
+
 it('validates the last two weights together before sending the report', async () => {
   const submit = await openRepair();
   await fireEvent.press(screen.getByText('Refrigerant'));

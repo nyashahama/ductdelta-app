@@ -1,5 +1,5 @@
-import { forwardRef, useState, type Ref } from 'react';
-import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps, type ViewInstance } from 'react-native';
+import { forwardRef, useId, useState, type Ref } from 'react';
+import { Platform, StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps, type ViewInstance } from 'react-native';
 
 import { releaseHiddenFocus } from './inputFocus';
 import { Text } from './Text';
@@ -17,15 +17,18 @@ type Props = TextInputProps & {
 
 export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, hint, fieldRef, error, flag, multiline, style, onFocus, onBlur, onPress, ...rest }, ref) {
   const [focused, setFocused] = useState(false);
+  const id = useId();
+  const feedback = error || hint || flag;
+  const feedbackId = Platform.OS === 'web' && feedback ? id : undefined;
   const border = error ? color.danger.border : flag ? color.unverified.border : focused ? color.border.focus : color.border.subtle;
   return (
     <View ref={fieldRef} style={styles.wrap}>
       <View style={styles.labelRow}>
-        <Text variant="smallStrong" tone="secondary" style={styles.label} nativeID={`${label}-label`}>
+        <Text variant="smallStrong" tone="secondary" style={styles.label}>
           {label}
         </Text>
         {flag ? (
-          <Text variant="footnote" tone="unverified" style={styles.flag}>
+          <Text nativeID={error || hint ? undefined : feedbackId} variant="footnote" tone="unverified" style={styles.flag}>
             {flag}
           </Text>
         ) : null}
@@ -33,7 +36,9 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
       <TextInput
         ref={ref}
         accessibilityLabel={label}
-        accessibilityHint={error ?? hint}
+        accessibilityHint={feedback ?? undefined}
+        aria-describedby={feedbackId}
+        aria-invalid={Platform.OS === 'web' && error ? true : undefined}
         placeholderTextColor={color.text.muted}
         selectionColor={color.action.primary}
         multiline={multiline}
@@ -59,11 +64,11 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
         {...rest}
       />
       {error ? (
-        <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
+        <Text nativeID={feedbackId} variant="footnote" tone="danger" accessibilityLiveRegion="polite">
           {error}
         </Text>
       ) : hint ? (
-        <Text variant="footnote" tone="muted">
+        <Text nativeID={feedbackId} variant="footnote" tone="muted">
           {hint}
         </Text>
       ) : null}
