@@ -6,6 +6,7 @@ import { PressableScale } from './Pressable';
 import { revealInForm } from './reveal';
 import { Text, type Tone } from './Text';
 import { color, radius, space, touch } from './tokens';
+import { afterFormLayout } from './useNewEntry';
 
 export function Card({
   children,
@@ -68,7 +69,7 @@ export function Banner({
 }) {
   const target = useRef<ViewInstance>(null);
   useLayoutEffect(() => {
-    if (revealIn) revealInForm(revealIn.current, target.current, false);
+    if (revealIn) return afterFormLayout(() => revealInForm(revealIn.current, target.current, false));
   }, [revealIn]);
   const look = bannerLooks[tone];
   const fg = look.text === 'inverse' ? color.offline.text : undefined;

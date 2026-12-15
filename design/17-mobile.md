@@ -1245,6 +1245,9 @@ If the keyboard stays closed, give the same field one more request after
 the window opens. Cancel that request when the keyboard is visible,
 the sheet closes or the field changes or loses focus. On short screens, scroll the explanation with the sheet body
 and give the focused field and submit button priority above the keyboard.
+On Android, let the form grow before scrolling to a new row, photo or
+warning. Cancel that scroll if the technician removes the entry or
+leaves the screen.
 When a short phone screen or large text leaves too little room to type,
 restore the second footer action when the keyboard closes.
 Expose the open or closed state of repair sections. When a technician opens

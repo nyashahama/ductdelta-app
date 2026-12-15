@@ -4,7 +4,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { color, Icon, ListRow, space } from '@/ui';
 import { revealInForm } from '@/ui/reveal';
-import type { Reveal } from '@/ui/useNewEntry';
+import { afterFormLayout, type Reveal } from '@/ui/useNewEntry';
 
 /** Reveal the whole entry if it fits. Otherwise prioritise its first field. */
 export function useRepairScroll() {
@@ -41,8 +41,9 @@ export function RepairSection({ expanded, toggle, reveal, children, subtitle, ..
   const section = useRef<ViewInstance>(null);
   const opening = useRef(false);
   useLayoutEffect(() => {
-    if (expanded && opening.current) reveal(section.current);
+    const opened = expanded && opening.current;
     opening.current = false;
+    if (opened) return afterFormLayout(() => reveal(section.current));
   }, [expanded, reveal]);
 
   return (
