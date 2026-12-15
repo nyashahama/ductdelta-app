@@ -109,16 +109,16 @@ def api(method, path, token, body=None, headers=None):
         method=method,
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "X-App-Version": "1.0.0", **(headers or {})},
     )
-    # Probes and the deliberately external session revocation share the
-    # phone's allowance. Keep every request from the app itself intact.
-    can_wait = method == "GET" or (method == "POST" and path == "/v1/auth/sign-out")
+    # Fixture setup and second-device requests share the phone's allowance.
+    # The identity limiter refuses these before dispatch. Retry only its
+    # explicit one-second response, never a lost reply or a sign-in attempt.
     deadline = time.monotonic() + 5
     while True:
         try:
             with urllib.request.urlopen(request, timeout=10) as reply:
                 return reply.headers, json.loads(reply.read() or b"null")
         except urllib.error.HTTPError as error:
-            if (not can_wait or error.code != 429 or error.headers.get("Retry-After") != "1"
+            if (not token or error.code != 429 or error.headers.get("Retry-After") != "1"
                     or time.monotonic() + 1 > deadline):
                 raise
             error.close()
