@@ -958,6 +958,9 @@ def manual_visit(page, context):
     assert len(next_job.inner_text()) > len("Next visit") + 5
     shot(page, "20e-next-visit")
     audit(page, "next visit")
+    # Day can render before the tab's history.back() finishes. A forced
+    # full-page navigation during that traversal would itself be undone.
+    expect(page).to_have_url(base + "/", timeout=WAIT)
     page.goto(f"{base}/job/{job_id}")
     code = page.get_by_text(serial, exact=True)
     expect(code).to_be_visible(timeout=WAIT)
