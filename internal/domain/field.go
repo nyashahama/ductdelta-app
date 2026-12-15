@@ -65,9 +65,10 @@ type JobFilter struct {
 }
 
 type JobAction struct {
-	ID      JobID
-	Version int
-	Key     IdempotencyKey
+	SameFault bool `json:"same_fault,omitempty"`
+	ID        JobID
+	Version   int
+	Key       IdempotencyKey
 }
 
 type JobUpdate struct {

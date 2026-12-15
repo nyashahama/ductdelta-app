@@ -726,7 +726,17 @@ func fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) t
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 65, "\"> <label for=\"reopen-reason\">Reason for reopening</label> <textarea id=\"reopen-reason\" name=\"reason\" minlength=\"3\" maxlength=\"1000\" required></textarea> <button type=\"submit\">Reopen job</button></form>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 65, "\"> <label for=\"reopen-reason\">Reason for reopening</label> <textarea id=\"reopen-reason\" name=\"reason\" minlength=\"3\" maxlength=\"1000\" required></textarea> ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			if job.FixRecordID != nil {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 66, "<label class=\"check\"><input type=\"checkbox\" name=\"same_fault\" value=\"yes\"> Confirm a return visit for the same fault within 90 days</label><p>This marks the latest repair as a callback. Leave unchecked for paperwork or unfinished work.</p>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 67, "<button type=\"submit\">Reopen job</button></form>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -147,6 +147,10 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 			<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
 			<label for="reopen-reason">Reason for reopening</label>
 			<textarea id="reopen-reason" name="reason" minlength="3" maxlength="1000" required></textarea>
+			if job.FixRecordID != nil {
+				<label class="check"><input type="checkbox" name="same_fault" value="yes"/> Confirm a return visit for the same fault within 90 days</label>
+				<p>This marks the latest repair as a callback. Leave unchecked for paperwork or unfinished work.</p>
+			}
 			<button type="submit">Reopen job</button>
 		</form>
 	}

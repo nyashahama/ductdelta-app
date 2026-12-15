@@ -175,14 +175,15 @@ Examples
 | | |
 |---|---|
 | Actor | Tech (cancel own job with no session); Lead (reopen any closed job) |
-| Inputs | Job; a reason for reopening |
-| Rules | Cancel only when the job has no session; reopening sets the job to *in_progress*, keeps prior fix records intact, and audits the reason; a new session and subsequent close-out record a new fix record on the job |
+| Inputs | Job; a reason for reopening; optional same-fault return confirmation in the office |
+| Rules | Cancel only when the job has no session; reopening sets the job to *in_progress*, retains the repair history and audits the reason; a new session and subsequent close-out record a new fix record on the job |
 | Result | Job cancelled (hidden from active lists) or reopened |
 | Failure | Cancel with a session → 409 "This job has a diagnosis; close or abandon it instead" |
 
 Examples
 - Given a job created by mistake with no session, when the tech cancels it, then it disappears from Jobs and is listed under Cancelled.
-- Given a closed job, when a lead reopens it with reason "customer reports same fault", then the job is *in_progress* and the audit log has the reason.
+- Given a closed job, when a lead reopens it with reason "customer reports same fault", then the job is *in_progress* and the audit log has the reason. Text alone never changes a repair outcome.
+- A lead who checks the same-fault confirmation within 90 local days marks the latest repair as a lead-decided callback in the same transaction. Record the repair ID and prior outcome in the audit. Reject a checked confirmation outside that window or without a repair. Leave unchecked for paperwork or continued work.
 
 ### UC14 Manage documents [I1]
 | | |

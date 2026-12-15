@@ -182,6 +182,7 @@ func (h fieldHandlers) reopenJobPage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, err)
 		return
 	}
+	input.SameFault = r.PostForm.Get("same_fault") == "yes"
 	if _, err := h.service.ReopenJob(r.Context(), fieldActor(r), input, r.PostForm.Get("reason"), requestID(r.Context())); err != nil {
 		WriteProblem(w, r, err)
 		return

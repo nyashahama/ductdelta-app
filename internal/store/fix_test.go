@@ -348,3 +348,45 @@ func TestOnlyCurrentHeldRepairCanSupportDiagnosis(t *testing.T) {
 		t.Fatalf("prior source on another model: %+v %v", result, err)
 	}
 }
+
+func TestConfirmedSameFaultReopen(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	fixID, _ := domain.ParseFixRecordID(uuidText(t, ctx, f.owner))
+	if _, _, err := f.app.CloseFix(ctx, f.tech, domain.FixClose{JobID: id, Fix: domain.FixInput{ID: fixID, RootCause: "Belt", Action: "Replaced belt"}}, "close"); err != nil {
+		t.Fatal(err)
+	}
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := domain.ParseIdempotencyKey(uuidText(t, ctx, f.owner))
+	input := domain.JobAction{ID: id, Version: job.Version, Key: key, SameFault: true}
+	reason := "Fan stopped again"
+	if _, err := f.app.ReopenJob(ctx, f.tech, input, reason, "denied"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tech reopen = %v", err)
+	}
+	runSQL(t, ctx, f.owner, "UPDATE fix_records SET confirmed_at=now()-interval '92 days' WHERE id=$1", fixID.String())
+	if _, err := f.app.ReopenJob(ctx, f.lead, input, reason, "late"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("outside window = %v", err)
+	}
+	runSQL(t, ctx, f.owner, "UPDATE fix_records SET confirmed_at=now()-interval '17 days' WHERE id=$1", fixID.String())
+	for range 2 {
+		if _, err := f.app.ReopenJob(ctx, f.lead, input, reason, "return"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input.SameFault = false
+	if _, err := f.app.ReopenJob(ctx, f.lead, input, reason, "changed"); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("changed confirmation = %v", err)
+	}
+	fix, err := f.app.Fix(ctx, f.lead, fixID)
+	if err != nil || fix.Outcome != domain.OutcomeCallback || fix.OutcomeSource == nil || *fix.OutcomeSource != domain.OutcomeLead {
+		t.Fatalf("same fault = %+v %v", fix, err)
+	}
+	var count int
+	if err := f.owner.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE subject_id=$1 AND action='job_reopened' AND detail->>'callback_fix_id'=$2", id.String(), fixID.String()).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audits = %d %v", count, err)
+	}
+}

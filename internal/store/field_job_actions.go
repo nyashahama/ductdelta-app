@@ -78,7 +78,30 @@ func (f *Field) ReopenJob(ctx context.Context, actor auth.Principal, input domai
 			if err != nil {
 				return current, err
 			}
-			return storeJobTransition(ctx, tx, actor, q, current, next, "job_reopened", requestID, map[string]any{"reason": reason})
+			detail := map[string]any{"reason": reason}
+			if input.SameFault {
+				var id, previous string
+				err := tx.QueryRow(ctx, `WITH latest AS (
+					SELECT id,tenant_id,confirmed_at,outcome FROM fix_records
+					WHERE job_id=$1 ORDER BY confirmed_at DESC,id DESC LIMIT 1 FOR UPDATE
+				)
+				UPDATE fix_records f SET outcome='callback',outcome_source='lead',outcome_checked_at=now(),
+					outcome_recheck_at=NULL,reviewed_by=$2,reviewed_at=now()
+				FROM latest l JOIN tenants t ON t.id=l.tenant_id
+				WHERE f.id=l.id AND l.confirmed_at<=now()
+					AND (now() AT TIME ZONE t.time_zone)::date <= (l.confirmed_at AT TIME ZONE t.time_zone)::date+90
+				RETURNING f.id::text,l.outcome`, current.ID, pgUUID(actor.UserID)).Scan(&id, &previous)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return current, &domain.ValidationError{Fields: []domain.FieldError{{
+						Field: "same_fault", Message: "A callback requires a confirmed repair within the last 90 days.",
+					}}}
+				}
+				if err != nil {
+					return current, err
+				}
+				detail["callback_fix_id"], detail["previous_outcome"] = id, previous
+			}
+			return storeJobTransition(ctx, tx, actor, q, current, next, "job_reopened", requestID, detail)
 		})
 }
 
