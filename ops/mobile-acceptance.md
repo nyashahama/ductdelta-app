@@ -11,7 +11,7 @@ revision, device, OS, network conditions and result of each run.
    jobs list and search, in-progress jobs first on Day, history by completion
    date, site addresses and revisions, unit lookup by make and serial, manual
    model IDs on downloads and search results, offline part references,
-   scoped nameplate and visit photo previews, history access
+   scoped nameplate and visit photo previews, missing upload receipts, history access
    flags, the ended diagnosis index, original unit labels and end receipts,
    voice symptom preview, equipment checks at start and close, and
    the expected result and proposal checks during replay. Keep supporting the prior
@@ -83,6 +83,7 @@ gap. Scroll to the last job search result while typing.
 | Deny camera and microphone access, then allow each from Settings | Manual identification and typing remain available. Check the whole label, correct a serial, check the matching site and use the existing unit. |
 | Take three fault photos on a compact screen | On Android start at the bottom of the issue form. After each shot, check that the whole new photo and its entire Remove button sit above the fixed actions without swiping. Enlarge the third photo, zoom and go back. Remove only that photo and check that the first two stay in order. |
 | Leave a scanned nameplate unlinked overnight | Hold the save until cleanup removes the unclaimed upload. Restart, open the job and review the saved details. Try again. Confirm one replacement upload and one unit with the same serial, job link and photo. Repeat with a visit photo and a recording. Lose a reply and revoke access in separate runs. Neither a timeout nor an ordinary 404 should resend a file. |
+| Review a failed nameplate while offline | Open the held job link. Check the label against the serial, zoom in and return to the photo. Try again must wait for a connection. Cancel discard and check both changes remain. Confirm discard in a second run and verify that the job has no pending link. A held repair must have a separate review. |
 | Pause the upload of two photos | Confirm the photo number. Stop and check that both images and the symptom stay on screen. Start again, release the earlier reply and confirm a single diagnosis. |
 | Edit the symptom or attach a photo, then use Back | Keep editing preserves the words and attachments. Discard changes returns to the job. Open the original issue, then start a diagnosis and check that no discard prompt interrupts it. |
 | Hold to record a symptom, answer and measurement note | The button and release prompt say Transcribe, Send and Save respectively. Check each hands-free action too. Slide away while holding to discard. Confirm no clip was sent by the cancelled take. |

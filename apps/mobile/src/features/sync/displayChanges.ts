@@ -1,5 +1,6 @@
 import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { commonText } from '@/messages';
+import { refusedNameplate } from '@/offline/duplicateUnit';
 import { reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { useWorkTime } from '@/ui/useWorkTime';
@@ -13,6 +14,7 @@ export type DisplayChange = {
   site?: string;
   savedAt?: string;
   unit?: UnitReplacement;
+  nameplate?: boolean;
   heldSerial?: string;
 };
 
@@ -26,24 +28,25 @@ export function useDisplayChanges(rows: OutboxRow[]): DisplayChange[] {
   const { dateTime } = useWorkTime();
   const sites = useSiteDrafts(rows.some(isNewJob));
   const counts = new Map<string, number>();
-  const duplicates = new Map<string, { detail?: string; unit?: UnitReplacement; heldSerial?: string }>();
+  const setups = new Map<string, Pick<DisplayChange, 'unit' | 'nameplate' | 'heldSerial'> & { detail?: string }>();
   const conflicts = new Map<string, OutboxRow[]>();
   for (const row of rows) {
-    if (row.path === '/v1/assets' && row.last_status_code === 409) conflicts.set(row.resource_id, []);
+    if (row.path === '/v1/assets' && row.status === 'needs_attention') conflicts.set(row.resource_id, []);
   }
   for (const row of rows) conflicts.get(row.resource_id)?.push(row);
   for (const [jobId, changes] of conflicts) {
-    const pair = reviewUnit(jobId, changes);
+    const pair = reviewUnit(jobId, changes) ?? refusedNameplate(jobId, changes);
     if (!pair) continue;
-    const detail = [pair.entered.manufacturer_text, pair.entered.model_text].join(' ') + ' · ' + commonText.serialShort(pair.entered.serial);
-    const change = { detail, unit: pair.ids };
-    duplicates.set(pair.create.id, change);
-    duplicates.set(pair.link.id, change);
-    if (pair.fix) duplicates.set(pair.ids.report, { heldSerial: pair.entered.serial });
+    const { manufacturer_text, model_text, serial } = pair.entered;
+    const detail = [manufacturer_text, model_text].join(' ') + (serial ? ' · ' + commonText.serialShort(serial) : '');
+    const change = { detail, unit: pair.ids, nameplate: 'expired' in pair };
+    setups.set(pair.create.id, change);
+    setups.set(pair.link.id, change);
+    if ('fix' in pair && pair.fix) setups.set(pair.ids.report, { heldSerial: pair.entered.serial });
   }
   const changes = rows.map(row => {
     const label = describeMutation(row);
-    const { detail, unit, heldSerial } = duplicates.get(row.id) ?? {};
+    const { detail, unit, heldSerial, nameplate } = setups.get(row.id) ?? {};
     if (detail) label.detail = detail;
     // A site stays local until the technician links the unit. Never attach
     // it to a different job, or copy its address into a queue summary.
@@ -51,10 +54,10 @@ export function useDisplayChanges(rows: OutboxRow[]): DisplayChange[] {
       ? sites.data?.[row.resource_id]?.name : undefined;
     const group = JSON.stringify([label.title, site?.toLowerCase(), label.detail?.replace(/\s+/g, ' ').toLowerCase()]);
     counts.set(group, (counts.get(group) ?? 0) + 1);
-    return { row, label, site, group, unit, heldSerial };
+    return { row, label, site, group, unit, heldSerial, nameplate };
   });
   const times = distinctVisitTimes(changes.flatMap(({ row, group }) =>
     counts.get(group) === 1 ? [] : [{ id: row.id, at: row.created_at, sequence: row.seq, group }]
   ), dateTime);
-  return changes.map(({ row, label, site, unit, heldSerial }) => ({ row, label, site, unit, heldSerial, savedAt: times.get(row.id) }));
+  return changes.map(({ row, label, site, unit, heldSerial, nameplate }) => ({ row, label, site, unit, heldSerial, nameplate, savedAt: times.get(row.id) }));
 }

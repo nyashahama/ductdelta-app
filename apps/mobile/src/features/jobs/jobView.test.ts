@@ -38,7 +38,9 @@ const server: JobDetail = {
 };
 
 it('offers the saved nameplate for review only on the matching unassigned job', () => {
-  const plate = { ...row(1, 'POST', '/v1/assets', { id: assetId }, jobId, 'needs_attention'),
+  const plate = { ...row(1, 'POST', '/v1/assets', {
+    id: assetId, site_id: 'site', manufacturer_text: 'Aurora', model_text: 'AC20', serial: null, nameplate_photo_key: 'local://plate',
+  }, jobId, 'needs_attention'),
     last_status_code: 404, last_error: 'upload_not_found: Upload missing' };
   const link = { ...row(2, 'PATCH', '/v1/jobs/' + jobId, { asset_id: assetId }, jobId, 'needs_attention'),
     last_status_code: 424, if_match: '"3"' };

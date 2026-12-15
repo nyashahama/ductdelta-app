@@ -23,6 +23,7 @@ export const syncText = {
   keptReport: 'Report saved as a draft',
   unitDuplicate: 'A unit with this manufacturer and serial number is already on file. Compare both units before choosing one for the job.',
   reportNeedsUnit: (serial: string) => `This report is waiting for unit ${serial}. Open the job to review the match and keep the report as a draft.`,
+  waitingForLabel: 'This job is waiting for the nameplate photo. Review the new unit first.',
   unitHeld: 'The new unit could not be saved. Check the matching unit before linking it to this job.',
   checkingSaved: 'Checking saved work',
   checkSaved: 'Check saved work',

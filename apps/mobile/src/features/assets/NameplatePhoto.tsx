@@ -10,7 +10,7 @@ import { AppModal } from '@/ui/AppModal';
 import { TopBar } from '@/ui/TopBar';
 
 /** Keep typed corrections in the form while checking them against the original label. */
-export function NameplatePhoto({ uri, onEnlarge }: { uri: string; onEnlarge?: () => void }) {
+export function NameplatePhoto({ uri, onEnlarge, closeLabel }: { uri: string; onEnlarge?: () => void; closeLabel?: string }) {
   const [expanded, setExpanded] = useState(false);
   const [failed, setFailed] = useState(false);
   const close = () => setExpanded(false);
@@ -27,18 +27,20 @@ export function NameplatePhoto({ uri, onEnlarge }: { uri: string; onEnlarge?: ()
       </PressableScale>
       {expanded &&
         <AppModal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
-          <NameplateDetail uri={uri} close={close} onError={() => setFailed(true)} />
+          <NameplateDetail uri={uri} close={close} closeLabel={closeLabel} onError={() => setFailed(true)} />
         </AppModal>}
     </>
   );
 }
 
-export function NameplateDetail({ uri, close, onError }: { uri: string; close: () => void; onError: () => void }) {
+export function NameplateDetail({ uri, close, onError, closeLabel = assetText.backEquipment }: {
+  uri: string; close: () => void; onError: () => void; closeLabel?: string;
+}) {
   return (
     <GestureHandlerRootView style={styles.viewer}>
       <TopBar title={commonText.nameplatePhoto} onBack={close} />
       <Screen scroll={false} topInset={false} contentStyle={styles.content}
-        footer={<Button label={assetText.backEquipment} size="large" block onPress={close} />}>
+        footer={<Button label={closeLabel} size="large" block onPress={close} />}>
         <ZoomableImage source={{ uri }} label={commonText.nameplatePhoto} photo expanded onError={onError} />
       </Screen>
     </GestureHandlerRootView>

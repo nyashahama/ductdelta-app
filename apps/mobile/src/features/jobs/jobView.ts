@@ -3,6 +3,7 @@ import type { JobDetail, Session, SessionWithEvents, User } from '@/api/schemas'
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession } from '@/features/session/model';
 import { jobText } from '@/messages';
+import { refusedNameplate } from '@/offline/duplicateUnit';
 import { parseBody, UnitPreviewSchema, type OutboxRow, type UnitPreview } from '@/offline/outbox';
 
 type Visit = Pick<JobDetail, 'id' | 'session'>;
@@ -33,17 +34,6 @@ export function hasPendingClose(job: Visit, rows: OutboxRow[]) {
 
 export function refusedReport(job: Visit, rows: OutboxRow[]) {
   return rows.find(row => row.status === 'needs_attention' && closesVisit(job, row))?.id;
-}
-
-function refusedNameplate(job: JobDetail, rows: OutboxRow[]) {
-  if (job.asset_id) return;
-  const [unit, link] = rows.filter(r => r.resource_id === job.id).sort((a, b) => a.seq - b.seq);
-  if (unit?.status !== 'needs_attention' || unit.method !== 'POST' || unit.path !== '/v1/assets' ||
-      unit.last_status_code !== 404 || !unit.last_error?.startsWith('upload_not_found:') ||
-      link?.status !== 'needs_attention' || link.last_status_code !== 424 || link.method !== 'PATCH' ||
-      link.path !== `/v1/jobs/${job.id}` || link.if_match !== `"${job.version}"`) return;
-  const assetId = parseBody(unit).id;
-  if (typeof assetId === 'string' && assetId && assetId === parseBody(link).asset_id) return unit.id;
 }
 
 export function hasPendingAbandon(job: JobDetail, rows: OutboxRow[]) {
@@ -128,6 +118,7 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
 
   const selection = pendingUnits(rows).get(id);
   const pendingAsset = selection && selection.id !== job.asset_id ? selection : null;
+  const plate = !pendingAsset && server && !server.asset_id ? refusedNameplate(id, rows) : null;
   const pendingClose = hasPendingClose(job, rows);
   const pendingAbandon = hasPendingAbandon(job, rows);
   const cancellations = rows.filter(r => r.method === 'POST' && r.path === `/v1/jobs/${id}/cancel`);
@@ -139,7 +130,7 @@ export function jobView(id: string, server: (JobDetail & { _offline?: { savedAt:
   const rejectedChange = !server && creation?.status === 'needs_attention' ? creation.id : undefined;
   return {
     job, local: !server, rejectedChange, refusedReport: refusedReport(job, rows), refusedCancellation,
-    refusedNameplate: !pendingAsset && server ? refusedNameplate(server, rows) : undefined,
+    refusedNameplate: plate?.expired && plate.link.if_match === `"${job.version}"` ? plate.create.id : undefined,
     pendingAsset, pendingClose, pendingCancel, pendingAbandon, offlineCopy: server?._offline?.savedAt ?? null,
   };
 }

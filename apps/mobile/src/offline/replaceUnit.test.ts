@@ -94,6 +94,43 @@ it('finds a label only for its signed-in owner and exact failed unit, including 
   expect(await outbox.refusedLabel(job.id, 'setup')).toBeNull();
 });
 
+async function failedScan(withReport: boolean) {
+  const { store, outbox } = await conflict(withReport);
+  const [capture] = await outbox.attachments(['setup']);
+  await outbox.markUploaded(capture!, 'expired/upload');
+  await outbox.markSyncing(['setup']);
+  await outbox.needsAttention('setup', 404, { code: 'upload_not_found' }, 'Unavailable');
+  return { store, outbox };
+}
+
+it('opens the retained label only for its owner and the failed upload', async () => {
+  const { store, outbox } = await failedScan(false);
+  expect(await outbox.refusedLabel(job.id, 'setup')).toBe(photo.localUri);
+  expect(await outbox.refusedLabel('other', 'setup')).toBeNull();
+  expect(await new Outbox(store, 'other').refusedLabel(job.id, 'setup')).toBeNull();
+  await outbox.needsAttention('setup', 404, { code: 'not_found' }, 'No access');
+  expect(await outbox.refusedLabel(job.id, 'setup')).toBeNull();
+});
+
+it.each(['setup', 'select'])('never leaves an orphan after discarding %s with a missing upload', async id => {
+  const { outbox } = await failedScan(false);
+  const pair = { creation: 'setup', link: 'select' };
+  expect(await outbox.discard(id)).toBeNull();
+  expect(await outbox.discard(id, { ...pair, link: 'other' })).toBeNull();
+  expect(await outbox.discard(id, pair)).toEqual([photo.localUri]);
+  expect(await outbox.all()).toEqual([]);
+});
+
+it('keeps the dependent report and both changes until the technician reviews that report', async () => {
+  const { outbox } = await failedScan(true);
+  const pair = { creation: 'setup', link: 'select' };
+  expect(await outbox.discard('setup', pair)).toBeNull();
+  expect(await outbox.discard('select')).toBeNull();
+  expect(await outbox.all()).toHaveLength(3);
+  expect(await outbox.discard('close')).toEqual([]);
+  expect(await outbox.discard('select', pair)).toEqual([photo.localUri]);
+});
+
 it('does not return the old label after a replacement', async () => {
   const { outbox, engine } = await conflict();
   await engine.submit(replacement);

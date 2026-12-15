@@ -8,9 +8,11 @@ import Animated, { FadeOut } from 'react-native-reanimated';
 import { describeError } from '@/api/errors';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
+import { NameplatePhoto } from '@/features/assets/NameplatePhoto';
+import { useRefusedLabel } from '@/features/assets/useRefusedLabel';
 import { cancellationJob, canRetry, changeForDisplay, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
 import { isNewJob, useDisplayChanges, type DisplayChange } from '@/features/sync/displayChanges';
-import { commonText, syncText } from '@/messages';
+import { captureText, commonText, syncText } from '@/messages';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
@@ -56,10 +58,13 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   const saved = syncText.savedAt(savedAt || relativeTimeInSentence(row.created_at));
   const dependent = row.last_status_code === 424;
   const conflict = repairConflict(row);
+  const showPlate = !!item.nameplate && !dependent && row.last_status_code === 404;
+  const { photo } = useRefusedLabel(row, showPlate);
   const job = item.unit || item.heldSerial || conflict ? row.resource_id : cancellationJob(row);
   const jobButton = job ? <Button label={commonText.viewJob} iconRight="arrow-right" block
     onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: job } })} /> : null;
   const problem = item.heldSerial ? syncText.reportNeedsUnit(item.heldSerial)
+    : item.nameplate ? dependent ? syncText.waitingForLabel : describeProblem(row)
     : item.unit ? dependent ? syncText.unitHeld : syncText.unitDuplicate : describeProblem(row);
   const heldReport = item.unit?.report;
   const said = serverMessage(row.last_error);
@@ -81,6 +86,13 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
       toast(failed, 'warning');
     }
   }
+  const retryButton = retry ? (
+    <Button label={commonText.tryAgain} icon="refresh" loading={busy} disabled={!online} block testID="attention-retry"
+      onPress={() => {
+        setBusy(true);
+        void onRetry().catch((error: unknown) => toast(describeError(error), 'warning')).finally(() => setBusy(false));
+      }} />
+  ) : null;
   const theirs = !open ? [] : conflict ? reportFields(conflict.confirmed, dateTime) : readableFields(serverCopy(row), dateTime);
   return (
     <Animated.View exiting={FadeOut.duration(160)} style={styles.card} testID={`attention-${row.id}`}>
@@ -100,6 +112,9 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
         </View>
       </View>
       <Text variant="body">{problem}</Text>
+      {showPlate && (photo ? <NameplatePhoto uri={photo} closeLabel={captureText.closePhoto} />
+        : photo === null ? <Banner tone="unverified">{syncText.noLabelPhoto}</Banner> : <Loading label={syncText.openingLabel} />)}
+      {showPlate && retryButton}
       <Button
         label={open ? commonText.hideDetails : commonText.showDetails}
         iconRight={open ? 'chevron-up' : 'chevron-down'}
@@ -125,20 +140,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
         </View>
       ) : null}
       <View style={styles.actions}>
-        {retry ? (
-          <Button
-            label={commonText.tryAgain}
-            icon="refresh"
-            loading={busy}
-            disabled={!online}
-            onPress={() => {
-              setBusy(true);
-              void onRetry().catch((error: unknown) => toast(describeError(error), 'warning')).finally(() => setBusy(false));
-            }}
-            block
-            testID="attention-retry"
-          />
-        ) : null}
+        {!showPlate && retryButton}
         {!item.heldSerial && jobButton}
         {!retry && correction ? <>
           {row.last_status_code === 409 && <Button label={commonText.openDiagnosis} iconRight="arrow-right" block
@@ -169,8 +171,11 @@ export default function AttentionScreen() {
   const { rows, loaded, failed, retry: retryStorage } = useOutboxRows();
   const [discarding, setDiscarding] = useState<DisplayChange | null>(null);
   const attention = rows.filter(r => r.status === 'needs_attention');
-  if (change) attention.sort((a, b) => Number(b.id === change) - Number(a.id === change));
   const items = useDisplayChanges(attention);
+  // The form saves the link last. If the upload failed, open its remedy first.
+  const selected = items.find(item => item.row.id === change);
+  const first = selected?.nameplate ? selected.unit?.creation : change;
+  const ordered = first ? [...items].sort((a, b) => Number(b.row.id === first) - Number(a.row.id === first)) : items;
   if (failed) return <StorageUnavailable retry={retryStorage} />;
 
   async function retry(row: OutboxRow) {
@@ -212,14 +217,13 @@ export default function AttentionScreen() {
               : syncText.notSynced(rows.length)} />
         ) : (
           <>
-            <Text variant="body" tone="secondary">
-              {syncText.refused}
-            </Text>
+            {!items.every(item => item.nameplate) &&
+              <Text variant="body" tone="secondary">{syncText.refused}</Text>}
             {!online && attention.some(row => canRetry(row, attention))
               ? <Banner tone="offline">{syncText.reconnectRetry}</Banner> : null}
-            {items.map(item => (
+            {ordered.map(item => (
               <AttentionCard key={item.row.id} item={item} retry={canRetry(item.row, attention)}
-                selected={item.row.id === change} onRetry={() => retry(item.row)} onDiscard={() => setDiscarding(item)} />
+                selected={item.row.id === first} onRetry={() => retry(item.row)} onDiscard={() => setDiscarding(item)} />
             ))}
           </>
         )}

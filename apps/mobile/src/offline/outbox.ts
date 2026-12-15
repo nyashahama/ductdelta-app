@@ -6,6 +6,7 @@ import { repairDraftKey } from '@/features/fix/repairDraftStore';
 import { errorText, syncText } from '@/messages';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
+import { refusedNameplate } from './duplicateUnit';
 import { prepareUnitReplacement, reviewUnit, type UnitReplacement } from './replaceUnit';
 import { newJobDraftKey, siteDraftKey, type SiteChoice } from './siteDrafts';
 import { workOwner } from './workOwner';
@@ -180,7 +181,8 @@ export class Outbox {
       const row = await db.getFirstAsync<{ local_uri: string }>(
         `SELECT a.local_uri FROM local_attachments a JOIN outbox_mutations m ON a.mutation_id = m.id
          WHERE m.user_id = ? AND m.resource_id = ? AND m.id = ? AND m.method = 'POST' AND m.path = '/v1/assets'
-           AND m.status = 'needs_attention' AND m.last_status_code = 409 AND a.kind = 'photo'
+           AND m.status = 'needs_attention' AND a.kind = 'photo'
+           AND (m.last_status_code = 409 OR (m.last_status_code = 404 AND m.last_error GLOB 'upload_not_found:*'))
            AND json_extract(m.body_json, '$.nameplate_photo_key') = coalesce(a.uploaded_key, a.local_ref)`,
         [this.owner, jobId, creationId],
       );
@@ -362,10 +364,10 @@ export class Outbox {
         const rows = await db.getAllAsync<OutboxRow>(
           'SELECT * FROM outbox_mutations WHERE user_id = ? AND resource_id = ?', [this.owner, row.resource_id],
         );
-        const pair = reviewUnit(row.resource_id, rows);
+        const pair = reviewUnit(row.resource_id, rows) ?? refusedNameplate(row.resource_id, rows);
         // Never leave a retry pointing at a provisional unit that did not exist.
         if (pair && (id === pair.create.id || id === pair.link.id)) {
-          if (pair.fix || confirmed?.report || confirmed?.creation !== pair.create.id || confirmed.link !== pair.link.id) return null;
+          if (pair.later.length || confirmed?.report || confirmed?.creation !== pair.create.id || confirmed.link !== pair.link.id) return null;
           const files = await this.remove(db, pair.create.id);
           return files.concat(await this.remove(db, pair.link.id));
         }

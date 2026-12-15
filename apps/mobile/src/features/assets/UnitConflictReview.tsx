@@ -10,7 +10,6 @@ import { fixFromRecord } from '@/features/fix/fixRecord';
 import { useAsset, type useJob } from '@/features/jobs/queries';
 import { commonText, syncText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
-import { fileExists, previewUri } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { parseBody, UnitPreviewSchema } from '@/offline/outbox';
 import type { UnitReview } from '@/offline/replaceUnit';
@@ -20,6 +19,7 @@ import { Banner, Button, Loading, Sheet, space, Text } from '@/ui';
 import { sameUnit } from './identification';
 import { MatchingUnit } from './MatchingUnit';
 import { NameplateDetail, NameplatePhoto } from './NameplatePhoto';
+import { useRefusedLabel } from './useRefusedLabel';
 
 type Props = {
   review: UnitReview;
@@ -36,22 +36,13 @@ type Check = 'checking' | 'unavailable' | 'changed' | { unit: Asset; draft?: Fix
  * for confirmation. Never turn a saved directory hit into a replacement. */
 export function UnitConflictReview(props: Props) {
   const online = useOnline();
-  const { outbox } = useData();
   const { create, entered } = props.review;
-  const [photo, setPhoto] = useState<string | null>();
+  const { photo, unavailable } = useRefusedLabel(create, !!entered.nameplate_photo_key);
   const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    if (!entered.nameplate_photo_key) return;
-    let active = true;
-    void outbox.refusedLabel(create.resource_id, create.id).then(file => {
-      if (active) setPhoto(file && fileExists(file) ? previewUri(file) : null);
-    }).catch(() => { if (active) setPhoto(null); });
-    return () => { active = false; };
-  }, [outbox, create.resource_id, create.id, entered.nameplate_photo_key]);
 
   const close = () => setExpanded(false);
   const detail = expanded && photo ? {
-    content: <NameplateDetail uri={photo} close={close} onError={() => { setPhoto(null); close(); }} />,
+    content: <NameplateDetail uri={photo} close={close} onError={() => { unavailable(); close(); }} />,
     onClose: close,
   } : undefined;
   const opening = entered.nameplate_photo_key && photo === undefined;

@@ -20,6 +20,15 @@ const mockLeave = jest.fn();
 jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => mockToast }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: (message: string) => mockCopy(message) }));
 
+const mockLabel = jest.fn();
+const mockOutbox = { refusedLabel: mockLabel };
+jest.mock('@/offline/files', () => ({ fileExists: () => true, previewUri: (file: string) => file }));
+jest.mock('@/features/assets/NameplatePhoto', () => ({
+  NameplatePhoto: ({ uri }: { uri: string }) => {
+    const { View } = jest.requireActual('react-native');
+    return uri === 'file:///pending/scan' ? <View accessibilityLabel="Check the saved photo" /> : null;
+  },
+}));
 const mockRetry = jest.fn();
 const mockRows = jest.fn();
 const mockEngine = { refreshCounts: jest.fn(async () => false) };
@@ -31,15 +40,16 @@ jest.mock('@/offline/useOutbox', () => ({ useOutboxRows: () => mockRows() }));
 const mockOnline = jest.fn();
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/offline/DataProvider', () => ({
-  useData: () => ({ engine: mockEngine, cache: { pageCount: async () => 2, draftCount: () => mockDraftCount(), siteDrafts: () => mockSiteDrafts() } }),
+  useData: () => ({ outbox: mockOutbox, engine: mockEngine, cache: { pageCount: async () => 2, draftCount: () => mockDraftCount(), siteDrafts: () => mockSiteDrafts() } }),
   useSyncState: () => mockSync(),
 }));
 jest.mock('@/auth/session', () => ({
   useSignedIn: () => ({ user: { id: 'tech', name: 'Tech', role: 'tech' }, tenant: { name: 'Field service' } }), useSession: () => ({ signOut: mockLeave }),
 }));
+const mockChange = jest.fn();
 const mockDismissTo = jest.fn();
 const mockReplace = jest.fn();
-jest.mock('expo-router', () => ({ useFocusEffect: jest.requireActual('react').useEffect, useIsFocused: () => true, useLocalSearchParams: () => ({}), router: { replace: (path: string) => mockReplace(path), push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
+jest.mock('expo-router', () => ({ useFocusEffect: jest.requireActual('react').useEffect, useIsFocused: () => true, useLocalSearchParams: () => ({ change: mockChange() }), router: { replace: (path: string) => mockReplace(path), push: (target: unknown) => mockOpen(target), dismissTo: (target: unknown) => mockDismissTo(target) } }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('react-native-reanimated', () => ({
@@ -61,6 +71,8 @@ function testClient() {
 
 beforeEach(() => {
   mockOnline.mockReturnValue(true);
+  mockChange.mockReset();
+  mockLabel.mockReset();
   mockRetry.mockReset();
   mockEngine.refreshCounts.mockClear();
   mockDraftCount.mockReset().mockResolvedValue(0);
@@ -564,6 +576,42 @@ const heldLink = {
   ...refusedCancel, id: 'link', seq: 7, method: 'PATCH', path: '/v1/jobs/office', if_match: '"3"',
   body_json: JSON.stringify({ asset_id: 'provisional' }), last_status_code: 424, server_current: null,
 };
+
+const expiredLabel = {
+  ...unitConflict, last_error: 'upload_not_found: The upload is no longer available. Try again to send the file from this phone.',
+  last_status_code: 404, server_current: null,
+  body_json: JSON.stringify({ ...JSON.parse(unitConflict.body_json), nameplate_photo_key: 'local://private' }),
+};
+
+it('opens the missing photo first when the save directs the technician to the blocked link', async () => {
+  mockChange.mockReturnValue(heldLink.id);
+  mockLabel.mockResolvedValue('file:///pending/scan');
+  mockRows.mockReturnValue({ rows: [heldLink, expiredLabel], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  const [first] = screen.getAllByTestId(/^attention-(setup|link)$/);
+  expect(first).toHaveProp('testID', 'attention-setup');
+  expect(await within(first!).findByLabelText('Check the saved photo')).toBeVisible();
+  expect(within(first!).getByText('Your change')).toBeVisible();
+});
+
+it('shows the retained photo on the right unit and treats its held link as part of the same change', async () => {
+  mockLabel.mockResolvedValue('file:///pending/scan');
+  mockRows.mockReturnValue({ rows: [heldLink, expiredLabel], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  const card = within(screen.getByTestId('attention-setup'));
+  expect(await card.findByLabelText('Check the saved photo')).toBeVisible();
+  expect(mockLabel).toHaveBeenCalledWith('office', 'setup');
+  expect(card.getByText(/Ac12/)).toBeVisible();
+  expect(card.getByTestId('attention-retry')).toBeEnabled();
+  expect(card.queryByText(/already on file/)).toBeNull();
+  const link = within(screen.getByTestId('attention-link'));
+  expect(link.queryByTestId('attention-retry')).toBeNull();
+  expect(link.getByText(/nameplate photo/i)).toBeVisible();
+  await fireEvent.press(link.getByRole('button', { name: 'Discard unit and link' }));
+  expect(screen.getByTestId('confirm-discard')).toHaveTextContent('Discard unit and link');
+  expect(within(screen.getByTestId('discard-preview')).getByText(/Ac12/)).toBeVisible();
+  expect(screen.queryByText(/local:|private|pending\//)).toBeNull();
+});
 
 it('opens the saved job from either half of a duplicate unit even when the held link is shown first', async () => {
   mockRows.mockReturnValue({ rows: [heldLink, unitConflict], loaded: true, failed: false });

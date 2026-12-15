@@ -524,6 +524,13 @@ stateDiagram-v2
      its dependants with the same IDs and version checks. A lost reply,
      the age of a queued file or an ordinary `404` does not permit a new
      upload. If no local file remains, explain that it is missing.
+     Show a retained nameplate beside the corrected unit details. Let
+     the technician zoom it offline and return to the same change.
+     Keep the retry next to the photo, above the full list of fields.
+     When a job link is held behind this upload, open the photo first
+     from either change. Discard the unsent unit and its exact link
+     together only after confirmation. Protect a dependent repair report
+     until the technician reviews it separately.
    - `5xx`, `408`, `429`, incomplete reply or network timeout: reset `status = 'pending'`,
      increment `attempts` and enter `Backoff` (`min(2^attempts, 60)` seconds with ±20% jitter).
      A subsequent `424` on that resource waits for the same retry. Retrying a rejected
