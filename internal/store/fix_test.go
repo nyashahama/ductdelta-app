@@ -284,7 +284,7 @@ func TestOnlyCurrentHeldRepairCanSupportDiagnosis(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		reloaded, err := f.sessions.BrainFixByIDs(ctx, tenant, ids)
+		reloaded, err := f.sessions.BrainFixByIDsForUnit(ctx, tenant, nil, *job.AssetID, ids)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,4 +339,12 @@ func TestOnlyCurrentHeldRepairCanSupportDiagnosis(t *testing.T) {
 	}
 	label(second, "held")
 	check(second)
+	wrongAsset, _ := domain.ParseAssetID(uuidText(t, ctx, f.owner))
+	wrongModel, _ := domain.ParseEquipmentModelID(uuidText(t, ctx, f.owner))
+	if result, err := f.sessions.BrainFixByIDsForUnit(ctx, tenant, nil, wrongAsset, ids); err != nil || len(result) != 0 {
+		t.Fatalf("prior source on another asset: %+v %v", result, err)
+	}
+	if result, err := f.sessions.BrainFixByIDsForUnit(ctx, tenant, &wrongModel, *job.AssetID, ids); err != nil || len(result) != 0 {
+		t.Fatalf("prior source on another model: %+v %v", result, err)
+	}
 }

@@ -92,19 +92,28 @@ const brainFixSelect = `SELECT f.id::text,to_char(f.confirmed_at AT TIME ZONE 'U
 	FROM fix_records f JOIN assets a ON a.id=f.asset_id
 	JOIN jobs j ON j.id=f.job_id AND ` + trustedRepair
 
-func (s *Sessions) BrainFixes(ctx context.Context, tenant domain.TenantID, model *domain.EquipmentModelID, asset domain.AssetID, query string) ([]BrainFix, error) {
-	var modelID any
-	if model != nil {
-		modelID = model.String()
+const repairUnitScope = `(($1::uuid IS NOT NULL AND a.equipment_model_id=$1) OR ($1 IS NULL AND a.id=$2))`
+
+func repairModel(model *domain.EquipmentModelID) any {
+	if model == nil {
+		return nil
 	}
-	return s.readBrainFixes(ctx, tenant, brainFixSelect+`
-		WHERE (($1::uuid IS NOT NULL AND a.equipment_model_id=$1) OR ($1 IS NULL AND a.id=$2))
+	return model.String()
+}
+
+func (s *Sessions) BrainFixes(ctx context.Context, tenant domain.TenantID, model *domain.EquipmentModelID, asset domain.AssetID, query string) ([]BrainFix, error) {
+	return s.readBrainFixes(ctx, tenant, brainFixSelect+" WHERE "+repairUnitScope+`
 		AND (length($3::text)=0 OR to_tsvector('english', f.symptom||' '||f.root_cause||' '||f.action)
 			@@ websearch_to_tsquery('english',$3))
-		ORDER BY f.confirmed_at DESC,f.id LIMIT 10`, modelID, asset.String(), query)
+		ORDER BY f.confirmed_at DESC,f.id LIMIT 10`, repairModel(model), asset.String(), query)
 }
 
 func (s *Sessions) BrainFixByIDs(ctx context.Context, tenant domain.TenantID, ids []domain.FixRecordID) ([]BrainFix, error) {
+	// A citation without a current unit cannot be trusted.
+	return []BrainFix{}, nil
+}
+
+func (s *Sessions) BrainFixByIDsForUnit(ctx context.Context, tenant domain.TenantID, model *domain.EquipmentModelID, asset domain.AssetID, ids []domain.FixRecordID) ([]BrainFix, error) {
 	if len(ids) == 0 {
 		return []BrainFix{}, nil
 	}
@@ -112,7 +121,7 @@ func (s *Sessions) BrainFixByIDs(ctx context.Context, tenant domain.TenantID, id
 	for _, id := range ids {
 		strings = append(strings, id.String())
 	}
-	return s.readBrainFixes(ctx, tenant, brainFixSelect+" WHERE f.id=ANY($1::text[]::uuid[])", strings)
+	return s.readBrainFixes(ctx, tenant, brainFixSelect+" WHERE "+repairUnitScope+" AND f.id=ANY($3::text[]::uuid[])", repairModel(model), asset.String(), strings)
 }
 func (s *Sessions) readBrainFixes(ctx context.Context, tenant domain.TenantID, query string, args ...any) ([]BrainFix, error) {
 	fixes := []BrainFix{}

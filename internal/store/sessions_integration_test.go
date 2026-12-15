@@ -227,7 +227,7 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 	if err != nil || len(fixes) != 1 || fixes[0].Outcome != domain.OutcomeHeld {
 		t.Fatalf("database-ranked fixes = %+v, %v", fixes, err)
 	}
-	held, err := sessions.BrainFixByIDs(ctx, principal.TenantID, []domain.FixRecordID{fixes[0].ID})
+	held, err := sessions.BrainFixByIDsForUnit(ctx, principal.TenantID, nil, assetID, []domain.FixRecordID{fixes[0].ID})
 	if err != nil || len(held) != 1 || held[0].Outcome != domain.OutcomeHeld {
 		t.Fatalf("reload prior citation = %+v, %v", held, err)
 	}
