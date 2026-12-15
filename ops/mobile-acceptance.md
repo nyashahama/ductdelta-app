@@ -66,6 +66,7 @@ gap. Scroll to the last job search result while typing.
 
 | Technician action | What to verify |
 |---|---|
+| Type an address at 200% text on a compact Android phone | At 320 × 568 dp, enter `alex@example.test` offline and request a code. Reopen the keyboard. Move the cursor from the first letter to the last. The whole address, brief error and Send code action should stay visible. A longer address should scroll to either end while editing. |
 | Sign in, change the email, use an older code, then use the newest code | Only the newest valid code opens Day. The correct technician, company and local workday appear. |
 | Change the server while signed in | Check that the changed server message gives a way to recover earlier work and shows no previous account or address. Repeat after a failed cleanup and restart. Confirm that the original account at the original server can resume that work. |
 | Update in place with a draft and pending work | At the same origin, reopen offline with the same valid sign-in. With a new API origin or an unbound older profile, require a fresh code. Check that no old bearer or device proof reaches the new server and the original technician retains unsent changes. |

@@ -32,6 +32,7 @@ export default function SignIn() {
   const submitting = useRef(false);
   const keyboardOpen = useKeyboardOpen();
   const available = (height - insets.top - insets.bottom) / fontScale;
+  const narrow = width / fontScale < 200;
   const shortCode = keyboardOpen && (available < 420 || width / fontScale < 292);
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState(process.env.EXPO_PUBLIC_PREVIEW_EMAIL ?? '');
@@ -145,7 +146,11 @@ export default function SignIn() {
       )}
       <ScrollView style={[styles.root, step === 'email' && !welcome && { marginTop: insets.top }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {welcome && <Photo kind="unit" onUnavailable={() => setArtFailed(true)} style={{ height: Math.max(114, Math.min(398, height - 476)) }} />}
-        <View style={[styles.panel, (compactCode || compactEmail) && styles.compact, { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 }, welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : compactEmail ? 20 : 36 }]}>
+        <View style={[
+          styles.panel, narrow && styles.narrow, (compactCode || compactEmail) && styles.compact,
+          { paddingBottom: keyboardOpen ? 16 : insets.bottom + 20 },
+          welcome ? styles.welcome : step === 'email' && { paddingTop: keyboardOpen ? 12 : compactEmail ? 20 : 36 },
+        ]}>
           {step === 'email' ? <>
             {!keyboardOpen && <Wordmark />}
             {!fieldOnly && <Text variant={compactEmail ? 'title2' : 'display'} accessibilityRole="header">
@@ -164,7 +169,7 @@ export default function SignIn() {
               <TextField label={signInText.workEmail} testID="email" value={email}
                 onChangeText={(value) => { setEmail(value); setError(null); }}
                 onSubmitEditing={() => { if (!cooldown) void sendCode(); }}
-                placeholder={width / fontScale < 200 ? signInText.shortPlaceholder : signInText.placeholder} keyboardType="email-address" inputMode="email"
+                placeholder={narrow ? signInText.shortPlaceholder : signInText.placeholder} keyboardType="email-address" inputMode="email"
                 textContentType="emailAddress" autoComplete="email" autoCapitalize="none" autoCorrect={false}
                 returnKeyType="send" editable={!busy} error={feedback} />
               <Button label={cooldown ? commonText.retryIn(waitLabel(cooldown)) : signInText.send} size="large" block
@@ -206,6 +211,7 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
   panel: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 14, gap: 18, backgroundColor: color.bg.canvas },
   welcome: { marginTop: -33, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingTop: 26 },
+  narrow: { paddingHorizontal: 16 },
   compact: { gap: 8, paddingTop: 8 },
   mail: { width: 74, height: 74, borderRadius: 23, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
 });

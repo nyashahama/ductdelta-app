@@ -761,7 +761,9 @@ beside Change email. With the keyboard open, make room for the field and
 the primary action by hiding the illustration, logo and footer hint.
 With large text on a short screen, leave out the illustration before
 typing and the greeting while typing. Keep the address, error and action
-together without shrinking the text. With the keyboard open on a short
+together without shrinking the text. When large text leaves little
+room, use narrower side margins for both sign-in steps so a short
+address fits even with the cursor at its end. With the keyboard open on a short
 screen, use a brief error for an invalid address, a connection failure
 or a code rejection. Restore the full guidance on keyboard dismissal
 without losing the address. Keep the form below the system status bar.
