@@ -360,7 +360,10 @@ CREATE TABLE sync_meta (
   all model links for a shared page. A closed or reassigned job no longer
   protects its manual. Reserve space before committing a scan. When a scan
   will not fit, keep the text and explain which pages need a connection.
-  The web build keeps page text only.
+  Keep manual scans, nameplates and private photos out of the native
+  image loader's disk and memory caches. On upgrade clear the loader’s
+  old disk copies without touching managed scans or pending uploads.
+  If cleanup fails, retry at next launch. The web build keeps page text only.
   After restarting, Day can reuse a complete model download from the last
   five minutes for this technician. Check that all scans still exist on the
   phone. Check the scan folder once for consecutive complete models in

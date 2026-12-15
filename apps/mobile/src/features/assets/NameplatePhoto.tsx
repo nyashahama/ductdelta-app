@@ -20,7 +20,7 @@ export function NameplatePhoto({ uri, onEnlarge }: { uri: string; onEnlarge?: ()
     <>
       <PressableScale style={styles.preview} accessibilityRole="button" accessibilityLabel={assetText.enlargeNameplate}
         onPress={() => { Keyboard.dismiss(); if (onEnlarge) onEnlarge(); else setExpanded(true); }}>
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain"
+        <Image cachePolicy="none" source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain"
           onError={() => setFailed(true)} accessible={false} accessibilityLabel="" />
         <View style={styles.zoom}><Icon name="magnify-plus-outline" size={22} tint={color.text.inverse} /></View>
       </PressableScale>

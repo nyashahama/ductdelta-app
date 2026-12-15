@@ -4,6 +4,9 @@ import { prepare } from './database';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { downloadPageImage, reconcilePageImages } from './pageImages';
 
+const mockClearDiskCache = jest.fn<Promise<boolean>, []>(async () => true);
+jest.mock('expo-image', () => ({ Image: { clearDiskCache: () => mockClearDiskCache() } }));
+
 const mockContents = new Map<string, number>();
 const mockDownload = jest.fn();
 const dir = 'file:///cache/pages/';
@@ -35,6 +38,26 @@ jest.mock('expo-file-system', () => ({
 }));
 
 beforeEach(() => { mockContents.clear(); mockDownload.mockReset(); mockNext = 0; });
+
+it('retries the legacy viewer cache cleanup on restart and keeps the managed scan', async () => {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'tech');
+  await cache.putMeta('owner_user_id', 'tech');
+  const page = { id: 'p', number: 4, document_id: 'manual', document_title: 'Fan', kind: 'procedure' as const,
+    text: 'Inspect', warnings: [], image_url: '' };
+  await cache.putLibrary('tech', 'model', [page], []);
+  const uri = dir + first + '.png';
+  mockContents.set(uri, 90);
+  await cache.setPageImage('p', uri, 90);
+  mockClearDiskCache.mockClear().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('No activity'));
+
+  for (const count of [1, 2, 3, 3]) {
+    await reconcilePageImages(await prepare(store.db));
+    expect(mockClearDiskCache).toHaveBeenCalledTimes(count);
+    expect((await cache.page('p'))?.image_url).toBe(uri);
+    expect(mockContents.get(uri)).toBe(90);
+  }
+});
 
 it('isolates simultaneous copies and removes an interrupted Android download without losing the completed scan', async () => {
   let interrupt!: () => void;

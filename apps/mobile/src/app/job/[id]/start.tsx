@@ -286,7 +286,7 @@ export default function StartDiagnosis() {
         <View style={styles.photos}>
           {photos.map((photo) => (
             <View key={photo.localRef} style={styles.photo}>
-              <Image source={{ uri: photo.previewUri }} style={styles.photoImage} contentFit="cover" accessibilityLabel={captureText.faultPhoto} />
+              <Image cachePolicy="none" source={{ uri: photo.previewUri }} style={styles.photoImage} contentFit="cover" accessibilityLabel={captureText.faultPhoto} />
               <View style={styles.remove}>
                 <IconButton icon="close" label={captureText.removePhoto} tone="inverse" disabled={stage !== 'idle'} onPress={() => setPhotos((list) => list.filter((p) => p !== photo))} />
               </View>

@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { Image } from 'expo-image';
 
 import { uuidv7 } from '@/api/ids';
 
@@ -46,9 +47,21 @@ export function deletePageImages(uris: string[]): void {
   }
 }
 
+// Earlier viewers left private copies outside the managed page folder.
+// Expo Image clears only its own disk cache, never the upload queue.
+async function clearLegacyViewerCache(store: LocalStore) {
+  const key = 'viewer-cache-cleared';
+  if (await store.first('SELECT 1 FROM sync_meta WHERE key = ?', [key])) return;
+  if (await Image.clearDiskCache()) {
+    await store.write(db => db.runAsync('INSERT OR IGNORE INTO sync_meta (key, value) VALUES (?, ?)', [key, 'true']));
+  }
+}
+
 /** Before any downloads start, identify interrupted writes and recover
  * recorded scans if the OS moved the app sandbox. Page text is independent. */
 export async function reconcilePageImages(store: LocalStore): Promise<void> {
+  // On Android the activity can disappear during startup. Retry next launch.
+  await clearLegacyViewerCache(store).catch(() => undefined);
   try {
     const name = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
     const files = new Map([...localPageImages()].map(uri => [name(uri), uri]));

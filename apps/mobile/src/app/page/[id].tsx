@@ -174,7 +174,7 @@ function Reader({ id }: { id: string }) {
             ) : null}
             {shown === 'page' && image ? (
               <View style={styles.scan}>
-                <ZoomableImage source={offline ? { uri: image } : { uri: image, cacheKey: `page-${data.id}` }}
+                <ZoomableImage source={{ uri: image }}
                   label={libraryText.pageLabel(data.document_title, data.number)} expanded={expanded} onError={() => setFailedImage(image)} />
               </View>
             ) : (

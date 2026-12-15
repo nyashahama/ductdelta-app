@@ -144,7 +144,7 @@ function Reading({ photo, stage, onCancel }: { photo: CapturedPhoto; stage: 'upl
   const line = useAnimatedStyle(() => ({ top: `${8 + sweep.value * 84}%` }));
   return (
     <View style={styles.reading}>
-      <Image source={{ uri: photo.previewUri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel={commonText.nameplatePhoto} />
+      <Image cachePolicy="none" source={{ uri: photo.previewUri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel={commonText.nameplatePhoto} />
       <View style={[StyleSheet.absoluteFill, styles.readingVeil]} />
       <Animated.View style={[styles.scanLine, line]} />
       <View style={[styles.readingBar, { paddingBottom: insets.bottom + space.xl }]}>

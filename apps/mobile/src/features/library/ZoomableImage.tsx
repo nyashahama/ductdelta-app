@@ -110,7 +110,7 @@ export function ZoomableImage({ source, label, expanded = false, photo = false, 
           <Animated.View style={[styles.paper, paper ?? StyleSheet.absoluteFill, style]}>
             <Image
               source={source}
-              cachePolicy={photo ? 'none' : undefined}
+              cachePolicy="none"
               style={StyleSheet.absoluteFill}
               contentFit="contain"
               allowDownscaling={false}
