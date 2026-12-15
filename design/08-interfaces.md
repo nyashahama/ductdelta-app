@@ -299,6 +299,8 @@ Administrators can download header-only templates under
 reference and DuctDelta job ID. Optional `from` and `through` dates apply to the
 opening date in company time, inclusive. Downloads are private and audited.
 There is one row per job, including jobs without a diagnosis or linked unit.
+Current follow-ups include visit_result, visit_summary, next_action,
+follow_up_owner and customer_update_by. The archive also retains prior entries.
 The latest confirmed repair appears only on a closed job. Previous reports
 remain in the archive. The CSV separates imported notes from actual work, parts
 (JSON quantities and descriptions), technician notes, confirmation and outcome.

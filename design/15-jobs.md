@@ -131,6 +131,7 @@ ductdelta-export-<export_id>/
 │   ├── documents.ndjson
 │   ├── document_models.ndjson
 │   ├── jobs.ndjson
+│   ├── job_follow_ups.ndjson
 │   ├── sessions.ndjson
 │   ├── session_events.ndjson
 │   ├── fix_records.ndjson

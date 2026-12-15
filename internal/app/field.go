@@ -15,6 +15,7 @@ type FieldRepository interface {
 	OfficeSetup(context.Context, auth.Principal, domain.AssetID, bool) (domain.OfficeSetup, error)
 	MatchingFamilies(context.Context, auth.Principal, string, string) ([]domain.EquipmentModel, error)
 	ListTechnicians(context.Context, auth.Principal) ([]domain.TechnicianChoice, error)
+	FollowUpRepository
 	CreateEquipmentModel(context.Context, auth.Principal, domain.EquipmentModelInput) (domain.EquipmentModel, bool, error)
 	ListEquipmentModels(context.Context, auth.Principal, string) ([]domain.EquipmentModel, error)
 	CloseFix(context.Context, auth.Principal, domain.FixClose, string) (domain.ConfirmedFix, int, error)

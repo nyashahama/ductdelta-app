@@ -43,6 +43,7 @@ func (s *TenantData) WriteWorkOrders(ctx context.Context, p auth.Principal, dst 
 		"external_ref", "asset_external_ref", "site_external_ref", "site", "manufacturer", "model", "serial",
 		"job_id", "source", "status", "assigned_email", "opened_at", "closed_at", "reported_fault", "resolution_notes",
 		"report_count", "fix_id", "root_cause", "action", "parts_used", "notes", "outcome", "confirmed_at", "confirmed_by",
+		"visit_result", "visit_summary", "next_action", "follow_up_owner", "customer_update_by",
 	}); err != nil {
 		return err
 	}
@@ -56,6 +57,7 @@ func (s *TenantData) WriteWorkOrders(ctx context.Context, p auth.Principal, dst 
 			row.Reference, row.Asset, row.SiteRef, row.Site, row.Make, row.Model, row.Serial,
 			row.JobID, row.Source, row.Status, row.AssignedEmail, csvDate(&row.Opened), csvDate(row.Closed), row.Fault, row.HistoricalNotes,
 			strconv.Itoa(row.Reports), row.FixID, row.Cause, row.Action, row.Parts, row.Notes, row.Outcome, csvDate(row.Confirmed), row.ConfirmedBy,
+			row.VisitResult, row.VisitSummary, row.NextAction, row.FollowUpOwner, row.UpdateBy,
 		})
 	})
 	if err != nil {
