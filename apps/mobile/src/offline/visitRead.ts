@@ -108,6 +108,8 @@ async function readRecord<T extends Snapshot>(
     return merged;
   } catch (error) {
     if (!recordUnavailable(error) || signal?.aborted) throw error;
+    // Record the refusal before awaiting cancellation or a busy database.
+    const finish = cache.userId ? cache.refusals?.remember(cache.userId, key, startedAt) : undefined;
     // A read started before a reassignment may still return the old job.
     // Stop it before clearing SQLite and the visible rows. Refresh only
     // interrupted requests whose screens are still observing them.
@@ -116,7 +118,13 @@ async function readRecord<T extends Snapshot>(
     }) : [];
     if (interrupted.length) await client.cancelQueries({ predicate: query => interrupted.includes(query) });
     try {
-      if (await cache.forgetVisit(key, startedAt) && !signal?.aborted) removeFromScreens(client, key);
+      const removed = await cache.forgetVisit(key, startedAt);
+      if (removed && !signal?.aborted) removeFromScreens(client, key);
+      finish?.();
+    } catch {
+      // Do not substitute a storage error (or a cached fallback) for the
+      // server's refusal. Reopen only after the saved copy is safe.
+      cache.refusals?.onFailure();
     } finally {
       if (interrupted.length) void client.invalidateQueries({ predicate: query => interrupted.includes(query) });
     }

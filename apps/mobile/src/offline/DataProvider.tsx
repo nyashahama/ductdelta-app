@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
+import { SQLiteStorage } from 'expo-sqlite/kv-store';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
@@ -20,11 +21,13 @@ import { onlineNow, refreshNetwork, subscribeNetwork, watchNetwork } from './net
 import { Outbox, type OutboxRow } from './outbox';
 import { deletePageImages, reconcilePageImages } from './pageImages';
 import { saveReceipt } from './receipts';
+import { RefusalLog } from './refusalLog';
 import { SyncEngine, type SyncSnapshot, type SyncTransport } from './sync';
 
 type Data = { store: LocalStore; outbox: Outbox; cache: Cache; engine: SyncEngine };
 
 const DataContext = createContext<Data | null>(null);
+const pendingRemovals = new SQLiteStorage('ductdelta-refusals.db');
 
 export function useData(): Data {
   const value = useContext(DataContext);
@@ -120,10 +123,10 @@ async function clearPhone(store: LocalStore, discardFor: WorkAccount | null) {
   await deleteUnusedCaptures(store, captureFiles());
 }
 
-type LayerProps = { children: ReactNode; onFailure: () => void };
+type LayerProps = { children: ReactNode; onFailure: () => void; refusals: RefusalLog };
 
 // The account opens only after SQLite can finish an interrupted sign-out.
-function Accounts({ children, onFailure, onOpen }: LayerProps & { onOpen: () => void }) {
+function Accounts({ children, onFailure, onOpen, refusals }: LayerProps & { onOpen: () => void }) {
   useLayoutEffect(onOpen, [onOpen]);
   const db = useSQLiteContext();
   const store = useMemo(() => new LocalStore(db), [db]);
@@ -136,12 +139,12 @@ function Accounts({ children, onFailure, onOpen }: LayerProps & { onOpen: () => 
 
   return (
     <SessionProvider clearPhone={clear} bindWork={bindWork}>
-      <DataLayer store={store} onFailure={onFailure}>{children}</DataLayer>
+      <DataLayer store={store} onFailure={onFailure} refusals={refusals}>{children}</DataLayer>
     </SessionProvider>
   );
 }
 
-function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalStore }) {
+function DataLayer({ children, onFailure, refusals, store }: LayerProps & { store: LocalStore }) {
   const queryClient = useQueryClient();
   const { api, state, refreshProfile, upgradeRequired } = useSession();
   // A new sign-in by the same person must also wait for queue recovery.
@@ -150,7 +153,7 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
 
   const data = useMemo<Data>(() => {
     const outbox = new Outbox(store, userId);
-    const cache = new Cache(store, userId);
+    const cache = new Cache(store, userId, refusals);
     const changes: Change[] = [];
     const engine = new SyncEngine({
       outbox,
@@ -168,12 +171,14 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
       onFilesReleased: deleteFiles,
     });
     return { store, outbox, cache, engine };
-  }, [store, userId, api, queryClient]);
+  }, [store, userId, api, queryClient, refusals]);
 
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
     (async () => {
+      await refusals.recover(data.store);
+      if (cancelled) return;
       const owner = await data.cache.getMeta<string>(cacheOwnerKey);
       if (cancelled) return;
       if (owner && owner !== userId) {
@@ -192,7 +197,7 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
     return () => {
       cancelled = true;
     };
-  }, [userId, data, onFailure]);
+  }, [userId, data, onFailure, refusals]);
 
   useEffect(() => {
     if (!userId || readyFor !== data.outbox) return;
@@ -237,12 +242,17 @@ function DataLayer({ children, onFailure, store }: LayerProps & { store: LocalSt
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {
+  const client = useQueryClient();
   const [storage, setStorage] = useState<'opening' | 'ready' | 'failed'>('opening');
   const onOpen = useCallback(() => setStorage('ready'), []);
   const onFailure = useCallback(() => {
     // The provider can report an open error during render.
     queueMicrotask(() => setStorage('failed'));
   }, []);
+  const refusals = useMemo(() => new RefusalLog(pendingRemovals, () => {
+    client.clear();
+    onFailure();
+  }), [client, onFailure]);
   useEffect(() => {
     // The navigator that normally dismisses the splash cannot mount yet.
     if (storage === 'failed') void SplashScreen.hideAsync().catch(() => undefined);
@@ -263,7 +273,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       {/* SQLiteProvider has no children until its migrations finish. */}
       {storage === 'opening' ? <LaunchScreen /> : null}
       <SQLiteProvider databaseName="ductdelta.db" onInit={initialize} onError={onFailure}>
-        <Accounts onFailure={onFailure} onOpen={onOpen}>{children}</Accounts>
+        <Accounts onFailure={onFailure} onOpen={onOpen} refusals={refusals}>{children}</Accounts>
       </SQLiteProvider>
     </>
   );

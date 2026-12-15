@@ -36,6 +36,13 @@ jest.mock('./pageImages', () => ({ deletePageImages: jest.fn(), reconcilePageIma
 jest.mock('expo-splash-screen', () => ({ hideAsync: jest.fn(async () => undefined) }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+const mockRemovals = jest.fn<Promise<string[]>, []>(async () => []);
+jest.mock('expo-sqlite/kv-store', () => ({
+  SQLiteStorage: class {
+    getAllKeysAsync() { return mockRemovals(); }
+    removeItemSync() { return true; }
+  },
+}));
 jest.mock('react-native-reanimated', () => ({
   View: jest.requireActual('react-native').View,
   FadeIn: { duration: () => undefined },
@@ -63,6 +70,20 @@ async function start(client = new QueryClient()) {
     </QueryClientProvider>,
   );
 }
+
+it('keeps the workday locked until refused visits are removed after a restart', async () => {
+  mockDb = nodeDatabase();
+  const cache = new Cache(await prepare(mockDb), 'tech');
+  await cache.putMeta(cacheOwnerKey, 'tech');
+  await cache.put('cached_sessions', 's', { id: 's' });
+  let release!: (keys: string[]) => void;
+  mockRemovals.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  await start();
+  expect(screen.queryByText('Jobs ready')).toBeNull();
+  await act(() => release([JSON.stringify(['tech', 'session', 's', Date.now()])]));
+  expect(await screen.findByText('Jobs ready')).toBeTruthy();
+  expect(await cache.get('cached_sessions', 's')).toBeNull();
+});
 
 it('reads an observed visit once after saving a whole offline batch, then refreshes it on the next batch', async () => {
   mockDb = nodeDatabase();

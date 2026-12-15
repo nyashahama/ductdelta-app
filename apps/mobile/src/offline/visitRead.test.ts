@@ -8,6 +8,7 @@ import { Cache, cacheOwnerKey } from './cache';
 import { prepare } from './database';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
+import { RefusalLog } from './refusalLog';
 import { readVisit } from './visitRead';
 
 const job = { id: 'j', status: 'open' as const, assigned_to: 'tech', version: 1, opened_at: '2026-01-10T10:00:00Z' };
@@ -15,9 +16,9 @@ const other = { ...job, id: 'other' };
 const page = { items: [job, other], next_cursor: 'next' };
 const offline = async () => { throw new NetworkError('Offline'); };
 
-async function setup() {
+async function setup(refusals?: RefusalLog) {
   const store = await prepare(nodeDatabase());
-  const cache = new Cache(store, 'tech');
+  const cache = new Cache(store, 'tech', refusals);
   await cache.putMeta(cacheOwnerKey, 'tech');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   await cache.put('cached_jobs', job.id, job);
@@ -30,8 +31,67 @@ async function setup() {
   client.setQueryData(['saved-visits', 'tech', 'me'], page.items);
   client.setQueryData(['job', job.id], job);
   const outbox = new Outbox(store, 'tech');
-  return { cache, client, outbox };
+  return { cache, client, outbox, store };
 }
+
+function deviceStorage() {
+  const keys = new Set<string>();
+  return {
+    setItemSync: (key: string) => { keys.add(key); },
+    getAllKeysAsync: async () => [...keys],
+    removeItemSync: (key: string) => keys.delete(key),
+  };
+}
+
+it('finishes a refused transcript removal before reading offline after an interrupted write', async () => {
+  const storage = deviceStorage();
+  const failed = jest.fn();
+  const { cache, client, store } = await setup(new RefusalLog(storage, failed));
+  const text = 'Do not keep this note';
+  const session = { id: 's', job_id: job.id, events: [{ text }] };
+  await cache.put('cached_sessions', session.id, session);
+  await cache.putDoc('fix:f', { id: 'f', job_id: job.id });
+  const refused = new ApiError(403, null);
+  jest.spyOn(cache, 'forgetVisit').mockRejectedValueOnce(new Error('Stopped before the SQLite commit'));
+  await expect(readVisit(cache, client, ['session', 's'], async () => { throw refused; })).rejects.toBe(refused);
+  expect(failed).toHaveBeenCalledTimes(1);
+  const pending = await storage.getAllKeysAsync();
+  expect(pending).toHaveLength(1);
+  expect(pending[0]).not.toContain(text);
+  await new RefusalLog(storage, failed).recover(store);
+  const reopened = new Cache(store, 'tech');
+  await expect(readVisit(reopened, client, ['session', 's'], offline)).rejects.toBeInstanceOf(NetworkError);
+  expect(await reopened.getDoc('fix:f')).toMatchObject({ id: 'f' });
+  expect(await reopened.get('cached_jobs', job.id)).toMatchObject(job);
+  expect(await storage.getAllKeysAsync()).toHaveLength(0);
+});
+
+it('keeps newer receipts and a different account intact when recovering a refusal', async () => {
+  const storage = deviceStorage();
+  const log = new RefusalLog(storage, jest.fn());
+  const { cache, store } = await setup(log);
+  log.remember('tech', ['job', job.id], Date.now() - 60_000);
+  log.remember('somebody-else', ['job', other.id], Date.now());
+  await log.recover(store);
+  expect(await cache.get('cached_jobs', job.id)).toMatchObject(job);
+  expect(await cache.get('cached_jobs', other.id)).toMatchObject(other);
+  expect(await storage.getAllKeysAsync()).toHaveLength(0);
+});
+
+it('keeps the refused visit out of a storage retry when neither write initially succeeds', async () => {
+  const storage = deviceStorage();
+  jest.spyOn(storage, 'setItemSync').mockImplementationOnce(() => { throw new Error('Storage full'); });
+  const failed = jest.fn();
+  const log = new RefusalLog(storage, failed);
+  const { cache, client, store } = await setup(log);
+  jest.spyOn(cache, 'forgetVisit').mockRejectedValueOnce(new Error('Storage full'));
+  const denied = new ApiError(410, null);
+  await expect(readVisit(cache, client, ['job', job.id], async () => { throw denied; })).rejects.toBe(denied);
+  expect(failed).toHaveBeenCalledTimes(1);
+  await log.recover(store);
+  expect(await cache.get('cached_jobs', job.id)).toBeNull();
+  expect(await cache.savedJobPage('jobs:me')).toMatchObject({ items: [other] });
+});
 
 it.each([403, 404, 410])('removes a visit refused with %d from every saved list, keeping pending work', async status => {
   const { cache, client, outbox } = await setup();

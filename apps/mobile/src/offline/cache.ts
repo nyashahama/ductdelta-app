@@ -10,6 +10,7 @@ import { cacheOwnerKey, ownsData, type BindValue, type LocalStore, type SqlDatab
 import { remember, savedAssets, savedSites } from './directory';
 import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
+import type { RefusalLog } from './refusalLog';
 import { newJobDraftKey, newJobDraftSchema, readSiteChoice, siteDraftKey, type NewJobDraft, type SiteChoice } from './siteDrafts';
 import { latestUnitHistory } from './unitHistory';
 import { unfinishedDrafts } from './unfinishedDrafts';
@@ -52,7 +53,7 @@ function containsText(term: string): string {
 }
 
 export class Cache {
-  constructor(private readonly store: LocalStore, readonly userId: string | null) {}
+  constructor(private readonly store: LocalStore, readonly userId: string | null, readonly refusals?: RefusalLog) {}
 
   // Keep the owner check and read in the same store operation. A screen
   // can still have a promise outstanding when a different account signs in.
