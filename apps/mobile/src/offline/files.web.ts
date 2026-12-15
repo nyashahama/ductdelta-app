@@ -3,8 +3,16 @@
  * pending files are held as Blobs for the life of the page.
  */
 import { ApiError, NetworkError } from '@/api/errors';
+import { syncText } from '@/messages';
 
 const blobs = new Map<string, Blob>();
+
+// The selected image belongs to the browser, not an app-private picker cache.
+export function deletePickerCopy(_uri: string): void {}
+
+export function captureFiles(): string[] {
+  return [...blobs.keys()];
+}
 
 export async function keepFile(sourceUri: string, name: string): Promise<{ uri: string; bytes: number }> {
   const blob = await (await fetch(sourceUri)).blob();
@@ -16,7 +24,7 @@ export async function keepFile(sourceUri: string, name: string): Promise<{ uri: 
 export async function uploadFile(uri: string, url: string, headers: Record<string, string>, signal: AbortSignal): Promise<void> {
   const blob = blobs.get(uri);
   if (!blob) {
-    throw new ApiError(410, { code: 'file_missing', detail: 'The file was lost when the page reloaded.' });
+    throw new ApiError(410, { code: 'file_missing', detail: syncText.missingReload });
   }
   let response: Response;
   try {
@@ -33,6 +41,9 @@ export async function uploadFile(uri: string, url: string, headers: Record<strin
 
 export function deleteFiles(uris: string[]): void {
   for (const uri of uris) {
+    const preview = previews.get(uri);
+    if (preview) URL.revokeObjectURL(preview);
+    previews.delete(uri);
     blobs.delete(uri);
   }
 }

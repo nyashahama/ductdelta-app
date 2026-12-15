@@ -1,42 +1,51 @@
 import { router, Tabs } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issuePreview } from '@/features/jobs/day';
 import { useWorkday, WorkdayProvider } from '@/features/jobs/Workday';
+import { commonText, navigationText, syncText } from '@/messages';
 import { useSyncState } from '@/offline/DataProvider';
 import { color, Icon, palette, PressableScale, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 const destinations = [
-  { name: 'index', path: '/', title: 'Day', icon: 'layers' },
-  { name: 'library', path: '/library', title: 'Library', icon: 'book-open-outline' },
-  { name: 'me', path: '/me', title: 'Profile', icon: 'account-outline' },
+  { name: 'index', path: '/', title: commonText.day, icon: 'layers' },
+  { name: 'library', path: '/library', title: commonText.library, icon: 'book-open-outline' },
+  { name: 'me', path: '/me', title: commonText.profile, icon: 'account-outline' },
 ] as const;
 
 function VisitShortcut() {
-  const { current, target, resume, detail } = useWorkday();
+  const { current, target, repair, resume, detail, review } = useWorkday();
+  const { width, fontScale } = useWindowDimensions();
+  const narrow = width / fontScale < 300;
   if (!target || !current) return null;
   const report = target.kind === 'report';
-  const title = detail?.asset?.site_name || current.reported_fault || 'Visit';
+  const title = detail?.asset?.site_name || issuePreview(current.reported_fault) || commonText.visit;
+  const action = report ? commonText.viewReport : repair ? commonText.resumeRepair : review ?? commonText.resumeDiagnosis;
   return (
-    <PressableScale accessibilityRole="button" accessibilityLabel={(report ? 'View report for ' : 'Continue visit at ') + title}
+    <PressableScale accessibilityRole="button" accessibilityLabel={navigationText.shortcut(action, title)}
       onPress={resume} style={styles.shortcut} testID="visit-shortcut">
-      <Photo kind="unit" style={styles.unit} />
+      {!narrow && <Photo kind="unit" style={styles.unit} />}
       <View style={styles.copy}>
-        <Text variant="smallStrong" tone="inverse" numberOfLines={1}>{title}</Text>
-        <Text style={{ color: report ? palette.aqua : palette.blue200 }} variant="footnote" numberOfLines={1}>
-          {report ? 'Closed   ·   View report' : 'Resume   ·   ' + (current.reported_fault || 'Diagnosis')}
+        <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{title}</Text>
+        <Text style={{ color: report ? palette.aqua : palette.blue200 }} variant="footnote" chrome>
+          {action}
         </Text>
       </View>
-      <Icon name={report ? 'file-check-outline' : 'arrow-top-right'} tint={palette.white} size={21} />
+      <Icon name={report ? 'file-check-outline' : repair ? 'file-document-outline' : 'arrow-top-right'} tint={palette.white} size={21} />
     </PressableScale>
   );
 }
 
 function Dock({ active }: { active: string }) {
-  const { needsAttention } = useSyncState();
+  const { needsAttention, countsFailed } = useSyncState();
   const { bottom } = useSafeAreaInsets();
   const { setOverview } = useWorkday();
+  // A custom tab bar has to relinquish its own space to the keyboard.
+  const typing = useKeyboardOpen();
+  if (typing) return null;
   return (
     <View style={[styles.dock, { paddingBottom: Math.max(12, bottom) }]}>
       {active !== 'index' && <VisitShortcut />}
@@ -45,10 +54,10 @@ function Dock({ active }: { active: string }) {
           {destinations.map(({ name, path, title, icon }) => {
             const selected = active === name;
             const tint = selected ? color.action.onSecondary : color.text.secondary;
-            const badge = name === 'me' && needsAttention > 0;
+            const badge = name === 'me' && !countsFailed && needsAttention > 0;
             return (
               <PressableScale key={name} accessibilityRole="tab" accessibilityLabel={title}
-                accessibilityHint={badge ? needsAttention + ' changes need attention' : undefined}
+                accessibilityHint={badge ? syncText.attentionCount(needsAttention) : undefined}
                 accessibilityState={{ selected }} style={styles.tab}
                 onPress={() => {
                   if (name === 'index') setOverview(selected);
@@ -63,7 +72,7 @@ function Dock({ active }: { active: string }) {
             );
           })}
         </View>
-        <PressableScale accessibilityRole="button" accessibilityLabel="New job" testID="new-job"
+        <PressableScale accessibilityRole="button" accessibilityLabel={commonText.newJob} testID="new-job"
           onPress={() => router.push('/job/new')} style={styles.add}>
           <Icon name="plus" size={22} tint={palette.white} />
         </PressableScale>

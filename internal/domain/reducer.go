@@ -246,6 +246,9 @@ func (r *reducer) correct(event Event) error {
 		return ErrInvalidTransition
 	}
 	old := &r.state.Findings[index]
+	if p.ExpectedResultSeq != 0 && p.ExpectedResultSeq != old.EventSeq {
+		return ErrInvalidTransition
+	}
 	replacement, err := decodeFinding(old.Kind, event.Seq, p.Replacement)
 	if err != nil {
 		return err

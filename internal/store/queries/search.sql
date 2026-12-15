@@ -4,18 +4,20 @@ SELECT id FROM equipment_models WHERE manufacturer_id=(SELECT manufacturer_id FR
 -- name: MatchFaultCodes :many
 SELECT f.id,f.code,f.meaning,f.probable_causes,p.id AS page_id,p.number,d.id AS document_id,d.title
 FROM fault_codes f JOIN pages p ON p.id=f.page_id JOIN documents d ON d.id=p.document_id
-WHERE upper(f.code)=ANY(sqlc.arg(tokens)::text[]) AND p.status='done' AND d.status<>'failed' AND (sqlc.narg(models)::uuid[] IS NULL OR EXISTS (
+WHERE (upper(f.code)=upper(sqlc.arg(literal)::text) OR upper(f.code)=ANY(sqlc.arg(tokens)::text[]))
+  AND p.status='done' AND d.status<>'failed' AND (sqlc.narg(models)::uuid[] IS NULL OR EXISTS (
     SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY(sqlc.narg(models)::uuid[])
   )) AND (sqlc.narg(kinds)::text[] IS NULL OR p.kind=ANY(sqlc.narg(kinds)::text[]))
-ORDER BY f.code,d.title,p.number,f.id LIMIT 10;
+ORDER BY (upper(f.code)=upper(sqlc.arg(literal)::text)) DESC,f.code,d.title,p.number,f.id LIMIT 10;
 
 -- name: MatchParts :many
 SELECT f.id,f.part_number,f.description,p.id AS page_id,p.number,d.id AS document_id,d.title
 FROM parts f JOIN pages p ON p.id=f.page_id JOIN documents d ON d.id=p.document_id
-WHERE upper(f.part_number)=ANY(sqlc.arg(tokens)::text[]) AND p.status='done' AND d.status<>'failed' AND (sqlc.narg(models)::uuid[] IS NULL OR EXISTS (
+WHERE (upper(f.part_number)=upper(sqlc.arg(literal)::text) OR upper(f.part_number)=ANY(sqlc.arg(tokens)::text[]))
+  AND p.status='done' AND d.status<>'failed' AND (sqlc.narg(models)::uuid[] IS NULL OR EXISTS (
     SELECT 1 FROM document_models m WHERE m.document_id=p.document_id AND m.equipment_model_id=ANY(sqlc.narg(models)::uuid[])
   )) AND (sqlc.narg(kinds)::text[] IS NULL OR p.kind=ANY(sqlc.narg(kinds)::text[]))
-ORDER BY f.part_number,d.title,p.number,f.id LIMIT 10;
+ORDER BY (upper(f.part_number)=upper(sqlc.arg(literal)::text)) DESC,f.part_number,d.title,p.number,f.id LIMIT 10;
 
 -- name: RankSearchPages :many
 -- A generic prepared plan must parse text and the vector once, outside the page scans.

@@ -61,6 +61,11 @@ func requireOwnJob(actor auth.Principal, job db.Job) error {
 func closeFixInTx(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Principal, job db.Job, input domain.FixClose,
 	requestID string) (domain.ConfirmedFix, int, error) {
 	var none domain.ConfirmedFix
+	// The phone can be offline between reviewing the equipment and replaying
+	// the close. Check the technician's choice under the same lock as the fix.
+	if expected := input.ExpectedAssetID; expected != nil && job.AssetID != pgUUID(*expected) {
+		return none, 0, domain.ErrConflict
+	}
 	id := pgUUID(input.Fix.ID)
 	sessionID := pgUUID(input.SessionID)
 	fingerprint, err := fieldFingerprint(input.Fix)
@@ -78,6 +83,21 @@ func closeFixInTx(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Prin
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return none, 0, err
+	}
+
+	// A lead can reopen the same job on the same unit. A waiting report
+	// belongs to the work before that close. Check after recognizing retries.
+	if expected := input.ExpectedFixCount; expected != nil {
+		prior, err := q.FieldJobFixIDs(ctx, []pgtype.UUID{job.ID})
+		if err != nil {
+			return none, 0, err
+		}
+		if *expected < 0 || len(prior) < *expected {
+			return none, 0, domain.ErrConflict
+		}
+		if len(prior) > *expected {
+			return none, 0, repairConflict(ctx, q, job, prior[0].ID)
+		}
 	}
 
 	at := time.Now().UTC()
@@ -134,6 +154,22 @@ func closeFixInTx(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Prin
 	}
 	fix, err := readConfirmedFix(ctx, q, row)
 	return fix, http.StatusCreated, err
+}
+
+// Called after checking the assignment under the job lock. FieldJobFixIDs
+// orders the confirmed repairs newest first.
+func repairConflict(ctx context.Context, q *db.Queries, job db.Job, id pgtype.UUID) error {
+	row, err := q.GetConfirmedFix(ctx, id)
+	if err != nil {
+		return err
+	}
+	if row.JobID != job.ID || row.AssetID != job.AssetID {
+		return domain.ErrConflict
+	}
+	return &domain.ConflictError{Current: domain.RepairConflict{
+		JobID: domain.JobID(job.ID.Bytes), AssetID: domain.AssetID(row.AssetID.Bytes), Status: domain.JobStatus(job.Status),
+		ConfirmedAt: row.ConfirmedAt.Time.UTC(), RootCause: row.RootCause, Action: row.Action,
+	}}
 }
 
 func closeJobAndDiagnosis(ctx context.Context, tx pgx.Tx, q *db.Queries, job db.Job, input domain.FixClose,

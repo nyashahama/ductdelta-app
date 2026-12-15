@@ -103,4 +103,30 @@ export const migrations: readonly string[] = [
     SELECT k.model_id, p.id FROM known_models k JOIN cached_pages p USING (document_id)
     UNION SELECT equipment_model_id, page_id FROM cached_fault_codes;
   `,
+  `
+  -- Existing phones have one cache owner. Never assign an unowned legacy
+  -- change to whoever happens to open the updated app.
+  ALTER TABLE outbox_mutations ADD COLUMN user_id TEXT;
+  UPDATE outbox_mutations SET user_id = (
+    SELECT json_extract(value, '$') FROM sync_meta WHERE key = 'owner_user_id'
+  );
+  CREATE INDEX outbox_user_seq ON outbox_mutations (user_id, seq);
+  UPDATE sync_meta SET key = 'draft:' || substr(key, length('reading-draft:') + 1)
+    WHERE key GLOB 'reading-draft:*';
+  `,
+  `
+  -- A link can outlive the site/asset cache. This summary never goes on the wire.
+  ALTER TABLE outbox_mutations ADD COLUMN unit_preview_json TEXT;
+  `,
+  `
+  CREATE TABLE cached_parts (
+    id          TEXT PRIMARY KEY,
+    page_id     TEXT NOT NULL REFERENCES cached_pages(id) ON DELETE CASCADE,
+    part_number TEXT NOT NULL,
+    description TEXT NOT NULL
+  );
+  CREATE INDEX cached_parts_page ON cached_parts (page_id);
+  -- Refresh the index on the next automatic check, keeping every saved scan.
+  DELETE FROM sync_meta WHERE key GLOB 'manual:*';
+  `,
 ];

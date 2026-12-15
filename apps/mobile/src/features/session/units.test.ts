@@ -1,4 +1,4 @@
-import { adjustReading, checkReading, compareToExpected, compatibleUnits, formatNumber, parseReading, pressKey, readingGauge } from './units';
+import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, formatNumber, gaugeMark, preferredUnit, parseReading, pressKey, readingGauge } from './units';
 
 describe('reading checks mirror internal/domain/reading.go', () => {
   it.each([
@@ -37,6 +37,16 @@ describe('reading checks mirror internal/domain/reading.go', () => {
 });
 
 describe('compatible units share a dimension', () => {
+  it.each([
+    ['24', 'VDC', 'VAC', 'incompatible'],
+    ['24', 'A', 'uF', 'incompatible'],
+    ['0.3', 'inWC', 'Pa', 'ok'],
+    ['700', 'VAC', 'VAC', 'unusual'],
+    ['700', 'VAC', 'VDC', 'incompatible'],
+  ] as const)('checks %s %s against a %s card', (text, actual, expected, kind) => {
+    expect(checkReading(text, actual, expected).kind).toBe(kind);
+  });
+
   it('offers the other pressure and temperature scales', () => {
     expect(compatibleUnits('psig')).toEqual(['psig', 'kPa']);
     expect(compatibleUnits('degF')).toEqual(['degF', 'degC']);
@@ -65,6 +75,22 @@ describe('expected value comparison', () => {
 describe('reading pad keys', () => {
   const type = (keys: string[]) => keys.reduce(pressKey, '');
 
+  it('accepts the full resistance range without dropping any zeroes', () => {
+    const resistance = type([...String(1e12)]);
+    expect(resistance).toBe('1000000000000');
+    expect(checkReading(resistance, 'ohm').kind).toBe('unusual');
+    expect(checkReading(pressKey(resistance, '0'), 'ohm').kind).toBe('impossible');
+  });
+
+  it('retains a small nonzero value and makes excess digits visible without recording a prefix', () => {
+    expect(parseReading(type([...'0.000000001']))).toBe(1e-9);
+    const excess = type([...'0.12345678901234567']);
+    expect(excess).toBe('0.123456789012345');
+    expect(parseReading(excess)).toBeNull();
+    expect(checkReading(excess, 'uF').kind).toBe('invalid');
+    expect(parseReading(pressKey(excess, 'back'))).toBe(0.12345678901234);
+  });
+
   it('builds decimals and signs', () => {
     expect(type(['2', '4', '.', '6'])).toBe('24.6');
     expect(type(['.', '5'])).toBe('0.5');
@@ -79,10 +105,9 @@ describe('reading pad keys', () => {
     expect(type(['sign', '0', '7'])).toBe('-7');
   });
 
-  it('deletes and caps at nine digits', () => {
+  it('deletes a digit and ignores an unknown key', () => {
     expect(type(['1', '2', 'back'])).toBe('1');
     expect(type(['back'])).toBe('');
-    expect(type(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'])).toBe('123456789');
     expect(type(['x'])).toBe('');
   });
 });
@@ -96,9 +121,30 @@ describe('formatNumber', () => {
 });
 
 describe('reading gauge', () => {
+  it('keeps the six scale marks distinct for a large resistance without rounding the result', () => {
+    const gauge = readingGauge({ value: 10.5, tolerance: 1.5, unit: 'ohm' }, { value: 1e12, unit: 'ohm' })!;
+    expect(gauge.status).toBe('999999999988 Ω above range');
+    expect(Array.from({ length: 6 }, (_, i) => gaugeMark(gauge.minimum + (gauge.maximum - gauge.minimum) * i / 5)))
+      .toEqual(['0', '200G', '400G', '600G', '800G', '1T']);
+    expect(gaugeMark(24.5)).toBe('24.5');
+    expect(gaugeMark(135000)).toBe('135k');
+    expect(gaugeMark(4500000)).toBe('4.5M');
+  });
+
+  it('describes the direction and measured difference in full for the active visit', () => {
+    const pressure = { value: 80, tolerance: 40, unit: 'Pa' as const };
+    expect(readingGauge(pressure, { value: 165, unit: 'Pa' })?.detail).toBe('45 Pa above the expected range');
+    expect(readingGauge(pressure, { value: 40, unit: 'Pa' })?.detail).toBe('Within range');
+    expect(readingGauge(pressure, { value: 39.9999, unit: 'Pa' })?.detail).toBe('Less than 0.001 Pa below the expected range');
+    expect(readingGauge(pressure, null)?.detail).toBeNull();
+    expect(readingGauge(pressure, { value: 1, unit: 'VAC' })?.detail).toBeNull();
+    const temperature = { value: 68, tolerance: 9, unit: 'degF' as const };
+    expect(readingGauge(temperature, { value: 14, unit: 'degC' }, 'degC')?.detail).toBe('1 °C below the expected range');
+  });
+
   it('shows the expected band and the reading relative to it on one scale', () => {
     const gauge = readingGauge({ value: 80, tolerance: 40, unit: 'Pa' }, { value: 165, unit: 'Pa' });
-    expect(gauge).toMatchObject({ minimum: 0, maximum: 200, expectedBand: [0.2, 0.6], marker: 0.825, status: '45 Pa high' });
+    expect(gauge).toMatchObject({ minimum: 0, maximum: 200, expectedBand: [0.2, 0.6], marker: 0.825, status: '45 Pa above range' });
   });
 
   it('does not infer a reading or compare an incompatible unit', () => {
@@ -115,7 +161,52 @@ describe('reading gauge', () => {
 
 it('nudges a pressure reading by the dial increment without rounding unrelated measurements', () => {
   expect(adjustReading({ value: 165, unit: 'Pa' }, -1)).toBe('160');
+  expect(adjustReading({ value: 1e-12, unit: 'VAC' }, 1)).toBe('1.000000000001');
   expect(adjustReading({ value: 165, unit: 'Pa' }, 1)).toBe('170');
   expect(adjustReading({ value: 0.12345, unit: 'inWC' }, 1)).toBe('0.13345');
   expect(adjustReading({ value: 0.000001, unit: 'VAC' }, -1)).toBeNull();
+});
+
+describe('a repair recheck in a compatible unit', () => {
+  it.each([
+    [68, 'degF', 20, 'degC', 'within'],
+    [18, 'degC', 68, 'degF', 'below'],
+    [1, 'inWC', 249.08891, 'Pa', 'within'],
+    [250, 'Pa', 1, 'inWC', 'above'],
+    [100, 'psig', 689.4757293168, 'kPa', 'within'],
+    [690, 'kPa', 100, 'psig', 'above'],
+    [26.0000000001, 'VAC', 26, 'VAC', 'within'],
+  ] as const)('compares %s %s with %s %s on the same scale', (value, unit, target, expectedUnit, result) => {
+    const expected = { value: target, unit: expectedUnit, tolerance: 0 };
+    expect(compareToExpected(value, unit, expected)).toBe(result);
+    expect(readingGauge(expected, { value, unit })?.outside).toBe(result !== 'within');
+  });
+});
+
+describe('the company display units', () => {
+  it.each([
+    ['degC', 'degF'], ['kPa', 'psig'], ['Pa', 'inWC'], ['uF', 'uF'], ['VAC', 'VAC'],
+  ] as const)('starts %s or %s readings in the requested system', (metric, imperial) => {
+    expect(preferredUnit(metric, 'imperial')).toBe(imperial);
+    expect(preferredUnit(imperial, 'metric')).toBe(metric);
+  });
+
+  it('converts tolerances as differences and never changes the source card', () => {
+    const expected = { value: 68, unit: 'degF' as const, tolerance: 9 };
+    expect(expectedIn(expected, 'degC')).toEqual({ value: 20, unit: 'degC', tolerance: 5 });
+    expect(expectedIn({ value: 20, unit: 'degC' }, 'degF')).toEqual({ value: 68, unit: 'degF' });
+    expect(expectedIn(expected, 'VAC')).toBeNull();
+    expect(expected).toEqual({ value: 68, unit: 'degF', tolerance: 9 });
+    expect(expectedIn({ value: 1, tolerance: 0.1, unit: 'inWC' }, 'Pa')?.tolerance).toBeCloseTo(24.908891);
+  });
+
+  it('puts the dial and delta in meter units but applies the original server boundary', () => {
+    const expected = { value: 68, unit: 'degF' as const, tolerance: 9 };
+    expect(readingGauge(expected, { value: 14, unit: 'degC' }, 'degC')).toMatchObject({
+      status: '1 °C below range', expected: { value: 20, tolerance: 5, unit: 'degC' },
+    });
+    const tiny = { value: 1, unit: 'inWC' as const, tolerance: 0 };
+    expect(readingGauge(tiny, { value: 249.0889101, unit: 'Pa' }, 'Pa')?.status).toBe('Within range');
+    expect(readingGauge(tiny, { value: 249.088911, unit: 'Pa' }, 'Pa')?.status).toBe('<0.001 Pa above range');
+  });
 });

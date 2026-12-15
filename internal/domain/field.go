@@ -21,24 +21,47 @@ type JobRecord struct {
 	OpenedAt      time.Time  `json:"opened_at"`
 	ClosedAt      *time.Time `json:"closed_at"`
 	Version       int        `json:"version"`
+	Details       *JobLinks  `json:"details,omitempty"`
 
 	// Priority participates in the keyset cursor. It is not part of the job resource.
 	Priority int32 `json:"-"`
 }
 
+// JobView determines which ordering a job cursor can resume.
+type JobView string
+
+const (
+	JobQueue   JobView = ""
+	JobDay     JobView = "day"
+	JobHistory JobView = "history"
+)
+
 type JobCursor struct {
 	Priority int32     `json:"r"`
-	OpenedAt time.Time `json:"t"`
+	At       time.Time `json:"t"`
 	ID       JobID     `json:"id"`
+	View     JobView   `json:"v,omitempty"`
+}
+
+// Cursor follows completion time for past visits on Day and in History.
+func (j JobRecord) Cursor(view JobView) JobCursor {
+	at := j.OpenedAt
+	if view != JobQueue && j.ClosedAt != nil {
+		at = *j.ClosedAt
+	}
+	return JobCursor{Priority: j.Priority, At: at, ID: j.ID, View: view}
 }
 
 type JobFilter struct {
-	Mine   bool
-	Active bool
-	Status JobStatus
-	Asset  AssetID
-	Before JobCursor
-	Limit  int
+	Query   string
+	Details bool
+	Mine    bool
+	Active  bool
+	View    JobView
+	Status  JobStatus
+	Asset   AssetID
+	Before  JobCursor
+	Limit   int
 }
 
 type JobAction struct {
@@ -56,10 +79,24 @@ type JobUpdate struct {
 
 type JobDetail struct {
 	JobRecord
-	Asset        *AssetRecord   `json:"asset"`
-	Session      *SessionHeader `json:"session"`
-	FixRecordID  *FixRecordID   `json:"fix_record_id"`
-	FixRecordIDs []FixRecordID  `json:"fix_record_ids"`
+	JobLinks
+}
+
+// JobLinks contains the same related records for a job on its own or in a workday.
+type JobLinks struct {
+	Asset          *AssetRecord     `json:"asset"`
+	Session        *SessionHeader   `json:"session"`
+	EndedDiagnoses []EndedDiagnosis `json:"ended_diagnoses,omitempty"`
+	FixRecordID    *FixRecordID     `json:"fix_record_id"`
+	FixRecordIDs   []FixRecordID    `json:"fix_record_ids"`
+}
+
+// EndedDiagnosis locates a read-only visit. Fetch the notes through the session itself.
+type EndedDiagnosis struct {
+	ID      SessionID `json:"id"`
+	JobID   JobID     `json:"job_id"`
+	EndedAt time.Time `json:"ended_at"`
+	Reason  string    `json:"reason"`
 }
 
 type SessionHeader struct {

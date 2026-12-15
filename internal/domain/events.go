@@ -102,10 +102,21 @@ type SkipPayload struct {
 	Note       string `json:"note,omitempty"`
 }
 
+// CorrectionInput permits a phone to reference an answer before the server
+// assigns it a sequence. The durable event always stores a CorrectionPayload.
+type CorrectionInput struct {
+	PayloadVersion
+	CorrectsSeq      *int64          `json:"corrects_seq,omitempty"`
+	CorrectsEventID  *EventID        `json:"corrects_event_id,omitempty"`
+	ExpectedResultID *EventID        `json:"expected_result_id,omitempty"`
+	Replacement      json.RawMessage `json:"replacement"`
+}
+
 type CorrectionPayload struct {
 	PayloadVersion
-	CorrectsSeq int64           `json:"corrects_seq"`
-	Replacement json.RawMessage `json:"replacement"`
+	CorrectsSeq       int64           `json:"corrects_seq"`
+	ExpectedResultSeq int64           `json:"expected_result_seq,omitempty"`
+	Replacement       json.RawMessage `json:"replacement"`
 }
 
 type FeedbackPayload struct {

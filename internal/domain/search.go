@@ -5,6 +5,9 @@ type SearchRequest struct {
 	EquipmentModelID *EquipmentModelID
 	Kinds            []string
 	Limit            int
+	// A technician's library search treats a selected model as a hard filter.
+	// Diagnosis may widen retrieval to other models from the same manufacturer.
+	ManualLookup bool
 }
 type PageHit struct {
 	PageID     PageID     `json:"page_id"`
@@ -35,7 +38,8 @@ type PartMatch struct {
 	Description string     `json:"description"`
 }
 type SearchResult struct {
-	Hits       []PageHit    `json:"hits"`
-	FaultCodes []FaultMatch `json:"fault_codes"`
-	Parts      []PartMatch  `json:"parts"`
+	EquipmentModelID *EquipmentModelID `json:"equipment_model_id,omitempty"`
+	Hits             []PageHit         `json:"hits"`
+	FaultCodes       []FaultMatch      `json:"fault_codes"`
+	Parts            []PartMatch       `json:"parts"`
 }

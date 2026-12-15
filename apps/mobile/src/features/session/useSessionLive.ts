@@ -6,18 +6,20 @@ import type { ApiClient } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { getSession } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
-import { SessionPositionSchema, type AbandonReason, type ProgressStage, type SessionEvent, type SessionWithEvents, type TechEventInput } from '@/api/schemas';
+import type { AbandonReason, ProgressStage, Session, SessionEvent, SessionWithEvents, TechEventInput } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { useSubmit } from '@/features/jobs/useSubmit';
 import { useAppActive } from '@/offline/appState';
-import { cachedRead, type Cache, type Cached } from '@/offline/cache';
+import type { Cache, Cached } from '@/offline/cache';
+import { useLastVisit, useOpeningCopy } from '@/offline/useOpeningCopy';
+import { readVisit } from '@/offline/visitRead';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import type { AttachmentInput } from '@/offline/outbox';
+import type { AttachmentInput, OutboxRow } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
-import { useOutbox } from '@/offline/useOutbox';
 
 import { cardEvent, errorEvent, mergeEvents, queuedEvents } from './events';
-import { deriveSession } from './model';
+import { deriveSession, isVisitObservation } from './model';
 import { followStream, type StreamFrame } from './stream';
 
 export type ProgressStep = { stage: ProgressStage; detail?: string; at: number };
@@ -93,6 +95,7 @@ async function streamLoop({ api, queryClient, key, signal, onStatus, onFrame }: 
     attempt += 1;
     onStatus('reconnecting');
     await sleep(reconnectDelayMs(attempt), signal);
+    if (signal.aborted) return;
     void queryClient.invalidateQueries({ queryKey: key });
   }
 }
@@ -101,15 +104,13 @@ async function streamLoop({ api, queryClient, key, signal, onStatus, onFrame }: 
 export function useSessionQuery(id: string | undefined) {
   const api = useApi();
   const { cache } = useData();
-  return useQuery({
-    queryKey: ['session', id ?? ''] as SessionKey,
+  const queryKey: SessionKey = ['session', id ?? ''];
+  const query = useQuery({
+    queryKey,
     enabled: !!id,
-    queryFn: () =>
-      cachedRead<SessionWithEvents>(
-        () => getSession(api, id!),
-        () => cache.get<SessionWithEvents>('cached_sessions', id!),
-        (session) => cache.put('cached_sessions', session.id, session),
-      ),
+    refetchOnReconnect: 'always',
+    queryFn: ({ client, signal }) =>
+      readVisit<SessionWithEvents>(cache, client, ['session', id!], () => getSession(api, id!, signal), signal),
     // Events only append: keep any the stream delivered that a fetch missed.
     structuralSharing: (old: unknown, next: unknown) => {
       const previous = old as SessionData | undefined;
@@ -117,29 +118,48 @@ export function useSessionQuery(id: string | undefined) {
       return previous && fresh && previous.id === fresh.id ? { ...fresh, events: mergeEvents(fresh.events, previous.events) } : fresh;
     },
   });
+  const opening = useOpeningCopy(queryKey, query, () => cache.get<SessionWithEvents>('cached_sessions', id!), !!id);
+  const last = useLastVisit(query);
+  return { ...query, data: last ?? opening, opening: !!opening };
 }
 
-/**
- * A session as the step screen sees it: the server's events, cards from the
- * live stream, and answers still waiting in the outbox, folded together.
- */
-export function useSessionLive(id: string, { detached = false }: { detached?: boolean } = {}) {
+/** A workday refresh may advance the step before this phone receives its
+ * instructions. A streamed card may also arrive before either summary. */
+export function useMissingStep(visit: ReturnType<typeof useSessionQuery>, summary: Session | null | undefined) {
+  const { data, refetch, opening } = visit;
+  const online = useOnline();
+  const required = data && summary?.id === data.id && summary.job_id === data.job_id &&
+    data.status !== 'closed' && data.status !== 'abandoned' && summary.status !== 'closed' && summary.status !== 'abandoned'
+    ? Math.max(summary.step_count ?? 0, data.step_count ?? 0) : 0;
+  const missing = useMemo(() => {
+    if (!data || required < 1) return false;
+    // A waiting visit has no question to withdraw. It must keep listening
+    // from the last saved event, even if the job already counts the answer.
+    const view = deriveSession(data.events, data.status);
+    return !view.pending && (view.card?.step_number ?? 0) < required;
+  }, [data, required]);
+
+  // A recently loaded session normally gets no new request for 20 s.
+  // Share any request already running. Reconnect handles offline copies.
+  const refresh = missing && !opening && online ? data?.id : undefined;
+  useEffect(() => {
+    if (refresh) void refetch({ cancelRefetch: false });
+  }, [refresh, required, refetch]);
+  return missing;
+}
+
+// Day and the open visit both need a card that arrives after the last
+// snapshot. Only the visible screen listens, and only while an answer is due.
+export function usePendingStep(id: string, pending: boolean) {
   const api = useApi();
-  const { cache, engine } = useData();
+  const { cache } = useData();
   const queryClient = useQueryClient();
   const online = useOnline();
   const focused = useIsFocused();
   const foreground = useAppActive();
-  const rows = useOutbox();
   const key = useMemo<SessionKey>(() => ['session', id], [id]);
   const [streamStatus, setStreamStatus] = useState<Exclude<StreamStatus, 'idle'>>('connecting');
   const [progress, setProgress] = useState<ProgressStep[]>([]);
-
-  const query = useSessionQuery(id);
-
-  const serverEvents = query.data?.events;
-  const queued = useMemo(() => queuedEvents(rows, id, serverEvents ?? []), [rows, id, serverEvents]);
-  const view = useMemo(() => (query.data ? deriveSession([...query.data.events, ...queued], query.data.status) : null), [query.data, queued]);
 
   const learn = useCallback((events: SessionEvent[]) => saveEvents(queryClient, cache, key, events), [queryClient, cache, key]);
 
@@ -164,7 +184,7 @@ export function useSessionLive(id: string, { detached = false }: { detached?: bo
     [learn],
   );
 
-  const wantStream = focused && foreground && online && !detached && !!view?.pending;
+  const wantStream = focused && foreground && online && pending;
   useEffect(() => {
     if (!wantStream) {
       return;
@@ -174,88 +194,76 @@ export function useSessionLive(id: string, { detached = false }: { detached?: bo
     return () => controller.abort();
   }, [wantStream, api, queryClient, key, onFrame]);
 
-  /** Folds a SessionPosition response into the cached session. */
-  const absorb = useCallback(
-    (body: unknown) => {
-      const position = SessionPositionSchema.safeParse(body);
-      if (!position.success) {
-        void queryClient.invalidateQueries({ queryKey: key });
-        return;
-      }
-      const { event, card, session } = position.data;
-      learn([event, card ? cardEvent(card) : undefined].filter((e): e is SessionEvent => !!e));
-      queryClient.setQueryData<SessionData>(key, (old) => (old ? { ...old, status: session.status, step_count: session.step_count } : old));
-    },
-    [learn, queryClient, key],
-  );
+  return { progress, stream: wantStream ? streamStatus : ('idle' as const) };
+}
+
+/**
+ * A session as the step screen sees it: the server's events, cards from the
+ * live stream, and answers still waiting in the outbox, folded together.
+ */
+export function useSessionLive(id: string, { detached, rows, query }: {
+  detached: boolean; rows: OutboxRow[]; query: ReturnType<typeof useSessionQuery>;
+}) {
+  const { engine } = useData();
+  const submit = useSubmit();
+  const serverEvents = query.data?.events;
+  const queued = useMemo(() => queuedEvents(rows, id, serverEvents ?? []), [rows, id, serverEvents]);
+  const view = useMemo(() => (query.data ? deriveSession([...query.data.events, ...queued], query.data.status) : null), [query.data, queued]);
+  const { progress, stream } = usePendingStep(id, !query.opening && !detached && !!view?.pending);
 
   const send = useCallback(
     async (event: TechEventInput, attachments: AttachmentInput[] = []): Promise<MutationOutcome> => {
-      const outcome = await engine.submit({
+      return engine.submit({
         id: event.id,
         resourceId: id,
         method: 'POST',
         path: `/v1/sessions/${id}/events`,
         body: { ...event, client_created_at: new Date().toISOString() },
         attachments,
-      });
-      if (outcome.state === 'applied') {
-        absorb(outcome.body);
-      }
-      return outcome;
+      }, isVisitObservation(event) ? 'local' : 'server');
     },
-    [engine, id, absorb],
+    [engine, id],
   );
 
   const decide = useCallback(
-    async (decision: 'accept' | 'reject', reason?: string): Promise<MutationOutcome> => {
+    (decision: 'accept' | 'reject', cardSeq: number, reason?: string) => {
       const eventId = uuidv7();
-      const outcome = await engine.submit({
+      // A quick acceptance unlocks the server draft. A late reply must not
+      // interrupt work on the report based on the locally accepted cause.
+      return submit({
         id: eventId,
         resourceId: id,
         method: 'POST',
         path: `/v1/sessions/${id}/conclusion`,
-        body: reason ? { event_id: eventId, decision, reason } : { event_id: eventId, decision },
-      });
-      if (outcome.state === 'applied') {
-        absorb(outcome.body);
-      }
-      return outcome;
+        body: { event_id: eventId, decision, card_seq: cardSeq, ...(reason ? { reason } : {}) },
+      }, { replyWithinMs: 1500 });
     },
-    [engine, id, absorb],
+    [submit, id],
   );
 
   const abandon = useCallback(
-    async (reason: AbandonReason, note?: string): Promise<MutationOutcome> => {
+    (reason: AbandonReason, note?: string) => {
       const eventId = uuidv7();
-      const outcome = await engine.submit({
+      return submit({
         id: eventId,
         resourceId: id,
         method: 'POST',
         path: `/v1/sessions/${id}/abandon`,
         body: note ? { event_id: eventId, reason, note } : { event_id: eventId, reason },
       });
-      if (outcome.state === 'applied') {
-        void queryClient.invalidateQueries({ queryKey: key });
-        void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-      }
-      return outcome;
     },
-    [engine, id, queryClient, key],
+    [submit, id],
   );
-
-  const retry = useCallback(() => send({ id: uuidv7(), kind: 'resumed', payload: { v: 1 } }), [send]);
 
   return {
     query,
     view,
+    queued,
     jobId: query.data?.job_id ?? null,
-    queuedCount: queued.length,
     progress: view?.pending ? progress : [],
-    stream: wantStream ? streamStatus : ('idle' as const),
+    stream,
     send,
     decide,
     abandon,
-    retry,
   };
 }

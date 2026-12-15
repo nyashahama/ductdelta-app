@@ -1,32 +1,39 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button, color, Icon, PressableScale, space, Text } from '@/ui';
+import type { Tenant } from '@/api/schemas';
+import { useSignedIn } from '@/auth/session';
+import { commonText, mutationText, visitText } from '@/messages';
+import { Button, color, Icon, PressableScale, space, Text, touch } from '@/ui';
 import { quantityText, skipReasonLabels } from '@/ui/format';
 
 import type { Response, StepRecord } from './model';
 import { stepKindLook } from './StepCardView';
+import { VisitPhoto } from './VisitPhoto';
 
-export function responseText(response: Response | null): string {
+export function responseText(response: Response | null, system?: Tenant['unit_system']): string {
   if (!response) {
-    return 'No answer';
+    return visitText.noAnswer;
   }
   switch (response.kind) {
     case 'reading':
-      return quantityText(response.quantity);
+      return quantityText(response.quantity, system);
     case 'answer':
-      return [response.choice, response.text].filter(Boolean).join(' · ') || 'Answered';
+      return [response.choice, response.text].filter(Boolean).join(' · ') || visitText.answered;
     case 'skip':
-      return `Skipped: ${skipReasonLabels[response.reason as keyof typeof skipReasonLabels] ?? response.reason}`;
+      return visitText.skipped(skipReasonLabels[response.reason as keyof typeof skipReasonLabels] ?? response.reason);
     case 'photo':
-      return 'Photo added';
+      return visitText.photoAdded;
     case 'voice':
-      return response.text ? `“${response.text}”` : 'Voice answer';
+      return response.text ? `“${response.text}”` : mutationText.voiceAnswer;
   }
 }
 
 /** Earlier steps, newest first, with a way to correct the last answer. */
-export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepRecord[]; correctableSeq: number | null; onCorrect: () => void }) {
+export function StepHistory({ steps, correctableSeq, onCorrect }: {
+  steps: StepRecord[]; correctableSeq?: number | null; onCorrect?: () => void;
+}) {
+  const { tenant } = useSignedIn();
   const [open, setOpen] = useState(false);
   const answered = steps.filter((s) => s.response).reverse();
   if (answered.length === 0) {
@@ -36,11 +43,12 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepR
   return (
     <View style={styles.root} testID="step-history">
       <Text variant="kicker" tone="secondary" accessibilityRole="header">
-        Earlier steps
+        {visitText.earlierSteps}
       </Text>
       {shown.map((step) => {
         const look = stepKindLook[step.card.kind];
         const effective = step.correctedBy ?? step.response;
+        const previous = step.earlier.at(-1);
         return (
           <View key={step.card.seq} style={styles.row}>
             <View style={styles.number}>
@@ -49,29 +57,31 @@ export function StepHistory({ steps, correctableSeq, onCorrect }: { steps: StepR
               </Text>
             </View>
             <View style={styles.text}>
-              <Text variant="subhead" tone="secondary" numberOfLines={2}>
+              <Text variant="subhead" tone="secondary">
                 {step.card.title}
               </Text>
-              <View style={styles.answer}>
-                <Icon name={look.icon} size={16} tint={color.text.muted} />
-                <Text variant="bodyStrong" style={styles.flex}>
-                  {responseText(effective)}
-                </Text>
-              </View>
-              {step.correctedBy ? (
-                <Text variant="footnote" tone="muted" style={styles.struck}>
-                  {`Was ${responseText(step.response)}`}
+              {effective?.kind === 'photo' ? (
+                <VisitPhoto eventId={effective.eventId} kind="step" />
+              ) : <View style={styles.answer}>
+                <View style={styles.result}>
+                  <Icon name={look.icon} size={16} tint={color.text.muted} />
+                  <Text variant="bodyStrong" style={styles.value}>{responseText(effective, tenant.unit_system)}</Text>
+                </View>
+                {onCorrect && correctableSeq === step.card.seq ? <Button label={commonText.correct} variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
+              </View>}
+              {previous ? (
+                <Text variant="footnote" tone="secondary">
+                  {visitText.previous(responseText(previous, tenant.unit_system))}
                 </Text>
               ) : null}
             </View>
-            {correctableSeq === step.card.seq ? <Button label="Correct" variant="quiet" icon="pencil-outline" onPress={onCorrect} testID="correct-last" /> : null}
           </View>
         );
       })}
       {answered.length > 2 ? (
         <PressableScale onPress={() => setOpen((o) => !o)} accessibilityRole="button" style={styles.more}>
           <Text variant="subhead" tone="action" style={styles.bold}>
-            {open ? 'Show fewer' : `Show all ${answered.length} steps`}
+            {open ? commonText.showFewer : visitText.showSteps(answered.length)}
           </Text>
           <Icon name={open ? 'chevron-up' : 'chevron-down'} size={20} tint={color.action.primary} />
         </PressableScale>
@@ -85,9 +95,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start', paddingVertical: space.xs },
   number: { width: 28, height: 28, borderRadius: 14, backgroundColor: color.bg.sunken, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
   bold: { fontWeight: '700' },
-  text: { flex: 1, gap: 2 },
-  answer: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  flex: { flex: 1 },
-  struck: { textDecorationLine: 'line-through' },
-  more: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44 },
+  text: { flex: 1, minWidth: 0, gap: 2 },
+  answer: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: space.xs },
+  result: { flexDirection: 'row', alignItems: 'center', flexGrow: 1, maxWidth: '100%', gap: space.xs },
+  value: { flexShrink: 1, minWidth: 0 },
+  more: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: touch.min },
 });

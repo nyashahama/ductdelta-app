@@ -77,6 +77,29 @@ describe('enumerations', () => {
   });
 });
 
+describe('ended diagnoses on the workday and job', () => {
+  const time = '2026-12-12T11:20:03Z';
+  const job = { id: 'job', status: 'in_progress', opened_at: time, version: 1 };
+  const current = { id: 'next', job_id: job.id, status: 'active', created_at: time };
+  const links = { session: current, asset: null, fix_record_id: null, fix_record_ids: [] };
+  const prior = { id: 'first', job_id: job.id, ended_at: time, reason: 'idle_timeout' };
+
+  it('keeps the live diagnosis separate from older visits and accepts earlier servers', () => {
+    const details = { ...links, ended_diagnoses: [{ ...prior, note: 'do not copy' }] };
+    const expected = { ...job, ...links, ended_diagnoses: [prior] };
+    expect(s.JobDetailSchema.parse({ ...job, ...details })).toEqual(expected);
+    expect(s.WorkdayJobSchema.parse({ ...job, details })).toEqual(expected);
+    expect(s.JobDetailSchema.parse({ ...job, ...links })).toEqual({ ...job, ...links });
+    expect(s.WorkdayJobSchema.parse({ ...job, details: links })).toEqual({ ...job, ...links });
+  });
+
+  it.each([{ job_id: 'other' }, { id: current.id }, { id: '' }])('refuses a mismatched log %p', change => {
+    const details = { ...links, ended_diagnoses: [{ ...prior, ...change }] };
+    expect(s.JobDetailSchema.safeParse({ ...job, ...details }).success).toBe(false);
+    expect(s.WorkdayJobSchema.safeParse({ ...job, details }).success).toBe(false);
+  });
+});
+
 describe('response schemas', () => {
   const cases: [string, z.ZodObject][] = [
     ['User', s.UserSchema],
@@ -88,6 +111,7 @@ describe('response schemas', () => {
     ['Session', s.SessionSchema],
     ['Job', s.JobSchema],
     ['JobDetail', s.JobDetailSchema],
+    ['EndedDiagnosis', s.EndedDiagnosisSchema],
     ['Citation', s.CitationSchema],
     ['StepCard', s.StepCardSchema],
     ['StoredStepCard', s.StoredStepCardSchema],
@@ -95,9 +119,11 @@ describe('response schemas', () => {
     ['SessionPosition', s.SessionPositionSchema],
     ['StreamProgress', s.StreamProgressSchema],
     ['StreamError', s.StreamErrorSchema],
+    ['RepairConflict', s.RepairConflictSchema],
     ['FixRecord', s.FixRecordSchema],
     ['FixRecordDraft', s.FixRecordDraftSchema],
     ['AssetIdentification', s.AssetIdentificationSchema],
+    ['AssetHistoryEntry', s.AssetHistoryItemSchema],
     ['FaultCode', s.FaultCodeSchema],
     ['Part', s.PartSchema],
     ['PageHit', s.PageHitSchema],

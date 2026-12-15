@@ -2,19 +2,26 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/library"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
+	"github.com/nyashahama/ductdelta-app/internal/web"
 )
 
 type fixedQueryVector struct{}
@@ -80,6 +87,98 @@ func searchFixture(t testing.TB, pages int) (*library.Searcher, domain.TenantID,
 	tid, _ := domain.ParseTenantID(tenant)
 	mid, _ := domain.ParseEquipmentModelID(model)
 	return library.NewSearcher(store.NewSearchStore(pool), fixedQueryVector{}), tid, mid, pg
+}
+
+func TestLibraryModelFilterNeverSubstitutesASibling(t *testing.T) {
+	reader, tenant, model, _ := searchFixture(t, 3)
+	principal := auth.Principal{TenantID: tenant, UserID: domain.UserID(uuid.New()), Role: auth.Tech}
+	mux := web.NewMux(nil)
+	web.RegisterSearch(mux, &app.ManualSearch{Reader: reader}, func(*http.Request) (auth.Principal, error) { return principal, nil })
+	search := func(filter string) domain.SearchResult {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/v1/library/search?q=E33&kind=wiring"+filter, nil))
+		var result domain.SearchResult
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("search = %d %s", w.Code, w.Body)
+		}
+		return result
+	}
+	all := search("")
+	if all.EquipmentModelID != nil || len(all.Hits) != 2 || len(all.FaultCodes) != 2 {
+		t.Fatalf("unfiltered results = %+v", all)
+	}
+	for _, hit := range all.Hits {
+		if hit.Title == "Manual 2" {
+			t.Fatal("another company's document appeared in the library")
+		}
+	}
+	result := search("&equipment_model_id=" + model.String())
+	if result.EquipmentModelID == nil || *result.EquipmentModelID != model {
+		t.Errorf("wrong model returned: %v", result.EquipmentModelID)
+	}
+	if len(result.Hits) != 1 || result.Hits[0].Title != "Manual 0" || len(result.FaultCodes) != 1 || result.FaultCodes[0].Title != "Manual 0" {
+		t.Errorf("selected model results = %+v", result)
+	}
+	missing := search("&equipment_model_id=" + uuid.NewString())
+	if len(missing.Hits)+len(missing.FaultCodes)+len(missing.Parts) != 0 {
+		t.Errorf("unlinked model results = %+v", missing)
+	}
+}
+
+func TestLibraryLooksUpTheEntireCodeOrPartNumber(t *testing.T) {
+	reader, tenant, model, pg := searchFixture(t, 3)
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, pg.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	// These marks occur in the catalogue tables alone. A keyword hit in the
+	// page body cannot substitute for the code, meaning or part number.
+	_, err = conn.Exec(ctx, `INSERT INTO fault_codes(tenant_id,document_id,page_id,code,meaning)
+		SELECT tenant_id,document_id,id,c,'Synthetic code' FROM pages
+		CROSS JOIN unnest(ARRAY['7','E33.2','OFF','E33 CODE']) AS code(c) WHERE number=1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.Exec(ctx, `INSERT INTO parts(tenant_id,document_id,page_id,part_number,description)
+		SELECT tenant_id,document_id,id,n,'Synthetic part' FROM pages
+		CROSS JOIN unnest(ARRAY['003-420','ABC01','ABC01/2']) AS part(n) WHERE number=1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal := auth.Principal{TenantID: tenant, UserID: domain.UserID(uuid.New()), Role: auth.Tech}
+	service := app.ManualSearch{Reader: reader}
+	search := func(query string) domain.SearchResult {
+		t.Helper()
+		result, err := service.Search(ctx, principal, domain.SearchRequest{Query: query, EquipmentModelID: &model})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	for _, code := range []string{"7", "OFF", "E33.2", "E33 CODE"} {
+		result := search(strings.ToLower(code))
+		if len(result.FaultCodes) == 0 || result.FaultCodes[0].Code != code || result.FaultCodes[0].Title != "Manual 0" {
+			t.Errorf("code %q returned %+v", code, result.FaultCodes)
+		}
+	}
+	for _, number := range []string{"003-420", "ABC01/2"} {
+		result := search(number)
+		if len(result.Parts) == 0 || result.Parts[0].PartNumber != number || result.Parts[0].Title != "Manual 0" {
+			t.Errorf("part %q returned %+v", number, result.Parts)
+		}
+	}
+	if result := search("display shows E33"); len(result.FaultCodes) != 1 || result.FaultCodes[0].Code != "E33" {
+		t.Errorf("code in a symptom returned %+v", result.FaultCodes)
+	}
+	if result := search("E33.9"); len(result.FaultCodes) != 0 {
+		t.Error("the broken-up identifier matched a different fault")
+	}
+	if result := search("%"); len(result.FaultCodes)+len(result.Parts) != 0 {
+		t.Error("literal punctuation matched other codes")
+	}
 }
 
 func TestScopedHybridSearchFusesAndWidens(t *testing.T) {

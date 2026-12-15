@@ -172,6 +172,20 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 	web.RegisterSessions(mux, diagnosis, hub, func(*http.Request) (auth.Principal, error) { return principal, nil })
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
+	for _, tc := range []struct {
+		unit string
+		want int
+	}{
+		{uuidText(t, ctx, owner), http.StatusConflict},
+		{"00000000-0000-0000-0000-000000000000", http.StatusBadRequest},
+	} {
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(
+			fmt.Sprintf(`{"id":%q,"job_id":%q,"expected_asset_id":%q,"symptom":"Synthetic HTTP fault"}`, webID, webJob, tc.unit))))
+		if out.Code != tc.want {
+			t.Fatalf("stale unit started a diagnosis: status=%d, want %d, body=%s", out.Code, tc.want, out.Body.String())
+		}
+	}
 	post, err := server.Client().Post(server.URL+"/v1/sessions", "application/json",
 		strings.NewReader(fmt.Sprintf(`{"id":%q,"job_id":%q,"symptom":"Synthetic HTTP fault"}`, webID, webJob)))
 	if err != nil {
@@ -297,4 +311,98 @@ func watchCard(t *testing.T, url, cursor string, seq int) {
 		}
 	}
 	t.Fatalf("card %d missing from stream: %v", seq, body.Err())
+}
+
+func TestOfflineCorrectionTargetsTheOriginalEvent(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	session, _ := domain.ParseSessionID("01999724-7596-7707-8a20-fd53f31d5d06")
+	start, err := f.sessions.Start(ctx, f.tech, store.StartSession{ID: session, JobID: id, Symptom: "Rattle", Source: "typed"})
+	if err != nil || start.Lease == nil {
+		t.Fatalf("start: %v", err)
+	}
+	card := domain.StepCardPayload{PayloadVersion: domain.PayloadVersion{V: 1}, StepNumber: 1, Card: domain.StepCard{Kind: domain.StepAsk, Title: "Is the panel loose?"}}
+	if won, err := f.sessions.Publish(ctx, f.tech.TenantID, session, *start.Lease, card); err != nil || !won {
+		t.Fatalf("publish: %v", err)
+	}
+	add := func(rawID string, kind domain.EventKind, payload string) (store.SessionChange, error) {
+		t.Helper()
+		eid, err := domain.ParseEventID(rawID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.sessions.Append(ctx, f.tech, session, domain.Event{ID: eid, Kind: kind, Payload: json.RawMessage(payload)})
+	}
+	// A second device contributes a note before the recorded answer reaches the server.
+	note := "01999724-7596-7707-8a20-fd53f31d5d07"
+	answer := "01999724-7596-7707-8a20-fd53f31d5d08"
+	change := "01999724-7596-7707-8a20-fd53f31d5d09"
+	if _, err := add(note, domain.EventNote, `{"v":1,"text":"Additional observation"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := add(answer, domain.EventAnswer, `{"v":1,"for_card_seq":2,"text":"No"}`); err != nil {
+		t.Fatal(err)
+	}
+	correction := func(target string) string {
+		return fmt.Sprintf(`{"v":1,"corrects_event_id":"%s","replacement":{"v":1,"for_card_seq":2,"text":"Yes"}}`, target)
+	}
+	for _, wrong := range []string{note, change} {
+		if _, err := add(change, domain.EventCorrection, correction(wrong)); !errors.Is(err, domain.ErrInvalidTransition) {
+			t.Fatalf("correction against a note or unknown event: %v", err)
+		}
+	}
+	for i := range 2 {
+		updated, err := add(change, domain.EventCorrection, correction(answer))
+		if err != nil || updated.Created != (i == 0) || len(updated.Events) != 5 {
+			t.Fatalf("correction attempt %d: %v", i, err)
+		}
+		var stored domain.CorrectionPayload
+		if err := json.Unmarshal(updated.Events[4].Payload, &stored); err != nil || stored.CorrectsSeq != 4 {
+			t.Fatalf("expected correction of event 4, got %s: %v", updated.Events[4].Payload, err)
+		}
+	}
+
+	// Another device was editing the original answer while the first
+	// correction was in flight. Do not let a stale retry overwrite it.
+	next := "01999724-7596-7707-8a20-fd53f31d5d10"
+	guarded := func(expected string) string {
+		return fmt.Sprintf(`{"v":1,"corrects_seq":4,"expected_result_id":"%s","replacement":{"v":1,"for_card_seq":2,"text":"Checked twice"}}`, expected)
+	}
+	nextID, _ := domain.ParseEventID(next)
+	request := domain.Event{ID: nextID, Kind: domain.EventCorrection, Payload: json.RawMessage(guarded(change))}
+	if _, err := f.sessions.Append(ctx, f.lead, session, request); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("non-owner edited a result: %v", err)
+	}
+	if _, err := f.sessions.Append(ctx, f.other, session, request); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign tenant edited a result: %v", err)
+	}
+	for _, stale := range []string{answer, note, next} {
+		if _, err := add(next, domain.EventCorrection, guarded(stale)); !errors.Is(err, domain.ErrInvalidTransition) {
+			t.Fatalf("stale result overwrote a correction: %v", err)
+		}
+	}
+	current, err := add(next, domain.EventCorrection, guarded(change))
+	if err != nil || !current.Created || len(current.Events) != 6 || current.State.EffectiveFindings()[0].Text != "Checked twice" {
+		t.Fatalf("correction after review: events=%d, %v", len(current.Events), err)
+	}
+	// Offline clients may know only the event IDs. A second correction
+	// depends on the first, while both still target the same original.
+	final := "01999724-7596-7707-8a20-fd53f31d5d11"
+	offline := func(expected string) string {
+		return fmt.Sprintf(`{"v":1,"corrects_event_id":"%s","expected_result_id":"%s","replacement":{"v":1,"for_card_seq":2,"text":"Final"}}`, answer, expected)
+	}
+	if _, err := add(final, domain.EventCorrection, offline(change)); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("stale offline correction: %v", err)
+	}
+	if _, err := add(final, domain.EventCorrection, offline(next)); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := add(next, domain.EventCorrection, guarded(change))
+	if err != nil || replay.Created || len(replay.Events) != 7 || replay.State.EffectiveFindings()[0].Text != "Final" {
+		t.Fatalf("an accepted retry must leave the newer value intact: %v", err)
+	}
+	if _, err := add(next, domain.EventCorrection, guarded(answer)); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("changed precondition on a retry: %v", err)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/nyashahama/ductdelta-app/internal/domain"
@@ -49,6 +50,11 @@ func (s *Searcher) Search(ctx context.Context, tenant domain.TenantID, req Searc
 	parts := slices.DeleteFunc(partPattern.FindAllString(text, -1), func(s string) bool {
 		return !strings.ContainsAny(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") || !strings.ContainsAny(s, "0123456789")
 	})
+	// In the Library a single identifier is indivisible. E33.2 is not E33.
+	// The exact lookup also tries the entire query, including numeric codes.
+	if req.ManualLookup && !strings.ContainsFunc(text, unicode.IsSpace) {
+		faults, parts = nil, nil
+	}
 	var vec []float32
 	if s.embed != nil {
 		v, err := s.embed.Embed(ctx, req.Query, "query")

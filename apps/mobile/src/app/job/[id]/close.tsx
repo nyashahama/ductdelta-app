@@ -1,59 +1,58 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 
 import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput } from '@/api/schemas';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { emptyFix } from '@/features/fix/fixForm';
-import { jobView } from '@/features/jobs/jobView';
-import { useJob } from '@/features/jobs/queries';
+import { jobRepairContext } from '@/features/fix/repairDraftStore';
+import { useJobScreen } from '@/features/jobs/useJobScreen';
+import { commonText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
-import { useOutboxRows } from '@/offline/useOutbox';
-import { Loading } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
 /** UC18: close a job with a fix record and no diagnosis, online or off. */
 export default function CloseJob() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { engine } = useData();
-  const queryClient = useQueryClient();
-  const query = useJob(id);
-  const { rows, loaded } = useOutboxRows();
-  const view = id && loaded ? jobView(id, query.data, query.error, rows) : null;
-
-  if (!view) {
-    return <Loading label="Loading job" />;
-  }
+  const [submitting, setSubmitting] = useState(false);
+  const { view, blocked } = useJobScreen(id, submitting ? undefined : 'close');
+  if (!view) return blocked;
   const { job } = view;
-  const asset = job.asset ?? view.pendingAsset;
+  const asset = view.pendingAsset ?? job.asset;
+  const context = jobRepairContext(job, asset?.id ?? job.asset_id ?? null);
 
   async function submit(fix: FixRecordInput) {
     const mutation = uuidv7();
-    const outcome = await engine.submit({
+    setSubmitting(true);
+    // A refusal also has a saved receipt. Only a failed local write
+    // returns to the editor while the queue refreshes.
+    return engine.submit({
       id: mutation,
       resourceId: job.id,
       method: 'POST',
       path: `/v1/jobs/${job.id}/close`,
       idempotencyKey: mutation,
-      body: { fix_record: fix },
+      body: { expected_asset_id: context.assetId, expected_fix_count: context.fixCount, fix_record: fix },
+    }).catch((error: unknown) => {
+      setSubmitting(false);
+      throw error;
     });
-    if (outcome.state !== 'rejected') {
-      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-      void queryClient.invalidateQueries({ queryKey: ['job', job.id] });
-    }
-    return outcome;
   }
 
   return (
     <CloseOut
+      context={context}
       initial={emptyFix(asset?.refrigerant ?? null)}
       symptom={job.reported_fault ? 'optional' : 'required'}
-      symptomHint={job.reported_fault ? `Optional. Leave blank to use “${job.reported_fault}”.` : undefined}
+      symptomHint={job.reported_fault ? jobText.optionalSymptom(job.reported_fault) : undefined}
       unitName={equipmentName(asset)}
-      siteName={job.asset?.site_name}
+      serial={asset?.serial}
+      defaultSymptom={job.reported_fault}
+      siteName={asset?.site_name}
       externalRef={job.external_ref}
       accepted={false}
-      submitLabel="Close job"
+      submitLabel={commonText.closeJob}
       onSubmit={submit}
     />
   );

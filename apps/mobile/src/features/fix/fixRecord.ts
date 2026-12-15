@@ -1,9 +1,20 @@
-import type { FixRecord, FixRecordInput, User } from '@/api/schemas';
+import { FixRecordSchema, type FixRecord, type FixRecordInput, type User } from '@/api/schemas';
+import { commonText, repairText } from '@/messages';
 
 import { fixFromDraft, rowKey, toFixInput, type FixForm } from './fixForm';
 
-type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
+export type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
 export type FixPatch = Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>;
+
+// A 412 may include the current record even if the connection drops before a
+// refresh. Never copy a different visit's data into the report being edited.
+export function newerReport(original: FixRecord, response: unknown): FixRecord | undefined {
+  const parsed = FixRecordSchema.safeParse(response);
+  if (!parsed.success) return;
+  const next = parsed.data;
+  if (next.id === original.id && next.job_id === original.job_id && next.asset_id === original.asset_id
+    && (next.session_id ?? null) === (original.session_id ?? null) && next.version > original.version) return next;
+}
 
 export function canEditFix(record: EditAccess, user: Pick<User, 'id' | 'role'>, now = Date.now()): boolean {
   return user.role === 'lead' || user.role === 'admin'
@@ -26,6 +37,22 @@ export function fixFromRecord(record: Pick<FixRecord, 'root_cause' | 'action' | 
 export function toFixPatch(form: FixForm): FixPatch {
   const { root_cause, action, notes, fault_codes, parts_used, refrigerant } = toFixInput(form, { id: '', accepted: false });
   return { root_cause, action, notes, fault_codes, parts_used, refrigerant };
+}
+
+/** Preserve text as entered, including incomplete quantities that cannot
+ * be converted into a valid PATCH when another editor has already saved. */
+export function editSummary(form: FixForm): string {
+  const codes = [...form.fault_codes, form.pendingCode].filter(Boolean);
+  const fields = [
+    [commonText.confirmedCause, form.root_cause],
+    [commonText.completed, form.action],
+    [commonText.serviceNotes, form.notes],
+    [commonText.faultCodes, codes.join(', ')],
+    ...form.parts.map(part => [commonText.part, [part.part_number, part.description, part.quantity && repairText.qty(part.quantity)].filter(Boolean).join(' · ')]),
+    ...form.refrigerant.map(row => [commonText.refrigerant, [row.refrigerant, row.recovered && repairText.recovered(row.recovered),
+      row.charged && repairText.charged(row.charged)].filter(Boolean).join(' · ')]),
+  ];
+  return [repairText.unsavedEdits, ...fields.filter(([, value]) => value).map(field => field.join('\n'))].join('\n\n');
 }
 
 export function refForParts(parts: FixRecord['parts_used']): string {

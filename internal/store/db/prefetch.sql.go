@@ -11,13 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const prefetchAssetModel = `-- name: PrefetchAssetModel :one
+SELECT equipment_model_id FROM assets WHERE id = $1 FOR SHARE
+`
+
+func (q *Queries) PrefetchAssetModel(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, prefetchAssetModel, id)
+	var equipment_model_id pgtype.UUID
+	err := row.Scan(&equipment_model_id)
+	return equipment_model_id, err
+}
+
 const prefetchFaultCodes = `-- name: PrefetchFaultCodes :many
 SELECT f.id,f.code,f.meaning,f.probable_causes,p.id AS page_id,p.number,d.id AS document_id,d.title
 FROM fault_codes f JOIN pages p ON p.id=f.page_id JOIN documents d ON d.id=p.document_id
-WHERE p.status='done' AND d.status<>'failed' AND EXISTS(
- SELECT 1 FROM assets a JOIN document_models m ON a.equipment_model_id=m.equipment_model_id
- WHERE a.id=ANY($1::uuid[]) AND m.document_id=p.document_id
-) ORDER BY f.code,d.title,p.number,f.id
+WHERE p.status='done' AND d.status<>'failed' AND p.id=ANY($1::uuid[])
+ORDER BY f.code,d.title,p.number,f.id
 `
 
 type PrefetchFaultCodesRow struct {
@@ -31,8 +40,8 @@ type PrefetchFaultCodesRow struct {
 	Title          string
 }
 
-func (q *Queries) PrefetchFaultCodes(ctx context.Context, assetIds []pgtype.UUID) ([]PrefetchFaultCodesRow, error) {
-	rows, err := q.db.Query(ctx, prefetchFaultCodes, assetIds)
+func (q *Queries) PrefetchFaultCodes(ctx context.Context, pageIds []pgtype.UUID) ([]PrefetchFaultCodesRow, error) {
+	rows, err := q.db.Query(ctx, prefetchFaultCodes, pageIds)
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +108,51 @@ func (q *Queries) PrefetchManualPages(ctx context.Context, assetIds []pgtype.UUI
 			&i.Text,
 			&i.ImageKey,
 			&i.Warnings,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const prefetchParts = `-- name: PrefetchParts :many
+SELECT r.id,r.part_number,r.description,p.id AS page_id,p.number,d.id AS document_id,d.title
+FROM parts r JOIN pages p ON p.id=r.page_id JOIN documents d ON d.id=p.document_id
+WHERE p.status='done' AND d.status<>'failed' AND p.id=ANY($1::uuid[])
+ORDER BY r.part_number,d.title,p.number,r.id
+`
+
+type PrefetchPartsRow struct {
+	ID          pgtype.UUID
+	PartNumber  string
+	Description string
+	PageID      pgtype.UUID
+	Number      int32
+	DocumentID  pgtype.UUID
+	Title       string
+}
+
+func (q *Queries) PrefetchParts(ctx context.Context, pageIds []pgtype.UUID) ([]PrefetchPartsRow, error) {
+	rows, err := q.db.Query(ctx, prefetchParts, pageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PrefetchPartsRow
+	for rows.Next() {
+		var i PrefetchPartsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PartNumber,
+			&i.Description,
+			&i.PageID,
+			&i.Number,
+			&i.DocumentID,
+			&i.Title,
 		); err != nil {
 			return nil, err
 		}

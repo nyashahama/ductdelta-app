@@ -1,127 +1,135 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { getFixDraft } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
-import type { FixRecordInput } from '@/api/schemas';
+import type { FixRecordInput, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
+import { ReportUnit } from '@/features/fix/ReportUnit';
+import { EarlierRepair } from '@/features/fix/EarlierRepair';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { lastRepairReading } from '@/features/fix/RepairEvidence';
-import { emptyFix, fixFromDraft, rowKey, type FixForm } from '@/features/fix/fixForm';
-import { useJob } from '@/features/jobs/queries';
+import { emptyFix, fixFromAcceptedDraft } from '@/features/fix/fixForm';
 import { queuedEvents } from '@/features/session/events';
-import { deriveSession } from '@/features/session/model';
-import { useSessionQuery } from '@/features/session/useSessionLive';
+import { deriveSession, type SessionView } from '@/features/session/model';
+import { useVisitScreen } from '@/features/session/useVisitScreen';
+import { commonText, repairText, visitText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, Icon, Loading, space, Text } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 
 export default function CloseSession() {
-  const { id, manual: manualParam } = useLocalSearchParams<{ id: string; manual?: string }>();
+  const { id, manual: manualParam, priorJob } = useLocalSearchParams<{ id: string; manual?: string; priorJob?: string }>();
+  const [submitting, setSubmitting] = useState(false);
+  const { session, rows, job, blocked } = useVisitScreen(id, submitting ? 'receipt' : 'close');
+  if (blocked || !session.data || !job.data) return blocked ?? <Loading label={visitText.loading} />;
+  if (priorJob !== undefined) {
+    return <EarlierRepair key={JSON.stringify([id, priorJob, job.data.asset_id])} job={job.data} jobId={priorJob} visitId={id} />;
+  }
+  const { events, status } = session.data;
+  const view = deriveSession([...events, ...queuedEvents(rows, id, events)], status);
+  const acceptedOnServer = events.some(e => e.kind === 'conclusion_accepted' && e.payload.card_seq === view.conclusion?.cardSeq);
+  return <ReviewSession key={JSON.stringify([id, manualParam])} id={id} view={view} job={job.data} manualEntry={manualParam === '1'}
+    acceptedOnServer={acceptedOnServer} setSubmitting={setSubmitting} />;
+}
+
+function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmitting }: {
+  id: string; view: SessionView; job: JobDetail; manualEntry: boolean;
+  acceptedOnServer: boolean; setSubmitting: (value: boolean) => void;
+}) {
   const api = useApi();
   const { engine } = useData();
-  const queryClient = useQueryClient();
   const online = useOnline();
-  const { rows, loaded } = useOutboxRows();
-  const session = useSessionQuery(id);
-  const job = useJob(session.data?.job_id);
-  const [manual, setManual] = useState(manualParam === '1');
+  const [manual, setManual] = useState(manualEntry);
+  const proposal = manual ? null : view.conclusion?.cardSeq ?? null;
+  // Decide once on entry. Sync catching up must not replace an editable report
+  // with a loading screen and a new draft while the technician is typing.
+  const [draftFor] = useState(online && acceptedOnServer ? proposal : null);
+  const requestDraft = view.accepted && draftFor !== null && draftFor === proposal;
   const draft = useQuery({
-    queryKey: ['fix-draft', id],
-    enabled: online && !manual,
+    queryKey: ['fix-draft', id, proposal],
+    enabled: requestDraft,
+    networkMode: 'always',
     queryFn: () => getFixDraft(api, id),
     staleTime: Infinity,
     retry: 0,
   });
 
-  if (!session.data || !loaded || (online && !manual && draft.isPending)) {
-    return (
-      <View style={styles.drafting}>
-        <Loading label={session.data ? 'Drafting the fix record from your diagnosis…' : 'Loading diagnosis'} />
-        {session.data ? <Button label="Write it myself" variant="quiet" onPress={() => setManual(true)} /> : null}
-      </View>
-    );
-  }
+  const evidence = lastRepairReading(view);
+  const accepted = !manual && view.accepted;
+  const unitRefrigerant = job.asset?.refrigerant ?? null;
+  const unitName = equipmentName(job.asset);
 
-  const events = [...session.data.events, ...queuedEvents(rows, id, session.data.events)];
-  const view = deriveSession(events, session.data.status);
-  const accepted = events.some((e) => e.kind === 'conclusion_accepted');
-  const unitRefrigerant = job.data?.asset?.refrigerant ?? null;
-  const unitName = equipmentName(job.data?.asset);
-
-  let initial: FixForm = emptyFix(unitRefrigerant);
-  let intro: 'draft' | 'fallback' | 'conclusion' | 'blank' = 'blank';
-  if (draft.data && !manual) {
-    initial = fixFromDraft(draft.data.draft, unitRefrigerant);
-    intro = draft.data.fallback ? 'fallback' : 'draft';
-  } else if (view.conclusion && !manual) {
-    initial = {
-      ...emptyFix(unitRefrigerant),
-      root_cause: view.conclusion.cause,
-      action: view.conclusion.action,
-      parts: (view.conclusion.parts ?? []).map((p) => ({ key: rowKey(), part_number: p.part_number, description: p.description, quantity: '1' })),
-    };
-    intro = 'conclusion';
-  }
+  const suggestion = requestDraft ? draft.data : undefined;
+  const initial = accepted && view.conclusion
+    ? fixFromAcceptedDraft(view.conclusion, suggestion?.draft, unitRefrigerant)
+    : emptyFix(unitRefrigerant);
+  const intro = !accepted ? 'blank' : !suggestion ? 'conclusion' : suggestion.fallback ? 'fallback' : 'draft';
 
   async function submit(fix: FixRecordInput) {
     const mutation = uuidv7();
-    const outcome = await engine.submit({
+    setSubmitting(true);
+    // A refusal also has a saved receipt. Only a failed local write
+    // returns to the editor while the queue refreshes.
+    return engine.submit({
       id: mutation,
       resourceId: id,
       method: 'POST',
       path: `/v1/sessions/${id}/close`,
       idempotencyKey: mutation,
       body: { fix_record: fix },
+    }).catch((error: unknown) => {
+      setSubmitting(false);
+      throw error;
     });
-    if (outcome.state !== 'rejected') {
-      void queryClient.invalidateQueries({ queryKey: ['session', id] });
-      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-      if (session.data?.job_id) {
-        void queryClient.invalidateQueries({ queryKey: ['job', session.data.job_id] });
-      }
-    }
-    return outcome;
   }
 
   return (
     <CloseOut
+      context={{ kind: 'session', id, assetId: job.asset_id ?? null, proposal,
+        evidence: evidence && JSON.stringify([evidence.card.seq, evidence.quantity.value, evidence.quantity.unit]) }}
+      loadingInitial={requestDraft && draft.isPending && (
+        <View style={styles.drafting}>
+          <Loading label={repairText.drafting} />
+          <Button label={repairText.writeMyself} variant="quiet" onPress={() => setManual(true)} />
+        </View>
+      )}
       initial={initial}
       symptom="hidden"
       unitName={unitName}
-      siteName={job.data?.asset?.site_name}
-      externalRef={job.data?.external_ref}
-      evidence={lastRepairReading(view)}
+      serial={job.asset?.serial}
+      defaultSymptom={view.symptom?.trim() || job.reported_fault}
+      siteName={job.asset?.site_name}
+      externalRef={job.external_ref}
+      evidence={evidence}
       accepted={accepted}
-      submitLabel="Close & save report"
+      submitLabel={repairText.closeSaveReport}
       onSubmit={submit}
       intro={
         <View style={styles.intro}>
           <View style={styles.unit}>
             <Photo kind="unit" style={{ width: 52, height: 52, borderRadius: 14 }} />
             <View style={styles.flex}>
-              <Text variant="title3">{job.data?.asset?.site_name || unitName || 'This job'}</Text>
-              {unitName && job.data?.asset?.site_name && <Text variant="subhead" tone="secondary">{unitName}</Text>}
+              <Text variant="title3">{job.asset?.site_name || unitName || commonText.thisJob}</Text>
+              <ReportUnit name={job.asset?.site_name ? unitName : null} serial={job.asset?.serial} order={job.external_ref} />
             </View>
           </View>
-          {view.symptom && <Text variant="callout" tone="secondary">{view.symptom}</Text>}
           {intro === 'draft' && <View style={styles.unit}>
             <Icon name="creation" size={19} tint={color.action.primary} />
-            <Text variant="smallStrong" tone="action" style={styles.flex}>Drafted from your diagnosis. Check before saving.</Text>
+            <Text variant="smallStrong" tone="action" style={styles.flex}>{repairText.checkDraft}</Text>
           </View>}
           {intro === 'fallback' ? (
-            <Banner tone="unverified" title="The assistant could not draft this">
-              Filled in from the accepted conclusion where possible. Check it carefully.
+            <Banner tone="unverified" title={repairText.assistantFailed}>
+              {repairText.acceptedFallback}
             </Banner>
           ) : null}
           {intro === 'conclusion' ? (
-            <Banner tone="info" title="Filled in from the conclusion">
-              Offline, so DuctDelta used the conclusion you saw. Check it before closing.
+            <Banner tone="info" title={repairText.fromConclusion}>
+              {repairText.checkWork}
             </Banner>
           ) : null}
         </View>

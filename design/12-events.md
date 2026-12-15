@@ -33,12 +33,12 @@ since events are never rewritten).
 | `reading` | tech | `for_card_seq`, `quantity{value,unit}`, `confirmed_out_of_range` | `for_card_seq` is the awaited card and its kind is `test`; unit compatible with `expected.unit` | `POST …/events` |
 | `answer` | tech | `for_card_seq`, `choice?`, `text?` (one required) | Awaited card of kind `ask` or `inspect`; `choice` must be one of the card's `choices` when it has them | `POST …/events` |
 | `skip` | tech | `for_card_seq`, `reason`, `note?` | Awaited card of any kind except `conclude` | `POST …/events` |
-| `correction` | tech | `corrects_seq`, `replacement` (a reading or answer payload) | `corrects_seq` is a `reading` or `answer` in this session; replacement type matches; session `active` or `concluded` (a correction after conclusion reopens it to `active`) | `POST …/events` |
+| `correction` | tech | `corrects_seq`, `replacement` (a reading or answer payload). An offline request can supply `corrects_event_id` in place of `corrects_seq`. Resolve it under the session lock to an original reading or answer. Resolve optional `expected_result_id` to `expected_result_seq` in the same session before deduplication and storage. | `corrects_seq` is a `reading` or `answer` in this session; replacement type matches; session `active` or `concluded` (a correction after conclusion reopens it to `active`) | `POST …/events` |
 | `feedback` | tech | `for_card_seq`, `reason`, `note?`, `request_alternative` | `for_card_seq` is a `step_card` in this session; session `active` or `concluded` (if `request_alternative` is true while `concluded`, reopens to `active`) | `POST …/events` |
 | `note` | tech | `text` | Any status except `closed`, `abandoned` | `POST …/events` |
 | `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `source_refs[]?`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
 | `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event or newer attempt | Brain |
-| `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded` | `POST …/conclusion` |
+| `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded`. Mobile sends its `card_seq` to prevent a queued decision applying to a new proposal. Older clients can omit it | `POST …/conclusion` |
 | `conclusion_rejected` | tech | `card_seq`, `reason` | Same | `POST …/conclusion` |
 | `error` | system | `for_seq`, `code` (`brain_unavailable`, `budget_exceeded`, `invalid_card`, `internal`), `message` | Generation failed after retries | Brain / sweeper |
 | `abandoned` | tech or system | `reason` (`fixed_without_app`, `wrong_asset`, `escalated`, `idle_timeout`, `other`), `note?` | Status `active` or `concluded` | `POST …/abandon`, idle sweep (7 days) |
@@ -93,7 +93,10 @@ Folding rules, in `seq` order:
 3. `reading`, `answer`, `skip` append to `findings` and clear `awaiting`.
 4. `correction` marks the effective finding `corrected_by_seq` and appends the
    replacement as a new finding. For repeated corrections to the same original
-   answer, only the latest replacement is effective. A correction clears
+   answer, only the latest replacement is effective. When an expected result
+   is supplied, a new correction must name the currently effective finding.
+   Return 409 for a stale edit. A retry of a previously accepted event with
+   the same input still succeeds without applying it again. A correction clears
    `awaiting` and any `conclusion`, and sets status to `active`.
 5. `feedback` with `request_alternative = true` clears `awaiting` and `conclusion` and
    returns `status = active` if it was `concluded`; with `request_alternative = false`
@@ -129,6 +132,12 @@ map to messages in `seq` order and are never rewritten:
 | `conclusion_rejected` | User message: "The technician rejected that conclusion: <reason>. Continue diagnosing." |
 | `resumed` | Nothing; the pending turn is simply retried |
 | `superseded_card`, `error`, `abandoned`, `conclusion_accepted` | Not sent |
+
+Results carry the originating card’s `step_number` and the result’s session-local
+`event_seq`. A correction names the original result in `corrects_seq` and uses
+that result’s step number, even if another question is open. Use only the last
+replacement for each original. A correction supplies no answer to another check.
+These labels go into model input only. Stored events and earlier messages stay intact.
 
 Consecutive technician events share one user message. Their text and photos stay in
 event order. The frozen asset context has its own block before the first observation.

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -30,6 +31,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/providers/embed"
 	"github.com/nyashahama/ductdelta-app/internal/store"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
@@ -68,7 +70,8 @@ func TestMobileFieldFlow(t *testing.T) {
 	day := seedFieldDay(ctx, t, owner, tenant.String())
 
 	objects := &memoryObjects{items: map[string]storedObject{}}
-	model := httptest.NewServer(&scriptedModel{day: day})
+	assistant := &scriptedModel{day: day}
+	model := httptest.NewServer(assistant)
 	defer model.Close()
 	// One origin serves the app, the API and the object store, so the page can
 	// be cross-origin isolated for SQLite's WebAssembly worker.
@@ -86,7 +89,32 @@ func TestMobileFieldFlow(t *testing.T) {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.FlushInterval = -1
 	mux.Handle("/v1/", proxy)
+	// Exercise the separate web sign-in when a manager follows the
+	// manual upload link. Never let the mobile fallback answer these.
+	mux.Handle("/admin/", proxy)
+	mux.Handle("/app/", proxy)
+	mux.Handle("/static/", proxy)
+	mux.Handle("/assets/library.css", proxy)
 	mux.Handle("/fixture/", http.StripPrefix("/fixture/", objects))
+	// Reproduce the state after the daily sweep while the phone is offline.
+	// Only unclaimed photos in this disposable field day are eligible.
+	mux.HandleFunc("POST /__e2e/expire-photo", func(w http.ResponseWriter, r *http.Request) {
+		key := r.URL.Query().Get("key")
+		tag, err := owner.Exec(r.Context(), `DELETE FROM uploads
+			WHERE tenant_id=$1 AND key=$2 AND kind='photo' AND referenced_at IS NULL`, tenant.String(), key)
+		if err != nil || tag.RowsAffected() != 1 {
+			http.Error(w, "expected one unclaimed field photo", http.StatusConflict)
+			return
+		}
+		objects.mu.Lock()
+		delete(objects.items, key) // StripPrefix removed the entire /fixture/ path prefix.
+		objects.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /__e2e/assistant", func(w http.ResponseWriter, r *http.Request) {
+		assistant.down.Store(r.URL.Query().Get("down") == "1")
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /__e2e/code", func(w http.ResponseWriter, r *http.Request) {
 		var sealed string
 		err := owner.QueryRow(r.Context(), `SELECT args->'vars'->>'SealedCode' FROM river.river_job
@@ -139,6 +167,7 @@ type fieldDay struct {
 	Document      string        `json:"document"`
 	DocumentTitle string        `json:"document_title"`
 	Pages         []fixturePage `json:"pages"`
+	UploadPDF     []byte        `json:"upload_pdf"`
 }
 
 func (d fieldDay) page(number int) string {
@@ -155,7 +184,7 @@ func newID() string { return uuid.Must(uuid.NewV7()).String() }
 func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant string) fieldDay {
 	t.Helper()
 	day := fieldDay{TechEmail: "alex@example.test", DiagnoseJob: newID(), IdentifyJob: newID(), CancelJob: newID(),
-		Asset: newID(), Document: newID(), DocumentTitle: "AR-48 Service Manual"}
+		Asset: newID(), Document: newID(), DocumentTitle: "AR-48 Service Manual", UploadPDF: testkit.SyntheticManual()}
 	tech, admin, manufacturer, model := newID(), "", newID(), newID()
 	harbor, maple := newID(), newID()
 	day.Pages = []fixturePage{
@@ -164,13 +193,13 @@ func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant str
 		{Number: 2, Title: "Outdoor fan motor checks", Kind: "procedure",
 			Text: "If the outdoor fan does not start while the compressor runs, check the fan side of the dual run capacitor first. With power off, spin the fan blade by hand. It should turn freely and coast. Replace a stiff or seized motor with part MTR-1081. Fan motor windings: common to run 9 to 12 ohms."},
 		{Number: 3, Title: "Fault codes", Kind: "fault_table",
-			Text: "E4 Low pressure lockout: the low pressure switch opened three times within one hour. E7 Outdoor fan overload: high head pressure while the fan is commanded on. E9 Indoor airflow fault: blower proving switch did not close."},
+			Text: "E4 Low pressure lockout: the low pressure switch opened three times within one hour. E7 Outdoor fan overload: high head pressure while the fan is commanded on. E9 Indoor airflow fault: blower proving switch did not close. 7 Inlet sensor fault."},
 		{Number: 4, Title: "Capacitor testing", Kind: "procedure", Warnings: []string{"Discharge the capacitor before touching its terminals."},
 			Text: "Dual run capacitor 45/5 µF 440 VAC. Discharge the capacitor, remove the wires and measure each section on the capacitance range. HERM to C: 45 µF plus or minus 6 percent. FAN to C: 5 µF plus or minus 6 percent, 4.7 to 5.3 µF. Replace the capacitor, part CAP-4505, if either section reads outside its range."},
 		{Number: 5, Title: "Outdoor section wiring", Kind: "wiring",
 			Text: "Outdoor section wiring. Contactor CC1 L1 and L2 feed compressor terminals C and R. Capacitor HERM to compressor S, FAN to fan motor brown, C to contactor T2. Fan motor black to contactor T1."},
 		{Number: 6, Title: "Parts list", Kind: "parts",
-			Text: "CAP-4505 dual run capacitor 45/5 µF 440 VAC. MTR-1081 outdoor fan motor 1/4 HP 825 RPM. CTR-2030 contactor 2 pole 30 A 24 V coil. LPS-0042 low pressure switch."},
+			Text: "CAP-4505 dual run capacitor 45/5 µF 440 VAC. MTR-1081 outdoor fan motor 1/4 HP 825 RPM. CTR-2030 contactor 2 pole 30 A 24 V coil. LPS-0042 low pressure switch. 003-420 inlet sensor."},
 	}
 	for i := range day.Pages {
 		if day.Pages[i].Warnings == nil {
@@ -193,6 +222,9 @@ func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant str
 			{"INSERT INTO manufacturers(id,name) VALUES($1,'Aurora Comfort')", []any{manufacturer}},
 			{"INSERT INTO equipment_models(id,manufacturer_id,family,model_pattern,kind) VALUES($1,$2,'AR-48','AR-48','rooftop')", []any{model, manufacturer}},
 			{"INSERT INTO sites(id,tenant_id,name,address) VALUES($1,$2,'Harbor View Dental','1200 Harbor Way'),($3,$2,'Maple Street Bakery','48 Maple Street')", []any{harbor, tenant, maple}},
+			// The target site is outside the first page of an established contractor's directory.
+			{`INSERT INTO sites(id,tenant_id,name)
+			  SELECT uuidv7(),$1,'Synthetic office ' || n FROM generate_series(1,53) AS n`, []any{tenant}},
 			{`INSERT INTO assets(id,tenant_id,site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,voltage,installed_on)
 			  VALUES($1,$2,$3,$4,'Aurora Comfort','AR-48TC','AC2291047','R-454B','208-230/1/60','2021-04-12')`, []any{day.Asset, tenant, harbor, model}},
 			// Two earlier visits give the unit a service history.
@@ -231,6 +263,7 @@ func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant str
 				sql  string
 				args []any
 			}{`INSERT INTO fault_codes(tenant_id,document_id,page_id,code,meaning,probable_causes) VALUES
+			    ($1,$2,$3,'7','Inlet sensor fault',ARRAY['Sensor connection']),
 			    ($1,$2,$3,'E4','Low pressure lockout',ARRAY['Low refrigerant charge','Restricted metering device']),
 			    ($1,$2,$3,'E7','Outdoor fan overload',ARRAY['Failed fan capacitor','Seized fan motor']),
 			    ($1,$2,$3,'E9','Indoor airflow fault',ARRAY['Blocked filter','Failed blower motor'])`, []any{tenant, day.Document, day.page(3)}},
@@ -238,6 +271,7 @@ func seedFieldDay(ctx context.Context, t *testing.T, owner *pgx.Conn, tenant str
 				sql  string
 				args []any
 			}{`INSERT INTO parts(tenant_id,document_id,page_id,part_number,description) VALUES
+			    ($1,$2,$3,'003-420','Inlet sensor'),
 			    ($1,$2,$3,'CAP-4505','Dual run capacitor 45/5 µF 440 VAC'),
 			    ($1,$2,$3,'MTR-1081','Outdoor fan motor 1/4 HP 825 RPM'),
 			    ($1,$2,$3,'CTR-2030','Contactor 2 pole 30 A')`, []any{tenant, day.Document, day.page(6)}},
@@ -374,6 +408,7 @@ func (m *memoryObjects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type scriptedModel struct {
 	day   fieldDay
 	tools atomic.Int64
+	down  atomic.Bool
 }
 
 type modelRequest struct {
@@ -461,25 +496,55 @@ type streamBlock struct {
 	text  string
 }
 
+// The field scenario has one meter reading and one fan check. Follow the
+// technician's results in order, including corrections after a new card.
+type fieldObservations struct {
+	reading *float64
+	answer  string
+}
+
+func (f *fieldObservations) observe(text string) {
+	kind, data, ok := strings.Cut(text, ": ")
+	if !ok || (kind != "reading" && kind != "answer" && kind != "correction") {
+		return
+	}
+	raw := json.RawMessage(data)
+	if kind == "correction" {
+		var correction domain.CorrectionPayload
+		if json.Unmarshal(raw, &correction) != nil {
+			return
+		}
+		raw = correction.Replacement
+	}
+	var result struct {
+		Quantity *domain.Quantity `json:"quantity"`
+		Choice   string           `json:"choice"`
+		Text     string           `json:"text"`
+	}
+	if json.Unmarshal(raw, &result) != nil {
+		return
+	}
+	if result.Quantity != nil {
+		f.reading = &result.Quantity.Value
+	} else {
+		f.answer = cmp.Or(result.Choice, result.Text)
+	}
+}
+
 func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRequest) {
-	cards, toolResults, reading := 0, false, math.NaN()
+	if m.down.Load() {
+		http.Error(w, "Test assistant unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var results fieldObservations
+	toolResults := false
 	for i, message := range req.Messages {
 		for _, block := range message.Content {
-			if message.Role == "assistant" && block.Type == "text" {
-				cards++
-			}
 			if i == len(req.Messages)-1 && block.Type == "tool_result" {
 				toolResults = true
 			}
-			if message.Role == "user" && strings.HasPrefix(block.Text, "reading: ") {
-				var event struct {
-					Quantity struct {
-						Value float64 `json:"value"`
-					} `json:"quantity"`
-				}
-				if json.Unmarshal([]byte(strings.TrimPrefix(block.Text, "reading: ")), &event) == nil {
-					reading = event.Quantity.Value
-				}
+			if message.Role == "user" && block.Type == "text" {
+				results.observe(block.Text)
 			}
 		}
 	}
@@ -487,7 +552,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 	if len(req.Tools) > 0 && !toolResults {
 		pause(r, 700*time.Millisecond)
 		blocks := []streamBlock{{tool: "read_pages", input: map[string]any{"page_ids": []string{capacitor, fan}, "include_images": false}}}
-		if cards == 0 {
+		if results.reading == nil {
 			blocks = append([]streamBlock{{tool: "search_manual", input: map[string]any{"query": "outdoor fan does not start capacitor"}}}, blocks...)
 		}
 		m.write(w, req.Model, blocks, "tool_use")
@@ -503,7 +568,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 	}
 	var card map[string]any
 	switch {
-	case cards == 0:
+	case results.reading == nil:
 		card = map[string]any{
 			"kind": "test", "title": "Measure the fan side of the run capacitor",
 			"instruction": "Turn off power at the disconnect and discharge the capacitor. Remove the FAN wire and measure FAN to C on the capacitance range.",
@@ -512,7 +577,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"citations":   cite(capacitor, "The fan section is rated 5 µF, 4.7 to 5.3 µF in range."),
 			"hypotheses":  hypotheses,
 		}
-	case cards == 1:
+	case results.answer == "":
 		card = map[string]any{
 			"kind": "ask", "title": "Does the fan blade spin freely by hand?",
 			"instruction": "With power still off, give the fan blade a firm spin. A healthy motor turns freely and coasts.",
@@ -521,7 +586,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"citations":   cite(fan, "A healthy fan turns freely and coasts when spun by hand."),
 			"hypotheses":  hypotheses,
 		}
-	case !math.IsNaN(reading) && reading < 4.7:
+	case *results.reading < 4.7 && results.answer == "Spins freely":
 		card = map[string]any{
 			"kind": "conclude", "title": "Replace the dual run capacitor",
 			"instruction": "The fan section of the capacitor is below its rated range, and the fan turns freely, so the motor is not seized.",
@@ -529,12 +594,12 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"citations":   cite(capacitor, "Replace the capacitor if either section reads outside its range."),
 			"hypotheses":  []map[string]any{{"cause": "Failed fan run capacitor", "likelihood": 0.88}, {"cause": "Open fan motor winding", "likelihood": 0.08}},
 			"conclusion": map[string]any{
-				"cause":  fmt.Sprintf("Failed fan run capacitor: the fan section reads %s µF against a 5 µF rating.", strconv.FormatFloat(reading, 'f', -1, 64)),
+				"cause":  fmt.Sprintf("Failed fan run capacitor: the fan section reads %s µF against a 5 µF rating.", strconv.FormatFloat(*results.reading, 'f', -1, 64)),
 				"action": "Replace the 45/5 µF dual run capacitor, then confirm the outdoor fan starts with the compressor.", "confidence": 0.88,
 				"parts": []map[string]any{{"part_number": "CAP-4505", "description": "Dual run capacitor 45/5 µF 440 VAC"}},
 			},
 		}
-	default:
+	case *results.reading >= 4.7 && *results.reading <= 5.3 && results.answer == "Stiff or seized":
 		card = map[string]any{
 			"kind": "conclude", "title": "Replace the outdoor fan motor",
 			"instruction": "The capacitor reads in range, so the motor is the likely fault.",
@@ -545,6 +610,13 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 				"cause": "Outdoor fan motor has failed.", "action": "Replace the outdoor fan motor and confirm it runs at rated current.", "confidence": 0.7,
 				"parts": []map[string]any{{"part_number": "MTR-1081", "description": "Outdoor fan motor 1/4 HP 825 RPM"}},
 			},
+		}
+	default:
+		card = map[string]any{
+			"kind": "ask", "title": "Review the findings with the lead technician",
+			"instruction": "These checks do not establish a cause. Ask for a second assessment.",
+			"choices":     []string{"Contact lead", "Record my own finding"},
+			"safety":      []string{}, "citations": []string{}, "hypotheses": hypotheses,
 		}
 	}
 	text, _ := json.Marshal(card)

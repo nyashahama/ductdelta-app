@@ -240,6 +240,15 @@ func TestLegacySessionFreezesAvailableContextOnFirstGeneration(t *testing.T) {
 	if err != nil || after.PromptContext != got[0].PromptContext {
 		t.Fatalf("legacy context changed = %t, error = %v", after.PromptContext != got[0].PromptContext, err)
 	}
+	// This snapshot describes the first generation, not the original unit.
+	runSQL(t, ctx, db, "UPDATE sessions SET last_activity_at=now()-interval '8 days' WHERE id=$1", f.session)
+	if err := sessions.AbandonIdle(ctx, tenant, id); err != nil {
+		t.Fatal(err)
+	}
+	ended, err := sessions.Get(ctx, auth.Principal{TenantID: tenant, UserID: user, Role: auth.Tech}, id)
+	if err != nil || ended.Status != domain.SessionAbandoned || ended.EquipmentAtStart != nil {
+		t.Fatalf("legacy diagnosis returned equipment at start = %+v, error = %v", ended.EquipmentAtStart, err)
+	}
 	if err := store.WithTenantTx(ctx, pool, foreign.tenant, func(tx pgx.Tx) error {
 		var count int
 		var change bool

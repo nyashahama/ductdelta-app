@@ -1,9 +1,11 @@
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { Quantity, StoredStepCard } from '@/api/schemas';
+import { useSignedIn } from '@/auth/session';
+import { draftText, readingText } from '@/messages';
 import { color, Icon, Text } from '@/ui';
 
-import { formatNumber, readingGauge, readingInputText, unitLabel } from './units';
+import { expectedIn, formatNumber, gaugeMark, preferredUnit, readingGauge, readingInputText, unitLabel } from './units';
 
 const dial = {
   aqua: '#91F5D0',
@@ -12,6 +14,14 @@ const dial = {
   steel: '#CAD7F1',
   orange: '#FF6B29',
 };
+
+/** Reserve space for the unit. Tracking must shrink with the numerals,
+ * or a long series of zeroes runs together. */
+export function readoutStyle(value: string, space: number, maxSize: number, fontScale: number) {
+  const fit = space / Math.max(1, value.length * 0.67);
+  const fontSize = Math.min(maxSize, Math.max(14, fit) / fontScale);
+  return { fontSize, letterSpacing: -fontSize * 0.035 };
+}
 
 export function rangeText(expected: NonNullable<StoredStepCard['expected']>) {
   const range = expected.tolerance === undefined
@@ -37,7 +47,7 @@ function CompactScale({ gauge }: { gauge: NonNullable<ReturnType<typeof readingG
       <View style={styles.meta}>
         {Array.from({ length: 6 }, (_, i) => (
           <Text key={i} maxFontSizeMultiplier={1} variant="footnote" style={styles.light}>
-            {formatNumber(minimum + (maximum - minimum) * i / 5)}
+            {gaugeMark(minimum + (maximum - minimum) * i / 5)}
           </Text>
         ))}
       </View>
@@ -45,10 +55,10 @@ function CompactScale({ gauge }: { gauge: NonNullable<ReturnType<typeof readingG
   );
 }
 
-export function ReadingInstrument({ card, reading, online, saved, previous }: {
+export function ReadingInstrument({ card, reading, draft, saved, previous }: {
   card: StoredStepCard;
   reading: Quantity | null;
-  online: boolean;
+  draft?: { text: string; unit: Quantity['unit'] } | null;
   saved: boolean;
   previous?: string;
 }) {
@@ -56,31 +66,34 @@ export function ReadingInstrument({ card, reading, online, saved, previous }: {
   const compact = width <= 340 || height < 720 || fontScale > 1.3;
   const size = Math.min(354, width - 40);
   const scale = size / 354;
-  const gauge = readingGauge(card.expected, reading);
+  const { tenant } = useSignedIn();
+  const target = card.expected && preferredUnit(card.expected.unit, tenant.unit_system);
+  const unit = draft?.unit ?? reading?.unit;
+  const gauge = readingGauge(card.expected, reading, unit ?? target ?? undefined);
   const point = (fraction: number, radius: number) => {
     const angle = Math.PI * (1 + fraction);
     return { x: size / 2 + Math.cos(angle) * radius * scale, y: (188 + Math.sin(angle) * radius) * scale };
   };
   const marker = gauge && gauge.marker !== null ? point(gauge.marker, 173) : null;
-  const value = reading ? readingInputText(reading.value) : '—';
-  const status = previous ? `Was ${previous}` : !online ? 'On phone' : saved ? 'Draft saved' : null;
+  const value = draft?.text ?? (reading ? readingInputText(reading.value) : '—');
+  const unitSpace = unit ? 12 * unitLabel(unit).length * fontScale + 12 : 0;
+  const status = previous ? readingText.was(previous) : saved ? draftText.savedShort : null;
 
   return (
     <View style={[styles.root, compact && styles.compact]} testID="step-card">
       <View style={styles.meta}>
-        <Text style={styles.code} chrome>{`${String(card.step_number).padStart(2, '0')}    /    ${online ? 'TEST' : 'OFFLINE'}`}</Text>
-        {status ? <View style={styles.inline}><Icon name="check-all" tint={dial.aqua} size={18} /><Text variant="subhead" style={styles.status}>{status}</Text></View> : null}
+        <Text style={styles.code} chrome>{readingText.testCode(card.step_number)}</Text>
+        {status ? <View style={[styles.inline, { maxWidth: '100%' }]}><Icon name="check-all" tint={dial.aqua} size={18} /><Text variant="subhead" style={styles.status}>{status}</Text></View> : null}
       </View>
       <Text variant="title1" align="center" tone="inverse" accessibilityRole="header" testID="step-title" style={[styles.title, compact && { fontSize: 24, lineHeight: 29 }]}>{card.title}</Text>
       {compact ? <>
         <View style={[styles.inline, { justifyContent: 'center' }]}>
           <Text variant="display2" tone="inverse" testID="instrument-value" numberOfLines={1} adjustsFontSizeToFit
-            style={[styles.value, { fontSize: Math.min(60, 285 / value.length) }]}>{value}</Text>
-          {reading && <Text variant="headline" style={styles.light}>{unitLabel(reading.unit)}</Text>}
+            style={[styles.value, readoutStyle(value, width - 32 - unitSpace, 60, fontScale)]}>{value}</Text>
+          {unit && <Text variant="headline" style={styles.light}>{unitLabel(unit)}</Text>}
         </View>
         {gauge && <CompactScale gauge={gauge} />}
-        {gauge?.status && <Text variant="smallStrong" tone="inverse" align="center">{gauge.status}</Text>}
-      </> : <View style={{ width: size, height: (gauge ? 218 : 104) * scale, alignSelf: 'center' }}>
+      </> : <View style={{ width: size, minHeight: (gauge ? 204 : 104) * scale, alignSelf: 'center' }}>
         {gauge ? (
           <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
             {Array.from({ length: 101 }, (_, index) => {
@@ -96,20 +109,23 @@ export function ReadingInstrument({ card, reading, online, saved, previous }: {
             })}
             {Array.from({ length: 6 }, (_, index) => {
               const { x, y } = point(index / 5, 120);
-              return <Text key={index} style={[styles.axis, { left: x - 27, top: y - 9 }]} maxFontSizeMultiplier={1}>{formatNumber(gauge.minimum + (gauge.maximum - gauge.minimum) * index / 5)}</Text>;
+              return <Text key={index} style={[styles.axis, { left: x - 27, top: y - 9 }]} maxFontSizeMultiplier={1}>{gaugeMark(gauge.minimum + (gauge.maximum - gauge.minimum) * index / 5)}</Text>;
             })}
             {marker ? <View style={[styles.marker, { left: marker.x - 7, top: marker.y - 7, backgroundColor: gauge.outside ? dial.orange : dial.aqua }]} /> : null}
           </View>
         ) : null}
-        <View style={[styles.amount, { top: (gauge ? 103 : 8) * scale }]}>
+        <View style={[styles.amount, { paddingTop: (gauge ? 103 : 8) * scale }]}>
           <View style={styles.inline}>
-            <Text variant="display2" tone="inverse" testID="instrument-value" numberOfLines={1} style={[styles.value, { fontSize: Math.min(78 * scale, 245 / Math.max(1, value.length) / fontScale), lineHeight: 84 * scale }]}>{value}</Text>
-            {reading ? <Text variant="headline" style={styles.light}>{unitLabel(reading.unit)}</Text> : null}
+            <Text variant="display2" tone="inverse" testID="instrument-value" numberOfLines={1} adjustsFontSizeToFit
+              style={[styles.value, readoutStyle(value, size - 136 - unitSpace, 78 * scale, fontScale), { lineHeight: 84 * scale }]}>{value}</Text>
+            {unit ? <Text variant="headline" style={styles.light}>{unitLabel(unit)}</Text> : null}
           </View>
-          {gauge?.status ? <Text variant="subhead" tone="inverse" align="center" style={styles.bold}>{gauge.status}</Text> : null}
         </View>
       </View>}
-      {card.expected ? <View style={[styles.inline, styles.expected]}><View style={styles.dot} /><Text variant="subhead" style={styles.light}>{`Expected ${rangeText(card.expected)}`}</Text></View> : null}
+      {gauge?.status ? (
+        <Text variant="smallStrong" tone="inverse" align="center" accessibilityLabel={gauge.detail ?? undefined}>{gauge.status}</Text>
+      ) : null}
+      {gauge ? <View style={[styles.inline, styles.expected]}><View style={styles.dot} /><Text variant="subhead" style={styles.light}>{readingText.expectedValue(rangeText(gauge.expected))}</Text></View> : null}
     </View>
   );
 }
@@ -119,27 +135,28 @@ const styles = StyleSheet.create({
   rail: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', height: 36 },
   pointer: { position: 'absolute', bottom: -2, height: 38, width: 5, marginLeft: -2, borderRadius: 3 },
   root: { gap: 12, paddingHorizontal: 24, paddingBottom: 27 },
-  meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 30 },
-  code: { fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55, color: dial.ghost, flexShrink: 1 },
+  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 4, minHeight: 30 },
+  code: { fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55, color: dial.ghost },
   status: { fontFamily: 'Geist-600', color: dial.aqua, flexShrink: 1 },
   title: { fontSize: 30, lineHeight: 35, letterSpacing: -1.25 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   tick: { position: 'absolute', borderRadius: 2 },
   axis: { position: 'absolute', color: dial.ghost, fontFamily: 'Geist-500', fontSize: 13, lineHeight: 18, textAlign: 'center', width: 54 },
   marker: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
-  amount: { position: 'absolute', left: 40, right: 40, alignItems: 'center', gap: 0 },
-  value: { fontFamily: 'Geist-600', letterSpacing: -4, flexShrink: 1 },
+  amount: { paddingHorizontal: 40, alignItems: 'center' },
+  value: { fontFamily: 'Geist-600', flexShrink: 1 },
   light: { color: dial.ghost, fontFamily: 'Geist-600', flexShrink: 1 },
-  bold: { fontFamily: 'Geist-600' },
   expected: { justifyContent: 'center', minHeight: 24 },
   dot: { backgroundColor: dial.aqua, width: 8, height: 8, borderRadius: 4 },
 });
 
 export function ExpectedReading({ card }: { card: StoredStepCard }) {
-  return card.expected ? (
+  const { tenant } = useSignedIn();
+  const expected = card.expected && expectedIn(card.expected, preferredUnit(card.expected.unit, tenant.unit_system));
+  return expected ? (
     <View style={expectedStyles.panel}>
-      <Text variant="kicker" style={styles.light}>Expected</Text>
-      <Text variant="display" tone="inverse" align="center">{rangeText(card.expected)}</Text>
+      <Text variant="kicker" style={styles.light}>{readingText.expected}</Text>
+      <Text variant="display" tone="inverse" align="center">{rangeText(expected)}</Text>
     </View>
   ) : null;
 }

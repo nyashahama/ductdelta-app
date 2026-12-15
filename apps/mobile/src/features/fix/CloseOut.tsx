@@ -1,33 +1,51 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { FixRecordSchema, type FixRecord, type FixRecordInput } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
-import { ReadingSheet } from '@/features/session/ReadingSheet';
-import { readingInputText, unitLabel } from '@/features/session/units';
+import { DraftExitSheet } from '@/features/DraftExitSheet';
+import { DraftRetry } from '@/features/DraftRetry';
+import { VisitIssue } from '@/features/session/VisitNotes';
+import { repairConflict } from '@/features/sync/describeMutation';
+import { commonText, draftText, jobText, repairText, statusText, syncText } from '@/messages';
 import { useOnline } from '@/offline/network';
+import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
-import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, PressableScale, Screen, shadow, space, Tag, Text } from '@/ui';
+import { useOutboxRows } from '@/offline/useOutbox';
+import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRow, Loading, Screen, shadow, space, Tag, Text } from '@/ui';
 import { outcomeLook } from '@/ui/format';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
+import { ReportUnit } from './ReportUnit';
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
+import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
-import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm } from './fixForm';
-import { canEditFix, refForParts } from './fixRecord';
+import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
+import { refForParts } from './fixRecord';
+import { useCanEditFix } from './useCanEditFix';
+import { FollowUpReading } from './FollowUpReading';
 import { encodeRecheck } from './recheck';
+import { RepairDraftGate, useRepairDraft, type Restored } from './RepairDraft';
+import type { RepairContext } from './repairDraftStore';
 import { RepairEvidence, type Evidence } from './RepairEvidence';
 
-type Done = { kind: 'applied'; record: FixRecord } | { kind: 'queued'; summary: string; form: FixForm };
+type Receipt = Pick<Props, 'unitName' | 'serial' | 'siteName' | 'externalRef' | 'evidence'> & {
+  id: string;
+  record?: FixRecord;
+  form: FixForm;
+  summary: string;
+};
 
-type Props = {
+type Props = HandoffContext & {
+  context: RepairContext;
+  loadingInitial?: ReactNode;
   initial: FixForm;
   symptom: 'required' | 'optional' | 'hidden';
   symptomHint?: string;
-  unitName: string | null;
   siteName?: string | null;
   externalRef?: string | null;
   evidence?: Evidence | null;
@@ -37,128 +55,166 @@ type Props = {
   onSubmit: (input: FixRecordInput) => Promise<MutationOutcome>;
 };
 
-export function CloseOut({ initial, symptom, symptomHint, unitName, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit }: Props) {
-  const [form, setForm] = useState(initial);
-  const [rechecking, setRechecking] = useState(false);
-  const [after, setAfter] = useState<number | null>(null);
+export function CloseOut(props: Props) {
+  // A sync response can change the job's unit or session, remounting the form.
+  // Keep the receipt and the equipment that was reviewed outside the draft gate.
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  if (receipt) return <FixDone {...receipt} />;
+  return (
+    <RepairDraftGate context={props.context}>
+      {saved => !saved && props.loadingInitial ? props.loadingInitial :
+        <Report key={JSON.stringify(props.context)} {...props} restored={saved} onDone={setReceipt} />}
+    </RepairDraftGate>
+  );
+}
+
+function Report({ context, restored, initial, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
+  const { form, after, read, changeForm, changeAfter, status, exit, retry } = useRepairDraft(context, initial, restored);
+  const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<Done | null>(null);
   const online = useOnline();
+  const scroll = useRepairScroll();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = useKeyboardOpen() && width / fontScale < 300;
 
   async function submit() {
+    if (sending.current) return;
+    const { form, after } = read();
     const report = evidence && after !== null
-      ? { ...form, notes: encodeRecheck(form.notes, evidence.card.seq, evidence.quantity, after) }
+      ? { ...form, notes: encodeRecheck(form.notes, evidence.card, evidence.quantity, after) }
       : form;
     if (report.notes.length > fixLimits.notes) {
-      setError('Shorten the service notes to leave room for the repair check.');
+      setError(repairText.shortenNotes);
       return;
     }
     const found = validateFix(report, { symptomRequired: symptom === 'required' });
     setErrors(found);
     if (Object.keys(found).length > 0) {
-      setError('Fill in the highlighted fields.');
+      setError(null);
       haptics.error();
       return;
     }
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
-      const outcome = await onSubmit(toFixInput(report, { id: uuidv7(), accepted }));
-      if (outcome.state === 'rejected') {
-        setError(outcome.message);
-        haptics.error();
-        return;
-      }
+      const id = uuidv7();
+      const outcome = await onSubmit(toFixInput(report, { id, accepted }));
       const record = outcome.state === 'applied' ? FixRecordSchema.safeParse(outcome.body) : null;
-      haptics.success();
-      setDone(record?.success
-        ? { kind: 'applied', record: record.data }
-        : { kind: 'queued', form: report, summary: fsmPreview(report, unitName) });
+      if (outcome.state === 'rejected') haptics.error();
+      else haptics.success();
+      onDone({
+        id, record: record?.success ? record.data : undefined, form: report, summary: fsmPreview(report, { unitName, serial, defaultSymptom }),
+        unitName, serial, siteName, externalRef, evidence,
+      });
     } catch (e) {
       setError(describeError(e));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
 
-  if (done) {
-    return <FixDone done={done} unitName={unitName} siteName={siteName} externalRef={externalRef} evidence={evidence} />;
-  }
+  if (busy) return <Loading label={repairText.saving} />;
 
   const guided = symptom === 'hidden';
+  // A manual draft begun before diagnosis can override the visit symptom.
+  // Keep the override editable even while the technician clears the field.
+  const carriedSymptom = guided && !!restored?.form.symptom.trim();
+  // Keep the reason for a failed save above the keyboard on narrow phones.
+  const saveLabel = online ? (compact && guided ? repairText.closeSave : submitLabel)
+    : compact ? repairText.save : repairText.saveOffline;
+  function keepOpen() {
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/job/[id]', params: { id: context.id } });
+  }
   return (
     <>
-      <Stack.Screen options={{ title: guided ? 'Review repair' : (siteName ?? 'Close job') }} />
-      <Screen
+      <Stack.Screen options={{ title: guided ? commonText.reviewRepair : (siteName ?? commonText.closeJob) }} />
+      <Screen scrollProps={scroll.scrollProps}
         topInset={false}
+        secondaryAction={!guided ? <Button label={repairText.keepOpen} variant="quiet" block disabled={busy} onPress={keepOpen} /> : null}
         footer={
           <>
-            <Button label={online ? submitLabel : 'Save on this phone'} iconRight={guided ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
-            {!guided ? <Button label="Keep job open" variant="quiet" block onPress={() => router.back()} /> : null}
+            {status === 'failed' && <DraftRetry retry={retry} />}
+            {error ? <Banner tone="danger">{error}</Banner> : null}
+            <Button label={saveLabel} iconRight={guided && !compact ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
           </>
         }
       >
-        {!guided ? <Text variant="display" accessibilityRole="header">Record the repair</Text> : null}
+        {!guided && (
+          <View style={{ gap: space.sm }}>
+            <Text variant={width / fontScale < 355 ? 'title1' : 'display'} accessibilityRole="header">{repairText.record}</Text>
+            <ReportUnit name={unitName} serial={serial} order={externalRef} />
+          </View>
+        )}
         {intro}
-        {evidence && <View style={styles.recheck}>
-          <PressableScale accessibilityRole="button" testID="recheck" style={styles.evidence}
-            onPress={() => setRechecking(true)}>
-            <Icon name="gauge" size={22} tint={color.action.onSecondary} />
-            <View style={styles.flex}>
-              <Text variant="headline" style={styles.blue}>{readingInputText(evidence.quantity.value)} {unitLabel(evidence.quantity.unit)} before repair</Text>
-              <Text variant="footnote" style={styles.blue}>
-                {after === null ? 'Add a follow-up reading' : readingInputText(after) + ' ' + unitLabel(evidence.quantity.unit) + ' after repair'}
-              </Text>
-            </View>
-            <Icon name="chevron-right" size={18} tint={color.action.onSecondary} />
-          </PressableScale>
-          {after !== null && <Button variant="quiet" label="Remove follow-up reading" onPress={() => setAfter(null)} />}
-          {rechecking && <ReadingSheet visible card={evidence.card} title="After repair"
-            context={evidence.card.title} fixedUnit={evidence.quantity.unit}
-            initial={after !== null ? { unit: evidence.quantity.unit, value: after } : null}
-            onClose={() => setRechecking(false)}
-            onSubmit={(quantity) => { setAfter(quantity.value); setRechecking(false); }} />}
-        </View>}
-        {!online ? <Banner tone="offline">The report will send when you’re back online.</Banner> : null}
-        {error ? <Banner tone="danger">{error}</Banner> : null}
-        <FixRecordForm form={form} onChange={setForm} errors={errors} symptom={symptom} symptomHint={symptomHint} mode={guided ? 'review' : 'repair'} />
+        {guided && defaultSymptom && defaultSymptom.trim() !== restored?.form.symptom.trim() ? (
+          <VisitIssue text={defaultSymptom} />
+        ) : null}
+        {status !== 'clean' && status !== 'failed' && <Text variant="footnote" tone="secondary" testID="repair-draft-status">
+          {status === 'saving' ? draftText.savingLabel : draftText.savedLabel}
+        </Text>}
+        {restored?.changedReading && after === null && <Banner tone="unverified">{repairText.newReading}</Banner>}
+        {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
+        {!online ? <Banner tone="offline">{repairText.sendLater}</Banner> : null}
+        <FixRecordForm scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
+          symptom={carriedSymptom ? 'optional' : symptom}
+          symptomHint={carriedSymptom ? repairText.diagnosisSymptom : symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
+      <DraftExitSheet kind="repair" exit={exit} />
     </>
   );
 }
 
-function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Done; unitName: string | null; siteName?: string | null; externalRef?: string | null; evidence?: Evidence | null }) {
+function FixDone({ id, record, form, summary: preview, unitName, serial, siteName, externalRef, evidence }: Receipt) {
   const handoff = useServiceSummary();
   const { user } = useSignedIn();
   const online = useOnline();
-  const initial = done.kind === 'applied' ? done.record : undefined;
-  const { data: updated } = useQuery({ queryKey: ['fix-record', initial?.id], initialData: initial, enabled: false });
-  const fix = done.kind === 'applied' ? updated ?? done.record : null;
-  const notes = done.kind === 'applied' ? (fix ?? done.record).notes : done.form.notes;
-  const summary = done.kind === 'applied' ? (fix ?? done.record).fsm_summary : done.summary;
-  const { root_cause, action } = done.kind === 'applied' ? (fix ?? done.record) : done.form;
+  const { data: fix } = useQuery<FixRecord>({ queryKey: ['fix-record', id], initialData: record, enabled: false });
+  const { rows, loaded, failed } = useOutboxRows();
+  const canEdit = useCanEditFix(fix, user);
+  const waiting = !fix && rows.find(row => {
+    if (!row.path.endsWith('/close')) return false;
+    const report = parseBody(row).fix_record;
+    return report && typeof report === 'object' && 'id' in report && report.id === id;
+  });
+  const refused = waiting && waiting.status === 'needs_attention' ? waiting.id : null;
+  const conflict = waiting && repairConflict(waiting);
+  const summary = fix?.fsm_summary ?? preview;
+  const { root_cause, action, notes } = fix ?? form;
   const parts = fix ? refForParts(fix.parts_used) : '';
+  if (!fix && !loaded && !failed) return <Loading label={repairText.checkingSaved} />;
+  const title = fix ? repairText.closed : refused ? statusText.reportReview : waiting ? syncText.savedOnPhone : repairText.checkStatus;
+  const detail = fix ? (fix.outcome === 'pending' ? repairText.outcomePending : outcomeLook(fix.outcome).label)
+    : conflict ? repairText.conflict(conflict.reason)
+    : refused ? repairText.refused
+    : waiting ? repairText.waiting
+    : repairText.reviewFirst;
+  const canCopy = !!fix || (!!waiting && !refused);
 
   return (
     <>
       <ServiceSummary {...handoff} site={siteName} unit={unitName} />
-      <Stack.Screen options={{ title: fix ? 'Visit complete' : 'Report saved', headerRight: () => <IconButton icon="content-copy" label="Copy service summary" onPress={() => void handoff.copy(summary)} /> }} />
-      <Screen topInset={false} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
+      <Stack.Screen options={{ title: fix ? repairText.complete : commonText.repairReport, headerRight: () => canCopy ? <IconButton icon="content-copy" label={repairText.copySummary} onPress={() => void handoff.copy(summary)} /> : null }} />
+      <Screen topInset={false} scrollLabel={commonText.repairReport} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
-          <Button label="Copy service summary" iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
-          <Button label="Back to jobs" variant="quiet" block onPress={() => router.dismissAll()} testID="back-to-jobs" />
+          {canCopy ? <Button label={repairText.copySummary} iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
+            <Button label={refused ? syncText.reviewUnsentReport : syncText.viewStatus} size="large" block onPress={() => router.replace(refused
+              ? { pathname: '/sync/attention', params: { change: refused } } : '/sync')} />}
+          <Button label={commonText.backJobs} variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" />
         </>
       }>
         <Card tone="canvas" style={styles.receipt} testID="fix-done">
           <View style={styles.row}>
-            <Tag label={fix ? 'Job closed' : 'Saved on this phone'} tone={fix ? 'verified' : 'dark'} icon={fix ? 'check' : 'cloud-check-outline'} />
-            {externalRef ? <Text variant="kicker" tone="secondary">{`WO   /   ${externalRef}`}</Text> : null}
+            <Tag label={title} tone={fix ? 'verified' : canCopy ? 'dark' : 'danger'} icon={fix ? 'check' : canCopy ? 'clock-outline' : 'alert-circle-outline'} />
+            {externalRef ? <Text variant="kicker" tone="secondary">{jobText.shortOrder(externalRef)}</Text> : null}
           </View>
           <View>
-            <Text variant="title1" accessibilityRole="header">{siteName ?? unitName ?? 'Service report'}</Text>
-            {siteName && unitName ? <Text variant="subhead" tone="secondary">{unitName}</Text> : null}
+            <Text variant="title1" accessibilityRole="header">{siteName ?? unitName ?? repairText.serviceReport}</Text>
+            <ReportUnit name={siteName ? unitName : null} serial={serial} />
           </View>
           {evidence ? <RepairEvidence evidence={evidence} notes={notes} /> : null}
           <View style={styles.details}>
@@ -172,21 +228,17 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
             </View>
           ) : null}
           <Divider />
-          <Text variant="subhead" tone="secondary">{fix ? (fix.outcome === 'pending' ? 'Outcome pending review' : outcomeLook(fix.outcome).label) : 'The repair will send when you’re back online.'}</Text>
+          <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
-        {fix && online && canEditFix(fix, user) ? (
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Edit report"
+        {fix && online && canEdit ? (
+          <ListRow
+            icon="pencil-outline"
+            title={repairText.edit}
+            subtitle={!fix.reviewed_at && user.role === 'tech' ? repairText.editWindow : undefined}
             onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id, view: 'edit' } })}
-            style={styles.edit}
-          >
-            <Icon name="pencil-outline" tint={color.action.primary} size={19} />
-            <Text variant="subhead" tone="action" style={styles.flex}>Edit report</Text>
-            {!fix.reviewed_at && user.role === 'tech' ? <Text variant="footnote" tone="secondary">24h or until reviewed</Text> : null}
-          </PressableScale>
+          />
         ) : null}
-        {fix ? <Button label="View fix record" variant="quiet" icon="file-document-outline" onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id } })} /> : null}
+        {fix ? <Button label={commonText.viewFix} variant="quiet" icon="file-document-outline" onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id } })} /> : null}
         <Text variant="callout" selectable testID="fsm-summary" style={styles.preview}>{summary}</Text>
       </Screen>
     </>
@@ -194,12 +246,8 @@ function FixDone({ done, unitName, siteName, externalRef, evidence }: { done: Do
 }
 
 const styles = StyleSheet.create({
-  recheck: { gap: 4 },
-  blue: { color: color.action.onSecondary },
-  evidence: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: color.action.secondaryBg, borderRadius: 15, minHeight: 65 },
   receipt: { gap: space.lg, borderRadius: 23, padding: 19, marginTop: space.xs, ...shadow.raised },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
-  edit: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: space.sm, paddingHorizontal: space.xs },
   details: { gap: space.xs },
   detailsRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   flex: { flex: 1 },

@@ -53,6 +53,88 @@ func TestSyncRetainsMediaVerificationAfterDisconnect(t *testing.T) {
 	}
 }
 
+func TestSyncCanReplaceSweptUpload(t *testing.T) {
+	ctx := t.Context()
+	pg := testkit.StartPostgres(t)
+	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	owner := connectOwner(t, ctx, pg.OwnerDSN)
+	pool, err := store.OpenPool(ctx, pg.AppDSN, 0, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	f := seedServiceFixture(t, ctx, owner, "Overnight visit")
+	actor := auth.Principal{TenantID: domain.TenantID(uuid.MustParse(f.tenant)), UserID: domain.UserID(uuid.MustParse(f.user)), Role: auth.Tech}
+	identity, credentials, token := syncIdentity(t, owner, pool, actor)
+	diagnosis := app.NewDiagnosis(store.NewSessions(pool), brain.New(syntheticStepModel{}, nil), ctx, nil)
+	t.Cleanup(diagnosis.Wait)
+	mux := http.NewServeMux()
+	web.RegisterSessions(mux, diagnosis, nil, web.Principal)
+	web.RegisterField(mux, app.NewField(store.NewField(pool)), credentials)
+	web.RegisterSync(mux, diagnosis)
+	handler := web.Authenticate(identity, credentials, mux)
+
+	id := func() string { return uuid.Must(uuid.NewV7()).String() }
+	upload := func(age int) string {
+		key := "t/" + f.tenant + "/uploads/" + id()
+		runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,created_at,media_verified_at,sha256)
+			VALUES ($1,$2,'photo','image/png',100,$3,now()-$4*interval '1 hour',now(),decode(repeat('ab',32),'hex'))`, key, f.tenant, f.user, age)
+		return key
+	}
+	old := upload(25)
+	objects := &deletionProbe{calls: map[string]int{}}
+	sweep := app.Retention{Repository: store.NewRetention(pool), Objects: objects}
+	if err := sweep.SweepUploads(ctx, false); err != nil || objects.calls[old] != 1 {
+		t.Fatalf("sweep removed the old upload %d times, error %v", objects.calls[old], err)
+	}
+	type obj = map[string]any
+	eventID, assetID, mutationID := id(), id(), id()
+	send := func(session, photo, label string) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, err := json.Marshal(obj{"mutations": []obj{
+			{"id": eventID, "resource_id": session, "method": "POST", "path": "/v1/sessions/" + session + "/events",
+				"body": obj{"id": eventID, "kind": "photo", "payload": obj{"v": 1, "key": photo}}},
+			{"id": mutationID, "resource_id": f.job, "method": "POST", "path": "/v1/assets",
+				"body": obj{"id": assetID, "site_id": f.site, "manufacturer_text": "Synthetic", "model_text": "RTU", "nameplate_photo_key": label}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return postSyncPhotos(ctx, handler, token, raw)
+	}
+	for _, tc := range []struct{ session, eventCode string }{{f.session, "upload_not_found"}, {id(), "not_found"}} {
+		out := send(tc.session, old, old)
+		got := syncPhotoResults(t, out)
+		if len(got) != 2 || got[0].ID != eventID || got[0].Status != 404 || got[0].Problem.Code != tc.eventCode ||
+			got[1].ID != mutationID || got[1].Status != 404 || got[1].Problem.Code != "upload_not_found" || bytes.Contains(out.Body.Bytes(), []byte(old)) {
+			t.Fatalf("distinguish missing attachments from missing visits without exposing keys: %s", out.Body)
+		}
+	}
+	photo, label := upload(0), upload(0)
+	for range 2 {
+		out := send(f.session, photo, label)
+		got := syncPhotoResults(t, out)
+		if len(got) != 2 || got[0].ID != eventID || got[1].ID != mutationID {
+			t.Fatalf("missing receipts for replacement: %s", out.Body)
+		}
+		for _, item := range got {
+			if item.Status != http.StatusCreated && item.Status != http.StatusOK {
+				t.Fatalf("replacement or exact retry failed: %s", out.Body)
+			}
+		}
+	}
+	var linked bool
+	if err := owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM session_events WHERE session_id=$1 AND kind='photo')=1
+		AND EXISTS(SELECT FROM session_events WHERE id=$2 AND payload->>'key'=$3)
+		AND EXISTS(SELECT FROM assets WHERE id=$4 AND nameplate_photo_key=$5)
+		AND (SELECT count(referenced_at) FROM uploads WHERE key IN ($3,$5))=2`,
+		f.session, eventID, photo, assetID, label).Scan(&linked); err != nil || !linked {
+		t.Fatalf("replacement lost or duplicated evidence, linked=%t, err=%v", linked, err)
+	}
+}
+
 func checkDisconnectedSyncPhoto(t *testing.T, scenario string) {
 	t.Helper()
 	invalid := scenario == "invalid photo" || scenario == "wrong declared checksum"
@@ -261,20 +343,33 @@ func checkForeignPhotoReplay(t *testing.T, ctx context.Context, owner *pgx.Conn,
 		requestCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		out := postSyncPhotos(requestCtx, h, token, raw)
 		cancel()
-		if got := syncItemStatuses(t, out); !slices.Equal(got, []int{404, 424}) {
-			t.Fatalf("another technician's pending photo returned %v", got)
+		got := syncPhotoResults(t, out)
+		if len(got) != 2 || got[0].Status != 404 || got[0].Problem.Code != "upload_not_found" ||
+			got[1].Status != 424 || bytes.Contains(out.Body.Bytes(), []byte(photo)) {
+			t.Fatalf("another technician's pending photo returned %s", out.Body)
 		}
 	}
 }
 
-func syncItemStatuses(t *testing.T, out *httptest.ResponseRecorder) []int {
+type syncPhotoResult struct {
+	ID      string
+	Status  int
+	Problem struct{ Code string }
+}
+
+func syncPhotoResults(t *testing.T, out *httptest.ResponseRecorder) []syncPhotoResult {
 	t.Helper()
-	var reply struct{ Results []struct{ Status int } }
+	var reply struct{ Results []syncPhotoResult }
 	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &reply) != nil {
 		t.Fatalf("sync returned %d %s", out.Code, out.Body)
 	}
+	return reply.Results
+}
+
+func syncItemStatuses(t *testing.T, out *httptest.ResponseRecorder) []int {
+	t.Helper()
 	var statuses []int
-	for _, item := range reply.Results {
+	for _, item := range syncPhotoResults(t, out) {
 		statuses = append(statuses, item.Status)
 	}
 	return statuses

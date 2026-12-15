@@ -3,3 +3,17 @@
 # fallback source build stays disabled.
 allowBuilds:
   '@parcel/watcher': false
+
+# Fingerprint 0.22.0 pins minimatch 10. Keep its build-time path matcher
+# on the patched version already used by Expo. Remove when upstream updates.
+overrides:
+  '@expo/fingerprint@0.22.0>minimatch': 11.0.12
+
+  # Remove these overrides when Jest and Istanbul use patched glob and
+  # minimatch versions. test-exclude 6 still needs the old callback API.
+  'babel-plugin-istanbul@6.1.1>test-exclude': 7.0.2
+  'test-exclude@7.0.2>minimatch': 11.0.12
+  'test-exclude@7.0.2>glob': 14.0.6
+  '@jest/reporters@30.5.2>glob': 14.0.6
+  'jest-config@30.5.2>glob': 14.0.6
+  'jest-runtime@30.5.2>glob': 14.0.6

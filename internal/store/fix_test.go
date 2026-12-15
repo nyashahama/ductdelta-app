@@ -153,3 +153,106 @@ func TestCloseFixRollsBackWholeTransaction(t *testing.T) {
 		t.Fatalf("retry after rollback = %d, %v", status, err)
 	}
 }
+
+func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil || job.AssetID == nil {
+		t.Fatal("missing unit", err)
+	}
+	first, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5de0")
+	waiting, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5de1")
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5de2")
+	noFixes := 0
+	previous := domain.FixClose{JobID: id, ExpectedAssetID: job.AssetID, ExpectedFixCount: &noFixes,
+		Fix: domain.FixInput{ID: first, RootCause: "Dirty filter", Action: "Replaced filter"}}
+	offline := domain.FixClose{JobID: id, Key: key, ExpectedAssetID: job.AssetID, ExpectedFixCount: &noFixes,
+		Fix: domain.FixInput{ID: waiting, RootCause: "Debris", Action: "Cleared intake"}}
+	if _, _, err := f.app.CloseFix(ctx, f.tech, previous, "second-phone"); err != nil {
+		t.Fatal(err)
+	}
+	checkConflict := func(status domain.JobStatus) {
+		t.Helper()
+		_, _, err := f.app.CloseFix(ctx, f.tech, offline, "stale-replay")
+		conflict, ok := errors.AsType[*domain.ConflictError](err)
+		if !ok || conflict.Current == nil {
+			t.Fatalf("missing confirmed repair in stale report conflict: %v", err)
+		}
+		summary, ok := conflict.Current.(domain.RepairConflict)
+		if !ok || summary.JobID != id || summary.AssetID != *job.AssetID || summary.Status != status ||
+			summary.ConfirmedAt.IsZero() || summary.RootCause != previous.Fix.RootCause || summary.Action != previous.Fix.Action {
+			t.Fatalf("wrong repair comparison: %+v", conflict.Current)
+		}
+	}
+	checkConflict(domain.JobClosed)
+	closed, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := f.app.ReopenJob(ctx, f.lead, domain.JobAction{ID: id, Version: closed.Version}, "Airflow still poor", "reopen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fix, status, err := f.app.CloseFix(ctx, f.tech, previous, "lost-response"); err != nil || status != http.StatusOK || fix.ID != first {
+		t.Fatalf("accepted report must still replay: %+v, %d, %v", fix, status, err)
+	}
+	if _, _, err := f.app.CloseFix(ctx, f.other, offline, "other-tenant"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("other tenant replay = %v", err)
+	}
+	checkConflict(domain.JobInProgress)
+	current, err := f.app.Job(ctx, f.tech, id)
+	if err != nil || current.Status != domain.JobInProgress || current.Version != reopened.Version {
+		t.Fatalf("stale report changed the reopened job: %+v, %v", current, err)
+	}
+	if _, err := f.app.Fix(ctx, f.tech, waiting); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("stale report saved: %v", err)
+	}
+	oneFix := 1
+	offline.ExpectedFixCount = &oneFix
+	for range 2 {
+		fix, status, err := f.app.CloseFix(ctx, f.tech, offline, "reviewed")
+		if err != nil || status != http.StatusCreated || fix.ID != waiting {
+			t.Fatalf("reviewed repair = %+v, %d, %v", fix, status, err)
+		}
+	}
+	detail, err := f.app.JobDetail(ctx, f.tech, id)
+	if err != nil || detail.Status != domain.JobClosed || len(detail.FixRecordIDs) != 2 ||
+		detail.FixRecordIDs[0] != waiting || detail.FixRecordIDs[1] != first {
+		t.Fatalf("repair history = %+v, %v", detail, err)
+	}
+}
+
+func TestManualRepairRequiresTheUnitReviewedOnThePhone(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	jobID := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, jobID)
+	if err != nil || job.AssetID == nil {
+		t.Fatal("missing unit", err)
+	}
+	otherUnit, _ := domain.ParseAssetID("01999724-7596-7707-8a20-fd53f31d5df0")
+	fixID, _ := domain.ParseFixRecordID("01999724-7596-7707-8a20-fd53f31d5df1")
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5df2")
+	input := domain.FixClose{
+		JobID: jobID, ExpectedAssetID: &otherUnit, Key: key,
+		Fix: domain.FixInput{ID: fixID, RootCause: "Filter", Action: "Replaced filter"},
+	}
+	if _, _, err := f.app.CloseFix(ctx, f.tech, input, "stale"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("stale repair = %v", err)
+	}
+	if _, err := f.app.Fix(ctx, f.tech, fixID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("saved a repair for the wrong unit: %v", err)
+	}
+	input.ExpectedAssetID = job.AssetID
+	if _, _, err := f.app.CloseFix(ctx, f.other, input, "different tenant"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another tenant closed the job: %v", err)
+	}
+	for range 2 {
+		fix, status, err := f.app.CloseFix(ctx, f.tech, input, "match")
+		if err != nil || status != http.StatusCreated || fix.ID != fixID || fix.AssetID != *job.AssetID {
+			t.Fatalf("correct repair = %+v, %d, %v", fix, status, err)
+		}
+	}
+}

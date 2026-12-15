@@ -1,39 +1,91 @@
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 
-import { backToProfile, DetailIntro, DetailLine, openSavedPages, useSavedPageCount } from '@/features/me/ProfileDetails';
-import { describeMutation } from '@/features/sync/describeMutation';
+import { draftLink, useDraftCount } from '@/features/me/draftCount';
+import { RecordUnavailable, StorageUnavailable } from '@/features/RecordUnavailable';
+import { openSavedPages, useSavedPageCount } from '@/features/library/savedPages';
+import { backToProfile, DetailIntro, DetailLine } from '@/features/me/ProfileDetails';
+import { CheckConnection } from '@/features/sync/CheckConnection';
+import { useDisplayChanges } from '@/features/sync/displayChanges';
+import { commonText, draftText, profileText, syncText } from '@/messages';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
+import type { OutboxRow } from '@/offline/outbox';
 import { useOutboxRows } from '@/offline/useOutbox';
-import { Button, Divider, type IconName, ListRow, Screen, space, Text } from '@/ui';
+import { Button, Divider, type IconName, ListRow, Loading, Screen, space, Text } from '@/ui';
 import { useNow } from '@/ui/clock';
 import { TopBar } from '@/ui/TopBar';
+import { useWorkTime } from '@/ui/useWorkTime';
+
+function WaitingChanges({ title, rows }: { title: string; rows: OutboxRow[] }) {
+  const { dateTime } = useWorkTime();
+  const changes = useDisplayChanges(rows);
+  if (!changes.length) return null;
+  return (
+    <View>
+      <Text variant="kicker" tone="secondary" accessibilityRole="header">{title}</Text>
+      {changes.map(({ row, label, site, savedAt }) => {
+        const summary = [site, label.detail, savedAt && syncText.savedAt(savedAt)].filter(Boolean).join('\n');
+        return <ListRow key={row.id} icon="cloud-upload-outline" title={label.title}
+          subtitle={summary || dateTime(row.created_at, 'second')} />;
+      })}
+    </View>
+  );
+}
 
 export default function SyncStatus() {
+  const { syncTime } = useWorkTime();
   const sync = useSyncState();
   const { engine } = useData();
   const online = useOnline();
-  const { rows } = useOutboxRows();
+  const { rows, failed, loaded, retry } = useOutboxRows();
+  const rejected = useDisplayChanges(rows.filter(row => row.status === 'needs_attention'));
   const cached = useSavedPageCount();
+  const drafts = useDraftCount();
+  const unfinished = draftLink(drafts);
   const now = useNow(sync.phase === 'backoff');
+  useEffect(() => {
+    if (sync.countsFailed) void engine.refreshCounts();
+  }, [engine, sync.countsFailed]);
+  function checkAgain() {
+    if (sync.countsFailed) void engine.refreshCounts();
+    retry();
+  }
+  if (failed) return <StorageUnavailable retry={checkAgain} />;
+  if (!loaded) return <Loading label={syncText.checkingChanges} />;
+  if (sync.countsFailed && rows.length === 0) {
+    return <RecordUnavailable title={syncText.unconfirmed}
+      message={syncText.checkWithoutResending} retry={checkAgain} topInset />;
+  }
   const busy = sync.phase === 'uploading' || sync.phase === 'replaying' || sync.phase === 'reconciling';
   const queued = rows.filter((row) => row.status !== 'needs_attention');
-  const rejected = rows.filter((row) => row.status === 'needs_attention');
+  const wasSent = (row: OutboxRow) => row.status === 'syncing' || row.attempts > 0;
+  const sent = queued.filter(wasSent);
+  const unsent = queued.filter(row => !wasSent(row));
   const seconds = sync.nextAttemptAt ? Math.max(0, Math.ceil((sync.nextAttemptAt - now) / 1000)) : 0;
+  const delayed = (sync.retryAllowedAt ?? 0) > now;
   let status: { title: string; message: string; icon: IconName; tone?: 'danger' | 'verified' };
-  if (!online) {
-    status = { title: 'Saved work', message: 'This phone keeps a copy until the server confirms it was received.', icon: 'wifi-off' };
-  } else if (busy) {
-    status = { title: 'Sending changes', message: `${sync.pending} left to send.`, icon: 'cloud-upload-outline' };
-  } else if (sync.phase === 'backoff') {
-    status = { title: `Trying again in ${seconds}s`, message: sync.lastError ?? 'No response from the server. Your changes stay on this phone.', icon: 'clock-outline' };
-  } else if (sync.needsAttention) {
-    status = { title: 'Needs attention', message: 'Review the changes the server could not accept. They stay on this phone until you resolve them.', icon: 'alert-circle-outline', tone: 'danger' };
-  } else if (sync.pending) {
-    status = { title: 'Waiting to send', message: 'Your changes stay on this phone until the server confirms it has received them.', icon: 'cloud-upload-outline' };
+  if (!online && queued.length) {
+    status = { title: syncText.savedWork, message: syncText.sendWhenOnline, icon: 'wifi-off' };
+  } else if (online && busy) {
+    status = { title: syncText.sending, message: queued.length ? syncText.untilConfirmed : syncText.checkingUpdates, icon: 'cloud-upload-outline' };
+  } else if (online && sync.phase === 'backoff') {
+    status = { title: syncText.tryingIn(seconds), message: delayed ? syncText.serverWait : sync.lastError ?? syncText.noReply, icon: 'clock-outline' };
+  } else if (rejected.length) {
+    status = { title: syncText.needsAttention, message: syncText.reviewRefused, icon: 'alert-circle-outline', tone: 'danger' };
+  } else if (queued.length) {
+    status = { title: syncText.savedWork, message: syncText.unconfirmedWork, icon: 'cloud-upload-outline' };
+  } else if (drafts.isError) {
+    status = { title: syncText.checkSaved, message: syncText.checkDrafts, icon: 'alert-circle-outline' };
+  } else if (drafts.isPending || drafts.isFetching) {
+    status = { title: syncText.checkingSaved, message: syncText.lookingForDrafts, icon: 'clock-outline' };
+  } else if (unfinished) {
+    status = { title: draftText.saved, message: syncText.emptyWithDrafts, icon: 'pencil-outline' };
+  } else if (!online) {
+    status = { title: commonText.offline, message: syncText.emptyOffline, icon: 'wifi-off' };
   } else {
-    status = { title: 'All caught up', message: 'Changes from this phone are saved to your account.', icon: 'check-all', tone: 'verified' };
+    status = { title: syncText.caughtUp, message: syncText.savedToAccount, icon: 'check-all', tone: 'verified' };
   }
 
   function send() {
@@ -42,52 +94,49 @@ export default function SyncStatus() {
 
   return (
     <>
-      <TopBar title="On this phone" onBack={backToProfile} />
+      <TopBar title={syncText.onPhone} onBack={backToProfile} />
       <Screen
         topInset={false}
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={
           <>
-            {online && sync.pending > 0 ? <Button label={sync.phase === 'backoff' ? 'Retry now' : 'Send waiting changes'} size="large" block loading={busy} onPress={send} testID="sync-now" /> : null}
-            <Button label="Done" variant={online && sync.pending > 0 ? 'quiet' : 'primary'} size="large" block onPress={backToProfile} />
+            {!online ? <CheckConnection /> : queued.length > 0 ? (
+              <Button label={delayed ? syncText.waitingRetry : sync.phase === 'backoff' ? syncText.retryNow : syncText.sendNow}
+                size="large" block loading={busy} disabled={delayed} onPress={send} testID="sync-now" />
+            ) : null}
+            <Button label={commonText.done} variant={!online || queued.length > 0 ? 'quiet' : 'primary'} size="large" block onPress={backToProfile} />
           </>
         }
       >
         <DetailIntro {...status} />
-        {queued.length ? (
+        {unfinished ? <ListRow icon="pencil-outline" title={unfinished} onPress={() => router.push('/profile/drafts')} /> : null}
+        <WaitingChanges title={syncText.awaiting} rows={sent} />
+        <WaitingChanges title={syncText.waitingToSend} rows={unsent} />
+        {rejected.length ? (
           <View>
-            <Text variant="kicker" tone="secondary">Waiting to send</Text>
-            {queued.map((row) => {
-              const item = describeMutation(row);
-              return <ListRow key={row.id} icon="cloud-upload-outline" title={item.title} subtitle={item.detail ?? undefined} />;
-            })}
-          </View>
-        ) : null}
-        {sync.needsAttention ? (
-          <View>
-            <Text variant="kicker" tone="danger">Needs attention</Text>
-            {rejected.length ? rejected.map((row) => {
-              const item = describeMutation(row);
+            <Text variant="kicker" tone="danger">{syncText.needsAttention}</Text>
+            {rejected.map(({ row, label, site, savedAt }) => {
+              const lines = [site, label.detail, savedAt && syncText.savedAt(savedAt)].filter(Boolean);
               return (
                 <ListRow
                   key={row.id}
                   icon="alert-circle-outline"
-                  title={item.title}
-                  subtitle={item.detail ?? undefined}
+                  title={label.title}
+                  subtitle={lines.join('\n')}
+                  accessibilityLabel={[label.title, ...lines].join(', ')}
                   danger
                   onPress={() => router.push({ pathname: '/sync/attention', params: { change: row.id } })}
                 />
               );
-            }) : <ListRow icon="alert-circle-outline" title="Review rejected changes" danger onPress={() => router.push('/sync/attention')} />}
+            })}
           </View>
         ) : null}
         <View>
-          <DetailLine label="Last sync" value={sync.lastSyncedAt ? new Date(sync.lastSyncedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '—'} />
-          <DetailLine label="Waiting" value={sync.pending ? `${sync.pending} ${sync.pending === 1 ? 'change' : 'changes'}` : 'None'} />
-          <ListRow title="Saved manual pages" subtitle={cached.data !== undefined ? String(cached.data) : undefined} onPress={openSavedPages} />
+          {sync.lastSyncedAt ? <DetailLine label={syncText.lastSync} value={syncTime(sync.lastSyncedAt)} /> : null}
+          <DetailLine label={syncText.waiting} value={queued.length ? syncText.changeCount(queued.length) : commonText.none} />
+          <ListRow title={profileText.manualPages} subtitle={cached.data !== undefined ? String(cached.data) : undefined} onPress={openSavedPages} />
           <Divider />
         </View>
-        {online && !sync.pending ? <ListRow icon="refresh" title="Sync again" onPress={send} testID="sync-now" /> : null}
       </Screen>
     </>
   );

@@ -42,7 +42,8 @@ func NewDiagnosisWithTenantLimit(repo *store.Sessions, engine *brain.Engine, roo
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12), tenantLimit: tenantLimit, media: firstMediaVerifier(media)}
+	return &Diagnosis{repo: repo, engine: engine, root: root, log: log, slots: make(chan struct{}, 12),
+		tenantLimit: tenantLimit, media: firstMediaVerifier(media)}
 }
 
 func (d *Diagnosis) Start(ctx context.Context, p auth.Principal, req store.StartSession) (store.SessionChange, error) {

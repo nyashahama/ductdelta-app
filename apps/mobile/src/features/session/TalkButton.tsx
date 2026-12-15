@@ -1,141 +1,84 @@
-import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
-import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useAudioRecorderState } from 'expo-audio';
+import { useEffect } from 'react';
+import { Linking, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
-import { color, haptics, Icon, PressableScale, radius, space, Text, useToast } from '@/ui';
+import { commonText, jobText, voiceText } from '@/messages';
+import { Button, color, Icon, PressableScale, radius, Sheet, space, Text, useToast } from '@/ui';
 
-/** Mono AAC at 64 kbps: clear speech, small uploads on a weak signal. */
-const voicePreset = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 64_000, isMeteringEnabled: true };
-/** The server accepts clips up to 120 s. */
-const maxSeconds = 119;
-const minMs = 700;
-/** A press shorter than this is a tap: tap to start, tap again to send. */
-const tapMs = 400;
+import { maxSeconds, useVoiceRecorder, type VoiceClip } from './useVoiceRecorder';
 
-export type VoiceClip = { uri: string; durationMs: number };
-
-type Phase = 'idle' | 'starting' | 'holding' | 'toggled' | 'stopping';
+export type { VoiceClip } from './useVoiceRecorder';
 
 function clock(ms: number): string {
   const seconds = Math.floor(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/**
- * Hold to talk, release to send. A quick tap starts a hands-free recording
- * that the next tap sends, which also suits screen readers.
- */
-export function TalkButton({ onRecorded, disabled, label = 'Hold to talk' }: { onRecorded: (clip: VoiceClip) => void; disabled?: boolean; label?: string }) {
+const voiceActions = {
+  issue: { label: jobText.describeVoice, title: voiceText.recordingIssue, action: voiceText.transcribeRecording, short: voiceText.transcribe, release: voiceText.transcribeVerb },
+  answer: { label: voiceText.answer, title: voiceText.recordingAnswer, action: voiceText.sendRecording, short: commonText.send, release: voiceText.sendVerb },
+  note: { label: voiceText.note, title: voiceText.recordingNote, action: voiceText.saveNote, short: commonText.save, release: voiceText.saveVerb },
+};
+
+/** Hold and release to send, or tap to record hands-free with a choice to discard. */
+export function TalkButton({ onRecorded, disabled = false, label = voiceText.holdToTalk, purpose = 'answer' }: {
+  onRecorded: (clip: VoiceClip) => void; disabled?: boolean; label?: string; purpose?: keyof typeof voiceActions;
+}) {
+  const voice = voiceActions[purpose];
   const toast = useToast();
-  const recorder = useAudioRecorder(voicePreset);
-  const status = useAudioRecorderState(recorder, 100);
-  const [phase, setPhase] = useState<Phase>('idle');
-  const pressedAt = useRef(0);
-  const starting = useRef<Promise<boolean> | null>(null);
-  const current = useRef<Phase>('idle');
+  const { recorder, phase, start, release, send, discard, readyMs } = useVoiceRecorder(disabled, onRecorded);
+  const status = useAudioRecorderState(recorder, 200);
+  const recording = phase === 'holding' || phase === 'handsFree';
+  const ready = phase === 'ready';
+  const starting = phase === 'starting';
 
-  function go(next: Phase) {
-    current.current = next;
-    setPhase(next);
+  function openSettings() {
+    discard();
+    void Linking.openSettings().catch(() => toast(voiceText.openSettingsHint, 'warning'));
   }
 
-  async function begin(): Promise<boolean> {
-    try {
-      const permission = await requestRecordingPermissionsAsync();
-      if (!permission.granted) {
-        toast('Allow the microphone in Settings to answer by voice.', 'warning');
-        return false;
-      }
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await recorder.prepareToRecordAsync();
-      recorder.record({ forDuration: maxSeconds });
-      haptics.firm();
-      return true;
-    } catch {
-      toast('The microphone is not available right now.', 'warning');
-      return false;
-    }
-  }
-
-  async function finish() {
-    go('stopping');
-    const durationMs = recorder.getStatus().durationMillis;
-    try {
-      await recorder.stop();
-    } finally {
-      await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
-    }
-    const uri = recorder.uri;
-    go('idle');
-    if (!uri || durationMs < minMs) {
-      toast('Hold the button while you talk.', 'info');
-      return;
-    }
-    haptics.success();
-    onRecorded({ uri, durationMs });
-  }
-
-  function onPressIn() {
-    if (current.current === 'toggled') {
-      void finish();
-      return;
-    }
-    if (current.current !== 'idle') {
-      return;
-    }
-    pressedAt.current = Date.now();
-    go('starting');
-    starting.current = begin().then((ok) => {
-      if (!ok) {
-        go('idle');
-      } else if (current.current === 'starting') {
-        go('holding');
-      }
-      return ok;
-    });
-  }
-
-  async function onPressOut() {
-    if (current.current === 'stopping' || current.current === 'idle' || current.current === 'toggled') {
-      return;
-    }
-    const ok = await starting.current;
-    if (!ok) {
-      return;
-    }
-    if (Date.now() - pressedAt.current < tapMs) {
-      go('toggled');
-      return;
-    }
-    await finish();
-  }
-
-  const recording = phase === 'holding' || phase === 'toggled';
   return (
     <>
-      {recording ? <RecordingPill durationMs={status.durationMillis} metering={status.metering} toggled={phase === 'toggled'} /> : null}
+      {phase === 'holding' ? <RecordingPill release={voice.release} durationMs={status.durationMillis} metering={status.metering} /> : null}
       <PressableScale
-        onPressIn={onPressIn}
-        onPressOut={() => void onPressOut()}
-        disabled={disabled}
+        delayLongPress={400}
+        onLongPress={() => start()}
+        onPress={starting ? discard : () => start(true)}
+        // Press-out also fires when a scroll takes over or the finger slides away.
+        onPressOut={event => release(event.nativeEvent.touches.length !== 0)}
+        onTouchCancel={() => release(true)}
+        disabled={disabled || phase === 'stopping'}
         depth={0.94}
         accessibilityRole="button"
-        accessibilityLabel={recording ? 'Stop and send voice answer' : 'Answer by voice'}
-        accessibilityHint="Tap to start recording, tap again to send. Or hold while you talk."
-        style={[styles.button, recording && styles.buttonOn, disabled && styles.disabled]}
+        accessibilityLabel={starting ? voiceText.cancel : recording ? voice.title : voice.label}
+        accessibilityHint={starting ? voiceText.stopWaiting : voiceText.holdHint(voice.release)}
+        style={[styles.button, purpose === 'issue' && styles.issue, recording && styles.buttonOn, disabled && styles.disabled]}
         testID="talk"
       >
-        <Icon name={recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
+        <Icon name={starting ? 'close' : recording ? 'stop' : 'microphone-outline'} size={26} tint={recording ? color.text.inverse : color.text.primary} />
         <Text variant="footnote" style={[styles.label, recording && styles.labelOn]} chrome numberOfLines={1}>
-          {recording ? (phase === 'toggled' ? 'Tap to send' : 'Release') : label}
+          {recording ? voice.short : starting ? commonText.cancel : phase === 'stopping' ? voiceText.stopping : label}
         </Text>
       </PressableScale>
+      {phase === 'handsFree' || ready ? (
+        <Sheet visible onClose={discard} title={ready ? voiceText.limit : voice.title}>
+          <Text variant="display" align="center" style={styles.tabular}>{clock(ready ? readyMs : status.durationMillis)}</Text>
+          <Button label={voice.action} onPress={send} block size="large" />
+          <Button label={jobText.discardRecording} onPress={discard} block variant="quiet" />
+        </Sheet>
+      ) : null}
+      {phase === 'blocked' ? (
+        <Sheet visible onClose={discard} title={voiceText.blocked} subtitle={voiceText.blockedHint}>
+          <Button label={voiceText.openSettings} onPress={openSettings} block />
+          <Button label={voiceText.continueWithout} variant="quiet" onPress={discard} block />
+        </Sheet>
+      ) : null}
     </>
   );
 }
 
-function RecordingPill({ durationMs, metering, toggled }: { durationMs: number; metering?: number; toggled: boolean }) {
+function RecordingPill({ release, durationMs, metering }: { release: string; durationMs: number; metering?: number }) {
   const reduceMotion = useReducedMotion();
   const blink = useSharedValue(1);
   useEffect(() => {
@@ -153,7 +96,6 @@ function RecordingPill({ durationMs, metering, toggled }: { durationMs: number; 
       exiting={FadeOutDown.duration(120)}
       style={styles.pill}
       pointerEvents="none"
-      accessibilityLiveRegion="polite"
     >
       <Animated.View style={[styles.dot, dot]} />
       <Text variant="headline" tone="inverse" style={styles.tabular} chrome>
@@ -162,8 +104,8 @@ function RecordingPill({ durationMs, metering, toggled }: { durationMs: number; 
       <View style={styles.level}>
         <View style={[styles.levelFill, { width: `${Math.round(level * 100)}%` }]} />
       </View>
-      <Text variant="footnote" tone="inverse" chrome>
-        {remaining < 10_000 ? `${Math.ceil(remaining / 1000)} s left` : toggled ? 'Tap to send' : 'Release to send'}
+      <Text variant="footnote" tone="inverse" chrome style={styles.instruction}>
+        {remaining < 10_000 ? voiceText.timeLeft(Math.ceil(remaining / 1000)) : voiceText.releaseHint(release)}
       </Text>
     </Animated.View>
   );
@@ -172,7 +114,7 @@ function RecordingPill({ durationMs, metering, toggled }: { durationMs: number; 
 const styles = StyleSheet.create({
   button: {
     flex: 1,
-    minWidth: 45,
+    minWidth: 48,
     minHeight: 55,
     paddingHorizontal: space.sm,
     borderRadius: radius.button,
@@ -181,26 +123,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
   },
+  issue: { flex: 0, flexDirection: 'row', gap: space.sm, backgroundColor: color.bg.surface },
   buttonOn: { backgroundColor: color.danger.solid },
   disabled: { opacity: 0.45 },
   label: { color: color.text.primary },
   labelOn: { color: color.text.inverse },
   pill: {
     position: 'absolute',
-    left: space.xl,
-    right: space.xl,
+    left: 0,
+    right: 0,
     bottom: '100%',
     marginBottom: space.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
+    gap: space.sm,
     backgroundColor: color.offline.bg,
     borderRadius: radius.pill,
-    paddingHorizontal: space.xl,
+    paddingHorizontal: space.lg,
     paddingVertical: space.md,
   },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#FF5C4D' },
   tabular: { fontVariant: ['tabular-nums'] },
-  level: { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.2)', overflow: 'hidden' },
+  instruction: { flexShrink: 1, minWidth: 0, textAlign: 'right' },
+  level: { flex: 1, minWidth: 16, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.2)', overflow: 'hidden' },
   levelFill: { height: '100%', borderRadius: 3, backgroundColor: '#FFFFFF' },
 });

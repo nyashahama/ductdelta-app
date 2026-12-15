@@ -169,8 +169,7 @@ const listEquipmentCatalogue = `-- name: ListEquipmentCatalogue :many
 SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
 FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE $1::text = ''
-   OR strpos(lower(m.name::text), lower($1)) > 0
-   OR strpos(lower(e.family), lower($1)) > 0
+   OR strpos(lower(m.name::text || ' ' || e.family), lower($1)) > 0
 ORDER BY m.name, e.family, e.id
 LIMIT 100
 `

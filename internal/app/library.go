@@ -21,12 +21,13 @@ import (
 const uploadExpiry = 10 * time.Minute
 
 type Library struct {
-	repo    *store.LibraryStore
-	objects blob.Store
+	repo       *store.LibraryStore
+	objects    blob.Store
+	photoReads chan struct{}
 }
 
 func NewLibrary(repo *store.LibraryStore, objects blob.Store) *Library {
-	return &Library{repo: repo, objects: objects}
+	return &Library{repo: repo, objects: objects, photoReads: make(chan struct{}, 2)}
 }
 
 type UploadRequest struct {

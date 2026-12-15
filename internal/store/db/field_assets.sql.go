@@ -39,7 +39,7 @@ func (q *Queries) FindAssetBySerial(ctx context.Context, arg FindAssetBySerialPa
 }
 
 const getFieldAsset = `-- name: GetFieldAsset :one
-SELECT assets.id, assets.tenant_id, assets.site_id, assets.equipment_model_id, assets.manufacturer_text, assets.model_text, assets.serial, assets.refrigerant, assets.voltage, assets.installed_on, assets.nameplate_photo_key, assets.external_ref, assets.created_at, assets.updated_at, assets.version, assets.create_fingerprint, s.name AS site_name,
+SELECT assets.id, assets.tenant_id, assets.site_id, assets.equipment_model_id, assets.manufacturer_text, assets.model_text, assets.serial, assets.refrigerant, assets.voltage, assets.installed_on, assets.nameplate_photo_key, assets.external_ref, assets.created_at, assets.updated_at, assets.version, assets.create_fingerprint, s.name AS site_name, s.address AS site_address, s.version AS site_version,
   coalesce(m.name::text, '')::text AS manufacturer, coalesce(e.family, '') AS family, coalesce(e.kind, '') AS kind,
   EXISTS (SELECT FROM document_models dm JOIN documents d ON d.tenant_id = dm.tenant_id AND d.id = dm.document_id
           WHERE dm.equipment_model_id = assets.equipment_model_id AND d.status IN ('ready', 'ready_with_gaps')) AS has_manuals
@@ -52,6 +52,8 @@ WHERE assets.id = $1
 type GetFieldAssetRow struct {
 	Asset        Asset
 	SiteName     string
+	SiteAddress  pgtype.Text
+	SiteVersion  int32
 	Manufacturer string
 	Family       string
 	Kind         string
@@ -79,6 +81,8 @@ func (q *Queries) GetFieldAsset(ctx context.Context, id pgtype.UUID) (GetFieldAs
 		&i.Asset.Version,
 		&i.Asset.CreateFingerprint,
 		&i.SiteName,
+		&i.SiteAddress,
+		&i.SiteVersion,
 		&i.Manufacturer,
 		&i.Family,
 		&i.Kind,
@@ -131,7 +135,7 @@ func (q *Queries) InsertFieldAsset(ctx context.Context, arg InsertFieldAssetPara
 }
 
 const listAssetHistory = `-- name: ListAssetHistory :many
-SELECT j.id AS job_id, j.opened_at, j.status, j.reported_fault,
+SELECT j.id AS job_id, j.version AS job_version, j.opened_at, j.status, j.reported_fault,
   coalesce(f.root_cause, j.resolution_notes, '')::text AS root_cause, coalesce(f.outcome, '')::text AS outcome,
   f.id AS fix_record_id, f.session_id, f.confirmed_by, coalesce(j.assigned_to, j.created_by, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS job_owner
 FROM jobs j
@@ -145,6 +149,7 @@ ORDER BY j.opened_at DESC, j.id DESC
 
 type ListAssetHistoryRow struct {
 	JobID         pgtype.UUID
+	JobVersion    int32
 	OpenedAt      pgtype.Timestamptz
 	Status        string
 	ReportedFault pgtype.Text
@@ -167,6 +172,7 @@ func (q *Queries) ListAssetHistory(ctx context.Context, assetID pgtype.UUID) ([]
 		var i ListAssetHistoryRow
 		if err := rows.Scan(
 			&i.JobID,
+			&i.JobVersion,
 			&i.OpenedAt,
 			&i.Status,
 			&i.ReportedFault,
@@ -188,7 +194,7 @@ func (q *Queries) ListAssetHistory(ctx context.Context, assetID pgtype.UUID) ([]
 }
 
 const listFieldAssets = `-- name: ListFieldAssets :many
-SELECT assets.id, assets.tenant_id, assets.site_id, assets.equipment_model_id, assets.manufacturer_text, assets.model_text, assets.serial, assets.refrigerant, assets.voltage, assets.installed_on, assets.nameplate_photo_key, assets.external_ref, assets.created_at, assets.updated_at, assets.version, assets.create_fingerprint, s.name AS site_name,
+SELECT assets.id, assets.tenant_id, assets.site_id, assets.equipment_model_id, assets.manufacturer_text, assets.model_text, assets.serial, assets.refrigerant, assets.voltage, assets.installed_on, assets.nameplate_photo_key, assets.external_ref, assets.created_at, assets.updated_at, assets.version, assets.create_fingerprint, s.name AS site_name, s.address AS site_address, s.version AS site_version,
   coalesce(m.name::text, '')::text AS manufacturer, coalesce(e.family, '') AS family, coalesce(e.kind, '') AS kind,
   EXISTS (SELECT FROM document_models dm JOIN documents d ON d.tenant_id = dm.tenant_id AND d.id = dm.document_id
           WHERE dm.equipment_model_id = assets.equipment_model_id AND d.status IN ('ready', 'ready_with_gaps')) AS has_manuals
@@ -196,24 +202,29 @@ FROM assets JOIN sites s ON s.tenant_id = assets.tenant_id AND s.id = assets.sit
 LEFT JOIN equipment_models e ON e.id = assets.equipment_model_id
 LEFT JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE ($1::uuid IS NULL OR assets.id < $1)
-  AND ($2::uuid IS NULL OR assets.site_id = $2)
-  AND ($3::text = '' OR strpos(lower(s.name), lower($3)) > 0
-    OR strpos(lower(assets.model_text), lower($3)) > 0
-    OR strpos(lower(coalesce(assets.serial, '')), lower($3)) > 0)
+  AND ($2::uuid[] IS NULL OR assets.id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR assets.site_id = $3)
+  AND ($4::text = '' OR strpos(lower(s.name), lower($4)) > 0
+    OR strpos(lower(s.address), lower($4)) > 0
+    OR strpos(lower(assets.manufacturer_text || ' ' || assets.model_text), lower($4)) > 0
+    OR strpos(lower(coalesce(assets.serial, '')), lower($4)) > 0)
 ORDER BY assets.id DESC
-LIMIT $4::bigint
+LIMIT $5::bigint
 `
 
 type ListFieldAssetsParams struct {
-	BeforeID   pgtype.UUID
-	SiteFilter pgtype.UUID
-	Query      string
-	PageSize   int64
+	BeforeID    pgtype.UUID
+	SelectedIds []pgtype.UUID
+	SiteFilter  pgtype.UUID
+	Query       string
+	PageSize    int64
 }
 
 type ListFieldAssetsRow struct {
 	Asset        Asset
 	SiteName     string
+	SiteAddress  pgtype.Text
+	SiteVersion  int32
 	Manufacturer string
 	Family       string
 	Kind         string
@@ -223,6 +234,7 @@ type ListFieldAssetsRow struct {
 func (q *Queries) ListFieldAssets(ctx context.Context, arg ListFieldAssetsParams) ([]ListFieldAssetsRow, error) {
 	rows, err := q.db.Query(ctx, listFieldAssets,
 		arg.BeforeID,
+		arg.SelectedIds,
 		arg.SiteFilter,
 		arg.Query,
 		arg.PageSize,
@@ -252,6 +264,8 @@ func (q *Queries) ListFieldAssets(ctx context.Context, arg ListFieldAssetsParams
 			&i.Asset.Version,
 			&i.Asset.CreateFingerprint,
 			&i.SiteName,
+			&i.SiteAddress,
+			&i.SiteVersion,
 			&i.Manufacturer,
 			&i.Family,
 			&i.Kind,

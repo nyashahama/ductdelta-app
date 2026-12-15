@@ -1723,3 +1723,9 @@ GRANT EXECUTE ON FUNCTION storage_usage_observation() TO ductdelta_app;
 ALTER TABLE public.equipment_models ADD CONSTRAINT equipment_models_pattern_compiles
   CHECK (length(model_pattern) BETWEEN 1 AND 200 AND ('' ~ model_pattern) IS NOT NULL);
 
+
+-- 00097_session_job_lookup.sql
+-- The open-session constraint omits ended visits. Fetch both kinds by the
+-- assigned job IDs on each page without scanning a tenant's whole history.
+CREATE INDEX sessions_job ON sessions (tenant_id, job_id);
+

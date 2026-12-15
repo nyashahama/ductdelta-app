@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 import Animated, { Easing, FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,63 +10,82 @@ import { identifyAsset } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { AssetIdentification, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
-import { useSiteDraft } from '@/features/assets/siteDraft';
+import { MatchingUnit } from '@/features/assets/MatchingUnit';
+import { NameplatePhoto } from '@/features/assets/NameplatePhoto';
+import { matchesScan } from '@/features/assets/identification';
+import { useMatchingUnit } from '@/features/assets/useMatchingUnit';
+import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { SitePicker, type SiteChoice } from '@/features/assets/SitePicker';
+import { CameraModal } from '@/features/capture/CameraModal';
 import { FramedCamera } from '@/features/capture/FramedCamera';
+import { useTemporaryPhotos } from '@/features/capture/useTemporaryPhotos';
 import { uploadNow, type CapturedPhoto } from '@/features/capture/photo';
-import { jobView } from '@/features/jobs/jobView';
-import { useJob } from '@/features/jobs/queries';
-import { useOutbox } from '@/offline/useOutbox';
+import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
-import { useData } from '@/offline/DataProvider';
+import { assetText, commonText, syncText } from '@/messages';
+import type { Submission, UnitPreview } from '@/offline/outbox';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Card, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
-import { equipmentName } from '@/ui/format';
+import { Banner, Button, color, haptics, IconButton, Loading, Screen, SectionHeader, space, Tag, Text, TextField, useToast } from '@/ui';
 
-type Phase =
-  | { step: 'camera' }
-  | { step: 'reading'; photo: CapturedPhoto }
-  | { step: 'review'; photo: CapturedPhoto | null; photoKey: string | null; result: AssetIdentification | null; note: string | null; attempt: number };
+type TypedDetails = { make: string; model: string; serial: string; refrigerant: string; voltage: string };
+type Retake = { site?: SiteChoice | null; typed?: TypedDetails };
+type Scan = {
+  photo: CapturedPhoto | null;
+  photoKey: string | null;
+  result: AssetIdentification | null;
+  note: string | null;
+};
+const manual: Scan = { photo: null, photoKey: null, result: null, note: null };
 
 /** Confidence below this is shown as "check this" (design/09-interaction.md UC4). */
 const confident = 0.8;
 
 export default function Identify() {
   const { id, mode } = useLocalSearchParams<{ id: string; mode?: 'manual' }>();
-  const initialSite = useSiteDraft(id);
+  const sites = useSiteDrafts();
+  const initialSite = sites.data?.[id] ?? null;
   const api = useApi();
   const online = useOnline();
-  const query = useJob(id);
-  const rows = useOutbox();
-  const view = id ? jobView(id, query.data, query.error, rows) : null;
-  const [phase, setPhase] = useState<Phase>(() => mode === 'manual'
-    ? { step: 'review', photo: null, photoKey: null, result: null, note: null, attempt: 0 }
-    : { step: 'camera' });
+  const [saving, setSaving] = useState(false);
+  const { view, blocked } = useJobScreen(id, saving ? undefined : 'identify');
+  const dismiss = () => router.dismissTo({ pathname: '/job/[id]', params: { id } });
+  const [form, setForm] = useState<(Scan & Retake) | null>(mode === 'manual' ? manual : null);
+  const [capture, setCapture] = useState<(Retake & { photo?: CapturedPhoto }) | null>(mode === 'manual' ? null : {});
   const [stage, setStage] = useState<'upload' | 'read'>('upload');
+  // Keep both photos until the new scan replaces the old one or the technician cancels.
+  useTemporaryPhotos([form?.photo, capture?.photo].filter((photo): photo is CapturedPhoto => !!photo));
   const abort = useRef<AbortController | null>(null);
-  const attempts = useRef(0);
-
   useEffect(() => () => abort.current?.abort(), []);
 
-  function review(next: Omit<Extract<Phase, { step: 'review' }>, 'step' | 'attempt'>) {
-    attempts.current += 1;
-    setPhase({ step: 'review', attempt: attempts.current, ...next });
+  function review(next: Scan) {
+    setForm({ ...next, site: capture?.site, typed: capture?.typed });
+    setCapture(null);
+  }
+
+  function cancelCapture() {
+    abort.current?.abort();
+    if (form) setCapture(null);
+    else if (capture?.photo) setCapture({});
+    else dismiss();
   }
 
   async function read(photo: CapturedPhoto) {
     if (!online) {
-      review({ photo, photoKey: null, result: null, note: 'You are offline. Type the details from the nameplate. The photo sends with them.' });
+      review({ photo, photoKey: null, result: null, note: assetText.typeOffline });
       return;
     }
     const controller = new AbortController();
     abort.current = controller;
-    setPhase({ step: 'reading', photo });
+    setCapture({ ...capture, photo });
     setStage('upload');
     let key: string | null = null;
     try {
       key = await uploadNow(api, photo, controller.signal);
+      if (controller.signal.aborted) return;
       setStage('read');
-      const result = await identifyAsset(api, key, initialSite?.kind === 'existing' ? initialSite.id : undefined);
+      const site = capture?.site ?? initialSite;
+      const result = await identifyAsset(api, key, site?.kind === 'existing' ? site.id : undefined, controller.signal);
       if (controller.signal.aborted) {
         return;
       }
@@ -77,44 +96,42 @@ export default function Identify() {
         return;
       }
       haptics.warning();
-      review({ photo, photoKey: key, result: null, note: `${describeError(e)} Type the details from the nameplate instead.` });
+      review({ photo, photoKey: key, result: null, note: assetText.typeAfterError(describeError(e)) });
     }
   }
 
-  if (!view) {
-    return <Loading label="Loading job" />;
-  }
+  if (!view) return blocked;
+  if (sites.isPending) return <Loading label={assetText.checkingSite} />;
+  if (sites.isError && !sites.data) return <StorageUnavailable retry={() => void sites.refetch()} />;
 
-  if (phase.step === 'camera') {
-    return (
-      <FramedCamera
-        title="Scan nameplate"
-        hint="Fit the full label inside the frame"
-        manualLabel="Type the details"
-        detail="DuctDelta reads the make, model and serial from a photo of the nameplate."
-        aspect={1.61}
-        layout="nameplate"
-        onCaptured={(photo) => void read(photo)}
-        onManual={() => review({ photo: null, photoKey: null, result: null, note: null })}
-        onClose={() => router.back()}
-      />
-    );
-  }
+  const camera = !capture ? null : capture.photo ? (
+    <Reading photo={capture.photo} stage={stage} onCancel={cancelCapture} />
+  ) : (
+    <FramedCamera
+      title={assetText.scan}
+      hint={assetText.fitLabel}
+      manualLabel={form ? assetText.backDetails : assetText.typeInstead}
+      detail={assetText.readDetails}
+      aspect={1.61}
+      layout="nameplate"
+      onCaptured={(photo) => void read(photo)}
+      onManual={form ? cancelCapture : () => review(manual)}
+      onClose={cancelCapture}
+    />
+  );
 
-  if (phase.step === 'reading') {
-    return (
-      <Reading
-        photo={phase.photo}
-        stage={stage}
-        onCancel={() => {
-          abort.current?.abort();
-          setPhase({ step: 'camera' });
-        }}
-      />
-    );
-  }
-
-  return <Review key={phase.attempt} job={view.job} initialSite={initialSite} {...phase} onRetake={() => setPhase({ step: 'camera' })} />;
+  if (!form) return camera;
+  return (
+    <>
+      <Review key={form.photo?.localRef ?? 'manual'} job={view.job} initialSite={form.site ?? initialSite} {...form}
+        saving={saving} setSaving={setSaving} dismiss={dismiss} onRetake={setCapture} />
+      {camera ? (
+        <CameraModal onClose={cancelCapture}>
+          {camera}
+        </CameraModal>
+      ) : null}
+    </>
+  );
 }
 
 function Reading({ photo, stage, onCancel }: { photo: CapturedPhoto; stage: 'upload' | 'read'; onCancel: () => void }) {
@@ -127,19 +144,19 @@ function Reading({ photo, stage, onCancel }: { photo: CapturedPhoto; stage: 'upl
   const line = useAnimatedStyle(() => ({ top: `${8 + sweep.value * 84}%` }));
   return (
     <View style={styles.reading}>
-      <Image source={{ uri: photo.previewUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+      <Image cachePolicy="none" source={{ uri: photo.previewUri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel={commonText.nameplatePhoto} />
       <View style={[StyleSheet.absoluteFill, styles.readingVeil]} />
       <Animated.View style={[styles.scanLine, line]} />
       <View style={[styles.readingBar, { paddingBottom: insets.bottom + space.xl }]}>
         <Animated.View key={stage} entering={FadeInDown.duration(240).reduceMotion(ReduceMotion.System)} style={styles.readingText}>
           <Text variant="title2" tone="inverse" align="center" accessibilityLiveRegion="polite">
-            {stage === 'upload' ? 'Sending photo…' : 'Reading the nameplate…'}
+            {stage === 'upload' ? assetText.uploading : assetText.readingLabel}
           </Text>
           <Text variant="callout" tone="inverse" align="center" style={styles.soft}>
-            {stage === 'upload' ? 'This takes a few seconds on a slow connection.' : 'Finding the make, model, serial and refrigerant.'}
+            {stage === 'upload' ? assetText.slowConnection : assetText.findingDetails}
           </Text>
         </Animated.View>
-        <Button label="Cancel" variant="secondary" onPress={onCancel} />
+        <Button label={commonText.cancel} variant="secondary" onPress={onCancel} />
       </View>
     </View>
   );
@@ -153,22 +170,43 @@ function Review({
   note,
   onRetake,
   initialSite,
-}: Extract<Phase, { step: 'review' }> & { job: JobDetail; onRetake: () => void; initialSite: SiteChoice | null }) {
+  typed,
+  saving,
+  setSaving,
+  dismiss,
+}: Scan & {
+  job: JobDetail; onRetake: (details: Retake) => void; typed?: TypedDetails; initialSite: SiteChoice | null;
+  saving: boolean; setSaving: (busy: boolean) => void; dismiss: () => void;
+}) {
   const insets = useSafeAreaInsets();
-  const { outbox } = useData();
   const submit = useSubmit();
   const toast = useToast();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 348;
   const f = result?.fields;
-  const [make, setMake] = useState(f?.manufacturer.value ?? '');
-  const [model, setModel] = useState(f?.model.value ?? '');
-  const [serial, setSerial] = useState(f?.serial.value ?? '');
-  const [refrigerant, setRefrigerant] = useState(f?.refrigerant.value ?? '');
-  const [voltage, setVoltage] = useState(f?.voltage.value ?? '');
+  const [make, setMake] = useState(typed?.make.trim() || f?.manufacturer.value || '');
+  const [model, setModel] = useState(typed?.model.trim() || f?.model.value || '');
+  const [serial, setSerial] = useState(typed?.serial.trim() || f?.serial.value || '');
+  const [refrigerant, setRefrigerant] = useState(typed?.refrigerant.trim() || f?.refrigerant.value || '');
+  const [voltage, setVoltage] = useState(typed?.voltage.trim() || f?.voltage.value || '');
+  const makeInput = useRef<TextInputInstance>(null);
+  const modelInput = useRef<TextInputInstance>(null);
   const [site, setSite] = useState(initialSite);
-  const [existing, setExisting] = useState(result?.existing_asset ?? null);
-  const [saving, setSaving] = useState(false);
+  const matched = matchesScan(f, make, model) ? result?.equipment_model : null;
+  const { checking, match } = useMatchingUnit(make, serial, result);
+  const [reviewedMatch, setReviewedMatch] = useState(() =>
+    result?.existing_asset && result.fields.manufacturer.value === make && result.fields.serial.value === serial
+      ? { asset: result.existing_asset, saved: false } : null);
+  const existing = reviewedMatch?.asset;
   const [error, setError] = useState<string | null>(null);
-  const created = useRef<{ siteId?: string; assetId?: string }>({});
+  const submitting = useRef(false);
+
+  function retake() {
+    Keyboard.dismiss();
+    // Fill gaps in typed details. A replacement photo starts a new read and
+    // must never inherit a serial or other values from the previous photo.
+    onRetake({ site, typed: photo ? undefined : { make, model, serial, refrigerant, voltage } });
+  }
 
   function flag(field: keyof NonNullable<typeof f>, value: string): string | null {
     const read = f?.[field];
@@ -176,157 +214,142 @@ function Review({
       return null;
     }
     if (!read.value) {
-      return value ? null : 'Not found';
+      return value ? null : assetText.notFound;
     }
-    return read.confidence < confident && value === read.value ? 'Check this' : null;
+    return read.confidence < confident && value === read.value ? assetText.checkField : null;
   }
 
-  async function assign(assetId: string): Promise<boolean> {
-    const mutation = uuidv7();
-    const outcome = await submit({
-      id: mutation,
-      resourceId: job.id,
-      method: 'PATCH',
-      path: `/v1/jobs/${job.id}`,
-      ifMatch: `"${job.version}"`,
-      idempotencyKey: mutation,
-      body: { asset_id: assetId },
-    });
-    if (outcome.state === 'rejected') {
-      setError(outcome.message);
-      haptics.error();
-      return false;
-    }
-    if (outcome.state === 'applied') {
-      toast('Unit added to the job');
-    }
-    return true;
-  }
-
-  async function useExisting() {
-    if (!existing) {
-      return;
-    }
-    setSaving(true);
-    try {
-      if (await assign(existing.id)) {
-        router.back();
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function save() {
-    if (!site || !make.trim() || !model.trim()) {
-      return;
-    }
+  async function assign(unit: UnitPreview, before: Submission['before'] = []) {
+    if (submitting.current) return;
+    submitting.current = true;
     setSaving(true);
     setError(null);
     try {
-      // A retry after a rejected assignment must not queue the site or unit twice.
-      let siteId = site.kind === 'existing' ? site.id : created.current.siteId;
-      if (!siteId) {
-        siteId = uuidv7();
-        await outbox.enqueue({ id: uuidv7(), resourceId: siteId, method: 'POST', path: '/v1/sites', body: { id: siteId, name: site.name, address: site.address } });
-        created.current.siteId = siteId;
+      const mutation = uuidv7();
+      const outcome = await submit({
+        before, id: mutation, resourceId: job.id, method: 'PATCH', path: `/v1/jobs/${job.id}`,
+        ifMatch: `"${job.version}"`, idempotencyKey: mutation, body: { asset_id: unit.id }, unitPreview: unit,
+      });
+      if (!outcome) {
+        submitting.current = false;
+        setSaving(false);
+        return;
       }
-      let assetId = created.current.assetId;
-      if (!assetId) {
-        assetId = uuidv7();
-        const sameModel = result?.equipment_model && model.trim() === (f?.model.value ?? '').trim();
-        await outbox.enqueue({
-          id: uuidv7(),
-          resourceId: assetId,
-          method: 'POST',
-          path: '/v1/assets',
-          body: {
-            id: assetId,
-            site_id: siteId,
-            manufacturer_text: make.trim(),
-            model_text: model.trim(),
-            serial: serial.trim() || null,
-            refrigerant: refrigerant.trim() || null,
-            voltage: voltage.trim() || null,
-            equipment_model_id: sameModel ? result!.equipment_model!.id : null,
-            nameplate_photo_key: photoKey ?? (photo ? photo.localRef : null),
-          },
-          attachments: photo && !photoKey ? [photo] : [],
-        });
-        created.current.assetId = assetId;
-      }
-      if (await assign(assetId)) {
-        router.back();
+      if (outcome.state === 'rejected') {
+        haptics.error();
+        // Keep the rejected changes in one place. Never queue the same
+        // photo again from a form that no longer owns its file.
+        router.replace({ pathname: '/sync/attention', params: { change: mutation } });
+      } else {
+        if (outcome.state === 'applied') toast(assetText.unitAdded);
+        dismiss();
       }
     } catch (e) {
-      setError(describeError(e));
-    } finally {
+      submitting.current = false;
       setSaving(false);
+      setError(describeError(e));
     }
   }
 
-  const ready = !!site && !!make.trim() && !!model.trim();
+  function save() {
+    if (checking || match || !site || !make.trim() || !model.trim()) return;
+    const before: NonNullable<Submission['before']> = [];
+    const siteId = site.kind === 'existing' ? site.id : uuidv7();
+    if (site.kind === 'new') {
+      before.push({ id: uuidv7(), method: 'POST', path: '/v1/sites', body: { id: siteId, name: site.name, address: site.address } });
+    }
+    const unit = {
+      id: uuidv7(), manufacturer_text: make.trim(), model_text: model.trim(),
+      serial: serial.trim() || null, refrigerant: refrigerant.trim() || null, voltage: voltage.trim() || null,
+    };
+    before.push({
+      id: uuidv7(), method: 'POST', path: '/v1/assets',
+      body: {
+        ...unit, site_id: siteId, equipment_model_id: matched?.id ?? null,
+        nameplate_photo_key: photoKey ?? photo?.localRef ?? null,
+      },
+      attachments: photo ? [{ ...photo, uploadedKey: photoKey ?? undefined }] : [],
+    });
+    void assign({
+      ...unit, site_id: siteId, site_name: site.name, site_address: site.address,
+      site_version: site.kind === 'existing' ? site.version : undefined,
+    }, before);
+  }
+
+  const missing = !make.trim() ? 'manufacturer' : !model.trim() ? 'model' : null;
+  const chooseSite = !missing && !site;
+  const action = checking ? (
+    <Button label={assetText.checkingSerial} loading size="large" block onPress={save} />
+  ) : match ? (
+    <Button label={syncText.reviewUnit} size="large" block onPress={() => { Keyboard.dismiss(); setReviewedMatch(match); }} />
+  ) : missing ? (
+    <Button label={missing === 'manufacturer' ? assetText.enterMake : assetText.enterModel} icon="keyboard-outline"
+      size="large" block onPress={() => (missing === 'manufacturer' ? makeInput : modelInput).current?.focus()} />
+  ) : chooseSite ? (
+    <SitePicker primary value={null} onChange={setSite} />
+  ) : (
+    <Button label={photo ? assetText.confirm : assetText.save} size="large" block loading={saving} onPress={save} testID="save-unit" />
+  );
   return (
     <View style={styles.reviewRoot}>
       <View style={[styles.reviewHeader, { paddingTop: insets.top + space.xs }]}>
-        <IconButton icon="arrow-left" label="Close" onPress={() => router.back()} />
-        <Text variant="headline">{photo ? 'Nameplate' : (initialSite?.name ?? 'Equipment')}</Text>
+        <IconButton icon="arrow-left" label={commonText.close} disabled={saving} onPress={dismiss} />
+        <Text variant="headline" align="center" style={styles.flex} numberOfLines={1}>{existing ? commonText.equipment : photo ? commonText.nameplate : (site?.name ?? commonText.equipment)}</Text>
         <View style={styles.spacer48} />
       </View>
       <Screen
+        key={existing ? 'match' : 'form'}
         topInset={false}
-        footer={
-          existing ? undefined : (
-            <>
-              <Button label={photo ? 'Confirm equipment' : 'Save equipment'} size="large" block loading={saving} disabled={!ready} onPress={save} testID="save-unit" />
-              <Button label={photo ? 'Retake photo' : 'Scan nameplate'} variant="quiet" block onPress={onRetake} disabled={saving} />
-            </>
-          )
-        }
+        scrollLabel={existing ? assetText.matchingDetails : undefined}
+        footer={existing
+          ? <Button label={syncText.useUnit} icon="check" size="large" block loading={saving} onPress={() => void assign(existing)} testID="use-existing" />
+          : action}
+        secondaryAction={existing
+          ? <Button label={assetText.differentUnit} variant="ghost" block disabled={saving} onPress={() => setReviewedMatch(null)} />
+          : <Button label={photo ? commonText.retakePhoto : assetText.scan} variant="quiet" block onPress={retake} disabled={saving} />}
       >
-        <Text variant="display" accessibilityRole="header">{photo ? 'Check the scan' : 'Enter unit details'}</Text>
-        {result?.equipment_model ? <Tag label="Model matched" tone="verified" icon="check" /> : null}
-        {photo ? (
-          <Image source={{ uri: photo.previewUri }} style={styles.thumb} contentFit="cover" accessibilityLabel="Nameplate photo" />
-        ) : null}
+        <Text variant="display" accessibilityRole="header">{existing ? assetText.confirmMatch : photo ? assetText.checkScan : assetText.typeDetails}</Text>
+        {!existing && matched ? <Tag label={assetText.matched} tone="verified" icon="check" /> : null}
+        {!existing && photo ? <NameplatePhoto uri={photo.previewUri} /> : null}
 
+        {typed && result && Object.values(typed).some(value => value.trim()) ? (
+          <Banner tone="info">{assetText.keptFields}</Banner>
+        ) : null}
         {note ? <Banner tone="unverified">{note}</Banner> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
 
         {existing ? (
-          <Animated.View entering={FadeInDown.duration(260).reduceMotion(ReduceMotion.System)}>
-            <Card style={styles.existing}>
-              <Tag label="Already on file" tone="verified" icon="check-decagram" />
-              <Text variant="title3">{equipmentName(existing)}</Text>
-              <Text variant="callout" tone="secondary">
-                {[existing.site_name, existing.serial ? `S/N ${existing.serial}` : null].filter(Boolean).join(' · ')}
-              </Text>
-              <Button label="Use this unit" icon="check" size="large" block loading={saving} onPress={useExisting} testID="use-existing" />
-              <Button label="It is a different unit" variant="ghost" block onPress={() => setExisting(null)} />
-            </Card>
-          </Animated.View>
+          <MatchingUnit unit={existing} saved={reviewedMatch.saved} site={site} model={model} photo={photo?.previewUri}
+            checkLabel={!!flag('manufacturer', make) || !!flag('serial', serial)} />
         ) : (
           <>
-            <TextField label="Manufacturer" value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
-            <TextField label="Model" value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
-            <TextField label="Serial number" value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="serial" />
-            <View style={styles.pair}>
-              <View style={styles.flex}>
-                <TextField label="Refrigerant" value={refrigerant} onChangeText={setRefrigerant} flag={flag('refrigerant', refrigerant)} maxLength={20} autoCapitalize="characters" autoCorrect={false} placeholder="R-410A" />
+            <TextField ref={makeInput} label={commonText.manufacturer} returnKeyType="next" onSubmitEditing={() => modelInput.current?.focus()} value={make} onChangeText={setMake} flag={flag('manufacturer', make)} maxLength={100} autoCapitalize="words" testID="make" />
+            <TextField ref={modelInput} label={commonText.model} value={model} onChangeText={setModel} flag={flag('model', model)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="model" />
+            <TextField label={commonText.serialNumber} value={serial} onChangeText={setSerial} flag={flag('serial', serial)} maxLength={100} autoCapitalize="characters" autoCorrect={false} testID="serial" />
+            {match ? <Text variant="callout" tone="secondary">
+              {match.saved ? assetText.matchSaved : assetText.matchOnline}
+            </Text> : null}
+            <View style={stacked ? styles.stacked : styles.pair}>
+              <View style={!stacked && styles.flex}>
+                <TextField label={commonText.refrigerant} value={refrigerant} onChangeText={setRefrigerant} flag={flag('refrigerant', refrigerant)} maxLength={20} autoCapitalize="characters" autoCorrect={false} placeholder={assetText.exampleGas} />
               </View>
-              <View style={styles.flex}>
-                <TextField label="Power supply" value={voltage} onChangeText={setVoltage} flag={flag('voltage', voltage)} maxLength={40} autoCorrect={false} placeholder="208-230/1/60" />
+              <View style={!stacked && styles.flex}>
+                <TextField label={commonText.powerSupply} value={voltage} onChangeText={setVoltage} flag={flag('voltage', voltage)} maxLength={40} autoCorrect={false} placeholder={assetText.examplePower} />
               </View>
             </View>
             {result ? (
-              result.equipment_model ? (
-                <Tag label={`Matches ${result.equipment_model.manufacturer} ${result.equipment_model.family} in the library`} tone="verified" icon="book-open-variant" />
+              matched ? (
+                <Banner tone="verified" icon="book-open-variant">{assetText.matchesLibrary(matched.manufacturer, matched.family)}</Banner>
               ) : (
-                <Tag label="Not in the library yet" tone="unverified" icon="book-off-outline" dashed />
+                <Banner tone="unverified" icon="book-off-outline">
+                  {result.equipment_model ? assetText.matchLater : assetText.noMatch}
+                </Banner>
               )
             ) : null}
-            <SectionHeader title="Site" />
-            <SitePicker value={site} onChange={setSite} />
+            {!chooseSite && <>
+              <SectionHeader title={commonText.site} />
+              <SitePicker value={site} onChange={setSite} />
+            </>}
           </>
         )}
       </Screen>
@@ -355,8 +378,7 @@ const styles = StyleSheet.create({
   reviewRoot: { flex: 1, backgroundColor: color.bg.canvas },
   reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.sm, paddingBottom: space.xs },
   spacer48: { width: 48 },
-  thumb: { width: '100%', height: 136, borderRadius: 16, backgroundColor: color.bg.sunken },
-  existing: { gap: space.sm, backgroundColor: color.verified.bg },
   pair: { flexDirection: 'row', gap: space.md },
+  stacked: { gap: space.lg },
   flex: { flex: 1 },
 });

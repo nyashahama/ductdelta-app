@@ -1,25 +1,31 @@
-import { useCallback } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { useData } from '@/offline/DataProvider';
-import type { MutationInput } from '@/offline/outbox';
-import type { MutationOutcome } from '@/offline/sync';
-import { useToast } from '@/ui';
+import type { Submission } from '@/offline/outbox';
+import type { MutationOutcome, ReplyWait } from '@/offline/sync';
 
 /**
- * Saves a change to the outbox and sends it. Tells the person, in one line,
- * when it will go later instead of now.
+ * Normally return once the phone has saved the change. A screen can also
+ * wait for a reply. Leaving it transfers progress and feedback to the queue.
  */
 export function useSubmit() {
   const { engine } = useData();
-  const toast = useToast();
+  const focused = useIsFocused();
+  const visit = useRef(0);
+  useEffect(() => () => { visit.current += 1; }, [focused]);
   return useCallback(
-    async (input: MutationInput, queuedMessage = 'Saved on this phone. It will send when you are back online.'): Promise<MutationOutcome> => {
-      const outcome = await engine.submit(input);
-      if (outcome.state === 'queued') {
-        toast(queuedMessage, 'warning');
+    async (input: Submission, waitFor: ReplyWait = 'local'): Promise<MutationOutcome | null> => {
+      const origin = visit.current;
+      const current = () => focused && visit.current === origin;
+      try {
+        const outcome = await engine.submit(input, waitFor);
+        return current() ? outcome : null;
+      } catch (error) {
+        if (!current()) return null;
+        throw error;
       }
-      return outcome;
     },
-    [engine, toast],
+    [engine, focused],
   );
 }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DuctDelta API
-  version: 1.3.0
+  version: 1.4.0
   summary: Field-diagnosis copilot for commercial HVAC/R technicians.
   description: |
     The contract between the mobile app, the server and any future client.
@@ -192,6 +192,10 @@ paths:
                 properties:
                   user: { $ref: '#/components/schemas/User' }
                   tenant: { $ref: '#/components/schemas/Tenant' }
+                  expires_at:
+                    type: string
+                    format: date-time
+                    description: Current session expiry for a mobile bearer request.
         '401': { $ref: '#/components/responses/Problem' }
 
   /v1/users:
@@ -349,10 +353,13 @@ paths:
       summary: List or search assets
       parameters:
         - { name: site_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
-        - { name: q, in: query, description: 'Matches model, serial or site name.', schema: { type: string, maxLength: 200 } }
+        - { name: q, in: query, description: 'Matches the displayed make and model, serial, site name or address.', schema: { type: string, maxLength: 201 } }
+        - { name: manufacturer, in: query, description: 'Exact manufacturer ignoring case. Requires serial.', schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { name: serial, in: query, description: 'Exact serial, including case. Requires manufacturer.', schema: { type: string, minLength: 1, maxLength: 100 } }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
       responses:
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '200':
           description: Assets.
@@ -460,13 +467,28 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /v1/assets/{id}/nameplate:
+    get:
+      tags: [assets]
+      operationId: getAssetNameplate
+      summary: View the confirmed nameplate of an accessible unit (UC17)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/PrivatePhoto' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /v1/equipment-models:
     get:
       tags: [assets]
       operationId: listEquipmentModels
       summary: Search the equipment catalogue
       parameters:
-        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: q, in: query, description: 'Matches part or all of the displayed manufacturer and family.', schema: { type: string, maxLength: 201 } }
       responses:
         '401': { $ref: '#/components/responses/Problem' }
         '200':
@@ -511,6 +533,23 @@ paths:
       description: Techs see their own jobs; leads and admins see all.
       parameters:
         - { name: assigned, in: query, schema: { type: string, enum: [me, anyone] } }
+        - name: view
+          in: query
+          description: >
+            Day lists in-progress visits, open jobs and past visits in that
+            order. History lists only closed and cancelled visits. Within
+            each group, sort by the latest completion (opening time for
+            active work or missing completion) and then descending job ID.
+            Keep the view when paging.
+          schema: { type: string, enum: [day, history] }
+        - name: include
+          in: query
+          description: Include the same related records as a job detail read, in a details property on each job.
+          schema: { type: string, enum: [details] }
+        - name: q
+          in: query
+          description: Literal case-insensitive substring of site name, address, fault, work order, displayed make and model, or serial. Searches accessible jobs before pagination.
+          schema: { type: string, maxLength: 201 }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/JobStatus' } }
         - { name: asset_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
         - { $ref: '#/components/parameters/Cursor' }
@@ -518,14 +557,21 @@ paths:
       responses:
         '401': { $ref: '#/components/responses/Problem' }
         '200':
-          description: Jobs, today's and open first.
+          description: Jobs, with today's and open visits first by default. History starts with the latest completion.
           content:
             application/json:
               schema:
                 type: object
                 required: [items]
                 properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/Job' } }
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/Job' }
+                        - type: object
+                          properties:
+                            details: { $ref: '#/components/schemas/JobLinks' }
                   next_cursor: { type: [string, 'null'] }
     post:
       tags: [jobs]
@@ -636,6 +682,41 @@ paths:
         '409': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
 
+  /v1/jobs/{id}/symptom-transcript:
+    post:
+      tags: [sessions]
+      operationId: transcribeSymptom
+      summary: Preview a recorded issue before starting a diagnosis (UC5)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_asset_id, audio_key]
+              properties:
+                expected_asset_id: { $ref: '#/components/schemas/Id' }
+                audio_key: { $ref: '#/components/schemas/UploadKey' }
+      responses:
+        '200':
+          description: Editable transcript. No session is started and the upload is not yet attached.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text, confidence]
+                properties:
+                  text: { type: string, minLength: 1, maxLength: 4000 }
+                  confidence: { type: number, minimum: 0, maximum: 1 }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
   /v1/sessions:
     post:
       tags: [sessions]
@@ -652,6 +733,9 @@ paths:
               properties:
                 id: { $ref: '#/components/schemas/Id' }
                 job_id: { $ref: '#/components/schemas/Id' }
+                expected_asset_id:
+                  description: The unit confirmed before starting. A changed or removed unit returns 409.
+                  $ref: '#/components/schemas/Id'
                 symptom: { type: string, minLength: 1, maxLength: 4000 }
                 source: { type: string, enum: [typed, voice], default: typed }
                 audio_key: { $ref: '#/components/schemas/UploadKey' }
@@ -703,6 +787,31 @@ paths:
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/events/{event}/photos/{number}:
+    get:
+      tags: [sessions]
+      operationId: getVisitPhoto
+      summary: Open a photo in an authorized visit (UC6)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - name: event
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: number
+          in: path
+          required: true
+          description: Position in the symptom photos, or 1 for a single photo event.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/PrivatePhoto' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /v1/sessions/{id}/stream:
     get:
       tags: [sessions]
@@ -752,6 +861,7 @@ paths:
               properties:
                 event_id: { $ref: '#/components/schemas/Id' }
                 decision: { type: string, enum: [accept, reject] }
+                card_seq: { type: integer, minimum: 1, description: Proposal shown to the technician. Supply when queueing a decision. A different current proposal returns 409. }
                 reason: { type: string, maxLength: 2000, description: Required when rejecting. }
       responses:
         '200': { $ref: '#/components/responses/EventAppended' }
@@ -779,10 +889,16 @@ paths:
                 note: { type: string, maxLength: 2000 }
       responses:
         '200':
-          description: Abandoned.
+          description: The ended session and its recorded reason, including on replay.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Session' }
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Session' }
+                  - type: object
+                    required: [event]
+                    properties:
+                      event: { $ref: '#/components/schemas/SessionEvent' }
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
   /v1/sessions/{id}/close:
@@ -839,11 +955,27 @@ paths:
               additionalProperties: false
               required: [fix_record]
               properties:
+                expected_asset_id:
+                  allOf: [{ $ref: '#/components/schemas/Id' }]
+                  description: Unit reviewed on the phone. Return 409 if the job no longer refers to it.
+                expected_fix_count:
+                  type: integer
+                  minimum: 0
+                  description: Number of confirmed reports on this job at review. Return 409 if a report was added before this close.
                 fix_record: { $ref: '#/components/schemas/FixRecordInput' }
       responses:
         '201': { $ref: '#/components/responses/FixRecordCreated' }
         '200': { $ref: '#/components/responses/FixRecordCreated' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: Job changed. When another repair was confirmed, current includes its summary for the assignee.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Problem' }
+                  - type: object
+                    properties:
+                      current: { $ref: '#/components/schemas/RepairConflict' }
         '422': { $ref: '#/components/responses/Problem' }
 
   /v1/fix-records:
@@ -951,6 +1083,10 @@ paths:
                 type: object
                 required: [hits, fault_codes, parts]
                 properties:
+                  equipment_model_id:
+                    description: Present for a filtered search. Every match belongs to a document for this model.
+                    type: string
+                    format: uuid
                   fault_codes: { type: array, items: { $ref: '#/components/schemas/FaultCode' } }
                   parts: { type: array, items: { $ref: '#/components/schemas/Part' } }
                   hits: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PageHit' } }
@@ -971,7 +1107,7 @@ paths:
     get:
       tags: [library]
       operationId: prefetchLibrary
-      summary: Pages and fault codes to cache on the device for offline use (UC8)
+      summary: Pages, fault codes and parts to cache on the device for offline use (UC8)
       parameters:
         - name: asset_ids
           in: query
@@ -987,9 +1123,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [fault_codes, pages]
+                required: [fault_codes, parts, pages]
                 properties:
+                  equipment_model_id:
+                    description: Current model for a single visible unit. Omitted for a batch or an unmatched unit.
+                    $ref: '#/components/schemas/Id'
                   fault_codes: { type: array, items: { $ref: '#/components/schemas/FaultCode' } }
+                  parts: { type: array, items: { $ref: '#/components/schemas/Part' } }
                   pages: { type: array, items: { $ref: '#/components/schemas/Page' } }
 
   /v1/documents:
@@ -1265,9 +1405,15 @@ paths:
         diagnostic session or fix record. The mutation ID supplies the default
         idempotency key. Pending photo or
         audio attachments are uploaded via `POST /v1/uploads` and direct `PUT` to
-        object storage before calling `/v1/sync`. Items are applied in order; a 4xx
-        item does not stop unrelated items, while later items with the same
-        `resource_id` are skipped with status `424` (`dependency_failed`). If an
+        object storage before calling `/v1/sync`. Items are applied in order.
+        A per-item 404 with code `upload_not_found` means that a required
+        upload could not be linked. Missing, purged and inaccessible keys
+        are indistinguishable. A client with the original file may upload it
+        again and replace its key on that refused item, preserving all IDs.
+        Other 404s and uncertain outcomes do not permit replacing a key.
+        A failed write does not stop unrelated items. Later items with the same
+        `resource_id` are skipped with status `424` (`dependency_failed`).
+        If the failure is transient, retry the skipped items with it. If an
         item can generate a card and a later item writes to the same session, the
         successful writes commit together before generation starts. The 15-second
         database batch either commits before per-item results or rolls back. In a
@@ -1293,7 +1439,7 @@ paths:
                     required: [id, method, path, body]
                     properties:
                       id: { $ref: '#/components/schemas/Id' }
-                      resource_id: { $ref: '#/components/schemas/Id', description: Target resource id for dependency skipping on 4xx. }
+                      resource_id: { $ref: '#/components/schemas/Id', description: Shared resource ID for dependent writes in this batch. }
                       method: { type: string, enum: [POST, PATCH] }
                       path: { type: string, pattern: '^/v1/' }
                       if_match: { type: string }
@@ -1361,6 +1507,14 @@ components:
       schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
 
   responses:
+    PrivatePhoto:
+      description: Oriented image with camera metadata removed.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: 'private, no-store' }
+      content:
+        image/jpeg: {}
+        image/png: {}
     Problem:
       description: Error (RFC 9457).
       content:
@@ -1466,7 +1620,7 @@ components:
         code:
           type: string
           description: Stable machine code (design/08-interfaces.md).
-          examples: [validation, invalid_code, not_found, conflict, invalid_transition, idempotency_mismatch, version_mismatch, dependency_failed]
+          examples: [validation, invalid_code, not_found, upload_not_found, conflict, invalid_transition, idempotency_mismatch, version_mismatch, dependency_failed]
         detail: { type: string }
         errors:
           type: array
@@ -1569,6 +1723,8 @@ components:
           properties:
             equipment_model: { oneOf: [{ $ref: '#/components/schemas/EquipmentModel' }, { type: 'null' }] }
             site_name: { type: string }
+            site_address: { type: [string, 'null'] }
+            site_version: { $ref: '#/components/schemas/Version' }
             has_manuals: { type: boolean }
             external_ref: { type: [string, 'null'] }
             version: { $ref: '#/components/schemas/Version' }
@@ -1596,9 +1752,13 @@ components:
         existing_asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
     AssetHistoryEntry:
       type: object
-      required: [job_id, opened_at, status]
+      required: [job_id, opened_at, status, can_open_job]
       properties:
         job_id: { $ref: '#/components/schemas/Id' }
+        can_open_job: { type: boolean, description: Whether the viewer can open the full job. }
+        job_version: { type: integer, minimum: 1, description: Version of the job at the time of the history read. Included only with job access. }
+        fix_record_id: { $ref: '#/components/schemas/Id', description: The latest report when the viewer can read it. }
+        session_id: { $ref: '#/components/schemas/Id', description: The report's session when the viewer can open the job. }
         opened_at: { $ref: '#/components/schemas/Timestamp' }
         status: { $ref: '#/components/schemas/JobStatus' }
         reported_fault: { type: [string, 'null'] }
@@ -1624,13 +1784,27 @@ components:
     JobDetail:
       allOf:
         - { $ref: '#/components/schemas/Job' }
-        - type: object
-          properties:
-            asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
-            session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
-            fix_record_id: { $ref: '#/components/schemas/NullableId', description: Latest confirmed fix record on this job. }
-            fix_record_ids: { type: array, items: { $ref: '#/components/schemas/Id' }, description: 'All fix records on this job, newest first (multiple when reopened).' }
+        - { $ref: '#/components/schemas/JobLinks' }
+    JobLinks:
+      type: object
+      properties:
+        asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
+        session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
+        ended_diagnoses:
+          type: array
+          description: All abandoned visits on the job, newest end first. Omitted when empty.
+          items: { $ref: '#/components/schemas/EndedDiagnosis' }
+        fix_record_id: { $ref: '#/components/schemas/NullableId', description: Latest confirmed fix record on this job. }
+        fix_record_ids: { type: array, items: { $ref: '#/components/schemas/Id' }, description: 'All fix records on this job, newest first (multiple when reopened).' }
 
+    EndedDiagnosis:
+      type: object
+      required: [id, job_id, ended_at, reason]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        job_id: { $ref: '#/components/schemas/Id' }
+        ended_at: { $ref: '#/components/schemas/Timestamp' }
+        reason: { type: string, enum: [fixed_without_app, wrong_asset, escalated, other, idle_timeout, ''] }
     SessionStatus:
       type: string
       enum: [active, concluded, closed, abandoned]
@@ -1643,6 +1817,15 @@ components:
         status: { $ref: '#/components/schemas/SessionStatus' }
         step_count: { type: integer, minimum: 0 }
         created_at: { $ref: '#/components/schemas/Timestamp' }
+        equipment_at_start:
+          type: object
+          description: Original unit on an abandoned diagnosis, when captured at session start.
+          required: [id, manufacturer_text, model_text]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            manufacturer_text: { type: string }
+            model_text: { type: string }
+            serial: { type: string }
     SessionPosition:
       type: object
       required: [session, position]
@@ -1760,11 +1943,22 @@ components:
         note: { type: string, maxLength: 1000 }
     CorrectionPayload:
       type: object
-      additionalProperties: false
-      required: [v, corrects_seq, replacement]
+      unevaluatedProperties: false
+      required: [v, replacement]
+      oneOf:
+        - required: [corrects_seq]
+          properties:
+            corrects_seq: { type: integer, minimum: 1 }
+        - required: [corrects_event_id]
+          properties:
+            corrects_event_id:
+              $ref: '#/components/schemas/Id'
+              description: Original reading or answer ID when its server sequence is not yet known.
       properties:
         v: { const: 1 }
-        corrects_seq: { type: integer, minimum: 1 }
+        expected_result_id:
+          $ref: '#/components/schemas/Id'
+          description: ID of the original result or most recent correction seen by the technician. A different current result returns 409.
         replacement:
           oneOf:
             - { $ref: '#/components/schemas/ReadingPayload' }
@@ -1894,6 +2088,17 @@ components:
         refrigerant: { type: string, pattern: '^R-?[0-9A-Z]+$' }
         recovered_lb: { type: number, minimum: 0 }
         charged_lb: { type: number, minimum: 0 }
+    RepairConflict:
+      type: object
+      description: Problem current value when a manual report arrives after another repair was confirmed for this job.
+      required: [job_id, asset_id, status, confirmed_at, root_cause, action]
+      properties:
+        job_id: { $ref: '#/components/schemas/Id' }
+        asset_id: { $ref: '#/components/schemas/Id' }
+        status: { type: string, enum: [closed, in_progress] }
+        confirmed_at: { type: string, format: date-time }
+        root_cause: { type: string }
+        action: { type: string }
     FixRecordInput:
       type: object
       additionalProperties: false

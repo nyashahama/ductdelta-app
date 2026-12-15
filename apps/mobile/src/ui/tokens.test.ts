@@ -24,6 +24,16 @@ describe('sunlight contrast', () => {
     expect(contrast(fg, bg)).toBeGreaterThanOrEqual(7);
   });
 
+  it('keeps captions readable over the brightest part of a photo', () => {
+    const shade = color.photoShade;
+    const opacity = parseInt(shade.slice(7), 16) / 255;
+    const channels = [1, 3, 5].map(i => {
+      const ink = parseInt(shade.slice(i, i + 2), 16);
+      return Math.round(ink * opacity + 255 * (1 - opacity)).toString(16).padStart(2, '0');
+    });
+    expect(contrast(color.text.inverse, '#' + channels.join(''))).toBeGreaterThanOrEqual(7);
+  });
+
   it('control borders are at least 3:1 against the canvas (WCAG 1.4.11)', () => {
     expect(contrast(color.border.strong, color.bg.canvas)).toBeGreaterThanOrEqual(3);
     expect(contrast(color.safety.border, color.safety.bg)).toBeGreaterThanOrEqual(3);

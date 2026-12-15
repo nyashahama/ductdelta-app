@@ -25,7 +25,7 @@ func (h fieldHandlers) jobPage(r *http.Request, filter domain.JobFilter) (jobPag
 			return jobPageData{}, err
 		}
 		before := filter.Before
-		if before.ID.IsZero() || before.OpenedAt.IsZero() || before.Priority < 0 || before.Priority > 2 {
+		if before.ID.IsZero() || before.At.IsZero() || before.View != filter.View || before.Priority < 0 || before.Priority > 2 {
 			return jobPageData{}, domain.ErrBadRequest
 		}
 	}
@@ -38,14 +38,26 @@ func (h fieldHandlers) jobPage(r *http.Request, filter domain.JobFilter) (jobPag
 	if len(items) > limit {
 		last := items[limit-1]
 		page.Items = items[:limit]
-		page.NextCursor = makeFieldCursor(domain.JobCursor{Priority: last.Priority, OpenedAt: last.OpenedAt, ID: last.ID})
+		page.NextCursor = makeFieldCursor(last.Cursor(filter.View))
 	}
 	return page, nil
 }
 
 func (h fieldHandlers) listJobs(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	filter := domain.JobFilter{Status: domain.JobStatus(query.Get("status"))}
+	filter := domain.JobFilter{
+		Status: domain.JobStatus(query.Get("status")),
+		Query:  query.Get("q"),
+		View:   domain.JobView(query.Get("view")),
+	}
+	switch query.Get("include") {
+	case "":
+	case "details":
+		filter.Details = true
+	default:
+		WriteProblem(w, r, domain.ErrBadRequest)
+		return
+	}
 	switch query.Get("assigned") {
 	case "", "anyone":
 	case "me":

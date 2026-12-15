@@ -33,6 +33,12 @@ Fix outcome: pending ──labeller──▶ held | callback | unknown
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
 (HTTP 409).
 
+UC15 allows a technician to correct the unit on an open or in-progress job
+when all previous diagnoses were abandoned and there is no confirmed repair.
+Choosing a saved unit and confirming a new one both check this under the job
+lock. Reopening a job keeps its repair history tied to the original unit.
+Cancellation still requires a job with no diagnosis history.
+
 ## What happens together (transactions)
 
 | # | Operation | One transaction contains |
@@ -72,7 +78,7 @@ Any other transition is rejected by the domain function with `ErrInvalidTransiti
 | A tech corrects an answer while a card is generating | Same as above: the correction takes the lease |
 | Two people edit a fix record | `If-Match: <version>`; the loser gets 412 with the current record; the UI shows both |
 | Lead override versus the labeller | The labeller never overwrites `outcome_source = 'lead'` (T6) |
-| Offline close-out arrives after the job was closed elsewhere | 409; shown in the device's "Needs attention" list with both versions; a lead resolves it |
+| Offline close-out arrives after the job was closed elsewhere, even if a lead reopened it on the same unit | 409 for a new report. A retry of the accepted report returns the original receipt. Show the refused report in Needs attention with both versions for a lead to resolve |
 
 ## Interrupted operations
 

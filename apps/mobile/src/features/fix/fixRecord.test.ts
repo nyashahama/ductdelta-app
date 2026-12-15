@@ -1,6 +1,6 @@
 import type { FixRecord } from '@/api/schemas';
 
-import { canEditFix, fixFromRecord, toFixPatch } from './fixRecord';
+import { canEditFix, editSummary, fixFromRecord, newerReport, toFixPatch } from './fixRecord';
 
 const record = {
   id: 'record',
@@ -24,6 +24,17 @@ test('the author can edit before the deadline and before review', () => {
   expect(canEditFix(reviewed, { id: 'lead', role: 'lead' }, Date.parse('2026-12-13'))).toBe(true);
 });
 
+test('copies unsaved text exactly, including an unfinished part and a code not yet added', () => {
+  const original = fixFromRecord(record, null);
+  const text = editSummary({ ...original, action: 'My work', pendingCode: 'E4',
+    parts: [{ ...original.parts[0]!, quantity: '2,' }] });
+  for (const part of ['My work', record.root_cause, record.notes, 'FILTER', '2,', 'R-410A', 'F12', 'E4']) {
+    expect(text).toContain(part);
+  }
+  expect(text).not.toContain(record.action);
+  expect(text).not.toContain(original.parts[0]!.key);
+});
+
 test('editing a report preserves the parts and refrigerant and leaves immutable fields out of PATCH', () => {
   const form = fixFromRecord(record, 'R-410A');
   expect(toFixPatch({ ...form, notes: ' ', action: '  Restored occupied schedule.  ' })).toEqual({
@@ -34,4 +45,15 @@ test('editing a report preserves the parts and refrigerant and leaves immutable 
     parts_used: record.parts_used,
     refrigerant: record.refrigerant,
   });
+});
+
+test('a conflict can only supply a newer complete copy of the report being edited', () => {
+  const original = { ...record, asset_id: 'unit', job_id: 'visit', session_id: 'session',
+    fsm_summary: 'Summary', confirmed_at: '2026-12-11T12:00:00Z', version: 1, outcome: 'unknown' } satisfies FixRecord;
+  const latest = { ...original, version: 2, action: 'Work added by another editor' };
+  expect(newerReport(original, latest)).toEqual(latest);
+  for (const invalid of [null, original, { ...latest, action: 1 }, { ...latest, id: 'another' },
+    { ...latest, job_id: 'other visit' }, { ...latest, asset_id: 'other unit' }, { ...latest, session_id: null }]) {
+    expect(newerReport(original, invalid)).toBeUndefined();
+  }
 });

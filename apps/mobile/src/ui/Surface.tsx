@@ -1,10 +1,12 @@
-import type { ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './Pressable';
+import { revealInForm } from './reveal';
 import { Text, type Tone } from './Text';
 import { color, radius, space, touch } from './tokens';
+import { afterFormLayout } from './useNewEntry';
 
 export function Card({
   children,
@@ -53,6 +55,7 @@ export function Banner({
   children,
   icon,
   action,
+  revealIn,
   testID,
 }: {
   tone: BannerTone;
@@ -60,12 +63,19 @@ export function Banner({
   children?: ReactNode;
   icon?: IconName;
   action?: ReactNode;
+  /** Reveal a new form error once, without pinning it above the fields. */
+  revealIn?: RefObject<ScrollViewInstance | null>;
   testID?: string;
 }) {
+  const target = useRef<ViewInstance>(null);
+  useLayoutEffect(() => {
+    if (revealIn) return afterFormLayout(() => revealInForm(revealIn.current, target.current, false));
+  }, [revealIn]);
   const look = bannerLooks[tone];
   const fg = look.text === 'inverse' ? color.offline.text : undefined;
   return (
     <View
+      ref={target}
       testID={testID}
       accessibilityRole={tone === 'danger' || tone === 'safety' ? 'alert' : undefined}
       style={[styles.banner, { backgroundColor: look.bg, borderColor: look.border }]}
@@ -119,19 +129,23 @@ export function SectionHeader({ title, action }: { title: string; action?: React
 
 export function ListRow({
   title,
+  accessibilityLabel,
   subtitle,
   icon,
   trailing,
   onPress,
+  expanded,
   testID,
   danger,
 }: {
   title: string;
+  accessibilityLabel?: string;
   subtitle?: string | null;
   icon?: IconName;
   trailing?: ReactNode;
   onPress?: () => void;
   testID?: string;
+  expanded?: boolean;
   danger?: boolean;
 }) {
   const content = (
@@ -162,7 +176,7 @@ export function ListRow({
     );
   }
   return (
-    <PressableScale testID={testID} depth={0.985} accessibilityRole="button" accessibilityLabel={title} onPress={onPress} style={styles.row}>
+    <PressableScale testID={testID} depth={0.985} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} aria-expanded={expanded} onPress={onPress} style={styles.row}>
       {content}
     </PressableScale>
   );

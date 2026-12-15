@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import type { ApiClient } from '@/api/client';
 import { createUpload } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
-import { keepFile, previewUri, uploadFile } from '@/offline/files';
+import { deletePickerCopy, keepFile, previewUri, uploadFile } from '@/offline/files';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
 
 /** design/17-mobile.md §3: 2048 px long edge, JPEG quality 0.85. */
@@ -40,19 +40,29 @@ export async function pickPhoto(): Promise<CapturedPhoto | null> {
   if (!asset) {
     return null;
   }
-  return preparePhoto(asset.uri, asset.width, asset.height);
+  try {
+    return await preparePhoto(asset.uri, asset.width, asset.height);
+  } finally {
+    deletePickerCopy(asset.uri);
+  }
 }
 
-/** Uploads straight away, for features that need the key now (nameplate reading). */
-export async function uploadNow(api: ApiClient, photo: AttachmentInput, signal?: AbortSignal): Promise<string> {
-  const slot = await createUpload(api, { kind: photo.kind, content_type: photo.contentType, bytes: photo.bytes });
+/** Upload immediately for identification or a diagnosis that needs a connection. */
+export async function uploadNow(api: ApiClient, file: Omit<AttachmentInput, 'localRef'>, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) throw new Error('Upload cancelled.');
+  // Rate limiting happens before a slot is issued. Sync has its own backoff.
+  const slot = await createUpload(api, { kind: file.kind, content_type: file.contentType, bytes: file.bytes },
+    { signal, retryBriefRefusal: true });
+  if (signal?.aborted) throw new Error('Upload cancelled.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120_000);
-  signal?.addEventListener('abort', () => controller.abort());
+  const cancel = () => controller.abort();
+  signal?.addEventListener('abort', cancel);
   try {
-    await uploadFile(photo.localUri, slot.put_url, slot.required_headers, controller.signal);
+    await uploadFile(file.localUri, slot.put_url, slot.required_headers, controller.signal);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
   return slot.key;
 }

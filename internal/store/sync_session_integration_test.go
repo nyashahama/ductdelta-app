@@ -135,10 +135,11 @@ func checkQueuedReadings(t *testing.T, mode string) {
 		reading(26), event(invalid, "note", object{"v": 1, "text": "Dependent note"}),
 		event(main, "photo", object{"v": 1, "key": photo}), event(separate, "note", object{"v": 1, "text": "Later independent note"}),
 	)
+	var endID string
 	if mode == "abandoned before transcription" {
-		id := uuid.Must(uuid.NewV7()).String()
-		mutations = append(mutations, object{"id": id, "resource_id": main.String(), "method": "POST",
-			"path": "/v1/sessions/" + main.String() + "/abandon", "body": object{"event_id": id, "reason": "other"}})
+		endID = uuid.Must(uuid.NewV7()).String()
+		mutations = append(mutations, object{"id": endID, "resource_id": main.String(), "method": "POST",
+			"path": "/v1/sessions/" + main.String() + "/abandon", "body": object{"event_id": endID, "reason": "other"}})
 	}
 	request := object{"mutations": mutations}
 	raw, err := json.Marshal(request)
@@ -258,7 +259,10 @@ func checkQueuedReadings(t *testing.T, mode string) {
 				Status  int
 				Problem struct{ Code string }
 				Body    struct {
-					TranscriptStatus string `json:"transcript_status"`
+					TranscriptStatus string                  `json:"transcript_status"`
+					Event            *domain.Event           `json:"event"`
+					Equipment        *store.SessionEquipment `json:"equipment_at_start"`
+					Events           json.RawMessage         `json:"events"`
 				}
 			}
 		}
@@ -286,8 +290,19 @@ func checkQueuedReadings(t *testing.T, mode string) {
 		if got.Results[invalidIndex].Problem.Code != "invalid_transition" || got.Results[invalidIndex+2].Problem.Code != "dependency_failed" {
 			t.Errorf("true 4xx must skip only its dependent: %+v", got.Results)
 		}
-		if mode == "abandoned before transcription" && got.Results[1].Body.TranscriptStatus != "unavailable" {
-			t.Error("accepted audio should disclose that its transcript is unavailable")
+		if mode == "abandoned before transcription" {
+			if got.Results[1].Body.TranscriptStatus != "unavailable" {
+				t.Error("accepted audio should disclose that its transcript is unavailable")
+			}
+			end := got.Results[len(got.Results)-1].Body
+			if end.Event == nil || end.Event.ID.String() != endID || end.Event.Kind != domain.EventAbandoned ||
+				end.Event.Seq < 2 || !bytes.Contains(end.Event.Payload, []byte(`"other"`)) {
+				t.Errorf("missing confirmed ending in the receipt: %+v", end.Event)
+			}
+			if end.Equipment == nil || end.Equipment.ID.String() != asset ||
+				len(end.Events) != 0 && string(end.Events) != "null" {
+				t.Errorf("expected the original unit without a full transcript, got %+v", end)
+			}
 		}
 	}
 	wantAudio := 201
@@ -317,8 +332,11 @@ func checkQueuedReadings(t *testing.T, mode string) {
 	if mode == "interrupted then expired lease" && speech.calls != 1 {
 		t.Errorf("provider received %d calls, want one after retry committed", speech.calls)
 	}
-	if mode == "abandoned before transcription" && speech.calls != 0 {
-		t.Errorf("provider received %d calls after abandonment, want zero", speech.calls)
+	if mode == "abandoned before transcription" {
+		check(wait(send(ctx, handler(active))), true, 200)
+		if speech.calls != 0 {
+			t.Errorf("provider received %d calls after abandonment, want zero", speech.calls)
+		}
 	}
 	if mode == "expired lease" {
 		// When the HTTP runner is paused, the same durable lease is recovered after commit.

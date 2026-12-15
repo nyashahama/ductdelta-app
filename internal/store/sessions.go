@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store/db"
 )
 
 type Sessions struct{ pool *pgxpool.Pool }
@@ -18,24 +19,34 @@ type Sessions struct{ pool *pgxpool.Pool }
 func NewSessions(pool *pgxpool.Pool) *Sessions { return &Sessions{pool: pool} }
 
 type StartSession struct {
-	ID             domain.SessionID   `json:"id"`
-	JobID          domain.JobID       `json:"job_id"`
-	SymptomEventID domain.EventID     `json:"symptom_event_id"`
-	Symptom        string             `json:"symptom"`
-	Source         string             `json:"source"`
-	AudioKey       domain.UploadKey   `json:"audio_key,omitempty"`
-	PhotoKeys      []domain.UploadKey `json:"photo_keys,omitempty"`
+	ID              domain.SessionID   `json:"id"`
+	JobID           domain.JobID       `json:"job_id"`
+	ExpectedAssetID *domain.AssetID    `json:"expected_asset_id,omitempty"`
+	SymptomEventID  domain.EventID     `json:"symptom_event_id"`
+	Symptom         string             `json:"symptom"`
+	Source          string             `json:"source"`
+	AudioKey        domain.UploadKey   `json:"audio_key,omitempty"`
+	PhotoKeys       []domain.UploadKey `json:"photo_keys,omitempty"`
+}
+
+// SessionEquipment identifies the unit on the original diagnosis.
+type SessionEquipment struct {
+	ID               domain.AssetID `json:"id"`
+	ManufacturerText string         `json:"manufacturer_text"`
+	ModelText        string         `json:"model_text"`
+	Serial           *string        `json:"serial,omitempty"`
 }
 
 type StoredSession struct {
-	ID        domain.SessionID     `json:"id"`
-	JobID     domain.JobID         `json:"job_id"`
-	Status    domain.SessionStatus `json:"status"`
-	CreatedAt time.Time            `json:"created_at"`
-	StepCount int                  `json:"step_count"`
-	Events    []domain.Event       `json:"events"`
-	State     domain.State         `json:"-"`
-	Pending   bool                 `json:"-"`
+	EquipmentAtStart *SessionEquipment    `json:"equipment_at_start,omitempty"`
+	ID               domain.SessionID     `json:"id"`
+	JobID            domain.JobID         `json:"job_id"`
+	Status           domain.SessionStatus `json:"status"`
+	CreatedAt        time.Time            `json:"created_at"`
+	StepCount        int                  `json:"step_count"`
+	Events           []domain.Event       `json:"events"`
+	State            domain.State         `json:"-"`
+	Pending          bool                 `json:"-"`
 }
 
 type SessionChange struct {
@@ -109,10 +120,42 @@ func (s *Sessions) Get(ctx context.Context, p auth.Principal, id domain.SessionI
 		if err := row.load(ctx, tx); err != nil {
 			return err
 		}
+		if row.Status == domain.SessionAbandoned {
+			row.EquipmentAtStart, err = sessionEquipmentAtStart(ctx, tx, p.TenantID, id)
+			if err != nil {
+				return err
+			}
+		}
 		result = row.StoredSession
 		return nil
 	})
 	return result, err
+}
+
+// A job can move to another unit after a diagnosis ends. Read only the
+// identifying label frozen at session start, never the wider prompt context
+// or a later reconstruction for a legacy session.
+func sessionEquipmentAtStart(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, id domain.SessionID) (*SessionEquipment, error) {
+	var equipment SessionEquipment
+	var asset string
+	err := tx.QueryRow(ctx, `
+		SELECT asset_id::text, context #>> '{nameplate,manufacturer}',
+		       context #>> '{nameplate,model}', context #>> '{nameplate,serial}'
+		  FROM session_prompt_contexts
+		 WHERE tenant_id=$1 AND session_id=$2 AND asset_id IS NOT NULL
+		   AND context->>'source'='session_start'`, tenant.String(), id.String()).
+		Scan(&asset, &equipment.ManufacturerText, &equipment.ModelText, &equipment.Serial)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	equipment.ID, err = domain.ParseAssetID(asset)
+	if err != nil {
+		return nil, err
+	}
+	return &equipment, nil
 }
 
 // Get and Replay use a consistent committed snapshot. A sync in progress
@@ -123,6 +166,41 @@ func (s *Sessions) withSessionSnapshot(ctx context.Context, tenant domain.Tenant
 			return err
 		}
 		return read(tx)
+	})
+}
+
+// CheckSymptomJob checks the assignment before sending an initial symptom to
+// speech. It holds no lock through the provider call. Start checks again.
+func (s *Sessions) CheckSymptomJob(ctx context.Context, p auth.Principal, id domain.JobID, asset domain.AssetID) error {
+	if p.TenantID.IsZero() || p.UserID.IsZero() {
+		return domain.ErrUnauthenticated
+	}
+	return s.withSessionSnapshot(ctx, p.TenantID, func(tx pgx.Tx) error {
+		row, err := db.New(tx).GetFieldJob(ctx, pgUUID(id))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := sessionAccess(p, jobOwner(row), true); err != nil {
+			return err
+		}
+		job := domain.Job{Status: domain.JobStatus(row.Status), AssetID: fieldID[domain.AssetID](row.AssetID)}
+		if job.AssetID == nil || *job.AssetID != asset {
+			return domain.ErrConflict
+		}
+		if _, err := job.StartSession(""); err != nil {
+			return domain.ErrConflict
+		}
+		open, err := findOpenSession(ctx, tx, StartSession{JobID: id})
+		if err != nil {
+			return err
+		}
+		if !open.IsZero() {
+			return domain.ErrConflict
+		}
+		return nil
 	})
 }
 
@@ -166,6 +244,11 @@ func (s *Sessions) Start(ctx context.Context, p auth.Principal, input StartSessi
 		existing, err := findOpenSession(ctx, tx, input)
 		if err != nil {
 			return err
+		}
+		// Resume the same request after a lost reply. A new request must
+		// still target the equipment the technician reviewed on the phone.
+		if expected := input.ExpectedAssetID; expected != nil && existing != input.ID && (asset == nil || *asset != expected.String()) {
+			return domain.ErrConflict
 		}
 		if !existing.IsZero() {
 			row, err := getSessionRow(ctx, tx, existing, true)

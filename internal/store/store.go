@@ -49,13 +49,24 @@ func SetTenant(ctx context.Context, tx pgx.Tx, tenantID string) error {
 
 // WithTenantTx runs fn with a transaction-scoped tenant and commits on success.
 func WithTenantTx(ctx context.Context, pool *pgxpool.Pool, tenantID string, fn func(pgx.Tx) error) error {
+	return withTenantOptions(ctx, pool, tenantID, pgx.TxOptions{}, fn)
+}
+
+// A job, its current session and its history must describe one committed
+// state even if another phone changes the visit between queries.
+func withTenantSnapshot(ctx context.Context, pool *pgxpool.Pool, tenantID string, fn func(pgx.Tx) error) error {
+	options := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	return withTenantOptions(ctx, pool, tenantID, options, fn)
+}
+
+func withTenantOptions(ctx context.Context, pool *pgxpool.Pool, tenantID string, options pgx.TxOptions, fn func(pgx.Tx) error) error {
 	if scope, ok := ctx.Value(syncBatchKey{}).(syncBatch); ok {
 		if pool != scope.pool || tenantID != scope.tenant {
 			return fmt.Errorf("sync mutation uses a different database pool or tenant")
 		}
 		return pgx.BeginFunc(ctx, scope.tx, fn)
 	}
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return pgx.BeginTxFunc(ctx, pool, options, func(tx pgx.Tx) error {
 		if err := SetTenant(ctx, tx, tenantID); err != nil {
 			return err
 		}

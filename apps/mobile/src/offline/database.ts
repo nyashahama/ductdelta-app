@@ -1,4 +1,5 @@
 import { migrations } from './migrations';
+import { draftPrefix, workOwner } from './workOwner';
 
 export type BindValue = string | number | null;
 
@@ -12,9 +13,9 @@ export interface SqlDatabase {
 }
 
 /**
- * Serialises writes. expo-sqlite transactions are not exclusive, so without
- * this a write issued while another transaction runs would join it and could
- * be rolled back with it.
+ * expo-sqlite transactions are not exclusive. Queue reads and writes so
+ * background sync cannot observe a partial or rolled-back transaction.
+ * Inside a transaction use its db directly, never the store queue.
  */
 export class LocalStore {
   private tail: Promise<unknown> = Promise.resolve();
@@ -39,11 +40,11 @@ export class LocalStore {
   }
 
   all<T>(source: string, params: BindValue[] = []): Promise<T[]> {
-    return this.db.getAllAsync<T>(source, params);
+    return this.write(db => db.getAllAsync<T>(source, params));
   }
 
   first<T>(source: string, params: BindValue[] = []): Promise<T | null> {
-    return this.db.getFirstAsync<T>(source, params);
+    return this.write(db => db.getFirstAsync<T>(source, params));
   }
 }
 
@@ -71,19 +72,49 @@ export async function prepare(db: SqlDatabase): Promise<LocalStore> {
   return new LocalStore(db);
 }
 
-/** Removes every tenant row so the next person on this phone starts clean. */
-export async function wipeTenantData(store: LocalStore): Promise<void> {
-  await store.transaction(async (db) => {
+export const cacheOwnerKey = 'owner_user_id';
+
+/** Only rows from a version before server-scoped storage can lack the
+ * prefix. Upgrade both kinds of work before removing the old credentials. */
+export async function bindLegacyWork(store: LocalStore, origin: string): Promise<void> {
+  if (!origin) return;
+  const prefix = workOwner('', origin);
+  await store.transaction(async db => {
+    await db.runAsync("UPDATE outbox_mutations SET user_id = ? || user_id WHERE user_id NOT GLOB '#*'", [prefix]);
+    await db.runAsync(`UPDATE sync_meta SET key = 'draft:' || ? || substr(key, length('draft:') + 1)
+      WHERE key GLOB 'draft:*' AND key NOT GLOB 'draft:#*'`, [prefix]);
+  });
+}
+
+export async function ownsData(db: SqlDatabase, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const owner = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [cacheOwnerKey]);
+  return owner?.value === JSON.stringify(userId);
+}
+
+/**
+ * Clear shared read caches on any change of account. Only an explicit sign-out
+ * can discard the current person's drafts, pending changes and attached files.
+ * Take the file list before the transaction deletes their references.
+ */
+export async function wipeTenantData(store: LocalStore, discardFor: string | null, origin?: string) {
+  const owner = discardFor && workOwner(discardFor, origin);
+  return store.transaction(async (db) => {
+    const files = await db.getAllAsync<{ local_uri: string }>(
+      'SELECT local_uri FROM local_attachments JOIN outbox_mutations ON mutation_id = id WHERE user_id = ?', [owner],
+    );
+    await db.runAsync('DELETE FROM outbox_mutations WHERE user_id = ?', [owner]);
+    const pages = await db.getAllAsync<{ local_image_uri: string }>('SELECT local_image_uri FROM cached_pages WHERE local_image_uri IS NOT NULL', []);
     await db.execAsync(`
-      DELETE FROM local_attachments;
-      DELETE FROM outbox_mutations;
       DELETE FROM cached_jobs;
       DELETE FROM cached_assets;
       DELETE FROM cached_sessions;
       DELETE FROM cached_model_pages;
       DELETE FROM cached_pages;
       DELETE FROM cached_fault_codes;
-      DELETE FROM sync_meta;
+      DELETE FROM sync_meta WHERE key NOT GLOB 'draft:*';
     `);
+    if (discardFor) await db.runAsync('DELETE FROM sync_meta WHERE key GLOB ?', [`${draftPrefix(discardFor, origin)}*`]);
+    return { files: files.map((f) => f.local_uri), pages: pages.map((p) => p.local_image_uri) };
   });
 }

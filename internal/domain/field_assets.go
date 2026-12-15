@@ -59,6 +59,8 @@ type AssetRecord struct {
 	AssetInput
 	EquipmentModel *EquipmentModel `json:"equipment_model"`
 	SiteName       string          `json:"site_name"`
+	SiteAddress    *string         `json:"site_address"`
+	SiteVersion    int             `json:"site_version"`
 	HasManuals     bool            `json:"has_manuals"`
 	ExternalRef    *string         `json:"external_ref"`
 	Version        int             `json:"version"`
@@ -77,10 +79,12 @@ type EquipmentModelInput struct {
 }
 
 type AssetFilter struct {
-	Site   SiteID
-	Query  string
-	Before AssetID
-	Limit  int
+	Site         SiteID
+	Query        string
+	Manufacturer string
+	Serial       string
+	Before       AssetID
+	Limit        int
 }
 
 type AssetDetail struct {
@@ -90,6 +94,8 @@ type AssetDetail struct {
 
 type AssetHistory struct {
 	JobID         JobID        `json:"job_id"`
+	CanOpenJob    bool         `json:"can_open_job"`
+	JobVersion    int          `json:"job_version,omitempty"`
 	OpenedAt      time.Time    `json:"opened_at"`
 	Status        JobStatus    `json:"status"`
 	ReportedFault *string      `json:"reported_fault"`

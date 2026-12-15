@@ -28,8 +28,18 @@ type speechAttempt struct {
 }
 
 type speechAttempts struct {
-	mu     sync.Mutex
-	active map[speechKey]*speechAttempt
+	mu       sync.Mutex
+	active   map[speechKey]*speechAttempt
+	previews map[previewKey]struct{}
+}
+
+// Each transcription may hold a 20 MiB clip. Call with mu held.
+func (tasks *speechAttempts) full() bool {
+	return len(tasks.active)+len(tasks.previews) >= 2
+}
+
+func validTranscript(words voice.Transcript) bool {
+	return eventText(words.Text, 1, 4000) && words.Confidence >= 0 && words.Confidence <= 1
 }
 
 func voiceUnavailable() error {
@@ -96,9 +106,7 @@ func (d *Diagnosis) startSpeech(p auth.Principal, id domain.SessionID, change st
 	if job := tasks.active[key]; job != nil {
 		return job
 	}
-	// Each task may hold a 20 MiB clip while the provider responds.
-	const maxActive = 2
-	if len(tasks.active) >= maxActive || d.root.Err() != nil {
+	if tasks.full() || d.root.Err() != nil {
 		return nil
 	}
 	if tasks.active == nil {
@@ -155,7 +163,7 @@ func (d *Diagnosis) transcribeRecording(p auth.Principal, id domain.SessionID, c
 	providerCtx, stopProvider := context.WithTimeout(ctx, 30*time.Second)
 	words, err := d.speech.Transcribe(providerCtx, mime, data)
 	stopProvider()
-	if err != nil || !eventText(words.Text, 1, 4000) || !(words.Confidence >= 0 && words.Confidence <= 1) {
+	if err != nil || !validTranscript(words) {
 		return change, voiceUnavailable()
 	}
 	return d.repo.CompleteTranscript(ctx, p, id, audio, attempt, words.Text, words.Confidence)

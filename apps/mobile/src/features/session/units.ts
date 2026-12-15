@@ -1,4 +1,5 @@
-import type { Quantity, StoredStepCard, Unit } from '@/api/schemas';
+import type { Quantity, StoredStepCard, Tenant, Unit } from '@/api/schemas';
+import { readingText } from '@/messages';
 
 type UnitSpec = {
   dimension: string;
@@ -37,7 +38,16 @@ export function compatibleUnits(unit: Unit): Unit[] {
   return allUnits.filter((u) => unitSpecs[u].dimension === dimension);
 }
 
+// Allow the server's full 13-digit resistance limit. Leave two more
+// decimal digits within the range that round-trips through a JSON number.
+export const maxReadingDigits = 15;
+
+function tooManyDigits(text: string) {
+  return text.replace(/[-.]/g, '').length > maxReadingDigits;
+}
+
 export type ReadingCheck =
+  | { kind: 'incompatible' }
   | { kind: 'empty' }
   | { kind: 'invalid' }
   | { kind: 'impossible'; range: [number, number] }
@@ -46,14 +56,17 @@ export type ReadingCheck =
 
 /** Parses what the technician typed on the reading pad. */
 export function parseReading(text: string): number | null {
-  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(text)) {
+  if (tooManyDigits(text) || !/^-?(\d+\.?\d*|\.\d+)$/.test(text)) {
     return null;
   }
   const value = Number(text);
   return Number.isFinite(value) ? value : null;
 }
 
-export function checkReading(text: string, unit: Unit): ReadingCheck {
+export function checkReading(text: string, unit: Unit, expected?: Unit): ReadingCheck {
+  if (expected && unitSpecs[unit].dimension !== unitSpecs[expected].dimension) {
+    return { kind: 'incompatible' };
+  }
   if (text === '' || text === '-') {
     return { kind: 'empty' };
   }
@@ -71,7 +84,25 @@ export function checkReading(text: string, unit: Unit): ReadingCheck {
   return { kind: 'ok' };
 }
 
-export type ExpectedRange = { low: number; high: number; unit: Unit };
+/** Mirrors domain.Quantity.Display. A meter can still use either compatible unit. */
+export function preferredUnit(unit: Unit, system: Tenant['unit_system']): Unit {
+  switch (unitSpecs[unit].dimension) {
+    case 'pressure_gauge': return system === 'metric' ? 'kPa' : 'psig';
+    case 'pressure_diff': return system === 'metric' ? 'Pa' : 'inWC';
+    case 'temperature': return system === 'metric' ? 'degC' : 'degF';
+    default: return unit;
+  }
+}
+
+/** A rounded equivalent for display alongside the original, never for validation or storage. */
+export function companyEquivalent(q: Quantity, system: Tenant['unit_system']): Quantity | null {
+  const unit = preferredUnit(q.unit, system);
+  if (q.unit === unit) return null;
+  const value = readingIn(q, unit);
+  if (value === null) return null;
+  const factor = unit === 'inWC' ? 100 : 10;
+  return { unit, value: Math.sign(value) * Math.round(Math.abs(value) * factor) / factor };
+}
 
 /** Where a reading sits against the card's expected value, for display only. */
 export function compareToExpected(
@@ -79,16 +110,13 @@ export function compareToExpected(
   unit: Unit,
   expected: { value: number; unit: Unit; tolerance?: number } | null | undefined,
 ): 'below' | 'within' | 'above' | null {
-  if (!expected || expected.unit !== unit || expected.tolerance === undefined) {
-    return null;
-  }
-  if (value < expected.value - expected.tolerance) {
-    return 'below';
-  }
-  if (value > expected.value + expected.tolerance) {
-    return 'above';
-  }
-  return 'within';
+  if (!expected || expected.tolerance === undefined) return null;
+  const converted = readingIn({ value, unit }, expected.unit);
+  if (converted === null) return null;
+  // Match the server's rounding allowance at the ends of the interval.
+  const difference = converted - expected.value;
+  if (Math.abs(difference) <= expected.tolerance + 1e-9) return 'within';
+  return difference < 0 ? 'below' : 'above';
 }
 
 /** Applies one reading-pad key press to the typed text. */
@@ -107,8 +135,9 @@ export function pressKey(text: string, key: string): string {
       if (!/^\d$/.test(key)) {
         return text;
       }
-      const digits = text.replace(/[-.]/g, '');
-      if (digits.length >= 9) {
+      // Keep the first excess digit in the draft so no shortened value
+      // can be submitted, including after the keypad is reopened.
+      if (tooManyDigits(text)) {
         return text;
       }
       if (text === '0') {
@@ -129,8 +158,19 @@ export function formatNumber(value: number): string {
   return String(Math.round(value * 1000) / 1000);
 }
 
+/** Abbreviate only the marks on the ruler. The measured number and unit
+ * always use the full quantity. */
+export function gaugeMark(value: number) {
+  const magnitude = Math.abs(value);
+  if (magnitude < 10_000) return formatNumber(value);
+  const [scale, prefix] = magnitude >= 1e12 ? [1e12, 'T'] as const
+    : magnitude >= 1e9 ? [1e9, 'G'] as const
+    : magnitude >= 1e6 ? [1e6, 'M'] as const : [1e3, 'k'] as const;
+  return Number((value / scale).toPrecision(3)) + prefix;
+}
+
 /** Matches domain.Quantity.Convert for the alternate units offered on the keypad. */
-function readingIn(quantity: Quantity, target: Unit): number | null {
+export function readingIn(quantity: Quantity, target: Unit): number | null {
   if (quantity.unit === target) return quantity.value;
   if (unitSpecs[quantity.unit].dimension !== unitSpecs[target].dimension) return null;
   switch (target) {
@@ -144,9 +184,22 @@ function readingIn(quantity: Quantity, target: Unit): number | null {
   }
 }
 
-/** Provides a single scale for the expected interval and the technician's actual reading. */
-export function readingGauge(expected: StoredStepCard['expected'], reading: Quantity | null) {
-  if (!expected) return null;
+type Expected = NonNullable<StoredStepCard['expected']>;
+
+/** A tolerance is a difference. In particular it never takes the Fahrenheit offset. */
+export function expectedIn(source: Expected, unit: Unit): Expected | null {
+  if (source.unit === unit) return source;
+  const value = readingIn(source, unit);
+  if (value === null) return null;
+  if (source.tolerance === undefined) return { unit, value };
+  const high = readingIn({ unit: source.unit, value: source.value + source.tolerance }, unit);
+  return high === null ? null : { unit, value, tolerance: high - value };
+}
+
+/** Keep the whole dial in one unit, but judge the value on the server's original scale. */
+export function readingGauge(source: StoredStepCard['expected'], reading: Quantity | null, scale?: Unit) {
+  if (!source) return null;
+  const expected = scale ? expectedIn(source, scale) ?? source : source;
   const tolerance = expected.tolerance ?? 0;
   const low = expected.value - tolerance;
   const high = expected.value + tolerance;
@@ -160,32 +213,41 @@ export function readingGauge(expected: StoredStepCard['expected'], reading: Quan
   const minimum = Math.floor(rawMinimum / step) * step;
   const maximum = minimum + Math.max(5, Math.ceil((rawMaximum - minimum) / step)) * step;
   const position = (value: number) => (value - minimum) / (maximum - minimum);
-  let status = null;
-  let outside = false;
-  if (expected.tolerance !== undefined && converted !== null) {
-    const offset = converted < low ? converted - low : converted > high ? converted - high : 0;
-    outside = Math.abs(offset) > 1e-9;
-    status = outside
-      ? `${formatNumber(Math.abs(offset))} ${unitLabel(expected.unit)} ${offset < 0 ? 'low' : 'high'}`
-      : 'Within range';
+  const result = reading && compareToExpected(reading.value, reading.unit, source);
+  const outside = result === 'below' || result === 'above';
+  let status: string | null = result === 'within' ? readingText.within : null;
+  let detail = status;
+  if (outside && converted !== null) {
+    const offset = Math.abs(converted - (result === 'below' ? low : high));
+    const difference = readingText.difference(formatNumber(offset), unitLabel(expected.unit), result);
+    status = difference.status;
+    detail = difference.detail;
   }
   return {
+    expected,
     minimum,
     maximum,
     expectedBand: [position(low), position(high)] as const,
     marker: converted === null ? null : position(converted),
+    result,
     status,
+    detail,
     outside,
   };
 }
 
+const readingFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 });
+
 export function readingInputText(value: number): string {
-  return new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).format(value);
+  return readingFormat.format(value);
 }
 
 /** Nudges the displayed reading without crossing the unit's physical bounds. */
 export function adjustReading({ value, unit }: Quantity, direction: -1 | 1): string | null {
   const [amount, factor] = unit === 'Pa' ? [5, 1] : unit === 'inWC' ? [1, 100] : [1, 1];
-  const next = readingInputText(Number(((value * factor + direction * amount) / factor).toFixed(10)));
-  return checkReading(next, unit).kind === 'impossible' ? null : next;
+  const original = readingInputText(value);
+  if (tooManyDigits(original)) return null;
+  const decimals = Math.max(factor === 100 ? 2 : 0, original.split('.')[1]?.length ?? 0);
+  const next = readingInputText(Number(((value * factor + direction * amount) / factor).toFixed(decimals)));
+  return tooManyDigits(next) || checkReading(next, unit).kind === 'impossible' ? null : next;
 }

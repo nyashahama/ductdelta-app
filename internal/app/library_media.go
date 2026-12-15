@@ -18,7 +18,7 @@ import (
 // ReadPhoto verifies a tenant's uploaded object and returns an oriented image
 // stripped of metadata. Consumers should use these bytes instead of a raw URL.
 func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.UploadKey) ([]byte, string, error) {
-	data, slot, digest, err := s.readMedia(ctx, who, key, "photo", media.MaxPhotoBytes)
+	data, slot, digest, err := s.readMedia(ctx, who, who.UserID, key, "photo", media.MaxPhotoBytes)
 	if err != nil {
 		return nil, "", err
 	}
@@ -32,10 +32,36 @@ func (s *Library) ReadPhoto(ctx context.Context, who auth.Principal, key domain.
 	return image, contentType, nil
 }
 
+// Unit and visit evidence can be read by an authorized colleague. Keep
+// the viewer's permissions separate from the recorded uploader, and never
+// create a new reference or pin a new digest while viewing evidence.
+func (s *Library) readReferencedPhoto(ctx context.Context, viewer auth.Principal, uploader domain.UserID, key domain.UploadKey) ([]byte, string, error) {
+	// Each image can decode to 32 megapixels. Bound all previews together,
+	// separately from the diagnostic steps technicians are waiting on.
+	select {
+	case s.photoReads <- struct{}{}:
+		defer func() { <-s.photoReads }()
+	default:
+		return nil, "", &domain.RateLimitError{RetryAfter: time.Second}
+	}
+	data, slot, _, err := s.readMedia(ctx, viewer, uploader, key, "photo", media.MaxPhotoBytes)
+	if err != nil {
+		return nil, "", err
+	}
+	if slot.ReferencedAt == nil || len(slot.SHA256) != sha256.Size {
+		return nil, "", domain.ErrNotFound
+	}
+	image, contentType, err := media.PreparePhoto(slot.ContentType, data)
+	if err != nil {
+		return nil, "", mediaContentProblem(err)
+	}
+	return image, contentType, nil
+}
+
 // ReadAudio verifies a tenant's uploaded object and the container duration
 // before use by a transcription provider.
 func (s *Library) ReadAudio(ctx context.Context, who auth.Principal, key domain.UploadKey) ([]byte, string, time.Duration, error) {
-	data, slot, digest, err := s.readMedia(ctx, who, key, "audio", media.MaxAudioBytes)
+	data, slot, digest, err := s.readMedia(ctx, who, who.UserID, key, "audio", media.MaxAudioBytes)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -49,7 +75,7 @@ func (s *Library) ReadAudio(ctx context.Context, who auth.Principal, key domain.
 	return data, slot.ContentType, d, nil
 }
 
-func (s *Library) readMedia(ctx context.Context, who auth.Principal, key domain.UploadKey, kind string, maxBytes int64) ([]byte, store.UploadSlot, [sha256.Size]byte, error) {
+func (s *Library) readMedia(ctx context.Context, who auth.Principal, uploader domain.UserID, key domain.UploadKey, kind string, maxBytes int64) ([]byte, store.UploadSlot, [sha256.Size]byte, error) {
 	var digest [sha256.Size]byte
 	if err := auth.Require(who, auth.SearchLibrary, auth.Resource{TenantID: who.TenantID}); err != nil {
 		return nil, store.UploadSlot{}, digest, err
@@ -61,7 +87,7 @@ func (s *Library) readMedia(ctx context.Context, who auth.Principal, key domain.
 	if err != nil {
 		return nil, slot, digest, err
 	}
-	if slot.UploadedBy != who.UserID.String() {
+	if slot.UploadedBy != uploader.String() {
 		return nil, slot, digest, domain.ErrNotFound
 	}
 	if slot.Kind != kind || slot.Bytes < 1 || slot.Bytes > maxBytes {

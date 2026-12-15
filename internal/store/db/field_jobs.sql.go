@@ -44,23 +44,45 @@ func (q *Queries) FieldAssetExists(ctx context.Context, id pgtype.UUID) (bool, e
 	return exists, err
 }
 
-const fieldJobFixIDs = `-- name: FieldJobFixIDs :many
-SELECT id FROM fix_records WHERE job_id = $1 ORDER BY confirmed_at DESC, id DESC
+const fieldJobEndedDiagnoses = `-- name: FieldJobEndedDiagnoses :many
+SELECT s.job_id, s.id, ending.created_at AS ended_at,
+  CASE WHEN ending.payload->>'reason' IN ('fixed_without_app', 'wrong_asset', 'escalated', 'other', 'idle_timeout')
+    THEN ending.payload->>'reason' ELSE '' END::text AS reason
+FROM sessions s
+JOIN LATERAL (
+  SELECT e.created_at, e.payload FROM session_events e
+  WHERE e.session_id = s.id AND e.kind = 'abandoned'
+  ORDER BY e.seq DESC LIMIT 1
+) ending ON true
+WHERE s.job_id = ANY($1::uuid[]) AND s.status = 'abandoned'
+ORDER BY s.job_id, ending.created_at DESC, s.id DESC
 `
 
-func (q *Queries) FieldJobFixIDs(ctx context.Context, jobID pgtype.UUID) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, fieldJobFixIDs, jobID)
+type FieldJobEndedDiagnosesRow struct {
+	JobID   pgtype.UUID
+	ID      pgtype.UUID
+	EndedAt pgtype.Timestamptz
+	Reason  string
+}
+
+func (q *Queries) FieldJobEndedDiagnoses(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobEndedDiagnosesRow, error) {
+	rows, err := q.db.Query(ctx, fieldJobEndedDiagnoses, jobIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.UUID
+	var items []FieldJobEndedDiagnosesRow
 	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i FieldJobEndedDiagnosesRow
+		if err := rows.Scan(
+			&i.JobID,
+			&i.ID,
+			&i.EndedAt,
+			&i.Reason,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -68,14 +90,44 @@ func (q *Queries) FieldJobFixIDs(ctx context.Context, jobID pgtype.UUID) ([]pgty
 	return items, nil
 }
 
-const fieldJobSessionHeader = `-- name: FieldJobSessionHeader :one
-SELECT s.id, s.job_id, s.status, s.created_at,
-  (SELECT count(*) FROM session_events e WHERE e.session_id = s.id AND e.kind = 'step_card') AS step_count
-FROM sessions s WHERE s.job_id = $1
-ORDER BY (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC LIMIT 1
+const fieldJobFixIDs = `-- name: FieldJobFixIDs :many
+SELECT job_id, id FROM fix_records WHERE job_id = ANY($1::uuid[])
+ORDER BY job_id, confirmed_at DESC, id DESC
 `
 
-type FieldJobSessionHeaderRow struct {
+type FieldJobFixIDsRow struct {
+	JobID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+func (q *Queries) FieldJobFixIDs(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobFixIDsRow, error) {
+	rows, err := q.db.Query(ctx, fieldJobFixIDs, jobIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FieldJobFixIDsRow
+	for rows.Next() {
+		var i FieldJobFixIDsRow
+		if err := rows.Scan(&i.JobID, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const fieldJobSessionHeaders = `-- name: FieldJobSessionHeaders :many
+SELECT DISTINCT ON (s.job_id) s.id, s.job_id, s.status, s.created_at,
+  (SELECT count(*) FROM session_events e WHERE e.session_id = s.id AND e.kind = 'step_card') AS step_count
+FROM sessions s WHERE s.job_id = ANY($1::uuid[])
+ORDER BY s.job_id, (s.status IN ('active', 'concluded')) DESC, s.created_at DESC, s.id DESC
+`
+
+type FieldJobSessionHeadersRow struct {
 	ID        pgtype.UUID
 	JobID     pgtype.UUID
 	Status    string
@@ -83,17 +135,30 @@ type FieldJobSessionHeaderRow struct {
 	StepCount int64
 }
 
-func (q *Queries) FieldJobSessionHeader(ctx context.Context, jobID pgtype.UUID) (FieldJobSessionHeaderRow, error) {
-	row := q.db.QueryRow(ctx, fieldJobSessionHeader, jobID)
-	var i FieldJobSessionHeaderRow
-	err := row.Scan(
-		&i.ID,
-		&i.JobID,
-		&i.Status,
-		&i.CreatedAt,
-		&i.StepCount,
-	)
-	return i, err
+func (q *Queries) FieldJobSessionHeaders(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobSessionHeadersRow, error) {
+	rows, err := q.db.Query(ctx, fieldJobSessionHeaders, jobIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FieldJobSessionHeadersRow
+	for rows.Next() {
+		var i FieldJobSessionHeadersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.JobID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.StepCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getFieldJob = `-- name: GetFieldJob :one
@@ -174,27 +239,55 @@ func (q *Queries) InsertFieldJob(ctx context.Context, arg InsertFieldJobParams) 
 	return i, err
 }
 
+const jobEquipmentLocked = `-- name: JobEquipmentLocked :one
+SELECT (EXISTS (SELECT 1 FROM sessions WHERE sessions.job_id = $1 AND status <> 'abandoned')
+    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = $1))::boolean AS locked
+`
+
+func (q *Queries) JobEquipmentLocked(ctx context.Context, jobID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, jobEquipmentLocked, jobID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
 const listFieldJobs = `-- name: ListFieldJobs :many
 WITH ranked AS (
   SELECT jobs.id, jobs.tenant_id, jobs.asset_id, jobs.assigned_to, jobs.created_by, jobs.external_ref, jobs.reported_fault, jobs.source, jobs.status, jobs.opened_at, jobs.closed_at, jobs.resolution_notes, jobs.created_at, jobs.updated_at, jobs.version, jobs.create_fingerprint,
+    (CASE WHEN $5::text IN ('day', 'history') THEN coalesce(jobs.closed_at, jobs.opened_at)
+          ELSE jobs.opened_at END)::timestamptz AS sort_time,
     CASE
+      WHEN $5::text = 'day' AND jobs.status = 'in_progress' THEN 0
+      WHEN $5::text = 'day' AND jobs.status = 'open' THEN 1
       WHEN jobs.status IN ('open', 'in_progress')
         AND (jobs.opened_at AT TIME ZONE tenants.time_zone)::date = (now() AT TIME ZONE tenants.time_zone)::date THEN 0
       WHEN jobs.status IN ('open', 'in_progress') THEN 1
       ELSE 2
     END::integer AS priority
   FROM jobs JOIN tenants ON tenants.id = jobs.tenant_id
-  WHERE ($5::uuid IS NULL OR coalesce(jobs.assigned_to, jobs.created_by) = $5)
-    AND ($6::uuid IS NULL OR jobs.asset_id = $6)
-    AND ($7::text = '' OR jobs.status = $7)
-    AND (NOT $8::boolean OR jobs.status IN ('open', 'in_progress'))
+  WHERE ($6::uuid IS NULL OR coalesce(jobs.assigned_to, jobs.created_by) = $6)
+    AND ($7::uuid IS NULL OR jobs.asset_id = $7)
+    AND ($8::text = '' OR jobs.status = $8)
+    AND (NOT $9::boolean OR jobs.status IN ('open', 'in_progress'))
+    AND ($5::text <> 'history' OR jobs.status IN ('closed', 'cancelled'))
+    AND ($10::text = ''
+      OR strpos(lower(jobs.reported_fault), lower($10)) > 0
+      OR strpos(lower(jobs.external_ref), lower($10)) > 0
+      OR EXISTS (
+        SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
+        WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
+          AND (strpos(lower(s.name), lower($10)) > 0
+            OR strpos(lower(s.address), lower($10)) > 0
+            OR strpos(lower(a.manufacturer_text || ' ' || a.model_text), lower($10)) > 0
+            OR strpos(lower(a.serial), lower($10)) > 0)
+      ))
 )
-SELECT ranked.id, ranked.tenant_id, ranked.asset_id, ranked.assigned_to, ranked.created_by, ranked.external_ref, ranked.reported_fault, ranked.source, ranked.status, ranked.opened_at, ranked.closed_at, ranked.resolution_notes, ranked.created_at, ranked.updated_at, ranked.version, ranked.create_fingerprint, ranked.priority
+SELECT ranked.id, ranked.tenant_id, ranked.asset_id, ranked.assigned_to, ranked.created_by, ranked.external_ref, ranked.reported_fault, ranked.source, ranked.status, ranked.opened_at, ranked.closed_at, ranked.resolution_notes, ranked.created_at, ranked.updated_at, ranked.version, ranked.create_fingerprint, ranked.sort_time, ranked.priority
 FROM ranked
 WHERE $1::uuid IS NULL
    OR priority > $2::integer
-   OR (priority = $2 AND (opened_at, id) < ($3::timestamptz, $1))
-ORDER BY priority, opened_at DESC, id DESC
+   OR (priority = $2 AND (sort_time, id) < ($3::timestamptz, $1))
+ORDER BY priority, sort_time DESC, id DESC
 LIMIT $4::bigint
 `
 
@@ -203,10 +296,12 @@ type ListFieldJobsParams struct {
 	CursorPriority int32
 	CursorTime     pgtype.Timestamptz
 	PageSize       int64
+	JobView        string
 	OwnerID        pgtype.UUID
 	AssetFilter    pgtype.UUID
 	StatusFilter   string
 	ActiveOnly     bool
+	Query          string
 }
 
 type ListFieldJobsRow struct {
@@ -226,6 +321,7 @@ type ListFieldJobsRow struct {
 	UpdatedAt         pgtype.Timestamptz
 	Version           int32
 	CreateFingerprint []byte
+	SortTime          pgtype.Timestamptz
 	Priority          int32
 }
 
@@ -235,10 +331,12 @@ func (q *Queries) ListFieldJobs(ctx context.Context, arg ListFieldJobsParams) ([
 		arg.CursorPriority,
 		arg.CursorTime,
 		arg.PageSize,
+		arg.JobView,
 		arg.OwnerID,
 		arg.AssetFilter,
 		arg.StatusFilter,
 		arg.ActiveOnly,
+		arg.Query,
 	)
 	if err != nil {
 		return nil, err
@@ -264,6 +362,7 @@ func (q *Queries) ListFieldJobs(ctx context.Context, arg ListFieldJobsParams) ([
 			&i.UpdatedAt,
 			&i.Version,
 			&i.CreateFingerprint,
+			&i.SortTime,
 			&i.Priority,
 		); err != nil {
 			return nil, err

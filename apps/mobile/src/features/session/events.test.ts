@@ -104,3 +104,38 @@ describe('queuedEvents', () => {
     ]);
   });
 });
+
+it('ties a queued conclusion decision to the proposal the technician saw', () => {
+  const pending = row(1, `/v1/sessions/${sessionId}/conclusion`, { event_id: 'decision', decision: 'accept', card_seq: 6 });
+  const [decision] = queuedEvents([pending], sessionId, [symptom]);
+  expect(decision?.payload).toEqual({ v: 1, card_seq: 6 });
+});
+
+it('preserves an unsent correction when a second device changes the sequence', () => {
+  const response = { id: 'answer', kind: 'reading', payload: { v: 1, for_card_seq: 2, quantity: { value: 2, unit: 'VAC' } } };
+  const pending = row(1, `/v1/sessions/${sessionId}/events`, response);
+  const known = [symptom, cardEvent(card)];
+  const local = deriveSession([...known, ...queuedEvents([pending], sessionId, known)]);
+  expect(local.lastAnswer?.target).toEqual({ corrects_event_id: 'answer', expected_result_id: 'answer' });
+  const change = row(2, pending.path, { id: 'change', kind: 'correction', payload: {
+    v: 1, corrects_event_id: 'answer', expected_result_id: 'answer', replacement: { v: 1, for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } },
+  } });
+  const edited = deriveSession([...known, ...queuedEvents([pending, change], sessionId, known)]);
+  expect(edited.steps[0]?.correctedBy).toMatchObject({ quantity: { value: 24 } });
+  expect(edited.lastAnswer?.target).toEqual({ corrects_event_id: 'answer', expected_result_id: 'change' });
+  const received: SessionEvent[] = [...known, { ...symptom, kind: 'note', seq: 3, id: 'note' },
+    { ...response, seq: 4, actor: 'tech', kind: 'reading', created_at: at }];
+  const replayed = deriveSession([...received, ...queuedEvents([change], sessionId, received)]);
+  expect(replayed.steps[0]?.correctedBy).toMatchObject({ quantity: { value: 24 } });
+  expect(replayed.lastAnswer?.target).toEqual({ corrects_seq: 4, expected_result_id: 'change' });
+
+  const updated: SessionEvent[] = [...received, {
+    actor: 'tech', kind: 'correction', created_at: at, seq: 5, id: 'other',
+    payload: { v: 1, corrects_seq: 4, replacement: { v: 1, for_card_seq: 2, quantity: { value: 42, unit: 'VAC' } } },
+  }, cardEvent({ ...card, seq: 6, for_seq: 5 })];
+  // A GET can arrive after reconnect but before the pending POST is refused.
+  const refreshed = deriveSession([...updated, ...queuedEvents([change], sessionId, updated)]);
+  expect(refreshed.steps[0]?.correctedBy).toMatchObject({ quantity: { value: 42 } });
+  expect(refreshed.lastAnswer?.target).toEqual({ corrects_seq: 4, expected_result_id: 'other' });
+  expect(refreshed.awaiting?.seq).toBe(6);
+});

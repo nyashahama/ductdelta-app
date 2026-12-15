@@ -2,8 +2,7 @@
 SELECT e.id, m.name::text AS manufacturer, e.family, e.model_pattern, e.kind
 FROM equipment_models e JOIN manufacturers m ON m.id = e.manufacturer_id
 WHERE sqlc.arg(query)::text = ''
-   OR strpos(lower(m.name::text), lower(sqlc.arg(query))) > 0
-   OR strpos(lower(e.family), lower(sqlc.arg(query))) > 0
+   OR strpos(lower(m.name::text || ' ' || e.family), lower(sqlc.arg(query))) > 0
 ORDER BY m.name, e.family, e.id
 LIMIT 100;
 

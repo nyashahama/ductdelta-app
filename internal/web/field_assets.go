@@ -15,6 +15,7 @@ func (h fieldHandlers) registerAssetRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/assets", h.createAsset)
 	mux.HandleFunc("POST /v1/assets/identify", h.identifyNameplate)
 	mux.HandleFunc("GET /v1/assets/{id}", h.getAsset)
+	mux.HandleFunc("GET /v1/assets/{id}/nameplate", h.nameplatePhoto)
 	mux.HandleFunc("PATCH /v1/assets/{id}", h.patchAsset)
 	mux.HandleFunc("GET /app/assets/{id}", h.assetPage)
 	mux.HandleFunc("GET /app/jobs/{id}/identify", h.linkAssetPage)
@@ -121,6 +122,13 @@ func (h fieldHandlers) listAssets(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	filter := domain.AssetFilter{Query: query.Get("q"), Limit: limit + 1}
+	if query.Has("manufacturer") || query.Has("serial") {
+		filter.Manufacturer, filter.Serial = query.Get("manufacturer"), query.Get("serial")
+		if filter.Manufacturer == "" || filter.Serial == "" {
+			WriteProblem(w, r, domain.ErrBadRequest)
+			return
+		}
+	}
 	if err := readFieldCursor(query.Get("cursor"), &filter.Before); err != nil {
 		WriteProblem(w, r, err)
 		return
@@ -161,6 +169,27 @@ func (h fieldHandlers) getAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	identityJSON(w, http.StatusOK, asset)
+}
+
+func (h fieldHandlers) nameplatePhoto(w http.ResponseWriter, r *http.Request) {
+	id, err := domain.ParseAssetID(r.PathValue("id"))
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	image, contentType, err := h.service.Nameplate(r.Context(), fieldActor(r), id)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	writePrivatePhoto(w, image, contentType)
+}
+
+func writePrivatePhoto(w http.ResponseWriter, image []byte, contentType string) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Type", contentType)
+	_, _ = w.Write(image)
 }
 
 func (h fieldHandlers) assetByPath(r *http.Request) (domain.AssetDetail, error) {

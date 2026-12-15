@@ -1,6 +1,6 @@
 import type { SessionEvent } from '@/api/schemas';
 
-import { answersCurrentCard, deriveSession, leadingHypothesis } from './model';
+import { visitPreview, answersCurrentCard, isVisitObservation, deriveSession, leadingHypothesis } from './model';
 import { checkReading, compareToExpected, compatibleUnits, pressKey } from './units';
 
 let seq = 0;
@@ -45,7 +45,18 @@ describe('deriveSession', () => {
     const view = deriveSession(events);
     expect(view.position).toBe('pending');
     expect(view.steps[0]!.response).toEqual({ kind: 'reading', seq: 3, quantity: { value: 0, unit: 'VAC' } });
-    expect(view.lastAnswer).toEqual({ seq: 3, cardSeq: 2, kind: 'reading' });
+    expect(view.lastAnswer).toEqual({ seq: 3, cardSeq: 2, kind: 'reading', target: { corrects_seq: 3, expected_result_id: 'e3' } });
+  });
+
+  it('distinguishes an unsent answer from a submitted answer with a later local note', () => {
+    const start = [event('symptom', { text: 'No cooling' }), card(1, 1)];
+    const answer = event('reading', { for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } });
+    const local = deriveSession([...start, { ...answer, seq: 2.5 }]);
+    expect(local).toMatchObject({ pending: true, waitingToSend: true });
+    expect(visitPreview(local, true)).toMatchObject({ title: 'Saved on this phone' });
+    const sent = deriveSession([...start, answer, { ...event('note', { text: 'Gate locked' }), seq: 3.5 }]);
+    expect(sent).toMatchObject({ pending: true, waitingToSend: false });
+    expect(visitPreview(sent, true)).toMatchObject({ title: 'Waiting for the next step' });
   });
 
   it('shows the error and becomes pending again when resumed', () => {
@@ -74,13 +85,31 @@ describe('deriveSession', () => {
     expect(view.position).toBe('pending');
   });
 
+  it.each(['ask', 'inspect'])('offers a typed response only for a voice answer still waiting on the current %s step', kind => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1, { kind, expected: null })];
+    events.push(event('audio', { key: 'note', duration_ms: 1800 }));
+    expect(deriveSession(events).awaitingTranscript).toBe(false);
+    events.push(event('audio', { key: 'reply', duration_ms: 2300, for_card_seq: 2 }));
+    expect(deriveSession(events)).toMatchObject({ position: 'card', awaitingTranscript: true });
+    expect(deriveSession(events, 'abandoned').awaitingTranscript).toBe(false);
+
+    // The technician typed before the transcript arrived.
+    events.push(event('answer', { for_card_seq: 2, text: 'Clear' }));
+    expect(deriveSession(events).awaitingTranscript).toBe(false);
+    events.push(card(5, 2, { kind, expected: null }));
+    expect(deriveSession(events).awaitingTranscript).toBe(false);
+    events.push(event('transcript', { audio_seq: 4, text: 'Yes' }, 'system'));
+    expect(deriveSession(events)).toMatchObject({ awaitingTranscript: false, awaiting: { seq: 6 } });
+  });
+
   it('treats a transcript for the awaited ask card as its answer', () => {
     const events = [event('symptom', { text: 'x' }), card(1, 1, { kind: 'ask', expected: null })];
     events.push(event('audio', { key: 'k', duration_ms: 1000, for_card_seq: 2 }));
-    expect(deriveSession(events).position).toBe('card');
+    expect(deriveSession(events)).toMatchObject({ position: 'card', awaitingTranscript: true });
     events.push(event('transcript', { audio_seq: 3, text: 'Fan is stopped', confidence: 0.9, provider: 'x' }, 'system'));
     const view = deriveSession(events);
     expect(view.position).toBe('pending');
+    expect(view.awaitingTranscript).toBe(false);
     expect(view.steps[0]!.response).toEqual({ kind: 'voice', seq: 4, text: 'Fan is stopped' });
   });
 
@@ -121,6 +150,15 @@ describe('reading pad', () => {
   });
 });
 
+it('saves a voice note locally without waiting for transcription and keeps spoken answers tied to the step', () => {
+  const note = { id: 'clip', kind: 'audio', payload: { v: 1, key: 'recording', duration_ms: 3120 } } as const;
+  const answer = { ...note, payload: { ...note.payload, for_card_seq: 3 } };
+  expect(isVisitObservation(note)).toBe(true);
+  expect(isVisitObservation(answer)).toBe(false);
+  expect(answersCurrentCard(answer, { seq: 3, kind: 'ask' })).toBe(true);
+  expect(answersCurrentCard(note, { seq: 3, kind: 'test' })).toBe(false);
+});
+
 it('only waits for a new card when the submitted event can advance the current step', () => {
   const current = { seq: 2, kind: 'test' as const };
   const photo = { id: 'photo', kind: 'photo' as const, payload: { v: 1 as const, key: 'stored', for_card_seq: 2 } };
@@ -129,4 +167,62 @@ it('only waits for a new card when the submitted event can advance the current s
   expect(answersCurrentCard(photo, { ...current, kind: 'inspect' })).toBe(true);
   expect(answersCurrentCard({ ...feedback, payload: { ...feedback.payload, request_alternative: false } }, current)).toBe(false);
   expect(answersCurrentCard({ ...feedback, payload: { ...feedback.payload, request_alternative: true } }, current)).toBe(true);
+});
+
+describe('a technician revisiting an answer', () => {
+  it('keeps the original server sequence through repeated corrections', () => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1), event('reading', { for_card_seq: 2, quantity: { value: 2, unit: 'VAC' } })];
+    for (const value of [21, 24]) {
+      events.push(event('correction', { corrects_seq: 3, replacement: { v: 1, for_card_seq: 2, quantity: { value, unit: 'VAC' } } }));
+      const view = deriveSession(events);
+      expect(view.lastAnswer).toMatchObject({
+        seq: 3, cardSeq: 2, target: { corrects_seq: 3, expected_result_id: events.at(-1)?.id },
+      });
+      expect(view.steps[0]?.correctedBy).toMatchObject({ quantity: { value } });
+    }
+    const step = deriveSession(events).steps[0]!;
+    expect(step.earlier).toMatchObject([{ quantity: { value: 2 } }, { quantity: { value: 21 } }]);
+  });
+
+  it('does not redisplay a rejected conclusion after generation fails', () => {
+    const events = [event('symptom', { text: 'x' }), card(1, 1, { kind: 'conclude', conclusion: { cause: 'Failure', action: 'Inspect', confidence: 0.8 } }),
+      event('conclusion_rejected', { card_seq: 2, reason: 'Different cause' }), event('error', { code: 'brain_unavailable' }, 'system')];
+    expect(deriveSession(events)).toMatchObject({ position: 'unavailable', awaiting: null, conclusion: null });
+    events.push(card(3, 2));
+    expect(deriveSession(events)).toMatchObject({ position: 'card', lastError: null });
+  });
+});
+
+it('only marks the current proposal accepted, even across a correction and a second proposal', () => {
+  const proposal = { kind: 'conclude', conclusion: { cause: 'Contactor', confidence: 0.8, action: 'Replace' } };
+  const events = [event('symptom', { text: 'x' }), card(1, 1), event('reading', { for_card_seq: 2, quantity: { value: 2, unit: 'VAC' } }),
+    card(3, 2, proposal), event('conclusion_accepted', { card_seq: 4 })];
+  expect(deriveSession(events).accepted).toBe(true);
+  events.push(event('correction', { corrects_seq: 3, replacement: { v: 1, for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } } }));
+  expect(deriveSession(events).accepted).toBe(false);
+  events.push(card(6, 3, proposal));
+  expect(deriveSession(events).accepted).toBe(false);
+  events.push(event('conclusion_rejected', { card_seq: 4, reason: 'Old decision' }));
+  expect(deriveSession(events).conclusion?.cardSeq).toBe(7);
+  events.push(event('conclusion_accepted', { card_seq: 7 }));
+  expect(deriveSession(events).accepted).toBe(true);
+});
+
+it('does not repeat a completed test on Day while the next step is pending, refused or unavailable', () => {
+  const events = [event('symptom', { text: 'No cooling' }), card(1, 1)];
+  expect(visitPreview(deriveSession(events), true)).toMatchObject({ card: { seq: 2 }, title: testCard.title });
+  events.push(event('reading', { for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } }));
+  expect(visitPreview(deriveSession(events), false)).toMatchObject({ card: null, title: 'Waiting for a connection' });
+  expect(visitPreview(deriveSession(events), true)).toMatchObject({ card: null, title: 'Waiting for the next step' });
+  events.push(event('error', { code: 'unavailable' }, 'system'));
+  expect(visitPreview(deriveSession(events), true)).toMatchObject({ card: null, title: 'Next step unavailable' });
+  expect(visitPreview(deriveSession(events, 'closed'), true)).toMatchObject({ card: null, title: 'Visit ended' });
+});
+
+it('keeps the originating event for a photo answer without exposing the storage key in the step', () => {
+  const issue = event('symptom', { text: 'Noise' });
+  const inspection = card(1, 1, { kind: 'inspect' });
+  const shot = event('photo', { key: 'private/unit', for_card_seq: inspection.seq });
+  const result = deriveSession([issue, inspection, shot]);
+  expect(result.steps[0]?.response).toEqual({ kind: 'photo', seq: shot.seq, eventId: shot.id });
 });

@@ -22,6 +22,7 @@ type Props = {
   /** "tab" for a segment of a SegmentedControl; `selected` then marks the current one. */
   role?: 'button' | 'tab';
   selected?: boolean;
+  expanded?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
@@ -47,6 +48,7 @@ export function Button({
   accessibilityHint,
   role = 'button',
   selected,
+  expanded,
   testID,
   style,
 }: Props) {
@@ -61,6 +63,7 @@ export function Button({
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: !!inactive, busy: !!loading, selected }}
+      aria-expanded={expanded}
       disabled={inactive}
       onPress={() => {
         if (variant === 'primary' || variant === 'danger') {
@@ -84,19 +87,18 @@ export function Button({
         style,
       ]}
     >
-      <View style={[styles.row, !!iconRight && block && styles.spread]}>
-        {loading ? (
-          <ActivityIndicator color={look.fg} />
-        ) : (
-          <>
-            {icon ? <Icon name={icon} size={22} tint={look.fg} /> : null}
-            <Text chrome variant={size === 'large' ? 'headline' : 'bodyStrong'} style={{ color: look.fg, flexShrink: 1 }} align="center">
-              {label}
-            </Text>
-            {iconRight ? <Icon name={iconRight} size={22} tint={look.fg} /> : null}
-          </>
-        )}
+      <View style={[styles.row, !!iconRight && block && styles.spread, loading && styles.hidden]}>
+        {icon ? <Icon name={icon} size={22} tint={look.fg} /> : null}
+        <Text chrome variant={size === 'large' ? 'headline' : 'bodyStrong'} style={{ color: look.fg, flexShrink: 1 }} align="center">
+          {label}
+        </Text>
+        {iconRight ? <Icon name={iconRight} size={22} tint={look.fg} /> : null}
       </View>
+      {loading ? (
+        <View style={[StyleSheet.absoluteFill, styles.icon]}>
+          <ActivityIndicator color={look.fg} />
+        </View>
+      ) : null}
     </PressableScale>
   );
 }
@@ -108,6 +110,7 @@ export function IconButton({
   onPress,
   tone = 'plain',
   size = touch.min,
+  disabled = false,
   testID,
 }: {
   icon: IconName;
@@ -115,6 +118,7 @@ export function IconButton({
   onPress: () => void;
   tone?: 'plain' | 'filled' | 'tinted' | 'inverse';
   size?: number;
+  disabled?: boolean;
   testID?: string;
 }) {
   const bg = { plain: 'transparent', filled: color.action.primary, tinted: color.action.secondaryBg, inverse: 'rgba(0,0,0,0.45)' }[tone];
@@ -124,12 +128,14 @@ export function IconButton({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
+      disabled={disabled}
+      accessibilityState={{ disabled }}
       hitSlop={6}
       onPress={() => {
         haptics.tap();
         onPress();
       }}
-      style={[styles.icon, { width: Math.max(size, touch.min), height: Math.max(size, touch.min), borderRadius: Math.max(size, touch.min) / 2, backgroundColor: bg }]}
+      style={[styles.icon, { opacity: disabled ? 0.5 : 1, width: Math.max(size, touch.min), height: Math.max(size, touch.min), borderRadius: Math.max(size, touch.min) / 2, backgroundColor: bg }]}
     >
       <Icon name={icon} size={Math.round(size * 0.5)} tint={fg} />
     </PressableScale>
@@ -139,6 +145,7 @@ export function IconButton({
 const styles = StyleSheet.create({
   base: { borderRadius: radius.button, alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm },
   block: { alignSelf: 'stretch' },
+  hidden: { opacity: 0 },
   spread: { alignSelf: 'stretch', justifyContent: 'space-between' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   icon: { alignItems: 'center', justifyContent: 'center' },

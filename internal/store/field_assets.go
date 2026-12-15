@@ -151,11 +151,12 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 				ReportedFault: nullableFieldText(item.ReportedFault),
 			}
 			jobResource := auth.Resource{TenantID: actor.TenantID, OwnerID: domain.UserID(item.JobOwner.Bytes)}
-			mayReadJob := auth.Require(actor, auth.UseOwnJobs, jobResource) == nil || auth.Require(actor, auth.ViewTenantJobs, jobResource) == nil
-			if mayReadJob || item.ConfirmedBy.Bytes == actor.UserID {
+			entry.CanOpenJob = auth.Require(actor, auth.UseOwnJobs, jobResource) == nil || auth.Require(actor, auth.ViewTenantJobs, jobResource) == nil
+			if entry.CanOpenJob || item.ConfirmedBy.Bytes == actor.UserID {
 				entry.FixRecordID = fieldID[domain.FixRecordID](item.FixRecordID)
 			}
-			if mayReadJob {
+			if entry.CanOpenJob {
+				entry.JobVersion = int(item.JobVersion)
 				entry.SessionID = fieldID[domain.SessionID](item.SessionID)
 			}
 			if item.RootCause != "" {
@@ -172,12 +173,41 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 	return detail, err
 }
 
+// GetNameplate resolves the original uploader from the confirmed unit. The
+// caller provides only an asset ID. Session and unattached uploads stay private.
+func (f *Field) GetNameplate(ctx context.Context, actor auth.Principal, id domain.AssetID) (domain.UploadKey, domain.UserID, error) {
+	var key string
+	var uploader pgtype.UUID
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		return fieldNotFound(tx.QueryRow(ctx, `SELECT u.key, u.uploaded_by
+			FROM assets a JOIN uploads u ON u.tenant_id = a.tenant_id AND u.key = a.nameplate_photo_key
+			WHERE a.id = $1 AND u.kind = 'photo' AND u.referenced_at IS NOT NULL
+			  AND u.purged_at IS NULL AND u.uploaded_by IS NOT NULL`, pgUUID(id)).Scan(&key, &uploader))
+	})
+	return domain.UploadKey(key), domain.UserID(uploader.Bytes), err
+}
+
 func (f *Field) ListAssets(ctx context.Context, actor auth.Principal, filter domain.AssetFilter) ([]domain.AssetRecord, error) {
 	items := []domain.AssetRecord{}
 	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
-		rows, err := db.New(tx).ListFieldAssets(ctx, db.ListFieldAssetsParams{
+		q := db.New(tx)
+		params := db.ListFieldAssetsParams{
 			BeforeID: pgUUID(filter.Before), SiteFilter: pgUUID(filter.Site), Query: filter.Query, PageSize: int64(filter.Limit),
-		})
+		}
+		if filter.Serial != "" {
+			// Use the same tenant-scoped key as photo identification and create conflicts.
+			id, err := q.FindAssetBySerial(ctx, db.FindAssetBySerialParams{
+				Manufacturer: filter.Manufacturer, Serial: fieldText(&filter.Serial),
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			params.SelectedIds = []pgtype.UUID{id}
+		}
+		rows, err := q.ListFieldAssets(ctx, params)
 		for _, row := range rows {
 			items = append(items, fieldAsset(db.GetFieldAssetRow(row)))
 		}
@@ -253,7 +283,8 @@ func fieldAsset(row db.GetFieldAssetRow) domain.AssetRecord {
 			EquipmentModelID: fieldID[domain.EquipmentModelID](a.EquipmentModelID), ManufacturerText: a.ManufacturerText, ModelText: a.ModelText,
 			Serial: nullableFieldText(a.Serial), Refrigerant: nullableFieldText(a.Refrigerant), Voltage: nullableFieldText(a.Voltage),
 		},
-		SiteName: row.SiteName, HasManuals: row.HasManuals, ExternalRef: nullableFieldText(a.ExternalRef), Version: int(a.Version),
+		SiteName: row.SiteName, SiteAddress: nullableFieldText(row.SiteAddress), SiteVersion: int(row.SiteVersion),
+		HasManuals: row.HasManuals, ExternalRef: nullableFieldText(a.ExternalRef), Version: int(a.Version),
 	}
 	if a.NameplatePhotoKey.Valid {
 		key := domain.UploadKey(a.NameplatePhotoKey.String)

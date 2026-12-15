@@ -1,52 +1,74 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Keyboard, StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import { listSites } from '@/api/endpoints';
 import type { Site } from '@/api/schemas';
 import { useApi } from '@/auth/session';
-import { cachedRead } from '@/offline/cache';
+import { assetText, commonText } from '@/messages';
+import type { SiteChoice } from '@/offline/siteDrafts';
 import { useData } from '@/offline/DataProvider';
 import { Button, Card, color, Icon, PressableScale, radius, Sheet, space, Text, TextField } from '@/ui';
+import { SearchField } from '@/ui/SearchField';
+import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
-export type SiteChoice = { kind: 'existing'; id: string; name: string; address?: string | null } | { kind: 'new'; name: string; address: string | null };
+import { DirectoryResults } from './DirectoryResults';
+
+export type { SiteChoice } from '@/offline/siteDrafts';
 
 /** Where the unit is installed: an existing site, or a new one made on this phone. */
-export function SitePicker({ value, onChange }: { value: SiteChoice | null; onChange: (site: SiteChoice) => void }) {
+export function SitePicker({ value, onChange, onClear, primary = false, disabled }: {
+  value: SiteChoice | null;
+  onChange: (site: SiteChoice) => void;
+  onClear?: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
   const api = useApi();
+  const { width, fontScale } = useWindowDimensions();
+  const tight = width / fontScale < 344;
   const { cache } = useData();
+  const keyboardOpen = useKeyboardOpen();
+  const input = useRef<TextInputInstance>(null);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
-  const sites = useQuery({
-    queryKey: ['sites'],
-    enabled: open,
-    queryFn: () =>
-      cachedRead(
-        () => listSites(api),
-        () => cache.getDoc<{ items: Site[] }>('sites'),
-        (page) => cache.putDoc('sites', page),
-      ),
-    staleTime: 60_000,
-  });
-  const term = q.trim().toLowerCase();
-  const matches = (sites.data?.items ?? []).filter((s) => !term || s.name.toLowerCase().includes(term) || (s.address ?? '').toLowerCase().includes(term));
-
+  function choose() {
+    // Release the previous Android text field before the dialog takes focus.
+    Keyboard.dismiss();
+    setOpen(true);
+  }
   function close() {
     setOpen(false);
+    setQ('');
     setCreating(false);
   }
+
+  const siteActions = (
+    <>
+      <Button label={commonText.newSite} icon="plus" variant="ghost" size="large" block onPress={() => setCreating(true)} testID="new-site" />
+      {value && onClear ? (
+        <Button label={assetText.leaveBlank} variant="quiet" block onPress={() => {
+          setName('');
+          setAddress('');
+          onClear();
+          close();
+        }} />
+      ) : null}
+    </>
+  );
 
   return (
     <>
       {value ? (
-        <Card tone="outline" onPress={() => setOpen(true)} accessibilityLabel={`Site: ${value.name}. Change`} testID="site-chosen">
+        <Card tone="outline" onPress={disabled ? undefined : choose} accessibilityLabel={assetText.changeSite(value.name, value.address)} testID="site-chosen">
           <View style={styles.row}>
-            <View style={styles.icon}>
-              <Icon name="map-marker-outline" size={22} tint={color.action.primary} />
-            </View>
+            {!tight ? (
+              <View style={styles.icon}>
+                <Icon name="map-marker-outline" size={22} tint={color.action.primary} />
+              </View>
+            ) : null}
             <View style={styles.text}>
               <Text variant="bodyStrong">{value.name}</Text>
               {value.address ? (
@@ -54,25 +76,25 @@ export function SitePicker({ value, onChange }: { value: SiteChoice | null; onCh
                   {value.address}
                 </Text>
               ) : null}
+              {tight ? <Text variant="subhead" tone="action" style={styles.change}>{commonText.change}</Text> : null}
             </View>
-            <Text variant="subhead" tone="action" style={styles.change}>
-              Change
-            </Text>
+            {!tight ? <Text variant="subhead" tone="action" style={styles.change}>{commonText.change}</Text> : null}
           </View>
         </Card>
       ) : (
-        <Button label="Choose site" icon="map-marker-plus-outline" variant="secondary" size="large" block onPress={() => setOpen(true)} testID="choose-site" />
+        <Button label={assetText.chooseSite} disabled={disabled} icon="map-marker-plus-outline" variant={primary ? 'primary' : 'secondary'} size="large" block onPress={choose} testID="choose-site" />
       )}
 
       <Sheet
         visible={open}
+        fillHeight={!creating}
         onClose={close}
-        title={creating ? 'New site' : 'Choose site'}
-        subtitle={creating ? 'Saved with the unit, even offline.' : 'Where is this unit installed?'}
+        title={creating ? commonText.newSite : assetText.chooseSite}
+        subtitle={creating && !keyboardOpen ? assetText.saveOffline : undefined}
         footer={
           creating ? (
             <Button
-              label="Add site"
+              label={assetText.addSite}
               size="large"
               block
               disabled={!name.trim()}
@@ -83,59 +105,50 @@ export function SitePicker({ value, onChange }: { value: SiteChoice | null; onCh
               testID="add-site"
             />
           ) : (
-            <Button label="New site" icon="plus" variant="ghost" size="large" block onPress={() => setCreating(true)} testID="new-site" />
+            keyboardOpen ? null : siteActions
           )
         }
       >
         {creating ? (
           <>
-            <TextField label="Site name" value={name} onChangeText={setName} placeholder="e.g. Northgate Clinic" maxLength={200} autoFocus testID="site-name" />
-            <TextField label="Address" value={address} onChangeText={setAddress} placeholder="Street, city" maxLength={500} hint="Optional" testID="site-address" />
+            <TextField label={assetText.siteName} value={name} onChangeText={setName} placeholder={assetText.exampleSite} maxLength={200} autoFocus testID="site-name" />
+            <TextField label={commonText.address} value={address} onChangeText={setAddress} placeholder={assetText.addressHint} maxLength={500} hint={commonText.optional} testID="site-address" />
           </>
         ) : (
           <>
-            <TextField label="Search sites" value={q} onChangeText={setQ} placeholder="Name or address" autoCorrect={false} />
-            {sites.isPending ? (
-              <View style={styles.center}>
-                <ActivityIndicator color={color.action.primary} />
-              </View>
-            ) : sites.error ? (
-              <Text variant="callout" tone="secondary">
-                Sites are not available offline yet. Add a new site instead.
-              </Text>
-            ) : matches.length === 0 ? (
-              <Text variant="callout" tone="secondary">
-                {term ? `No sites match “${q.trim()}”.` : 'No sites yet. Add the first one.'}
-              </Text>
-            ) : (
-              matches.map((site) => (
+            <SearchField input={input} label={assetText.findSites} value={q} onChange={setQ} placeholder={assetText.siteHint} maxLength={200} testID="site-search" />
+            <DirectoryResults<Site> name="sites" visible={open} search={q}
+              fetchPage={(term, cursor, signal) => listSites(api, term || undefined, cursor, signal)}
+              readSaved={term => cache.savedSites(term)}
+              remember={items => cache.rememberDirectory('sites', items)}
+              render={site => (
                 <PressableScale
-                  key={site.id}
                   depth={0.98}
                   onPress={() => {
-                    onChange({ kind: 'existing', id: site.id, name: site.name, address: site.address });
+                    onChange({ kind: 'existing', id: site.id, name: site.name, address: site.address, version: site.version });
                     close();
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={site.name}
+                  accessibilityLabel={[site.name, site.address].filter(Boolean).join(', ')}
                   style={styles.option}
                   testID={`site-${site.id}`}
                 >
                   <Icon name="map-marker-outline" size={22} tint={color.text.secondary} />
                   <View style={styles.text}>
-                    <Text variant="bodyStrong" numberOfLines={1}>
+                    <Text variant="bodyStrong">
                       {site.name}
                     </Text>
                     {site.address ? (
-                      <Text variant="footnote" tone="secondary" numberOfLines={1}>
+                      <Text variant="footnote" tone="secondary">
                         {site.address}
                       </Text>
                     ) : null}
                   </View>
                   {value?.kind === 'existing' && value.id === site.id ? <Icon name="check" size={22} tint={color.action.primary} /> : null}
                 </PressableScale>
-              ))
-            )}
+              )}
+            />
+            {keyboardOpen && siteActions}
           </>
         )}
       </Sheet>
@@ -148,6 +161,5 @@ const styles = StyleSheet.create({
   icon: { width: 40, height: 40, borderRadius: 10, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 2 },
   change: { fontWeight: '700' },
-  center: { paddingVertical: space.xl, alignItems: 'center' },
-  option: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
+  option: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: color.bg.surface },
 });

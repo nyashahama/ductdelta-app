@@ -10,8 +10,10 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
-// UploadMediaVerifier validates and prepares data before the upload is referenced.
+// UploadMediaVerifier verifies owned uploads. A preview requires the service
+// to resolve the photo and its uploader from an authorized visit or unit.
 type UploadMediaVerifier interface {
+	readReferencedPhoto(context.Context, auth.Principal, domain.UserID, domain.UploadKey) ([]byte, string, error)
 	ReadPhoto(context.Context, auth.Principal, domain.UploadKey) ([]byte, string, error)
 	ReadAudio(context.Context, auth.Principal, domain.UploadKey) ([]byte, string, time.Duration, error)
 }
@@ -65,4 +67,46 @@ func verifyMedia(ctx context.Context, verifier UploadMediaVerifier, p auth.Princ
 
 func mediaUnavailable() error {
 	return &domain.DegradedError{DegradedFeatures: []string{"media_verification"}}
+}
+
+// VisitPhoto reads a numbered image from an event on an authorized session.
+// Neither the storage key nor the uploader is supplied by the caller.
+func (d *Diagnosis) VisitPhoto(ctx context.Context, viewer auth.Principal, session domain.SessionID, event domain.EventID, number int) ([]byte, string, error) {
+	if number < 1 {
+		return nil, "", domain.ErrBadRequest
+	}
+	visit, err := d.Get(ctx, viewer, session)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, entry := range visit.Events {
+		if entry.ID != event || entry.Actor != domain.ActorTech || entry.ActorUserID == nil {
+			continue
+		}
+		key := eventPhoto(entry, number)
+		if !validFieldPhoto(viewer.TenantID, key) {
+			return nil, "", domain.ErrNotFound
+		}
+		if d.media == nil {
+			return nil, "", mediaUnavailable()
+		}
+		return d.media.readReferencedPhoto(ctx, viewer, *entry.ActorUserID, key)
+	}
+	return nil, "", domain.ErrNotFound
+}
+
+func eventPhoto(entry domain.Event, number int) domain.UploadKey {
+	switch entry.Kind {
+	case domain.EventSymptom:
+		issue, err := eventPayload[domain.SymptomPayload](entry.Payload)
+		if err == nil && number > 0 && number <= len(issue.PhotoKeys) {
+			return issue.PhotoKeys[number-1]
+		}
+	case domain.EventPhoto:
+		photo, err := eventPayload[domain.PhotoPayload](entry.Payload)
+		if err == nil && number == 1 {
+			return photo.Key
+		}
+	}
+	return ""
 }

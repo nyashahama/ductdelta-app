@@ -6,6 +6,7 @@
 import {
   StoredStepCardSchema,
   type Conclusion,
+  type CorrectionTarget,
   type Hypothesis,
   type Position,
   type Quantity,
@@ -16,17 +17,21 @@ import {
   type TechEventInput,
 } from '@/api/schemas';
 
+import { commonText, jobText, syncText, visitText } from '@/messages';
+
 export type Response =
   | { kind: 'reading'; seq: number; quantity: Quantity }
   | { kind: 'answer'; seq: number; choice?: string; text?: string }
   | { kind: 'skip'; seq: number; reason: string; note?: string }
-  | { kind: 'photo'; seq: number }
+  | { kind: 'photo'; seq: number; eventId: string }
   | { kind: 'voice'; seq: number; text: string | null };
 
 export type StepRecord = {
   card: StoredStepCard;
   response: Response | null;
   correctedBy: Response | null;
+  /** Replaced responses, in the order the technician recorded them. */
+  earlier: Response[];
 };
 
 export type SessionView = {
@@ -36,11 +41,14 @@ export type SessionView = {
   card: StoredStepCard | null;
   awaiting: StoredStepCard | null;
   pending: boolean;
+  waitingToSend: boolean;
+  awaitingTranscript: boolean;
   lastError: { code: string; message: string } | null;
   hypotheses: Hypothesis[];
   conclusion: (Conclusion & { cardSeq: number }) | null;
+  accepted: boolean;
   steps: StepRecord[];
-  lastAnswer: { seq: number; cardSeq: number; kind: 'reading' | 'answer' } | null;
+  lastAnswer: { seq: number; cardSeq: number; kind: 'reading' | 'answer'; target: CorrectionTarget } | null;
   lastSeq: number;
 };
 
@@ -96,10 +104,19 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
   let lastError: SessionView['lastError'] = null;
   let lastTrigger = 0;
   let lastOutcome = 0;
+  let spokenFor: number | null = null;
   let lastAnswer: SessionView['lastAnswer'] = null;
   const steps = new Map<number, StepRecord>();
   const bySeq = new Map<number, SessionEvent>();
   const answered = new Map<number, number>();
+  const byId = new Map<string, number>();
+
+  function target(seq: number, expectedResult: string): CorrectionTarget {
+    // A provisional ordinal only orders events on this device.
+    return Number.isSafeInteger(seq)
+      ? { corrects_seq: seq, expected_result_id: expectedResult }
+      : { corrects_event_id: bySeq.get(seq)!.id, expected_result_id: expectedResult };
+  }
 
   const answer = (cardSeq: number, r: Response) => {
     const step = steps.get(cardSeq);
@@ -111,6 +128,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
 
   for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
     bySeq.set(event.seq, event);
+    byId.set(event.id, event.seq);
     const p = event.payload as Payload;
     switch (event.kind) {
       case 'symptom':
@@ -124,9 +142,10 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
           break;
         }
         latest = card;
+        lastError = null;
         awaiting = card;
         hypotheses = card.hypotheses;
-        steps.set(card.seq, { card, response: null, correctedBy: null });
+        steps.set(card.seq, { card, response: null, correctedBy: null, earlier: [] });
         if (card.kind === 'conclude' && card.conclusion) {
           conclusion = { ...card.conclusion, cardSeq: card.seq };
           status = 'concluded';
@@ -142,7 +161,7 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         if (r && cardSeq !== null) {
           answer(cardSeq, r);
           if (r.kind === 'reading' || r.kind === 'answer') {
-            lastAnswer = { seq: event.seq, cardSeq, kind: r.kind };
+            lastAnswer = { seq: event.seq, cardSeq, kind: r.kind, target: target(event.seq, event.id) };
           }
         }
         awaiting = null;
@@ -152,12 +171,19 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
       case 'photo': {
         const cardSeq = num(p.for_card_seq);
         if (awaiting && cardSeq === awaiting.seq && awaiting.kind === 'inspect') {
-          answer(cardSeq, { kind: 'photo', seq: event.seq });
+          answer(cardSeq, { kind: 'photo', seq: event.seq, eventId: event.id });
           awaiting = null;
           lastTrigger = event.seq;
         }
         break;
       }
+      case 'audio':
+        // Recording an answer leaves the step open until its transcript
+        // arrives. A spoken note has no step and needs no fallback.
+        if (awaiting && p.for_card_seq === awaiting.seq && (awaiting.kind === 'ask' || awaiting.kind === 'inspect')) {
+          spokenFor = awaiting.seq;
+        }
+        break;
       case 'transcript': {
         const audio = bySeq.get(num(p.audio_seq) ?? -1);
         const cardSeq = audio ? num((audio.payload as Payload).for_card_seq) : null;
@@ -169,21 +195,28 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         break;
       }
       case 'correction': {
-        const corrects = num(p.corrects_seq);
+        const corrects = typeof p.corrects_event_id === 'string' ? byId.get(p.corrects_event_id) ?? null : num(p.corrects_seq);
         const replacement = (p.replacement ?? {}) as Payload;
         const cardSeq = corrects !== null ? answered.get(corrects) : undefined;
-        if (cardSeq !== undefined) {
-          const step = steps.get(cardSeq);
+        const step = cardSeq === undefined ? undefined : steps.get(cardSeq);
+        const previous = step?.correctedBy ?? step?.response;
+        // A refresh can expose a conflict before sync records the refusal.
+        // The outbox still owns the edit. Keep showing the current check.
+        if (typeof p.expected_result_id === 'string' && (!previous || bySeq.get(previous.seq)?.id !== p.expected_result_id)) {
+          break;
+        }
+        if (cardSeq !== undefined && corrects !== null) {
           const kind = replacement.quantity ? 'reading' : 'answer';
           const r: Response =
             kind === 'reading'
               ? { kind: 'reading', seq: event.seq, quantity: replacement.quantity as Quantity }
               : { kind: 'answer', seq: event.seq, choice: str(replacement.choice), text: str(replacement.text) };
           if (step) {
+            if (previous) step.earlier.push(previous);
             step.correctedBy = r;
           }
-          answered.set(event.seq, cardSeq);
-          lastAnswer = { seq: event.seq, cardSeq, kind };
+          // A further correction still targets the original reading or answer.
+          lastAnswer = { seq: corrects, cardSeq, kind, target: target(corrects, event.id) };
         }
         awaiting = null;
         conclusion = null;
@@ -200,6 +233,8 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         }
         break;
       case 'conclusion_rejected':
+        if (p.card_seq !== undefined && p.card_seq !== conclusion?.cardSeq) break;
+        awaiting = null;
         conclusion = null;
         status = 'active';
         lastTrigger = event.seq;
@@ -244,9 +279,15 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
     card: latest,
     awaiting: position === 'card' || position === 'concluded' ? awaiting : null,
     pending,
+    // Only the event that advances the check matters. A local note can
+    // follow an answer the server has already acknowledged.
+    waitingToSend: pending && !Number.isInteger(lastTrigger),
+    awaitingTranscript: position === 'card' && spokenFor === awaiting?.seq,
     lastError,
     hypotheses,
     conclusion,
+    accepted: status === 'concluded' && !!conclusion && events.some((e) =>
+      e.kind === 'conclusion_accepted' && e.payload.card_seq === conclusion?.cardSeq),
     steps: [...steps.values()].sort((a, b) => a.card.seq - b.card.seq),
     lastAnswer,
     lastSeq: events.reduce((max, e) => Math.max(max, e.seq), 0),
@@ -256,6 +297,14 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
 /** The leading hypothesis, as "Likely: <cause> 45%". */
 export function leadingHypothesis(hypotheses: Hypothesis[]): Hypothesis | null {
   return [...hypotheses].sort((a, b) => b.likelihood - a.likelihood)[0] ?? null;
+}
+
+// Extra observations can release the form as soon as the outbox has
+// saved them. A direct answer still waits for the server's next step.
+export function isVisitObservation(event: TechEventInput): boolean {
+  return event.kind === 'note' ||
+    ((event.kind === 'photo' || event.kind === 'audio') && !event.payload.for_card_seq) ||
+    (event.kind === 'feedback' && !event.payload.request_alternative);
 }
 
 /** Whether submitting this event puts the active card into the next-step wait state. */
@@ -273,4 +322,27 @@ export function answersCurrentCard(event: TechEventInput, card: Pick<StoredStepC
     default:
       return event.kind === 'reading' || event.kind === 'answer' || event.kind === 'skip';
   }
+}
+
+/** Day can preview only the card that is still awaiting the technician. */
+export function visitPreview(view: SessionView, online: boolean) {
+  if (view.position === 'closed') {
+    return { card: null, title: visitText.endedLabel, detail: visitText.latestJob, action: commonText.viewJob };
+  }
+  if (view.position === 'concluded' && view.conclusion) {
+    return { card: view.awaiting, title: view.conclusion.cause,
+      detail: visitText.reviewPrompt, action: view.accepted ? commonText.reviewRepair : commonText.reviewConclusion };
+  }
+  if (view.position === 'card' && view.awaiting) {
+    return { card: view.awaiting, title: view.awaiting.title, detail: visitText.openStep, action: jobText.continueVisit };
+  }
+  if (view.waitingToSend) {
+    return { card: null, title: syncText.savedOnPhone, detail: visitText.queuedNext, action: commonText.viewVisit };
+  }
+  if (view.pending) {
+    return online
+      ? { card: null, title: visitText.waitingStep, detail: visitText.addWhileWaiting, action: visitText.checkProgress }
+      : { card: null, title: commonText.waitingConnection, detail: visitText.offlineStep, action: commonText.viewVisit };
+  }
+  return { card: null, title: visitText.nextUnavailable, detail: visitText.tryNext, action: commonText.viewVisit };
 }

@@ -189,3 +189,84 @@ func checkVoiceDisconnect(t *testing.T, route string) {
 		t.Errorf("one recording issued %d provider calls", n)
 	}
 }
+
+func TestSyncVoiceNoteCannotHoldLaterWorkDuringSpeechOutage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	pg := testkit.StartPostgres(t)
+	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
+		t.Fatal(err)
+	}
+	owner := connectOwner(t, ctx, pg.OwnerDSN)
+	pool, err := store.OpenPool(ctx, pg.AppDSN, 0, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	f := seedServiceFixture(t, ctx, owner, "Voice note and typed follow-up")
+	actor := auth.Principal{TenantID: domain.TenantID(uuid.MustParse(f.tenant)), UserID: domain.UserID(uuid.MustParse(f.user)), Role: auth.Tech}
+	identity, credentials, token := syncIdentity(t, owner, pool, actor)
+	id := func() string { return uuid.Must(uuid.NewV7()).String() }
+	key := "t/" + f.tenant + "/uploads/" + id()
+	runSQL(t, ctx, owner, "INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,media_verified_at) VALUES($1,$2,'audio','audio/wav',3,$3,now())", key, f.tenant, f.user)
+	repo := store.NewSessions(pool)
+	diagnosis := app.NewDiagnosis(repo, nil, ctx, nil, fixtureAudio{})
+	speech := &recordingSpeech{fail: true}
+	diagnosis.UseTranscriber(speech)
+	t.Cleanup(diagnosis.Wait)
+	mux := http.NewServeMux()
+	web.RegisterSessions(mux, diagnosis, nil, web.Principal)
+	web.RegisterSync(mux, diagnosis)
+	handler := web.Authenticate(identity, credentials, mux)
+
+	type obj = map[string]any
+	change := func(action string, body obj) obj {
+		eventID := id()
+		if action == "events" {
+			body["id"] = eventID
+		} else {
+			body["event_id"] = eventID
+		}
+		return obj{"id": eventID, "method": "POST", "path": "/v1/sessions/" + f.session + "/" + action, "resource_id": f.session, "body": body}
+	}
+	send := func(want []int, changes ...obj) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, err := json.Marshal(obj{"mutations": changes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/sync", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		if got := syncItemStatuses(t, out); !slices.Equal(got, want) {
+			t.Fatalf("sync statuses %v, want %v", got, want)
+		}
+		return out
+	}
+
+	audio := change("events", obj{"kind": "audio", "payload": obj{"v": 1, "key": key, "duration_ms": 1000}})
+	note := change("events", obj{"kind": "note", "payload": obj{"v": 1, "text": "Label matches this unit"}})
+	send([]int{503}, audio)
+	send([]int{503, 201}, audio, note)
+	send([]int{503, 200}, audio, note)
+	end := change("abandon", obj{"reason": "other"})
+	send([]int{200, 200}, audio, end)
+	receipt := send([]int{200}, audio)
+	if !bytes.Contains(receipt.Body.Bytes(), []byte(`"transcript_status":"unavailable"`)) {
+		t.Errorf("missing final receipt for the recording after the visit ended: %s", receipt.Body)
+	}
+
+	session, err := repo.Get(ctx, actor, domain.SessionID(uuid.MustParse(f.session)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []domain.EventKind
+	for _, event := range session.Events {
+		kinds = append(kinds, event.Kind)
+	}
+	if !slices.Equal(kinds, []domain.EventKind{domain.EventSymptom, domain.EventAudio, domain.EventNote, domain.EventAbandoned}) {
+		t.Fatalf("visit events after retry: %v", kinds)
+	}
+}

@@ -86,7 +86,10 @@ export const VerifyResponseSchema = z.object({
   tenant: TenantSchema,
 });
 
-export const MeSchema = z.object({ user: UserSchema, tenant: TenantSchema });
+export const MeSchema = z.object({
+  user: UserSchema, tenant: TenantSchema,
+  expires_at: z.iso.datetime({ offset: true }).optional(),
+});
 
 export const AuthSessionSchema = z.object({
   id,
@@ -96,6 +99,9 @@ export const AuthSessionSchema = z.object({
   last_seen_at: timestamp,
   current: z.boolean(),
 });
+
+// The search field accepts a 100-character make, a space and a 100-character model.
+export const equipmentSearchLimit = 201;
 
 export const EquipmentModelSchema = z.object({
   id,
@@ -124,12 +130,19 @@ export const AssetSchema = z.object({
   nameplate_photo_key: z.string().nullish(),
   equipment_model: EquipmentModelSchema.nullish(),
   site_name: z.string().optional(),
+  site_address: z.string().nullish(),
+  site_version: z.number().int().positive().optional(),
   has_manuals: z.boolean(),
   version: z.number(),
 });
 
 export const AssetHistoryItemSchema = z.object({
   job_id: id,
+  // Older saved histories have summaries only. Don't infer permission from a job ID.
+  can_open_job: z.boolean().optional(),
+  job_version: z.number().int().positive().optional(),
+  fix_record_id: id.nullish(),
+  session_id: id.nullish(),
   opened_at: timestamp,
   status: z.enum(jobStatuses),
   reported_fault: z.string().nullish(),
@@ -161,12 +174,42 @@ export const JobSchema = z.object({
   version: z.number(),
 });
 
+export const EndedDiagnosisSchema = z.object({
+  id: id.min(1),
+  job_id: id,
+  ended_at: z.iso.datetime({ offset: true }),
+  reason: z.enum([...abandonReasons, 'idle_timeout', '']).catch(''),
+});
+
+type LogLinks = { session?: z.infer<typeof SessionSchema> | null; ended_diagnoses?: z.infer<typeof EndedDiagnosisSchema>[] };
+
+function logsMatch(jobId: string, { session, ended_diagnoses: logs }: LogLinks) {
+  return !logs || (new Set(logs.map(log => log.id)).size === logs.length &&
+    logs.every(log => log.job_id === jobId && (log.id !== session?.id || session.status === 'abandoned')));
+}
+
 export const JobDetailSchema = JobSchema.extend({
   asset: AssetSchema.nullish(),
   session: SessionSchema.nullish(),
+  ended_diagnoses: z.array(EndedDiagnosisSchema).optional(),
   fix_record_id: id.nullish(),
   fix_record_ids: z.array(id).optional(),
-});
+}).refine(job => logsMatch(job.id, job), 'The visit logs do not match this job.');
+
+/** Servers predating include=details return only the list fields. */
+export const WorkdayJobSchema = JobSchema.extend({
+  details: z.object({
+    asset: AssetSchema.nullable(),
+    session: SessionSchema.nullable(),
+    ended_diagnoses: z.array(EndedDiagnosisSchema).optional(),
+    fix_record_id: id.nullable(),
+    fix_record_ids: z.array(id),
+  }).optional(),
+}).refine(({ id, asset_id, details }) => !details || (
+  details.asset?.id === (asset_id ?? undefined) &&
+  (!details.session || details.session.job_id === id) && logsMatch(id, details) &&
+  details.fix_record_id === (details.fix_record_ids[0] ?? null)
+), 'The visit details do not match this job.').transform(({ details, ...job }) => ({ ...job, ...details }));
 
 export const QuantitySchema = z.object({ value: z.number(), unit: z.enum(units) });
 
@@ -219,7 +262,23 @@ export const SessionEventSchema = z.object({
   created_at: timestamp,
 });
 
-export const SessionWithEventsSchema = SessionSchema.extend({
+const SessionLogSchema = SessionSchema.extend({
+  equipment_at_start: AssetSchema.pick({ id: true, manufacturer_text: true, model_text: true, serial: true }).optional(),
+});
+
+export const AbandonReceiptSchema = SessionLogSchema.extend({
+  // Earlier servers returned only the session header.
+  event: SessionEventSchema.extend({
+    kind: z.literal('abandoned'),
+    actor: z.literal('tech'),
+    payload: z.looseObject({ v: z.number(), reason: z.enum(abandonReasons), note: z.string().optional() }),
+    seq: z.number().int().min(2),
+  }).optional(),
+}).transform(({ event, equipment_at_start, ...session }) => ({
+  session, event, equipment: equipment_at_start, card: undefined,
+}));
+
+export const SessionWithEventsSchema = SessionLogSchema.extend({
   events: z.array(SessionEventSchema),
 });
 
@@ -252,6 +311,15 @@ export const RefrigerantEntrySchema = z.object({
   refrigerant: z.string(),
   recovered_lb: z.number(),
   charged_lb: z.number(),
+});
+
+export const RepairConflictSchema = z.object({
+  job_id: id.min(1),
+  asset_id: id.min(1),
+  status: z.enum(['closed', 'in_progress']),
+  confirmed_at: z.iso.datetime({ offset: true }),
+  root_cause: z.string().min(1),
+  action: z.string().min(1),
 });
 
 export const FixRecordSchema = z.object({
@@ -337,6 +405,7 @@ export const PageHitSchema = z.object({
 });
 
 export const LibrarySearchSchema = z.object({
+  equipment_model_id: id.optional(),
   fault_codes: z.array(FaultCodeSchema).default([]),
   parts: z.array(PartSchema).default([]),
   hits: z.array(PageHitSchema).default([]),
@@ -354,9 +423,18 @@ export const PageSchema = z.object({
 });
 
 export const PrefetchSchema = z.object({
+  equipment_model_id: id.optional(),
   fault_codes: z.array(FaultCodeSchema).default([]),
   pages: z.array(PageSchema).default([]),
-});
+  parts: z.array(PartSchema).default([]),
+}).refine(({ pages, parts }) => {
+  if (!parts.length) return true;
+  const citations = new Map(pages.map(page => [page.id, page]));
+  return parts.every(part => {
+    const page = citations.get(part.page_id);
+    return page?.document_id === part.document_id && page.number === part.page_number;
+  });
+}, 'A part does not match a downloaded manual page.');
 
 export const ProblemSchema = z.object({
   type: z.string().optional(),
@@ -393,6 +471,7 @@ export type AssetDetail = z.infer<typeof AssetDetailSchema>;
 export type AssetHistoryItem = z.infer<typeof AssetHistoryItemSchema>;
 export type Session = z.infer<typeof SessionSchema>;
 export type Job = z.infer<typeof JobSchema>;
+export type EndedDiagnosis = z.infer<typeof EndedDiagnosisSchema>;
 export type JobDetail = z.infer<typeof JobDetailSchema>;
 export type Quantity = z.infer<typeof QuantitySchema>;
 export type Citation = z.infer<typeof CitationSchema>;
@@ -440,7 +519,11 @@ export type ReadingPayload = {
 };
 export type AnswerPayload = { v: 1; for_card_seq: number; choice?: string; text?: string };
 export type SkipPayload = { v: 1; for_card_seq: number; reason: SkipReason; note?: string };
-export type CorrectionPayload = { v: 1; corrects_seq: number; replacement: ReadingPayload | AnswerPayload };
+export type CorrectionTarget = (
+  | { corrects_seq: number; corrects_event_id?: never }
+  | { corrects_event_id: string; corrects_seq?: never }
+) & { expected_result_id: string };
+export type CorrectionPayload = CorrectionTarget & { v: 1; replacement: ReadingPayload | AnswerPayload };
 export type FeedbackPayload = {
   v: 1;
   for_card_seq: number;

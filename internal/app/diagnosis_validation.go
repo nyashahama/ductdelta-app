@@ -91,11 +91,13 @@ func validateTechPayload(kind domain.EventKind, data json.RawMessage) error {
 		}
 		valid = p.ForCardSeq >= 0 && eventText(string(p.Key), 1, 300) && p.DurationMS > 0 && p.DurationMS <= 120000
 	case domain.EventCorrection:
-		p, err := eventPayload[domain.CorrectionPayload](data)
+		p, err := eventPayload[domain.CorrectionInput](data)
 		if err != nil {
 			return err
 		}
-		if p.CorrectsSeq > 0 {
+		bySeq := p.CorrectsSeq != nil && *p.CorrectsSeq > 0 && p.CorrectsEventID == nil
+		byID := p.CorrectsEventID != nil && validV7(*p.CorrectsEventID) && p.CorrectsSeq == nil
+		if (bySeq || byID) && (p.ExpectedResultID == nil || validV7(*p.ExpectedResultID)) {
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(p.Replacement, &fields); err != nil {
 				break
@@ -132,7 +134,7 @@ func validateTechPayload(kind domain.EventKind, data json.RawMessage) error {
 		if err != nil {
 			return err
 		}
-		valid = p.CardSeq == 0 && (kind == domain.EventConclusionAccepted && eventText(p.Reason, 0, 2000) ||
+		valid = p.CardSeq >= 0 && (kind == domain.EventConclusionAccepted && eventText(p.Reason, 0, 2000) ||
 			kind == domain.EventConclusionRejected && eventText(p.Reason, 1, 2000))
 	default:
 		return domain.ErrInvalidTransition

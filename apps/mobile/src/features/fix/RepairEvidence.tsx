@@ -3,7 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import type { Quantity, StoredStepCard } from '@/api/schemas';
 import type { SessionView } from '@/features/session/model';
 import { rangeText } from '@/features/session/ReadingInstrument';
-import { compareToExpected, readingInputText, unitLabel } from '@/features/session/units';
+import { compareToExpected, expectedIn, readingInputText, unitLabel } from '@/features/session/units';
+import { readingText } from '@/messages';
 import { color, Icon, palette, Text } from '@/ui';
 
 import { readRecheck } from './recheck';
@@ -20,12 +21,12 @@ export function lastRepairReading(session: SessionView): Evidence | null {
 
 export function RepairEvidence({ evidence, notes }: { evidence: Evidence; notes?: string | null }) {
   const { card, quantity } = evidence;
-  const range = card.expected?.unit === quantity.unit ? card.expected : null;
-  const after = readRecheck(notes, card.seq, quantity);
+  const range = card.expected && expectedIn(card.expected, quantity.unit);
+  const after = readRecheck(notes, card, quantity);
   const upper = range ? range.value + (range.tolerance ?? 0) : 0;
   const max = Math.max(Math.abs(quantity.value), Math.abs(upper), Math.abs(after ?? 0), 0.001);
-  const state = after === null ? null : compareToExpected(after, quantity.unit, range);
-  const status = state === 'within' ? 'Within range' : state === 'below' ? 'Below range' : state === 'above' ? 'Above range' : 'Expected';
+  const state = after === null ? null : compareToExpected(after, quantity.unit, card.expected);
+  const status = state === 'within' ? readingText.within : state === 'below' ? readingText.below : state === 'above' ? readingText.above : readingText.expected;
   const positive = state === 'within';
   const signed = quantity.value < 0 || (after !== null && after < 0);
   return (
@@ -38,13 +39,16 @@ export function RepairEvidence({ evidence, notes }: { evidence: Evidence; notes?
         if (value === null) return null;
         const length = Math.abs(value) / max * (signed ? 50 : 100);
         return (
-          <View style={styles.legend} key={index}>
-            <Text variant="subhead" tone="inverse" style={styles.label}>{index ? 'After' : 'Before'}</Text>
-            <View style={styles.track}>
+          <View style={styles.measurement} key={index}>
+            <View style={styles.reading}>
+              <Text variant="subhead" tone="inverse">{index ? readingText.after : readingText.before}</Text>
+              <Text variant="bodyStrong" align="right" tone="inverse">{readingInputText(value)}</Text>
+            </View>
+            <View style={styles.track} testID={index ? 'reading-track-after' : 'reading-track-before'}>
               <View style={[styles.bar, { left: signed ? `${value < 0 ? 50 - length : 50}%` : 0,
                 width: `${length}%`, backgroundColor: !index || (state && !positive) ? palette.orange : palette.aqua }]} />
+              {signed && <View style={styles.origin} />}
             </View>
-            <Text variant="bodyStrong" align="right" tone="inverse" style={styles.amount}>{readingInputText(value)}</Text>
           </View>
         );
       })}
@@ -61,8 +65,9 @@ const styles = StyleSheet.create({
   legend: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flex: 1 },
   detail: { color: palette.blue200 },
-  label: { minWidth: 48 },
-  amount: { minWidth: 45, maxWidth: '45%' },
-  track: { flex: 1, height: 11, backgroundColor: '#343E50', borderRadius: 3, overflow: 'hidden' },
+  measurement: { gap: 5 },
+  reading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 8 },
+  origin: { position: 'absolute', left: '50%', height: '100%', width: 1, backgroundColor: palette.white },
+  track: { height: 11, backgroundColor: '#343E50', borderRadius: 3, overflow: 'hidden' },
   bar: { height: '100%', borderRadius: 3 },
 });

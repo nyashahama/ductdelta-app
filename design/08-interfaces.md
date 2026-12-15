@@ -4,6 +4,9 @@
 
 - JSON, `snake_case`, UTF-8; timestamps RFC 3339 UTC; IDs are UUID strings.
 - Auth: `Authorization: Bearer <token>` (mobile) or session cookie (web, with CSRF token).
+- For bearer sessions, `GET /v1/me` includes the current `expires_at` after applying
+  the server's sliding and absolute limits. The phone uses this time for offline
+  access. No token or device proof is returned by this endpoint.
 - Every request carries `X-Request-ID` (generated if absent, echoed, logged).
 - Non-entity state-changing actions (`cancel`, `reopen`, `close`, `review`, `retry`,
   `PATCH` edits) accept `Idempotency-Key: <uuidv7>` (stored 30 days) so retries after
@@ -12,6 +15,50 @@
 - Pagination: list endpoints use opaque base64url keyset cursors (`cursor`, `limit`
   1–100 default 50) over a deterministic sort order (newest first by UUIDv7 `id`, or
   explicit priority order for Jobs); `next_cursor: null` marks the end.
+- `GET /v1/assets?manufacturer=…&serial=…` narrows a unit list to a nameplate
+  match in the caller’s company. Supply both values together, each 1–100
+  characters. Trim surrounding whitespace. Ignore case for the manufacturer
+  and require the exact serial. The other filters and cursor still apply.
+- A unit includes its site name, optional street address and site version.
+  `site_version` changes when a site is edited independently of the unit.
+  `GET /v1/assets?q=…` matches site names and addresses as well as the
+  manufacturer, model and serial.
+- The unit, job and equipment catalogue searches accept a literal substring
+  of the displayed make and model (manufacturer and family for catalogue
+  entries). Join the two names with a space. Ignore case and surrounding
+  query whitespace. Allow 201 characters for two 100-character names and
+  the space. Keep the separate nameplate match exact as described above.
+- Each history entry in `GET /v1/assets/{id}` tells the viewer whether the
+  job is accessible (`can_open_job`). Include `fix_record_id` for a readable
+  report, including one the viewer confirmed before reassignment. Include
+  `session_id` only with job access. Include `job_version` only with job
+  access. Use it to compare a downloaded entry with the same job from a
+  later workday or detail read. A change to the job does not change the
+  equipment version. Each destination checks access again.
+- `GET /v1/jobs?q=…` searches the caller's accessible visits by site name, address,
+  work order, reported fault, manufacturer, model or serial. Match a literal
+  case-insensitive substring up to 201 characters. Apply assignment, asset and
+  status filters before the existing cursor. Blank queries list all matches.
+- `GET /v1/jobs?view=day` puts work in progress first, then open jobs,
+  then past visits. Order each group by descending opening time for current
+  work or completion time for past visits, then descending job ID. Apply
+  the same permission checks and filters before paging. A cursor can only
+  continue a page from the same view. Omit the view for the default order.
+- `GET /v1/jobs?view=history` lists only closed and cancelled jobs in that
+  same scope. Sort by completion time, newest first, then descending job ID.
+  Fall back to the opening time for a missing completion date. Keep the
+  history cursor separate from the default list. Reject an unknown view or
+  an open or in-progress status with this view.
+- `GET /v1/jobs?include=details` adds a `details` object to each job on
+  the same scoped page. It includes the unit, current or latest session
+  header and confirmed report IDs, newest first, as in `GET /v1/jobs/{id}`.
+  When present, `ended_diagnoses` lists confirmed abandoned visits on that
+  job, newest end first. Include only the session and job IDs, end time and
+  reason code. Read the log through the authorized session endpoint. Starting
+  another visit or closing the job keeps earlier logs reachable. Read the
+  job, current diagnosis and earlier visits from one consistent snapshot.
+  Apply assignment and tenant checks before looking up related records.
+  Without this parameter the endpoint returns the compact list as before.
 - Mobile sends `X-App-Version`. Below the minimum supported version the server returns
   **426** with an upgrade message.
 - Validation: request bodies are decoded strictly (unknown fields rejected), then
@@ -30,11 +77,12 @@
 | 401 | `unauthenticated`, `invalid_code` | Missing/expired token, or invalid/expired sign-in code |
 | 403 | `forbidden` | Role not allowed |
 | 404 | `not_found` | Missing, or in another tenant (never revealed) |
+| 404 | `upload_not_found` | One `/v1/sync` item could not link an upload. A missing, purged, wrong-kind or unowned slot gives the same reply. Return no key. This refusal permits replacing the missing upload on retry. |
 | 409 | `conflict`, `invalid_transition`, `idempotency_mismatch` | State does not allow it |
 | 412 | `version_mismatch` | `If-Match` failed |
 | 413 | `too_large` | Upload limits |
 | 422 | `validation` | Field errors |
-| 424 | `dependency_failed` | In `/v1/sync`, skipped because an earlier item for the same `resource_id` failed with 4xx |
+| 424 | `dependency_failed` | In `/v1/sync`, skipped because an earlier write for the same `resource_id` failed during replay |
 | 426 | `upgrade_required` | App too old |
 | 429 | `rate_limited` | With `Retry-After` |
 | 503 | `degraded` | A dependency is down; body says which features still work |
@@ -56,12 +104,71 @@ client's types are generated from or tested against it.
 | Health | `/healthz`, `/readyz` |
 | Auth | `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/sign-out`, `/v1/auth/sessions[/{id}]`, `/v1/me` |
 | Users (admin) | `/v1/users[/{id}]` |
-| Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/equipment-models` |
+| Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/assets/{id}/nameplate`, `/v1/equipment-models` |
 | Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close` |
 | Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
 | Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
 | Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
+
+When closing a job without diagnosis, a phone sends `expected_asset_id`
+and `expected_fix_count`. Count the confirmed reports on that job, including
+zero. After recognizing retries, check the count under the job lock. If the
+unit or count has changed, return `409 conflict` for the write or that item
+in a sync batch. This protects a job that was closed and reopened on the
+same unit. For an additional confirmed repair, return `RepairConflict` in
+`current` only to an actor still allowed to close this job. Include the job
+and unit IDs, job status, latest confirmation time, cause and action.
+Older requests retain their original replay identity.
+
+A phone correcting a result sends the ID of the effective reading, answer or
+correction in `expected_result_id`. This is in addition to `corrects_seq` or
+`corrects_event_id`, which identifies the original result. The server checks
+the expectation under the session lock after recognizing exact retries.
+A changed result returns `409 invalid_transition` on direct writes and the
+corresponding item failure in a sync batch. Older clients may omit this field.
+
+For an abandoned diagnosis, `GET /v1/sessions/{id}` can return
+`equipment_at_start`. After checking session read access, return only the
+unit ID, make, model and available serial captured when the diagnosis
+started. A corrected job can point at another unit. Omit this field for
+older sessions with no original label, even if a later generation captured
+equipment details. Keep the rest of the model input private.
+
+`POST /v1/sessions/{id}/abandon` and its sync result keep the session fields
+at the top level. Include the same original unit when available and the
+confirmed `abandoned` event in `event`, including on an exact retry.
+The phone can now save the reason without fetching the whole transcript.
+
+`GET /v1/sessions/{id}/events/{event}/photos/{number}` returns an oriented
+JPEG or PNG with camera metadata removed. Number photos from 1, in the
+order of the symptom photos. A separate photo event has just photo 1.
+Check session read access, event membership, original uploader and stored
+digest before serving the image. Return 404 for an absent photo and 429
+with a retry interval if both image processing slots are busy. Use
+`Cache-Control: private, no-store`.
+
+`GET /v1/assets/{id}/nameplate` serves the confirmed equipment label under
+the same image and cache limits. Require permission to read the unit.
+Resolve the referenced upload in the caller's company. A missing unit or
+label returns 404. Never accept an object key from the viewer.
+
+`GET /v1/library/search` accepts one to 300 characters. Look up the complete
+identifier first. A single code such as E33.2 must never be split into
+an exact match for E33. For a symptom, also find codes in its text.
+
+With `equipment_model_id`, `GET /v1/library/search` returns only documents
+linked to that model, including in code and part results. Include the
+requested ID in the response even for an empty list. A search without a
+model covers the caller's library and omits the ID. The separate diagnosis
+retrieval rules in [brain.md](brain.md#2-retrieval-librarysearch) still apply.
+
+For a single asset, `GET /v1/library/prefetch` returns the visible unit's
+`equipment_model_id` with the pages, fault codes and parts for that model.
+Use the same part number, description and page reference as online search.
+Only include references to pages in this response. Hold the model stable
+during the read. An invisible or unmatched unit returns an empty
+bundle without a model ID. Multi-unit requests retain the combined response.
 
 Back office and I1 pages are HTML under `/admin` and `/app`, built on the same `app`
 services, so they share the API's validation and authorization (full route map,
@@ -109,7 +216,19 @@ overall deadline and return the provider status when a retry cannot fit.
 The provider caller's cancellation or an earlier deadline takes precedence. Redirects stop
 at the original response. A retry may repeat paid work at the provider.
 
-The server records the audio event before asking Deepgram for a transcript.
+Before a session starts, `POST /v1/jobs/{id}/symptom-transcript` previews
+the assigned technician’s verified audio for the selected unit. It shares
+the two transcription slots with saved answers. For this draft, cancel work
+on disconnect or after 14 seconds. Reject concurrent previews of the same
+clip. An explicit retry may repeat provider work. Only `POST /v1/sessions`
+with the reviewed symptom, `source: voice` and `audio_key` attaches the clip.
+If speech is unavailable, return 503 and keep typed entry available.
+
+For a step answer or a voice note, the server records the audio event before
+requesting a transcript. In every sync request, finish the writes before
+transcribing recordings. Once the clip is accepted, a transcription outage
+must not block a later note, answer or request to end the visit. A failed
+recording write still blocks dependent changes.
 The direct event endpoint and sync allow 14 seconds for this work in the mobile
 request. A retryable 503 can arrive while the server continues transcribing.
 Retry with the original event ID to receive the same stored event. When the

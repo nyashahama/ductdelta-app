@@ -39,9 +39,20 @@ func (s *Sessions) Append(ctx context.Context, p auth.Principal, id domain.Sessi
 				return err
 			}
 		}
+		if event.Kind == domain.EventCorrection {
+			if err := resolveCorrection(&event, row.Events); err != nil {
+				return err
+			}
+		}
 		existing, err := duplicateEvent(ctx, tx, row, event)
 		if err != nil {
 			return err
+		}
+		if event.Kind == domain.EventAbandoned {
+			row.EquipmentAtStart, err = sessionEquipmentAtStart(ctx, tx, p.TenantID, id)
+			if err != nil {
+				return err
+			}
 		}
 		if existing != nil {
 			result = SessionChange{StoredSession: row.StoredSession, Event: existing}
@@ -73,13 +84,50 @@ func techEvent(kind domain.EventKind) bool {
 	return false
 }
 
+// Resolve under the session lock, before matching a retry or running the
+// reducer. An ID from another visit cannot be resolved in this event list.
+func resolveCorrection(event *domain.Event, events []domain.Event) error {
+	var input domain.CorrectionInput
+	if err := json.Unmarshal(event.Payload, &input); err != nil {
+		return domain.ErrBadRequest
+	}
+	if (input.CorrectsSeq == nil) == (input.CorrectsEventID == nil) {
+		return domain.ErrValidation
+	}
+	resolved := domain.CorrectionPayload{PayloadVersion: input.PayloadVersion, Replacement: input.Replacement}
+	if input.CorrectsSeq != nil {
+		resolved.CorrectsSeq = *input.CorrectsSeq
+	}
+	// Resolve references, but leave the current-value check to the reducer.
+	// An accepted write can be retried even after another correction.
+	for _, prior := range events {
+		if input.CorrectsEventID != nil && *input.CorrectsEventID == prior.ID &&
+			(prior.Kind == domain.EventReading || prior.Kind == domain.EventAnswer) {
+			resolved.CorrectsSeq = prior.Seq
+		}
+		if input.ExpectedResultID != nil && *input.ExpectedResultID == prior.ID {
+			resolved.ExpectedResultSeq = prior.Seq
+		}
+	}
+	if resolved.CorrectsSeq <= 0 || (input.ExpectedResultID != nil && resolved.ExpectedResultSeq == 0) {
+		return domain.ErrInvalidTransition
+	}
+	payload, err := json.Marshal(resolved)
+	event.Payload = payload
+	return err
+}
+
 func conclusionCard(event *domain.Event, row sessionRow) error {
 	var p domain.ConclusionPayload
 	if err := json.Unmarshal(event.Payload, &p); err != nil {
 		return domain.ErrBadRequest
 	}
-	// The HTTP decision names the latest card implicitly. On a retry, preserve
-	// the target of that exact persisted event even if the session has moved on.
+	// An explicit target must survive replay unchanged. The reducer checks it
+	// against the current proposal, and duplicateEvent checks the original payload.
+	if p.CardSeq != 0 {
+		return nil
+	}
+	// Older clients omit the target. Preserve the first decision on retry.
 	for _, old := range row.Events {
 		if old.ID == event.ID {
 			var previous domain.ConclusionPayload
@@ -180,6 +228,7 @@ func appendEvent(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row ses
 		result.State.Status, result.State.Awaiting = row.Status, nil
 	}
 	result.ID, result.JobID, result.CreatedAt = row.ID, row.JobID, row.CreatedAt
+	result.EquipmentAtStart = row.EquipmentAtStart
 	result.Status, result.StepCount = result.State.Status, result.State.StepNumber
 	clearLease := event.Kind == domain.EventStepCard || event.Kind == domain.EventError || event.Kind == domain.EventAbandoned
 	stateJSON, err := json.Marshal(result.State)

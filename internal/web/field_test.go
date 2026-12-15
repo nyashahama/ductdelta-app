@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -26,6 +27,28 @@ func (f jobWebFixture) ListAssets(_ context.Context, actor auth.Principal, filte
 		return nil, domain.ErrForbidden
 	}
 	return []domain.AssetRecord{{AssetInput: domain.AssetInput{ID: domain.AssetID{1}, ManufacturerText: "Synthetic", ModelText: "Unit"}, SiteName: "Bench"}}, nil
+}
+
+func TestAssetSerialLookupRejectsIncompletePairs(t *testing.T) {
+	credentials, err := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterField(mux, app.NewField(jobWebFixture{}), credentials)
+	for _, query := range []string{
+		"serial=123", "manufacturer=Trane", "manufacturer=&serial=", "manufacturer=+++&serial=123",
+		"manufacturer=Trane&serial=" + strings.Repeat("A", 101), "manufacturer=Trane&serial=X%00",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/assets?"+query, nil)
+		actor := auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: auth.Tech}
+		req = req.WithContext(context.WithValue(req.Context(), authenticatedKey{}, auth.Session{Principal: actor}))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("invalid asset lookup %q returned %d", query, w.Code)
+		}
+	}
 }
 
 func TestBackOfficeAssetDiscoveryAndAuthorization(t *testing.T) {
@@ -66,6 +89,7 @@ func TestFieldJobListRendersScopedResults(t *testing.T) {
 	}}), credentials)
 	for _, tc := range []struct{ path, pattern string }{
 		{"/v1/jobs", `"reported_fault":"Fan fails to start"`},
+		{"/v1/jobs?view=day", `"reported_fault":"Fan fails to start"`},
 		{"/app/jobs", "Fan fails to start"},
 		{"/app/jobs?status=closed", "Fan fails to start"},
 	} {
@@ -77,6 +101,30 @@ func TestFieldJobListRendersScopedResults(t *testing.T) {
 		mux.ServeHTTP(reply, r)
 		if reply.Code != 200 || !strings.Contains(reply.Body.String(), tc.pattern) {
 			t.Fatalf("%s returned %d, missing %q", tc.path, reply.Code, tc.pattern)
+		}
+	}
+}
+
+func TestJobListRejectsInvalidFilters(t *testing.T) {
+	credentials, _ := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	mux := http.NewServeMux()
+	RegisterField(mux, app.NewField(jobWebFixture{}), credentials)
+	id, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5ca3")
+	last := domain.JobRecord{ID: id, OpenedAt: time.Unix(1, 0)}
+	for _, query := range []string{
+		"include=not-a-field", "view=other", "view=history&status=open",
+		"view=day&cursor=" + *makeFieldCursor(last.Cursor(domain.JobQueue)),
+		"view=history&cursor=" + *makeFieldCursor(last.Cursor(domain.JobDay)),
+		"cursor=" + *makeFieldCursor(last.Cursor(domain.JobHistory)),
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/v1/jobs?"+query, nil)
+		r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{
+			Principal: auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: auth.Tech},
+		}))
+		reply := httptest.NewRecorder()
+		mux.ServeHTTP(reply, r)
+		if reply.Code != http.StatusBadRequest {
+			t.Errorf("job filter %q returned %d", query, reply.Code)
 		}
 	}
 }

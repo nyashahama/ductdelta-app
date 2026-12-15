@@ -17,16 +17,16 @@ schema, offline sync state machine, and sunlight ≥ 7:1 design tokens.)
 | Screen | Discover | Complete | Recognise success | Recover from a mistake |
 |---|---|---|---|---|
 | Sign in | App launch | Email → code (auto-filled from the email on iOS/Android where possible) | Lands on Day | "Send a new code"; change email |
-| Day | First tab, current visit or assigned jobs | Continue visit, edit an unfinished reading, open a job or select + | The same visit opens with the saved value | Open the jobs selector and pull to refresh |
-| History | Day → jobs selector → History | Open a past visit | The saved report or job appears | Return to today’s jobs |
-| Job | From Day | "Identify unit" → "Start diagnosis" (primary button changes with state) | Asset card shows model and manuals available | Edit asset; change linked asset |
-| Identify | Job → "Identify unit" | Camera with nameplate frame → review fields → Confirm | "Carrier 48TC · 2 manuals" chip | Retake; edit any field; choose an existing asset |
-| Session | Job → "Start diagnosis" | Answer the card: number pad with a unit selector and a link back to the source for readings, big choice buttons, photo, hold-to-talk, "Skip / can't do this" | Next card slides in; previous card collapses into history with the answer | "Correct last answer" on the latest answered card; "This doesn't look right" sends a `feedback` event (`request_alternative: true`) and asks for another approach |
-| Citation viewer | Tap a source on the step or in the reading editor | Page image with the cited region highlighted when known; pinch zoom | — | Back returns to the same card or unsubmitted reading |
-| Conclusion | `conclude` card | Accept or "I found something else"; then the close-out form | "Saved" with a copyable summary for the FSM | Edit for 24 h or until reviewed |
-| Library | Tab | Search box with model filter; recent pages | — | Clear filters |
+| Day | First tab | Continue the visit, finish a draft, open a job or select + | The visit opens with its saved work | From an active visit, tap the job count or All jobs. Pull down on the list to refresh |
+| History | Day → History on the jobs list | Search by site, address, issue, work order, make and model or serial and open a past visit | The saved report or job opens with its status and date | Return to the list or check saved visits offline |
+| Job | Day or Search jobs | Check the site and unit. Choose Start diagnosis and confirm the reported symptom | Equipment details and manual availability appear with the job | Use Change equipment before starting. Review an unsent job in Sync status |
+| Identify | Job → Scan the nameplate | Review make, model and serial, check any matching unit and choose Confirm equipment | The job shows the selected unit | Retake the photo, choose an existing unit or enter details manually |
+| Session | Job → Start diagnosis | Follow the safety note, answer the current check and record readings with units. Use Photo, Talk, Note or Skip as needed | The answer appears in the visit history or is marked as waiting to send | Use Correct on the latest eligible answer. “This step doesn’t look right” offers feedback with or without another step |
+| Citation viewer | Open a source from a check or the reading editor | Read the warnings, zoom the scan or switch to Text | The manual title, page and download state identify the source | Return to the same check or unfinished reading |
+| Conclusion | Review conclusion | Choose Accept & review or I found something else. Confirm the cause and work before closing | A saved report has a copyable summary. A pending close stays marked until the server confirms it | Reopen the draft or edit a repair within 24 hours and before lead review |
+| Library | Tab or Service manual on the unit | Search for a code, part number or symptom. Narrow by model, manual or page type | The result opens its source page. Saved pages, codes and parts work offline | Clear a filter, retry a failed download or choose another manual |
 | Repair | Conclusion or job | Check the cause, work, materials and optional follow-up reading | The saved report shows the measurements entered | Check the service summary or edit an eligible repair |
-| Profile | Tab | Open sync status, saved pages, devices, app details or sign out | Pending and rejected changes are visible | Resolve rejected work before leaving the device |
+| Profile | Tab or avatar | Open sync status, drafts, saved pages, signed-in devices, app details or sign out | Pending and rejected changes are visible | Resolve rejected work and review drafts before leaving the device |
 
 ### The step card
 
@@ -67,16 +67,16 @@ Used by Leads and Admins on desktop or tablet (WCAG 2.2 AA, keyboard-accessible)
 
 | State | Treatment |
 |---|---|
-| Empty: no jobs | "No jobs assigned. Create one to start." with "+ New job" |
-| Empty: no manuals for this model | Session still allowed; banner: "No manuals for this model. Answers will be marked unverified." Lead sees an upload prompt |
-| Empty: library | "Upload your first manual" (lead) / "Ask your lead to add manuals" (tech) |
-| Loading: step card | Skeleton card plus live progress lines from SSE ("Looking up fault code E33… Reading 48TC Service p.88…"); a "Still working" note after 10 s; "Stop waiting" detaches the stream (generation continues in background or can be superseded by a new answer/feedback) |
+| Empty: no jobs | “No visits assigned” offers Create a job and pull to refresh. “No saved visits” explains when to reconnect |
+| Empty: no manuals for this model | “No matching manual” marks checks unverified. The technician can continue and ask a lead to add a manual |
+| Empty: library | Search by code, part or symptom. Leads can use Upload manual on web. Show which pages need a connection when offline |
+| Loading: step card | Show progress with Continue in background. If it takes longer, show Still working and Stop waiting. The technician can return to the pending check |
 | Loading: lists | Cached data shown immediately; quiet refresh indicator |
-| Offline | Persistent banner "Offline: N changes waiting"; the brain is replaced by "The assistant needs a connection. Your readings are saved." plus cached pages and fault codes for this asset |
+| Offline | Show the saved state and waiting count. Keep readings and attachments on the device and link to saved work, manual pages, fault codes and parts. A new diagnosis needs a connection |
 | Brain degraded | "The assistant is unavailable right now." with fault-code lookup and page search |
 | Permission denied: camera/mic | Explain why it's needed, button to open settings, and a fallback (manual entry, typing) |
 | Permission denied: role | "Only leads can do this." No dead-end buttons: actions the role can't use are hidden |
-| Error: sync item rejected | "Needs attention" list with the reason and options (retry, discard after confirm, show lead) |
+| Error: sync item rejected | Needs attention explains the rejection. Offer the recovery actions available for that change. Confirm before discarding |
 | Error: validation | Inline under the field, plain words, focus moves to the first error |
 
 ## Usability test (M8, before building the native app)

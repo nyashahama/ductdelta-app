@@ -72,6 +72,11 @@ either way because citations require page images.
 - **Inputs:** `tenantID`, `query` (1–300 chars), optional `equipmentModelID`, optional
   `kinds []PageKind`, `limit` (default 20, max 20).
 - **Token extraction (exact lanes):**
+  - In an interactive Library search, compare the complete trimmed query
+    with codes and part numbers, ignoring case. Rank a full match first.
+    Keep a single identifier intact, including punctuation and leading
+    zeros. Apply the following token rules to multi-word queries and to
+    diagnosis retrieval.
   - Fault-code candidate regex (case-insensitive): `\b([A-Z]{1,4}[- ]?\d{1,4}[A-Z]?|ALARM[- ]?\d{1,4}|FAULT[- ]?\d{1,4}|ERR[- ]?\d{1,4})\b` → queries `fault_codes` joined with `document_models` (when `equipmentModelID` is set) and `pages` (`status = 'done'`) + `documents`, matching `upper(code) = upper($tok)` (limit 10).
   - Part-number candidate regex (alphanumeric ≥ 5 chars containing at least one letter and one digit, e.g. `HN52KC024`): `\b(?=[A-Z0-9-]{5,30}\b)(?=.*[A-Z])(?=.*\d)[A-Z0-9-]+\b` → queries `parts` joined with `document_models` (when set), matching `upper(part_number) = upper($tok)` (limit 10).
 - **Hybrid lane (`pages` with `status = 'done'`):**
@@ -82,7 +87,9 @@ either way because citations require page images.
      If Voyage query embedding fails, search uses the full-text lane.
   3. Reciprocal Rank Fusion (`k = 60`):
      `score(page) = (1 / (60 + rank_fts)) + (1 / (60 + rank_vec))` (absent lane contributes `0`).
-  4. Scope: filtered to `document_models.equipment_model_id = $model`. If `< 5` hits and
+  4. Scope: filtered to `document_models.equipment_model_id = $model`.
+     A technician’s Library filter is final. For diagnosis retrieval only,
+     if `< 5` hits and
      `equipmentModelID` is set, re-run widened to all `equipment_models` sharing the same
      `manufacturer_id` (marking widened hits with `0.85×` score multiplier so exact-model
      hits always rank above sibling models).

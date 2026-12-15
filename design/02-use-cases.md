@@ -85,6 +85,7 @@ Examples
 
 Examples
 - Given the card "Measure coil voltage A1–A2, expect 24 VAC ±3", when the tech enters 24.6 VAC, then the next card is about the contactor contacts.
+- Given a photo attached to a fault, a step or a visit note, the technician can reopen it from that visit, enlarge it and return to the same place. A reader without access to the session cannot retrieve the photo.
 - Given the tech entered 2.4 instead of 24, when they tap "Correct last answer" and enter 24, then both events are stored and the next card is based on 24.
 
 ### UC7 Conclude and close [I1]
@@ -103,7 +104,7 @@ Example: given the session concluded "pitted contactor contacts" citing page 88,
 |---|---|
 | Actor | Tech |
 | Inputs | Any mutation made while offline: create job, confirm asset (manual entry), photos, readings, notes, close-out |
-| Rules | Every mutation is queued locally in SQLite with a client-generated ID (plus local photo/audio files) and replayed in order when online (uploading pending blobs via `/v1/uploads` → direct R2 `PUT` before calling `/v1/sync`). The brain does not run offline: a tech can answer the single currently awaited card, attach photos/notes, create jobs/assets, or close a job without a session (UC18), and view pre-fetched pages and fault codes |
+| Rules | Every mutation is queued locally in SQLite with a client-generated ID (plus local photo/audio files) and replayed in order when online (uploading pending blobs via `/v1/uploads` → direct R2 `PUT` before calling `/v1/sync`). The brain does not run offline: a tech can answer the single currently awaited card, attach photos/notes, create jobs/assets, or close a job without a session (UC18), and view pre-fetched pages, fault codes and parts |
 | Result | A banner shows "Offline: N changes waiting"; after sync, "All changes saved" |
 | Failure | A queued item rejected with 4xx (e.g. job closed elsewhere) moves to a "Needs attention" list with the reason, and dependent items on the same `resource_id` are skipped with `424 dependency_failed`; nothing is silently dropped |
 
@@ -212,7 +213,7 @@ Example: given an admin requests an export, then within 1 hour they receive a li
 | Actor | Tech, Lead, Admin |
 | Inputs | Asset |
 | Rules | Shows jobs on the asset newest first, with reported fault, root cause and outcome; imported history included |
-| Result | History list; tapping a job opens its fix record and session transcript |
+| Result | Reopen the confirmed nameplate when one is attached. Open an accessible repair directly and read its session transcript when permitted. Show the history summary even when the technician cannot open the job or repair. |
 
 Example: given asset A had a contactor replaced 21 days ago, when a tech opens A, then the top entry shows "Contactor replaced · callback" so the tech knows it is a repeat.
 
@@ -221,7 +222,7 @@ Example: given asset A had a contactor replaced 21 days ago, when a tech opens A
 |---|---|
 | Actor | Tech |
 | Inputs | Fix-record fields as in UC7 |
-| Rules | For jobs fixed without the assistant (simple jobs, offline, abandoned session). The fix record has no `session_id` and no brain proposal; it still counts for outcome labelling |
+| Rules | For jobs fixed without the assistant (simple jobs, offline, abandoned session). The fix record has no `session_id` and no brain proposal. It still counts for outcome labelling. A repair prepared for a specific unit cannot be recorded against a different unit on replay |
 | Result | Fix record saved; job closed |
 
 Example: given an offline tech replaces a belt without starting a session, when they close the job, then a fix record exists once the outbox syncs.

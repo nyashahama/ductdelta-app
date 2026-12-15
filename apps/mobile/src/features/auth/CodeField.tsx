@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Platform, StyleSheet, TextInput, View } from 'react-native';
 
+import { signInText } from '@/messages';
 import { color, Text } from '@/ui';
+import { releaseHiddenFocus } from '@/ui/inputFocus';
 
 /** A single accessible field retains native paste, autofill and keyboard behavior. */
 export function CodeField({ value, busy, error, onChange }: {
@@ -17,11 +19,12 @@ export function CodeField({ value, busy, error, onChange }: {
         </View>
       ))}
       <TextInput
-        accessibilityLabel="Six-digit code" testID="code" value={value}
+        accessibilityLabel={signInText.codeLabel} testID="code" value={value}
         onChangeText={v => onChange(v.replace(/\D/g, '').slice(0, 6))}
         inputMode="numeric" keyboardType="number-pad" autoFocus caretHidden
         autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'} textContentType="oneTimeCode"
         selectTextOnFocus autoCorrect={false} editable={!busy}
+        onPress={() => releaseHiddenFocus(focused)}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         style={styles.field}
       />

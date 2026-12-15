@@ -112,17 +112,18 @@ func (f *Field) GetJob(ctx context.Context, principal auth.Principal, id domain.
 
 func (f *Field) ListJobs(ctx context.Context, principal auth.Principal, filter domain.JobFilter) ([]domain.JobRecord, error) {
 	items := []domain.JobRecord{}
-	err := WithTenantTx(ctx, f.pool, principal.TenantID.String(), func(tx pgx.Tx) error {
+	err := withTenantSnapshot(ctx, f.pool, principal.TenantID.String(), func(tx pgx.Tx) error {
 		arg := db.ListFieldJobsParams{
-			AssetFilter: pgUUID(filter.Asset), StatusFilter: string(filter.Status), ActiveOnly: filter.Active,
+			Query: filter.Query, AssetFilter: pgUUID(filter.Asset), StatusFilter: string(filter.Status), ActiveOnly: filter.Active, JobView: string(filter.View),
 			CursorPriority: filter.Before.Priority, CursorID: pgUUID(filter.Before.ID),
-			CursorTime: pgtype.Timestamptz{Time: filter.Before.OpenedAt, Valid: !filter.Before.OpenedAt.IsZero()},
+			CursorTime: pgtype.Timestamptz{Time: filter.Before.At, Valid: !filter.Before.At.IsZero()},
 			PageSize:   int64(filter.Limit),
 		}
 		if filter.Mine || principal.Role == auth.Tech {
 			arg.OwnerID = pgUUID(principal.UserID)
 		}
-		rows, err := db.New(tx).ListFieldJobs(ctx, arg)
+		q := db.New(tx)
+		rows, err := q.ListFieldJobs(ctx, arg)
 		if err != nil {
 			return err
 		}
@@ -133,6 +134,15 @@ func (f *Field) ListJobs(ctx context.Context, principal auth.Principal, filter d
 			})
 			job.Priority = row.Priority
 			items = append(items, job)
+		}
+		if filter.Details {
+			links, err := loadJobLinks(ctx, q, items)
+			if err != nil {
+				return err
+			}
+			for i := range items {
+				items[i].Details = links[items[i].ID]
+			}
 		}
 		return nil
 	})
@@ -165,7 +175,7 @@ func fieldJob(row db.Job) domain.JobRecord {
 
 func (f *Field) GetJobDetail(ctx context.Context, actor auth.Principal, id domain.JobID) (domain.JobDetail, error) {
 	var result domain.JobDetail
-	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+	err := withTenantSnapshot(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
 		q := db.New(tx)
 		job, err := q.GetFieldJob(ctx, pgUUID(id))
 		if err != nil {
@@ -175,35 +185,89 @@ func (f *Field) GetJobDetail(ctx context.Context, actor auth.Principal, id domai
 			return err
 		}
 		result.JobRecord = fieldJob(job)
-		if job.AssetID.Valid {
-			asset, err := q.GetFieldAsset(ctx, job.AssetID)
-			if err != nil {
-				return err
-			}
-			detail := fieldAsset(asset)
-			result.Asset = &detail
-		}
-		session, err := q.FieldJobSessionHeader(ctx, job.ID)
-		if err == nil {
-			result.Session = &domain.SessionHeader{
-				ID: domain.SessionID(session.ID.Bytes), JobID: id, Status: domain.SessionStatus(session.Status),
-				CreatedAt: session.CreatedAt.Time.UTC(), StepCount: session.StepCount,
-			}
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		fixes, err := q.FieldJobFixIDs(ctx, job.ID)
+		links, err := loadJobLinks(ctx, q, []domain.JobRecord{result.JobRecord})
 		if err != nil {
 			return err
 		}
-		result.FixRecordIDs = make([]domain.FixRecordID, 0, len(fixes))
-		for _, id := range fixes {
-			result.FixRecordIDs = append(result.FixRecordIDs, domain.FixRecordID(id.Bytes))
-		}
-		if len(result.FixRecordIDs) > 0 {
-			result.FixRecordID = &result.FixRecordIDs[0]
-		}
+		result.JobLinks = *links[id]
 		return nil
 	})
 	return result, err
+}
+
+// loadJobLinks only receives jobs from the caller's already scoped result.
+// There are at most 101 of them (one page plus its cursor sentinel).
+func loadJobLinks(ctx context.Context, q *db.Queries, jobs []domain.JobRecord) (map[domain.JobID]*domain.JobLinks, error) {
+	links := make(map[domain.JobID]*domain.JobLinks, len(jobs))
+	if len(jobs) == 0 {
+		return links, nil
+	}
+	jobIDs := make([]pgtype.UUID, 0, len(jobs))
+	var assetIDs []pgtype.UUID
+	byUnit := make(map[domain.AssetID][]*domain.JobLinks)
+	for _, job := range jobs {
+		item := &domain.JobLinks{FixRecordIDs: []domain.FixRecordID{}}
+		links[job.ID] = item
+		jobIDs = append(jobIDs, pgUUID(job.ID))
+		if job.AssetID != nil {
+			id := *job.AssetID
+			if _, ok := byUnit[id]; !ok {
+				assetIDs = append(assetIDs, pgUUID(id))
+			}
+			byUnit[id] = append(byUnit[id], item)
+		}
+	}
+	if len(assetIDs) != 0 {
+		rows, err := q.ListFieldAssets(ctx, db.ListFieldAssetsParams{
+			SelectedIds: assetIDs, PageSize: int64(len(assetIDs)),
+		})
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) != len(assetIDs) {
+			return nil, domain.ErrNotFound
+		}
+		for _, row := range rows {
+			asset := fieldAsset(db.GetFieldAssetRow(row))
+			for _, item := range byUnit[asset.ID] {
+				item.Asset = &asset
+			}
+		}
+	}
+	sessions, err := q.FieldJobSessionHeaders(ctx, jobIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, session := range sessions {
+		job := domain.JobID(session.JobID.Bytes)
+		links[job].Session = &domain.SessionHeader{
+			ID: domain.SessionID(session.ID.Bytes), JobID: job, Status: domain.SessionStatus(session.Status),
+			CreatedAt: session.CreatedAt.Time.UTC(), StepCount: session.StepCount,
+		}
+	}
+	if len(sessions) > 0 {
+		ended, err := q.FieldJobEndedDiagnoses(ctx, jobIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, visit := range ended {
+			job := domain.JobID(visit.JobID.Bytes)
+			links[job].EndedDiagnoses = append(links[job].EndedDiagnoses, domain.EndedDiagnosis{
+				ID: domain.SessionID(visit.ID.Bytes), JobID: job, EndedAt: visit.EndedAt.Time.UTC(), Reason: visit.Reason,
+			})
+		}
+	}
+	fixes, err := q.FieldJobFixIDs(ctx, jobIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, fix := range fixes {
+		item := links[domain.JobID(fix.JobID.Bytes)]
+		id := domain.FixRecordID(fix.ID.Bytes)
+		if item.FixRecordID == nil {
+			item.FixRecordID = &id
+		}
+		item.FixRecordIDs = append(item.FixRecordIDs, id)
+	}
+	return links, nil
 }

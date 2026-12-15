@@ -113,13 +113,38 @@ func (f *Field) Asset(ctx context.Context, actor auth.Principal, id domain.Asset
 	return f.repo.GetAsset(ctx, actor, id)
 }
 
+func (f *Field) Nameplate(ctx context.Context, actor auth.Principal, id domain.AssetID) ([]byte, string, error) {
+	if err := fieldAccess(actor); err != nil {
+		return nil, "", err
+	}
+	key, uploader, err := f.repo.GetNameplate(ctx, actor, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if !validFieldPhoto(actor.TenantID, key) || uploader.IsZero() {
+		return nil, "", domain.ErrNotFound
+	}
+	if f.media == nil {
+		return nil, "", mediaUnavailable()
+	}
+	return f.media.readReferencedPhoto(ctx, actor, uploader, key)
+}
+
 func (f *Field) Assets(ctx context.Context, actor auth.Principal, filter domain.AssetFilter) ([]domain.AssetRecord, error) {
 	if err := fieldAccess(actor); err != nil {
 		return nil, err
 	}
-	if filter.Limit < 1 || filter.Limit > 101 || !optionalFieldText(&filter.Query, 200) {
+	if filter.Limit < 1 || filter.Limit > 101 || !optionalFieldText(&filter.Query, equipmentSearchLimit) {
 		return nil, domain.ErrBadRequest
 	}
+	if filter.Manufacturer != "" || filter.Serial != "" {
+		filter.Manufacturer, filter.Serial = strings.TrimSpace(filter.Manufacturer), strings.TrimSpace(filter.Serial)
+		if filter.Manufacturer == "" || filter.Serial == "" ||
+			!optionalFieldText(&filter.Manufacturer, 100) || !optionalFieldText(&filter.Serial, 100) {
+			return nil, domain.ErrBadRequest
+		}
+	}
+	filter.Query = strings.TrimSpace(filter.Query)
 	return f.repo.ListAssets(ctx, actor, filter)
 }
 

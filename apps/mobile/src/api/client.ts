@@ -1,6 +1,7 @@
+import { Platform } from 'react-native';
 import type { z } from 'zod';
 
-import { ApiError, ContractError, NetworkError } from './errors';
+import { ApiError, ContractError, NetworkError, retryShortLimit } from './errors';
 import { uuidv7 } from './ids';
 import { ProblemSchema } from './schemas';
 
@@ -15,6 +16,8 @@ export type RequestOptions<T> = {
   headers?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Only for actions safe to repeat after an explicit pre-admission refusal. */
+  retryBriefRefusal?: boolean;
   /** Skip the global 401 handler (used while signing in). */
   anonymous?: boolean;
 };
@@ -24,7 +27,7 @@ export type ApiResponse<T> = { status: number; data: T; headers: Headers };
 export type ClientHooks = {
   getToken: () => string | null;
   onUnauthorized: () => void;
-  onUpgradeRequired: () => void;
+  onUpgradeRequired: (retired: boolean) => void | Promise<void>;
 };
 
 export type ClientConfig = ClientHooks & {
@@ -50,11 +53,40 @@ function retryAfter(headers: Headers): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
 }
 
+// WebKit can report a departing page as visible and even deliver a final
+// reconnect. Wait for a live frame before reads and replay of saved
+// changes. A suspended tab must still honour cancellation and deadlines.
+function nextPageFrame(signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    const frame = requestAnimationFrame(() => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    });
+    function cancel() {
+      cancelAnimationFrame(frame);
+      resolve();
+    }
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+}
+
 export class ApiClient {
   constructor(private readonly config: ClientConfig) {}
 
   get baseUrl(): string {
     return this.config.baseUrl;
+  }
+
+  /** Local cleanup locks the app and forgets the bearer immediately. Only
+   * this request may finish using it. Its replies cannot affect a new login. */
+  async revokeSession(path: string): Promise<void> {
+    const token = this.config.getToken();
+    if (!token) return;
+    const departing = new ApiClient({
+      ...this.config, getToken: () => token,
+      onUnauthorized: () => undefined, onUpgradeRequired: () => undefined,
+    });
+    await retryShortLimit(() => departing.request('POST', path, { timeoutMs: 5_000 }));
   }
 
   url(path: string, query?: RequestOptions<unknown>['query']): string {
@@ -93,20 +125,30 @@ export class ApiClient {
     if (options.idempotencyKey) {
       extra['Idempotency-Key'] = options.idempotencyKey;
     }
+    const token = this.config.getToken();
     const controller = new AbortController();
     const onAbort = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
     options.signal?.addEventListener('abort', onAbort);
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? defaultTimeoutMs);
-    let response: Response;
     try {
-      response = await (this.config.fetch ?? fetch)(this.url(path, options.query), {
-        method,
-        headers: this.headers(extra, options.anonymous),
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        signal: controller.signal,
-      });
+      const replay = method === 'POST' && path === '/v1/sync';
+      if (Platform.OS === 'web' && (method === 'GET' || replay)) {
+        if (!controller.signal.aborted) await nextPageFrame(controller.signal);
+      }
+      const url = this.url(path, options.query);
+      const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+      const send = async () => {
+        if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Request aborted');
+        this.checkSession(token);
+        const response = await (this.config.fetch ?? fetch)(url, {
+          method, headers: this.headers(extra, options.anonymous), body, signal: controller.signal,
+        });
+        return this.read(path, response, options, token);
+      };
+      return await (options.retryBriefRefusal ? retryShortLimit(send) : send());
     } catch (error) {
-      if (options.signal?.aborted) {
+      if (options.signal?.aborted || error instanceof ApiError || error instanceof ContractError) {
         throw error;
       }
       throw new NetworkError(error instanceof Error ? error.message : 'Network request failed', controller.signal.aborted);
@@ -114,11 +156,39 @@ export class ApiClient {
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', onAbort);
     }
-    return this.read(path, response, options);
   }
 
-  private async read<T>(path: string, response: Response, options: RequestOptions<T>): Promise<ApiResponse<T>> {
-    const text = await response.text().catch(() => '');
+  private checkSession(token: string | null) {
+    if (token !== this.config.getToken()) {
+      throw new ApiError(401, { code: 'unauthenticated' });
+    }
+  }
+
+  /** The viewer owns the deadline, including decoding. A retry belongs
+   * to the original visit and must never borrow a new login's credentials. */
+  async readPhoto(path: string, signal: AbortSignal): Promise<Blob> {
+    const token = this.config.getToken();
+    return retryShortLimit(async () => {
+      if (signal.aborted) throw new Error('Photo closed');
+      this.checkSession(token);
+      const response = await (this.config.fetch ?? fetch)(this.url(path), {
+        headers: this.headers({ Accept: 'image/jpeg, image/png' }),
+        signal, cache: 'no-store', redirect: 'error',
+      });
+      if (signal.aborted) throw new Error('Photo closed');
+      if (!response.ok) await this.read(path, response, {}, token);
+      if (!['image/jpeg', 'image/png'].includes(response.headers.get('Content-Type') ?? '')) {
+        throw new ContractError(path, 'invalid photo type');
+      }
+      const photo = await response.blob();
+      this.checkSession(token);
+      return photo;
+    });
+  }
+
+  private async read<T>(path: string, response: Response, options: RequestOptions<T>, token: string | null): Promise<ApiResponse<T>> {
+    const text = await response.text();
+    this.checkSession(token);
     let json: unknown = undefined;
     if (text) {
       try {
@@ -136,7 +206,7 @@ export class ApiClient {
         this.config.onUnauthorized();
       }
       if (response.status === 426) {
-        this.config.onUpgradeRequired();
+        await this.config.onUpgradeRequired(parsed.success && parsed.data.code === 'upgrade_required');
       }
       throw error;
     }
@@ -155,29 +225,33 @@ export class ApiClient {
    * to read. The timeout covers connecting only; `signal` ends the stream.
    */
   async openStream(path: string, options: { signal: AbortSignal; lastEventId?: string | null; connectTimeoutMs?: number }): Promise<Response> {
+    const token = this.config.getToken();
     const extra: Record<string, string> = { Accept: 'text/event-stream' };
     if (options.lastEventId) {
       extra['Last-Event-ID'] = options.lastEventId;
     }
     const controller = new AbortController();
     const onAbort = () => controller.abort();
+    if (options.signal.aborted) controller.abort();
     options.signal.addEventListener('abort', onAbort);
     const timer = setTimeout(() => controller.abort(), options.connectTimeoutMs ?? defaultTimeoutMs);
     let response: Response;
     try {
       response = await (this.config.fetch ?? fetch)(this.url(path), { method: 'GET', headers: this.headers(extra), signal: controller.signal });
+      if (!response.ok) {
+        await this.read(path, response, {}, token);
+      }
+      this.checkSession(token);
     } catch (error) {
+      const timedOut = controller.signal.aborted;
+      controller.abort();
       options.signal.removeEventListener('abort', onAbort);
-      if (options.signal.aborted) {
+      if (options.signal.aborted || error instanceof ApiError) {
         throw error;
       }
-      throw new NetworkError(error instanceof Error ? error.message : 'Stream failed to open', controller.signal.aborted);
+      throw new NetworkError(error instanceof Error ? error.message : 'Stream failed to open', timedOut);
     } finally {
       clearTimeout(timer);
-    }
-    if (!response.ok) {
-      options.signal.removeEventListener('abort', onAbort);
-      await this.read(path, response, {});
     }
     return response;
   }

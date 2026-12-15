@@ -119,6 +119,9 @@ Design points the DDL encodes:
 - `session_events` and `audit_log` are append-only: the runtime role has no UPDATE
   or DELETE on them. Corrections are new events.
 - `sessions.state` is a cache rebuilt from events whenever its shape changes.
+- The `sessions_job` index covers current and ended diagnoses by tenant and
+  job. A mobile page looks up the jobs in its authorised result, including
+  earlier visits outside the one-open-session constraint.
 - People-edited rows (assets, jobs, sites, fix records) carry `version`; every edit
   writes an `audit_log` row with the changed fields.
 - Derived library rows (pages, fault codes, parts) are replaced per page when

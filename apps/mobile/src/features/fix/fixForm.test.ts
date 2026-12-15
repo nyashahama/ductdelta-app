@@ -1,4 +1,4 @@
-import { emptyFix, fixFromDraft, fsmPreview, normalizeRefrigerant, toFixInput, validateFix, type FixForm } from './fixForm';
+import { emptyFix, fixFromAcceptedDraft, fixFromDraft, fsmPreview, normalizeRefrigerant, remainingFixErrors, toFixInput, validateFix, type FixForm } from './fixForm';
 
 const filled: FixForm = {
   ...emptyFix(),
@@ -30,10 +30,24 @@ describe('validateFix', () => {
       refrigerant: [{ key: 'b', refrigerant: 'freon', recovered: '-1', charged: 'x' }],
     };
     expect(validateFix(bad, { symptomRequired: false })).toEqual({
-      parts: 'Each part needs a part number and a quantity above zero.',
-      refrigerant: 'Use a refrigerant like R-410A and pounds of zero or more.',
+      parts: { key: 'a', field: 'part_number', message: expect.any(String) },
+      refrigerant: { key: 'b', field: 'refrigerant', message: expect.any(String) },
     });
   });
+});
+
+it('keeps feedback on the submitted rows and waits to flag a new part or refrigerant entry', () => {
+  const blankPart = { key: 'first', part_number: '', description: '', quantity: '1' };
+  const blankGas = { key: 'gas', refrigerant: '', recovered: '0', charged: '0' };
+  const form = { ...emptyFix(), parts: [blankPart], refrigerant: [blankGas] };
+  const check = (report: FixForm) => validateFix(report, { symptomRequired: true });
+  const submitted = check(form);
+  expect(remainingFixErrors(form, submitted)).toEqual(submitted);
+  const changed = { ...filled, symptom: 'No cooling', parts: [{ ...blankPart, key: 'second' }], refrigerant: [{ ...blankGas, key: 'other' }] };
+  expect(remainingFixErrors(changed, submitted)).toEqual({});
+  expect(check(changed)).toMatchObject({ parts: { key: 'second' }, refrigerant: { key: 'other' } });
+  expect(remainingFixErrors(changed, check(changed))).toEqual(check(changed));
+  expect(remainingFixErrors({ ...changed, root_cause: '' }, { action: 'Say what you did.' })).toEqual({});
 });
 
 describe('toFixInput', () => {
@@ -71,16 +85,113 @@ describe('helpers', () => {
     expect(form.unitRefrigerant).toBe('R-410A');
   });
 
-  it('builds a plain summary for pasting into the FSM while offline', () => {
-    expect(fsmPreview(filled, 'Carrier 48TC')).toBe(
-      [
-        'Unit: Carrier 48TC',
-        'Cause: Failed run capacitor',
-        'Action: Replaced the 45/5 µF capacitor and checked amp draw.',
-        'Fault codes: E4',
-        'Parts: P291-4554RS ×1 (45/5 µF capacitor)',
-        'Refrigerant: R410A recovered 0 lb, charged 0.5 lb',
-      ].join('\n'),
-    );
+  it('includes the same unit, symptom and repair as the server in an offline handoff', () => {
+    const summary = fsmPreview({ ...filled, notes: 'Tested.\n  Confirmed.' }, {
+      unitName: 'Carrier 48TC', serial: 'AC2291047', defaultSymptom: 'Fan runs,\n no cooling',
+    });
+    expect(summary).toBe([
+      'Unit: Carrier 48TC (S/N AC2291047)',
+      'Symptom: Fan runs, no cooling',
+      'Fault codes: E4',
+      'Root cause: Failed run capacitor',
+      'Action taken: Replaced the 45/5 µF capacitor and checked amp draw.',
+      'Parts used: P291-4554RS (45/5 µF capacitor) x1',
+      'Refrigerant: R410A recovered 0 lb / charged 0.5 lb',
+      'Notes: Tested. Confirmed.',
+    ].join('\n'));
+  });
+
+  it('uses the technician’s own symptom and never treats part of a field as a new heading', () => {
+    const summary = fsmPreview({ ...filled, symptom: 'Outdoor fan', action: 'Ran\t test.\nNotes: old',
+      parts: [], refrigerant: [], fault_codes: [] }, {
+      unitName: 'Carrier\n48TC', serial: '  ', defaultSymptom: 'From dispatch',
+    });
+    expect(summary.split('\n')).toEqual([
+      'Unit: Carrier 48TC (S/N N/A)', 'Symptom: Outdoor fan', 'Root cause: Failed run capacitor', 'Action taken: Ran test. Notes: old',
+    ]);
+  });
+
+  it('uses the same 1,500-code-point limit without splitting a character', () => {
+    const summary = fsmPreview({ ...filled, action: '🌡'.repeat(1500) }, { unitName: 'AR-48', defaultSymptom: 'No air' });
+    expect(Array.from(summary)).toHaveLength(1500);
+    expect(summary.endsWith('🌡…')).toBe(true);
+  });
+});
+
+it.each([
+  ['0', /at least 0[.]01/],
+  ['-1', /at least 0[.]01/],
+  ['', /enter a quantity/i],
+  ['12,456', /decimal/],
+  ['1e3', /decimal/],
+  ['100000000', /99,999,999[.]99/],
+] as const)('guides a technician correcting a quantity of %s', (quantity, guidance) => {
+  const form = { ...filled, parts: [{ ...filled.parts[0]!, quantity }] };
+  const issue = validateFix(form, { symptomRequired: false }).parts;
+  expect(issue?.field).toBe('quantity');
+  expect(issue?.message).toMatch(guidance);
+});
+
+it.each(['0', '1.001', '100000000', '-2', '1e3', '9'.repeat(320)])('refuses a server-invalid part quantity %s', quantity => {
+  const form = { ...filled, parts: [{ ...filled.parts[0]!, quantity }] };
+  expect(validateFix(form, { symptomRequired: false }).parts).toBeTruthy();
+});
+
+it.each([
+  ['0', '0', 'charged', /recovered or charged/i],
+  ['-1', '1', 'recovered', /at least 0/],
+  ['0', '1.001', 'charged', /2 decimal/],
+  ['1000000', '1', 'recovered', /[Mm]aximum 999,999[.]99/],
+  ['1', '', 'charged', /enter .*0/i],
+] as const)('points to the bad weight and explains the correction for %s and %s', (recovered, charged, field, advice) => {
+  const form = { ...filled, refrigerant: [{ ...filled.refrigerant[0]!, recovered, charged }] };
+  const issue = validateFix(form, { symptomRequired: false }).refrigerant;
+  expect(issue?.field).toBe(field);
+  expect(issue?.message).toMatch(advice);
+});
+
+it('checks the fault code the server will receive after uppercasing and deduplication', () => {
+  const check = (pendingCode: string, fault_codes: string[] = []) =>
+    validateFix({ ...filled, fault_codes, pendingCode }, { symptomRequired: true }).fault_codes;
+  expect(check('E'.repeat(39) + 'ß')).toMatch(/40 characters/);
+  expect(check('E'.repeat(38) + 'ß')).toBeUndefined();
+  expect(check('🌡'.repeat(40))).toBeUndefined();
+  expect(check('', ['E'.repeat(41)])).toMatch(/40 characters/);
+  const full = Array.from({ length: 20 }, (_, index) => 'E' + index);
+  expect(check('e9', full)).toBeUndefined();
+  expect(check('e20', full)).toMatch(/Remove a code/);
+});
+
+it('accepts decimal keypad commas and keeps a final typed fault code even if Add was not pressed', () => {
+  const form = { ...filled, pendingCode: ' e9 ', parts: [{ ...filled.parts[0]!, quantity: '99999999.99' }],
+    refrigerant: [{ ...filled.refrigerant[0]!, recovered: '999999,99', charged: ',25' }] };
+  expect(validateFix(form, { symptomRequired: false })).toEqual({});
+  const input = toFixInput(form, { id: 'repair', accepted: false });
+  expect(input.refrigerant[0]).toMatchObject({ recovered_lb: 999999.99, charged_lb: 0.25 });
+  expect(input.parts_used[0]?.quantity).toBe(99999999.99);
+  expect(input.fault_codes).toEqual(['E4', 'E9']);
+  expect(toFixInput({ ...form, pendingCode: 'e4' }, { id: 'repair', accepted: false }).fault_codes).toEqual(['E4']);
+});
+
+describe('reviewing an accepted conclusion', () => {
+  const proposal = { cause: 'Confirmed fan fault', action: 'Inspect the fan', confidence: 0.81,
+    parts: [{ part_number: 'F-22', description: 'Fan' }] };
+
+  it('uses the accepted evidence when the server has not received the decision yet', () => {
+    expect(fixFromAcceptedDraft(proposal, undefined, 'R-454B')).toMatchObject({
+      root_cause: proposal.cause, action: proposal.action, unitRefrigerant: 'R-454B',
+      parts: [{ part_number: 'F-22', quantity: '1' }],
+    });
+  });
+
+  it('cannot replace the accepted cause with a blank fallback or a different model answer', () => {
+    const incomplete = { root_cause: ' ', action: '', fault_codes: ['E9'], parts_used: [] };
+    expect(fixFromAcceptedDraft(proposal, incomplete, null)).toMatchObject({
+      root_cause: proposal.cause, action: proposal.action, parts: [{ part_number: 'F-22' }], fault_codes: ['E9'],
+    });
+    expect(fixFromAcceptedDraft(proposal, { ...incomplete, root_cause: 'Changed', action: 'Actual work',
+      parts_used: [{ part_number: 'F-22', quantity: 2 }] }, null)).toMatchObject({
+      root_cause: proposal.cause, action: 'Actual work', parts: [{ part_number: 'F-22', quantity: '2' }],
+    });
   });
 });

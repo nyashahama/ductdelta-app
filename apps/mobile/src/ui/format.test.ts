@@ -1,4 +1,7 @@
-import { calendarDate, equipmentName, jobStatusLook, percent, quantityText, relativeTime } from './format';
+import { initials, equipmentName, visitUnit, jobStatusLook, percent, quantityText } from './format';
+import { workTime } from './workTime';
+
+const { calendarDate, relativeTime } = workTime(Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 describe('format', () => {
   const now = new Date(2026, 11, 11, 15, 0, 0).getTime();
@@ -20,6 +23,27 @@ describe('format', () => {
     expect(equipmentName(null)).toBeNull();
   });
 
+  it('identifies the active equipment when two visits share a model and site', () => {
+    const asset = { manufacturer_text: 'Aurora Comfort', model_text: 'AR-48TC', site_name: 'Orchard', serial: 'AC2291047' };
+    expect(visitUnit(asset)).toEqual({
+      caption: 'AR-48TC · S/N AC2291047', spoken: 'Aurora Comfort AR-48TC. Serial number AC2291047',
+    });
+    expect(visitUnit({ ...asset, serial: 'AC2291048' }).caption).toBe('AR-48TC · S/N AC2291048');
+    expect(visitUnit({ ...asset, serial: '  ' }).caption).toBe('Aurora Comfort AR-48TC');
+    expect(visitUnit({ ...asset, site_name: undefined }).caption).toBe('S/N AC2291047');
+    expect(visitUnit({ ...asset, site_name: undefined, serial: null }).caption).toBeNull();
+    expect(visitUnit(undefined).caption).toBeNull();
+  });
+
+  it('keeps the unit suffix in the compact preview and the full number for voice readers', () => {
+    const serial = 'ABC12345'.repeat(11) + '3904Z5X11042';
+    const asset = { site_name: 'Orchard', manufacturer_text: 'Air', model_text: 'EX'.repeat(49), serial };
+    const ref = visitUnit(asset);
+    expect(ref.caption).toMatch(/S\/N …3904Z5X11042$/);
+    expect(ref.caption!.length).toBeLessThan(34);
+    expect(ref.spoken).toBe(`Air ${asset.model_text}. Serial number ${serial}`);
+  });
+
   it('names calendar days, with the year only when it differs', () => {
     const now = new Date(2026, 11, 11, 10, 0).getTime();
     expect(calendarDate('2021-04-12', { now })).toMatch(/April 12.*2021/);
@@ -33,4 +57,13 @@ describe('format', () => {
     // Parsed as UTC midnight, 2021-04-12 would be 11 April west of Greenwich.
     expect(calendarDate('2021-04-12', { year: 'always' })).toMatch(/12/);
   });
+});
+
+it('identifies the signed-in technician by first and last initials, including single names', () => {
+  expect(initials('  Alex   Sam Rivera ')).toBe('AR');
+  expect(initials('éloïse d’Arcy')).toBe('ÉD');
+  expect(initials('李')).toBe('李');
+  expect(initials('A\u0301ngel Gómez')).toBe('ÁG');
+  expect(initials('ßilva West')).toBe('SW');
+  expect(initials('   ')).toBe('');
 });

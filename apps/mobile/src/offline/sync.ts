@@ -5,10 +5,14 @@
  * network or server errors. One run at a time. Every mutation is written to the
  * outbox before it is sent, so nothing a technician enters is lost.
  */
-import { ApiError, describeError, NetworkError } from '@/api/errors';
-import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
+import { ZodError } from 'zod';
 
-import { parseBody, type AttachmentRow, type MutationInput, type Outbox, type OutboxRow } from './outbox';
+import { ApiError, ContractError, describeError, NetworkError, SaveInProgressError } from '@/api/errors';
+import type { Problem, SyncResult, UploadSlot } from '@/api/schemas';
+import { syncText } from '@/messages';
+
+import type { SqlDatabase } from './database';
+import { parseBody, type AttachmentRow, type Submission, type Outbox, type OutboxRow } from './outbox';
 
 export const batchLimit = 25;
 export const uploadTimeoutMs = 120_000;
@@ -18,9 +22,12 @@ export type SyncTrigger = 'start' | 'online' | 'foreground' | 'enqueue' | 'manua
 
 export type SyncSnapshot = {
   phase: SyncPhase;
+  countsFailed: boolean;
   pending: number;
   needsAttention: number;
   nextAttemptAt: number | null;
+  /** Earliest retry requested by the server. Local backoff may be longer. */
+  retryAllowedAt: number | null;
   lastError: string | null;
   lastSyncedAt: number | null;
 };
@@ -43,8 +50,11 @@ export type SyncTransport = {
 
 export type MutationOutcome =
   | { state: 'applied'; status: number; body: unknown }
-  | { state: 'queued'; reason: 'offline' | 'retrying' }
+  | { state: 'queued'; reason: 'offline' | 'retrying' | 'sending' }
   | { state: 'rejected'; status: number; problem: Problem | null; message: string };
+
+/** Only bounds the screen's wait after the durable write. It never cancels delivery. */
+export type ReplyWait = 'server' | 'local' | { replyWithinMs: number };
 
 export type SyncEngineDeps = {
   outbox: Outbox;
@@ -54,6 +64,12 @@ export type SyncEngineDeps = {
   random?: () => number;
   schedule?: (task: () => void, delayMs: number) => () => void;
   onApplied?: (row: OutboxRow, result: SyncResult) => void;
+  onRejected?: (row: OutboxRow) => void;
+  /** Refresh observers once after local commits, including a partial batch. */
+  onBatchEnd?: () => void;
+  /** Save in the outbox transaction, then publish to the UI after commit. */
+  saveResult?: (db: SqlDatabase, row: OutboxRow, result: SyncResult) => Promise<() => void>;
+  onDraftRestored?: () => void;
   onFilesReleased?: (uris: string[]) => void;
   /** Called when the server refuses this client (401 or 426): stop syncing. */
   onBlocked?: (error: ApiError) => void;
@@ -86,19 +102,26 @@ export function cardGroup(row: Pick<OutboxRow, 'path' | 'method' | 'body_json'>)
   return typeof payload?.for_card_seq === 'number' ? `${match[1]}:${payload.for_card_seq}` : null;
 }
 
-export function trimBatch(batch: OutboxRow[], next: OutboxRow | undefined): OutboxRow[] {
-  if (!next || batch.length === 0) {
-    return batch;
+/** Pick the latest boundary outside a card's observations or job setup.
+ * With a limit of 25, a group starting at item 25 could extend to item 49.
+ */
+export function trimBatch(rows: OutboxRow[], limit = batchLimit): OutboxRow[] {
+  if (rows.length <= limit) return rows;
+  const spans = new Map<string, { first: number; last: number }>();
+  rows.forEach((row, index) => {
+    const key = cardGroup(row) ?? (/^\/v1\/(jobs|sites|assets)(\/|$)/.test(row.path) ? 'job:' + row.resource_id : null);
+    if (!key) return;
+    const span = spans.get(key);
+    if (span) span.last = index;
+    else spans.set(key, { first: index, last: index });
+  });
+
+  let cut = limit;
+  for (const { first, last } of [...spans.values()].reverse()) {
+    if (first < cut && last >= cut && last - first < limit) cut = first;
   }
-  const group = cardGroup(next);
-  if (group === null || cardGroup(batch[batch.length - 1]!) !== group) {
-    return batch;
-  }
-  let cut = batch.length;
-  while (cut > 0 && cardGroup(batch[cut - 1]!) === group) {
-    cut--;
-  }
-  return cut === 0 ? batch : batch.slice(0, cut);
+  // Overlapping groups may be impossible to keep together. Always make progress.
+  return rows.slice(0, cut || limit);
 }
 
 function toWire(row: OutboxRow): WireMutation {
@@ -112,8 +135,20 @@ function toWire(row: OutboxRow): WireMutation {
   return wire;
 }
 
+// A duplicate receipt cannot tell us which result belongs to this change.
+// Keep that ID for retry without holding back unrelated confirmations.
+function receiptsById(results: SyncResult[]) {
+  const receipts = new Map<string, SyncResult | null>();
+  for (const result of results) {
+    const { id, status } = result;
+    const valid = Number.isInteger(status) && ((status >= 200 && status < 300) || (status >= 400 && status < 600));
+    receipts.set(id, valid && !receipts.has(id) ? result : null);
+  }
+  return receipts;
+}
+
 function transient(error: unknown): boolean {
-  if (error instanceof NetworkError) {
+  if (error instanceof NetworkError || error instanceof ContractError) {
     return true;
   }
   if (error instanceof ApiError) {
@@ -122,15 +157,25 @@ function transient(error: unknown): boolean {
   return false;
 }
 
+// After dispatch the server might already have saved the batch.
+const unconfirmed = syncText.unconfirmedSave;
+
+function batchMessage(error: unknown) {
+  return error instanceof NetworkError ? unconfirmed : describeError(error);
+}
+
 type Waiter = (outcome: MutationOutcome) => void;
 
 export class SyncEngine {
-  private state: SyncSnapshot = { phase: 'idle', pending: 0, needsAttention: 0, nextAttemptAt: null, lastError: null, lastSyncedAt: null };
+  private state: SyncSnapshot = { phase: 'idle', countsFailed: false, pending: 0, needsAttention: 0, nextAttemptAt: null, retryAllowedAt: null, lastError: null, lastSyncedAt: null };
   private readonly listeners = new Set<(snapshot: SyncSnapshot) => void>();
   private readonly waiters = new Map<string, Waiter>();
+  private readonly submitting = new Set<string>();
   private running: Promise<void> | null = null;
   private rerun = false;
   private failures = 0;
+  private paused = false;
+  private interrupted = false;
   private cancelTimer: (() => void) | null = null;
   private readonly now: () => number;
   private readonly random: () => number;
@@ -158,13 +203,33 @@ export class SyncEngine {
     }
   }
 
-  async refreshCounts(): Promise<void> {
-    const counts = await this.deps.outbox.counts();
-    this.set(counts);
+  /** Count failures invalidate badges, never the committed edit or receipt. */
+  async refreshCounts(): Promise<boolean> {
+    let counts;
+    try {
+      counts = await this.deps.outbox.status();
+    } catch {
+      this.set({ countsFailed: true });
+      return false;
+    }
+    this.set({ ...counts, countsFailed: false });
+    return true;
+  }
+
+  /** Stop replay before signing out, including a batch waiting on an upload. */
+  pause(): void {
+    this.paused = true;
+    // A response can arrive during an update block, including halfway
+    // through saving its receipts. Requeue only rows still in flight.
+    if (this.running) this.interrupted = true;
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+    this.resolveAllQueued('retrying');
   }
 
   /** Clears the blocked state after the person signs in again or updates. */
   unblock(): void {
+    this.paused = false;
     if (this.state.phase === 'blocked') {
       this.set({ phase: 'idle' });
     }
@@ -173,23 +238,59 @@ export class SyncEngine {
   /**
    * Saves a mutation locally, then sends it when possible. Resolves with the
    * server's answer when it arrives in time, or `queued` when it will be sent
-   * later. The mutation is never dropped either way.
+   * later. Evidence that does not advance a diagnosis can return as soon
+   * as its local transaction commits. It still follows the same replay
+   * and refusal path as other mutations.
    */
-  async submit(input: MutationInput): Promise<MutationOutcome> {
-    await this.deps.outbox.enqueue(input);
+  async submit(input: Submission, waitFor: ReplyWait = 'server'): Promise<MutationOutcome> {
+    // A second save from the same draft must not replace the first
+    // listener. A fast acknowledgement can remove it before enqueue returns.
+    if (this.submitting.has(input.id)) throw new SaveInProgressError();
+    this.submitting.add(input.id);
+    try {
+      return await this.save(input, waitFor);
+    } finally {
+      this.submitting.delete(input.id);
+    }
+  }
+
+  private async save(input: Submission, waitFor: ReplyWait): Promise<MutationOutcome> {
+    // Foreground sync can see the row as soon as its transaction commits.
+    // Subscribe before enqueue so even that first acknowledgement reaches the form.
+    let cancelDeadline: (() => void) | undefined;
+    const outcome = new Promise<MutationOutcome>((resolve) => {
+      this.waiters.set(input.id, (result) => {
+        cancelDeadline?.();
+        resolve(result);
+      });
+    });
+    try {
+      const files = await this.deps.outbox.enqueue(input);
+      if (files.length) this.deps.onFilesReleased?.(files);
+      if (input.replaceUnit?.report || input.replaceUnit?.draft) this.deps.onDraftRestored?.();
+    } catch (error) {
+      this.waiters.delete(input.id);
+      throw error;
+    }
     await this.refreshCounts();
+    if (!this.waiters.has(input.id)) return outcome;
     if (!this.deps.isOnline()) {
       this.set({ phase: 'offline' });
-      return { state: 'queued', reason: 'offline' };
+      this.resolve(input.id, { state: 'queued', reason: 'offline' });
+    } else if (this.paused || this.state.phase === 'backoff' || this.state.phase === 'blocked') {
+      this.resolve(input.id, { state: 'queued', reason: 'retrying' });
+    } else {
+      if (waitFor === 'local') {
+        this.resolve(input.id, { state: 'queued', reason: 'sending' });
+      } else {
+        const shortWait = typeof waitFor === 'object';
+        const delay = shortWait ? waitFor.replyWithinMs : this.deps.waitMs ?? 25_000;
+        cancelDeadline = this.schedule(() => this.resolve(input.id, {
+          state: 'queued', reason: shortWait ? 'sending' : 'retrying',
+        }), delay);
+      }
+      void this.trigger('enqueue');
     }
-    if (this.state.phase === 'backoff' || this.state.phase === 'blocked') {
-      return { state: 'queued', reason: 'retrying' };
-    }
-    const outcome = new Promise<MutationOutcome>((resolve) => {
-      this.waiters.set(input.id, resolve);
-      this.schedule(() => this.resolve(input.id, { state: 'queued', reason: 'retrying' }), this.deps.waitMs ?? 25_000);
-    });
-    this.trigger('enqueue');
     return outcome;
   }
 
@@ -208,7 +309,16 @@ export class SyncEngine {
   }
 
   trigger(reason: SyncTrigger): Promise<void> {
+    if (this.paused) return Promise.resolve();
     if (this.state.phase === 'blocked' && reason !== 'manual') {
+      return this.running ?? Promise.resolve();
+    }
+    // An app resume, a quick reconnect or a tap can interrupt local
+    // backoff, but must not shorten an explicit Retry-After.
+    const remaining = (this.state.retryAllowedAt ?? 0) - this.now();
+    if (remaining > 0) {
+      if (this.state.phase !== 'backoff') this.set({ phase: 'backoff' });
+      if (!this.cancelTimer) this.scheduleRetry(remaining);
       return this.running ?? Promise.resolve();
     }
     if (this.state.phase === 'backoff' && reason === 'enqueue') {
@@ -224,25 +334,40 @@ export class SyncEngine {
       try {
         do {
           this.rerun = false;
+          if (this.interrupted && !this.paused) {
+            this.interrupted = false;
+            await this.deps.outbox.recover();
+          }
           await this.run();
         } while (this.rerun && this.state.phase !== 'backoff' && this.state.phase !== 'blocked' && this.state.phase !== 'offline');
+      } catch (error) {
+        // The transaction that records a receipt can fail after the server
+        // committed. Recover those rows and reuse the original IDs on retry.
+        this.interrupted = true;
+        this.backoff(error);
       } finally {
         this.running = null;
-        await this.refreshCounts().catch(() => undefined);
+        await this.refreshCounts();
       }
     })();
     return this.running;
   }
 
-  private backoff(error: unknown): void {
-    const message = describeError(error);
-    let delay = backoffDelayMs(this.failures, this.random);
-    if (error instanceof ApiError && error.retryAfterSeconds) {
-      delay = Math.max(delay, error.retryAfterSeconds * 1000);
-    }
-    this.failures++;
-    this.set({ phase: 'backoff', nextAttemptAt: this.now() + delay, lastError: message });
+  private backoff(error: unknown, message = describeError(error)): void {
+    if (this.paused) return;
+    const now = this.now();
+    const requested = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
+    const delay = Math.max(backoffDelayMs(this.failures++, this.random), requested);
+    this.set({
+      phase: 'backoff', nextAttemptAt: now + delay,
+      retryAllowedAt: requested > 0 ? now + requested : null,
+      lastError: message,
+    });
     this.resolveAllQueued('retrying');
+    this.scheduleRetry(delay);
+  }
+
+  private scheduleRetry(delay: number) {
     this.cancelTimer = this.schedule(() => {
       this.cancelTimer = null;
       void this.trigger('timer');
@@ -256,127 +381,176 @@ export class SyncEngine {
   }
 
   private async reject(row: OutboxRow, status: number, problem: Problem | null, message: string): Promise<void> {
-    await this.deps.outbox.needsAttention(row.id, status, problem, message);
+    const setup = row.path === '/v1/sites' || row.path === '/v1/assets' || row.path === '/v1/jobs' ||
+      (row.method === 'PATCH' && row.path === '/v1/jobs/' + row.resource_id);
+    const skipped = await this.deps.outbox.needsAttention(row.id, status, problem, message, setup);
+    if (this.paused) return;
+    this.deps.onRejected?.(row);
     this.resolve(row.id, { state: 'rejected', status, problem, message });
+    for (const id of skipped) {
+      this.resolve(id, { state: 'rejected', status: 424, problem: { code: 'dependency_failed' }, message });
+    }
   }
 
   private async run(): Promise<void> {
     const { outbox } = this.deps;
     for (;;) {
+      if (this.paused) return;
       if (!this.deps.isOnline()) {
         this.set({ phase: 'offline' });
         this.resolveAllQueued('offline');
         return;
       }
-      const candidates = await outbox.pending(batchLimit + 1);
+      const candidates = await outbox.pending(batchLimit * 2 - 1);
       if (candidates.length === 0) {
-        this.set({ phase: 'idle', nextAttemptAt: null, lastError: null });
+        this.set({ phase: 'idle', nextAttemptAt: null, retryAllowedAt: null, lastError: null });
         return;
       }
-      let batch = trimBatch(candidates.slice(0, batchLimit), candidates[batchLimit]);
-
-      this.set({ phase: 'uploading' });
-      const waiting = (await outbox.attachments(batch.map((r) => r.id))).filter((a) => a.uploaded_key === null);
-      const refused = new Set<string>();
-      for (const attachment of waiting) {
-        if (refused.has(attachment.mutation_id)) {
-          continue;
-        }
-        try {
-          const slot = await this.deps.transport.createUpload({
-            kind: attachment.kind,
-            content_type: attachment.content_type,
-            bytes: attachment.bytes,
-          });
-          const controller = new AbortController();
-          const cancel = this.schedule(() => controller.abort(), uploadTimeoutMs);
-          try {
-            await this.deps.transport.put(attachment, slot, controller.signal);
-          } finally {
-            cancel();
-          }
-          await outbox.markUploaded(attachment, slot.key);
-        } catch (error) {
-          if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
-            this.block(error);
-            return;
-          }
-          if (transient(error)) {
-            this.backoff(error);
-            return;
-          }
-          const row = batch.find((r) => r.id === attachment.mutation_id);
-          if (row) {
-            const status = error instanceof ApiError ? error.status : 400;
-            await this.reject(row, status, error instanceof ApiError ? error.problem : null, describeError(error));
-          }
-          refused.add(attachment.mutation_id);
-        }
+      try {
+        if (await this.replayBatch(trimBatch(candidates)) === 'stop') return;
+      } finally {
+        if (!this.paused) this.deps.onBatchEnd?.();
       }
-      batch = (await outbox.rows(batch.map((r) => r.id))).filter((r) => r.status === 'pending');
-      if (batch.length === 0) {
+    }
+  }
+
+  private async replayBatch(batch: OutboxRow[]): Promise<'next' | 'stop'> {
+    const { outbox } = this.deps;
+    this.set({ phase: 'uploading' });
+    const waiting = (await outbox.attachments(batch.map((r) => r.id))).filter((a) => a.uploaded_key === null);
+    const refused = new Set<string>();
+    for (const attachment of waiting) {
+      if (this.paused) return 'stop';
+      if (refused.has(attachment.mutation_id)) {
         continue;
       }
-
-      this.set({ phase: 'replaying' });
-      const ids = batch.map((r) => r.id);
-      await outbox.markSyncing(ids);
-      let results: SyncResult[];
       try {
-        results = await this.deps.transport.sync(batch.map(toWire));
+        const slot = await this.deps.transport.createUpload({
+          kind: attachment.kind,
+          content_type: attachment.content_type,
+          bytes: attachment.bytes,
+        });
+        if (this.paused) return 'stop';
+        const controller = new AbortController();
+        const cancel = this.schedule(() => controller.abort(), uploadTimeoutMs);
+        try {
+          await this.deps.transport.put(attachment, slot, controller.signal);
+        } finally {
+          cancel();
+        }
+        await outbox.markUploaded(attachment, slot.key);
       } catch (error) {
-        await outbox.retryLater(ids, error instanceof ApiError ? error.status : null, describeError(error));
         if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
           this.block(error);
-          return;
+          return 'stop';
         }
         if (transient(error)) {
-          this.backoff(error);
-          return;
+          const interrupted = attachment.kind === 'photo'
+            ? syncText.photoInterrupted
+            : syncText.audioInterrupted;
+          this.backoff(error, error instanceof NetworkError ? interrupted : undefined);
+          return 'stop';
         }
-        // The server refused the batch itself; hold each item for review.
-        for (const row of batch) {
-          await this.reject(row, error instanceof ApiError ? error.status : 400, error instanceof ApiError ? error.problem : null, describeError(error));
+        const row = batch.find((r) => r.id === attachment.mutation_id);
+        if (row) {
+          const status = error instanceof ApiError ? error.status : 400;
+          await this.reject(row, status, error instanceof ApiError ? error.problem : null, describeError(error));
         }
+        refused.add(attachment.mutation_id);
+      }
+    }
+    batch = (await outbox.rows(batch.map((r) => r.id))).filter((r) => r.status === 'pending');
+    if (batch.length === 0) return 'next';
+
+    this.set({ phase: 'replaying' });
+    const ids = batch.map((r) => r.id);
+    await outbox.markSyncing(ids);
+    if (this.paused) {
+      await outbox.retryLater(ids, null, null);
+      return 'stop';
+    }
+    let results: SyncResult[];
+    try {
+      results = await this.deps.transport.sync(batch.map(toWire));
+      if (this.paused) return 'stop';
+    } catch (error) {
+      if (this.paused) return 'stop';
+      const message = batchMessage(error);
+      await outbox.retryLater(ids, error instanceof ApiError ? error.status : null, message);
+      if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
+        this.block(error);
+        return 'stop';
+      }
+      if (transient(error)) {
+        this.backoff(error, message);
+        return 'stop';
+      }
+      // The server refused the batch itself; hold each item for review.
+      for (const row of batch) {
+        await this.reject(row, error instanceof ApiError ? error.status : 400, error instanceof ApiError ? error.problem : null, describeError(error));
+      }
+      return 'next';
+    }
+
+    this.set({ phase: 'reconciling' });
+    const byId = receiptsById(results);
+    const delayed = new Map<string, string>();
+    let retryError: ApiError | NetworkError | undefined;
+    const keepUnconfirmed = async (row: OutboxRow) => {
+      await outbox.retryLater([row.id], null, unconfirmed);
+      delayed.set(row.resource_id, unconfirmed);
+      retryError ??= new NetworkError('Missing or ambiguous result in sync reply');
+    };
+    for (const row of batch) {
+      if (this.paused) return 'stop';
+      const result = byId.get(row.id);
+      if (!result) {
+        await keepUnconfirmed(row);
         continue;
       }
-
-      this.set({ phase: 'reconciling' });
-      const byId = new Map(results.map((r) => [r.id, r]));
-      let retry = false;
-      let retryError: ApiError | null = null;
-      for (const row of batch) {
-        const result = byId.get(row.id);
-        if (!result) {
-          await outbox.retryLater([row.id], null, 'No result for this change');
-          retry = true;
+      if (result.status >= 200 && result.status < 300) {
+        let publish: (() => void) | undefined;
+        let files: string[];
+        try {
+          files = await outbox.complete(row.id, async db => {
+            publish = await this.deps.saveResult?.(db, row, result);
+          });
+        } catch (error) {
+          // A bad receipt rolls back just this change. Storage failures still
+          // interrupt the batch and recover all remaining sends together.
+          if (!(error instanceof ContractError || error instanceof ZodError)) throw error;
+          await keepUnconfirmed(row);
           continue;
         }
-        if (result.status >= 200 && result.status < 300) {
-          const files = await outbox.complete(row.id);
-          if (files.length > 0) {
-            this.deps.onFilesReleased?.(files);
-          }
-          this.deps.onApplied?.(row, result);
-          this.resolve(row.id, { state: 'applied', status: result.status, body: result.body });
-        } else if (result.status >= 500 || result.status === 429) {
-          const error = new ApiError(result.status, result.problem ?? null);
-          await outbox.retryLater([row.id], result.status, describeError(error));
-          this.resolve(row.id, { state: 'queued', reason: 'retrying' });
-          retry = true;
-          retryError = error;
-        } else {
-          const error = new ApiError(result.status, result.problem ?? null);
-          await this.reject(row, result.status, result.problem ?? null, describeError(error));
+        if (files.length > 0) {
+          this.deps.onFilesReleased?.(files);
         }
+        if (this.paused) return 'stop';
+        publish?.();
+        this.deps.onApplied?.(row, result);
+        this.resolve(row.id, { state: 'applied', status: result.status, body: result.body });
+      } else if (result.status >= 500 || result.status === 429 || result.status === 408 ||
+        (result.status === 424 && delayed.has(row.resource_id))) {
+        const error = new ApiError(result.status, result.problem ?? null);
+        const cause = result.status === 424 ? delayed.get(row.resource_id) : undefined;
+        const message = cause ?? describeError(error);
+        delayed.set(row.resource_id, message);
+        await outbox.retryLater([row.id], result.status, message);
+        this.resolve(row.id, { state: 'queued', reason: 'retrying' });
+        // A dependent 424 must not hide the reason the first change was delayed.
+        retryError ??= error;
+      } else {
+        const error = new ApiError(result.status, result.problem ?? null);
+        await this.reject(row, result.status, result.problem ?? null, describeError(error));
       }
-      await this.refreshCounts();
-      if (retry) {
-        this.backoff(retryError ?? new NetworkError('Some changes did not reach the server'));
-        return;
-      }
-      this.failures = 0;
-      this.set({ lastSyncedAt: this.now(), lastError: null });
     }
+    await this.refreshCounts();
+    if (retryError) {
+      this.backoff(retryError, batchMessage(retryError));
+      return 'stop';
+    }
+    this.failures = 0;
+    this.set({ lastError: null });
+    return 'next';
   }
 }

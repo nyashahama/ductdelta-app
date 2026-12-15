@@ -70,7 +70,7 @@ func RegisterSync(mux *http.ServeMux, diagnosis *app.Diagnosis) {
 		}
 		apply := func(ctx context.Context) error {
 			var err error
-			results, err = replayMutations(r.WithContext(ctx), mux, batch.Mutations, grouped, runItem)
+			results, err = replayMutations(r.WithContext(ctx), mux, batch.Mutations, runItem)
 			return err
 		}
 		var err error
@@ -110,7 +110,7 @@ func RegisterSync(mux *http.ServeMux, diagnosis *app.Diagnosis) {
 
 var errRejectedSyncItem = errors.New("rejected sync item")
 
-func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutation, grouped bool, runItem func(context.Context, func(context.Context) error) error) ([]syncResult, error) {
+func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutation, runItem func(context.Context, func(context.Context) error) error) ([]syncResult, error) {
 	results := make([]syncResult, 0, len(mutations))
 	failed := map[string]bool{}
 	for _, m := range mutations {
@@ -132,7 +132,7 @@ func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutati
 		}
 		var result syncResult
 		err := runItem(r.Context(), func(ctx context.Context) error {
-			result = dispatchMutation(r.WithContext(ctx), m, mux, grouped)
+			result = dispatchMutation(r.WithContext(ctx), m, mux)
 			if result.Status >= 400 {
 				return errRejectedSyncItem
 			}
@@ -142,7 +142,9 @@ func replayMutations(r *http.Request, mux *http.ServeMux, mutations []syncMutati
 			return nil, err
 		}
 		results = append(results, result)
-		if resource != "" && result.Status >= 400 && result.Status < 500 {
+		// An unavailable prerequisite is still missing. Keep later changes
+		// for this resource retryable instead of producing spurious 404s.
+		if resource != "" && result.Status >= 400 {
 			failed[resource] = true
 		}
 	}
@@ -251,7 +253,7 @@ func (w *mutationResponse) WriteHeader(status int) {
 }
 func (w *mutationResponse) Write(p []byte) (int, error) { w.WriteHeader(200); return w.data.Write(p) }
 
-func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux, grouped bool) syncResult {
+func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux) syncResult {
 	bad := syncFailure(r, m.ID, 400, "bad_request")
 	id, err := uuid.Parse(m.ID)
 	if err != nil || id.Version() != 7 || (m.Method != "POST" && m.Method != "PATCH") {
@@ -302,9 +304,10 @@ func dispatchMutation(r *http.Request, m syncMutation, mux *http.ServeMux, group
 		req.Header.Set("If-Match", m.IfMatch)
 	}
 	w := &mutationResponse{headers: make(http.Header)}
-	if grouped {
-		req = req.WithContext(context.WithValue(req.Context(), deferredSyncResponseKey{}, w))
-	}
+	// A voice note can be committed even if speech is down. Defer
+	// transcription in every batch so that only a failed write can
+	// prevent the technician's next change to the same session.
+	req = req.WithContext(context.WithValue(req.Context(), deferredSyncResponseKey{}, w))
 	mux.ServeHTTP(w, req)
 	result := readMutationResponse(r, m.ID, w)
 	if w.finish != nil && result.Status < 300 {

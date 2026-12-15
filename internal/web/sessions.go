@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -38,9 +39,11 @@ func RegisterSessions(mux *http.ServeMux, diagnosis *app.Diagnosis, hub SessionN
 			}
 		}
 	}
+	mux.HandleFunc("POST /v1/jobs/{id}/symptom-transcript", protect(s.transcribeSymptom))
 	mux.HandleFunc("POST /v1/sessions", protect(s.start))
 	mux.HandleFunc("GET /v1/sessions/{id}", protect(s.get))
 	mux.HandleFunc("POST /v1/sessions/{id}/events", protect(s.append))
+	mux.HandleFunc("GET /v1/sessions/{id}/events/{event}/photos/{number}", protect(s.photo))
 	mux.HandleFunc("POST /v1/sessions/{id}/conclusion", protect(s.conclusion))
 	mux.HandleFunc("POST /v1/sessions/{id}/abandon", protect(s.abandon))
 	mux.HandleFunc("GET /v1/sessions/{id}/stream", protect(s.stream))
@@ -132,6 +135,22 @@ func writePositionWithTranscript(w http.ResponseWriter, result app.DiagnosisChan
 	return writeSessionJSON(w, status, pos)
 }
 
+func (s sessionRoutes) transcribeSymptom(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	id, err := domain.ParseJobID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	input, err := readSessionBody[app.SymptomRecording](w, r)
+	if err != nil {
+		return err
+	}
+	preview, err := s.diagnosis.TranscribeSymptom(r.Context(), p, id, input)
+	if err != nil {
+		return err
+	}
+	return writeSessionJSON(w, http.StatusOK, preview)
+}
+
 func (s sessionRoutes) start(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	input, err := readSessionBody[app.DiagnosisStart](w, r)
 	if err != nil {
@@ -154,6 +173,28 @@ func (s sessionRoutes) get(w http.ResponseWriter, r *http.Request, p auth.Princi
 	}
 	return writeSessionJSON(w, http.StatusOK, result)
 }
+
+func (s sessionRoutes) photo(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	session, err := domain.ParseSessionID(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	event, err := domain.ParseEventID(r.PathValue("event"))
+	if err != nil {
+		return err
+	}
+	number, err := strconv.ParseUint(r.PathValue("number"), 10, 31)
+	if err != nil || number == 0 {
+		return domain.ErrBadRequest
+	}
+	image, contentType, err := s.diagnosis.VisitPhoto(r.Context(), p, session, event, int(number))
+	if err != nil {
+		return err
+	}
+	writePrivatePhoto(w, image, contentType)
+	return nil
+}
+
 func (s sessionRoutes) append(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	event, err := readSessionBody[struct {
 		ID              domain.EventID   `json:"id"`
@@ -198,8 +239,13 @@ func (s sessionRoutes) appendThen(w http.ResponseWriter, r *http.Request, p auth
 		return err
 	}
 	if abandon {
+		// Preserve the session-shaped reply for older phones. The terminal
+		// event lets an offline client keep the reason without another read.
 		result.StoredSession.Events = nil
-		return writeSessionJSON(w, http.StatusOK, result.StoredSession)
+		return writeSessionJSON(w, http.StatusOK, struct {
+			app.DiagnosisSession
+			Event *domain.Event `json:"event"`
+		}{result.StoredSession, result.Event})
 	}
 	return writePosition(w, result)
 }
@@ -233,6 +279,7 @@ func (s sessionRoutes) conclusion(w http.ResponseWriter, r *http.Request, p auth
 	input, err := readSessionBody[struct {
 		EventID  domain.EventID `json:"event_id"`
 		Decision string         `json:"decision"`
+		CardSeq  *int64         `json:"card_seq"`
 		Reason   string         `json:"reason"`
 	}](w, r)
 	if err != nil {
@@ -247,7 +294,14 @@ func (s sessionRoutes) conclusion(w http.ResponseWriter, r *http.Request, p auth
 	default:
 		return domain.ErrValidation
 	}
-	data, err := json.Marshal(domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, Reason: input.Reason})
+	payload := domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, Reason: input.Reason}
+	if input.CardSeq != nil {
+		if *input.CardSeq < 1 {
+			return domain.ErrValidation
+		}
+		payload.CardSeq = *input.CardSeq
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}

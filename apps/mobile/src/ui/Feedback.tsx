@@ -1,17 +1,15 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, {
   FadeIn,
-  FadeInDown,
-  FadeOutDown,
-  ReduceMotion,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { commonText } from '@/messages';
 
 import { Button } from './Button';
 import { haptics } from './haptics';
@@ -20,6 +18,7 @@ import { Text } from './Text';
 import { color, radius, shadow, space } from './tokens';
 
 export function EmptyState({
+  compact,
   icon,
   title,
   message,
@@ -27,6 +26,7 @@ export function EmptyState({
   onAction,
   testID,
 }: {
+  compact?: boolean;
   icon: IconName;
   title: string;
   message?: string;
@@ -35,7 +35,7 @@ export function EmptyState({
   testID?: string;
 }) {
   return (
-    <Animated.View entering={FadeIn.duration(220)} style={styles.empty} testID={testID}>
+    <Animated.View entering={FadeIn.duration(220)} style={[styles.empty, compact && styles.emptyCompact]} testID={testID}>
       <View style={styles.emptyIcon}>
         <Icon name={icon} size={36} tint={color.action.primary} />
       </View>
@@ -47,15 +47,15 @@ export function EmptyState({
           {message}
         </Text>
       ) : null}
-      {actionLabel && onAction ? <Button label={actionLabel} onPress={onAction} icon="plus" style={styles.emptyAction} /> : null}
+      {actionLabel && onAction ? <Button label={actionLabel} onPress={onAction} style={styles.emptyAction} /> : null}
     </Animated.View>
   );
 }
 
 export function Loading({ label }: { label?: string }) {
   return (
-    <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel={label ?? 'Loading'}>
-      <ActivityIndicator color={color.action.primary} size="large" />
+    <View style={styles.loading} accessible accessibilityRole="progressbar" accessibilityLabel={label ?? commonText.loading}>
+      <ActivityIndicator color={color.action.primary} size="large" aria-hidden />
       {label ? (
         <Text variant="callout" tone="secondary">
           {label}
@@ -128,59 +128,17 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-type ToastTone = 'success' | 'info' | 'warning';
-type ToastState = { id: number; message: string; tone: ToastTone } | null;
-
-const ToastContext = createContext<(message: string, tone?: ToastTone) => void>(() => undefined);
+export type ToastTone = 'success' | 'info' | 'warning';
+export type ToastDestination = 'current' | 'next';
+export const ToastContext = createContext<(message: string, tone?: ToastTone, destination?: ToastDestination) => void>(() => undefined);
 
 export function useToast() {
   return useContext(ToastContext);
 }
 
-/** Short confirmations ("Copied", "Saved on this phone") above the home indicator. */
-export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<ToastState>(null);
-  const insets = useSafeAreaInsets();
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const show = useCallback((message: string, tone: ToastTone = 'success') => {
-    if (timer.current) {
-      clearTimeout(timer.current);
-    }
-    setToast({ id: Date.now(), message, tone });
-    if (tone === 'success') {
-      haptics.success();
-    } else if (tone === 'warning') {
-      haptics.warning();
-    }
-    timer.current = setTimeout(() => setToast(null), 2600);
-  }, []);
-  const value = useMemo(() => show, [show]);
-  const icon: Record<ToastTone, IconName> = { success: 'check-circle', info: 'information-outline', warning: 'cloud-off-outline' };
-  return (
-    <ToastContext.Provider value={value}>
-      {children}
-      {toast ? (
-        <Animated.View
-          key={toast.id}
-          entering={FadeInDown.springify().damping(18).reduceMotion(ReduceMotion.System)}
-          exiting={FadeOutDown.duration(180)}
-          pointerEvents="none"
-          style={[styles.toast, { bottom: insets.bottom + 96 }]}
-          accessibilityLiveRegion="polite"
-          accessibilityRole="alert"
-        >
-          <Icon name={icon[toast.tone]} size={22} tint={toast.tone === 'warning' ? color.unverified.border : '#7EE2A8'} />
-          <Text variant="bodyStrong" tone="inverse" style={styles.toastText}>
-            {toast.message}
-          </Text>
-        </Animated.View>
-      ) : null}
-    </ToastContext.Provider>
-  );
-}
-
 const styles = StyleSheet.create({
   empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.huge, paddingHorizontal: space.xl },
+  emptyCompact: { paddingVertical: space.md },
   emptyIcon: {
     width: 72,
     height: 72,
@@ -196,20 +154,6 @@ const styles = StyleSheet.create({
   meterFill: { height: '100%', borderRadius: 4 },
   segmented: { flexDirection: 'row', backgroundColor: color.bg.surface, borderRadius: radius.button + 4, padding: 4, gap: 4 },
   segmentSlot: { flex: 1 },
-  segment: { minHeight: 44, borderRadius: radius.button },
+  segment: { borderRadius: radius.button },
   segmentSelected: { ...shadow.raised },
-  toast: {
-    position: 'absolute',
-    alignSelf: 'center',
-    maxWidth: '90%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.offline.bg,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.md,
-    ...shadow.raised,
-  },
-  toastText: { flexShrink: 1 },
 });

@@ -27,10 +27,23 @@ type FixInput struct {
 }
 
 type FixClose struct {
-	JobID     JobID
-	SessionID SessionID
-	Key       IdempotencyKey
-	Fix       FixInput
+	JobID            JobID
+	SessionID        SessionID
+	Key              IdempotencyKey
+	Fix              FixInput
+	ExpectedAssetID  *AssetID `json:",omitempty"`
+	ExpectedFixCount *int     `json:",omitempty"`
+}
+
+// RepairConflict is the last confirmed work on a job, for comparing a
+// waiting report. Only the technician allowed to close this job can see it.
+type RepairConflict struct {
+	JobID       JobID     `json:"job_id"`
+	AssetID     AssetID   `json:"asset_id"`
+	Status      JobStatus `json:"status"`
+	ConfirmedAt time.Time `json:"confirmed_at"`
+	RootCause   string    `json:"root_cause"`
+	Action      string    `json:"action"`
 }
 
 type ConfirmedFix struct {

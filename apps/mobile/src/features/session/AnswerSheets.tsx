@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import type { Hypothesis } from '@/api/schemas';
+import { commonText, visitText } from '@/messages';
 import { Button, color, haptics, Icon, Meter, PressableScale, radius, Sheet, space, Text, TextField, type IconName } from '@/ui';
 import { percent } from '@/ui/format';
 
@@ -13,6 +14,7 @@ type TextSheetProps = {
   label: string;
   placeholder?: string;
   initial?: string;
+  onChange?: (text: string) => void;
   maxLength: number;
   required?: boolean;
   confirmLabel: string;
@@ -22,21 +24,28 @@ type TextSheetProps = {
 };
 
 /** One free-text entry: a typed answer, a note, a reason. */
-export function TextSheet({ visible, onClose, title, subtitle, label, placeholder, initial = '', maxLength, required = true, confirmLabel, danger, onSubmit, testID }: TextSheetProps) {
+export function TextSheet({ visible, onClose, title, subtitle, label, placeholder, initial = '', onChange, maxLength, required = true, confirmLabel, danger, onSubmit, testID }: TextSheetProps) {
+  const field = useRef<TextInputInstance>(null);
+  const { height } = useWindowDimensions();
   const [text, setText] = useState(initial);
   const trimmed = text.trim();
+  const unchanged = !!initial && trimmed === initial.trim();
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
+      focusOnShow={field}
       title={title}
       subtitle={subtitle}
       testID={testID}
       footer={
-        <Button label={confirmLabel} variant={danger ? 'danger' : 'primary'} size="large" block disabled={required && !trimmed} onPress={() => onSubmit(trimmed)} testID={testID ? `${testID}-submit` : undefined} />
+        <Button label={confirmLabel} variant={danger ? 'danger' : 'primary'} size="large" block disabled={unchanged || (required && !trimmed)} onPress={() => onSubmit(trimmed)} testID={testID ? `${testID}-submit` : undefined} />
       }
     >
-      <TextField label={label} value={text} onChangeText={setText} placeholder={placeholder} multiline maxLength={maxLength} autoFocus testID={testID ? `${testID}-input` : undefined} />
+      <TextField ref={field} style={height < 650 && styles.shortAnswer} label={label} value={text} onChangeText={(value) => {
+        setText(value);
+        onChange?.(value);
+      }} placeholder={placeholder} multiline maxLength={maxLength} testID={testID ? `${testID}-input` : undefined} />
     </Sheet>
   );
 }
@@ -79,7 +88,7 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
         />
       }
     >
-      <View style={styles.options} accessibilityRole="radiogroup">
+      <View style={styles.options} accessibilityRole="radiogroup" accessibilityLabel={title}>
         {(Object.keys(reasons) as T[]).map((key) => {
           const selected = key === reason;
           return (
@@ -91,7 +100,8 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
                 setReason(key);
               }}
               accessibilityRole="radio"
-              accessibilityState={{ selected }}
+              accessibilityLabel={reasons[key]}
+              aria-checked={selected}
               style={[styles.option, selected && styles.optionOn]}
               testID={testID ? `${testID}-${key}` : undefined}
             >
@@ -104,7 +114,7 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
         })}
       </View>
       {children}
-      <TextField label={noteLabel} value={note} onChangeText={setNote} multiline maxLength={noteMax} hint="Optional" />
+      <TextField label={noteLabel} value={note} onChangeText={setNote} multiline maxLength={noteMax} hint={commonText.optional} />
     </Sheet>
   );
 }
@@ -112,10 +122,10 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
 export function HypothesesSheet({ visible, onClose, hypotheses }: { visible: boolean; onClose: () => void; hypotheses: Hypothesis[] }) {
   const sorted = [...hypotheses].sort((a, b) => b.likelihood - a.likelihood);
   return (
-    <Sheet visible={visible} onClose={onClose} title="What it might be" subtitle="DuctDelta’s current thinking. It updates with every answer.">
+    <Sheet visible={visible} onClose={onClose} title={visitText.possibilities} subtitle={visitText.updating}>
       {sorted.length === 0 ? (
         <Text variant="callout" tone="secondary">
-          No likely causes yet. Keep answering steps.
+          {visitText.noneYet}
         </Text>
       ) : (
         sorted.map((h, index) => (
@@ -128,7 +138,7 @@ export function HypothesesSheet({ visible, onClose, hypotheses }: { visible: boo
                 {percent(h.likelihood)}
               </Text>
             </View>
-            <Meter value={h.likelihood} label={`Likelihood of ${h.cause}`} tone={index === 0 ? 'brand' : 'unverified'} />
+            <Meter value={h.likelihood} label={visitText.likelihood(h.cause)} tone={index === 0 ? 'brand' : 'unverified'} />
           </View>
         ))
       )}
@@ -174,6 +184,7 @@ export function MenuSheet({ visible, onClose, title, items }: { visible: boolean
 }
 
 const styles = StyleSheet.create({
+  shortAnswer: { minHeight: 76, maxHeight: 112 },
   options: { gap: space.sm },
   option: {
     flexDirection: 'row',
