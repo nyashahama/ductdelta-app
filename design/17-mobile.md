@@ -1350,7 +1350,12 @@ normal sync backoff.
 While sending fault photos, show the current photo and total. Stop sending
 or Back cancels the upload and returns to editing with all attachments.
 A late upload reply must not start a diagnosis or interfere with a later
-attempt. Once the start request is sent, wait for its result.
+attempt. Keep completed photo uploads in the open form across a stopped
+transfer or rate limit. Reuse one only for the same capture, technician,
+job and unit, in the current order. After 24 hours an unclaimed upload
+may be gone. Request a fresh slot then, or after the start request fails
+for a reason other than a rate limit. Once the start request is sent,
+wait for its result.
 If the technician edits the symptom and then chooses Close without diagnosis, carry the
 edited text into the manual repair draft for that job and unit, including
 offline. Ask before replacing different text in a saved draft. Retain the

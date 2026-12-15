@@ -2793,8 +2793,23 @@ def field_day(page, context):
     page.route(upload_url, lambda route: route.fulfill(
         status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
     ), times=1)
-    with page.expect_request("**/v1/sessions", timeout=WAIT):
-        page.get_by_test_id("start-session").click()
+    # Both files arrive before the identity limiter refuses the diagnosis.
+    # A new tap should name the same two uploads in the same order.
+    page.route("**/v1/sessions", lambda route: route.fulfill(
+        status=429, headers={"Retry-After": "2"}, json={"code": "rate_limited"},
+    ), times=1)
+    start = page.get_by_test_id("start-session")
+    with page.expect_request("**/v1/sessions", timeout=WAIT) as first:
+        start.click()
+    keys = first.value.post_data_json["photo_keys"]
+    assert len(keys) == len(set(keys)) == 2
+    expect(start).to_be_disabled(timeout=WAIT)
+    expect(start).to_contain_text("Try again in ")
+    expect(page.get_by_test_id("symptom")).to_have_value(confirmed_issue)
+    expect(start).to_be_enabled(timeout=WAIT)
+    with page.expect_request("**/v1/sessions", timeout=WAIT) as repeated:
+        start.click()
+    assert repeated.value.post_data_json["photo_keys"] == keys
     page.wait_for_timeout(500)
     shot(page, "10-thinking")
     expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)

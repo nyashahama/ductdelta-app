@@ -42,9 +42,12 @@ jest.mock('@/api/endpoints', () => ({
 jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({ view: { job: mockJob }, query: { refetch: mockRefresh } }) }));
 jest.mock('@/features/capture/FramedCamera', () => {
   const { Button } = jest.requireActual('react-native');
-  const photo = { localUri: 'file:///issue.jpg', localRef: 'local://issue', previewUri: 'file:///issue.jpg' };
-  return { FramedCamera: ({ onCaptured }: { onCaptured: (value: typeof photo) => void }) =>
-    <Button title="Take test photo" onPress={() => onCaptured(photo)} /> };
+  let counter = 0;
+  return { FramedCamera: ({ onCaptured }: { onCaptured: (value: object) => void }) =>
+    <Button title="Take test photo" onPress={() => {
+      const id = ++counter;
+      onCaptured({ localUri: `file:///${id}.jpg`, localRef: `local://${id}`, previewUri: `file:///${id}.jpg` });
+    }} /> };
 });
 jest.mock('@/features/capture/useTemporaryPhotos', () => ({ useTemporaryPhotos: jest.fn() }));
 jest.mock('@/features/capture/photo', () => ({ uploadNow: (...args: unknown[]) => mockUpload(...args) }));
@@ -173,9 +176,57 @@ it.each(['upload', 'diagnosis'])('keeps the issue editable during a refused %s a
     expect(refused).toHaveBeenCalledTimes(1);
     await fireEvent.press(start);
     expect(refused).toHaveBeenCalledTimes(2);
+    expect(mockUpload).toHaveBeenCalledTimes(stage === 'upload' ? 2 : 1);
     expect(mockStart).toHaveBeenLastCalledWith(mockApi, expect.objectContaining({
       symptom: 'Rattling when hot', photo_keys: ['clip-key'],
     }), expect.anything());
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+async function attachFaultPhoto() {
+  await fireEvent.press(screen.getByLabelText('Add photo'));
+  await fireEvent.press(screen.getByText('Take test photo'));
+}
+
+it('can replace one photo after a partial upload without sending the retained photos twice', async () => {
+  mockUpload.mockResolvedValueOnce('first').mockResolvedValueOnce('second')
+    .mockRejectedValueOnce(new Error('no connection')).mockResolvedValueOnce('third').mockResolvedValueOnce('new');
+  await render(<StartDiagnosis />);
+  await attachFaultPhoto();
+  await attachFaultPhoto();
+  await attachFaultPhoto();
+  const start = screen.getByTestId('start-session');
+  await fireEvent.press(start);
+  expect(mockStart).not.toHaveBeenCalled();
+  const remove = screen.getAllByLabelText('Remove photo');
+  expect(remove).toHaveLength(3);
+  await fireEvent.press(remove[0]!);
+  await attachFaultPhoto();
+  await fireEvent.press(start);
+  expect(mockUpload).toHaveBeenCalledTimes(5);
+  expect(mockStart.mock.calls[0][1].photo_keys).toEqual(['second', 'third', 'new']);
+});
+
+it.each(['expired', 'rejected'])('replaces an %s upload before submitting the same photo again', async reason => {
+  jest.useFakeTimers();
+  try {
+    mockUpload.mockResolvedValueOnce('old').mockResolvedValueOnce('fresh');
+    mockStart.mockRejectedValueOnce(reason === 'expired'
+      ? new ApiError(429, { code: 'rate_limited' }, 4)
+      : new ApiError(400, { code: 'validation' }));
+    await render(<StartDiagnosis />);
+    await attachFaultPhoto();
+    const start = screen.getByTestId('start-session');
+    await fireEvent.press(start);
+    if (reason === 'expired') {
+      jest.setSystemTime(Date.now() + 24 * 3600_000);
+      await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+    }
+    await fireEvent.press(start);
+    expect(mockUpload).toHaveBeenCalledTimes(2);
+    expect(mockStart.mock.calls[1][1].photo_keys).toEqual(['fresh']);
   } finally {
     jest.useRealTimers();
   }

@@ -27,6 +27,9 @@ import { equipmentName } from '@/ui/format';
 import { useRetryLabel } from '@/ui/useRetryDelay';
 
 const maxPhotos = 3;
+// The service can sweep an unclaimed upload 24 hours after issuing its slot.
+const unclaimedMs = 24 * 60 * 60 * 1000;
+type SentPhoto = { key: string; scope: string; started: number };
 
 export default function StartDiagnosis() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -42,6 +45,8 @@ export default function StartDiagnosis() {
   const [audioKey, setAudioKey] = useState<string | null>(null);
   const [photos, setPhotos] = useState<CapturedPhoto[]>([]);
   useTemporaryPhotos(photos);
+  // A retake is a new object even if it has the same name and position.
+  const sentPhotos = useRef(new WeakMap<CapturedPhoto, SentPhoto>());
   const [camera, setCamera] = useState(false);
   const [stage, setStage] = useState<'idle' | 'photos' | 'starting' | 'opening'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -131,12 +136,21 @@ export default function StartDiagnosis() {
     let submitted = false;
     try {
       const keys: string[] = [];
+      const scope = `${user.id}:${job.id}:${assetId}`;
       for (const photo of photos) {
+        const sent = sentPhotos.current.get(photo);
+        const started = Date.now();
+        if (sent?.scope === scope && started >= sent.started && started - sent.started < unclaimedMs) {
+          keys.push(sent.key);
+          continue;
+        }
         uploading.current = controller;
         setPhotoNumber(keys.length + 1);
         setStage('photos');
-        keys.push(await uploadNow(api, photo, controller.signal));
+        const key = await uploadNow(api, photo, controller.signal);
         if (controller.signal.aborted) return;
+        sentPhotos.current.set(photo, { key, scope, started });
+        keys.push(key);
       }
       uploading.current = null;
       setStage('starting');
@@ -172,6 +186,9 @@ export default function StartDiagnosis() {
       openSession(session.id);
     } catch (e) {
       if (controller.signal.aborted) return;
+      // An interrupted transfer or a rate limit leaves completed uploads
+      // alone. Other start errors may mean the keys were rejected or used.
+      if (submitted && !(e instanceof ApiError && e.status === 429)) sentPhotos.current = new WeakMap();
       if (submitted && e instanceof ApiError && e.status === 409) {
         setConflict(true);
       } else if (e instanceof ApiError && e.status === 429) {
