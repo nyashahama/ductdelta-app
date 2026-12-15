@@ -1840,6 +1840,9 @@ def check_old_links(page):
             audit(page, "old link")
         back.click()
         expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+        # The next full navigation must not cancel the return to Day mid-image.
+        if page.viewport_size["width"] >= 300:
+            check_studio_art(page)
 
 
 def check_manual_controls(web):
