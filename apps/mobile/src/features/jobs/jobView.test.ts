@@ -37,6 +37,22 @@ const server: JobDetail = {
   session: null,
 };
 
+it('offers the saved nameplate for review only on the matching unassigned job', () => {
+  const plate = { ...row(1, 'POST', '/v1/assets', { id: assetId }, jobId, 'needs_attention'),
+    last_status_code: 404, last_error: 'upload_not_found: Upload missing' };
+  const link = { ...row(2, 'PATCH', '/v1/jobs/' + jobId, { asset_id: assetId }, jobId, 'needs_attention'),
+    last_status_code: 424, if_match: '"3"' };
+  const selected = (change: OutboxRow, assignment: OutboxRow, job: JobDetail = server) =>
+    jobView(jobId, job, [change, assignment])?.refusedNameplate;
+  expect(selected(plate, link)).toBe(plate.id);
+  expect(selected(plate, { ...link, resource_id: 'other' })).toBeUndefined();
+  expect(selected(plate, { ...link, body_json: '{"asset_id":"other"}' })).toBeUndefined();
+  expect(selected(plate, { ...link, if_match: '"2"' })).toBeUndefined();
+  expect(selected(plate, link, { ...server, asset_id: 'confirmed' })).toBeUndefined();
+  expect(selected({ ...plate, last_error: 'not_found: No access' }, link)).toBeUndefined();
+  expect(selected({ ...plate, status: 'pending' }, link)).toBeUndefined();
+});
+
 describe('jobDiagnosis', () => {
   const session = { id: 's', job_id: jobId, status: 'active' as const, step_count: 2, created_at: server.opened_at };
   const job = { id: jobId, session };

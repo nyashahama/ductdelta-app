@@ -434,6 +434,89 @@ describe('SyncEngine', () => {
     expect(released).toEqual(['file:///p.jpg']);
   });
 
+  it.each(['photo', 'audio'] as const)('recovers an expired %s after restart and reuses the replacement after a lost reply', async kind => {
+    const { db, outbox } = await setup();
+    const payload = { v: 1, key: 'local://file', caption: 't/1/uploads/1.jpg' };
+    const m = mutation({
+      path: '/v1/sessions/s1/events', resourceId: 's1', body: { id: 'event', kind, payload },
+      attachments: [{ localRef: payload.key, kind, contentType: kind === 'audio' ? 'audio/mp4' : 'image/jpeg',
+        localUri: 'file:///pending/visit', bytes: 10 }],
+    });
+    let attempt = 0;
+    const t = transport(row => {
+      if (++attempt === 1) return { id: row.id, status: 404, problem: { code: 'upload_not_found' } };
+      if (attempt === 2) return new NetworkError('reply lost');
+      return { id: row.id, status: 201 };
+    });
+    await outbox.enqueue(m);
+    const first = engine(outbox, t);
+    await first.e.trigger('online');
+    expect(await outbox.get(m.id)).toMatchObject({ status: 'needs_attention', last_status_code: 404 });
+    expect(first.released).toEqual([]);
+    const restored = new Outbox(new LocalStore(db), 'tech');
+    const { e, released } = engine(restored, t);
+    await e.trigger('start');
+    expect(await new Outbox(new LocalStore(db), 'other').retry(m.id)).toBe(false);
+    expect(t.puts).toEqual(['file:///pending/visit']);
+    expect(await restored.retry(m.id)).toBe(true);
+    await e.trigger('manual');
+    expect(released).toEqual([]);
+    expect(t.puts).toEqual(['file:///pending/visit', 'file:///pending/visit']);
+    expect(t.batches[1]).toEqual([{ ...t.batches[0]![0],
+      body: { id: 'event', kind, payload: { ...payload, key: 't/1/uploads/2.jpg' } } }]);
+    await e.trigger('manual');
+    expect(t.batches[2]).toEqual(t.batches[1]);
+    expect(t.puts).toHaveLength(2);
+    expect(released).toEqual(['file:///pending/visit']);
+    expect(await restored.all()).toEqual([]);
+  });
+
+  it('does not resend a file on a failure of the whole batch, even with a misleading error code', async () => {
+    const { outbox } = await setup();
+    const m = mutation({
+      path: '/v1/assets', body: { id: 'a1', nameplate_photo_key: 'local://p' },
+      attachments: [{ localRef: 'local://p', kind: 'photo', contentType: 'image/jpeg', localUri: 'file:///p.jpg', bytes: 9 }],
+    });
+    const t = transport(() => new ApiError(404, { code: 'upload_not_found' }));
+    const { e } = engine(outbox, t);
+    await e.submit(m);
+    expect((await outbox.get(m.id))?.last_error).toMatch(/^not_found:/);
+    expect(await outbox.retry(m.id)).toBe(true);
+    await e.trigger('manual');
+    expect(t.puts).toHaveLength(1);
+    expect(t.batches[1]).toEqual(t.batches[0]);
+  });
+
+  it('keeps an unrelated file out of a refused nameplate, even on the same mutation', async () => {
+    const { outbox } = await setup();
+    const m = mutation({
+      path: '/v1/assets', body: { id: 'a1', nameplate_photo_key: 'expired' },
+      attachments: [{ localRef: 'local://p', kind: 'photo', contentType: 'image/jpeg', localUri: 'file:///p.jpg', bytes: 9, uploadedKey: 'other' }],
+    });
+    const t = transport(row => ({ id: row.id, status: 404, problem: { code: 'upload_not_found' } }));
+    await engine(outbox, t).e.submit(m);
+    expect((await outbox.get(m.id))?.last_status_code).toBe(410);
+    expect(await outbox.attachments([m.id])).toMatchObject([{ uploaded_key: 'other' }]);
+    expect(t.puts).toEqual([]);
+  });
+
+  it.each([[404, 'not_found'], [403, 'forbidden'], [422, 'upload_not_found']] as const)(
+    'keeps a completed upload after an unrelated %i refusal', async (status, code) => {
+      const { outbox } = await setup();
+      const unit = mutation({
+        path: '/v1/assets', body: { id: 'a1', nameplate_photo_key: 'local://p' },
+        attachments: [{ localRef: 'local://p', kind: 'photo', contentType: 'image/jpeg', localUri: 'file:///p.jpg', bytes: 9 }],
+      });
+      const t = transport(row => ({ id: row.id, status, problem: { code } }));
+      const { e } = engine(outbox, t);
+      await e.submit(unit);
+      await outbox.retry(unit.id);
+      await e.trigger('manual');
+      expect(t.puts).toHaveLength(1);
+      expect(t.batches[1]).toEqual(t.batches[0]);
+    },
+  );
+
   it.each(['photo', 'audio'] as const)('keeps %s available when storage cannot be reached', async kind => {
     const { outbox } = await setup();
     const t = transport();
@@ -824,6 +907,48 @@ it('keeps the job, site, unit, link and manual repair together at a batch bounda
   await engine(outbox, t).e.trigger('start');
   expect(t.batches.map(b => b.length)).toEqual([23, 5]);
   expect(t.batches[1]?.map(r => r.path)).toEqual(['/v1/jobs', '/v1/sites', '/v1/assets', '/v1/jobs/job', '/v1/jobs/job/close']);
+});
+
+it('replaces only the expired nameplate key and sends the original assignment with its precondition', async () => {
+  const { outbox } = await setup();
+  const { unit, link } = assignment();
+  const photo = { kind: 'photo' as const, localRef: 'local://plate', localUri: 'file:///plate.jpg', contentType: 'image/jpeg',
+    bytes: 90, uploadedKey: 't/1/uploads/scan.jpg' };
+  await outbox.enqueue({ ...link, ifMatch: '"4"', idempotencyKey: link.id, before: [{
+    ...unit, body: { ...unit.body, nameplate_photo_key: photo.uploadedKey }, attachments: [photo],
+  }] });
+  let expired = true;
+  const t = transport(row => {
+    if (!expired) return { id: row.id, status: row.method === 'PATCH' ? 200 : 201 };
+    return row.id === unit.id
+      ? { id: row.id, status: 404, problem: { code: 'upload_not_found' } }
+      : { id: row.id, status: 424, problem: { code: 'dependency_failed' } };
+  });
+  const { e, released } = engine(outbox, t);
+  await e.trigger('online');
+  expect(t.puts).toEqual([]);
+  expect(await outbox.retry(link.id)).toBe(false);
+  expect(await outbox.retry(unit.id)).toBe(true);
+  expired = false;
+  await e.trigger('manual');
+  expect(t.puts).toEqual([photo.localUri]);
+  expect(t.batches[1]).toEqual([{ ...t.batches[0]![0],
+    body: { ...unit.body, nameplate_photo_key: 't/1/uploads/1.jpg' } }, t.batches[0]![1]]);
+  expect(released).toEqual([photo.localUri]);
+  expect(await outbox.all()).toEqual([]);
+});
+
+it('treats an expired scan from an older phone without a retained copy as missing evidence', async () => {
+  const { outbox } = await setup();
+  const { unit, link } = assignment();
+  await outbox.enqueue({ ...link, before: [{ ...unit, body: { ...unit.body, nameplate_photo_key: 'old.jpg' } }] });
+  const t = transport(row => row.id === unit.id
+    ? { id: row.id, status: 404, problem: { code: 'upload_not_found' } }
+    : { id: row.id, status: 424, problem: { code: 'dependency_failed' } });
+  await engine(outbox, t).e.trigger('online');
+  expect(await outbox.get(unit.id)).toMatchObject({ last_status_code: 410, last_error: expect.stringMatching(/^file_missing:/) });
+  expect(await outbox.get(link.id)).toMatchObject({ last_status_code: 424, status: 'needs_attention' });
+  expect(t.puts).toEqual([]);
 });
 
 it('holds an assignment and report behind a permanently failed photo but sends unrelated work', async () => {

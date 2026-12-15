@@ -82,6 +82,7 @@ export default function JobDetailScreen() {
   const activeSession = !unavailable && session && (session.status === 'active' || session.status === 'concluded') ? session : null;
 
   const candidate = actions.identify && !hasUnit && !view.local ? reviewUnit(id, rows) : null;
+  const nameplate = actions.identify && !hasUnit ? view.refusedNameplate : undefined;
   const duplicate = candidate?.link.if_match === `"${job.version}"` ? candidate : null;
 
   async function chooseAsset(selected: Asset, replaceUnit?: UnitReplacement) {
@@ -184,6 +185,8 @@ export default function JobDetailScreen() {
     primary = { label: syncText.viewStatus, icon: 'arrow-right', onPress: () => router.push('/sync') };
   } else if (duplicate) {
     primary = { label: syncText.reviewUnit, icon: 'arrow-right', onPress: () => setReviewing(duplicate.create.id) };
+  } else if (nameplate) {
+    primary = { label: jobText.reviewNameplate, icon: 'arrow-right', onPress: () => router.push({ pathname: '/sync/attention', params: { change: nameplate } }) };
   } else if (actions.identify && !hasUnit) {
     primary = { label: jobText.scanLabel, icon: 'camera-outline', onPress: () => identify() };
   } else if (visitId && !ended && !activeSession) {
@@ -308,6 +311,8 @@ export default function JobDetailScreen() {
           <ListRow icon="layers-outline" title={unitName || commonText.equipment} subtitle={syncText.savedOnPhone} />
         ) : job.asset_id ? (
           <ListRow icon="layers-outline" title={jobText.linked} subtitle={jobText.reconnectUnit} />
+        ) : nameplate ? (
+          <Text variant="callout" tone="secondary">{jobText.savedNameplate}</Text>
         ) : actions.identify ? (
           <View>
             {repairs?.job[id] && <><UnlinkedRepair key={id} jobId={id} /><Divider /></>}

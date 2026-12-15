@@ -95,6 +95,8 @@ export const jobText = {
   unitSaveFailed: 'Couldn’t save the unit. Check your phone’s storage and try again.',
   cancelled: 'Job cancelled',
   reviewUnsent: 'Review unsent job',
+  reviewNameplate: 'Review nameplate photo',
+  savedNameplate: 'Your unit details are saved on this phone. Review the upload to finish linking the unit.',
   scanLabel: 'Scan the nameplate',
   refresh: 'Refresh job',
   diagnosisOffline: 'Diagnosis needs a connection',

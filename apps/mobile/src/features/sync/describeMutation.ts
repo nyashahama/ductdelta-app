@@ -1,6 +1,6 @@
 import { AssetSchema, JobSchema, QuantitySchema, RepairConflictSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
-import { commonText, mutationText, syncText } from '@/messages';
+import { commonText, errorText, mutationText, syncText } from '@/messages';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { abandonReasonLabels, feedbackReasonLabels, jobStatusLook, quantityText, skipReasonLabels } from '@/ui/format';
 
@@ -177,6 +177,7 @@ export function describeMutation(row: OutboxRow): MutationLabel {
 
 /** Why the server refused it, and what that means for the technician. */
 export function describeProblem(row: OutboxRow): string {
+  if (row.last_status_code === 404 && row.last_error?.startsWith('upload_not_found:')) return errorText.uploadMissing;
   if (row.last_error?.startsWith('file_missing:')) {
     return mutationText.missingEvidence;
   }

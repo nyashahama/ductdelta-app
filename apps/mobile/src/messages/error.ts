@@ -18,6 +18,7 @@ export const errorText = {
   rateLimit: 'Too many attempts. Try again.',
   rateLimitForm: 'Too many requests. You can keep editing.',
   rateLimitWait: 'Too many attempts. Wait a few minutes and try again.',
+  uploadMissing: 'The upload is no longer available. Try again to send the file from this phone.',
   filesUnavailable: 'The server cannot accept new files right now. Try again later.',
   typeInstead: 'Voice transcription is unavailable. You can type instead.',
   assistantUnavailable: 'The assistant is unavailable right now.',

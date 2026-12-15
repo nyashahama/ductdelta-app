@@ -268,7 +268,7 @@ function Review({
         ...unit, site_id: siteId, equipment_model_id: matched?.id ?? null,
         nameplate_photo_key: photoKey ?? photo?.localRef ?? null,
       },
-      attachments: photo && !photoKey ? [photo] : [],
+      attachments: photo ? [{ ...photo, uploadedKey: photoKey ?? undefined }] : [],
     });
     void assign({
       ...unit, site_id: siteId, site_name: site.name, site_address: site.address,

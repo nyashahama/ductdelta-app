@@ -459,6 +459,9 @@ stateDiagram-v2
      `required_headers` (120 s timeout) → save `uploaded_key` in SQLite → replace
      `local_ref` inside `outbox_mutations.body_json` with `uploaded_key` in a single
      SQLite transaction.
+   - Keep the local file with the queued change even when a nameplate
+     was already uploaded for identification. Record its completed key
+     so the initial save sends no additional bytes.
 3. **Batch replay phase:** send up to 25 `pending` mutations in `seq` order to
    `POST /v1/sync`. When a mutation can generate a card and the batch has a later
    write to the same diagnostic session, the server commits the batch's successful
@@ -511,6 +514,16 @@ stateDiagram-v2
    - Permanent `4xx` or `424 dependency_failed`: mark `status = 'needs_attention'`, store
      `last_status_code`, `last_error`, and `problem.current` (if present); increment badge
      on the sync banner. Never silently drop.
+   - An unclaimed upload can expire after 24 hours. Only a per-item
+     `404 upload_not_found` receipt permits replacing its key. Match the
+     technician, mutation, attachment kind and exact body field. Restore
+     the local reference and mark the change for review atomically.
+     On the same unassigned job, offer **Review nameplate photo** when
+     the job version and dependent unit link still match. **Try again**
+     uploads the retained file once and replays the original change and
+     its dependants with the same IDs and version checks. A lost reply,
+     the age of a queued file or an ordinary `404` does not permit a new
+     upload. If no local file remains, explain that it is missing.
    - `5xx`, `408`, `429`, incomplete reply or network timeout: reset `status = 'pending'`,
      increment `attempts` and enter `Backoff` (`min(2^attempts, 60)` seconds with ±20% jitter).
      A subsequent `424` on that resource waits for the same retry. Retrying a rejected

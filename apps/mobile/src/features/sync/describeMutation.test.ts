@@ -253,6 +253,13 @@ describe('readableFields', () => {
   });
 });
 
+it('offers a new upload only for the missing server file', () => {
+  const expired = row({ last_status_code: 404, last_error: 'upload_not_found: Upload missing' });
+  expect(describeProblem(expired)).toMatch(/try again.*this phone/i);
+  expect(canRetry(expired)).toBe(true);
+  expect(describeProblem({ ...expired, last_error: 'not_found: No access' })).toMatch(/no longer exists/);
+});
+
 it('distinguishes a lost local attachment from a deleted server record', () => {
   const missing = row({ last_status_code: 410, last_error: 'file_missing: File was removed' });
   expect(describeProblem(missing)).toContain('photo or recording');

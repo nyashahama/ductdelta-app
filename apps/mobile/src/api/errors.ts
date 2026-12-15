@@ -101,6 +101,8 @@ export function describeError(error: unknown): string {
       return errorText.expired;
     case 'forbidden':
       return errorText.forbidden;
+    case 'upload_not_found':
+      return error.status === 404 ? errorText.uploadMissing : errorText.tryAgain;
     case 'not_found':
       return errorText.missing;
     case 'conflict':

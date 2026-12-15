@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { AssetSchema, type Problem } from '@/api/schemas';
 
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
-import { syncText } from '@/messages';
+import { errorText, syncText } from '@/messages';
 
 import { ownsData, type LocalStore, type SqlDatabase } from './database';
 import { prepareUnitReplacement, reviewUnit, type UnitReplacement } from './replaceUnit';
@@ -242,8 +242,43 @@ export class Outbox {
     return files.map((file) => file.local_uri);
   }
 
+  // Only a refused sync item can prove a remote file was never linked.
+  // Restore its placeholder in the same transaction that stops replay.
+  private async restoreUpload(db: SqlDatabase, id: string) {
+    const row = await db.getFirstAsync<{ path: string; local_ref: string | null }>(
+      `SELECT m.path, a.local_ref FROM outbox_mutations m
+         LEFT JOIN local_attachments a ON a.mutation_id = m.id AND (
+           (m.path = '/v1/assets' AND a.kind = 'photo'
+            AND json_extract(m.body_json, '$.nameplate_photo_key') = a.uploaded_key)
+           OR (m.path = '/v1/sessions/' || m.resource_id || '/events'
+            AND json_extract(m.body_json, '$.kind') = a.kind
+            AND json_extract(m.body_json, '$.payload.key') = a.uploaded_key))
+       WHERE m.user_id = ? AND m.id = ? AND m.method = 'POST' AND m.status = 'syncing'`,
+      [this.owner, id],
+    );
+    if (!row) return 'unconfirmed';
+    if (!row.local_ref) return 'missing';
+    const field = row.path === '/v1/assets' ? '$.nameplate_photo_key' : '$.payload.key';
+    await db.runAsync('UPDATE outbox_mutations SET body_json = json_set(body_json, ?, ?) WHERE user_id = ? AND id = ?',
+      [field, row.local_ref, this.owner, id]);
+    await db.runAsync('UPDATE local_attachments SET uploaded_key = NULL WHERE mutation_id = ? AND local_ref = ?', [id, row.local_ref]);
+    return 'ready';
+  }
+
   async needsAttention(id: string, status: number, problem: Problem | null, message: string, blockFollowing = false): Promise<string[]> {
     return this.store.transaction(async db => {
+      if (status === 404 && problem?.code === 'upload_not_found') {
+        const file = await this.restoreUpload(db, id);
+        if (file === 'missing') {
+          // Older builds discarded the photo as soon as the label was read.
+          status = 410;
+          problem = { code: 'file_missing' };
+          message = syncText.missingFile;
+        } else if (file === 'unconfirmed') {
+          problem = { code: 'not_found' };
+          message = errorText.missing;
+        }
+      }
       await db.runAsync(
         `UPDATE outbox_mutations
            SET status = 'needs_attention', last_status_code = ?, last_error = ?, server_current = ?
