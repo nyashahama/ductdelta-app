@@ -44,7 +44,7 @@ export function useJobs(assigned: 'me' | 'anyone') {
           // nor a subsequent loss of signal should revive a refused queue.
           client.setQueryData(queryKey, null);
           client.setQueriesData({ queryKey: [...queryKey, 'opening'] }, null);
-          await cache.forgetJobPages(assigned, signal);
+          await cache.forgetJobPages(assigned);
         }
         if (!isOffline(error)) throw error;
         const saved = await cache.savedJobPage(key);

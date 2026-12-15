@@ -66,6 +66,56 @@ it('finishes a refused transcript removal before reading offline after an interr
   expect(await storage.getAllKeysAsync()).toHaveLength(0);
 });
 
+it('finishes removing a refused workday after restart without losing other work', async () => {
+  const storage = deviceStorage();
+  const failed = jest.fn();
+  const { cache, store } = await setup(new RefusalLog(storage, failed));
+  await cache.putDoc('jobs:me:next', page);
+  await cache.putMeta(repairDraftKey('tech', 'job', job.id), { notes: 'Keep this' });
+  await store.db.execAsync(`CREATE TRIGGER interrupt BEFORE DELETE ON sync_meta
+    BEGIN SELECT RAISE(ABORT, 'power lost'); END`);
+  await expect(cache.forgetJobPages('me')).rejects.toThrow('power lost');
+  await store.db.execAsync('DROP TRIGGER interrupt');
+  await new RefusalLog(storage, failed).recover(store);
+  const reopened = new Cache(store, 'tech');
+  expect(await reopened.savedJobPage('jobs:me')).toBeNull();
+  expect(await reopened.savedJobPage('jobs:me:next')).toBeNull();
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(await reopened.savedJobPage('jobs:anyone:earlier')).toMatchObject(page);
+  expect(await reopened.get('cached_jobs', job.id)).toMatchObject(job);
+  expect(await reopened.getMeta(repairDraftKey('tech', 'job', job.id))).toEqual({ notes: 'Keep this' });
+  expect(await storage.getAllKeysAsync()).toHaveLength(0);
+});
+
+it('finishes removing a refused manual page, its scan and its links before reopening', async () => {
+  const storage = deviceStorage();
+  const failed = jest.fn();
+  const { cache, store } = await setup(new RefusalLog(storage, failed));
+  const source = {
+    id: 'p', document_id: 'manual', document_title: 'Field manual', number: 1, kind: 'procedure' as const,
+    text: 'Private instructions', image_url: 'https://example.test/1.png', warnings: [],
+  };
+  const code = {
+    id: 'fault', page_id: 'p', document_id: 'manual', document_title: 'Field manual', page_number: 1,
+    meaning: 'Fan stopped', code: 'E7', probable_causes: [],
+  };
+  await cache.putLibrary('tech', 'model', [source, { ...source, id: 'other', number: 2 }], [code]);
+  await cache.setPageImage('p', 'file:///one.png', 32);
+  await store.db.execAsync(`CREATE TRIGGER interrupt BEFORE DELETE ON cached_pages
+    BEGIN SELECT RAISE(ABORT, 'power lost'); END`);
+  await expect(cache.forgetPage('p')).rejects.toThrow('power lost');
+  expect((await storage.getAllKeysAsync()).join()).not.toContain(source.text);
+  await store.db.execAsync('DROP TRIGGER interrupt');
+  const removed = await new RefusalLog(storage, failed).recover(store);
+  const reopened = new Cache(store, 'tech');
+  expect(await reopened.page('p')).toBeNull();
+  expect(removed).toEqual(['file:///one.png']);
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(await reopened.savedFaultCodes('model')).toEqual([]);
+  expect(await reopened.page('other')).toMatchObject({ number: 2 });
+  expect(await storage.getAllKeysAsync()).toHaveLength(0);
+});
+
 it('keeps newer receipts and a different account intact when recovering a refusal', async () => {
   const storage = deviceStorage();
   const log = new RefusalLog(storage, jest.fn());

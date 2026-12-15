@@ -5,7 +5,11 @@ import { Cache, type RecordKey } from './cache';
 import type { LocalStore } from './database';
 
 type Storage = Pick<SQLiteStorage, 'getAllKeysAsync' | 'setItemSync' | 'removeItemSync'>;
-const removal = z.tuple([z.string(), z.enum(['session', 'job', 'asset', 'fix-record']), z.string(), z.int().nonnegative()]);
+export type ListOrPage = readonly ['workday', 'me' | 'anyone'] | readonly ['page', string];
+const removal = z.union([
+  z.tuple([z.string(), z.enum(['session', 'job', 'asset', 'fix-record', 'page']), z.string(), z.int().nonnegative()]),
+  z.tuple([z.string(), z.literal('workday'), z.enum(['me', 'anyone']), z.int().nonnegative()]),
+]);
 
 /** A server refusal can arrive while other work has the main database
  * open in a transaction. Remember the removal synchronously in its own
@@ -15,7 +19,7 @@ export class RefusalLog {
 
   constructor(private readonly storage: Storage, readonly onFailure: () => void) {}
 
-  remember(user: string, [kind, id]: RecordKey, startedAt: number) {
+  remember(user: string, [kind, id]: RecordKey | ListOrPage, startedAt: number) {
     const key = JSON.stringify([user, kind, id, startedAt]);
     try {
       this.storage.setItemSync(key, '1');
@@ -33,12 +37,17 @@ export class RefusalLog {
   }
 
   async recover(store: LocalStore) {
+    const images: string[] = [];
     const pending = new Set([...await this.storage.getAllKeysAsync(), ...this.unwritten]);
     for (const key of pending) {
       const [user, kind, id, startedAt] = removal.parse(JSON.parse(key));
       // The same account and receipt checks apply after a restart.
-      await new Cache(store, user).forgetVisit([kind, id], startedAt);
+      const cache = new Cache(store, user);
+      if (kind === 'workday') await cache.forgetJobPages(id);
+      else if (kind === 'page') images.push(...await cache.forgetPage(id));
+      else await cache.forgetVisit([kind, id], startedAt);
       this.finish(key);
     }
+    return images;
   }
 }

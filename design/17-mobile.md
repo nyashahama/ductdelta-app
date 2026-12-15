@@ -1163,11 +1163,13 @@ record from the saved copies. A refused job also removes its list entries,
 sessions and reports. Cancel older list, search, session and report reads
 that might restore the job. Refresh interrupted reads for visible screens
 and leave a different job’s known sessions and reports alone.
-For these removals and refused unit details, record a pending removal
-before waiting for the main database. Keep only the owner, record type,
-ID and request start time in a separate SQLite store. Clear the entry
-after the transaction commits. On restart, finish any removals before
-showing saved visits. If storage fails, keep the workday closed until
+For these removals, refused unit details, workday lists and manual pages,
+record a pending removal before waiting for the main database. Keep only
+the owner, record type, ID or assignment filter, and time in a separate
+SQLite store. Use the request start time when comparing visit receipts.
+Clear the entry after the transaction commits. On restart, finish any
+removals before showing saved work. Remove the scan of a refused page.
+If storage fails, keep the workday closed until
 retry succeeds. If both writes fail, retain the request in memory for
 that retry while the app stays open.
 Keep pending changes, drafts and newer receipts. A late detail read must

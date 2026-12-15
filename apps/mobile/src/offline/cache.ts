@@ -10,7 +10,7 @@ import { cacheOwnerKey, ownsData, type BindValue, type LocalStore, type SqlDatab
 import { remember, savedAssets, savedSites } from './directory';
 import { pageBytes, pageImageBudgetBytes, trimImages, type ImageAllocation } from './imageBudget';
 import { currentUnit, savedLocations } from './locations';
-import type { RefusalLog } from './refusalLog';
+import type { ListOrPage, RefusalLog } from './refusalLog';
 import { newJobDraftKey, newJobDraftSchema, readSiteChoice, siteDraftKey, type NewJobDraft, type SiteChoice } from './siteDrafts';
 import { latestUnitHistory } from './unitHistory';
 import { unfinishedDrafts } from './unfinishedDrafts';
@@ -203,15 +203,28 @@ export class Cache {
     });
   }
 
+  /** After accepting a refusal, leaving the screen must not cancel it. */
+  private async removeSaved<T>(key: ListOrPage, remove: () => Promise<T>): Promise<T> {
+    const finish = this.userId ? this.refusals?.remember(this.userId, key, Date.now()) : undefined;
+    try {
+      const result = await remove();
+      finish?.();
+      return result;
+    } catch (error) {
+      this.refusals?.onFailure();
+      throw error;
+    }
+  }
+
   /** Losing access to one queue invalidates all its cursors, not the
    * technician's other scope, independently opened visits or unsent work. */
-  async forgetJobPages(scope: 'me' | 'anyone', signal: AbortSignal) {
+  async forgetJobPages(scope: 'me' | 'anyone') {
     const key = `doc:jobs:${scope}`;
-    await this.store.write(async db => {
-      if (await ownsData(db, this.userId) && !signal.aborted) {
+    await this.removeSaved(['workday', scope], () => this.store.write(async db => {
+      if (await ownsData(db, this.userId)) {
         await db.runAsync('DELETE FROM sync_meta WHERE key = ? OR key GLOB ?', [key, `${key}:*`]);
       }
-    });
+    }));
   }
 
   async savedJobPage(key: string): Promise<Cached<JobPage> | null> {
@@ -497,14 +510,14 @@ export class Cache {
   /** A missing or denied source cannot stay in offline results or codes
    * even when more than one model referenced it. Keep unrelated pages. */
   async forgetPage(id: string): Promise<string[]> {
-    return this.store.transaction(async db => {
+    return this.removeSaved(['page', id], () => this.store.transaction(async db => {
       if (!await ownsData(db, this.userId)) return [];
       await db.runAsync('DELETE FROM cached_fault_codes WHERE page_id = ?', [id]);
       await db.runAsync('DELETE FROM cached_model_pages WHERE page_id = ?', [id]);
       const row = await db.getFirstAsync<{ local_image_uri: string | null }>(
         'DELETE FROM cached_pages WHERE id = ? RETURNING local_image_uri', [id]);
       return row?.local_image_uri ? [row.local_image_uri] : [];
-    });
+    }));
   }
 
   /** Only link exact neighbours in the same saved document, even when titles repeat. */

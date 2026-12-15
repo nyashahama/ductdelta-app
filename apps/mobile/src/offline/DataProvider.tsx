@@ -177,7 +177,7 @@ function DataLayer({ children, onFailure, refusals, store }: LayerProps & { stor
     if (!userId) return;
     let cancelled = false;
     (async () => {
-      await refusals.recover(data.store);
+      deletePageImages(await refusals.recover(data.store));
       if (cancelled) return;
       const owner = await data.cache.getMeta<string>(cacheOwnerKey);
       if (cancelled) return;
