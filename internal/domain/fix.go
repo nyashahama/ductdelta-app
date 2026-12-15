@@ -112,8 +112,8 @@ func (o Outcome) isLabel() bool {
 
 // Label applies an automatically determined outcome to a pending fix record.
 func (f FixOutcome) Label(outcome Outcome) (FixOutcome, error) {
-	if f.Outcome != OutcomePending || f.Source != "" || !outcome.isLabel() {
-		return f, fmt.Errorf("%w: only a pending outcome can be labelled", ErrInvalidTransition)
+	if f.Outcome != OutcomePending || f.Source != "" || (outcome != OutcomeCallback && outcome != OutcomeUnknown) {
+		return f, fmt.Errorf("%w: automatic labels require a pending fix and a callback or unknown result", ErrInvalidTransition)
 	}
 	return FixOutcome{Outcome: outcome, Source: OutcomeLabeller}, nil
 }

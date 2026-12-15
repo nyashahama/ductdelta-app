@@ -7,7 +7,7 @@ job ends as a structured fix record, labelled later by whether the unit came bac
 
 ## Status
 
-**Design v2.5 covers the M1–M13 implementation contract.**
+**Design v2.6 covers the M1–M13 implementation contract.**
 The export API includes the SHA-256 of the compressed archive. Final offboarding
 requires a verified handoff or the owner’s documented decision to decline.
 Offline diagnostic replay saves the batch before generating the next card.

@@ -1729,3 +1729,21 @@ ALTER TABLE public.equipment_models ADD CONSTRAINT equipment_models_pattern_comp
 -- assigned job IDs on each page without scanning a tenant's whole history.
 CREATE INDEX sessions_job ON sessions (tenant_id, job_id);
 
+
+-- 00098_confirmed_repair_evidence.sql
+-- An activity signal cannot verify that a particular repair held. Keep
+-- scheduled rechecks for late same-unit evidence and every lead decision.
+UPDATE fix_records SET outcome='unknown' WHERE outcome='held' AND outcome_source='labeller';
+ALTER TABLE fix_records ADD CONSTRAINT held_requires_lead CHECK (outcome<>'held' OR outcome_source='lead');
+
+DROP TRIGGER imports_outcome_evidence ON imports;
+-- Keep the signature for the existing jobs trigger. Only actual visits count.
+CREATE OR REPLACE FUNCTION mark_outcome_evidence(tenant uuid, asset uuid, later_job uuid, evidence_at timestamptz, coverage_outcome text)
+RETURNS void LANGUAGE sql SET search_path = pg_catalog AS $$
+  UPDATE public.fix_records f SET outcome_recheck_at=evidence_at
+  FROM public.tenants t
+  WHERE f.tenant_id=tenant AND t.id=f.tenant_id AND f.outcome_source IS DISTINCT FROM 'lead'
+    AND (f.outcome_recheck_at IS NULL OR f.outcome_recheck_at>evidence_at)
+    AND f.asset_id=asset AND f.job_id<>later_job AND evidence_at>f.confirmed_at
+    AND (f.confirmed_at AT TIME ZONE t.time_zone)::date >= (evidence_at AT TIME ZONE t.time_zone)::date-90;
+$$;

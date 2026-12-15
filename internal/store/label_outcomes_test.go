@@ -54,8 +54,8 @@ func TestOutcomeLabellingWindowsAndLeadPriority(t *testing.T) {
 	raced, otherAsset := seed(45)
 	at90, unrelatedAsset := seed(90)
 	targets, err := repo.Due(ctx, now)
-	// A recent same-tenant job also wakes the older unobserved outcome.
-	if err != nil || len(targets) != 4 {
+	// Unrelated work must not wake the older unobserved outcome.
+	if err != nil || len(targets) != 3 {
 		t.Fatalf("due = %+v, %v", targets, err)
 	}
 	for _, target := range targets {
@@ -120,8 +120,8 @@ func TestOutcomeLabellingWindowsAndLeadPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	outcome, err = repo.Finalize(ctx, tenant, at90, now)
-	if err != nil || outcome != domain.OutcomeHeld {
-		t.Fatalf("data stream at day 90 = %s %v", outcome, err)
+	if err != nil || outcome != domain.OutcomeUnknown {
+		t.Fatalf("unrelated work at day 90 = %s %v", outcome, err)
 	}
 	fresh, freshAsset := seed(40)
 	runSQL(t, ctx, owner, `INSERT INTO jobs(id,tenant_id,asset_id,created_by,opened_at,reported_fault)

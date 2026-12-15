@@ -26,7 +26,7 @@ Session:  active ──conclude card accepted──▶ concluded ──fix recor
           concluded ──tech rejects conclusion, or corrects an answer──▶ active
 Document: uploaded ──▶ processing ──▶ ready | ready_with_gaps | failed
           ready_with_gaps/failed ──retry──▶ processing
-Fix outcome: pending ──labeller──▶ held | callback | unknown
+Fix outcome: pending ──labeller──▶ callback | unknown
              any ──lead override (audited, outcome_source=lead)──▶ held | callback | unknown
 ```
 

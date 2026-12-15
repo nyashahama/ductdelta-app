@@ -41,7 +41,10 @@ func TestFormatFSMSummaryMinimalAndLength(t *testing.T) {
 
 func TestFixOutcomeTransitions(t *testing.T) {
 	pending := FixOutcome{Outcome: OutcomePending}
-	for _, want := range []Outcome{OutcomeHeld, OutcomeCallback, OutcomeUnknown} {
+	if got, err := pending.Label(OutcomeHeld); got != pending || !errors.Is(err, ErrInvalidTransition) {
+		t.Errorf("automatic held = %+v, %v", got, err)
+	}
+	for _, want := range []Outcome{OutcomeCallback, OutcomeUnknown} {
 		got, err := pending.Label(want)
 		if err != nil || got != (FixOutcome{Outcome: want, Source: OutcomeLabeller}) {
 			t.Errorf("label pending to %s = %+v, %v", want, got, err)

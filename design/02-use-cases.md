@@ -135,12 +135,12 @@ Examples
 |---|---|
 | Actor | System (daily) |
 | Inputs | Fix records 30 and 90 days old; later jobs on the same asset |
-| Rules | Check same-asset jobs for relatedness through local day 90, inclusive (brain.md §5). A related visit means *callback*. At day 90, an unrelated same-asset visit or proven tenant job coverage means *held*. Missing coverage means *unknown*. New evidence can correct a machine result. Lead overrides win |
+| Rules | Check same-asset jobs for relatedness through local day 90, inclusive (brain.md §5). A related visit means *callback*. At day 90 without a related visit, the outcome is *unknown*. Only a lead can confirm *held* (UC9). New evidence can correct a machine result. Lead overrides win |
 | Result | Outcome and callback rows stored with the rationale |
 
 Examples
 - Given F (contactor replaced on asset A, day 0) and a later job on A on day 21 reporting "no cooling, contactor buzzing", when the labeller runs on day 30, then F becomes *callback* with a rationale and a callbacks row with `days_after = 21`.
-- Given F with a later job on A on day 40 for "dirty filter, scheduled PM", when the labeller runs at day 90, then the later job is judged unrelated and F becomes *held*.
+- Given F with a later job on A on day 40 for "dirty filter, scheduled PM", when the labeller runs at day 90, then the later job is judged unrelated and F becomes *unknown*. After confirming with the customer that the repair lasted, the lead can select *Held* and document the follow-up in the review note.
 - Given a tenant that never imports or creates later jobs, when F reaches 90 days, then F becomes *unknown*.
 
 ### UC11 Manage users [I1]

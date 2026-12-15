@@ -221,11 +221,9 @@ result is committed.
 
 1. **Candidate fix records:** pending fixes at least 30 local calendar days old,
    plus fixes with a due evidence recheck. An eligible new job can mark a fix for
-   a recheck even after its machine outcome has been published. Activity from a
-   qualifying jobs import can recheck an `unknown` outcome. A cancellation or
-   change to a job's opening time can remove coverage from a `held` outcome.
-   Lead outcomes are excluded. The release queues existing machine outcomes
-   with evidence that can change the result once, during the migration.
+   a recheck even after its machine outcome has been published. Only the actual same-unit jobs in an
+   import can trigger a recheck. Lead outcomes are excluded. Migration 98 changes
+   legacy machine-held outcomes to unknown and preserves queued rechecks.
 2. **Later jobs:** jobs on the same `(tenant_id, asset_id)` with `id <> fix_record.job_id`,
    `status <> 'cancelled'`, `opened_at > fix_record.confirmed_at`,
    local opening date within 90 calendar days of confirmation and `opened_at <= now()`, and **not already** in
@@ -242,11 +240,9 @@ result is committed.
 4. **Outcome resolution (T6):**
    - If **any** callback row for `f.id` has `related = true` → `outcome = 'callback'`, `outcome_source = 'labeller'`.
    - Else at day 90 or later, after all eligible pairs have been classified, resolve
-     to `held` if there is an unrelated same-asset visit or evidence of tenant job
-     coverage. From local day 60 through the time of the check, either a non-cancelled
-     job opening or a completed `jobs` import in `apply` mode establishes coverage.
-     A failed import, dry run or import of other records does not establish coverage.
-     With no such evidence the result is `unknown`. Both outcomes use `outcome_source = 'labeller'`.
+     to `unknown`. An unrelated visit, activity on another unit or even a
+     completed import cannot prove that the repair lasted. Only a lead may
+     confirm `held` after checking the service history or customer follow-up.
    - A visit opening later on local day 90 or imported after that day can trigger
      another check. Keep the prior outcome visible while evidence awaits classification.
      Record `outcome_checked_at` once all eligible pairs have been resolved or a related

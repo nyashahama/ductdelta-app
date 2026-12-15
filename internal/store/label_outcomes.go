@@ -176,20 +176,15 @@ func (r *OutcomeLabels) Finalize(ctx context.Context, tenant domain.TenantID, id
 		if err != nil || !eligible {
 			return err
 		}
-		var callback, remaining, due90, activity, due30 bool
+		var callback, remaining, due90, due30 bool
 		err = tx.QueryRow(ctx, `SELECT
 			EXISTS(SELECT 1 FROM callbacks c WHERE c.fix_record_id=f.id AND c.related),
 			EXISTS(SELECT 1 FROM jobs j WHERE j.tenant_id=f.tenant_id AND j.opened_at<=$2 AND `+callbackJobWindow+`
 			  AND NOT EXISTS(SELECT 1 FROM callbacks c WHERE c.fix_record_id=f.id AND c.later_job_id=j.id)),
 			(f.confirmed_at AT TIME ZONE t.time_zone)::date <= ($2::timestamptz AT TIME ZONE t.time_zone)::date-90,
-			EXISTS(SELECT 1 FROM callbacks c WHERE c.fix_record_id=f.id AND NOT c.related)
-			OR EXISTS(SELECT 1 FROM jobs j WHERE j.tenant_id=f.tenant_id AND j.status<>'cancelled' AND j.opened_at<=$2
-				AND (j.opened_at AT TIME ZONE t.time_zone)::date >= (f.confirmed_at AT TIME ZONE t.time_zone)::date+60)
-			OR EXISTS(SELECT 1 FROM imports i WHERE i.tenant_id=f.tenant_id AND i.kind='jobs' AND i.mode='apply' AND i.status='done'
-				AND i.finished_at<=$2 AND (i.finished_at AT TIME ZONE t.time_zone)::date >= (f.confirmed_at AT TIME ZONE t.time_zone)::date+60),
 			t.status='active' AND (f.confirmed_at AT TIME ZONE t.time_zone)::date <= ($2::timestamptz AT TIME ZONE t.time_zone)::date-30
 			FROM fix_records f JOIN tenants t ON t.id=f.tenant_id WHERE f.id=$1`, id.String(), now).
-			Scan(&callback, &remaining, &due90, &activity, &due30)
+			Scan(&callback, &remaining, &due90, &due30)
 		if err != nil || !due30 {
 			return err
 		}
@@ -200,23 +195,17 @@ func (r *OutcomeLabels) Finalize(ctx context.Context, tenant domain.TenantID, id
 			// Let the app claim another pair while retaining the last published result.
 			outcome = domain.OutcomePending
 			return nil
-		case due90 && activity:
-			outcome = domain.OutcomeHeld
 		case due90:
 			outcome = domain.OutcomeUnknown
 		default:
 			outcome = domain.OutcomePending
 		}
 		// One due marker can represent several arrivals. Keep the first future
-		// visit or coverage event after applying the evidence visible at now.
+		// visit after applying the evidence visible at now.
 		_, err = tx.Exec(ctx, `UPDATE fix_records f SET outcome=$2,outcome_checked_at=$3,
-			outcome_recheck_at=CASE WHEN $2 IN ('held','unknown') THEN LEAST(
-			  (SELECT min(j.opened_at) FROM jobs j WHERE j.tenant_id=f.tenant_id AND j.opened_at>$3 AND `+callbackJobWindow+`),
-			  (SELECT min(j.opened_at) FROM jobs j WHERE $2='unknown' AND j.tenant_id=f.tenant_id
-			    AND j.status<>'cancelled' AND j.opened_at>$3),
-			  (SELECT min(i.finished_at) FROM imports i WHERE $2='unknown' AND i.tenant_id=f.tenant_id
-			    AND i.kind='jobs' AND i.mode='apply' AND i.status='done' AND i.finished_at>$3)
-			) END,
+			outcome_recheck_at=CASE WHEN $2='unknown' THEN
+			  (SELECT min(j.opened_at) FROM jobs j WHERE j.tenant_id=f.tenant_id AND j.opened_at>$3 AND `+callbackJobWindow+`)
+			END,
 			outcome_source=CASE WHEN $2='pending' THEN NULL ELSE 'labeller' END
 			FROM tenants t WHERE f.id=$1 AND t.id=f.tenant_id`, id.String(), outcome, now)
 		return err
