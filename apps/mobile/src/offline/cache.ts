@@ -53,6 +53,8 @@ function containsText(term: string): string {
 }
 
 export class Cache {
+  private readonly activeDownloads = new Set<Set<string>>();
+
   constructor(private readonly store: LocalStore, readonly userId: string | null, readonly refusals?: RefusalLog) {}
 
   // Keep the owner check and read in the same store operation. A screen
@@ -370,8 +372,22 @@ export class Cache {
     return this.store.write(async db => await ownsData(db, this.userId) ? savedAssets(db, term) : null);
   }
 
+  /** Remember a page refusal only for downloads already under way. A new
+   * request can bring back a page the server makes available again. */
+  async trackPageRefusals<T>(download: (refused: ReadonlySet<string>) => Promise<T>): Promise<T> {
+    const refused = new Set<string>();
+    this.activeDownloads.add(refused);
+    try {
+      return await download(refused);
+    } finally {
+      this.activeDownloads.delete(refused);
+    }
+  }
+
   /** Returns the image files retired by this refresh, or null after an account change. */
-  async putLibrary(userId: string, equipmentModelId: string, pages: Page[], faultCodes: FaultCode[], parts: Part[] = []): Promise<string[] | null> {
+  async putLibrary(
+    userId: string, equipmentModelId: string, pages: Page[], faultCodes: FaultCode[], parts: Part[] = [], expectedPages = pages.length,
+  ): Promise<string[] | null> {
     const now = new Date().toISOString();
     return this.store.transaction(async (db) => {
       // A response can arrive after sign-out. Check ownership in the write transaction.
@@ -425,7 +441,7 @@ export class Cache {
         );
       }
       await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [
-        `manual:${userId}:${equipmentModelId}`, JSON.stringify({ refreshed: Date.now(), count: pages.length }),
+        `manual:${userId}:${equipmentModelId}`, JSON.stringify({ refreshed: Date.now(), count: expectedPages }),
       ]);
       return retired.flatMap(page => page.local_image_uri ? [page.local_image_uri] : []);
     });
@@ -510,6 +526,7 @@ export class Cache {
   /** A missing or denied source cannot stay in offline results or codes
    * even when more than one model referenced it. Keep unrelated pages. */
   async forgetPage(id: string): Promise<string[]> {
+    for (const refused of this.activeDownloads) refused.add(id);
     return this.removeSaved(['page', id], () => this.store.transaction(async db => {
       if (!await ownsData(db, this.userId)) return [];
       await db.runAsync('DELETE FROM cached_fault_codes WHERE page_id = ?', [id]);

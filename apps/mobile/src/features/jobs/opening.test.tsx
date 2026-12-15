@@ -10,7 +10,7 @@ import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
 import { useWorkday, WorkdayProvider } from './Workday';
-import { useAsset, useDayManuals, useJob, useJobDetails, useJobs, usePastVisits } from './queries';
+import { useAsset, useDayManuals, useJob, useJobDetails, useJobs, useLibraryPrefetch, usePastVisits } from './queries';
 
 const mockScans = jest.fn();
 const mockOutbox = { all: jest.fn() };
@@ -176,6 +176,45 @@ it.each([1, 2])('pauses the list during a cache check and resumes all models on 
     checked.mockRestore();
     focusManager.setFocused(undefined);
   }
+});
+
+it('leaves a withdrawn page out of an older manual download, then permits a fresh copy', async () => {
+  const { wrapper } = await setup();
+  const unit = {
+    id: 'unit', equipment_model_id: 'model', has_manuals: true, site_id: 'site',
+    version: 1, manufacturer_text: 'Test', model_text: 'F12',
+  };
+  const page = {
+    id: 'page', document_id: 'book', document_title: 'Unit manual', number: 1, kind: 'wiring' as const,
+    text: 'Withdrawn page', warnings: [], image_url: 'https://example.test/1',
+  };
+  const citation = { page_id: 'page', document_id: 'book', document_title: 'Unit manual', page_number: 1 };
+  const manual = {
+    equipment_model_id: 'model', pages: [page, { ...page, id: 'another', number: 2, text: 'Other page' }],
+    fault_codes: [{ ...citation, id: 'fault', code: 'E7', meaning: 'Fan stopped', probable_causes: [] }],
+    parts: [{ ...citation, id: 'part', part_number: 'F-123', description: 'Fan' }],
+  };
+  let send!: () => void;
+  mockScans.mockReturnValue(null);
+  mockPrefetch.mockImplementationOnce(() => new Promise(resolve => { send = () => resolve(manual); }));
+  const { result } = await renderHook(() => useLibraryPrefetch([unit]), { wrapper });
+  await waitFor(() => expect(mockPrefetch).toHaveBeenCalledTimes(1));
+  await mockCache.forgetPage('page');
+  await act(async () => { send(); });
+  await waitFor(() => expect(result.current[0]?.data).toBe('withdrawn'));
+  expect(await mockCache.page('page')).toBeNull();
+  expect(await mockCache.savedFaultCodes('model')).toEqual([]);
+  expect((await mockCache.searchOffline('F-123')).parts).toEqual([]);
+  expect(await mockCache.page('another')).toMatchObject({ text: 'Other page' });
+  expect(await mockCache.recentLibrary('model', () => null)).toBe(false);
+
+  mockPrefetch.mockResolvedValueOnce(manual);
+  await act(async () => { await result.current[0]!.refetch(); });
+  await waitFor(() => expect(result.current[0]?.data).toBe('saved'));
+  expect(await mockCache.page('page')).toMatchObject({ number: 1 });
+  expect(await mockCache.savedFaultCodes('model')).toHaveLength(1);
+  expect((await mockCache.searchOffline('F-123')).parts).toHaveLength(1);
+  expect(await mockCache.recentLibrary('model', () => null)).toBe(true);
 });
 
 it('checks a full day of intact manuals with one listing of the page folder', async () => {

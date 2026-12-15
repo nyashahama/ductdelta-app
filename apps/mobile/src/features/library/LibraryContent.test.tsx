@@ -59,7 +59,11 @@ jest.mock('react-native-reanimated', () => ({
   useAnimatedStyle: () => ({}),
 }));
 
-it.each(['partial', 'full'])('opens saved text and offers retry when a manual download is %s', async data => {
+it.each([
+  ['partial', 'Some diagrams need a connection'],
+  ['full', 'Offline storage for manuals is full'],
+  ['withdrawn', 'Some pages were unavailable'],
+])('opens saved text and offers retry when a manual download is %s', async (data, title) => {
   mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
   await mockCache.putMeta('owner_user_id', 'tech');
   const page = { document_id: 'manual', document_title: 'Outdoor unit', kind: 'wiring' as const, text: 'Disconnect', warnings: [], image_url: '' };
@@ -75,7 +79,7 @@ it.each(['partial', 'full'])('opens saved text and offers retry when a manual do
   );
   expect(await screen.findByText('Available offline')).toBeVisible();
   expect(screen.queryByText('Saved')).toBeNull();
-  expect(screen.getByText(data === 'full' ? 'Offline storage for manuals is full' : 'Some diagrams need a connection')).toBeVisible();
+  expect(screen.getByText(title)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Wiring, page 1' })).toBeEnabled();
   await fireEvent.press(screen.getByRole('button', { name: 'Wiring, page 2, text only offline' }));
   expect(mockOpen).toHaveBeenCalledWith({ pathname: '/page/[id]', params: { id: 'w2' } });

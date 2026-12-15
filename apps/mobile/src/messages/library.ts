@@ -11,6 +11,8 @@ export const libraryText = {
   outdated: 'These saved pages may be out of date.',
   searchInstead: 'You can still search online. Retry to keep a copy on this phone.',
   retryDownload: 'Retry download',
+  withdrawn: 'Some pages were unavailable',
+  retryPages: 'Retry the download to check which pages you can save.',
   full: 'Offline storage for manuals is full',
   diagramsOnline: 'Some diagrams need a connection',
   diagramsFull: 'Text is saved. This phone keeps diagrams for open jobs. View the rest online.',

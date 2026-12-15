@@ -51,6 +51,15 @@ type LibraryProps = {
   download?: ReturnType<typeof useLibraryPrefetch>[number];
 };
 
+function downloadNotice(download: LibraryProps['download'], pages: SavedPageSummary[]) {
+  const status = download?.data;
+  if (status === 'withdrawn') return { title: libraryText.withdrawn, message: libraryText.retryPages };
+  if (status === 'full') return { title: libraryText.full, message: libraryText.diagramsFull };
+  if (status === 'partial' || (status === 'saved' && Platform.OS !== 'web' && pages.some(page => !page.has_scan))) {
+    return { title: libraryText.diagramsOnline, message: libraryText.retryDiagrams };
+  }
+}
+
 export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, download }: LibraryProps) {
   const api = useApi();
   const { cache } = useData();
@@ -109,9 +118,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   // With a single model chip the cover can share its label. With several
   // unselected chips keep the model name next to its manual.
   const sharedLabel = compact && (!!model || quickModels.length === 1);
-  const full = download?.data === 'full';
-  const incomplete = download?.data === 'partial' || full ||
-    (Platform.OS !== 'web' && download?.data === 'saved' && pages.some(page => !page.has_scan));
+  const incomplete = downloadNotice(download, pages);
 
   const access = useListAccess(['library', term.toLowerCase(), model?.id ?? null, kind]);
   const refusal = !manual && !savedOnly ? access.refusal : undefined;
@@ -227,9 +234,7 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
       ) : null}
       {online && download && !download.isError && incomplete && !q.trim() ? (
         <View>
-          <Banner tone="info" title={full ? libraryText.full : libraryText.diagramsOnline}>
-            {full ? libraryText.diagramsFull : libraryText.retryDiagrams}
-          </Banner>
+          <Banner tone="info" title={incomplete.title}>{incomplete.message}</Banner>
           <Button label={libraryText.retryDownload} variant="quiet" icon="refresh" loading={download.isFetching} onPress={() => void download.refetch()} />
         </View>
       ) : null}

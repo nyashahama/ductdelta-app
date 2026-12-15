@@ -194,21 +194,30 @@ export function useMergedJobs(server: Job[] | undefined, rows: OutboxRow[]): Job
   return useMemo(() => mergeJobs(server, rows), [server, rows]);
 }
 
+type ManualResult = ManualDownload | 'changed' | 'withdrawn' | null;
+
 function manualQuery(api: ApiClient, cache: Cache, userId: string, model: string, id: string) {
   return {
     queryKey: ['library-download', userId, model],
-    queryFn: async ({ signal, client }: QueryFunctionContext): Promise<'changed' | ManualDownload | null> => {
+    queryFn: ({ signal, client }: QueryFunctionContext) => cache.trackPageRefusals<ManualResult>(async refused => {
       const bundle = await prefetchLibrary(api, [id], signal);
+      if (signal.aborted) return null;
       // The unit may have been corrected since this phone saved the job.
       if (bundle.equipment_model_id !== model) return 'changed';
-      const retired = await cache.putLibrary(userId, model, bundle.pages, bundle.fault_codes, bundle.parts);
+      const pages = refused.size ? bundle.pages.filter(page => !refused.has(page.id)) : bundle.pages;
+      const allowed = ({ page_id }: { page_id: string }) => !refused.has(page_id);
+      const codes = refused.size ? bundle.fault_codes.filter(allowed) : bundle.fault_codes;
+      const parts = refused.size ? bundle.parts.filter(allowed) : bundle.parts;
+      const retired = await cache.putLibrary(userId, model, pages, codes, parts, bundle.pages.length);
       if (!retired) return null;
       deletePageImages(retired);
       for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
         void client.invalidateQueries({ queryKey: [key] });
       }
       try {
-        return await savePageImages(cache, bundle.pages, signal);
+        const saved = await savePageImages(cache, pages, signal);
+        // A page can also be removed while its scan is downloading.
+        return refused.size && bundle.pages.some(page => refused.has(page.id)) ? 'withdrawn' : saved;
       } finally {
         // Scans finish after the searchable text, and can displace old scans.
         if (!signal.aborted) {
@@ -217,7 +226,7 @@ function manualQuery(api: ApiClient, cache: Cache, userId: string, model: string
           void client.invalidateQueries({ queryKey: ['page'], predicate: query => query.queryKey[2] === false });
         }
       }
-    },
+    }),
   };
 }
 

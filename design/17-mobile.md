@@ -1533,7 +1533,11 @@ scan files on the next download. Read the current saved copy when returning
 offline, even if an earlier text-only copy of that page is still in memory.
 Check that a citation opens the requested page. A temporary server error
 can use saved text and warnings. A 403, 404 or 410 removes that page, its
-scan and its fault-code links. Keep Done reading in reach at all text sizes.
+scan, parts and fault-code links. A manual download already in progress
+must leave out the refused page and references, even if the response
+arrives later. Keep the remaining pages available. Mark the download
+incomplete and let the technician request a fresh copy. A new response
+can restore an authorized page. Keep Done reading in reach at all text sizes.
 
 If the assistant stops, keep the session open. For a unit with a matching
 manual, show its saved fault codes with links to the source pages and a
