@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError, ContractError, describeError, NetworkError, recordUnavailable, retryableRead } from '@/api/errors';
 import { getPage } from '@/api/endpoints';
 import { useApi } from '@/auth/session';
+import { removePageMatches } from '@/features/library/pageAccess';
 import { ZoomableImage } from '@/features/library/ZoomableImage';
 import { commonText, libraryText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
@@ -53,9 +54,7 @@ function Reader({ id }: { id: string }) {
             deletePageImages(await cache.forgetPage(id));
             // Remove earlier copies from both sides of a connection change.
             client.setQueriesData({ queryKey: ['page', id] }, null);
-            for (const key of ['library-saved', 'library-offline', 'page-is-saved']) {
-              void client.invalidateQueries({ queryKey: [key] });
-            }
+            removePageMatches(client, id);
           }
           if (!(error instanceof NetworkError || (error instanceof ApiError && retryableRead(error)))) throw error;
           failure = error;

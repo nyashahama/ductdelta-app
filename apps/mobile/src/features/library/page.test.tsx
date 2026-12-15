@@ -149,6 +149,32 @@ it.each([403, 404, 410])('drops the saved page, scan and fault links after an au
   expect(await mockCache.savedFaultCodes('model')).toEqual([]);
 });
 
+it('removes every reference to a refused source on Back and keeps the other live matches', async () => {
+  const { client, open } = reader();
+  const search = ['library', 'fan', 'model', null];
+  const earlier = ['library-offline', 'fan', 'model', null, null];
+  const result = { page_id: 'p2', document_id: 'manual', document_title: 'AR-48', page_number: 2 };
+  const match = { ...result, id: 'c', code: 'E7', meaning: 'Fan stopped', probable_causes: [] };
+  const other = { ...match, id: 'other', page_id: 'p1', page_number: 1, code: 'E5' };
+  client.setQueryData(search, {
+    equipment_model_id: 'model', fault_codes: [match, other],
+    hits: [{ ...result, number: 2, kind: 'wiring', snippet: 'Removed page', score: 1 }],
+    parts: [{ ...result, id: 'part', part_number: 'F-123', description: 'Fan' }],
+  }, { updatedAt: 123 });
+  client.setQueryData(earlier, {
+    pageParams: [0], pages: [{ faultCodes: [match], parts: [], pages: [page] }],
+  });
+  mockOnline = true;
+  mockFetch.mockRejectedValueOnce(new ApiError(403, null));
+  await open();
+  expect(await screen.findByText('Page unavailable')).toBeVisible();
+  expect(client.getQueryData(search)).toEqual({
+    equipment_model_id: 'model', fault_codes: [other], hits: [], parts: [],
+  });
+  expect(client.getQueryState(search)?.dataUpdatedAt).toBe(123);
+  expect(client.getQueryData(earlier)).toBeUndefined();
+});
+
 it('turns to the exact next page offline without losing the route back to the job', async () => {
   await mockCache.putLibrary('tech', 'model', [
     page, { ...page, id: 'p3', number: 3 },

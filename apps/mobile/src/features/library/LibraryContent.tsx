@@ -21,6 +21,7 @@ import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 import { ManualHelp } from './ManualHelp';
 import { groupManuals, ManualTools, SavedManualFilter, type ManualChoice } from './ManualTools';
+import { availableMatches } from './pageAccess';
 import { PageTypeFilter, pageTypeLabels } from './PageTypeFilter';
 import { FaultCodeRow, openPage, PartRow, ReferenceRow, useCompactReferences } from './ReferenceRows';
 import { savedMatches, type SavedMatch } from './savedMatches';
@@ -125,7 +126,10 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
   const onlineResults = useQuery({
     queryKey: ['library', term, model?.id ?? null, kind],
     enabled: settled && liveSearch && hasQuery,
-    queryFn: ({ signal }) => access.read(signal, () => searchLibrary(api, term, model?.id, kind, signal)),
+    queryFn: ({ signal }) => cache.trackPageRefusals(async refused => {
+      const matches = await access.read(signal, () => searchLibrary(api, term, model?.id, kind, signal));
+      return availableMatches(matches, refused);
+    }),
     staleTime: refusal ? 0 : 60_000,
   });
   const fallback = !refusal && liveSearch && hasQuery && onlineResults.isError && retryableRead(onlineResults.error);

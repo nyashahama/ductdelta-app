@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
 import { Linking } from 'react-native';
 
@@ -319,6 +319,28 @@ async function searchLongLibrary() {
   await fireEvent.changeText(screen.getByTestId('library-search'), 'fan');
   return () => view.rerender(library());
 }
+
+it('keeps a refused page out of a late search response and shows the other matches', async () => {
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  await mockCache.putMeta('owner_user_id', 'tech');
+  const pending = Promise.withResolvers<LibrarySearch>();
+  mockSearch.mockReturnValueOnce(pending.promise);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}><LibraryContent /></QueryClientProvider>);
+  const lookup = screen.getByTestId('library-search');
+  await fireEvent.changeText(lookup, 'fan');
+  await waitFor(() => expect(mockSearch).toHaveBeenCalledTimes(1));
+  await mockCache.forgetPage('withdrawn');
+  const code = {
+    id: 'blocked', document_id: 'manual', document_title: 'AR-48', page_number: 2, page_id: 'withdrawn',
+    code: 'E7', meaning: 'Fan stopped', probable_causes: [],
+  };
+  const allowed = { ...code, id: 'other', page_id: 'other', page_number: 1, code: 'E5' };
+  pending.resolve({ hits: [], parts: [], fault_codes: [code, allowed] });
+  expect(await screen.findByRole('button', { name: /^Fault code E5/ })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /^Fault code E7/ })).toBeNull();
+  expect(screen.getByText('1 match')).toBeVisible();
+});
 
 it('keeps a refused manual search hidden through signal loss until the same search succeeds', async () => {
   const refresh = await searchLongLibrary();

@@ -53,7 +53,7 @@ function containsText(term: string): string {
 }
 
 export class Cache {
-  private readonly activeDownloads = new Set<Set<string>>();
+  private readonly activeManualReads = new Set<Set<string>>();
 
   constructor(private readonly store: LocalStore, readonly userId: string | null, readonly refusals?: RefusalLog) {}
 
@@ -372,15 +372,15 @@ export class Cache {
     return this.store.write(async db => await ownsData(db, this.userId) ? savedAssets(db, term) : null);
   }
 
-  /** Remember a page refusal only for downloads already under way. A new
+  /** Track refusals for searches and downloads already under way. A new
    * request can bring back a page the server makes available again. */
-  async trackPageRefusals<T>(download: (refused: ReadonlySet<string>) => Promise<T>): Promise<T> {
+  async trackPageRefusals<T>(read: (refused: ReadonlySet<string>) => Promise<T>): Promise<T> {
     const refused = new Set<string>();
-    this.activeDownloads.add(refused);
+    this.activeManualReads.add(refused);
     try {
-      return await download(refused);
+      return await read(refused);
     } finally {
-      this.activeDownloads.delete(refused);
+      this.activeManualReads.delete(refused);
     }
   }
 
@@ -526,7 +526,7 @@ export class Cache {
   /** A missing or denied source cannot stay in offline results or codes
    * even when more than one model referenced it. Keep unrelated pages. */
   async forgetPage(id: string): Promise<string[]> {
-    for (const refused of this.activeDownloads) refused.add(id);
+    for (const refused of this.activeManualReads) refused.add(id);
     return this.removeSaved(['page', id], () => this.store.transaction(async db => {
       if (!await ownsData(db, this.userId)) return [];
       await db.runAsync('DELETE FROM cached_fault_codes WHERE page_id = ?', [id]);

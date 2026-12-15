@@ -1537,7 +1537,9 @@ scan, parts and fault-code links. A manual download already in progress
 must leave out the refused page and references, even if the response
 arrives later. Keep the remaining pages available. Mark the download
 incomplete and let the technician request a fresh copy. A new response
-can restore an authorized page. Keep Done reading in reach at all text sizes.
+can restore an authorized page. Remove its old matches from open searches
+and late results too, keeping other matches in order. Keep Done reading
+in reach at all text sizes.
 
 If the assistant stops, keep the session open. For a unit with a matching
 manual, show its saved fault codes with links to the source pages and a
