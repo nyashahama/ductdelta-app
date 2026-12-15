@@ -1,6 +1,8 @@
 export const mutationText = {
   feedback: 'Feedback on a step',
   voiceAnswer: 'Voice answer',
+  length: 'Length',
+  underOneSecond: 'Less than a second',
   step: 'Diagnosis step',
   reopenedRepair: 'This job was reopened after another repair.',
   alreadyClosed: 'This job was already closed.',

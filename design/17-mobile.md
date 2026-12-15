@@ -590,7 +590,11 @@ stateDiagram-v2
      in a readable card so the lead can resolve it on site or in `/admin`. Fields are
      labelled in words; identifiers, versions and blank values are omitted, times are
      formatted, and the server's message is shown without its machine code.
-     Show an evidence description instead of a storage path. Keep readings
+     Describe evidence as a visit photo, step photo, voice note or voice
+     answer. Keep storage paths private. Show a recording's length in minutes
+     and seconds in the queue, review and discard sheet. Round to the nearest
+     second, identify clips under one second and omit invalid lengths.
+     Keep readings
      with their original unit and preserve free text and part numbers exactly.
      Keep the details control in place when opening the card. Place the full
      value below its label so a lead can read it on a narrow phone.

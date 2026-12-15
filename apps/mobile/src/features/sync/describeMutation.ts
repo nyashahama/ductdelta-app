@@ -1,6 +1,6 @@
 import { AssetSchema, JobSchema, QuantitySchema, RepairConflictSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
-import { commonText, errorText, mutationText, syncText } from '@/messages';
+import { captureText, commonText, errorText, mutationText, syncText } from '@/messages';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { abandonReasonLabels, feedbackReasonLabels, jobStatusLook, quantityText, skipReasonLabels } from '@/ui/format';
 
@@ -44,15 +44,26 @@ const eventTitles: Record<string, string> = {
   feedback: mutationText.feedback,
   note: commonText.note,
   photo: commonText.photo,
-  audio: mutationText.voiceAnswer,
   resumed: commonText.resumeDiagnosis,
 };
+
+function recordingLength(ms: unknown) {
+  if (typeof ms !== 'number' || !Number.isInteger(ms) || ms <= 0 || ms > 120_000) return null;
+  if (ms < 1000) return mutationText.underOneSecond;
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return [minutes && errorText.minutes(minutes), remainder && errorText.seconds(remainder)].filter(Boolean).join(' ');
+}
 
 function eventLabel(body: Record<string, unknown>): MutationLabel {
   const kind = text(body.kind) ?? '';
   const payload = record(body.payload);
   let detail: string | null = null;
-  if (kind === 'audio' && !payload.for_card_seq) return { title: commonText.voiceNote, detail };
+  if (kind === 'audio') {
+    const title = payload.for_card_seq ? mutationText.voiceAnswer : commonText.voiceNote;
+    return { title, detail: recordingLength(payload.duration_ms) };
+  }
   if (kind === 'reading') {
     const quantity = QuantitySchema.safeParse(payload.quantity);
     detail = quantity.success ? quantityText(quantity.data) : null;
@@ -253,6 +264,7 @@ const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
  */
 export function readableFields(value: unknown, formatTime: (iso: string) => string): [string, string][] {
   const out: [string, string][] = [];
+  const body = record(value);
   const walk = (inner: unknown, path: string[]) => {
     if (inner === null || inner === undefined) {
       return;
@@ -267,6 +279,12 @@ export function readableFields(value: unknown, formatTime: (iso: string) => stri
         if (metadata.has(name) || name.endsWith('_id') || name.endsWith('_ids')) continue;
         if (name === 'payload') {
           walk(item, path);
+        } else if (!path.length && name === 'kind' && (item === 'audio' || item === 'photo')) {
+          const photo = record(body.payload).for_card_seq ? captureText.stepPhoto : captureText.visitPhoto;
+          out.push([mutationText.evidence, item === 'audio' ? eventLabel(body).title : photo]);
+        } else if (!path.length && name === 'duration_ms' && body.kind === 'audio') {
+          const length = recordingLength(item);
+          if (length) out.push([mutationText.length, length]);
         } else if (name === 'photo_keys' && Array.isArray(item)) {
           if (item.length) out.push([mutationText.photos, String(item.length)]);
         } else if (name.endsWith('_key')) {

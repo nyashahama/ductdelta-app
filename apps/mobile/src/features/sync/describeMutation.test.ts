@@ -227,14 +227,36 @@ describe('readableFields', () => {
     ]);
   });
 
-  it.each(['photo', 'audio'])('describes refused %s evidence without internal references', kind => {
+  it.each([
+    ['photo', 5, 'Step photo'], ['photo', undefined, 'Visit photo'],
+    ['audio', 5, 'Voice answer'], ['audio', undefined, 'Voice note'],
+  ] as const)('describes refused %s evidence for step %s without internal references', (kind, step, title) => {
     for (const key of ['local://ref', 't/example/uploads/object.jpeg']) {
       const fields = readableFields({
-        kind, id: '0190a6e4-0000-7000-8000-000000000001', payload: { v: 1, key, for_card_seq: 5 },
+        kind, id: '0190a6e4-0000-7000-8000-000000000001', payload: { v: 1, key, for_card_seq: step },
         client_created_at: '2026-12-11T14:41:15Z',
       }, at);
-      expect(fields).toEqual([['Kind', kind], ['Recorded', 'at 2026-12-11']]);
+      expect(fields).toEqual([['Evidence', title], ['Recorded', 'at 2026-12-11']]);
     }
+  });
+
+  it.each([
+    [396, 'Less than a second'], [1064, '1 second'], [4855, '5 seconds'],
+    [59970, '1 minute'], [61470, '1 minute 1 second'], [93000, '1 minute 33 seconds'], [120000, '2 minutes'],
+  ] as const)('identifies a %i ms clip before retry and in its details', (ms, duration) => {
+    const body = { kind: 'audio', payload: { for_card_seq: 4, key: 'local://mic', duration_ms: ms } };
+    const change = row({ path: '/v1/sessions/s1/events', body_json: JSON.stringify(body) });
+    expect(describeMutation(change)).toEqual({ title: 'Voice answer', detail: duration });
+    expect(readableFields(body, at)).toEqual([['Evidence', 'Voice answer'], ['Length', duration]]);
+  });
+
+  it('omits invalid lengths and leaves typed numbers alone', () => {
+    for (const duration_ms of [null, '4855', -100, 0, 10.2, 120001]) {
+      const body = { kind: 'audio', payload: { key: 'local://mic', duration_ms } };
+      expect(readableFields(body, at)).toEqual([['Evidence', 'Voice note']]);
+      expect(describeMutation(row({ path: '/v1/sessions/s1/events', body_json: JSON.stringify(body) })).detail).toBeNull();
+    }
+    expect(readableFields({ text: '4855 ms' }, at)).toEqual([['Text', '4855 ms']]);
   });
 
   it('describes a saved nameplate on a rejected unit without displaying its storage path', () => {

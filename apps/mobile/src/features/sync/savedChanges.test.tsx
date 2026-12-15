@@ -636,6 +636,26 @@ it('identifies the visit on waiting and refused evidence through review and disc
   expect(screen.getByTestId('confirm-discard')).toBeEnabled();
 });
 
+it('shows a voice note length from the queue through discard without exposing the upload', async () => {
+  const clip = { ...visitShot, id: 'clip', body_json: JSON.stringify({
+    id: 'clip', kind: 'audio', payload: { key: 'local://recording', duration_ms: 4855 },
+  }) };
+  mockRows.mockReturnValue({ rows: [clip], loaded: true, failed: false });
+  mockVisits.mockResolvedValue([assignedJob]);
+  const client = testClient();
+  const view = await render(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  const row = await screen.findByRole('button', { name: 'Voice note, West Laundry · S/N AC-7, 5 seconds' });
+  await fireEvent.press(row);
+  await view.rerender(<QueryClientProvider client={client}><Attention /></QueryClientProvider>);
+  const card = within(screen.getByTestId('attention-clip'));
+  expect(await card.findByText('5 seconds')).toBeVisible();
+  await fireEvent.press(card.getByText('Show details'));
+  expect(card.getByText('Length')).toBeVisible();
+  expect(card.queryByText(/duration ms|4855|local:|^audio$/i)).toBeNull();
+  await fireEvent.press(card.getByTestId('attention-discard'));
+  expect(within(screen.getByTestId('discard-preview')).getByText('5 seconds')).toBeVisible();
+});
+
 it('leaves the visit unnamed for mismatches, access refusals and other assignments', async () => {
   const denied = { ...visitShot, id: 'denied', last_status_code: 403, last_error: 'forbidden: No access',
     body_json: JSON.stringify({ id: 'denied', kind: 'photo' }) };

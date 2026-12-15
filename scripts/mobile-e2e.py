@@ -495,6 +495,12 @@ def recover_expired_visit_photo(page):
     shot(page, "10db-review-zoom")
     page.get_by_role("button", name="Close photo", exact=True).click()
     expect(retry).to_be_in_viewport(ratio=0.99)
+    details = card.get_by_test_id("attention-details")
+    details.click()
+    expect(card.get_by_text("Evidence", exact=True)).to_be_visible(timeout=WAIT)
+    expect(card.get_by_text("Visit photo", exact=True)).to_be_visible()
+    expect(card).not_to_contain_text(original)
+    details.click()
     page.context.set_offline(False)
     expect(retry).to_be_enabled(timeout=WAIT)
     with page.expect_response(sync_reply, timeout=WAIT) as replay:
