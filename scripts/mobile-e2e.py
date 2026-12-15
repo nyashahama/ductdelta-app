@@ -925,6 +925,19 @@ def manual_visit(page, context):
     return job["asset_id"]
 
 
+def sync_reply(response):
+    # A one-second limit has no mutation results. The phone must retry the
+    # original batch itself, within the same deadline as a normal save.
+    return response.url == base + "/v1/sync" and not (
+        response.status == 429 and response.headers.get("retry-after") == "1"
+    )
+
+
+def sync_results(response):
+    assert response.ok, ("sync failed", response.status, response.headers.get("retry-after"))
+    return response.json()["results"]
+
+
 def review_duplicate_unit(page, context):
     step("recover a held manual report when another device registers the same serial")
     page.goto(base + "/")
@@ -936,9 +949,17 @@ def review_duplicate_unit(page, context):
     page.get_by_test_id("site-address").fill("2 Bay Drive")
     page.get_by_test_id("add-site").click()
     page.get_by_test_id("reported-fault").fill("Poor airflow in office")
-    with page.expect_response(base + "/v1/sync", timeout=WAIT) as created:
-        page.get_by_test_id("create-job").click()
-    assert created.value.json()["results"][0]["status"] == 201
+    # Exercise a refused batch even on a slow runner with ample quota.
+    sync_url = base + "/v1/sync"
+    page.route(sync_url, lambda route: route.fulfill(
+        status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"},
+    ), times=1)
+    with page.expect_response(sync_reply, timeout=WAIT) as created:
+        with page.expect_response(sync_url, timeout=WAIT) as limited:
+            page.get_by_test_id("create-job").click()
+    assert limited.value.status == 429
+    assert created.value.request.post_data_json == limited.value.request.post_data_json
+    assert sync_results(created.value)[0]["status"] == 201
     primary = page.get_by_test_id("job-primary")
     expect(primary).to_be_visible(timeout=WAIT)
     job_id = page.url.split("/job/")[-1].split("?")[0]
@@ -977,9 +998,9 @@ def review_duplicate_unit(page, context):
         "id": "01999724-7596-7707-8a20-fd53f31d5856", "site_id": site["id"], "manufacturer_text": "AURORA",
         "model_text": "AR-45", "serial": serial, "voltage": "208 V",
     })
-    with page.expect_response(base + "/v1/sync", timeout=WAIT) as replay:
+    with page.expect_response(sync_reply, timeout=WAIT) as replay:
         context.set_offline(False)
-    results = replay.value.json()["results"]
+    results = sync_results(replay.value)
     assert [result["status"] for result in results] == [201, 409, 424, 424]
     assert results[1]["problem"]["current"]["id"] == unit["id"]
     profile.click()
@@ -1016,11 +1037,11 @@ def review_duplicate_unit(page, context):
     expect(use).to_have_count(0)
     context.set_offline(False)
     expect(use).to_be_visible(timeout=WAIT)
-    with page.expect_response(base + "/v1/sync", timeout=WAIT) as selection:
+    with page.expect_response(sync_reply, timeout=WAIT) as selection:
         use.click()
     changes = selection.value.request.post_data_json["mutations"]
     assert len(changes) == 1 and changes[0]["path"] == path and changes[0]["body"] == {"asset_id": unit["id"]}
-    assert selection.value.json()["results"][0]["status"] == 200
+    assert sync_results(selection.value)[0]["status"] == 200
     _, job = api("GET", path, token)
     assert job["asset_id"] == unit["id"] and job["status"] == "open" and not job.get("fix_record_id")
     expect(primary).to_contain_text("Resume repair draft", timeout=WAIT)
@@ -1104,9 +1125,9 @@ def review_immediate_refusal(page, token, job, replacement):
     page.get_by_test_id("fix-root-cause").fill("Loose mount")
     page.get_by_test_id("fix-action").fill("Secured bracket")
     api("PATCH", path, token, {"asset_id": replacement}, {"If-Match": f'"{job["version"]}"'})
-    with page.expect_response(base + "/v1/sync", timeout=WAIT) as sent:
+    with page.expect_response(sync_reply, timeout=WAIT) as sent:
         page.get_by_test_id("submit-fix").click()
-    assert [r["status"] for r in sent.value.json()["results"]] == [409]
+    assert [r["status"] for r in sync_results(sent.value)] == [409]
     receipt = page.get_by_test_id("fix-done")
     expect(receipt).to_contain_text("Report needs review", timeout=WAIT)
     expect(receipt).to_contain_text("S/N AC2291047")
