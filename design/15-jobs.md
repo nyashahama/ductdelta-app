@@ -100,8 +100,9 @@ run, empty lines skipped, max 50,000 data rows, max 10 KB per row.
 |---|---|---|
 | `sites` | `external_ref*`, `name*` (1..200), `address` (≤ 500) | Upsert on `(tenant_id, external_ref)` |
 | `assets` | `external_ref*`, `site_external_ref*`, `manufacturer*` (1..100), `model*` (1..100), `serial` (≤ 100), `refrigerant` (`^R-?[0-9A-Z]+$`), `installed_on` (`YYYY-MM-DD`) | `site_external_ref` must exist in `sites`; auto-matches `equipment_models.model_pattern` with the same rule as nameplate matching (anchored, longest pattern wins); upsert on `(tenant_id, external_ref)`; rejects serial clash against a different asset |
-| `jobs` | `external_ref*`, `asset_external_ref*`, `opened_at*` (RFC 3339 or `YYYY-MM-DD` in tenant TZ), `closed_at` (optional, ≥ `opened_at`), `reported_fault` (≤ 2000), `resolution_notes` (≤ 4000) | `asset_external_ref` must exist in `assets`; `source = 'import'`; if `closed_at` set then `status = 'closed'`, else `status = 'open'`; upsert on `(tenant_id, external_ref)` |
+| `jobs` | `external_ref*`, `asset_external_ref*`, `opened_at*` (RFC 3339 or `YYYY-MM-DD` in tenant TZ), `closed_at` (optional, ≥ `opened_at`), `reported_fault` (≤ 2000), `resolution_notes` (≤ 4000), `assigned_email` | `asset_external_ref` must exist in `assets`; `source = 'import'`; if `closed_at` set then `status = 'closed'`, else `status = 'open'`; upsert on `(tenant_id, external_ref)` |
 
+- **Dispatch.** Open work orders require a reported fault, an active company member’s email and no resolution. A supplied email is matched without case differences, in the importing company only. Closed history may omit the email and preserves an existing assignment. The importer cannot change a unit, replace an existing assignee, reopen a job or overwrite recorded field work. Resolve a conflict from the work order.
 - **Batching:** `apply` mode commits in batches of 500 valid rows; the uploaded file must have a completed dry run of the same kind before apply. Re-importing an
   unchanged file reports `rows_created = 0, rows_updated = 0` (comparing values before
   updating so `version` does not churn on no-op re-imports). Each committed batch records its progress and rejected rows so a worker retry resumes from the last commit.
@@ -109,8 +110,8 @@ run, empty lines skipped, max 50,000 data rows, max 10 KB per row.
 - **File identity:** The first full dry-run download records the SHA-256 of the original CSV before processing rows. Each apply request takes its expected digest from the latest completed dry run of that upload and import kind. Every worker attempt checks the full file before it resumes a batch. A changed source fails the import and keeps the counts for batches already committed. To import a corrected CSV, upload it under a new key and run a fresh preview. Migration 87 preserves older previews with a client checksum that the previous worker verified. Older previews without one need a fresh dry run.
 - **Error report:** if `rows_rejected > 0`, worker writes
   `t/{tenant_id}/imports/{import_id}_errors.csv` containing `row_number`, all original
-  columns verbatim, and an appended `error` column with plain-English reasons; exposed as
-  `Import.error_report_url` (10-minute presigned GET URL).
+  columns and an appended `error` column with plain-English reasons; exposed as
+  `Import.error_report_url` (10-minute presigned GET URL). Spreadsheet formula prefixes are escaped with an apostrophe in downloaded cells only. Correct the original file and run a fresh preview.
 
 ## 5. Tenant export archive specification (UC16, `run_export`)
 

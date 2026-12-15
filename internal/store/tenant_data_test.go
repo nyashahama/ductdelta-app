@@ -232,6 +232,52 @@ func TestTenantDataHTTP(t *testing.T) {
 		t.Fatalf("tenant-zone historical job imported at %v, %v", opened, err)
 	}
 
+	tech := uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO users(id,tenant_id,email,name,role,active,deactivated_at) VALUES
+		($1,$2,'field@example.test','Field tech','tech',true,NULL),
+		(uuidv7(),$2,'former@example.test','Left','tech',false,now()),
+		(uuidv7(),$3,'outside@example.test','Other team','tech',true,NULL)`, tech, tenant, other)
+	techID, _ := domain.ParseUserID(tech)
+	day := func(id domain.UserID, want int) {
+		t.Helper()
+		list, err := app.NewField(store.NewField(pool)).Jobs(ctx, auth.Principal{TenantID: tenantID, UserID: id, Role: auth.Tech},
+			domain.JobFilter{View: domain.JobDay, Active: true, Limit: 10})
+		if err != nil || len(list) != want || want == 1 && (list[0].ExternalRef == nil || *list[0].ExternalRef != "WO-7" || list[0].Version != 1) {
+			t.Fatalf("technician day = %+v, %v, want %d", list, err, want)
+		}
+	}
+	const workHeader = "external_ref,asset_external_ref,opened_at,reported_fault,assigned_email\n"
+	_, work := importFile("jobs", workHeader+
+		"WO-7,asset-1,2026-06-01,No cooling,Field@example.test\n"+
+		"WO-8,asset-1,2026-06-01,=1+1,outside@example.test\n"+
+		"WO-9,asset-1,2026-06-01,No heat,former@example.test\n"+
+		"WO-10,asset-1,2026-06-01,No heat,\n"+
+		"WO-11,asset-1,2026-06-01,,field@example.test\n"+
+		"WO-7,asset-1,2026-06-01,Duplicate,field@example.test\n"+
+		"job-1,asset-1,2026-06-01,Do not reopen,field@example.test\n")
+	for _, step := range []struct {
+		mode             string
+		created, visible int
+	}{{"dry_run", 1, 0}, {"apply", 1, 1}, {"apply", 0, 1}} {
+		got := work(step.mode)
+		if *got.RowsCreated != step.created || *got.RowsUpdated != 0 || *got.RowsRejected != 6 {
+			t.Fatalf("work %s created %d updated %d rejected %d", step.mode, *got.RowsCreated, *got.RowsUpdated, *got.RowsRejected)
+		}
+		rejected := string(objects.contents("t/" + tenant + "/imports/" + got.ID.String() + "_errors.csv"))
+		if strings.Contains(rejected, ",=1+1,") || !strings.Contains(rejected, "'=1+1") || strings.Count(rejected, "active team member") != 2 {
+			t.Fatalf("rejected work orders = %q", rejected)
+		}
+		day(techID, step.visible)
+		day(userID, 0)
+	}
+	_, overwrite := importFile("jobs", workHeader+"WO-7,asset-1,2026-06-01,Duplicate,admin@example.test\n")
+	for _, mode := range []string{"dry_run", "apply"} {
+		if got := overwrite(mode); *got.RowsRejected != 1 {
+			t.Fatalf("existing dispatch changed by %s", mode)
+		}
+		day(techID, 1)
+	}
+
 	runSQL(t, ctx, owner, `UPDATE sites SET create_fingerprint=decode(repeat('ab',32),'hex') WHERE tenant_id=$1`, tenant)
 	runSQL(t, ctx, owner, `INSERT INTO manufacturers(name) VALUES('Export Synthetic')`)
 	runSQL(t, ctx, owner, `INSERT INTO equipment_models(manufacturer_id,family,model_pattern,kind,contributed_by)

@@ -60,6 +60,7 @@ type ImportRow struct {
 	Number                                                                                                                               int
 	Fields                                                                                                                               []string
 	ExternalRef, Name, Address, SiteRef, Manufacturer, Model, Serial, Refrigerant, InstalledOn, AssetRef, ReportedFault, ResolutionNotes string
+	AssignedEmail                                                                                                                        string
 	OpenedAt, ClosedAt                                                                                                                   *time.Time
 	Error                                                                                                                                string
 }

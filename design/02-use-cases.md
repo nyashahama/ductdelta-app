@@ -149,17 +149,18 @@ Examples
 - Given the only admin tries to change their own role to lead, then the request is rejected with "A tenant needs at least one admin".
 - Given a tech is deactivated while signed in on two phones, then their next request on either phone returns 401.
 
-### UC12 Import assets and job history [R1]
+### UC12 Import sites, assets and work orders [R1]
 | | |
 |---|---|
 | Actor | Admin |
 | Inputs | CSV files in the formats in 08 §Files |
 | Rules | Dry run first: shows counts of rows to create, update and reject, with reasons. Rows are matched on `external_ref`; re-importing the same file changes nothing |
-| Result | Assets, sites and closed historical jobs created; history visible on assets and used for callback labelling |
+| Result | Open jobs appear on the assigned technician’s Day screen. Closed jobs appear in asset history for review |
 | Failure | Rejected rows downloadable as a CSV with an error column; valid rows still import |
 
 Examples
 - Given `assets.csv` with 120 valid rows and 3 rows missing `site_external_ref`, when run as a dry run, then the result shows 120 to create and 3 rejected with reasons, and nothing is written.
+- Given an open work order for a known asset and active teammate, only that person receives it in their own queue after apply. A missing, inactive or other-company assignment is rejected.
 - Given the same file applied twice, then the second run reports 0 created, 0 updated.
 - Given `jobs.csv` history for imported assets, then those jobs appear in asset history (UC17) and are used by the labeller (UC10).
 

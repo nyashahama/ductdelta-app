@@ -28,7 +28,7 @@ const csvBatchSize = 500
 var importColumns = map[string][]string{
 	"sites":  {"external_ref", "name", "address"},
 	"assets": {"external_ref", "site_external_ref", "manufacturer", "model", "serial", "refrigerant", "installed_on"},
-	"jobs":   {"external_ref", "asset_external_ref", "opened_at", "closed_at", "reported_fault", "resolution_notes"},
+	"jobs":   {"external_ref", "asset_external_ref", "opened_at", "closed_at", "reported_fault", "resolution_notes", "assigned_email"},
 }
 var requiredImportColumns = map[string]int{"sites": 2, "assets": 4, "jobs": 3}
 var refrigerantCode = regexp.MustCompile(`^R-?[0-9A-Z]+$`)
@@ -275,10 +275,13 @@ func parseImportRow(kind string, row domain.ImportRow, columns map[string]int, z
 		}
 	case "jobs":
 		row.AssetRef, row.ReportedFault, row.ResolutionNotes = value("asset_external_ref"), value("reported_fault"), value("resolution_notes")
+		row.AssignedEmail = value("assigned_email")
 		row.OpenedAt, row.ClosedAt = importTime(value("opened_at"), zone), importTime(value("closed_at"), zone)
 		if row.AssetRef == "" || row.OpenedAt == nil || value("closed_at") != "" && row.ClosedAt == nil ||
 			row.ClosedAt != nil && row.ClosedAt.Before(*row.OpenedAt) || !size(row.ReportedFault, 2000) || !size(row.ResolutionNotes, 4000) {
 			row.Error = "Provide an asset reference, a valid opening date and a closing date at or after it. Limit fault and resolution text to 2000 and 4000 characters."
+		} else if row.ClosedAt == nil && (row.AssignedEmail == "" || row.ReportedFault == "" || row.ResolutionNotes != "") {
+			row.Error = "Open work orders need assigned_email and reported_fault. Leave resolution_notes blank."
 		}
 	}
 	return row
@@ -309,7 +312,7 @@ func (s *TenantDataWorker) importErrorReport(ctx context.Context, job domain.Imp
 		cells := make([]string, len(header)+2)
 		cells[0], cells[len(cells)-1] = strconv.Itoa(row), reason
 		copy(cells[1:len(cells)-1], fields)
-		return writer.Write(cells)
+		return writeSpreadsheetRow(writer, cells)
 	})
 	if err != nil {
 		return err
@@ -322,4 +325,17 @@ func (s *TenantDataWorker) importErrorReport(ctx context.Context, job domain.Imp
 		return err
 	}
 	return s.objects.UploadStream(ctx, key, "text/csv", file)
+}
+
+// CSV quoting protects separators, but spreadsheets may still evaluate a
+// leading formula. This applies only to downloads, never the stored record.
+func writeSpreadsheetRow(writer *csv.Writer, cells []string) error {
+	for i, cell := range cells {
+		first, _ := utf8.DecodeRuneInString(strings.TrimSpace(cell))
+		if strings.ContainsRune("=+-@＝＋－＠", first) || strings.HasPrefix(cell, "\t") ||
+			strings.HasPrefix(cell, "\r") || strings.HasPrefix(cell, "\n") {
+			cells[i] = "'" + cell
+		}
+	}
+	return writer.Write(cells)
 }

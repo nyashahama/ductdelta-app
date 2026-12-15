@@ -281,8 +281,13 @@ CSV formats (R1):
 ```
 sites.csv:  external_ref,name,address
 assets.csv: external_ref,site_external_ref,manufacturer,model,serial,refrigerant,installed_on
-jobs.csv:   external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes
+jobs.csv:   external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes,assigned_email
 ```
+
+For an open work order leave `closed_at` and `resolution_notes` empty. Supply
+the fault and the email of an active company member. Closed history can omit
+`assigned_email`. Import sites first, then assets, then work orders. Keep the
+same reference for each record on later runs. See [import rules](15-jobs.md#4-csv-import-specification-uc12-run_import).
 
 ## External integrations
 

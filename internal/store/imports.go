@@ -256,21 +256,35 @@ func importJobRow(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row do
 	if err != nil {
 		return "", err
 	}
+	var assignee *string
+	if row.AssignedEmail != "" {
+		err := tx.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND active FOR SHARE`, row.AssignedEmail).Scan(&assignee)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", importRowProblem("Enter the email of an active team member in assigned_email.")
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 	status := "open"
 	if row.ClosedAt != nil {
 		status = "closed"
 	}
-	var id, source string
+	var id, source, previousStatus, previousAsset string
+	var previousAssignee *string
 	var changed, used bool
-	err = tx.QueryRow(ctx, `SELECT j.id::text,j.source,(j.asset_id,j.status,j.opened_at,j.closed_at,j.reported_fault,j.resolution_notes)
-		IS DISTINCT FROM ($2::uuid,$3::text,$4::timestamptz,$5::timestamptz,$6::text,$7::text),
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.source,j.status,coalesce(j.asset_id::text,''),j.assigned_to::text,
+		(j.status,j.opened_at,j.closed_at,j.reported_fault,j.resolution_notes,j.assigned_to)
+		IS DISTINCT FROM ($2::text,$3::timestamptz,$4::timestamptz,$5::text,$6::text,coalesce($7::uuid,j.assigned_to)),
 		EXISTS(SELECT FROM sessions WHERE job_id=j.id) OR EXISTS(SELECT FROM fix_records WHERE job_id=j.id)
-		FROM jobs j WHERE j.external_ref=$1 FOR UPDATE`, row.ExternalRef, asset, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes)).Scan(&id, &source, &changed, &used)
+		FROM jobs j WHERE j.external_ref=$1 FOR UPDATE`, row.ExternalRef, status, row.OpenedAt, row.ClosedAt,
+		optionalString(row.ReportedFault), optionalString(row.ResolutionNotes), assignee).
+		Scan(&id, &source, &previousStatus, &previousAsset, &previousAssignee, &changed, &used)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		if apply {
-			_, err = tx.Exec(ctx, `INSERT INTO jobs(id,tenant_id,asset_id,external_ref,source,status,opened_at,closed_at,reported_fault,resolution_notes)
-				VALUES(uuidv7(),$1,$2,$3,'import',$4,$5,$6,$7,$8)`, tenant.String(), asset, row.ExternalRef, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes))
+			_, err = tx.Exec(ctx, `INSERT INTO jobs(id,tenant_id,asset_id,external_ref,source,status,opened_at,closed_at,reported_fault,resolution_notes,assigned_to)
+				VALUES(uuidv7(),$1,$2,$3,'import',$4,$5,$6,$7,$8,$9)`, tenant.String(), asset, row.ExternalRef, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes), assignee)
 			if err != nil {
 				return "", err
 			}
@@ -278,14 +292,18 @@ func importJobRow(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row do
 		return "created", nil
 	case err != nil:
 		return "", err
+	case previousAsset != asset || (previousAssignee != nil && assignee != nil && *previousAssignee != *assignee):
+		return "", importRowProblem("This reference belongs to another unit or person. Check the existing work order before changing its assignment.")
 	case !changed:
 		return "", nil
-	case used || source != "import":
+	case used || source != "import" || previousStatus == "in_progress" || previousStatus == "cancelled":
 		return "", importRowProblem("This job already has work recorded in DuctDelta.")
+	case previousStatus == "closed" && status == "open":
+		return "", importRowProblem("This work order is closed. Reopen it with a lead or use a new reference for a separate visit.")
 	}
 	if apply {
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET asset_id=$2,status=$3,opened_at=$4,closed_at=$5,reported_fault=$6,resolution_notes=$7 WHERE id=$1`,
-			id, asset, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes)); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET assigned_to=coalesce($2,assigned_to),status=$3,opened_at=$4,closed_at=$5,reported_fault=$6,resolution_notes=$7 WHERE id=$1`,
+			id, assignee, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes)); err != nil {
 			return "", err
 		}
 	}
