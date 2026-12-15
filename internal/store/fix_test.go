@@ -256,3 +256,87 @@ func TestManualRepairRequiresTheUnitReviewedOnThePhone(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyCurrentHeldRepairCanSupportDiagnosis(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil || job.AssetID == nil {
+		t.Fatal("missing unit", err)
+	}
+	tenant := f.tech.TenantID
+	var ids []domain.FixRecordID
+	closeVisit := func(cause string) domain.FixRecordID {
+		t.Helper()
+		fix, _ := domain.ParseFixRecordID(uuidText(t, ctx, f.owner))
+		count := len(ids)
+		_, _, err := f.app.CloseFix(ctx, f.tech, domain.FixClose{JobID: id, ExpectedFixCount: &count, Fix: domain.FixInput{ID: fix, RootCause: cause, Action: "Replaced part"}}, "close")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, fix)
+		return fix
+	}
+	check := func(want domain.FixRecordID) {
+		t.Helper()
+		found, err := f.sessions.BrainFixes(ctx, tenant, nil, *job.AssetID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := f.sessions.BrainFixByIDs(ctx, tenant, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, result := range [][]store.BrainFix{found, reloaded} {
+			if want == (domain.FixRecordID{}) {
+				if len(result) != 0 {
+					t.Errorf("untrusted fix in sources: %+v", result)
+				}
+			} else if len(result) != 1 || result[0].ID != want {
+				t.Errorf("wrong fix in sources: %+v", result)
+			} else {
+				_, meta := result[0].Source()
+				if meta.Text != result[0].RootCause+"\nReplaced part\n"+result[0].Symptom {
+					t.Errorf("missing repair evidence: %+v", meta)
+				}
+			}
+		}
+		history, err := f.sessions.BrainHistory(ctx, tenant, *job.AssetID)
+		if err != nil || len(history) != 1 {
+			t.Fatalf("history = %+v, %v", history, err)
+		}
+		h := history[0]
+		if want == (domain.FixRecordID{}) {
+			if h.FixID != nil || h.Action != "" || h.RootCause != "" {
+				t.Errorf("untrusted repair in history: %+v", h)
+			}
+		} else if h.FixID == nil || *h.FixID != want {
+			t.Errorf("wrong repair in history: %+v", h)
+		}
+	}
+	var none domain.FixRecordID
+	first := closeVisit("First cause")
+	check(none)
+	label := func(fix domain.FixRecordID, outcome string) {
+		runSQL(t, ctx, f.owner, "UPDATE fix_records SET outcome=$2,outcome_source='lead' WHERE id=$1", fix.String(), outcome)
+	}
+	label(first, "held")
+	check(first)
+	closed, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.ReopenJob(ctx, f.lead, domain.JobAction{ID: id, Version: closed.Version}, "Continue inspection", "reopen"); err != nil {
+		t.Fatal(err)
+	}
+	check(none)
+	second := closeVisit("Corrected cause")
+	check(none)
+	for _, outcome := range []string{"unknown", "callback"} {
+		label(second, outcome)
+		check(none)
+	}
+	label(second, "held")
+	check(second)
+}

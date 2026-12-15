@@ -72,7 +72,7 @@ func (r *LibraryRetrieval) Call(ctx context.Context, tenant domain.TenantID, uni
 		sources := map[domain.SourceRef]domain.SourceMeta{}
 		for _, job := range jobs {
 			if job.FixID != nil {
-				ref, meta := (store.BrainFix{ID: *job.FixID, ConfirmedAt: job.ConfirmedAt}).Source()
+				ref, meta := (store.BrainFix{ID: *job.FixID, ConfirmedAt: job.ConfirmedAt, RootCause: job.RootCause, Action: job.Action, Symptom: job.Symptom}).Source()
 				sources[ref] = meta
 			}
 		}

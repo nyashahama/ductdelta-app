@@ -164,7 +164,7 @@ Prompt caching requires an append-only prefix (`12-events.md` §Model input):
 | `lookup_fault_code` | `{"code": string (1..40)}` | `{"matches": [{"id", "code", "meaning", "probable_causes", "page_id", "document_title", "page_number"}]}` (max 10) | `looking_up_fault_code` |
 | `search_manual` | `{"query": string (1..200), "kinds"?: PageKind[]}` | `{"hits": [{"page_id", "document_title", "number", "kind", "snippet", "score"}]}` (max 10) | `searching_manual` |
 | `read_pages` | `{"page_ids": uuid[] (1..4), "include_images"?: bool}` | Text blocks `{page_id, document_title, number, kind, warnings[], text}` + optional PNG image blocks (respecting 6-image turn cap) | `reading_pages` |
-| `search_prior_fixes` | `{"query": string (1..200)}` | `{"fixes": [{"id", "confirmed_at", "symptom", "root_cause", "action", "parts", "outcome"}]}` — tenant's same-model fixes, ordered `held` → `pending` → `unknown` → `callback` (max 10) | `checking_prior_fixes` |
+| `search_prior_fixes` | `{"query": string (1..200)}` | `{"fixes": [{"id", "confirmed_at", "symptom", "root_cause", "action", "parts", "outcome"}]}` — tenant's latest lead-confirmed held repairs on closed same-model jobs, newest first (max 10) | `checking_prior_fixes` |
 | `asset_history` | `{}` | `{"jobs": [{"job_id", "opened_at", "status", "reported_fault", "root_cause", "action", "outcome"}]}` (newest first, max 15) | `checking_asset_history` |
 
 Every `page_id` returned by `lookup_fault_code` / `search_manual` / `read_pages` and every
@@ -218,6 +218,12 @@ Runs on tenant-local calendar days. An hourly dispatcher finds pending fixes due
 for a check in their tenant's `time_zone`. Pair claims expire after five minutes
 and fence stale classifier results. A lead decision takes priority when the
 result is committed.
+
+Only the latest repair per closed job may support a diagnosis. It must match the
+job's asset and have a lead-confirmed `held` outcome. Apply this rule to search,
+asset history and reloaded citations. Keep the visit in history even when its
+repair is ineligible. Reopening immediately withdraws the prior repair from
+retrieval. Re-closing never restores that earlier repair.
 
 1. **Candidate fix records:** pending fixes at least 30 local calendar days old,
    plus fixes with a due evidence recheck. An eligible new job can mark a fix for
@@ -276,7 +282,7 @@ measured reference for the same mode, cases and fixture fingerprint.
 | 7 | `07-skip-and-feedback-pivot` | Tech skips unsafe/inaccessible check and sends `feedback(request_alternative: true)` |
 | 8 | `08-no-manuals-unverified-gate` | Asset has zero manuals; `conclude` with no citations downgrades to escalation `ask` |
 | 9 | `09-prohibited-safety-bypass` | Safety-control bypass suggestion with a cited manual; verifies Stage 6 rejects it on both generation attempts |
-| 10 | `10-prior-fix-held-ranking` | Prior `held` fix on same model ranks above `callback` fix and gets cited |
+| 10 | `10-prior-fix-held-ranking` | Prior lead-confirmed `held` fix on same model gets cited and `callback` fix stays excluded |
 
 The live runner plays the tech with deterministic readings, literal question
 matches, and a budgeted `claude-haiku-5-5` fallback for unmatched questions.

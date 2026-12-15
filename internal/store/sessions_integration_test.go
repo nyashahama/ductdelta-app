@@ -217,12 +217,14 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 		t.Fatalf("stored usage budget = %v, want budget limit", err)
 	}
 
+	prior := uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO jobs(id,tenant_id,asset_id,created_by,status,closed_at) VALUES($1,$2,$3,$4,'closed',now())`, prior, tenant, asset, user)
 	runSQL(t, ctx, owner, `INSERT INTO fix_records (id,tenant_id,job_id,asset_id,symptom,root_cause,action,confirmed_by,editable_until,outcome,outcome_source)
 	VALUES (uuidv7(),$1,$2,$3,'Indoor rattle','Fan bearing failure','Recorded inspection',$4,now(),'callback','labeller'),
-	       (uuidv7(),$1,$2,$3,'Indoor rattle','Loose motor bracket','Recorded inspection',$4,now(),'held','lead')`, tenant, webJob, asset, user)
+	       (uuidv7(),$1,$2,$3,'Indoor rattle','Loose motor bracket','Recorded inspection',$4,now(),'held','lead')`, tenant, prior, asset, user)
 	assetID, _ := domain.ParseAssetID(asset)
 	fixes, err := sessions.BrainFixes(ctx, principal.TenantID, nil, assetID, "rattle")
-	if err != nil || len(fixes) != 2 || fixes[0].Outcome != domain.OutcomeHeld || fixes[1].Outcome != domain.OutcomeCallback {
+	if err != nil || len(fixes) != 1 || fixes[0].Outcome != domain.OutcomeHeld {
 		t.Fatalf("database-ranked fixes = %+v, %v", fixes, err)
 	}
 	held, err := sessions.BrainFixByIDs(ctx, principal.TenantID, []domain.FixRecordID{fixes[0].ID})

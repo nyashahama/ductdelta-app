@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"strings"
 
 	"github.com/nyashahama/ductdelta-app/internal/brain"
@@ -59,9 +58,10 @@ func (f *scenarioTools) Call(_ context.Context, _ domain.TenantID, _ brain.Conte
 	s := f.scenario
 	items := []evidence{}
 	if len(s.PriorFixes) > 0 {
-		fixes := append([]priorFix{}, s.PriorFixes...)
-		sort.SliceStable(fixes, func(i, j int) bool { return fixes[i].Outcome == "held" && fixes[j].Outcome != "held" })
-		for _, fix := range fixes {
+		for _, fix := range s.PriorFixes {
+			if fix.Outcome != "held" {
+				continue
+			}
 			items = append(items, evidence{ID: fix.ID, Source: domain.SourceFixRecord, Cause: fix.Cause})
 		}
 	} else {
