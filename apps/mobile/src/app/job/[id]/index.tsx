@@ -24,7 +24,8 @@ import { assetText, commonText, draftText, jobText, statusText, syncText } from 
 import { ReviewChanged, reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
-import { Photo } from '@/ui/Photo';
+import { ManualCoverage } from '@/features/jobs/ManualCoverage';
+import { ManualHelp } from '@/features/library/ManualHelp';
 import { equipmentName, jobStatusLook, sessionStatusLabel, visitHeading } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -251,13 +252,12 @@ export default function JobDetailScreen() {
       >
         <SyncBanner refusedReport={view.refusedReport} refusedCancellation={view.refusedCancellation} savedCopy={savedCopy} />
         <View style={[styles.hero, compact && styles.compact]}>
-          <Photo kind={hasUnit ? 'unit' : 'site'} backdrop style={StyleSheet.absoluteFill} />
-          <View style={styles.scrim} />
           <View style={[styles.head, tight && styles.tightHead]}>
             <View style={styles.kicker}>
               <Tag label={status.label} tone={status.tone} icon={status.icon} />
               {showSaved ? <Tag label={online ? syncText.savedOnPhone : syncText.waitingToSend} tone="dark" icon="cloud-upload-outline" /> : null}
-              {job.external_ref ? <Text variant="kicker" tone="inverse">{jobText.shortOrder(job.external_ref)}</Text> : null}
+              {job.assigned_to && actions.mine ? <Text variant="footnote" tone="inverse">{jobText.ownJob}</Text> : null}
+              {job.external_ref ? <Text selectable variant="smallStrong" tone="inverse" style={styles.number}>{commonText.workOrder(job.external_ref)}</Text> : null}
             </View>
             <Text variant={headingSize} accessibilityRole="header" tone="inverse">
               {heading}
@@ -304,7 +304,9 @@ export default function JobDetailScreen() {
             <ListRow icon="layers-outline" title={commonText.equipment} subtitle={unitName} onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })} />
             <Divider />
             {asset.refrigerant || asset.voltage ? <ListRow title={commonText.nameplate} subtitle={[asset.refrigerant, asset.voltage].filter(Boolean).join(' · ')} /> : null}
-            <ListRow title={commonText.serviceManual} icon="book-open-variant" subtitle={asset.has_manuals ? commonText.onFile : jobText.noMatchingManual} onPress={asset.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId: id } }) : undefined} />
+            {asset.has_manuals && asset.equipment_model_id
+              ? <ManualCoverage model={asset.equipment_model_id} id={asset.id} jobId={id} />
+              : <ManualHelp warning disabled={!online} />}
             <ListRow title={commonText.serviceHistory} icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history', fromVisit: 'true' } })} />
           </>
         ) : pendingAsset ? (
@@ -422,9 +424,8 @@ function DiagnosisRow({ session, visit, available, ending }: {
 }
 
 const styles = StyleSheet.create({
-  hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
-  compact: { minHeight: 172 },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: color.photoShade },
+  hero: { minHeight: 168, justifyContent: 'center', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
+  compact: { minHeight: 128 },
   equipment: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: space.md, rowGap: space.xs },
   serial: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs, maxWidth: '100%' },
   model: { maxWidth: '100%' },

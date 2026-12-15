@@ -1,5 +1,5 @@
 import { router, Tabs } from 'expo-router';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { issuePreview } from '@/features/jobs/day';
@@ -7,7 +7,6 @@ import { useWorkday, WorkdayProvider } from '@/features/jobs/Workday';
 import { commonText, navigationText, syncText } from '@/messages';
 import { useSyncState } from '@/offline/DataProvider';
 import { color, Icon, palette, PressableScale, Text } from '@/ui';
-import { Photo } from '@/ui/Photo';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 const destinations = [
@@ -18,8 +17,6 @@ const destinations = [
 
 function VisitShortcut() {
   const { current, target, repair, resume, detail, review } = useWorkday();
-  const { width, fontScale } = useWindowDimensions();
-  const narrow = width / fontScale < 300;
   if (!target || !current) return null;
   const report = target.kind === 'report';
   const title = detail?.asset?.site_name || issuePreview(current.reported_fault) || commonText.visit;
@@ -27,7 +24,6 @@ function VisitShortcut() {
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={navigationText.shortcut(action, title)}
       onPress={resume} style={styles.shortcut} testID="visit-shortcut">
-      {!narrow && <Photo kind="unit" style={styles.unit} />}
       <View style={styles.copy}>
         <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{title}</Text>
         <Text style={{ color: report ? palette.aqua : palette.blue200 }} variant="footnote" chrome>
@@ -102,6 +98,5 @@ const styles = StyleSheet.create({
   badge: { width: 10, height: 10, backgroundColor: color.danger.solid, borderRadius: 5, position: 'absolute', top: 2, right: 7 },
   add: { alignItems: 'center', justifyContent: 'center', width: 54, height: 54, backgroundColor: color.text.primary, borderRadius: 27 },
   shortcut: { backgroundColor: color.offline.bg, flexDirection: 'row', gap: 12, alignItems: 'center', marginVertical: 8, padding: 10, paddingRight: 18, borderRadius: 19, minHeight: 68 },
-  unit: { width: 48, height: 48, borderRadius: 13 },
   copy: { flex: 1, gap: 2 },
 });

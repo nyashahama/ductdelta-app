@@ -16,7 +16,7 @@ import { useSyncState } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Button, color, Icon, palette, PressableScale, Tag, Text } from '@/ui';
 import { equipmentName, visitHeading, visitUnit } from '@/ui/format';
-import { captionShade, Photo } from '@/ui/Photo';
+import { captionShade } from '@/ui/Photo';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 import { useWorkday } from './Workday';
@@ -109,7 +109,6 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const content = (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} testID={`job-${job.id}`}>
       <View style={[styles.hero, small && styles.smallHero, { minHeight: heroHeight - top, paddingTop: 8 }]}>
-        <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.sky} />
         <View style={styles.tools}>
           <PressableScale style={styles.jobs} accessibilityRole="button" accessibilityLabel={jobText.viewAll} onPress={() => setOverview(true)}>

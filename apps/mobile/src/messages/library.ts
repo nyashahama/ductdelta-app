@@ -33,6 +33,8 @@ export const libraryText = {
   noModelPages: 'No saved pages for this model',
   noSavedPages: 'No saved pages',
   reconnect: 'Reconnect to check for manuals.',
+  emptyCompany: 'Your team hasn’t added any manuals yet',
+  addModel: 'Start with the manufacturer and model number of a unit you service.',
   searchTitle: 'Search your manuals',
   howToStart: 'Pages from the units on your jobs appear here when saved to this phone.',
   searchHint: 'Try a fault code, a part number or a symptom.',

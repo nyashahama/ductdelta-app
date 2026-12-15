@@ -26,7 +26,6 @@ import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { rememberSessionStart } from '@/offline/receipts';
 import { Banner, Button, color, haptics, Icon, ListRow, Loading, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField, useToast } from '@/ui';
-import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 import { useRetryLabel } from '@/ui/useRetryDelay';
 
@@ -373,7 +372,6 @@ export default function StartDiagnosis() {
           />
         }
       >
-        {asset?.has_manuals && height >= 700 && fontScale <= 1.2 ? <Photo kind="unit" style={styles.hero} /> : null}
         {!online ? (
           <Banner tone="offline" title={commonText.youAreOffline}>
             {jobText.startOffline}
@@ -467,7 +465,6 @@ export default function StartDiagnosis() {
 }
 
 const styles = StyleSheet.create({
-  hero: { width: '100%', height: 158, borderRadius: 20, overflow: 'hidden' },
   symptom: { minHeight: 86, backgroundColor: color.bg.surface, borderColor: color.border.subtle },
   addPhoto: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

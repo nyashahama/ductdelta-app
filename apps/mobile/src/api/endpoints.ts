@@ -63,6 +63,7 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'GET', path: '/v1/sessions/{id}/fix-draft' },
   { method: 'GET', path: '/v1/fix-records/{id}' },
   { method: 'PATCH', path: '/v1/fix-records/{id}' },
+  { method: 'GET', path: '/v1/documents', query: ['limit'] },
   { method: 'GET', path: '/v1/library/search', query: ['q', 'equipment_model_id', 'kind'] },
   { method: 'GET', path: '/v1/library/pages/{id}' },
   { method: 'GET', path: '/v1/library/prefetch', query: ['asset_ids'] },
@@ -135,6 +136,13 @@ export const updateFixRecord = (api: ApiClient, id: string, version: number, ide
   api.request('PATCH', `/v1/fix-records/${id}`, {
     body, ifMatch: version, idempotencyKey, schema: FixRecordSchema, retryBriefRefusal: true,
   }).then(({ data }) => data);
+
+export async function hasCompanyManuals(api: ApiClient, signal: AbortSignal) {
+  const page = await api.get('/v1/documents', z.object({ items: z.array(z.object({ id: z.string() })) }), {
+    query: { limit: 1 }, signal,
+  });
+  return page.items.length > 0;
+}
 
 export const searchLibrary = (api: ApiClient, q: string, equipmentModelId: string | undefined, kind: Page['kind'] | null, signal: AbortSignal) =>
   api.get('/v1/library/search', LibrarySearchSchema.refine(result => result.equipment_model_id === equipmentModelId), {

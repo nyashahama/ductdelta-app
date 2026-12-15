@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError, retryableRead } from '@/api/errors';
 import { ActiveVisit } from '@/features/jobs/ActiveVisit';
-import { issuePreview, jobLabel, nextVisit, visitReferences } from '@/features/jobs/day';
+import { issuePreview, visitReferences } from '@/features/jobs/day';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
@@ -14,7 +14,6 @@ import { SyncBanner } from '@/features/sync/SyncBanner';
 import { commonText, jobText, statusText, syncText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Icon, IconButton, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
-import { captionShade, Photo } from '@/ui/Photo';
 import { InlineConfirmation } from '@/ui/ToastProvider';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
@@ -41,10 +40,8 @@ function VisitSummary({ compact, reference }: { compact: boolean; reference?: st
     <View style={{ gap: 12 }}>
       <PressableScale testID={`job-${current.id}`} accessibilityRole="button" accessibilityLabel={[jobText.openVisitAt(name), reference].filter(Boolean).join('. ')}
         onPress={() => setOverview(false)} style={[styles.visit, compact && styles.compactVisit]}>
-        <Photo kind="unit" backdrop style={StyleSheet.absoluteFill} />
         <View style={styles.onSite}><Tag label={repair ? commonText.repairDraft : statusText.inProgress} tone={repair ? 'brand' : 'verified'} icon={repair ? 'pencil-outline' : 'circle-medium'} /></View>
         <View style={styles.bottom}>
-          <View pointerEvents="none" style={captionShade} />
           <View style={styles.copy}>
             <Text variant={compact ? 'title3' : 'title1'} tone="inverse" numberOfLines={3}>{name}</Text>
             {reference ? <Text variant="footnote" tone="inverse">{reference}</Text> : null}
@@ -83,16 +80,13 @@ export default function Jobs() {
   if (!overview && target?.kind === 'session' && detail) {
     return <ActiveVisit key={target.id} job={detail} sessionId={target.id} />;
   }
-  const references = visitReferences(upcoming, clock, { details });
+  const references = visitReferences(upcoming, clock, { details, day: true });
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
-  const next = target?.kind === 'report' && scope === 'me' ? nextVisit(items) : undefined;
-  const label = next && jobLabel(next, details.get(next.id), online);
-  const nextReference = next && references.get(next.id);
   const hasVisits = upcoming.length > 0 || history.length > 0;
   const canBrowse = hasVisits || !!jobs.data || (!!jobs.error && retryableRead(jobs.error));
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
   const list = (
-    <FlatList style={styles.root} windowSize={7} data={next ? items.filter(item => item.id !== next.id) : items} keyExtractor={job => job.id}
+    <FlatList style={styles.root} windowSize={7} data={items} keyExtractor={job => job.id}
       onScroll={({ nativeEvent }) => setAtTop(nativeEvent.contentOffset.y <= 4)}
       scrollEventThrottle={80}
       contentContainerStyle={[styles.content, { paddingTop: 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
@@ -126,7 +120,7 @@ export default function Jobs() {
         <VisitSummary compact={compact || width / fontScale < 300} reference={current && references.get(current.id)} />
         {jobs.isPending && !jobs.data && <><JobRowSkeleton /><JobRowSkeleton /></>}
         {canBrowse && <View style={styles.between}>
-          <Text accessibilityRole="header" variant="title3">{!hasVisits ? commonText.jobs : !online ? jobText.savedJobs : items.length ? jobText.upNext : jobText.noMore}</Text>
+          <Text accessibilityRole="header" variant="title3">{!hasVisits ? commonText.jobs : !online ? jobText.savedJobs : items.length ? jobText.openJobs : jobText.noMore}</Text>
           <View style={styles.find}>
             <IconButton icon="magnify" label={jobText.searchJobs} testID="find-job"
               onPress={() => router.push({ pathname: '/find-job', params: { scope } })} />
@@ -136,21 +130,6 @@ export default function Jobs() {
         {draft && <ListRow icon="pencil-outline" title={jobText.finishNew} testID="resume-new-job"
           subtitle={issuePreview(draft.site?.name || draft.fault)} onPress={() => router.push('/job/new')} />}
         {jobs.data && !hasVisits && !failed && !draft && <EmptyDay compact={compact} saved={!online || !!jobs.data._offline} team={scope === 'anyone'} />}
-        {next && label && <PressableScale style={[styles.next, compact && styles.compactVisit]} testID={`job-${next.id}`}
-          onPress={() => router.push({ pathname: '/job/[id]', params: { id: next.id } })}
-          accessibilityRole="button" accessibilityLabel={[jobText.nextVisit, label.title, nextReference, label.subtitle, label.state].filter(Boolean).join('. ')}>
-          <Photo kind="site" backdrop style={StyleSheet.absoluteFill} />
-          <View style={styles.onSite}><Tag label={label.state ?? jobText.nextVisit} tone="brand" /></View>
-          <View style={styles.bottom}>
-            <View pointerEvents="none" style={captionShade} />
-            <View style={styles.copy}>
-              <Text variant={compact ? 'title3' : 'title2'} tone="inverse" numberOfLines={3}>{label.title}</Text>
-              {nextReference ? <Text variant="footnote" tone="inverse">{nextReference}</Text> : null}
-              <Text variant="smallStrong" tone="inverse" numberOfLines={2}>{label.subtitle}</Text>
-            </View>
-            <View style={styles.jump}><Icon name="arrow-top-right" size={22} /></View>
-          </View>
-        </PressableScale>}
       </View>}
       renderItem={({ item }) => <JobRow job={item} detail={details.get(item.id)} reference={references.get(item.id)}
         onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.id } })} />}
@@ -182,9 +161,8 @@ const styles = StyleSheet.create({
   saved: { minHeight: 89, padding: 15, backgroundColor: color.verified.bg, borderRadius: 21, gap: 12, alignItems: 'center', flexDirection: 'row' },
   check: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.verified.text },
   compactVisit: { gap: 18, minHeight: 147, padding: 10 },
-  visit: { minHeight: 221, padding: 14, gap: 58, borderRadius: 22, overflow: 'hidden', backgroundColor: color.offline.bg, justifyContent: 'space-between' },
+  visit: { minHeight: 158, padding: 14, gap: 20, borderRadius: 22, overflow: 'hidden', backgroundColor: color.offline.bg, justifyContent: 'space-between' },
   onSite: { zIndex: 1, alignSelf: 'flex-start', borderRadius: 17, backgroundColor: palette.white },
   bottom: { padding: 4, flexDirection: 'row', alignItems: 'center', gap: 12 },
   jump: { width: 48, height: 48, borderRadius: 24, backgroundColor: palette.white, alignItems: 'center', justifyContent: 'center' },
-  next: { minHeight: 190, gap: 54, justifyContent: 'space-between', backgroundColor: color.offline.bg, borderRadius: 22, overflow: 'hidden', padding: 14, marginBottom: 4 },
 });

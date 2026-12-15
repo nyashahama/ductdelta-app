@@ -43,10 +43,6 @@ export function resumeTarget(job: JobListItem, detail: JobDetail | undefined, us
   return null;
 }
 
-export function nextVisit(jobs: JobListItem[]) {
-  return jobs.find(job => job.status === 'open' && !job.pending && job.local !== 'rejected');
-}
-
 // Keep the full customer report on the job. A list item also announces this
 // shorter version, so a voice reader can get to the next job quickly.
 export function issuePreview(issue?: string | null): string {
@@ -107,10 +103,10 @@ export function searchVisitDates(jobs: JobListItem[], clock: VisitClock) {
   return dates;
 }
 
-/** Only add a reference where visits share a heading. History already shows the day. */
+/** Day identifies every unit. History adds context for duplicate headings. */
 export function visitReferences(
   jobs: JobListItem[], clock: VisitClock,
-  { details, separateLines }: { details?: ReadonlyMap<string, JobDetail | undefined>; separateLines?: boolean } = {},
+  { details, separateLines, day }: { day?: boolean; details?: ReadonlyMap<string, JobDetail | undefined>; separateLines?: boolean } = {},
 ) {
   const separator = separateLines ? '\n' : ' · ';
   const groups = visitGroups(jobs, job => {
@@ -120,16 +116,18 @@ export function visitReferences(
 
   const result = new Map<string, string>();
   for (const group of groups) {
-    if (group.length < 2) continue;
+    if (!day && group.length < 2) continue;
     const units = visitGroups(group, job => {
       const unit = visitEquipment(job, details?.get(job.id));
       const order = job.external_ref?.trim();
       const address = (unit ? unit.site_address : job.draftAddress)?.trim();
       const serial = unit?.serial?.trim();
-      const reference = [order && commonText.workOrder(order), address, serial && commonText.serialShort(serial)].filter(Boolean).join(separator);
-      result.set(job.id, reference);
+      const equipment = day && equipmentName(unit);
+      const reference = [order && commonText.workOrder(order), address, equipment, serial && commonText.serialShort(serial)].filter(Boolean).join(separator);
+      if (reference) result.set(job.id, reference);
       return reference;
     });
+    if (group.length < 2) continue;
     for (const visits of units) {
       if (visits.length === 1 && result.get(visits[0]!.id)) continue;
       const times = distinctVisitTimes(visits.map(job => ({ id: job.id, at: job.opened_at })), clock.dateTime);

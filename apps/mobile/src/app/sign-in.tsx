@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, describeError, NetworkError } from '@/api/errors';
@@ -37,6 +37,8 @@ export default function SignIn() {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState(process.env.EXPO_PUBLIC_PREVIEW_EMAIL ?? '');
   const [code, setCode] = useState('');
+  const [help, setHelp] = useState(false);
+  const [mailFailed, setMailFailed] = useState(false);
   const [artFailed, setArtFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<SignInError | null>(null);
@@ -174,7 +176,6 @@ export default function SignIn() {
                 returnKeyType="send" editable={!busy} error={feedback} />
               <Button label={cooldown ? commonText.retryIn(waitLabel(cooldown)) : signInText.send} size="large" block
                 loading={busy} onPress={sendCode} testID="send-code" disabled={!email.trim() || !!cooldown} />
-              {!keyboardOpen && !compactEmail && <Text variant="subhead" align="center" tone="secondary">{signInText.companyAccount}</Text>}
             </>}
           </> : <>
             {!compactCode && <View style={styles.mail}><Icon name="email-outline" size={34} tint={color.action.primary} /></View>}
@@ -199,6 +200,18 @@ export default function SignIn() {
             )}
             <Button label={resendLabel}
               variant="quiet" disabled={busy || !!cooldown} onPress={sendCode} />
+          </>}
+          {!keyboardOpen && apiConfigured && <>
+            <Button label={signInText.needHelp} variant="quiet" onPress={() => setHelp(!help)} />
+            {help && <>
+              <Text variant="callout">{signInText.help}</Text>
+              <Button label={signInText.emailAdmin} variant="secondary" onPress={() => {
+                setMailFailed(false);
+                void Linking.openURL(`mailto:?subject=${encodeURIComponent(signInText.inviteSubject)}&body=${encodeURIComponent(signInText.inviteBody)}`)
+                  .catch(() => setMailFailed(true));
+              }} />
+              {mailFailed && <Text tone="danger">{signInText.mailFailed}</Text>}
+            </>}
           </>}
         </View>
       </ScrollView>

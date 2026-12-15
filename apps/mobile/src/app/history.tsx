@@ -9,7 +9,6 @@ import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { assetText, commonText, jobText, statusText, timeText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, EmptyState, Icon, IconButton, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
-import { Photo } from '@/ui/Photo';
 import { ResultsHeading } from '@/ui/SearchField';
 import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
@@ -38,7 +37,6 @@ function PastVisit({ job, first, compact, reports, reference }: {
         <Text variant="kicker" tone="secondary">{jobText.todayDate(day, month)}</Text>
         <PressableScale style={styles.latest} onPress={open} accessibilityRole="button" testID="history-latest">
           <View style={styles.site}>
-            <Photo kind="unit" style={styles.thumb} />
             <View style={styles.copy}>
               <Text variant="title3" tone="inverse">{title}</Text>
               <Text variant="footnote" style={styles.secondary}>{reference || job.external_ref || equipmentName(data.asset) || status}</Text>
@@ -123,7 +121,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 24, paddingVertical: 12, maxWidth: 720, width: '100%', alignSelf: 'center' },
   heading: { gap: 12, marginBottom: 21 },
   latest: { borderRadius: 22, backgroundColor: color.offline.bg, padding: 17, gap: 12 },
-  thumb: { height: 54, width: 54, borderRadius: 14 },
   site: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   copy: { flex: 1, gap: 4 },
   secondary: { color: palette.blue200 },

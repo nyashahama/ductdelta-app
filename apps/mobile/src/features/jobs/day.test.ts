@@ -2,7 +2,7 @@ import type { JobDetail } from '@/api/schemas';
 
 import { workTime } from '@/ui/workTime';
 
-import { jobLabel, nextVisit, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates } from './day';
+import { jobLabel, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates } from './day';
 
 const visit: JobDetail = {
   id: 'visit', assigned_to: 'me', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
@@ -61,12 +61,8 @@ it('only offers to resume an assigned diagnosis in the team list', () => {
   expect(resumeTarget(teamVisit, teamVisit, 'other')).toEqual({ kind: 'session', id: 'step' });
 });
 
-it('promotes the next actionable visit once and never sends someone to a closing or refused job', () => {
+it('keeps the job, draft and work order identifiable', () => {
   const open = { ...visit, id: 'next', status: 'open' as const, session: null, reported_fault: 'Filter noise' };
-  const ending = { ...visit, pending: 'close' as const };
-  const refused = { ...open, id: 'bad', local: 'rejected' as const };
-  expect(nextVisit([ending, refused])).toBeUndefined();
-  expect(nextVisit([ending, refused, open])).toBe(open);
   expect(jobLabel(open)).toMatchObject({ title: 'Filter noise', subtitle: 'Unit not identified' });
   expect(jobLabel({ ...open, draftSite: 'Main office', local: 'waiting' })).toMatchObject({
     title: 'Main office', subtitle: 'Filter noise', state: 'Waiting to send',
@@ -92,6 +88,11 @@ describe('visits with the same name', () => {
   };
   const first = { ...visit, reported_fault: 'No cold air', asset_id: asset.id, asset };
   const other = { ...first, id: 'second', asset_id: 'b', asset: { ...asset, id: 'b', serial: 'WT-202' } };
+
+  it('identifies even a single Day visit by its real work order, address and unit', () => {
+    const references = visitReferences([{ ...first, external_ref: 'C-12' }], clock, { day: true });
+    expect(references.get(first.id)).toBe('Work order C-12 · 4 River Avenue · Walkair WT · S/N WT-201');
+  });
 
   it('adds the street and serial only where similar visits need distinguishing', () => {
     const third = { ...other, id: 'third', asset: { ...other.asset, site_name: 'ORCHARD   CENTRE', site_address: '41 Market Street', serial: 'WT-203' } };

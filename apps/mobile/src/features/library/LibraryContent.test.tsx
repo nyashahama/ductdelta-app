@@ -23,11 +23,13 @@ beforeEach(() => {
   mockTyping = false;
   mockOpen.mockClear();
   mockParams.mockClear();
+  mockHasManuals.mockReset().mockResolvedValue(true);
   mockSearch.mockReset().mockResolvedValue({ fault_codes: [], hits: [], parts: [] });
 });
 afterEach(() => { jest.useRealTimers(); });
 const mockOpen = jest.fn();
 const mockParams = jest.fn();
+const mockHasManuals = jest.fn<Promise<boolean>, []>();
 const mockModels = jest.fn();
 const mockSearch = jest.fn<Promise<LibrarySearch>, []>();
 
@@ -37,6 +39,7 @@ jest.mock('@/ui/useKeyboardOpen', () => ({ useKeyboardOpen: () => mockTyping }))
 jest.mock('@/auth/session', () => ({ useApi: () => ({}), useSignedIn: () => ({ user: { role: mockRole } }) }));
 jest.mock('@/config', () => ({ apiBaseUrl: 'https://mobile.example.test' }));
 jest.mock('@/api/endpoints', () => ({
+  hasCompanyManuals: () => mockHasManuals(),
   searchLibrary: () => mockSearch(),
   searchModels: (_api: unknown, value: string) => mockModels(value),
 }));
@@ -437,16 +440,17 @@ it('opens a one-character fault code on the requested model online and from a sa
 
 it.each(['tech', 'lead', 'admin'])('offers appropriate help for an empty library or search as %s', async role => {
   mockRole = role;
+  mockHasManuals.mockResolvedValue(false);
   mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
   await mockCache.putMeta('owner_user_id', 'tech');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
   const library = () => <QueryClientProvider client={client}><LibraryContent /></QueryClientProvider>;
   const view = await render(library());
   const uploader = () => screen.queryByRole('button', { name: 'Upload manual on web' });
-  expect(await screen.findByText('Search your manuals')).toBeVisible();
+  expect(await screen.findByText('Your team hasn’t added any manuals yet')).toBeVisible();
   expect(!!uploader()).toBe(role !== 'tech');
   await fireEvent.changeText(screen.getByTestId('library-search'), 'missing blower code');
-  expect(await screen.findByText('No matching pages')).toBeVisible();
+  expect(await screen.findByText('Your team hasn’t added any manuals yet')).toBeVisible();
   if (role === 'tech') {
     expect(screen.getByText(/Ask your lead to add/)).toBeVisible();
     expect(uploader()).toBeNull();
@@ -465,4 +469,15 @@ it.each(['tech', 'lead', 'admin'])('offers appropriate help for an empty library
   expect(await screen.findByText('No saved matches')).toBeVisible();
   expect(uploader()).toBeNull();
   expect(screen.queryByText(/Ask your lead to add/)).toBeNull();
+});
+
+it('keeps a real search miss separate from a failed company inventory check', async () => {
+  mockHasManuals.mockRejectedValue(new Error('offline'));
+  mockCache = new Cache(await prepare(nodeDatabase()), 'tech');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(<QueryClientProvider client={client}><LibraryContent /></QueryClientProvider>);
+  await fireEvent.changeText(screen.getByTestId('library-search'), 'E7');
+  expect(await screen.findByText('No matching pages')).toBeVisible();
+  expect(mockHasManuals).toHaveBeenCalled();
+  expect(screen.queryByText('Your team hasn’t added any manuals yet')).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { dayManuals, loadDayManuals } from './manualDownloads';
+import { savedCoverage, dayManuals, loadDayManuals } from './manualDownloads';
 
 const unit = (id: string, model = id) => ({ id, equipment_model_id: model, has_manuals: true });
 
@@ -57,4 +57,21 @@ it('rechecks the next unit in case the technician already opened its manual whil
   await jest.advanceTimersByTimeAsync(2_000);
   expect(load).toHaveBeenCalledTimes(1);
   expect(await result).toBe(true);
+});
+
+it('checks actual local files before claiming saved scans and reports partial coverage', async () => {
+  const pages = [{ id: 'a', has_scan: 1 }, { id: 'b', has_scan: 0 }];
+  const cache = {
+    listSavedPages: jest.fn().mockResolvedValueOnce([]).mockResolvedValue(pages),
+    pagesWithoutImages: jest.fn().mockImplementationOnce((_ids, exists) => exists('missing.png') ? [] : ['a'])
+      .mockImplementation((_ids, exists) => exists('real.png') ? [] : ['a']),
+  };
+  const images = () => new Set(['real.png']);
+  expect(await savedCoverage(cache, 'model', images)).toBe('none');
+  expect(await savedCoverage(cache, 'model', images)).toBe('text');
+  expect(await savedCoverage(cache, 'model', images)).toBe('partial');
+  expect(await savedCoverage(cache, 'model', () => null)).toBe('text');
+  expect(cache.listSavedPages).toHaveBeenCalledWith('model');
+  cache.listSavedPages.mockRejectedValueOnce(new Error('storage'));
+  await expect(savedCoverage(cache, 'model', images)).rejects.toThrow('storage');
 });

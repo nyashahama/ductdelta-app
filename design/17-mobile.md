@@ -766,6 +766,12 @@ date has no time of day and does not move. If the phone cannot recognise the
 company zone, use UTC. In a sentence, write “saved just now” or “saved
 yesterday”. Keep names in dates capitalised, as in “saved 1 May”.
 
+When the keyboard is closed, both stages offer help for a missing invitation
+or code. Explain how to check the work address and spam folder. Let the user
+open an email draft and choose their company administrator. Do not infer
+a recipient, include account data or send a message. Keep the instructions
+visible if email is unavailable.
+
 Sign-in uses the system email and one-time-code fields. The address stays visible
 beside Change email. With the keyboard open, make room for the field and
 the primary action by hiding the illustration, logo and footer hint.
@@ -871,9 +877,12 @@ Keep Search and History within reach on an empty Day or when the list
 is temporarily unavailable. Leave room to create a job on a small phone.
 Distinguish no saved visits from an empty live schedule.
 
-When two visits have the same visible name on Day, show the work order,
-street and unit serial if known. Include that context in the button name,
-including on the next visit and the current visit in the list. Use the site
+Show Open jobs on Day. Do not promote an arbitrary call as the next stop.
+Show the work order, street, equipment, serial and whether the visit is
+assigned to the signed-in technician when known. Include the identifying
+details in the button name, including for the current visit in the list.
+Use icons or text in place of stock photos on job and manual screens.
+Keep real nameplate photos available. Use the site
 selected for an unfinished job or the unit waiting to send. Do not pull an
 address or serial from an earlier assignment. If those details still match,
 add the opening time in the company time zone. Apply the same rule to
@@ -1592,6 +1601,15 @@ Offline, check both the job and report against the saved unit and signed-in
 account. Show the shared summary without a link when no destination is
 available. Indicate when reconnecting will restore access to more details.
 
+On Day and in job details, check saved pages for the unit’s model. Distinguish
+no matching manual, no local pages, text only, some scans and scans for all
+saved pages. Check local files before reporting saved scans. A storage error
+leaves coverage unknown. Opening the service manual online requests a copy
+for offline use. Do not promise the whole manual or offline guided checks.
+
+Only a successful unfiltered `GET /v1/documents?limit=1` with an empty list
+establishes that a company has no manuals. A failed check or a local miss
+cannot establish that. Cache only the presence flag.
 An empty online Library or an unfiltered search with no results helps a
 technician ask the lead for a missing manual. Leads and admins can open
 the PDF upload form at `/admin/documents/new` on the same service. Open
