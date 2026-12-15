@@ -16,6 +16,7 @@ export const errorText = {
   fileTooLarge: 'That file is too large to send.',
   upgrade: 'Update DuctDelta to keep working.',
   rateLimit: 'Too many attempts. Try again.',
+  rateLimitForm: 'Too many requests. You can keep editing.',
   rateLimitWait: 'Too many attempts. Wait a few minutes and try again.',
   filesUnavailable: 'The server cannot accept new files right now. Try again later.',
   typeInstead: 'Voice transcription is unavailable. You can type instead.',

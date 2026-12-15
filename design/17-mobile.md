@@ -186,7 +186,10 @@ src/app/
   to twice after this short refusal. Keep the original session ID or
   report version and idempotency key, and the exact submitted body.
   Stop on cancellation, deadline or change of sign-in. A lost reply
-  still uses the separate recovery flow for that action.
+  still uses the separate recovery flow for that action. If the server
+  gives a longer wait or refuses the last retry, count down on the
+  action, including when requesting a fault photo upload slot. Keep
+  the form editable. After the wait, send only on the next tap.
 - **Permissions (`app.json` config plugins):**
   - On Android keep the camera, autofocus, microphone and Wi-Fi optional.
     A technician can type, choose saved photos and sync over mobile data.
@@ -638,7 +641,8 @@ Once confirmed, request a private preview by session, event and photo number
 only when opened. Do not save that preview in the image cache. Apply the
 same one-second rate limit rule as other reads. Stop retrying when the
 viewer closes, the selected photo changes or the login ends. A longer
-limit shows the requested wait. On failure, clear the previous image,
+limit counts down on the retry button. Leave navigation and closing
+available and wait for a new tap before retrying. On failure, clear the previous image,
 explain when a connection is needed and offer retry.
 Unit details offer View nameplate beside the serial when the unit has a
 confirmed scan. Retrieve it only on request, by unit ID, with the same zoom,

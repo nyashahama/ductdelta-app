@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { ApiError } from '@/api/errors';
 import { Cache } from '@/offline/cache';
 import { cacheOwnerKey, prepare, type LocalStore } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
@@ -101,7 +102,8 @@ it('removes just the selected occurrence of a repeated code from a suggested rep
   expect(await readRepairDraft(mockStore, 'me', job)).toMatchObject({ form: { fault_codes: ['E7', 'E8'] } });
 });
 
-it('sends the last edit and uses the open report version when updating a completed repair', async () => {
+async function openSavedReport() {
+  mockRequest.mockClear();
   const fix = {
     id: 'record', job_id: 'job', asset_id: 'unit', symptom: 'Noise', root_cause: 'Loose mount', action: 'Checked',
     parts_used: [], refrigerant: [], confirmed_by: 'me', version: 2, fsm_summary: 'Report', outcome: 'pending' as const,
@@ -112,7 +114,34 @@ it('sends the last edit and uses the open report version when updating a complet
       <RepairDetails fix={fix} unit="Outdoor unit" unitRefrigerant={null} onDismiss={jest.fn()} />
     </QueryClientProvider>,
   );
-  const action = screen.getByTestId('fix-action');
+  return screen.getByTestId('fix-action');
+}
+
+it('keeps the edits but waits for a new tap after a refused report save', async () => {
+  jest.useFakeTimers();
+  try {
+    mockRequest.mockRejectedValueOnce(new ApiError(429, { code: 'rate_limited' }, 4));
+    const action = await openSavedReport();
+    await fireEvent.changeText(action, 'Cleaned both filters');
+    const save = screen.getByTestId('save-report');
+    await fireEvent.press(save);
+    expect(screen.getByRole('button', { name: 'Try again in 4s' })).toBeDisabled();
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(screen.getByRole('button', { name: 'Try again in 1s' })).toBeDisabled();
+    await fireEvent.press(save);
+    expect(action).toHaveDisplayValue('Cleaned both filters');
+    await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Save changes' }));
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(mockRequest.mock.calls[1]).toEqual(mockRequest.mock.calls[0]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('sends the last edit and uses the open report version when updating a completed repair', async () => {
+  const action = await openSavedReport();
   await fireEvent.changeText(action, 'Secured');
   await act(async () => {
     await fireEvent.changeText(action, 'Secured and retested');

@@ -482,6 +482,15 @@ def check_visit_photos(page, context, confirmed_issue):
     retry = page.get_by_role("button", name="Retry photo", exact=True)
     expect(retry).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("img", name="Fault photo 1 of 2")).to_have_count(0)
+    # With a longer wait the phone must offer a timed, manual retry.
+    page.route("**/events/*/photos/2", lambda route: route.fulfill(
+        status=429, headers={"Retry-After": "2"}, json={"code": "rate_limited"},
+    ), times=1)
+    retry.click()
+    waiting = page.get_by_role("button", name=re.compile("^Try again in "))
+    expect(waiting).to_be_disabled(timeout=WAIT)
+    expect(close).to_be_enabled()
+    expect(retry).to_be_enabled(timeout=WAIT)
     retry.click()
     verify_image("Fault photo 2 of 2")
     shot(page, "10e-fault-photo")

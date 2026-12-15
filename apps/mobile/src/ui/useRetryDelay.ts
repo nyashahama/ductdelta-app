@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { timeText } from '@/messages';
+import { commonText, timeText } from '@/messages';
 
 export function waitLabel(seconds: number) {
   return seconds < 60 ? timeText.shortSeconds(seconds) : timeText.shortMinutes(Math.ceil(seconds / 60));
@@ -23,4 +23,10 @@ export function useRetryDelay(scope = '') {
     setWait(seconds > 0 ? { scope, seconds, until: Date.now() + seconds * 1000 } : undefined);
   }, [scope]);
   return [wait?.scope === scope ? wait.seconds : 0, start] as const;
+}
+
+/** Replace the action label until it is safe to offer a manual retry. */
+export function useRetryLabel(scope: string) {
+  const [seconds, delay] = useRetryDelay(scope);
+  return [seconds ? commonText.retryIn(waitLabel(seconds)) : null, delay] as const;
 }

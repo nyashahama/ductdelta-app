@@ -9,10 +9,11 @@ import { updateFixRecord } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { FixRecord } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
-import { commonText, repairText } from '@/messages';
+import { commonText, errorText, repairText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Card, Screen, SectionHeader, Sheet, Text, useToast } from '@/ui';
+import { useRetryLabel } from '@/ui/useRetryDelay';
 
 import { ReportUnit } from './ReportUnit';
 import { RepairFields } from './RepairFields';
@@ -44,6 +45,7 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
   const { cache } = useData();
   const online = useOnline();
   const scroll = useRepairScroll();
+  const [retryLabel, delayRetry] = useRetryLabel(fix.id);
   const queries = useQueryClient();
   // Keep the draft tied to the version we opened, even if a newer report
   // arrives while the technician is editing or copying their changes.
@@ -111,7 +113,7 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
   }
 
   async function save() {
-    if (sending.current || changed || !online || !canEditFix(fix, user)) return;
+    if (sending.current || changed || retryLabel || !online || !canEditFix(fix, user)) return;
     const latest = reportFor(read());
     const errors = validateFix(latest, { symptomRequired: false });
     setErrors(errors);
@@ -142,6 +144,9 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
         if (current) rememberReport(current);
         else void queries.invalidateQueries({ queryKey: ['fix-record', fix.id] });
         setConflict(true);
+      } else if (err instanceof ApiError && err.status === 429 && err.retryAfterSeconds) {
+        delayRetry(err.retryAfterSeconds);
+        setError(errorText.rateLimitForm);
       } else {
         setError(describeError(err));
       }
@@ -158,7 +163,8 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
         secondaryAction={<Button label={hasNewer ? repairText.viewUpdated : changed || !allowed ? repairText.backToReport : commonText.cancel} variant="quiet" block onPress={onDismiss} disabled={busy} />}
         footer={changed || !allowed
           ? <Button label={repairText.copyEdits} size="large" icon="content-copy" block onPress={() => void copyEdits()} />
-          : <Button label={commonText.saveChanges} size="large" block loading={busy} disabled={!online || tooLong || unchanged} onPress={() => void save()} testID="save-report" />}
+          : <Button label={retryLabel ?? commonText.saveChanges} size="large" block loading={busy}
+              disabled={!online || tooLong || unchanged || !!retryLabel} onPress={() => void save()} testID="save-report" />}
       >
         <Text variant="display" accessibilityRole="header">{repairText.details}</Text>
         <ReportUnit name={unit} serial={serial} />

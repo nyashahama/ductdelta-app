@@ -14,6 +14,7 @@ import { onlineNow, useOnline } from '@/offline/network';
 import { Button, color, IconButton, Loading, Screen, space, Text } from '@/ui';
 import { AppModal } from '@/ui/AppModal';
 import { TopBar } from '@/ui/TopBar';
+import { useRetryLabel } from '@/ui/useRetryDelay';
 
 type Visit = { sessionId: string; eventId: string };
 type Entry = Visit | { assetId: string };
@@ -50,6 +51,7 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
   const { outbox } = useData();
   const online = useOnline();
   const [source, setSource] = useState<ImageSource | null>(null);
+  const [retryLabel, delayRetry] = useRetryLabel(path);
   const [failure, setFailure] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -74,19 +76,23 @@ function Preview({ path, visit, label, retry }: { path: string; visit?: Visit; l
     open().catch(error => {
       if (signal.aborted) return;
       clearTimeout(timer.current);
-      setFailure(error instanceof ApiError && error.status === 429 ? describeError(error) : captureText.photoFailed);
+      if (error instanceof ApiError && error.status === 429) {
+        if (error.retryAfterSeconds) delayRetry(error.retryAfterSeconds);
+        else return setFailure(describeError(error));
+      }
+      setFailure(captureText.photoFailed);
     });
     return () => {
       clearTimeout(timer.current);
       request.abort();
     };
-  }, [api, eventId, outbox, path, sessionId]);
+  }, [api, delayRetry, eventId, outbox, path, sessionId]);
 
   if (failure) {
     return (
       <View style={styles.center}>
         <Text align="center" accessibilityRole="alert">{online ? failure : captureText.reconnect}</Text>
-        <Button label={captureText.retryPhoto} icon="refresh" variant="secondary" disabled={!online} onPress={retry} />
+        <Button label={retryLabel ?? captureText.retryPhoto} icon="refresh" variant="secondary" disabled={!online || !!retryLabel} onPress={retry} />
       </View>
     );
   }

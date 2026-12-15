@@ -9,6 +9,7 @@ const mockGuard = jest.fn();
 const mockAllow = jest.fn();
 const mockFocused = jest.fn(() => true);
 const mockStart = jest.fn();
+const mockRefresh = jest.fn();
 const mockRemember = jest.fn();
 const mockStore = {};
 const mockPush = jest.fn();
@@ -38,7 +39,7 @@ jest.mock('@/api/endpoints', () => ({
   startSession: (...args: unknown[]) => mockStart(...args),
   transcribeSymptom: (...args: unknown[]) => mockTranscript(...args),
 }));
-jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({ view: { job: mockJob } }) }));
+jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({ view: { job: mockJob }, query: { refetch: mockRefresh } }) }));
 jest.mock('@/features/capture/FramedCamera', () => {
   const { Button } = jest.requireActual('react-native');
   const photo = { localUri: 'file:///issue.jpg', localRef: 'local://issue', previewUri: 'file:///issue.jpg' };
@@ -56,6 +57,7 @@ jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore 
 jest.mock('@/offline/receipts', () => ({ rememberSessionStart: (...args: unknown[]) => mockRemember(...args) }));
 jest.mock('@/offline/files', () => ({ deleteFiles: (uris: string[]) => mockRemove(uris) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => true }));
+jest.mock('@/ui/reveal', () => ({ revealInForm: jest.fn() }));
 jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
 jest.mock('@/ui/haptics', () => ({ haptics: { tap: jest.fn(), press: jest.fn(), success: jest.fn(), error: jest.fn() } }));
@@ -71,6 +73,7 @@ jest.mock('react-native-reanimated', () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockFocused.mockReturnValue(true);
+  mockRefresh.mockResolvedValue({ isSuccess: false });
   mockJob.asset.has_manuals = true;
   mockUpload.mockResolvedValue('clip-key');
   mockCarry.mockResolvedValue({ kind: 'ready' });
@@ -140,10 +143,42 @@ it('only protects the visible issue and removes the warning when the text is res
   await screen.rerender(<StartDiagnosis />);
   expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
   mockFocused.mockReturnValue(true);
+  mockRefresh.mockResolvedValue({ isSuccess: false });
   await screen.rerender(<StartDiagnosis />);
   expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(true);
   await fireEvent.changeText(screen.getByTestId('symptom'), mockJob.reported_fault);
   expect(mockGuard.mock.calls.at(-1)?.[0]).toBe(false);
+});
+
+it.each(['upload', 'diagnosis'])('keeps the issue editable during a refused %s and waits for the technician', async stage => {
+  jest.useFakeTimers();
+  try {
+    const refused = stage === 'upload' ? mockUpload : mockStart;
+    refused.mockRejectedValueOnce(new ApiError(429, { code: 'rate_limited' }, 90));
+    await render(<StartDiagnosis />);
+    const issue = screen.getByTestId('symptom');
+    await fireEvent.changeText(issue, 'Rattling');
+    await fireEvent.press(screen.getByLabelText('Add photo'));
+    await fireEvent.press(screen.getByText('Take test photo'));
+    const start = screen.getByTestId('start-session');
+    await fireEvent.press(start);
+    expect(screen.getByRole('button', { name: 'Try again in 2 min' })).toBeDisabled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    await fireEvent.press(start);
+    expect(issue).toHaveDisplayValue('Rattling');
+    await fireEvent.changeText(issue, 'Rattling when hot');
+    jest.setSystemTime(Date.now() + 90_000);
+    await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+    expect(start).toBeEnabled();
+    expect(refused).toHaveBeenCalledTimes(1);
+    await fireEvent.press(start);
+    expect(refused).toHaveBeenCalledTimes(2);
+    expect(mockStart).toHaveBeenLastCalledWith(mockApi, expect.objectContaining({
+      symptom: 'Rattling when hot', photo_keys: ['clip-key'],
+    }), expect.anything());
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('can stop sending a photo without losing the issue or applying a late upload reply to the retry', async () => {

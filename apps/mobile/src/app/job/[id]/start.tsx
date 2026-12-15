@@ -17,13 +17,14 @@ import { carrySymptom } from '@/features/fix/repairDraftStore';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { VoiceIssue } from '@/features/jobs/VoiceIssue';
 import { ManualHelp } from '@/features/library/ManualHelp';
-import { captureText, commonText, jobText } from '@/messages';
+import { captureText, commonText, errorText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { rememberSessionStart } from '@/offline/receipts';
 import { Banner, Button, color, haptics, Icon, IconButton, ListRow, PressableScale, Screen, SectionHeader, Sheet, space, Text, TextField, useToast } from '@/ui';
 import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
+import { useRetryLabel } from '@/ui/useRetryDelay';
 
 const maxPhotos = 3;
 
@@ -45,6 +46,7 @@ export default function StartDiagnosis() {
   const [stage, setStage] = useState<'idle' | 'photos' | 'starting' | 'opening'>('idle');
   const [error, setError] = useState<string | null>(null);
 
+  const [retryLabel, delayRetry] = useRetryLabel(id);
   const scroller = useRef<ScrollViewInstance>(null);
   const [conflict, setConflict] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -120,7 +122,7 @@ export default function StartDiagnosis() {
   async function start() {
     const trimmed = text.trim();
     const assetId = job.asset_id;
-    if (!trimmed || !assetId || active.current || !online) return;
+    if (!trimmed || !assetId || active.current || retryLabel || !online) return;
     Keyboard.dismiss();
     const controller = new AbortController();
     active.current = controller;
@@ -172,6 +174,10 @@ export default function StartDiagnosis() {
       if (controller.signal.aborted) return;
       if (submitted && e instanceof ApiError && e.status === 409) {
         setConflict(true);
+      } else if (e instanceof ApiError && e.status === 429) {
+        // A refused request never reached the job. Keep the form open.
+        if (e.retryAfterSeconds) delayRetry(e.retryAfterSeconds);
+        setError(e.retryAfterSeconds ? errorText.rateLimitForm : describeError(e));
       } else if (submitted && retryableRead(e)) {
         // The first check can already exist when only the response was lost.
         const fresh = await query.refetch();
@@ -199,6 +205,9 @@ export default function StartDiagnosis() {
   }
 
   const asset = job.asset;
+  const startLabel = stage === 'photos' ? captureText.sendingPhoto(photoNumber, photos.length)
+    : stage === 'starting' ? jobText.findingCheck
+      : retryLabel ?? (narrow ? jobText.findCheckShort : jobText.findCheck);
   const previous = handoff && typeof handoff === 'object' ? handoff.previous : null;
 
   function openReport() {
@@ -246,12 +255,12 @@ export default function StartDiagnosis() {
         ) : null}
         footer={
           <Button
-            label={stage === 'photos' ? captureText.sendingPhoto(photoNumber, photos.length) : stage === 'starting' ? jobText.findingCheck : narrow ? jobText.findCheckShort : jobText.findCheck}
-            iconRight={stage === 'photos' ? undefined : 'arrow-right'}
+            label={startLabel}
+            iconRight={stage === 'photos' || retryLabel ? undefined : 'arrow-right'}
             size="large"
             block
             loading={stage === 'starting'}
-            disabled={!text.trim() || !online || stage !== 'idle'}
+            disabled={!text.trim() || !online || !!retryLabel || stage !== 'idle'}
             onPress={start}
             testID="start-session"
           />
