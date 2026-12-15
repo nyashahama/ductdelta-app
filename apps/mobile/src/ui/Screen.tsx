@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { revealInForm } from './reveal';
 import { useKeyboardOpen } from './useKeyboardOpen';
+import { afterFormLayout } from './useNewEntry';
 import { Text } from './Text';
 import { color, space } from './tokens';
 
@@ -103,7 +104,9 @@ export function Screen({
       {scroll ? (
         <ScrollView
           ref={scroller}
-          onLayout={scrollProps || Platform.OS === 'ios' ? revealFocusedField : undefined}
+          // Android can finish scrolling to the input after the resize,
+          // hiding its hint. Measure the form once that layout has mounted.
+          onLayout={scrollProps || Platform.OS === 'ios' ? () => { afterFormLayout(revealFocusedField); } : undefined}
           // Moving between two entries with the keyboard up may not resize
           // the form. Wait for the input to become the first responder.
           onFocus={scrollProps ? () => { requestAnimationFrame(revealFocusedField); } : undefined}

@@ -5,7 +5,10 @@ import { Screen } from './Screen';
 
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24, bottom: 48 }) }));
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 it.each(['android', 'ios'] as const)('keeps an edit and the primary action in reach on a short %s screen while typing', async os => {
   jest.replaceProperty(Platform, 'OS', os);
@@ -73,7 +76,11 @@ it.each(['android', 'ios'] as const)('reveals the focused %s input on resize wit
     contains, scrollTo, scrollTop: 20,
     getBoundingClientRect: () => ({ top: 80, bottom: 80 + height, height }),
   } as unknown as ScrollViewInstance;
-  const resize = () => fireEvent(list, 'layout', { persist: jest.fn(), nativeEvent: { layout: { x: 0, y: 0, width: 320, height } } });
+  jest.useFakeTimers();
+  const resize = async () => {
+    await fireEvent(list, 'layout', { persist: jest.fn(), nativeEvent: { layout: { x: 0, y: 0, width: 320, height } } });
+    jest.advanceTimersByTime(32);
+  };
   await resize();
   expect(scrollTo).not.toHaveBeenCalled();
   contains.mockReturnValue(true);
@@ -125,20 +132,53 @@ it.each(['android', 'ios'] as const)('keeps feedback for a later %s field visibl
     contains: () => true, scrollTo, scrollTop: 20,
     getBoundingClientRect: () => ({ top: 110, bottom: 581, height: 471 }),
   } as unknown as ScrollViewInstance;
+  jest.useFakeTimers();
   await fireEvent(screen.getByLabelText('Report'), 'layout', {
     persist: jest.fn(), nativeEvent: { layout: { x: 0, y: 110, width: 540, height: 471 } },
   });
+  jest.advanceTimersByTime(32);
   // The input fits already, but the two-line explanation below it does not.
   expect(scrollTo).toHaveBeenCalledWith({ y: 67, animated: false });
 
   // Switching from Qty with the keyboard up may not resize the form.
   scrollTo.mockClear();
+  await fireEvent(screen.getByLabelText('Report'), 'focus', { target: input });
+  jest.advanceTimersByTime(32);
+  expect(scrollTo).toHaveBeenCalledWith({ y: 67, animated: false });
+});
+
+it('keeps the Android description hint above Save after the keyboard finishes resizing the form', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const ref: { current: ScrollViewInstance | null } = { current: null };
+  await render(
+    <Screen scrollLabel="Report" scrollProps={{ ref }} footer={<Text>Save</Text>}>
+      <TextInput accessibilityLabel="Description, part 2" />
+    </Screen>,
+  );
+  // During resize Android overrides an early scroll to put the end of the
+  // input at the bottom of the viewport. Its hint extends below the input.
+  let offset = 853;
+  const group = {
+    contains: (node: unknown) => node === input,
+    getBoundingClientRect: () => ({ top: 1196 - offset, bottom: 1302 - offset, height: 106 }),
+  };
+  const input = {
+    parentElement: group,
+    getBoundingClientRect: () => ({ top: 1222 - offset, bottom: 1278 - offset, height: 56 }),
+  } as unknown as ViewInstance;
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(input);
+  ref.current = {
+    contains: (node: unknown) => node === input,
+    get scrollTop() { return offset; },
+    scrollTo: ({ y }: { y: number }) => { offset = y; },
+    getBoundingClientRect: () => ({ top: 80, bottom: 423, height: 343 }),
+  } as unknown as ScrollViewInstance;
   jest.useFakeTimers();
-  try {
-    await fireEvent(screen.getByLabelText('Report'), 'focus', { target: input });
-    jest.advanceTimersByTime(32);
-    expect(scrollTo).toHaveBeenCalledWith({ y: 67, animated: false });
-  } finally {
-    jest.useRealTimers();
-  }
+  await fireEvent(screen.getByLabelText('Report'), 'layout', {
+    persist: jest.fn(), nativeEvent: { layout: { x: 0, y: 80, width: 393, height: 343 } },
+  });
+  offset = 856;
+  jest.advanceTimersByTime(32);
+  expect(group.getBoundingClientRect().bottom).toBeLessThanOrEqual(423);
+  expect(group.getBoundingClientRect().top).toBeGreaterThanOrEqual(80);
 });

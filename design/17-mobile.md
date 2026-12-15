@@ -1271,8 +1271,10 @@ long form reachable while typing. On iOS, raise the form and its primary
 action together, including inside a sheet presented by the native stack.
 Allow for both the navigation bar and a header inside the screen. Reveal
 the focused entry when the form resizes, with priority for its validation
-message. When moving to another field with the keyboard open, keep the
-label, input and explanation together when they fit. If space is tight,
+message. Keep the label, input and explanation together when the keyboard
+first opens and when moving between fields. On Android, allow for the
+phone scrolling to the input as the form shrinks. Check that the hint
+or correction stays above the footer after that scroll. If space is tight,
 prioritise the input. Apply this on the phone and when a browser viewport
 shrinks during entry. Do not move another screen behind it. When starting a diagnosis
 or saving an edited report fails, bring the reason into view, even from the
