@@ -27,8 +27,8 @@ const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${
     </g>
     <text x="44" y="22" font-family="Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#fff" letter-spacing="-0.5">DuctDelta</text>
   </g>
-  <text x="72" y="340" font-family="Helvetica, Arial, sans-serif" font-size="76" font-weight="600" fill="#fff" letter-spacing="-3">Fewer callbacks.</text>
-  <text x="72" y="424" font-family="Helvetica, Arial, sans-serif" font-size="76" font-weight="600" fill="#9ea3ad" letter-spacing="-3">The right part, first time.</text>
+  <text x="72" y="340" font-family="Helvetica, Arial, sans-serif" font-size="76" font-weight="600" fill="#fff" letter-spacing="-3">Check the fault.</text>
+  <text x="72" y="424" font-family="Helvetica, Arial, sans-serif" font-size="76" font-weight="600" fill="#9ea3ad" letter-spacing="-3">Trace the fix.</text>
   <rect x="72" y="492" width="8" height="8" fill="#E8401C"/>
   <text x="92" y="501" font-family="DejaVu Sans Mono, monospace" font-size="20" fill="#d5d8de">Field diagnosis for commercial HVAC/R technicians</text>
 </svg>`;
