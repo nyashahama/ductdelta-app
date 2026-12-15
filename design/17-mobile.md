@@ -1346,7 +1346,10 @@ completion of a manual report with this warning.
 Before a foreground photo or recording upload, a slot request refused
 for one second can retry twice under the same sign-in. Respect cancellation.
 Do not repeat the file transfer on a lost reply. Queued uploads use the
-normal sync backoff.
+normal sync backoff. When a technician moves a fault photo into a visit
+log, store the local file reference and any completed upload key with the
+queued entry. Keep the photo available offline until confirmation and
+do not repeat the completed file transfer.
 While sending fault photos, show the current photo and total. Stop sending
 or Back cancels the upload and returns to editing with all attachments.
 A late upload reply must not start a diagnosis or interfere with a later

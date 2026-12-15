@@ -142,6 +142,26 @@ it('never substitutes a queued upload for a file from another directory', () => 
   expect(mockDelete).not.toHaveBeenCalled();
 });
 
+it('retains a transferred fault photo for offline review without another upload when adding to a visit', async () => {
+  const store = await prepare(nodeDatabase());
+  await new Cache(store, 'a').putMeta('owner_user_id', 'a');
+  const box = new Outbox(store, 'a');
+  const key = 't/a/uploads/123';
+  const localUri = 'pending/' + photo;
+  const path = '/v1/sessions/visit/events';
+  await box.enqueue({
+    before: [{ id: 'words', method: 'POST', path, body: { id: 'words', kind: 'note', payload: { v: 1, text: 'Rattling' } } }],
+    id: 'shot', resourceId: 'visit', method: 'POST', path,
+    body: { id: 'shot', kind: 'photo', payload: { v: 1, key } },
+    attachments: [{ localRef: 'local://' + photo, localUri, kind: 'photo', contentType: 'image/jpeg', bytes: 21, uploadedKey: key }],
+  });
+  expect((await box.pending(3)).map(row => row.id)).toEqual(['words', 'shot']);
+  expect(await box.attachments(['shot'])).toMatchObject([{ uploaded_key: key }]);
+  expect(await box.visitPhoto('visit', 'shot')).toBe(localUri);
+  expect(await new Outbox(store, 'b').visitPhoto('visit', 'shot')).toBeNull();
+  expect(await box.complete('shot')).toEqual([localUri]);
+});
+
 it('keeps the unsent visit photo readable only for its technician, event and visit until sync confirms it', async () => {
   const store = await prepare(nodeDatabase());
   const cache = new Cache(store, 'a');

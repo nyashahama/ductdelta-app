@@ -20,6 +20,8 @@ export type AttachmentInput = {
   contentType: string;
   localUri: string;
   bytes: number;
+  /** Completed in this form before it handed the file to the queue. */
+  uploadedKey?: string;
 };
 
 // A saved selection can outlive the equipment directory. New units and
@@ -124,9 +126,9 @@ export class Outbox {
         );
         for (const a of item.attachments ?? []) {
           await db.runAsync(
-            `INSERT INTO local_attachments (local_ref, mutation_id, kind, content_type, local_uri, bytes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [a.localRef, item.id, a.kind, a.contentType, a.localUri, a.bytes, createdAt],
+            `INSERT INTO local_attachments (local_ref, mutation_id, kind, content_type, local_uri, bytes, uploaded_key, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [a.localRef, item.id, a.kind, a.contentType, a.localUri, a.bytes, a.uploadedKey ?? null, createdAt],
           );
         }
       }
