@@ -635,7 +635,11 @@ Long symptoms can expand in place. Keep this available before the first answer.
 Open the log at the latest checks, including on a phone with a long list of
 selectable notes. Let the technician scroll back through the rest.
 Open a fault, visit or step photo from its own entry. Let technicians zoom
-and move between the fault photos without losing their place in the log.
+and move between photos without losing their place in the log. Group
+fault photos together and visit photos separately. If there are several
+visit photos, number them in recording order on the buttons and in the
+viewer. Open at the selected photo. Hold that order while the viewer is
+open, including during sync. A step photo stays with its own check.
 A pending photo can be opened from this technician's upload queue offline.
 Once confirmed, request a private preview by session, event and photo number
 only when opened. Do not save that preview in the image cache. Apply the

@@ -1125,8 +1125,9 @@ def review_existing_diagnosis(page, context, token):
     })
     page.goto(f"{base}/job/{job_id}/start")
     page.get_by_test_id("symptom").fill(issue)
-    page.get_by_role("button", name="Add photo", exact=True).click()
-    capture_visit_photo(page)
+    for _ in range(2):
+        page.get_by_role("button", name="Add photo", exact=True).click()
+        capture_visit_photo(page)
     api("POST", "/v1/sessions", token, {
         "id": visit, "job_id": job_id, "expected_asset_id": day["asset"],
         "symptom": original, "source": "typed",
@@ -1149,9 +1150,20 @@ def review_existing_diagnosis(page, context, token):
     log = page.get_by_test_id("visit-notes")
     expect(log).to_contain_text(issue, timeout=WAIT)
     expect(log).to_contain_text("Saved on this phone")
-    log.get_by_role("button", name="View visit photo", exact=True).click()
-    expect(page.get_by_role("button", name="Fit photo", exact=True)).to_be_visible(timeout=WAIT)
+    previous = page.get_by_role("button", name="Previous photo", exact=True)
+    following = page.get_by_role("button", name="Next photo", exact=True)
+    first = log.get_by_role("button", name="View visit photo 1 of 2", exact=True)
+    second = log.get_by_role("button", name="View visit photo 2 of 2", exact=True)
+    expect(first).to_be_enabled()
+    expect(second).to_be_enabled()
+    second.click()
+    expect(page.get_by_role("img", name="Visit photo 2 of 2", exact=True)).to_be_visible(timeout=WAIT)
+    expect(following).to_be_disabled()
+    previous.click()
+    expect(page.get_by_role("img", name="Visit photo 1 of 2", exact=True)).to_be_visible(timeout=WAIT)
+    expect(previous).to_be_disabled()
     page.get_by_role("button", name="Close photo", exact=True).click()
+    expect(second).to_be_in_viewport()
     page.get_by_role("button", name="Close sheet", exact=True).click()
     with page.expect_response(sync_reply, timeout=WAIT):
         context.set_offline(False)
@@ -1160,10 +1172,20 @@ def review_existing_diagnosis(page, context, token):
     events = saved["events"]
     assert [e["payload"]["text"] for e in events if e["kind"] == "symptom"] == [original]
     assert [e["payload"]["text"] for e in events if e["kind"] == "note"] == [issue]
-    photos = [e["payload"] for e in events if e["kind"] == "photo"]
-    assert len(photos) == 1 and [photos[0]["key"]] == keys
-    assert not photos[0].get("for_card_seq")
+    photos = [e for e in events if e["kind"] == "photo"]
+    assert len(photos) == 2 and [p["payload"]["key"] for p in photos] == keys
+    assert all(not p["payload"].get("for_card_seq") for p in photos)
     expect(page.get_by_test_id("step-title")).to_contain_text("Measure the fan side", timeout=WAIT)
+    page.get_by_test_id("session-history").click()
+    expect(log).not_to_contain_text("Saved on this phone", timeout=WAIT)
+    for photo, button in zip(photos, (first, following), strict=True):
+        url = f"{base}/v1/sessions/{visit}/events/{photo['id']}/photos/1"
+        open_private_photo(page, button, re.compile(re.escape(url)))
+        expect(page.get_by_role("button", name="Fit photo", exact=True)).to_be_visible(timeout=WAIT)
+    expect(following).to_be_disabled()
+    page.get_by_role("button", name="Close photo", exact=True).click()
+    expect(first).to_be_in_viewport()
+    page.get_by_role("button", name="Close sheet", exact=True).click()
 
 
 def review_reopened_report(page, context, dispatcher):

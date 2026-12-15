@@ -17,7 +17,7 @@ import { TopBar } from '@/ui/TopBar';
 import { useRetryLabel } from '@/ui/useRetryDelay';
 
 type Visit = { sessionId: string; eventId: string };
-type Entry = Visit | { assetId: string };
+type Entry = (Visit & { photo: number }) | { assetId: string };
 
 /** Native image loaders hide HTTP status and Retry-After. Give the decoder
  * only the server's bounded preview, without writing a file to disk. */
@@ -114,31 +114,33 @@ export function PhotoModal({ children, close }: { children: ReactNode; close: ()
   );
 }
 
-export function PhotoViewer({ entry, title, count = 1, close }: {
-  entry: Entry;
+export function PhotoViewer({ entries, title, initial = 0, close }: {
+  entries: readonly Entry[];
   title: string;
-  count?: number;
+  initial?: number;
   close: () => void;
 }) {
-  const [number, setNumber] = useState(1);
+  const [index, setIndex] = useState(initial);
+  const entry = entries[index]!;
+  const count = entries.length;
   const [attempt, setAttempt] = useState(0);
   const multiple = count > 1;
   const path = 'assetId' in entry
     ? `/v1/assets/${encodeURIComponent(entry.assetId)}/nameplate`
-    : `/v1/sessions/${encodeURIComponent(entry.sessionId)}/events/${encodeURIComponent(entry.eventId)}/photos/${number}`;
-  const label = title + (multiple ? ` ${commonText.position(number, count)}` : '');
+    : `/v1/sessions/${encodeURIComponent(entry.sessionId)}/events/${encodeURIComponent(entry.eventId)}/photos/${entry.photo}`;
+  const label = title + (multiple ? ` ${commonText.position(index + 1, count)}` : '');
   return (
     <GestureHandlerRootView style={styles.viewer}>
       <TopBar title={label} onBack={close} />
       <Screen scroll={false} topInset={false} contentStyle={styles.content} footer={
         <View style={styles.actions}>
-          {multiple ? <IconButton icon="chevron-left" label={captureText.previous} tone="tinted" disabled={number === 1} onPress={() => setNumber(number - 1)} /> : null}
+          {multiple ? <IconButton icon="chevron-left" label={captureText.previous} tone="tinted" disabled={index === 0} onPress={() => setIndex(index - 1)} /> : null}
           <Button label={captureText.closePhoto} size="large" style={styles.close} onPress={close} />
-          {multiple ? <IconButton icon="chevron-right" label={captureText.next} tone="tinted" disabled={number === count} onPress={() => setNumber(number + 1)} /> : null}
+          {multiple ? <IconButton icon="chevron-right" label={captureText.next} tone="tinted" disabled={index === count - 1} onPress={() => setIndex(index + 1)} /> : null}
         </View>
       }>
         <Preview key={`${path}:${attempt}`} path={path} label={label}
-          visit={'sessionId' in entry && number === 1 ? entry : undefined}
+          visit={'sessionId' in entry && entry.photo === 1 ? entry : undefined}
           retry={() => setAttempt(attempt + 1)} />
       </Screen>
     </GestureHandlerRootView>

@@ -4,17 +4,24 @@ import { PhotoModal, PhotoViewer } from '@/features/capture/PhotoViewer';
 import { captureText, commonText } from '@/messages';
 import { Button, Sheet } from '@/ui';
 
-type Photo = { eventId: string; kind: 'fault' | 'visit' | 'step'; count?: number };
+type Photo = {
+  eventId: string;
+  kind: 'fault' | 'visit' | 'step';
+  count?: number;
+  series?: { ids: readonly string[]; index: number };
+};
 const titles = { fault: captureText.faultPhoto, visit: captureText.visitPhoto, step: captureText.stepPhoto };
 
 const ShowPhoto = createContext<((photo: Photo) => void) | null>(null);
 
-export function VisitPhoto({ eventId, kind, count = 1 }: Photo) {
+export function VisitPhoto(photo: Photo) {
+  const { kind, count = 1, series } = photo;
   const show = useContext(ShowPhoto);
   if (!show) throw new Error('VisitPhoto must be inside VisitGallery');
+  const position = series ? ' ' + commonText.position(series.index + 1, series.ids.length) : '';
   return (
-    <Button label={captureText.viewPhoto(kind, count)} icon="image-outline" variant="secondary"
-      onPress={() => show({ eventId, kind, count })} />
+    <Button label={captureText.viewPhoto(kind, count) + position} icon="image-outline" variant="secondary"
+      onPress={() => show(photo)} />
   );
 }
 
@@ -28,8 +35,13 @@ export function VisitGallery({ sessionId, log, children }: {
   const [photo, setPhoto] = useState<Photo | null>(null);
   const close = () => setPhoto(null);
   const content = <ShowPhoto.Provider value={setPhoto}>{children}</ShowPhoto.Provider>;
+  // A fault has several photos on one event. Each visit photo has its
+  // own event. Keep the selection at open time as more events arrive.
   const detail = photo ? (
-    <PhotoViewer entry={{ sessionId, eventId: photo.eventId }} title={titles[photo.kind]} count={photo.count} close={close} />
+    <PhotoViewer title={titles[photo.kind]} close={close} initial={photo.series?.index}
+      entries={photo.series
+        ? photo.series.ids.map(eventId => ({ sessionId, eventId, photo: 1 }))
+        : Array.from({ length: photo.count ?? 1 }, (_, i) => ({ sessionId, eventId: photo.eventId, photo: i + 1 }))} />
   ) : null;
   if (log) {
     return (

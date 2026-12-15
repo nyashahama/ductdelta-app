@@ -33,6 +33,9 @@ export function VisitIssue({ text, equipment, serial }: { text: string; equipmen
 export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
   const { dateTime } = useWorkTime();
   if (entries.length === 0) return null;
+  // The log is newest first. Number photos in capture order.
+  const ids = entries.filter(entry => entry.photo?.kind === 'visit').map(entry => entry.id).reverse();
+  const series = new Map(ids.map((id, index) => [id, { ids, index }]));
   return (
     <View style={styles.list} testID="visit-notes">
       <Text variant="kicker" tone="secondary" accessibilityRole="header">{visitText.evidence}</Text>
@@ -44,7 +47,7 @@ export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
           </Text>
           {!entry.photo || entry.photo.count > 1 ? <Text variant="bodyStrong">{entry.title}</Text> : null}
           {entry.detail ? <Text variant="body" selectable>{entry.detail}</Text> : null}
-          {entry.photo ? <VisitPhoto eventId={entry.id} {...entry.photo} /> : null}
+          {entry.photo ? <VisitPhoto eventId={entry.id} {...entry.photo} series={ids.length > 1 ? series.get(entry.id) : undefined} /> : null}
         </View>
       ))}
     </View>

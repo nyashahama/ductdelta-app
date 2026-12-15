@@ -188,7 +188,7 @@ export default function AssetScreen() {
       </ScreenFooter>
       {hasPlate && plate === unit.id ? (
         <PhotoModal close={closePlate}>
-          <PhotoViewer entry={{ assetId: unit.id }} title={commonText.nameplate} close={closePlate} />
+          <PhotoViewer entries={[{ assetId: unit.id }]} title={commonText.nameplate} close={closePlate} />
         </PhotoModal>
       ) : null}
     </View>
