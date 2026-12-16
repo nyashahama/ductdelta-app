@@ -17,7 +17,7 @@ export function useFixRecord(id: string) {
     refetchOnMount: 'always',
     refetchOnReconnect: 'always',
     queryFn: ({ client, signal }) =>
-      readVisit<FixRecord>(cache, client, ['fix-record', id], () => getFixRecord(api, id, signal), signal),
+      readVisit<FixRecord>(cache, client, ['fix-record', id], () => getFixRecord(api, id, { signal }), signal),
   });
   const opening = useOpeningCopy(queryKey, query, () => cache.getDoc<FixRecord>(`fix:${id}`));
   const last = useLastVisit(query);

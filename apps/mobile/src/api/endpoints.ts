@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { ApiClient } from './client';
+import type { ApiClient, ReadOptions } from './client';
 import {
   AssetDetailSchema,
   AssetIdentificationSchema,
@@ -131,7 +131,8 @@ export const startSession = (
   signal?: AbortSignal,
 ) => api.post('/v1/sessions', body, SessionPositionSchema, { timeoutMs: 30_000, signal, retryBriefRefusal: true });
 
-export const getFixRecord = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/fix-records/${id}`, FixRecordSchema, { signal });
+export const getFixRecord = (api: ApiClient, id: string, options: ReadOptions) =>
+  api.get(`/v1/fix-records/${id}`, FixRecordSchema, options);
 export const updateFixRecord = (api: ApiClient, id: string, version: number, idempotencyKey: string, body: Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant' | 'service_result'>) =>
   api.request('PATCH', `/v1/fix-records/${id}`, {
     body, ifMatch: version, idempotencyKey, schema: FixRecordSchema, retryBriefRefusal: true,

@@ -86,7 +86,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
     if (!state || !current) return false;
     setCopyNotice('');
     const key = followUpKey(id, user.id);
-    const fresh = await readOfficePlan(api, id, signal).catch(() => null);
+    const fresh = await readOfficePlan(api, id, { signal, retryBriefRefusal: true }).catch(() => null);
     const cached = client.getQueryState(key);
     if (signal.aborted || cached?.data !== state || cached.fetchStatus !== 'idle') return false;
     if (!fresh) {

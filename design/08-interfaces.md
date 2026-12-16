@@ -157,6 +157,12 @@ Show earlier reports as history. Keep their internal notes available
 and withhold the customer update. A changed report or lost access
 must leave the clipboard untouched.
 
+If the phone receives a `429` with `Retry-After` of at most one second
+during either Copy check, retry only that read. Wait one second before
+the first retry and two before the last. Keep the original account,
+request deadline and cancellation signal. Require a fresh match before
+writing to the clipboard.
+
 When closing a job without diagnosis, a phone sends `expected_asset_id`
 and `expected_fix_count`. Count the confirmed reports on that job, including
 zero. After recognizing retries, check the count under the job lock. If the

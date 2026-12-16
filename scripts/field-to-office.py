@@ -276,6 +276,25 @@ def exported(page, job):
     return matches[0]
 
 
+def copy_after_refusal(tech, path):
+    # Copy checks the latest office record. Even a short 429 must not
+    # authorize the saved text, or require a second tap when the check passes.
+    button = tech.get_by_role("button", name="Copy customer update", exact=True)
+    expect(button).to_be_visible()
+    tech.evaluate("navigator.clipboard.writeText('unchanged')")
+
+    def refuse(route):
+        assert route.request.method == "GET"
+        route.fulfill(status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"})
+
+    tech.route("**" + path + ("*" if path.endswith("/") else ""), refuse, times=1)
+    with tech.expect_response(lambda r: r.status == 429 and path in r.url):
+        button.click()
+    assert tech.evaluate("navigator.clipboard.readText()") == "unchanged"
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
+    return tech.evaluate("navigator.clipboard.readText()")
+
+
 def follow_up(tech, dispatcher, job):
     summary = "The fan is still off. The display needs a return visit."
     action = "Check the model number and bring a replacement display."
@@ -288,9 +307,7 @@ def follow_up(tech, dispatcher, job):
     tech.get_by_role("button", name="Morgan Jacobs", exact=True).click()
     tech.get_by_label("Next customer update by", exact=True).fill(due)
     tech.get_by_role("button", name="Save follow-up", exact=True).click()
-    tech.get_by_role("button", name="Copy customer update", exact=True).click()
-    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
-    copied = tech.evaluate("navigator.clipboard.readText()")
+    copied = copy_after_refusal(tech, "/v1/jobs/" + job + "/follow-up")
     assert all(item in copied for item in (summary, action, due)), copied
     assert not any(item in copied for item in ("Morgan", "WRONG-884", "Alex")), copied
     capture(tech, "update")
@@ -451,9 +468,7 @@ def complete_return(tech, dispatcher, job):
     tech.get_by_test_id("submit-fix").click()
     expect(tech.get_by_test_id("fix-done")).to_contain_text("Job closed")
     capture(tech, "completed")
-    tech.get_by_role("button", name="Copy customer update", exact=True).click()
-    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
-    copied = tech.evaluate("navigator.clipboard.readText()")
+    copied = copy_after_refusal(tech, "/v1/fix-records/")
     assert done in copied and "working when we checked it" in copied and check not in copied
     closed = exported(dispatcher, job)
     assert closed["service_result"] == "restored"

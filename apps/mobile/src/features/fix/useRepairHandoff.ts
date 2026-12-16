@@ -59,7 +59,7 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
     setChecking(true);
     try {
       const fresh = await readVisit(cache, client, key, async () => {
-        const report = await getFixRecord(api, fix.id, controller.signal);
+        const report = await getFixRecord(api, fix.id, { signal: controller.signal, retryBriefRefusal: true });
         if (report.job_id !== fix.job_id || report.asset_id !== fix.asset_id || report.version < fix.version) {
           throw new ContractError('fix-record', 'Expected the current report for this visit and unit');
         }

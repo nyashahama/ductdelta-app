@@ -22,6 +22,8 @@ export type RequestOptions<T> = {
   anonymous?: boolean;
 };
 
+export type ReadOptions = Pick<RequestOptions<unknown>, 'signal' | 'retryBriefRefusal'>;
+
 export type ApiResponse<T> = { status: number; data: T; headers: Headers };
 
 export type ClientHooks = {
