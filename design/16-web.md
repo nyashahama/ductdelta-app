@@ -198,7 +198,9 @@ On both technician and lead report pages, check the report ID, job,
 unit, version and current service summary on each copy. If the report
 changed, withhold both the old customer update and service notes. Open
 the latest record in a separate tab so unsaved review notes survive.
-Failed or interrupted checks leave the clipboard unchanged.
+Failed or interrupted checks leave the clipboard unchanged. If the server
+refuses access or reports the record missing, remove the report and its
+forms from the page.
 
 ### Company setup
 

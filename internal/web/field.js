@@ -46,12 +46,21 @@ async function checkReport(panel, status) {
     const response = await fetch('/v1/fix-records/' + report, {
       cache: 'no-store', redirect: 'error', signal: controller.signal
     })
+    if (controller.signal.aborted || !panel.isConnected) return false
+    if ([401, 403, 404, 410].includes(response.status)) {
+      const heading = document.createElement('h1')
+      heading.textContent = 'Report no longer available'
+      heading.tabIndex = -1
+      panel.closest('main').replaceChildren(heading, 'Nothing copied. Return to jobs or sign in again.')
+      heading.focus()
+      return false
+    }
     if (!response.ok) throw new Error('Report unavailable')
     const fix = await response.json()
     if (controller.signal.aborted || !panel.isConnected) throw new Error('Check cancelled')
     if (fix.id === report && fix.job_id === job && fix.asset_id === unit &&
         fix.version === Number(version) && fix.fsm_summary === panel.querySelector('#fsm-summary').textContent) return true
-    for (const item of panel.querySelectorAll('pre, [data-copy]')) item.hidden = true
+    for (const item of panel.querySelectorAll('h2, pre, [data-copy], p:not([data-copy-status])')) item.hidden = true
     status.textContent = 'Nothing copied. The report changed. Review it in a new tab before sharing.'
     review.hidden = false
   } catch {

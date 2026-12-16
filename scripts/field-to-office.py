@@ -516,6 +516,13 @@ def review_queue(dispatcher, fix, tech):
     expect(dispatcher.locator("main")).to_contain_text(team_note)
     expect(dispatcher.locator("main")).not_to_contain_text(private_note)
     expect(dispatcher.locator("#fsm-summary")).not_to_contain_text(team_note)
+    dispatcher.route("**/v1/fix-records/" + fix,
+                     lambda route: route.fulfill(status=403, json={"code": "forbidden"}), times=1)
+    dispatcher.get_by_role("button", name="Copy notes", exact=True).click()
+    expect(dispatcher.get_by_role("heading", name="Report no longer available")).to_be_visible()
+    expect(dispatcher.locator("main")).not_to_contain_text(team_note)
+    expect(dispatcher.locator("#customer-summary")).to_have_count(0)
+    expect(dispatcher.locator("#fsm-summary")).to_have_count(0)
     with tech.expect_response("**/v1/fix-records/" + fix, timeout=8000) as latest:
         tech.get_by_role("button", name="View fix record", exact=True).click()
     assert latest.value.json()["team_note"] == team_note and private_note not in latest.value.text()
