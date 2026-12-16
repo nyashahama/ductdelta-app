@@ -204,7 +204,10 @@ before the pilot and before scaling past 10 tenants.
     filtered HNSW results against an exact top-20 scan.
   - `step_latency` (about 15% of paced iterations) posts
     `POST /v1/sessions/{id}/events` and observes progress and the next card on a
-    separate release server. The loopback provider responds after 200 ms.
+    separate release server. Each loopback response takes 200 ms. Expect
+    both the proposal and its tool-free evidence review to complete before
+    the server publishes the synthetic observation. An escalation in its
+    place fails the test even if the stream and the write both succeeded.
   - `sse_streams` opens 300 concurrent SSE connections across three release servers
     using `LISTEN`/`NOTIFY`.
 - **Hard pass thresholds (from `03-quality.md`):**
