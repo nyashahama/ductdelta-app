@@ -30,6 +30,12 @@ Fix outcome: pending ──labeller──▶ callback | unknown
              any ──lead override (audited, outcome_source=lead)──▶ held | callback | unknown
 ```
 
+Editing reviewed repair facts withdraws approval of that version. Remove its
+team note from the current report and downgrade a held outcome to unknown.
+Keep a recorded callback, the prior review and the technician's edit lock.
+A new decision needs evidence for the amended report. An unchanged form
+does not withdraw approval.
+
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
 (HTTP 409).
 

@@ -93,3 +93,63 @@ func TestReviewHistorySeparatesCoachingAndPrivateEvidence(t *testing.T) {
 		t.Fatalf("stale coaching: %+v %v", public, err)
 	}
 }
+
+func TestEditedRepairNeedsFreshEvidenceBeforeItCanSupportADiagnosis(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id, _ := domain.ParseFixRecordID(uuidText(t, ctx, f.owner))
+	report, _, err := f.app.CloseFix(ctx, f.tech, domain.FixClose{
+		JobID: createFixJob(t, f),
+		Fix:   domain.FixInput{ID: id, RootCause: "Loose fastener", Action: "Tightened fastener"},
+	}, "close")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := func(want int) {
+		t.Helper()
+		got, err := f.sessions.BrainFixByIDsForUnit(ctx, f.tech.TenantID, nil, report.AssetID, []domain.FixRecordID{id})
+		if err != nil || len(got) != want {
+			t.Fatalf("expected %d trusted repairs; got %+v, %v", want, got, err)
+		}
+	}
+	advice := "Check the fastener"
+	approved, err := f.app.ReviewFix(ctx, f.lead, domain.FixReview{ID: id, Version: report.Version,
+		OutcomeOverride: domain.OutcomeHeld, Note: "Confirmed old repair", TeamNote: &advice}, "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted(1)
+	same, err := f.app.EditFix(ctx, f.lead, domain.FixEdit{ID: id, Version: approved.Version,
+		Patch: domain.FixPatch{Action: &approved.Action}}, "unchanged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted(1)
+	newParts := []domain.FixPart{{PartNumber: "NEW-2", Quantity: 2}}
+	input := domain.FixEdit{ID: id, Version: same.Version, Patch: domain.FixPatch{PartsUsed: &newParts}}
+	changed, err := f.app.EditFix(ctx, f.lead, input, "changed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted(0)
+	if changed.Outcome != domain.OutcomeUnknown || changed.ReviewedAt != nil || changed.TeamNote != "" ||
+		changed.Version != same.Version+1 {
+		t.Fatalf("carried old approval into amended report: %+v", changed)
+	}
+	input.Version = changed.Version
+	if _, err := f.app.EditFix(ctx, f.tech, input, "technician"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("author regained edit access: %v", err)
+	}
+	callback, err := f.app.ReviewFix(ctx, f.lead, domain.FixReview{ID: id, Version: changed.Version,
+		OutcomeOverride: domain.OutcomeCallback, Note: "Same problem returned"}, "callback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := "Fastener missing"
+	updated, err := f.app.EditFix(ctx, f.lead, domain.FixEdit{ID: id, Version: callback.Version,
+		Patch: domain.FixPatch{RootCause: &other}}, "change-again")
+	if err != nil || updated.Outcome != domain.OutcomeCallback || updated.ReviewedAt != nil {
+		t.Fatalf("editing erased the return: %+v %v", updated, err)
+	}
+	trusted(0)
+}

@@ -485,18 +485,24 @@ UPDATE fix_records
 SET root_cause = coalesce($1, fix_records.root_cause),
     action = coalesce($2, fix_records.action),
     notes = CASE WHEN $3::boolean THEN $4 ELSE fix_records.notes END,
-    fault_codes = coalesce($5::text[], fix_records.fault_codes)
-WHERE id = $6
+    fault_codes = coalesce($5::text[], fix_records.fault_codes),
+    reviewed_at = CASE WHEN $6::boolean THEN NULL ELSE reviewed_at END,
+    reviewed_by = CASE WHEN $6::boolean THEN NULL ELSE reviewed_by END,
+    editable_until = CASE WHEN $6::boolean THEN least(editable_until,now()) ELSE editable_until END,
+    outcome = CASE WHEN $6::boolean AND outcome='held' THEN 'unknown' ELSE outcome END,
+    outcome_checked_at = CASE WHEN $6::boolean AND outcome='held' THEN now() ELSE outcome_checked_at END
+WHERE id = $7
 RETURNING id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint, outcome_recheck_at
 `
 
 type PatchConfirmedFixParams struct {
-	RootCause  pgtype.Text
-	Action     pgtype.Text
-	SetNotes   bool
-	Notes      pgtype.Text
-	FaultCodes []string
-	ID         pgtype.UUID
+	RootCause   pgtype.Text
+	Action      pgtype.Text
+	SetNotes    bool
+	Notes       pgtype.Text
+	FaultCodes  []string
+	ResetReview bool
+	ID          pgtype.UUID
 }
 
 func (q *Queries) PatchConfirmedFix(ctx context.Context, arg PatchConfirmedFixParams) (FixRecord, error) {
@@ -506,6 +512,7 @@ func (q *Queries) PatchConfirmedFix(ctx context.Context, arg PatchConfirmedFixPa
 		arg.SetNotes,
 		arg.Notes,
 		arg.FaultCodes,
+		arg.ResetReview,
 		arg.ID,
 	)
 	var i FixRecord

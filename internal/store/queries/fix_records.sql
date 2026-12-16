@@ -59,7 +59,12 @@ UPDATE fix_records
 SET root_cause = coalesce(sqlc.narg(root_cause), fix_records.root_cause),
     action = coalesce(sqlc.narg(action), fix_records.action),
     notes = CASE WHEN sqlc.arg(set_notes)::boolean THEN sqlc.narg(notes) ELSE fix_records.notes END,
-    fault_codes = coalesce(sqlc.narg(fault_codes)::text[], fix_records.fault_codes)
+    fault_codes = coalesce(sqlc.narg(fault_codes)::text[], fix_records.fault_codes),
+    reviewed_at = CASE WHEN sqlc.arg(reset_review)::boolean THEN NULL ELSE reviewed_at END,
+    reviewed_by = CASE WHEN sqlc.arg(reset_review)::boolean THEN NULL ELSE reviewed_by END,
+    editable_until = CASE WHEN sqlc.arg(reset_review)::boolean THEN least(editable_until,now()) ELSE editable_until END,
+    outcome = CASE WHEN sqlc.arg(reset_review)::boolean AND outcome='held' THEN 'unknown' ELSE outcome END,
+    outcome_checked_at = CASE WHEN sqlc.arg(reset_review)::boolean AND outcome='held' THEN now() ELSE outcome_checked_at END
 WHERE id = sqlc.arg(id)
 RETURNING *;
 

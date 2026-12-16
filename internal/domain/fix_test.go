@@ -58,3 +58,29 @@ func TestFixOutcomeTransitions(t *testing.T) {
 		t.Errorf("labeller overwrite = %+v, %v", got, err)
 	}
 }
+
+func TestReviewFollowsTheActualReportValues(t *testing.T) {
+	part := "Clip"
+	notes := "Tested"
+	report := FixInput{RootCause: "Loose panel", Action: "Secured", Notes: &notes, FaultCodes: []string{"E1"},
+		PartsUsed:   []FixPart{{PartNumber: "C1", Description: &part, Quantity: 2}},
+		Refrigerant: []FixRefrigerant{{Refrigerant: "R410A", RecoveredLB: 1}},
+	}
+	copyPart, copyNote := part, notes
+	parts := []FixPart{{PartNumber: "C1", Description: &copyPart, Quantity: 2}}
+	unchanged := FixPatch{RootCause: &report.RootCause, Action: &report.Action, Notes: FieldChange[string]{Present: true, Value: &copyNote},
+		FaultCodes: &report.FaultCodes, PartsUsed: &parts, Refrigerant: &report.Refrigerant}
+	if unchanged.ChangesEvidence(report) || (FixPatch{}).ChangesEvidence(report) {
+		t.Fatal("equivalent form values withdrew approval")
+	}
+	newText := "Changed"
+	for _, change := range []FixPatch{
+		{RootCause: &newText}, {Action: &newText}, {Notes: FieldChange[string]{Present: true}},
+		{FaultCodes: &[]string{}}, {PartsUsed: &[]FixPart{{PartNumber: "C1", Quantity: 2}}},
+		{Refrigerant: &[]FixRefrigerant{{Refrigerant: "R410A", RecoveredLB: 2}}},
+	} {
+		if !change.ChangesEvidence(report) {
+			t.Errorf("missed change: %+v", change)
+		}
+	}
+}

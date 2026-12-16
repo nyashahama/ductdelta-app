@@ -13,7 +13,7 @@ import (
 
 func (f *Field) GetFix(ctx context.Context, actor auth.Principal, id domain.FixRecordID) (domain.ConfirmedFix, error) {
 	var fix domain.ConfirmedFix
-	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+	err := withTenantSnapshot(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
 		q := db.New(tx)
 		row, err := q.GetConfirmedFix(ctx, pgUUID(id))
 		if err != nil {
@@ -36,7 +36,7 @@ func (f *Field) GetFix(ctx context.Context, actor auth.Principal, id domain.FixR
 
 func (f *Field) ListFixes(ctx context.Context, actor auth.Principal, filter domain.FixFilter) ([]domain.ConfirmedFix, error) {
 	fixes := []domain.ConfirmedFix{}
-	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+	err := withTenantSnapshot(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
 		q := db.New(tx)
 		var reviewed pgtype.Bool
 		if filter.Reviewed != nil {
@@ -129,8 +129,10 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 			JobID: domain.JobID(row.JobID.Bytes), SessionID: fieldID[domain.SessionID](row.SessionID), AssetID: domain.AssetID(row.AssetID.Bytes),
 			ConfirmedBy: domain.UserID(row.ConfirmedBy.Bytes), ConfirmedAt: row.ConfirmedAt.Time.UTC(), EditableUntil: row.EditableUntil.Time.UTC(),
 			ReviewedBy: fieldID[domain.UserID](row.ReviewedBy), ReviewedAt: nullableFieldTime(row.ReviewedAt),
-			TeamNote: teamNotes[row.ID.Bytes],
-			Outcome:  domain.Outcome(row.Outcome), Version: int(row.Version), Callbacks: []domain.FixCallback{},
+			Outcome: domain.Outcome(row.Outcome), Version: int(row.Version), Callbacks: []domain.FixCallback{},
+		}
+		if fix.ReviewedAt != nil {
+			fix.TeamNote = teamNotes[row.ID.Bytes]
 		}
 		if err := json.Unmarshal(row.BrainTopCauses, &fix.BrainTopCauses); err != nil {
 			return nil, err

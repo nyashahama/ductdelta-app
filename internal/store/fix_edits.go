@@ -18,7 +18,8 @@ func (f *Field) EditFix(ctx context.Context, actor auth.Principal, input domain.
 			if !canReviewFix(actor) && (row.ReviewedAt.Valid || !time.Now().Before(row.EditableUntil.Time)) {
 				return domain.ConfirmedFix{}, domain.ErrForbidden
 			}
-			updated, err := patchFixRow(ctx, q, row, input.Patch)
+			reset := (before.ReviewedAt != nil || before.Outcome == domain.OutcomeHeld) && input.Patch.ChangesEvidence(before.FixInput)
+			updated, err := patchFixRow(ctx, q, row, input.Patch, reset)
 			if err != nil {
 				return domain.ConfirmedFix{}, err
 			}
@@ -27,12 +28,16 @@ func (f *Field) EditFix(ctx context.Context, actor auth.Principal, input domain.
 				return domain.ConfirmedFix{}, err
 			}
 			detail := fixAuditChanges(before, after, input.Patch)
+			if reset {
+				detail["review_invalidated"] = true
+				detail["previous_outcome"] = before.Outcome
+			}
 			err = recordIdentityAudit(ctx, tx, actor.TenantID, actor.UserID, "fix_edited", "fix_record", row.ID, requestID, detail)
 			return after, err
 		})
 }
 
-func patchFixRow(ctx context.Context, q *db.Queries, row db.FixRecord, patch domain.FixPatch) (db.FixRecord, error) {
+func patchFixRow(ctx context.Context, q *db.Queries, row db.FixRecord, patch domain.FixPatch, reset bool) (db.FixRecord, error) {
 	var codes []string
 	if patch.FaultCodes != nil {
 		codes = append([]string{}, (*patch.FaultCodes)...)
@@ -40,6 +45,7 @@ func patchFixRow(ctx context.Context, q *db.Queries, row db.FixRecord, patch dom
 	updated, err := q.PatchConfirmedFix(ctx, db.PatchConfirmedFixParams{
 		ID: row.ID, RootCause: fieldText(patch.RootCause), Action: fieldText(patch.Action),
 		SetNotes: patch.Notes.Present, Notes: fieldText(patch.Notes.Value), FaultCodes: codes,
+		ResetReview: reset,
 	})
 	if err != nil {
 		return row, err

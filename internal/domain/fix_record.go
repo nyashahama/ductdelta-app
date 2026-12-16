@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type FixPart struct {
 	PartNumber  string  `json:"part_number"`
@@ -94,6 +97,21 @@ type FixPatch struct {
 	FaultCodes  *[]string           `json:"fault_codes"`
 	PartsUsed   *[]FixPart          `json:"parts_used"`
 	Refrigerant *[]FixRefrigerant   `json:"refrigerant"`
+}
+
+// ChangesEvidence compares values, including nested descriptions. The office
+// submits the whole form even when the lead has changed just one field.
+func (p FixPatch) ChangesEvidence(f FixInput) bool {
+	sameText := func(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
+	samePart := func(a, b FixPart) bool {
+		return a.PartNumber == b.PartNumber && a.Quantity == b.Quantity && sameText(a.Description, b.Description)
+	}
+	return p.RootCause != nil && *p.RootCause != f.RootCause ||
+		p.Action != nil && *p.Action != f.Action ||
+		p.Notes.Present && !sameText(p.Notes.Value, f.Notes) ||
+		p.FaultCodes != nil && !slices.Equal(*p.FaultCodes, f.FaultCodes) ||
+		p.PartsUsed != nil && !slices.EqualFunc(*p.PartsUsed, f.PartsUsed, samePart) ||
+		p.Refrigerant != nil && !slices.Equal(*p.Refrigerant, f.Refrigerant)
 }
 
 type FixReview struct {
