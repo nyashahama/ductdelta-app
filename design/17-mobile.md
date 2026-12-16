@@ -1991,7 +1991,11 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - `TestFieldToOfficeFlow` covers CSV preview, rejected rows, assignment,
   signed-out deep links, an unsupported part, offline help, lost receipt,
   a second signed-in phone, a copied customer update, a return visit,
-  parts used, the exported work order and same-fault reopening.
+  parts used, the exported work order and same-fault reopening. A second
+  company starts with an administrator alone. Invite a lead and technician,
+  link a model to a PDF rendered locally with scripted analysis, import
+  sites, equipment and jobs, read the page offline, save an unverified
+  report without signal and reconcile it to the original reference.
 - `just mobile-e2e` exports the web build and runs `TestMobileFieldFlow`
   (`cmd/server/mobile_e2e_test.go`). It starts a disposable PostgreSQL 18 cluster and the
   real server with a scripted model provider and an in-memory object store, seeds one

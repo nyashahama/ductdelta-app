@@ -1,5 +1,6 @@
-"""A dispatcher and technician share a work order in an isolated test company."""
+"""Two isolated companies go from dispatch through offline work and back to the office."""
 
+import base64
 import csv
 import hashlib
 import io
@@ -69,11 +70,11 @@ def export_jobs(page):
         return list(csv.DictReader(stream))
 
 
-def upload(page, data):
+def upload(page, data, kind="jobs"):
     page.goto(base + "/admin/imports")
-    page.locator("#import-kind").select_option("jobs")
+    page.locator("#import-kind").select_option(kind)
     page.locator("#import-file").set_input_files({
-        "name": "work-orders.csv", "mimeType": "text/csv", "buffer": data,
+        "name": kind + ".csv", "mimeType": "text/csv", "buffer": data,
     })
     page.get_by_role("button", name="Run dry run").click()
     expect(page).to_have_url(re.compile(r"/admin/imports/[0-9a-f-]+$"))
@@ -98,15 +99,10 @@ def import_jobs(page):
     expect(page.get_by_role("button", name="Run dry run")).to_be_disabled()
     expect(page.locator("#import-upload-status")).to_contain_text("Reload")
     page.unroute(loader)
-    with page.expect_download() as download:
-        page.get_by_role("link", name="Work orders template").click()
-    fields = download.value.path().read_text(encoding="utf-8-sig").splitlines()[0]
-    file = io.StringIO()
-    rows = csv.writer(file)
-    rows.writerow(next(csv.reader([fields])))
-    rows.writerow(["OPS-42", "AR-48-FIELD", "2025-12-16", "", "Fan stopped, verify display", "", day["tech_email"]])
-    rows.writerow(["OPS-43", "missing", "2025-12-16", "", "Unknown unit", "", day["tech_email"]])
-    data = file.getvalue().encode()
+    data = template_rows(page, "Work orders", [
+        ["OPS-42", "AR-48-FIELD", "2025-12-16", "", "Fan stopped, verify display", "", day["tech_email"]],
+        ["OPS-43", "missing", "2025-12-16", "", "Unknown unit", "", day["tech_email"]],
+    ])
     upload(page, data)
     preview = page.url
     count(page, "Would create", 1)
@@ -465,6 +461,131 @@ def compare_visits(page, job, fix):
     print("5000 eligible visits survived comparison and download", flush=True)
 
 
+def invite_crew(page):
+    page.goto(base + "/admin")
+    page.get_by_role("link", name="Start company setup", exact=True).click()
+    expect(page.locator("main")).to_contain_text("No units yet")
+    capture(page, "first-company")
+    page.get_by_role("link", name="Invite a lead and a technician").click()
+    for name, email, role in [("River Lee", "river@example.test", "lead"), ("Casey Evans", "casey@example.test", "tech")]:
+        page.get_by_text("Invite user", exact=True).click()
+        page.locator("#invite-name").fill(name)
+        page.locator("#invite-email").fill(email)
+        page.locator('details[open] select[name="role"]').select_option(role)
+        page.get_by_role("button", name="Send invite").click()
+        expect(page.get_by_text(name, exact=True)).to_be_visible()
+    capture(page, "first-crew")
+
+
+def first_model(page):
+    page.goto(base + "/admin/setup")
+    page.get_by_role("link", name="Check model families").click()
+    page.get_by_text("Add equipment model", exact=True).click()
+    page.get_by_label("Manufacturer", exact=True).fill("Polar Test")
+    page.get_by_label("Model family", exact=True).fill("Workshop")
+    page.get_by_label("Model number prefix", exact=True).fill("PT-7")
+    page.get_by_label("Example model number", exact=True).fill("PT-714")
+    page.get_by_role("button", name="Check example").click()
+    expect(page.get_by_role("status")).to_contain_text("PT-714 matches PT-7")
+    page.get_by_role("button", name="Add model", exact=True).click()
+    expect(page.get_by_role("checkbox", name="Polar Test Workshop", exact=True)).to_be_checked()
+
+
+def first_manual(page):
+    page.get_by_label("PDF", exact=True).set_input_files({
+        "name": "workshop.pdf", "mimeType": "application/pdf", "buffer": base64.b64decode(day["upload_pdf"]),
+    })
+    page.get_by_label("Title", exact=True).fill("Workshop service · Revision B")
+    capture(page, "first-upload")
+    page.get_by_role("button", name="Upload and process", exact=True).click()
+    expect(page.locator("#manual-progress [role=status]")).to_have_text("ready", timeout=45000)
+    capture(page, "fresh-ready")
+
+
+def template_rows(page, label, records):
+    page.goto(base + "/admin/imports")
+    with page.expect_download() as download:
+        page.get_by_role("link", name=label + " template").click()
+    header = download.value.path().read_text(encoding="utf-8-sig").splitlines()[0]
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(next(csv.reader([header])))
+    writer.writerows(records)
+    return output.getvalue().encode()
+
+
+def first_import(page, kind, label, row):
+    upload(page, template_rows(page, label, [row]), kind)
+    count(page, "Would create", 1)
+    count(page, "Rejected", 0)
+    page.get_by_role("button", name="Apply valid rows").click()
+    expect(page.locator("main [role=status]")).to_have_text("Completed")
+    count(page, "Created", 1)
+
+
+def first_report(tech, job):
+    row = tech.get_by_test_id("job-" + job)
+    expect(row).to_contain_text("WO-007")
+    row.click()
+    expect(tech.get_by_test_id("job-primary")).to_be_visible()
+    capture(tech, "first-unit")
+    tech.get_by_role("button", name=re.compile("^Service manual")).click()
+    expect(tech.get_by_test_id("manual-model")).to_contain_text("Polar Test PT-714")
+    expect(tech.get_by_text("Workshop service · Revision B", exact=True).first).to_be_visible()
+    tech.context.set_offline(True)
+    tech.get_by_role("button", name="Specifications, page 1", exact=True).click()
+    expect(tech.get_by_text("Showing page text offline.")).to_be_visible()
+    expect(tech.get_by_text("Synthetic duct manual", exact=True)).to_be_visible()
+    capture(tech, "first-offline-page")
+    tech.get_by_role("button", name="Done reading", exact=True).click()
+    expect(tech.get_by_test_id("manual-model")).to_be_visible()
+    tech.get_by_role("button", name="Back", exact=True).click()
+    tech.get_by_role("button", name="Close without diagnosis", exact=True).click()
+    tech.get_by_test_id("fix-root-cause").fill("Loose cover")
+    tech.get_by_test_id("fix-action").fill("Secured panel")
+    tech.get_by_test_id("service-unverified").click()
+    tech.get_by_test_id("fix-verification").fill("Site closed before restart")
+    tech.get_by_test_id("submit-fix").click()
+    receipt = tech.get_by_test_id("fix-done")
+    expect(receipt).to_contain_text("Saved on this phone")
+    expect(tech.get_by_role("button", name="Copy customer update", exact=True)).to_have_count(0)
+    capture(tech, "first-report-waiting")
+    tech.context.set_offline(False)
+    expect(receipt).to_contain_text("Job closed")
+    expect(tech.get_by_text("unable to verify service", exact=False)).to_be_visible()
+    capture(tech, "first-report-sent")
+
+
+def first_company(browser, errors):
+    admin = office(browser, "first@example.test")
+    admin.on("pageerror", lambda err: errors.append(str(err)))
+    invite_crew(admin)
+    lead = office(browser, "river@example.test")
+    lead.on("pageerror", lambda err: errors.append(str(err)))
+    first_model(lead)
+    first_manual(lead)
+    first_import(admin, "sites", "Sites", ["SITE-1", "Workshop annex", "21 Example Road"])
+    asset = ["UNIT-7", "SITE-1", "Polar Test", "PT-714", "A018", "R-410A", ""]
+    first_import(admin, "assets", "Assets", asset)
+    admin.goto(base + "/admin/setup")
+    admin.get_by_role("link", name="Check manuals for Workshop", exact=True).click()
+    expect(admin.locator("#manual-list")).to_contain_text("Workshop service · Revision B")
+    expect(admin.locator("#manual-list")).not_to_contain_text(day["document_title"])
+    capture(admin, "first-coverage")
+    first_import(admin, "jobs", "Work orders", ["WO-007", "UNIT-7", "2025-12-16", "", "Rattling panel", "", "casey@example.test"])
+    [opened] = export_jobs(admin)
+    assert opened["external_ref"] == "WO-007" and opened["asset_external_ref"] == "UNIT-7"
+    tech = phone(browser, "casey@example.test", errors)
+    first_report(tech, opened["job_id"])
+    [closed] = export_jobs(admin)
+    assert closed["job_id"] == opened["job_id"] and closed["assigned_email"] == "casey@example.test"
+    assert closed["report_count"] == "1" and closed["service_result"] == "unverified"
+    assert closed["action"] == "Secured panel" and "Site closed before restart" in closed["notes"]
+    for tab in [tech, lead, admin]:
+        tab.context.close()
+    print("Empty company, invitations, PDF upload, three imports, offline page and confirmed export passed", flush=True)
+
+
 with sync_playwright() as driver:
     browser = driver.chromium.launch()
     dispatcher = office(browser, "dispatch@example.test")
@@ -484,6 +605,7 @@ with sync_playwright() as driver:
         review_queue(dispatcher, fix, tech)
         report = reopen(dispatcher, job, fix)
         compare_visits(dispatcher, job, report)
+        first_company(browser, errors)
         assert not errors, errors
     finally:
         if errors:

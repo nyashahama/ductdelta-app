@@ -146,6 +146,12 @@ func runMobileFixture(t *testing.T, script string) {
 	})
 	mux.Handle("/", singlePage(dist))
 	if script == officeScript {
+		if _, err := store.ProvisionTenant(ctx, pg.OwnerDSN, store.TenantSetup{
+			Name: "First day", AdminName: "First admin", AdminEmail: "first@example.test",
+			TimeZone: "Africa/Johannesburg", Units: "metric", Budget: "25",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		startOfficeFixture(t, pg.AppDSN, front.URL, tenant.String(), day.Asset)
 	}
 
