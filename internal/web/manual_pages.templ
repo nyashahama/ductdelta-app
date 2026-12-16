@@ -20,8 +20,8 @@ templ manualLayout(title, csrf string, editor, refresh bool) {
 			if refresh {
 				<meta http-equiv="refresh" content="5"/>
 			}
+			<meta name="csrf-token" content={ pageToken(ctx, csrf) }/>
 			if editor {
-				<meta name="csrf-token" content={ csrf }/>
 				<script src="/static/manual-editor.js" defer></script>
 			}
 			<title>{ title }</title>

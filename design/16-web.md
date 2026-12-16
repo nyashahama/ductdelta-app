@@ -93,6 +93,14 @@ snapshots and paths from session storage, including on sign-in. On Back or
 Forward, fetch the page with the current session instead of restoring saved
 customer records or form tokens.
 
+Protected browser tabs recheck the cookie session on return, reconnection
+and a sign-in page notification from a peer tab. Compare the page's
+session-bound token with the `X-CSRF-Token` from `HEAD /v1/me`. Send no
+tokens, addresses or user details between tabs. If access has ended,
+remove the old page and go to sign-in. For a replacement session, go to
+My jobs with that session. A transient network error or merely opening
+the sign-in page must keep drafts in place.
+
 | Method & Path | Purpose | HTMX / SSE behaviour |
 |---|---|---|
 | `GET /app/sign-in` | Email + 6-digit code sign-in screen (UC1) | Public; supports `?email=` (from invite) and `?next=` |

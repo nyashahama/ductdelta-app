@@ -854,7 +854,34 @@ def workspace_history(tech, job):
     jobs.go_back()
     expect(assigned).to_be_visible()
     expect(jobs.get_by_role("navigation", name="Workspace")).to_be_visible()
+    # Opening a login tab is not a sign-out. Preserve the report until
+    # the server confirms that the browser no longer owns this session.
+    tech.route("**/v1/me", lambda route: route.fulfill(status=503), times=1)
+    with tech.expect_response("**/v1/me") as check:
+        tech.evaluate("window.dispatchEvent(new Event('online'))")
+    assert check.value.status == 503
     expect(tech.locator("#fix-action")).to_have_value("My unsubmitted report")
+    account = tech.context.new_page()
+    account.goto(base + "/app/sign-in")
+    expect(tech.locator("#fix-action")).to_have_value("My unsubmitted report")
+    # Sign in to the other company from the same browser. A successful
+    # session check alone cannot authorize the previous company's page.
+    email = "morgan@example.test"
+    account.locator("#email").fill(email)
+    account.get_by_role("button", name="Send code", exact=True).click()
+    expect(account.locator("#code")).to_be_visible()
+    account.locator("#code").fill(code(account.context, email))
+    account.get_by_role("button", name="Sign in", exact=True).click()
+    expect(account.get_by_role("navigation", name="Workspace")).to_be_visible()
+    expect(tech).to_have_url(base + "/app/jobs")
+    expect(tech.locator("#fix-action")).to_have_count(0)
+    expect(assigned).to_have_count(0)
+    account.goto(base + "/app/me")
+    account.get_by_role("button", name="Sign out", exact=True).click()
+    for tab in [account, tech, jobs]:
+        expect(tab.locator("#email")).to_be_visible(timeout=6000)
+        expect(tab.locator("#fix-action, #jobs-list")).to_have_count(0)
+    capture(tech, "signed-out-peer")
 
 
 def first_company(browser, errors):

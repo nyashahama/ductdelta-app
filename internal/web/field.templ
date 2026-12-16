@@ -13,7 +13,7 @@ templ fieldPage(title, csrf string, canManage bool, content templ.Component) {
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<meta name="csrf-token" content={ csrf }/>
+			<meta name="csrf-token" content={ pageToken(ctx, csrf) }/>
 			<title>{ title } | DuctDelta</title>
 			<link rel="stylesheet" href="/static/field.css"/>
 			<script src="/static/htmx.min.js" defer></script>
