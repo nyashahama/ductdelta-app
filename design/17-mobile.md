@@ -1710,8 +1710,9 @@ when a technician pastes it, including any zeros and punctuation.
 
 In short manual previews, keep the matching term near the start so
 the number of an earlier part does not displace the result.
-Manual results keep page numbers beside the reference, or below the
-title at large text sizes. Keep the Open manual action inside the cover.
+Manual results keep page numbers beside the reference. When space is
+tight, omit the decorative icon and move the page number below the title.
+Keep the Open manual action inside the cover.
 In Filter by model, remove old choices as soon as the technician changes
 or clears the text. A temporary error must offer a retry with the same
 text. Apply the model only when the technician picks a matching row.
