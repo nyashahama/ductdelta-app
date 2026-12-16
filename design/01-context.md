@@ -49,6 +49,15 @@ prevent a negative conclusion. Show open visits and immature windows. Only a
 complete, elapsed window can say no return was recorded. This calculation
 never marks a fix held or changes retrieval. Direct lead decisions stay separate.
 
+Use an independent expected count of eligible visits and a statement that
+the history covers the period without gaps. If either is absent or the count
+differs, withhold negative findings. Match app activity on the exact work
+order, unit reference and a single visit interval. Leave ambiguous sessions
+and repairs unassigned. Separate guided visits (a step was issued), attempted
+sessions without a step, matched orders with no guidance, external calls and
+unlinked records. Account for every visit in scope. A callback without a
+matching dated return needs investigation even if a later report says held.
+
 Interview script (5–10 service managers, 3–5 techs): walk through the last hard job;
 where the time went; what was looked up and where; what part was ordered and whether
 it was right; what a callback costs; which OEM families dominate their work; which
