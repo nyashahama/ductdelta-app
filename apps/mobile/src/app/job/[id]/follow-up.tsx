@@ -14,7 +14,7 @@ import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Chip, Loading, Screen, SectionHeader, Text, TextField, useToast } from '@/ui';
+import { Banner, Button, Card, Chip, Loading, Screen, SectionHeader, Text, TextField, useToast } from '@/ui';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function FollowUp() {
@@ -65,7 +65,8 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const { input } = form;
   const stale = !!job && (form.version !== job.version || form.asset !== (job.asset_id ?? null));
   const compare = !!current && !!draft && !editing && !stale;
-  const locked = unavailable || stale || compare || busy;
+  const readOnly = unavailable || stale || compare;
+  const locked = readOnly || busy;
   const showPlan = current && (stale || !editing);
   const owner = state?.owners.find(person => person.id === input.owner_id);
   const { today, tomorrow } = nearbyDates();
@@ -134,39 +135,41 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
           <Text selectable>{current.summary}{'\n'}{current.next_action} · {current.update_by}</Text>
         </>}
         {!draft ? <Button label="Edit follow-up" variant="ghost" disabled={busy} onPress={() => setEditing(true)} /> : null}
-        {compare ? <Button label="Continue editing draft" variant="secondary" disabled={busy} onPress={() => setEditing(true)} /> : null}
       </> : null}
       {stale ? <Banner tone="unverified">The job changed. Review your draft and the current plan. Discard the draft to start again.</Banner> : null}
       {online && (stale || unavailable || plan.isError || error) ? <Button label="Refresh job and plan" variant="secondary" loading={plan.isFetching}
         onPress={() => { void query.refetch(); if (writable) void plan.refetch(); }} /> : null}
       {draft || (!unavailable && !showPlan) ? <>
         <SectionHeader title={draft ? 'Your draft' : 'Visit result'} />
-        {(Object.keys(results) as (keyof typeof results)[]).map(result => (
-          <Button key={result} label={results[result]} variant={input.result === result ? 'primary' : 'ghost'}
-            selected={input.result === result} disabled={locked} onPress={() => edit({ result })} />
-        ))}
-        <TextField label="Work done and current service" value={input.summary} multiline maxLength={1000}
-          editable={!locked} onChangeText={summary => edit({ summary })} />
-        <TextField label="Next action" value={input.next_action} multiline maxLength={500}
-          editable={!locked} onChangeText={next_action => edit({ next_action })} />
-        <SectionHeader title="Owner" />
-        {state && !owner ? <Banner tone="unverified">Choose an active owner before saving.</Banner> : null}
-        {state ? state.owners.map(person => (
-          <Button key={person.id} label={person.name} selected={person.id === input.owner_id} disabled={locked}
-            variant={person.id === input.owner_id ? 'primary' : 'ghost'} onPress={() => edit({ owner_id: person.id })} />
-        )) : <Text tone="secondary">Check the owner when connected.</Text>}
-        <TextField label="Next customer update by" placeholder="YYYY-MM-DD" hint="Company time · enter 8 digits, year first"
-          inputMode="numeric" value={input.update_by} maxLength={10} editable={!locked}
-          error={input.update_by.length === 10 && !validDate ? 'Enter a real date in YYYY-MM-DD format.' : null}
-          onChangeText={value => edit({ update_by: typedUpdateDate(value) })} />
-        {!locked ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Chip label="Today" accessibilityHint={today} selected={input.update_by === today} onPress={() => edit({ update_by: today })} />
-          <Chip label="Tomorrow" accessibilityHint={tomorrow} selected={input.update_by === tomorrow} onPress={() => edit({ update_by: tomorrow })} />
-        </View> : null}
+        {readOnly ? <DraftSummary input={input} owner={owner?.name} /> : <>
+          {(Object.keys(results) as (keyof typeof results)[]).map(result => (
+            <Button key={result} label={results[result]} variant={input.result === result ? 'primary' : 'ghost'}
+              selected={input.result === result} disabled={locked} onPress={() => edit({ result })} />
+          ))}
+          <TextField label="Work done and current service" value={input.summary} multiline maxLength={1000}
+            editable={!locked} onChangeText={summary => edit({ summary })} />
+          <TextField label="Next action" value={input.next_action} multiline maxLength={500}
+            editable={!locked} onChangeText={next_action => edit({ next_action })} />
+          <SectionHeader title="Owner" />
+          {state && !owner ? <Banner tone="unverified">Choose an active owner before saving.</Banner> : null}
+          {state ? state.owners.map(person => (
+            <Button key={person.id} label={person.name} selected={person.id === input.owner_id} disabled={locked}
+              variant={person.id === input.owner_id ? 'primary' : 'ghost'} onPress={() => edit({ owner_id: person.id })} />
+          )) : <Text tone="secondary">Check the owner when connected.</Text>}
+          <TextField label="Next customer update by" placeholder="YYYY-MM-DD" hint="Company time · enter 8 digits, year first"
+            inputMode="numeric" value={input.update_by} maxLength={10} editable={!locked}
+            error={input.update_by.length === 10 && !validDate ? 'Enter a real date in YYYY-MM-DD format.' : null}
+            onChangeText={value => edit({ update_by: typedUpdateDate(value) })} />
+          {!locked ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Chip label="Today" accessibilityHint={today} selected={input.update_by === today} onPress={() => edit({ update_by: today })} />
+            <Chip label="Tomorrow" accessibilityHint={tomorrow} selected={input.update_by === tomorrow} onPress={() => edit({ update_by: tomorrow })} />
+          </View> : null}
+        </>}
         {draft && storage === 'failed' ? <Banner tone="danger">Draft could not be saved. Keep this screen open and edit to retry.</Banner>
           : draft ? <Text tone="secondary">{storage === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}</Text> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
-        {state && !unavailable && !stale && !compare ? <Button label="Save follow-up" size="large" loading={busy}
+        {compare ? <Button label="Continue editing draft" variant="secondary" disabled={busy} onPress={() => setEditing(true)} /> : null}
+        {state && !readOnly ? <Button label="Save follow-up" size="large" loading={busy}
           disabled={!ready || !draft || plan.isFetching || storage !== 'saved'} onPress={() => void finish(true)} /> : null}
         {editing && !draft && current ? <Button label="Cancel edit" variant="quiet" onPress={() => setEditing(false)} /> : null}
         {draft ? discarding ? <>
@@ -176,4 +179,17 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
       </> : null}
     </Screen>
   );
+}
+
+function DraftSummary({ input, owner }: { input: PlanDraft['input']; owner?: string }) {
+  const ownerLabel = owner ? `Owner · ${owner}` : input.owner_id ? 'Owner unavailable' : 'No owner chosen';
+  return <Card testID="plan-draft-summary" style={{ gap: 8 }}>
+    <Text variant="headline">{input.result ? results[input.result] : 'No result chosen'}</Text>
+    <Text variant="smallStrong">{ownerLabel}</Text>
+    <Text>{input.update_by ? `Next update · ${input.update_by}` : 'No update date chosen'}</Text>
+    <Text variant="footnote" tone="secondary">Work done and current service</Text>
+    <Text selectable>{input.summary.trim() || 'No summary yet'}</Text>
+    <Text variant="footnote" tone="secondary">Next action</Text>
+    <Text selectable>{input.next_action.trim() || 'No next action yet'}</Text>
+  </Card>;
 }

@@ -1960,7 +1960,9 @@ when copying fails. Require **Edit follow-up** to change a saved plan. If the
 job changed, show the current plan beside the unsent draft before discard.
 Even when the job version matches, show the office plan before a restored
 or offline draft can replace it. Require a separate choice to continue
-editing. Leave the owner unset on a new draft started without the office
+editing. Compare using the selected result, owner, date and unsent text.
+Identify any missing details. Keep the unsent draft out of the customer
+preview. Leave the owner unset on a new draft started without the office
 plan. A response for a different job cannot supply a customer preview.
 Only clear a submitted draft after a newer revision for the same job and unit.
 

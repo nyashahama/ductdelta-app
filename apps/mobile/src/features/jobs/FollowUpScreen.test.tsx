@@ -55,7 +55,7 @@ async function openPlan(version: number, saved = false) {
   mockGet.mockResolvedValue({ job: { ...mockJob, version }, pending, owners: [{ id: 'me', name: 'Alex' }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   await render(<QueryClientProvider client={client}><FollowUp /></QueryClientProvider>);
-  await screen.findByText(saved ? 'Current plan' : 'Alex');
+  await screen.findByText(saved ? 'Current plan' : 'Your draft');
 }
 
 it('presents the saved update first, shows copy failure inline and opens editing only on request', async () => {
@@ -75,7 +75,10 @@ it('presents the saved update first, shows copy failure inline and opens editing
 
 it('retains changed-job drafts for comparison and requires confirmation before discard', async () => {
   await openPlan(6);
-  expect(screen.getByDisplayValue('Order motor')).toBeTruthy();
+  expect(screen.getByText('Order motor')).toBeTruthy();
+  expect(screen.getByText('Owner · Alex')).toBeTruthy();
+  expect(screen.getByText('Next update · 2030-02-01')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Waiting for approval' })).toBeNull();
   expect(screen.queryByText('Save follow-up')).toBeNull();
   await fireEvent.press(screen.getByText('Discard draft'));
   expect(await readPlan(mockStore, 'me', 'job')).toEqual(draft);
@@ -102,9 +105,13 @@ it('compares an offline draft against an existing plan even at the same job vers
     await phone.rerender(page());
     expect(await screen.findByText(/Office confirmed access/)).toBeTruthy();
     expect(screen.getByText('Waiting for a part · Morgan')).toBeTruthy();
-    expect(screen.getByDisplayValue('Fan stopped')).toBeTruthy();
+    expect(screen.getByText('Fan stopped')).toBeTruthy();
+    expect(screen.getByText('Owner · Alex')).toBeTruthy();
+    expect(screen.getByText('Waiting for a part')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Waiting for approval' })).toBeNull();
     expect(screen.queryByText('Save follow-up')).toBeNull();
     await fireEvent.press(screen.getByText('Continue editing draft'));
+    expect(screen.getByDisplayValue('Fan stopped')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save follow-up' })).toBeEnabled();
     expect(mockPost).not.toHaveBeenCalled();
     expect(await readPlan(mockStore, 'me', 'job')).toEqual(draft);
