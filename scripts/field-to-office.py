@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -1190,7 +1191,7 @@ def unsafe_skip(tech):
 
 
 with sync_playwright() as driver:
-    browser = driver.chromium.launch()
+    browser = driver.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or shutil.which("google-chrome"))
     dispatcher = office(browser, "dispatch@example.test")
     errors = []
     dispatcher.on("pageerror", lambda err: errors.append(str(err)))
