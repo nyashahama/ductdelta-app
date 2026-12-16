@@ -5,6 +5,7 @@ export type PartRow = { key: string; part_number: string; description: string; q
 export type RefrigerantRow = { key: string; refrigerant: string; recovered: string; charged: string };
 
 export type FixForm = {
+  service_result?: FixRecordInput['service_result'];
   symptom: string;
   root_cause: string;
   action: string;
@@ -20,6 +21,7 @@ export type FixForm = {
 };
 
 export type FixErrors = {
+  service_result?: string;
   symptom?: string;
   root_cause?: string;
   action?: string;
@@ -139,6 +141,7 @@ export function remainingFixErrors(form: FixForm, submitted: FixErrors): FixErro
   if (!Object.keys(submitted).length) return submitted;
   const errors = validateFix(form, { symptomRequired: !!submitted.symptom });
   if (!submitted.root_cause) delete errors.root_cause;
+  if (submitted.service_result && !form.service_result) errors.service_result = submitted.service_result;
   if (submitted.verification && !form.verification?.trim()) errors.verification = submitted.verification;
   if (!submitted.action) delete errors.action;
   if (!submitted.fault_codes) delete errors.fault_codes;
@@ -152,6 +155,7 @@ export function toFixInput(form: FixForm, { id, accepted }: { id: string; accept
   return {
     id,
     ...(symptom ? { symptom } : {}),
+    ...(form.service_result ? { service_result: form.service_result } : {}),
     root_cause: form.root_cause.trim(),
     action: form.action.trim(),
     notes: form.notes.trim() || null,
@@ -187,6 +191,7 @@ export function fsmPreview(form: FixForm, { unitName, serial, defaultSymptom }: 
     input.fault_codes.length ? `Fault codes: ${singleLine(input.fault_codes.join(', '))}` : null,
     `Root cause: ${singleLine(input.root_cause)}`,
     `Action taken: ${singleLine(input.action)}`,
+    input.service_result ? `Service at visit: ${repairText.serviceResults[input.service_result]}` : null,
     parts.length ? `Parts used: ${parts.join('; ')}` : null,
     refrigerant.length ? `Refrigerant: ${refrigerant.join('; ')}` : null,
     notes ? `Notes: ${notes}` : null,

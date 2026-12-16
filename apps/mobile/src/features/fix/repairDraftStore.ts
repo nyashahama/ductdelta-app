@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { JobDetail } from '@/api/schemas';
+import { ServiceResultSchema, type JobDetail } from '@/api/schemas';
 import { ownsData, type LocalStore } from '@/offline/database';
 import { draftPrefix } from '@/offline/workOwner';
 
@@ -34,6 +34,7 @@ export const savedRepair = z.object({
   assetId: z.string().nullable(), proposal: z.number().nullable(), evidence: z.string().nullable(),
   fixCount: z.number().int().nonnegative().optional(), after: z.number().nullable(),
   form: z.object({
+    service_result: ServiceResultSchema.optional(),
     verification: z.string().optional(), workReviewed: z.boolean().optional(),
     symptom: z.string(), root_cause: z.string(), action: z.string(), notes: z.string(),
     fault_codes: z.array(z.string()), pendingCode: z.string().optional(), unitRefrigerant: z.string().nullable(),
@@ -84,6 +85,7 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
       after: changed || changedReading ? null : draft.after,
       form: {
         ...draft.form,
+        ...(changed || changedReading ? { service_result: undefined } : {}),
         parts: draft.form.parts.map(part => ({ ...part, key: rowKey() })),
         refrigerant: draft.form.refrigerant.map(entry => ({ ...entry, key: rowKey() })),
       },

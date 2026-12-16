@@ -1877,8 +1877,13 @@ Offline edits remain on the phone until the technician checks the current
 plan and explicitly saves online. A changed version or unit blocks posting.
 Keep the draft for comparison until the user confirms discard. Never use
 a draft as a customer update. Offer selectable text and explicit copy from
-the current saved plan or the work action in a confirmed repair. Keep
-technical notes separate. Copy never sends a message.
+the current saved plan or the work action and explicit service result in a
+confirmed repair. Keep technical notes separate. Copy never sends a message.
+
+Use the same service result in the offline report preview and after sync.
+Keep the technician's selection in the draft for the same unit, proposal and
+check. If these change or a refused unit is replaced, retain the written
+work for review and require a fresh decision on restoration.
 
 A technician can enter a follow-up measurement in the original unit during
 repair review. The report encodes it as the first line of the service notes

@@ -187,3 +187,10 @@ describe('reviewing an accepted conclusion', () => {
     });
   });
 });
+
+it('sends the service check and previews the same result the office will see', () => {
+  const form = { ...filled, service_result: 'restored' as const };
+  expect(toFixInput(form, { id: 'test', accepted: false }).service_result).toBe('restored');
+  expect(fsmPreview(form, { unitName: 'Fan', defaultSymptom: 'Stopped' })).toContain('Service at visit: Repaired and checked');
+  expect(toFixInput(filled, { id: 'old', accepted: false })).not.toHaveProperty('service_result');
+});

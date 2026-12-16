@@ -20,6 +20,7 @@ const unit: Asset = {
   manufacturer_text: 'Aurora', model_text: 'AC20', refrigerant: 'R-410A', version: 4, has_manuals: false,
 };
 const report: FixRecordInput = {
+  service_result: 'restored',
   id: 'saved', symptom: 'Rattling', root_cause: 'Split mount', action: 'Changed mount', notes: 'Verification: No vibration\nChecked cover',
   accepted_brain_conclusion: false, fault_codes: ['E6'], parts_used: [{ part_number: 'M_123', description: 'Mount', quantity: 2 }],
   refrigerant: [{ refrigerant: 'R-410A', recovered_lb: 0, charged_lb: 0.25 }],
@@ -197,7 +198,8 @@ it('replaces a refused setup once, preserving the entire manual report as a draf
   expect(draft?.status).toBe('ready');
   expect(draft?.form.unitRefrigerant).toBe('R-410A');
   expect(draft?.form.verification).toBe('No vibration');
-  expect(toFixInput(draft!.form, { id: 'saved', accepted: false })).toEqual({ ...report, notes: 'Checked cover' });
+  expect(draft?.form.service_result).toBeUndefined();
+  expect(toFixInput(draft!.form, { id: 'saved', accepted: false })).toEqual({ ...report, service_result: undefined, notes: 'Checked cover' });
   expect((await readRepairDraft(store, 'tech', { ...context, assetId: 'other' }))?.status).toBe('changed');
   online.value = true;
   await engine.trigger('online');

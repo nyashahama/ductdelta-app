@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AssetSchema, JobDetailSchema, PartUsedSchema, RefrigerantEntrySchema } from '@/api/schemas';
+import { AssetSchema, JobDetailSchema, PartUsedSchema, RefrigerantEntrySchema, ServiceResultSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
 import type { FixForm } from '@/features/fix/fixForm';
 import { fixFromRecord } from '@/features/fix/fixRecord';
@@ -23,6 +23,7 @@ const manualClose = z.strictObject({
   expected_asset_id: z.string().min(1),
   expected_fix_count: z.literal(0),
   fix_record: z.strictObject({
+    service_result: ServiceResultSchema.optional(),
     id: z.string().min(1), symptom: z.string().optional(), root_cause: z.string(), action: z.string(),
     notes: z.string().nullish(), fault_codes: z.array(z.string()), accepted_brain_conclusion: z.literal(false),
     parts_used: z.array(PartUsedSchema.strict()), refrigerant: z.array(RefrigerantEntrySchema.strict()),
@@ -94,7 +95,7 @@ export async function prepareUnitReplacement(db: SqlDatabase, userId: string, in
         stored.proposal !== null || stored.after !== null || stored.evidence !== null ||
         JSON.stringify(stored.form) !== JSON.stringify(savedRepair.shape.form.parse(ids.draft))) throw new ReviewChanged();
     // Preserve incomplete decimals, spelling and unsubmitted fault codes.
-    await db.runAsync(`UPDATE sync_meta SET value = json_set(value, '$.assetId', ?, '$.form.unitRefrigerant', ?)
+    await db.runAsync(`UPDATE sync_meta SET value = json_set(json_remove(value, '$.form.service_result'), '$.assetId', ?, '$.form.unitRefrigerant', ?)
       WHERE key = ?`, [unit.id, unit.refrigerant ?? null, key]);
   } else if (review.fix) {
     const form = fixFromRecord(review.fix, unit.refrigerant ?? null);

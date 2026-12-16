@@ -332,7 +332,9 @@ export const RepairConflictSchema = z.object({
   action: z.string().min(1),
 });
 
+export const ServiceResultSchema = z.enum(['restored', 'unverified']);
 export const FixRecordSchema = z.object({
+  service_result: ServiceResultSchema.optional(),
   id,
   job_id: id,
   session_id: id.nullish(),
@@ -512,6 +514,7 @@ export type SyncResult = z.infer<typeof SyncResultSchema>;
 
 /** Request bodies (validated by the server; typed here for the call sites). */
 export type FixRecordInput = {
+  service_result?: z.infer<typeof ServiceResultSchema>;
   id: string;
   symptom?: string;
   root_cause: string;
