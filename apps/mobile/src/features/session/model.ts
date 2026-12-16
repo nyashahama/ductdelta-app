@@ -50,6 +50,7 @@ export type SessionView = {
   steps: StepRecord[];
   lastAnswer: { seq: number; cardSeq: number; kind: 'reading' | 'answer'; target: CorrectionTarget } | null;
   lastSeq: number;
+  lastSavedAt?: string;
 };
 
 type Payload = Record<string, unknown>;
@@ -289,6 +290,8 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
     position = 'unavailable';
   }
 
+  const lastEvent = events.reduce<SessionEvent | undefined>(
+    (latest, next) => !latest || next.seq > latest.seq ? next : latest, undefined);
   return {
     status,
     position,
@@ -307,11 +310,12 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
       e.kind === 'conclusion_accepted' && e.payload.card_seq === conclusion?.cardSeq),
     steps: [...steps.values()].sort((a, b) => a.card.seq - b.card.seq),
     lastAnswer,
-    lastSeq: events.reduce((max, e) => Math.max(max, e.seq), 0),
+    lastSeq: lastEvent?.seq ?? 0,
+    lastSavedAt: lastEvent?.created_at,
   };
 }
 
-/** The leading hypothesis, as "Likely: <cause> 45%". */
+/** Rank possible causes without displaying model scores. */
 export function leadingHypothesis(hypotheses: Hypothesis[]): Hypothesis | null {
   return [...hypotheses].sort((a, b) => b.likelihood - a.likelihood)[0] ?? null;
 }
@@ -351,6 +355,9 @@ export function visitPreview(view: SessionView, online: boolean) {
       detail: visitText.reviewPrompt, action: view.accepted ? commonText.reviewRepair : commonText.reviewConclusion };
   }
   if (view.position === 'card' && view.awaiting) {
+    if (view.awaiting.escalation) {
+      return { card: view.awaiting, title: view.awaiting.title, detail: view.awaiting.instruction, action: commonText.viewVisit };
+    }
     return { card: view.awaiting, title: view.awaiting.title, detail: visitText.openStep, action: jobText.continueVisit };
   }
   if (view.waitingToSend) {

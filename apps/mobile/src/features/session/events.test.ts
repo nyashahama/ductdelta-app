@@ -71,6 +71,15 @@ describe('mergeEvents', () => {
 
 describe('queuedEvents', () => {
   const answerId = '0190a6e4-0000-7000-8000-00000000e003';
+  it('shows when the latest visit photo was saved even before it uploads', () => {
+    const photo = row(1, `/v1/sessions/${sessionId}/events`, { id: answerId, kind: 'photo', payload: { v: 1 } });
+    photo.created_at = '2026-12-16T04:06:03Z';
+    const events = [symptom, cardEvent(card, at)];
+    const visit = deriveSession([...events, ...queuedEvents([photo], sessionId, events)]);
+    expect(visit.lastSavedAt).toBe(photo.created_at);
+    expect(visit.awaiting?.title).toBe(card.title);
+    expect(deriveSession(events).lastSavedAt).toBe(at);
+  });
   const answer = row(1, `/v1/sessions/${sessionId}/events`, { id: answerId, kind: 'reading', payload: { v: 1, for_card_seq: 2, quantity: { value: 24.6, unit: 'VAC' }, confirmed_out_of_range: false } });
 
   it('places unsent answers after everything the server has', () => {

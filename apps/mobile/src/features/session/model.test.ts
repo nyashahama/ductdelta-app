@@ -243,12 +243,15 @@ it.each([{}, { unverified_claims: true }, { escalation: true }])('hides unreview
   const view = deriveSession([symptom, blocked]);
   expect(view.conclusion).toBeNull();
   expect(view.awaiting?.escalation).toBe(true);
+  expect(visitPreview(view, false)).toMatchObject({ detail: view.awaiting?.instruction, action: 'View visit' });
   expect(view.hypotheses).toEqual([]);
   expect(JSON.stringify(view)).not.toMatch(/display|0\.98/i);
 });
 
 it('preserves the safety stop separately from a request for better evidence', () => {
   const step = card(1, 1, { kind: 'ask', safety: ['Stop the check'], choices: ['Escalate to lead', 'Continue'] });
+  const held = { ...step, payload: { ...step.payload, validation: { escalation: true } } };
+  expect(visitPreview(deriveSession([held]), true)).toMatchObject({ detail: expect.stringMatching(/ask a lead/), action: 'View visit' });
   expect(storedCard({ ...step, payload: { ...step.payload, validation: { escalation: true } } })).toMatchObject({
     escalation: true, unverified_claims: false, safety: ['Stop the check'], choices: [],
   });

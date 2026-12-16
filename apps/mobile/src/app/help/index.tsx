@@ -14,7 +14,7 @@ export default function LeadInbox() {
   const [offset, setOffset] = useState(0);
   const query = useInbox(offset);
   const online = useOnline();
-  const { dateTime } = useWorkTime();
+  const { zonedDateTime } = useWorkTime();
   if (user.role !== 'lead' && user.role !== 'admin') {
     return <RecordUnavailable title="Lead access required" message="Only leads and administrators have an inbox." />;
   }
@@ -35,7 +35,7 @@ export default function LeadInbox() {
       const status = r.status === 'sent' ? 'New' : 'Acknowledged';
       return <Card key={r.id} style={{ gap: 6 }} onPress={() => router.push({ pathname: '/help/[id]', params: { id: r.id } })}
         accessibilityLabel={[status, r.requester_name, visit, r.question].filter(Boolean).join('. ')} testID={`request-${r.id}`}>
-        <Text variant="footnote" tone="action">{status} · {dateTime(r.requested_at)}</Text>
+        <Text variant="footnote" tone="action">{status} · {zonedDateTime(r.requested_at)}</Text>
         <Text variant="headline">{r.requester_name}</Text>
         {visit ? <Text variant="subhead" tone="secondary">{visit}</Text> : null}
         <Text numberOfLines={4}>{r.question}</Text>

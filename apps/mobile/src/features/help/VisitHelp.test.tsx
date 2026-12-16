@@ -130,6 +130,7 @@ it('reconciles a lost receipt on reopening and makes cancellation a separate dec
   expect(screen.queryByText('Send to Morgan')).toBeNull();
   await act(async () => { allowRemoval(); await cleanup.mock.results[0]?.value; });
   cleanup.mockRestore();
+  expect(screen.getByText('15 Dec 2026, 10:19 UTC')).toBeVisible();
   await waitFor(async () => expect(await read()).toBeNull());
   expect(screen.queryByText('Send to Morgan')).toBeNull();
   await fireEvent.press(screen.getByText('Cancel request'));

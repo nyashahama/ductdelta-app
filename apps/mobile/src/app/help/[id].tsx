@@ -26,7 +26,7 @@ function Question({ id }: { id: string }) {
   const online = useOnline();
   const api = useApi();
   const client = useQueryClient();
-  const { dateTime } = useWorkTime();
+  const { zonedDateTime } = useWorkTime();
   const [acknowledging, setAcknowledging] = useState(false);
   const [error, setError] = useState('');
   const queryKey = ['lead-request', user.id, id];
@@ -73,7 +73,7 @@ function Question({ id }: { id: string }) {
       <Text variant="title2">{row.requester_name}</Text>
       <Text tone="secondary" selectable>{[row.reference, row.site, row.equipment, row.serial].filter(Boolean).join(' · ')}</Text>
       <Card style={{ gap: 6 }}>
-        <Text variant="footnote" tone="secondary">{dateTime(row.requested_at)}</Text>
+        <Text variant="footnote" tone="secondary">{zonedDateTime(row.requested_at)}</Text>
         <Text variant="bodyStrong" selectable>{row.question}</Text>
       </Card>
       {row.status === 'sent' ? <Button label="Acknowledge" variant="secondary" loading={acknowledging}

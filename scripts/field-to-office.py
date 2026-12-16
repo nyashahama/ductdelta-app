@@ -176,6 +176,17 @@ def begin_visit(tech, job):
     expect(tech.get_by_test_id("accept-conclusion")).to_have_count(0)
     expect(tech.get_by_test_id("ask-lead")).to_be_visible()
     capture(tech, "unsupported")
+    tech.goto(base + "/")
+    preview = tech.get_by_test_id("visit-preview")
+    expect(preview).to_contain_text("More evidence needed")
+    expect(preview).to_contain_text(re.compile("paused", re.I), timeout=3500)
+    expect(preview).not_to_contain_text("Open the step for instructions")
+    expect(preview).not_to_contain_text("In progress")
+    expect(tech.get_by_test_id("resume-" + job)).to_have_accessible_name("View visit")
+    preview.scroll_into_view_if_needed()
+    capture(tech, "paused-day")
+    tech.get_by_test_id("resume-" + job).click()
+    expect(tech.get_by_test_id("ask-lead")).to_be_visible()
 
 
 def ask(tech):
@@ -212,6 +223,7 @@ def ask(tech):
     tech.route("**/v1/sessions/*/help", lose_receipt)
     send.click()
     expect(tech.get_by_test_id("lead-receipt")).to_contain_text("Sent to Morgan Jacobs")
+    expect(tech.get_by_test_id("lead-receipt")).to_contain_text("UTC")
     tech.unroute("**/v1/sessions/*/help", lose_receipt)
     expect(send).to_have_count(0)
     assert len(submitted) == 1 and submitted[0]["question"] == text, submitted

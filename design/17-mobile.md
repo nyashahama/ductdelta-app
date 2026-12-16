@@ -771,6 +771,10 @@ date has no time of day and does not move. If the phone cannot recognise the
 company zone, use UTC. In a sentence, write “saved just now” or “saved
 yesterday”. Keep names in dates capitalised, as in “saved 1 May”.
 
+Include the company time zone on questions, replies and logged evidence.
+Day shows the last saved visit event, including a queued observation or
+photo, or the reading draft if newer. Include the date for an older day.
+
 When the keyboard is closed, both stages offer help for a missing invitation
 or code. Explain how to check the work address and spam folder. Let the user
 open an email draft and choose their company administrator. Do not infer
@@ -1852,7 +1856,9 @@ Check each citation separately. Link only pages and previous repairs the
 server confirmed for this session. Hide unsupported directions, claims,
 parts and hypotheses, including on older cached steps that lack evidence
 review. Keep observations and corrections in order. A paused step offers
-human review or a manual report. A request for another check is explicit.
+human review or a manual report. Day shows the same pause, reason and
+warnings. Offer to view the visit without implying an answer, instructions
+or sources are available. A request for another check is explicit.
 Never record these actions as an observation. Show all choices equally,
 without preselection or an example answer inferred from the title.
 Offer a way to skip an unsafe check. With no confirmed reference for a

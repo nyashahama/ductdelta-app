@@ -86,15 +86,15 @@ export default function VisitHelp() {
 }
 
 function Receipt({ row }: { row: LeadRequest }) {
-  const { dateTime } = useWorkTime();
+  const { zonedDateTime } = useWorkTime();
   return <Card testID="lead-receipt" style={{ gap: 8 }}>
     <Text variant="headline" accessibilityLiveRegion="polite">{statusLine(row)}</Text>
     <Text variant="footnote" tone="secondary">
-      {row.status === 'sent' ? dateTime(row.requested_at) : `To ${row.recipient_name} · ${dateTime(row.requested_at)}`}
+      {row.status === 'sent' ? zonedDateTime(row.requested_at) : `To ${row.recipient_name} · ${zonedDateTime(row.requested_at)}`}
     </Text>
     <Text selectable>{row.question}</Text>
     {row.reply ? <>
-      <Text variant="smallStrong" tone="action">{row.recipient_name} · {dateTime(row.answered_at!)}</Text>
+      <Text variant="smallStrong" tone="action">{row.recipient_name} · {zonedDateTime(row.answered_at!)}</Text>
       <Text selectable>{row.reply}</Text>
     </> : pending(row) && <Text tone="secondary">
       {!row.recipient_active ? 'This person is no longer available. Cancel to choose another lead.'
