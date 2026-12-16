@@ -69,7 +69,8 @@ export function CloseOut(props: Props) {
   );
 }
 
-function Report({ context, followUpJobId, restored, initial, suggestedParts, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
+function Report({ context, followUpJobId, restored, initial, suggestedParts, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence: priorReading, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
+  const evidence = context.technicianStopped ? null : priorReading;
   const { form, after, read, changeForm, changeAfter, status, exit, retry } = useRepairDraft(context, initial, restored);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
@@ -171,7 +172,7 @@ function Report({ context, followUpJobId, restored, initial, suggestedParts, sym
         {status !== 'clean' && status !== 'failed' && <Text variant="footnote" tone="secondary" testID="repair-draft-status">
           {status === 'saving' ? draftText.savingLabel : draftText.savedLabel}
         </Text>}
-        {restored?.changedReading && after === null && <Banner tone="unverified">{repairText.newReading}</Banner>}
+        {restored?.changedReading && after === null && <Banner tone="unverified">{context.technicianStopped ? repairText.stoppedReading : repairText.newReading}</Banner>}
         {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
         {!online ? <Banner tone="offline">{repairText.sendLater}</Banner> : null}
         <FixRecordForm suggestedParts={suggestedParts} measured={!!evidence && after !== null} scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}

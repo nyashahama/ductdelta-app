@@ -305,13 +305,22 @@ it.each([true, false])('keeps technician notes but hides stopped suggestions in 
 it('lets a technician plan a follow-up immediately after a safety stop without closing the job', async () => {
   mockStore = await prepare(nodeDatabase());
   await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
-  const context = { ...job, id: 'session-8', kind: 'session' as const, technicianStopped: true };
+  const context = { ...job, id: 'session-8', kind: 'session' as const, technicianStopped: true, evidence: 'same reading' };
+  const prior = { ...context, technicianStopped: false };
+  await writeRepairDraft(mockStore, 'me', prior, { form: { ...emptyFix(), notes: 'Recorded on site' }, after: 70 });
   const submit = jest.fn();
   await render(<QueryClientProvider client={new QueryClient()}>
     <CloseOut context={context} followUpJobId="job-7" initial={emptyFix()} symptom="hidden" unitName="Unit" defaultSymptom="Noise"
+      evidence={{ card: { seq: 2, step_number: 1, for_seq: 1, kind: 'test', title: 'Check pressure', instruction: 'Read gauge',
+        unverified_claims: false, safety_added_by_server: false, safety: [], citations: [], hypotheses: [] },
+        quantity: { value: 165, unit: 'Pa' } }}
       accepted={false} submitLabel="Close" onSubmit={submit} />
   </QueryClientProvider>);
   await screen.findByTestId('fix-action');
+  expect(screen.queryByTestId('recheck')).toBeNull();
+  expect(screen.getByText(/saved follow-up reading is excluded/)).toBeVisible();
+  expect(screen.queryAllByText(/add a (new )?follow-up reading/i)).toHaveLength(0);
+  expect((await readRepairDraft(mockStore, 'me', prior))?.after).toBe(70);
   expect(screen.queryAllByPlaceholderText(/capacitor/i)).toHaveLength(0);
   await fireEvent.press(screen.getByRole('button', { name: 'Plan a follow-up', disabled: false }));
   expect(mockPush).toHaveBeenCalledWith({ pathname: '/job/[id]/follow-up', params: { id: 'job-7' } });

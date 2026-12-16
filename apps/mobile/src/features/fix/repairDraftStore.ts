@@ -80,7 +80,7 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
     const stopped = context.kind === 'session' && context.technicianStopped && draft.proposal !== null;
     const changed = stopped || reopened || !sameUnit || draft.proposal !== context.proposal;
     const manual = sameUnit && context.kind === 'session' && draft.proposal === null && context.proposal !== null;
-    const changedReading = draft.after !== null && draft.evidence !== context.evidence;
+    const changedReading = draft.after !== null && (context.technicianStopped || draft.evidence !== context.evidence);
     return {
       snapshot: { key, value: row.value },
       status: stopped ? 'safety-stop' : manual ? 'manual-draft' : reopened ? 'reopened' : changed ? 'changed' : 'ready',

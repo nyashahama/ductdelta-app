@@ -2013,6 +2013,8 @@ can accept feedback but cannot solicit an alternative step. A technician
 can still open the manual, record their own report or leave a follow-up.
 For an assigned job, offer **Plan a follow-up** directly on the safety
 stop and in the manual report. Repeat the stop before the repair fields.
+Keep earlier observations in the log without prompting a new measurement.
+Exclude any draft follow-up reading and ask for a fresh service decision.
 Use neutral prompts. If an older draft used the disputed suggestion, hide
 its cause and any unreviewed work and parts. Show the technician’s notes,
 keep the original on the phone until explicit discard, and never submit

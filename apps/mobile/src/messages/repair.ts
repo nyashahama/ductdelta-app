@@ -9,6 +9,7 @@ export const repairText = {
   unfinished: 'If more work is needed, keep the job open. Closing ends any active follow-up.',
   record: 'Record the repair',
   newReading: 'The original reading changed. Add a new follow-up reading.',
+  stoppedReading: 'The saved follow-up reading is excluded after the safety stop. Review the service result.',
   sendLater: 'Save the report to send it when you reconnect.',
   diagnosisSymptom: 'Leave blank to use the diagnosis symptom.',
   checkingSaved: 'Checking saved report',
