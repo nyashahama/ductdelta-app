@@ -55,7 +55,8 @@ func TestWorkspaceAccessibility(t *testing.T) {
 		techEmail := "tech-" + email
 		if _, err := owner.Exec(ctx, `INSERT INTO users(id,tenant_id,email,name,role)
 			SELECT uuidv7(),tenant_id,'tech-'||email,'Avery','tech' FROM users WHERE email=$1
-			UNION ALL SELECT uuidv7(),tenant_id,'other-'||email,'Jordan','tech' FROM users WHERE email=$1`, email); err != nil {
+			UNION ALL SELECT uuidv7(),tenant_id,'other-'||email,'Jordan','tech' FROM users WHERE email=$1
+			UNION ALL SELECT uuidv7(),tenant_id,'lead-'||email,'Lead','lead' FROM users WHERE email=$1`, email); err != nil {
 			t.Fatal(err)
 		}
 		getCode := func(email string) string {
@@ -72,8 +73,11 @@ func TestWorkspaceAccessibility(t *testing.T) {
 			}
 			return code
 		}
-		accounts = append(accounts, map[string]string{"email": email, "code": getCode(email), "tech": techEmail, "techCode": getCode(techEmail)})
-
+		accounts = append(accounts, map[string]string{
+			"email": email, "code": getCode(email),
+			"tech": techEmail, "techCode": getCode(techEmail),
+			"lead": "lead-" + email, "leadCode": getCode("lead-" + email),
+		})
 	}
 	if _, err := owner.Exec(ctx, `WITH fixture_site AS (
 		INSERT INTO sites (id,tenant_id,name) SELECT uuidv7(),id,'Synthetic shop' FROM tenants RETURNING id,tenant_id

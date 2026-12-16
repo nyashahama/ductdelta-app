@@ -167,3 +167,8 @@ ready manual or with any partially processed manual. Show all visible matching
 families in import precedence order. A lead can link one to a previously
 imported unit with `POST /admin/setup/{id}/link`. Check the current company,
 matching model, asset version and replay key. Never bulk-change existing units.
+
+On `/admin/models` enter a literal model prefix and a full example from a
+nameplate. Check the example against the prefix and list existing matches in
+import order. Multiple families can match. Confirm the correct family on the
+unit before using a manual. Save the prefix as an escaped, anchored pattern.

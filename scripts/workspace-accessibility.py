@@ -13,7 +13,7 @@ axe = os.environ["AXE_CORE_JS"]
 routes = (
     "/app/jobs", "/app/library", "/app/me", "/admin/jobs", "/admin/assets",
     "/admin/fixes", "/admin/sites", "/admin/models", "/admin/users",
-    "/admin/documents", "/admin/imports", "/admin/exports", "/admin/jobs/new",
+    "/admin/documents", "/admin/imports", "/admin/exports", "/admin/jobs/new", "/admin/setup",
 )
 issues = []
 
@@ -94,6 +94,30 @@ with sync_playwright() as driver:
         expect(page.get_by_label("Serial number")).to_have_value(serial)
         page.reload()
         expect(page.get_by_label("Serial number")).to_have_value(serial)
+        # Use a separate lead for the dispatch flow under the real per-user limits.
+        context.close()
+        context = browser.new_context(viewport={"width": width, "height": height}, bypass_csp=True)
+        page = context.new_page()
+        assert context.request.post(base + "/v1/auth/email/verify", data={
+            "email": account["lead"], "code": account["leadCode"], "client": "web"
+        }).status == 200
+        page.goto(base + "/admin/models")
+        page.get_by_text("Add equipment model", exact=True).click()
+        page.get_by_label("Manufacturer", exact=True).fill("Fixture")
+        page.get_by_label("Model family", exact=True).fill("Workshop")
+        page.get_by_label("Model number prefix", exact=True).fill("Be.")
+        page.get_by_label("Example model number", exact=True).fill("Bench")
+        page.get_by_role("button", name="Check example").click()
+        expect(page.get_by_role("alert")).to_contain_text("does not start")
+        page.get_by_label("Model number prefix", exact=True).fill("ben")
+        page.get_by_role("button", name="Check example").click()
+        expect(page.get_by_role("status")).to_contain_text("Bench matches BEN")
+        page.get_by_role("button", name="Add model", exact=True).click()
+        page.goto(base + "/admin/setup?missing=1")
+        page.get_by_label("Matching model family").select_option(index=1)
+        page.get_by_role("button", name="Link family").click()
+        expect(page.get_by_text("Linked family", exact=False)).to_contain_text("Workshop")
+        check_page_width(page, "/admin/setup")
         page.goto(base + "/admin/jobs/new")
         page.get_by_label("Unit", exact=True).select_option(index=1)
         page.get_by_label("Technician", exact=True).select_option(index=1)

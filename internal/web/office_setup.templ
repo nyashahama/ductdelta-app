@@ -10,7 +10,7 @@ templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf string)
 	<ol class="records">
 		<li>
 			<h2>1. Bring in the team</h2>
-			<p>{ strconv.Itoa(setup.Technicians) } active technicians · { strconv.Itoa(setup.Leads) } active leads</p>
+			<p>Active technicians · { strconv.Itoa(setup.Technicians) }<br/>Active leads · { strconv.Itoa(setup.Leads) }</p>
 			if isWorkspaceAdmin(ctx) {
 				<a href="/admin/users">Invite a lead and a technician</a>
 			} else {
@@ -20,7 +20,7 @@ templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf string)
 		</li>
 		<li>
 			<h2>2. Prepare one manual</h2>
-			<p>{ strconv.Itoa(setup.Manuals) } ready manuals · { strconv.Itoa(setup.Partial) } with page gaps</p>
+			<p>Ready manuals · { strconv.Itoa(setup.Manuals) }<br/>Manuals with page gaps · { strconv.Itoa(setup.Partial) }</p>
 			<p>Ask your lead to check the model number, manual revision and missing pages. A ready document may still be the wrong revision.</p>
 			<nav aria-label="Manual setup">
 				<a href="/admin/models">Check model families</a>
@@ -30,7 +30,8 @@ templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf string)
 		</li>
 		<li>
 			<h2>3. Match units to manuals</h2>
-			<p>{ strconv.Itoa(setup.UnitsTotal) } units on file. Load sites before units. Check the serial on each nameplate.</p>
+			<p>Units on file · { strconv.Itoa(setup.UnitsTotal) }</p>
+			<p>Load sites before units. Check the serial on each nameplate.</p>
 			if isWorkspaceAdmin(ctx) {
 				<a href="/admin/imports">Download templates and preview CSV files</a>
 			} else {
@@ -40,7 +41,7 @@ templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf string)
 		</li>
 		<li>
 			<h2>4. Assign the first visit</h2>
-			<p>{ strconv.Itoa(setup.Assigned) } open or ongoing jobs link a unit to an active technician.</p>
+			<p>Open or ongoing jobs with a unit and active technician · { strconv.Itoa(setup.Assigned) }</p>
 			<a href="/admin/jobs/new">Create and assign a work order</a>
 		</li>
 		<li>

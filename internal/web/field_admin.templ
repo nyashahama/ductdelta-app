@@ -7,36 +7,54 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
-templ fieldModels(models []domain.EquipmentModel, query, csrf string) {
+templ fieldModels(models []domain.EquipmentModel, query, csrf string, form modelForm) {
 	<form method="get" action="/admin/models">
 		<label for="equipment-model-search">Find a model</label>
 		<input id="equipment-model-search" name="q" value={ query } maxlength="100" type="search"/>
 		<button type="submit">Search catalogue</button>
 	</form>
-	<details>
+	<details open?={ form.Checked || form.Problem!="" }>
 		<summary>Add equipment model</summary>
 		<form method="post" action="/admin/models">
 			<input type="hidden" name="_csrf" value={ csrf }/>
 			<input type="hidden" name="id" value={ newFieldKey() }/>
+			if form.Problem!="" {
+				<p role="alert">{ form.Problem }</p>
+			}
+			if form.Checked {
+				<p role="status">{ form.Example+" matches "+form.Prefix+"." }</p>
+				if len(form.Matches)>0 {
+					<p>This example already matches these families. Check their manuals before adding another family. The first match currently takes priority on import.</p>
+					<ul>
+						for _,m:=range form.Matches {
+							<li>{ m.Manufacturer+" "+m.Family }</li>
+						}
+					</ul>
+				}
+			}
 			<label for="model-manufacturer">Manufacturer</label>
-			<input id="model-manufacturer" name="manufacturer" maxlength="100" required/>
+			<input id="model-manufacturer" name="manufacturer" value={ form.Manufacturer } maxlength="100" required/>
 			<label for="model-family">Model family</label>
-			<input id="model-family" name="family" maxlength="100" required/>
-			<label for="model-pattern">Model number pattern</label>
-			<input id="model-pattern" name="model_pattern" maxlength="200" placeholder="^48TC" required/>
+			<input id="model-family" name="family" value={ form.Family } maxlength="100" required/>
+			<label for="model-prefix">Model number prefix</label>
+			<input id="model-prefix" name="model_prefix" maxlength="99" value={ form.Prefix } aria-describedby="prefix-help" required/>
+			<p id="prefix-help">Enter the first characters shared by this family. For example, AR-48 matches AR-48TC. Punctuation counts. Uppercase and lowercase are equivalent.</p>
+			<label for="model-example">Example model number</label>
+			<input id="model-example" name="example" maxlength="100" value={ form.Example } required/>
 			<label for="model-kind">Equipment type</label>
 			<select id="model-kind" name="kind" required>
-				<option value="rooftop">Rooftop</option>
-				<option value="split">Split</option>
-				<option value="chiller">Chiller</option>
-				<option value="refrigeration">Refrigeration</option>
-				<option value="other">Other</option>
+				<option value="rooftop" selected?={ form.Kind=="rooftop" }>Rooftop</option>
+				<option value="split" selected?={ form.Kind=="split" }>Split</option>
+				<option value="chiller" selected?={ form.Kind=="chiller" }>Chiller</option>
+				<option value="refrigeration" selected?={ form.Kind=="refrigeration" }>Refrigeration</option>
+				<option value="other" selected?={ form.Kind=="other" }>Other</option>
 			</select>
+			<button class="secondary" type="submit" name="preview" value="yes">Check example</button>
 			<button type="submit">Add model</button>
 		</form>
 	</details>
 	if len(models) == 0 {
-		<p>No matching models.</p>
+		<p>No saved models match this search.</p>
 	}
 	<ul class="records">
 		for _, model := range models {
