@@ -35,9 +35,10 @@ def code(context, email):
     return response.text()
 
 
-def office(browser, email):
+def office(browser, email, *, compact=False):
     # The company works in UTC. An office user can be travelling elsewhere.
-    context = browser.new_context(viewport={"width": 1320, "height": 820}, timezone_id="America/Los_Angeles")
+    viewport = {"width": 320, "height": 568} if compact else {"width": 1320, "height": 820}
+    context = browser.new_context(viewport=viewport, timezone_id="America/Los_Angeles")
     auth = base + "/v1/auth/email/"
     assert context.request.post(auth + "start", data={"email": email}).ok
     assert context.request.post(auth + "verify", data={
@@ -720,8 +721,9 @@ def first_report(tech, job):
 
 
 def field_web_plan(browser, admin, job):
-    tech = office(browser, "casey@example.test")
-    tech.set_viewport_size({"width": 320, "height": 568})
+    # The new tab inherits the context size. Resizing an open popup can
+    # block the Firefox driver before it reaches the form.
+    tech = office(browser, "casey@example.test", compact=True)
     url = base + "/app/jobs/" + job
     office_url = base + "/admin/follow-ups/" + job
     assert tech.request.get(office_url).status == 403
@@ -742,8 +744,8 @@ def field_web_plan(browser, admin, job):
     with tech.context.expect_page() as opened:
         tech.get_by_role("link", name="Plan a follow-up").click()
     plan = opened.value
-    plan.set_viewport_size({"width": 320, "height": 568})
     expect(plan).to_have_url(url + "/follow-up")
+    assert plan.evaluate("innerWidth") == 320
     expect(plan.get_by_role("link", name="All follow-ups")).to_have_count(0)
     assert plan.request.post(plan.url, form={"_csrf": "invalid"}).status == 403
     admin.goto(office_url)
@@ -930,8 +932,7 @@ def unsafe_skip(tech):
     tech.get_by_role("button", name="Plan a follow-up", exact=True).click()
     expect(tech.get_by_role("button", name="Save follow-up", exact=True)).to_be_visible()
     assert "/job/" + day["diagnose_job"] + "/follow-up" in tech.url
-    field = office(tech.context.browser, day["tech_email"])
-    field.set_viewport_size({"width": 320, "height": 568})
+    field = office(tech.context.browser, day["tech_email"], compact=True)
     field.goto(base + "/app/sessions/" + visit)
     expect(field.get_by_text(disputed, exact=True)).to_have_count(0)
     expect(field.get_by_role("link", name="Plan a follow-up")).to_have_attribute(
