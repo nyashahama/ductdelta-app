@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { Dimensions } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
 
 import { ApiError, NetworkError } from '@/api/errors';
 import StartDiagnosis from '@/app/job/[id]/start';
@@ -437,6 +437,28 @@ it('reviews a voice symptom and starts only after the technician confirms the co
     expected_asset_id: 'unit', symptom: 'Warm air\nRepeated clicks', source: 'voice', audio_key: 'clip-key',
   }), expect.anything());
   expect(mockReplace).toHaveBeenCalledTimes(1);
+});
+
+it.each(['ios', 'android'] as const)('returns to the written issue after speech fails without attaching audio on %s', async os => {
+  mockTranscript.mockRejectedValueOnce(new ApiError(503, { code: 'degraded' }));
+  const platform = jest.replaceProperty(Platform, 'OS', os);
+  try {
+    await render(<StartDiagnosis />);
+    await fireEvent.changeText(screen.getByTestId('symptom'), 'Morning only');
+    await fireEvent.press(screen.getByTestId('talk'));
+    expect(screen.getByText('Try again')).toBeVisible();
+    const action = screen.getByRole('button', { name: 'Discard recording and type' });
+    await fireEvent.press(action);
+    if (os === 'ios') await fireEvent(action, 'dismiss');
+  } finally {
+    platform.restore();
+  }
+  expect(screen.getByTestId('symptom')).toHaveDisplayValue('Morning only');
+  expect(mockRemove).toHaveBeenCalledWith([mockClip.uri]);
+  await fireEvent.changeText(screen.getByTestId('symptom'), 'Morning only after rain');
+  await fireEvent.press(screen.getByTestId('start-session'));
+  expect(mockStart.mock.calls[0][1]).toMatchObject({ symptom: 'Morning only after rain', source: 'typed' });
+  expect(mockStart.mock.calls[0][1]).not.toHaveProperty('audio_key');
 });
 
 it('retries a failed transcript without uploading twice and keeps the typed issue on discard', async () => {

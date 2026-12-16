@@ -1,6 +1,6 @@
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { transcribeSymptom } from '@/api/endpoints';
 import { ApiError, describeError, retryableRead } from '@/api/errors';
@@ -19,6 +19,7 @@ type Props = {
   onReviewUnit: (unit: string | null) => void;
   disabled: boolean;
   onUse: (text: string, key: string) => void;
+  onType: () => void;
   onConflict: () => void;
 };
 
@@ -26,6 +27,7 @@ type Take = { uri: string; key?: string; request?: AbortController };
 type Review =
   | { step: 'waiting' }
   | { step: 'failed'; message: string; retry: boolean }
+  | { step: 'returnToTyping' }
   | { step: 'review'; key: string; text: string; uncertain: boolean };
 
 function release(take: Take | null) {
@@ -35,7 +37,7 @@ function release(take: Take | null) {
 }
 
 /** A recording stays separate from the job until the technician checks it. */
-export function VoiceIssue({ job, unit, issue, visitStarted, disabled, onReviewUnit, onUse, onConflict }: Props) {
+export function VoiceIssue({ job, unit, issue, visitStarted, disabled, onReviewUnit, onUse, onType, onConflict }: Props) {
   const api = useApi();
   const current = useRef<Take | null>(null);
   const [review, setReview] = useState<Review | null>(null);
@@ -44,11 +46,15 @@ export function VoiceIssue({ job, unit, issue, visitStarted, disabled, onReviewU
     onReviewUnit(null);
   }, [onReviewUnit]);
 
-  function discard() {
+  function discard(type = false) {
     release(current.current);
     current.current = null;
     onReviewUnit(null);
-    setReview(null);
+    // Keep the iOS modal mounted during dismissal so the keyboard request
+    // reaches the issue field only after the presenting view regains focus.
+    const wait = type && Platform.OS === 'ios';
+    setReview(wait ? { step: 'returnToTyping' } : null);
+    if (type && !wait) requestAnimationFrame(onType);
   }
 
   async function transcribe(take: Take | null) {
@@ -86,18 +92,21 @@ export function VoiceIssue({ job, unit, issue, visitStarted, disabled, onReviewU
   }
 
   const text = review?.step === 'review' ? review.text.trim() : '';
+  const typing = review?.step === 'returnToTyping';
   const combined = [issue.trim(), text].filter(Boolean).join('\n');
   const tooLong = combined.length > 4000;
   return (
     <View>
       <TalkButton purpose="issue" label={jobText.describeVoice} disabled={disabled || !!review} onRecorded={recorded} />
       {review && (
-        <Sheet visible title={jobText.checkTranscript} onClose={discard}>
+        <Sheet visible={!typing} title={jobText.checkTranscript} onClose={() => discard()}
+          onDismiss={typing ? () => { setReview(null); onType(); } : undefined}>
           {review.step === 'waiting' && <Loading label={jobText.transcribing} />}
           {review.step === 'failed' && (
             <>
               <Banner tone="danger">{review.message}</Banner>
-              {review.retry && <Button label={commonText.tryAgain} disabled={disabled} onPress={() => void transcribe(current.current)} block />}
+              <Button label={jobText.discardAndType} onPress={() => discard(true)} block />
+              {review.retry && <Button label={commonText.tryAgain} variant="quiet" disabled={disabled} onPress={() => void transcribe(current.current)} block />}
             </>
           )}
           {review.step === 'review' && (
@@ -113,7 +122,8 @@ export function VoiceIssue({ job, unit, issue, visitStarted, disabled, onReviewU
                 onPress={() => { onUse(text, review.key); discard(); }} block />}
             </>
           )}
-          <Button label={jobText.discardRecording} variant="quiet" onPress={discard} block />
+          {(review.step === 'waiting' || review.step === 'review') &&
+            <Button label={jobText.discardRecording} variant="quiet" onPress={() => discard()} block />}
         </Sheet>
       )}
     </View>

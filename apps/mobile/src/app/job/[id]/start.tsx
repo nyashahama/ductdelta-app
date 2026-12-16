@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router, Stack, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
 import { ApiError, describeError, retryableRead } from '@/api/errors';
 import { startSession } from '@/api/endpoints';
@@ -60,6 +60,7 @@ export default function StartDiagnosis() {
 
   const [retryLabel, delayRetry] = useRetryLabel(id);
   const scroller = useRef<ScrollViewInstance>(null);
+  const symptomInput = useRef<TextInputInstance>(null);
   const [conflict, setConflict] = useState<'start' | 'voice' | null>(null);
   const active = useRef<AbortController | null>(null);
   const uploading = useRef<AbortController | null>(null);
@@ -381,13 +382,14 @@ export default function StartDiagnosis() {
         <Text variant={narrow ? 'headline' : height < 640 ? 'title2' : 'display'} accessibilityRole="header">
           {narrow && asset?.site_name ? asset.site_name : jobText.confirmIssueTitle}
         </Text>
-        <TextField label={commonText.reportedSymptom} value={text} editable={stage === 'idle'}
+        <TextField ref={symptomInput} label={commonText.reportedSymptom} value={text} editable={stage === 'idle'}
           onChangeText={value => { setConfirmed(job.asset_id ?? null); setSymptom(value); }} multiline maxLength={4000} placeholder={jobText.describe} testID="symptom" style={styles.symptom} />
         {audioKey ? (
           <ListRow icon="microphone-outline" title={jobText.attachedVoice} subtitle={jobText.removeVoice}
             onPress={stage === 'idle' ? () => setAudioKey(null) : undefined} />
         ) : voiceSupported && job.asset_id ? (
           <VoiceIssue key={job.asset_id} job={id} unit={job.asset_id} issue={text}
+            onType={() => symptomInput.current?.focus()}
             disabled={!online || stage !== 'idle' || camera} visitStarted={!!current} onReviewUnit={setVoiceUnit}
             onConflict={() => {
               // A 409 may mean this same unit has just started a visit.

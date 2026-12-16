@@ -23,6 +23,7 @@ export const jobText = {
   useTranscript: 'Use transcript',
   replaceIssue: 'Replace issue',
   discardRecording: 'Discard recording',
+  discardAndType: 'Discard recording and type',
   linked: 'Equipment linked',
   unidentified: 'Unit not identified',
   loading: 'Loading job',

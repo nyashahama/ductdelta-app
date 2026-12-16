@@ -221,6 +221,9 @@ src/app/
     Never start from a recording alone. Show that audio will be attached
     and let the technician remove it while keeping the approved text.
     Reuse an uploaded clip when retrying transcription on this screen.
+    If transcription fails, offer a direct way to discard the clip and
+    type in the existing issue field. Keep the technician's current text
+    and attach no voice file to a typed issue.
     Discarding or leaving deletes the temporary local copy.
   - Network state (`@react-native-community/netinfo` or `expo-network`): offline banner & sync trigger.
   - The Android system photo picker grants access to the chosen image.

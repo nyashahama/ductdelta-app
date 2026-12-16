@@ -13,6 +13,7 @@ import { color, radius, space } from './tokens';
 export function Sheet({
   visible,
   onClose,
+  onDismiss,
   focusOnShow,
   title,
   subtitle,
@@ -25,6 +26,8 @@ export function Sheet({
 }: {
   visible: boolean;
   onClose: () => void;
+  /** Native iOS dismissal completes after the fade. */
+  onDismiss?: () => void;
   focusOnShow?: RefObject<TextInputInstance | null>;
   title: string;
   subtitle?: string;
@@ -88,7 +91,7 @@ export function Sheet({
 
   return (
     <AppModal visible={visible} transparent animationType="fade"
-      statusBarTranslucent navigationBarTranslucent onRequestClose={detail?.onClose ?? onClose} onShow={shown}>
+      statusBarTranslucent navigationBarTranslucent onRequestClose={detail?.onClose ?? onClose} onDismiss={onDismiss} onShow={shown}>
       <KeyboardAvoidingView style={[styles.fill, detail && styles.hidden]} behavior={Platform.OS === 'web' ? undefined : 'padding'}
         keyboardVerticalOffset={space.sm - bottom}>
         <View style={[styles.fill, (expanded || short) && { paddingTop: insets.top }]}
