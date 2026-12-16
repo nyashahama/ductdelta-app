@@ -163,6 +163,7 @@ and are omitted from navigation for Leads.
 | `GET /admin/imports/{id}` | Admin | Import progress/counts + Apply button (from dry run) + Download rejected CSV |
 | `POST /admin/imports/{id}/apply` | Admin | Apply the accepted rows from a completed dry run. The form carries a new import ID and a session-bound CSRF token. |
 | `GET /admin/exports`, `POST /admin/exports` | Admin | Request & list tenant exports (UC16) |
+| `GET /admin/exports/work-orders.csv` | Admin | Download up to 50,000 jobs by opening date. For invalid dates (400) or too many rows (422), return the form with both dates and a correction when the browser accepts HTML. Keep structured errors for file clients. Never deliver partial rows. |
 | `GET /admin/exports/{id}` | Admin | Export status + authenticated Download button (issues fresh 10-min presigned R2 GET) |
 
 ## 5. Error, flash and CSRF conventions for HTML routes

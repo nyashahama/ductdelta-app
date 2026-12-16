@@ -2,13 +2,16 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
 func csvHeaders(w http.ResponseWriter, name string, size int64) {
@@ -43,7 +46,7 @@ func (h tenantDataHTTP) workOrders(w http.ResponseWriter, r *http.Request, p aut
 	}()
 	q := r.URL.Query()
 	if err := h.service.WriteWorkOrders(r.Context(), p, file, q.Get("from"), q.Get("through"), requestID(r.Context())); err != nil {
-		return err
+		return h.workOrderError(w, r, p, err)
 	}
 	size, err := file.Seek(0, io.SeekCurrent)
 	if err != nil {
@@ -51,5 +54,24 @@ func (h tenantDataHTTP) workOrders(w http.ResponseWriter, r *http.Request, p aut
 	}
 	csvHeaders(w, "work-orders", size)
 	_, _ = io.Copy(w, io.NewSectionReader(file, 0, size))
+	return nil
+}
+
+func (h tenantDataHTTP) workOrderError(w http.ResponseWriter, r *http.Request, p auth.Principal, err error) error {
+	// File clients still receive the original structured error.
+	if !strings.Contains(r.Header.Get("Accept"), "text/html") {
+		return err
+	}
+	status := http.StatusBadRequest
+	message := "Check both dates. The end date must be on or after the start date."
+	if problem, ok := errors.AsType[*domain.ValidationError](err); ok && len(problem.Fields) > 0 {
+		status = http.StatusUnprocessableEntity
+		message = problem.Fields[0].Message
+	} else if !errors.Is(err, domain.ErrBadRequest) {
+		return err
+	}
+	q := r.URL.Query()
+	form := workOrderForm(q.Get("from"), q.Get("through"), message)
+	renderIdentityHTML(w, r, status, fieldPage("Work orders CSV", h.csrf(p), true, form))
 	return nil
 }

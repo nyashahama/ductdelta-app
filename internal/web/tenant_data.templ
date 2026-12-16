@@ -130,17 +130,37 @@ templ importDetails(item domain.ImportRecord, csrf, newID string) {
 	}
 }
 
-templ exportsOverview(list domain.ExportList, csrf, newID string) {
-	<h2>Work orders</h2>
-	<p>One row per job, including the unit, assignment and latest confirmed repair for closed jobs. Match the reference or job ID in your office system. The CSV includes internal notes.</p>
-	<form action="/admin/exports/work-orders.csv" method="get">
+templ workOrderForm(from, through, message string) {
+	if message!="" {
+		<p role="alert" id="work-dates-error">{ message }</p>
+		<p>Uses company time. Includes internal notes.</p>
+	} else {
+		<p>One row per job, including the unit, assignment and latest confirmed repair for closed jobs. Match the reference or job ID in your office system. The CSV includes internal notes.</p>
 		<p>Filter by opening date in your company’s time zone. Leave both fields blank for all jobs, up to 50,000.</p>
+	}
+	<form action="/admin/exports/work-orders.csv" method="get">
 		<label for="work-start">Opened from</label>
-		<input id="work-start" name="from" type="date"/>
+		<input id="work-start" name="from" type="date" value={ from }
+			if message!="" {
+				aria-invalid="true" aria-describedby="work-dates-error"
+			}
+		/>
 		<label for="work-end">Opened through</label>
-		<input id="work-end" name="through" type="date"/>
+		<input id="work-end" name="through" type="date" value={ through }
+			if message!="" {
+				aria-invalid="true" aria-describedby="work-dates-error"
+			}
+		/>
 		<button type="submit">Download work orders CSV</button>
 	</form>
+	if message!="" {
+		<a href="/admin/exports">Back to data exports</a>
+	}
+}
+
+templ exportsOverview(list domain.ExportList, csrf, newID string) {
+	<h2>Work orders</h2>
+	@workOrderForm("", "", "")
 	<h2>Service history</h2>
 	<p>Compare office visits with app activity, including repeat faults and work done without DuctDelta.</p>
 	<a class="primary-link" href="/admin/visits">Compare service visits</a>

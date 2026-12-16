@@ -366,7 +366,26 @@ func TestTenantDataHTTP(t *testing.T) {
 			checkStatus(request("GET", template, role, nil), http.StatusForbidden)
 		}
 		checkStatus(request("GET", template+"x", "admin", nil), http.StatusNotFound)
-		checkStatus(request("GET", download+"?from=2026-01-01&through=2025-01-01", "admin", nil), http.StatusBadRequest)
+		const reversed = download + "?from=2026-01-01&through=2025-01-01"
+		apiError := request("GET", reversed, "admin", nil)
+		checkStatus(apiError, http.StatusBadRequest)
+		if apiError.Header().Get("Content-Type") != "application/problem+json" {
+			t.Fatal("lost structured error for CSV client")
+		}
+		r := httptest.NewRequest("GET", reversed, nil)
+		r.Header.Set("Role", "admin")
+		r.Header.Set("Accept", "text/html,application/xhtml+xml")
+		browser := httptest.NewRecorder()
+		handler.ServeHTTP(browser, r)
+		checkStatus(browser, http.StatusBadRequest)
+		if !strings.HasPrefix(browser.Header().Get("Content-Type"), "text/html") || browser.Header().Get("Content-Disposition") != "" {
+			t.Fatalf("no form to correct dates: %v", browser.Header())
+		}
+		for _, part := range []string{`role="alert"`, `value="2026-01-01"`, `value="2025-01-01"`, `aria-describedby="work-dates-error"`, `action="` + download + `"`, "Download work orders CSV"} {
+			if !strings.Contains(browser.Body.String(), part) {
+				t.Errorf("missing %q from the date correction form", part)
+			}
+		}
 		checkStatus(request("GET", download+"?from=no", "admin", nil), http.StatusBadRequest)
 		read := func(path string, wantRows int) [][]string {
 			t.Helper()
