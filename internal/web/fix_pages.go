@@ -181,7 +181,7 @@ func (h fieldHandlers) fixPage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, err)
 		return
 	}
-	h.renderFixPage(w, r, fix, false)
+	h.renderFixPage(w, r, fix, nil, http.StatusOK)
 }
 
 func (h fieldHandlers) adminFixPage(w http.ResponseWriter, r *http.Request) {
@@ -194,15 +194,25 @@ func (h fieldHandlers) adminFixPage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, err)
 		return
 	}
-	h.renderFixPage(w, r, fix, true)
+	h.renderFixPage(w, r, fix, &reviewForm{TeamNote: fix.TeamNote}, http.StatusOK)
 }
 
-func (h fieldHandlers) renderFixPage(w http.ResponseWriter, r *http.Request, fix domain.ConfirmedFix, admin bool) {
+func (h fieldHandlers) renderFixPage(w http.ResponseWriter, r *http.Request, fix domain.ConfirmedFix, review *reviewForm, status int) {
+	admin := review != nil
 	actor := fieldActor(r)
 	csrf := h.creds.CSRF(actor.SessionID.String())
 	canEdit := admin || canEditConfirmedFix(actor, fix)
 	form := fixFormData{
 		Target: r.URL.Path, CSRF: csrf, Key: newFieldKey(), Fix: fix.FixInput, Version: fix.Version, Existing: true,
+	}
+	if admin {
+		form.Target = "/admin/fixes/" + fix.ID.String()
+		history, err := h.service.ReviewHistory(r.Context(), actor, fix.ID)
+		if err != nil {
+			WriteProblem(w, r, err)
+			return
+		}
+		review.History = history
 	}
 	var transcript *fieldSessionData
 	if admin && fix.SessionID != nil && h.features.Diagnosis != nil {
@@ -210,7 +220,7 @@ func (h fieldHandlers) renderFixPage(w http.ResponseWriter, r *http.Request, fix
 			transcript = &data
 		}
 	}
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Confirmed fix", csrf, requireBackOffice(r) == nil, fixConfirmation(fix, form, canEdit, admin, transcript)))
+	renderIdentityHTML(w, r, status, fieldPage("Confirmed fix", csrf, requireBackOffice(r) == nil, fixConfirmation(fix, form, canEdit, review, transcript)))
 }
 
 func (h fieldHandlers) editFixPage(w http.ResponseWriter, r *http.Request) {
@@ -250,30 +260,6 @@ func (h fieldHandlers) editFixPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	webIdentityRedirect(w, r, r.URL.Path)
-}
-
-func (h fieldHandlers) reviewFixPage(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		WriteProblem(w, r, identityBodyError(err))
-		return
-	}
-	id, err := domain.ParseFixRecordID(r.PathValue("id"))
-	version, versionErr := strconv.Atoi(r.PostForm.Get("version"))
-	key, keyErr := fieldKey(r.PostForm.Get("idempotency_key"))
-	if err != nil || versionErr != nil || keyErr != nil || version < 1 {
-		WriteProblem(w, r, domain.ErrBadRequest)
-		return
-	}
-	actor := fieldActor(r)
-	_, err = h.service.ReviewFix(r.Context(), actor, domain.FixReview{
-		ID: id, Version: version, Key: key, OutcomeOverride: domain.Outcome(r.PostForm.Get("outcome_override")),
-		Note: r.PostForm.Get("note"),
-	}, requestID(r.Context()))
-	if err != nil {
-		WriteProblem(w, r, err)
-		return
-	}
-	webIdentityRedirect(w, r, "/admin/fixes/"+id.String())
 }
 
 func (h fieldHandlers) adminFixesPage(w http.ResponseWriter, r *http.Request) {

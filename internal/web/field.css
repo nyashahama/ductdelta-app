@@ -29,6 +29,9 @@ fieldset label { display: grid; gap: .25rem; }
 form label:has(input:not([type="checkbox"])), form label:has(textarea), form label:has(select) { display: grid; gap: .25rem; }
 [hidden] { display: none !important; }
 .fix-review-layout { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.fix-review-layout > * { min-width: 0; }
+.fix-review-layout form p { margin: 0 0 .5rem; color: #415066; font-size: .9375rem; }
+[role="alert"] { padding: .875rem; border-radius: .625rem; background: #fff0d8; color: #7c3905; }
 .message-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent { font-size: .875rem; }
 .help-link { display: inline-block; margin-inline-start: 1rem; padding: .75rem 0; }

@@ -130,7 +130,7 @@ and are omitted from navigation for Leads.
 | `GET /admin/fixes` | Lead+ | Search by work order, technician, reviewer, site, unit or cause. Filter review state and repair outcome separately. Put unanswered questions and withheld steps first, then returns, missing check notes, other unreviewed reports and finally reviewed repairs. Order each group newest first. A check note may explain why testing was impossible. A repeat visit alone does not establish a callback. |
 | `GET /admin/fixes/{id}` | Lead+ | Side-by-side fix record editor + full session transcript & citations |
 | `POST /admin/fixes/{id}` | Lead+ | Save edits (`If-Match` version in hidden field); 412 renders side-by-side diff |
-| `POST /admin/fixes/{id}/review` | Lead+ | Mark reviewed + optional outcome override (UC9) |
+| `POST /admin/fixes/{id}/review` | Lead+ | Record a review, the private basis for an outcome decision, optional advice for the team and time spent. On a version conflict show the current report, its latest 50 reviews and the unsaved draft. Require a new submission. |
 | `GET /admin/documents` | Lead+ | Manuals list with live ingestion progress (`hx-trigger="every 5s"` while any processing) |
 | `GET /admin/documents/new` | Lead+ | Upload manual form (browser WebCrypto SHA-256 → `/v1/uploads` → direct R2 PUT → `/v1/documents`) |
 | `GET /admin/documents/{id}` | Lead+ | Document detail, failed pages list, edit title/models, Retry, Delete (UC14) |

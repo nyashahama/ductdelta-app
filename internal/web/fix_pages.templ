@@ -98,10 +98,20 @@ templ refrigerantLedgerRow(entry domain.FixRefrigerant) {
 	</fieldset>
 }
 
-templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit, admin bool, transcript *fieldSessionData) {
+templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, review *reviewForm, transcript *fieldSessionData) {
 	<p>Confirmed <time datetime={ fix.ConfirmedAt.Format(time.RFC3339) }>{ fix.ConfirmedAt.Format("2 Jan 2006 15:04 UTC") }</time></p>
 	<p>Outcome { string(fix.Outcome) }</p>
-	<a href={ templ.SafeURL("/app/jobs/" + fix.JobID.String()) }>View job</a>
+	if review != nil {
+		<a href={ templ.SafeURL("/admin/jobs/" + fix.JobID.String()) }>View team job</a>
+	} else {
+		<a href={ templ.SafeURL("/app/jobs/" + fix.JobID.String()) }>View job</a>
+	}
+	if fix.TeamNote != "" {
+		<section class="help-status" aria-label="Team note">
+			<strong>Note for technicians</strong>
+			<p class="message-text">{ fix.TeamNote }</p>
+		</section>
+	}
 	if fix.SessionID != nil {
 		<a href={ templ.SafeURL("/app/sessions/" + fix.SessionID.String()) }>View diagnosis transcript</a>
 	}
@@ -112,35 +122,21 @@ templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit, admin 
 	<p role="status" data-copy-status></p>
 	if canEdit {
 		<div class="fix-review-layout">
-			<details open?={ admin }>
-				<summary>Edit fix</summary>
-				@fixForm(form)
-			</details>
+			<div>
+				<details>
+					<summary>Edit fix</summary>
+					@fixForm(form)
+				</details>
+				if review != nil {
+					@reviewDecision(fix, form.CSRF, *review)
+				}
+			</div>
 			if transcript != nil {
 				@fieldTranscript(*transcript, false)
+			} else if review != nil && fix.SessionID != nil {
+				<p>Visit history is unavailable. Reload the report before reviewing the guidance.</p>
 			}
 		</div>
-	}
-	if admin {
-		<h2>Review</h2>
-		if fix.ReviewedAt != nil {
-			<p>Reviewed <time datetime={ fix.ReviewedAt.Format(time.RFC3339) }>{ fix.ReviewedAt.Format("2 Jan 2006 15:04 UTC") }</time></p>
-		}
-		<form method="post" action={ templ.SafeURL("/admin/fixes/" + fix.ID.String() + "/review") }>
-			<input type="hidden" name="_csrf" value={ form.CSRF }/>
-			<input type="hidden" name="version" value={ strconv.Itoa(fix.Version) }/>
-			<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
-			<label for="review-outcome">Outcome override</label>
-			<select id="review-outcome" name="outcome_override">
-				<option value="">Keep current outcome</option>
-				<option value="held">Held</option>
-				<option value="callback">Callback</option>
-				<option value="unknown">Unknown</option>
-			</select>
-			<label for="review-note">Review note</label>
-			<textarea id="review-note" name="note" maxlength="2000"></textarea>
-			<button type="submit">Mark reviewed</button>
-		</form>
 	}
 }
 
