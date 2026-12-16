@@ -10,6 +10,7 @@ import { FixRecordSchema, type Conclusion, type FixRecord, type FixRecordInput }
 import { useSignedIn } from '@/auth/session';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { DraftRetry } from '@/features/DraftRetry';
+import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { VisitIssue } from '@/features/session/VisitNotes';
 import { repairConflict } from '@/features/sync/describeMutation';
 import { commonText, draftText, jobText, repairText, statusText, syncText } from '@/messages';
@@ -22,7 +23,8 @@ import { outcomeLook } from '@/ui/format';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 import { ReportUnit } from './ReportUnit';
-import { ServiceSummary, useServiceSummary } from './ServiceSummary';
+import { ServiceSummary } from './ServiceSummary';
+import { useRepairHandoff } from './useRepairHandoff';
 import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
 import { checkVerification, fixLimits, fsmPreview, toFixInput, validateFix, withVerification, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
@@ -186,12 +188,18 @@ function Report({ context, followUpJobId, restored, initial, suggestedParts, sym
 }
 
 function FixDone({ id, record, form, summary: preview, unitName, serial, siteName, externalRef, evidence }: Receipt) {
-  const handoff = useServiceSummary();
   const { user } = useSignedIn();
   const online = useOnline();
-  const { data: fix } = useQuery<FixRecord>({ queryKey: ['fix-record', id], initialData: record, enabled: false });
+  const { data: fix } = useQuery<FixRecord | null>({ queryKey: ['fix-record', id], initialData: record, enabled: false });
+  const handoff = useRepairHandoff(fix);
   const { rows, loaded, failed } = useOutboxRows();
-  const canEdit = useCanEditFix(fix, user);
+  const canEdit = useCanEditFix(fix ?? undefined, user);
+  // A refused read clears a previously confirmed report. Do not fall
+  // back to its local preview as if the close-out were still in flight.
+  if (fix === null) return <>
+    <Stack.Screen options={{ title: commonText.repairReport, headerRight: () => null }} />
+    <RecordUnavailable title={repairText.unavailable} message="This report is no longer available. Nothing copied." />
+  </>;
   const waiting = !fix && rows.find(row => {
     if (!row.path.endsWith('/close')) return false;
     const report = parseBody(row).fix_record;
@@ -217,7 +225,8 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
       <Stack.Screen options={{ title: fix ? repairText.complete : commonText.repairReport, headerRight: () => canCopy ? <IconButton icon="content-copy" label={repairText.copySummary} onPress={() => void handoff.copy(summary)} /> : null }} />
       <Screen topInset={false} scrollLabel={commonText.repairReport} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
-          {canCopy ? <Button label={repairText.copySummary} iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
+          {handoff.notice ? <Text variant="smallStrong" tone="unverified" accessibilityLiveRegion="polite">{handoff.notice}</Text> : null}
+          {canCopy ? <Button label={repairText.copySummary} iconRight="content-copy" size="large" block disabled={handoff.checking} onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
             <Button label={refused ? syncText.reviewUnsentReport : syncText.viewStatus} size="large" block onPress={() => router.replace(refused
               ? { pathname: '/sync/attention', params: { change: refused } } : '/sync')} />}
           <Button label={commonText.backJobs} variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" />
@@ -246,7 +255,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
           <Divider />
           <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
-        {fix ? <CustomerUpdate text={customerRepair(fix)} /> : null}
+        {fix && online ? <CustomerUpdate text={customerRepair(fix)} verify={handoff.verify} /> : null}
         {fix && online && canEdit ? (
           <ListRow
             icon="pencil-outline"

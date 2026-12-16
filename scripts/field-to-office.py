@@ -523,6 +523,13 @@ def review_queue(dispatcher, fix, tech):
     expect(dispatcher.locator("main")).not_to_contain_text(team_note)
     expect(dispatcher.locator("#customer-summary")).to_have_count(0)
     expect(dispatcher.locator("#fsm-summary")).to_have_count(0)
+    # The technician kept the original receipt open during the lead's review.
+    tech.bring_to_front()
+    tech.evaluate("navigator.clipboard.writeText('unchanged')")
+    tech.get_by_role("button", name="Copy customer update", exact=True).click()
+    expect(tech.get_by_text("Nothing copied. The report changed.", exact=False)).to_be_visible()
+    assert tech.evaluate("navigator.clipboard.readText()") == "unchanged"
+    expect(tech.get_by_text("Edit report", exact=True)).to_have_count(0)
     with tech.expect_response("**/v1/fix-records/" + fix, timeout=8000) as latest:
         tech.get_by_role("button", name="View fix record", exact=True).click()
     assert latest.value.json()["team_note"] == team_note and private_note not in latest.value.text()

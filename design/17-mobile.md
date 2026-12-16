@@ -1968,6 +1968,16 @@ a draft as a customer update. Offer selectable text and explicit copy from
 the current saved plan or the work action and explicit service result in a
 confirmed repair. Keep technical notes separate. Copy never sends a message.
 
+From the close-out receipt and the saved report, check the confirmed repair
+again before copying either message online. A newer version or different
+handoff text must update the displayed report and require a second tap.
+Keep the clipboard unchanged on lost access, connection failure, a mismatched
+unit or a switch away from the report during the check. Offer the customer
+message only when online. The separate internal summary is still available
+for a queued close-out or a saved report offline. On a refusal, remove
+the confirmed report from the receipt as well as the saved record. Never
+fall back to showing its earlier local draft.
+
 Use the same service result in the offline report preview and after sync.
 Keep the technician's selection in the draft for the same unit, proposal and
 check. If these change or a refused unit is replaced, retain the written
