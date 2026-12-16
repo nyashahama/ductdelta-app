@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { Dimensions, Platform } from 'react-native';
+import { AppState, Dimensions, Platform } from 'react-native';
 
 import { ApiError, NetworkError } from '@/api/errors';
 import StartDiagnosis from '@/app/job/[id]/start';
+
+import { VoiceIssue } from './VoiceIssue';
 
 const mockGuard = jest.fn();
 const mockAllow = jest.fn();
@@ -459,6 +461,26 @@ it.each(['ios', 'android'] as const)('returns to the written issue after speech 
   await fireEvent.press(screen.getByTestId('start-session'));
   expect(mockStart.mock.calls[0][1]).toMatchObject({ symptom: 'Morning only after rain', source: 'typed' });
   expect(mockStart.mock.calls[0][1]).not.toHaveProperty('audio_key');
+});
+
+it.each([false, true])('waits for Android window focus before opening the keyboard (left screen %s)', async left => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const remove = jest.fn();
+  const events = jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove });
+  const type = jest.fn();
+  mockTranscript.mockRejectedValueOnce(new ApiError(503, { code: 'degraded' }));
+  const view = await render(<VoiceIssue job="job" unit="unit" issue="Morning only" disabled={false} visitStarted={false}
+    onReviewUnit={jest.fn()} onUse={jest.fn()} onType={type} onConflict={jest.fn()} />);
+  await fireEvent.press(screen.getByTestId('talk'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Discard recording and type' }));
+  await act(async () => { await new Promise<void>(done => requestAnimationFrame(() => done())); });
+  expect(type).not.toHaveBeenCalled();
+  const focus = events.mock.calls.find(([event]) => event === 'focus')?.[1];
+  expect(focus).toBeDefined();
+  if (left) await view.unmount();
+  await act(async () => { focus?.('active'); });
+  expect(remove).toHaveBeenCalled();
+  expect(type).toHaveBeenCalledTimes(left ? 0 : 1);
 });
 
 it('retries a failed transcript without uploading twice and keeps the typed issue on discard', async () => {

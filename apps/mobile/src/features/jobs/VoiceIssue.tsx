@@ -1,6 +1,6 @@
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { AppState, Platform, View } from 'react-native';
 
 import { transcribeSymptom } from '@/api/endpoints';
 import { ApiError, describeError, retryableRead } from '@/api/errors';
@@ -40,8 +40,11 @@ function release(take: Take | null) {
 export function VoiceIssue({ job, unit, issue, visitStarted, disabled, onReviewUnit, onUse, onType, onConflict }: Props) {
   const api = useApi();
   const current = useRef<Take | null>(null);
+  const returnFocus = useRef<ReturnType<typeof AppState.addEventListener> | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   useEffect(() => () => {
+    returnFocus.current?.remove();
+    returnFocus.current = null;
     release(current.current);
     onReviewUnit(null);
   }, [onReviewUnit]);
@@ -50,11 +53,21 @@ export function VoiceIssue({ job, unit, issue, visitStarted, disabled, onReviewU
     release(current.current);
     current.current = null;
     onReviewUnit(null);
-    // Keep the iOS modal mounted during dismissal so the keyboard request
-    // reaches the issue field only after the presenting view regains focus.
-    const wait = type && Platform.OS === 'ios';
-    setReview(wait ? { step: 'returnToTyping' } : null);
-    if (type && !wait) requestAnimationFrame(onType);
+    // The Android dialog owns a separate window. Requesting the keyboard
+    // before focus returns to the activity leaves a cursor but no keyboard.
+    if (type && Platform.OS === 'android') {
+      returnFocus.current?.remove();
+      const subscription = AppState.addEventListener('focus', () => {
+        if (returnFocus.current !== subscription) return;
+        subscription.remove();
+        returnFocus.current = null;
+        onType();
+      });
+      returnFocus.current = subscription;
+    }
+    // iOS keeps the modal mounted to deliver onDismiss.
+    setReview(type && Platform.OS === 'ios' ? { step: 'returnToTyping' } : null);
+    if (type && Platform.OS === 'web') requestAnimationFrame(onType);
   }
 
   async function transcribe(take: Take | null) {
