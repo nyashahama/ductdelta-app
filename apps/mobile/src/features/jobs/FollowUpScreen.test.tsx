@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { ApiError } from '@/api/errors';
+import { ApiError, ContractError, describeError } from '@/api/errors';
 import { Cache } from '@/offline/cache';
 import { cacheOwnerKey, prepare, type LocalStore } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
@@ -82,6 +82,74 @@ it('retains changed-job drafts for comparison and requires confirmation before d
   await fireEvent.press(screen.getByText('Confirm discard'));
   await waitFor(async () => expect(await readPlan(mockStore, 'me', 'job')).toBeNull());
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+it('compares an offline draft against an existing plan even at the same job version', async () => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  await savePlan(mockStore, 'me', 'job', draft);
+  const pending = { ...draft.input, job_id: 'job', owner_name: 'Morgan', owner_id: 'lead', owner_active: true,
+    summary: 'Office confirmed access', update_by: '2030-01-31' };
+  mockGet.mockResolvedValue({ job: mockJob, pending, owners: [{ id: 'me', name: 'Alex' }, { id: 'lead', name: 'Morgan' }] });
+  mockPost.mockReset();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const page = () => <QueryClientProvider client={client}><FollowUp /></QueryClientProvider>;
+  mockOnline = false;
+  try {
+    const phone = await render(page());
+    await screen.findByDisplayValue('Fan stopped');
+    mockOnline = true;
+    await phone.rerender(page());
+    expect(await screen.findByText(/Office confirmed access/)).toBeTruthy();
+    expect(screen.getByText('Waiting for a part · Morgan')).toBeTruthy();
+    expect(screen.getByDisplayValue('Fan stopped')).toBeTruthy();
+    expect(screen.queryByText('Save follow-up')).toBeNull();
+    await fireEvent.press(screen.getByText('Continue editing draft'));
+    expect(screen.getByRole('button', { name: 'Save follow-up' })).toBeEnabled();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(await readPlan(mockStore, 'me', 'job')).toEqual(draft);
+  } finally {
+    mockOnline = true;
+  }
+});
+
+it('does not nominate the technician as the owner of an unseen plan offline', async () => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  mockOnline = false;
+  try {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    await render(<QueryClientProvider client={client}><FollowUp /></QueryClientProvider>);
+    await fireEvent.press(await screen.findByText('Unable to verify'));
+    await screen.findByText('Draft saved on this phone');
+    expect((await readPlan(mockStore, 'me', 'job'))?.input.owner_id).toBe('');
+  } finally {
+    mockOnline = true;
+  }
+});
+
+it.each([{ id: 'elsewhere', version: 6 }, { version: 5 }, { asset_id: 'different', version: 6 }])(
+  'retains the local plan if a save receipt cannot establish the change %j', async change => {
+    await openPlan(5);
+    mockPost.mockResolvedValueOnce({ ...mockJob, ...change });
+    await fireEvent.press(screen.getByText('Save follow-up'));
+    await screen.findByText(describeError(new ContractError('test', 'invalid')));
+    expect(await readPlan(mockStore, 'me', 'job')).toEqual(draft);
+  });
+
+it.each(['job', 'pending'])('never displays a %s response for another order', async field => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  mockGet.mockResolvedValue({
+    job: { ...mockJob, id: field === 'job' ? 'unexpected' : 'job' },
+    pending: { ...draft.input, job_id: field === 'pending' ? 'unexpected' : 'job', owner_name: 'Alex', owner_active: true },
+    owners: [{ id: 'me', name: 'Alex' }],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}><FollowUp /></QueryClientProvider>);
+  await screen.findByText(describeError(new ContractError('test', 'invalid')));
+  expect(screen.queryByText('Copy customer update')).toBeNull();
+  expect(screen.queryByText(/Order motor/)).toBeNull();
 });
 
 it('retries the same confirmed plan after a failed response, then removes its local draft', async () => {

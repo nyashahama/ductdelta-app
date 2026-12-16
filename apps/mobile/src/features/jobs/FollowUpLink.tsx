@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
 
+import { ContractError } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
@@ -14,7 +15,14 @@ export function useFollowUp(id: string, enabled = true) {
   const online = useOnline();
   return useQuery({
     queryKey: ['follow-up', id, user.id], enabled: enabled && online, retry: false, staleTime: 0,
-    queryFn: ({ signal }) => api.get(`/v1/jobs/${id}/follow-up`, planState, { signal }),
+    queryFn: async ({ signal }) => {
+      const path = `/v1/jobs/${id}/follow-up`;
+      const state = await api.get(path, planState, { signal });
+      if (state.job.id !== id || (state.pending && state.pending.job_id !== id)) {
+        throw new ContractError(path, 'Received a plan for a different job');
+      }
+      return state;
+    },
   });
 }
 

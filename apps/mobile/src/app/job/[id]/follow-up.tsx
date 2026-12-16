@@ -3,7 +3,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { describeError, recordUnavailable } from '@/api/errors';
+import { ContractError, describeError, recordUnavailable } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
 import { JobSchema } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
@@ -64,8 +64,9 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   if (!form) return blocked;
   const { input } = form;
   const stale = !!job && (form.version !== job.version || form.asset !== (job.asset_id ?? null));
-  const locked = unavailable || stale || busy;
-  const showPlan = current && (stale || (!editing && !draft));
+  const compare = !!current && !!draft && !editing && !stale;
+  const locked = unavailable || stale || compare || busy;
+  const showPlan = current && (stale || !editing);
   const owner = state?.owners.find(person => person.id === input.owner_id);
   const { today, tomorrow } = nearbyDates();
   const validDate = validUpdateDate(input.update_by);
@@ -73,7 +74,8 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
 
   function edit(change: Partial<PlanDraft['input']>) {
     if (!form || locked || saving.current) return;
-    const next = { ...form, key: uuidv7(), input: { ...(latest.current ?? form).input, ...change } };
+    const original = latest.current?.input ?? (state ? form.input : { ...form.input, owner_id: '' });
+    const next = { ...form, key: uuidv7(), input: { ...original, ...change } };
     latest.current = next;
     setDraft(next);
     setStorage('saving');
@@ -93,7 +95,11 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
     setError('');
     try {
       if (submit) {
-        await api.post(`/v1/jobs/${id}/follow-up`, draft.input, JobSchema, { ifMatch: draft.version, idempotencyKey: draft.key });
+        const path = `/v1/jobs/${id}/follow-up`;
+        const receipt = await api.post(path, draft.input, JobSchema, { ifMatch: draft.version, idempotencyKey: draft.key });
+        if (receipt.id !== id || receipt.version <= draft.version || (receipt.asset_id ?? null) !== draft.asset) {
+          throw new ContractError(path, 'Could not confirm the follow-up for this job and unit');
+        }
         await Promise.all([plan.refetch(), client.invalidateQueries({ queryKey: ['job', id] }), client.invalidateQueries({ queryKey: ['jobs'] })]);
         toast('Follow-up saved · job still open');
       }
@@ -113,7 +119,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   }
 
   return (
-    <Screen topInset={false} scrollLabel="Visit follow-up">
+    <Screen key={showPlan ? 'office' : 'editor'} topInset={false} scrollLabel="Visit follow-up">
       <Text variant="headline">{job?.external_ref || view?.job.asset?.site_name || 'Incomplete visit'}</Text>
       {showPlan ? null : <Text variant="callout" tone="secondary">Keep the job open. Describe the work in plain language for the customer.</Text>}
       {unavailable ? <Banner tone="danger">Check the assignment, job status and unsent changes before editing.</Banner>
@@ -122,11 +128,13 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
       {showPlan && current ? <>
         <SectionHeader title="Current plan" />
         <Text variant="headline">{results[current.result]} · {current.owner_name}</Text>
+        {compare ? <Text accessibilityLiveRegion="polite">Your draft is below. Check this plan before replacing it.</Text> : null}
         {current.owner_active ? <CustomerUpdate text={customerPlan(current)} /> : <>
           <Banner tone="unverified">Inactive owner. Choose a new owner.</Banner>
           <Text selectable>{current.summary}{'\n'}{current.next_action} · {current.update_by}</Text>
         </>}
         {!draft ? <Button label="Edit follow-up" variant="ghost" disabled={busy} onPress={() => setEditing(true)} /> : null}
+        {compare ? <Button label="Continue editing draft" variant="secondary" disabled={busy} onPress={() => setEditing(true)} /> : null}
       </> : null}
       {stale ? <Banner tone="unverified">The job changed. Review your draft and the current plan. Discard the draft to start again.</Banner> : null}
       {online && (stale || unavailable || plan.isError || error) ? <Button label="Refresh job and plan" variant="secondary" loading={plan.isFetching}
@@ -158,7 +166,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
         {draft && storage === 'failed' ? <Banner tone="danger">Draft could not be saved. Keep this screen open and edit to retry.</Banner>
           : draft ? <Text tone="secondary">{storage === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}</Text> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
-        {online && !unavailable && !stale ? <Button label="Save follow-up" size="large" loading={busy}
+        {state && !unavailable && !stale && !compare ? <Button label="Save follow-up" size="large" loading={busy}
           disabled={!ready || !draft || plan.isFetching || storage !== 'saved'} onPress={() => void finish(true)} /> : null}
         {editing && !draft && current ? <Button label="Cancel edit" variant="quiet" onPress={() => setEditing(false)} /> : null}
         {draft ? discarding ? <>

@@ -306,6 +306,25 @@ def follow_up(tech, dispatcher, job):
     assert pending["visit_result"] == "awaiting_part" and pending["follow_up_owner"] == "Morgan Jacobs", pending
     assert pending["customer_update_by"] == due and pending["next_action"] == action, pending
     tech.go_back()
+    # The job may already include the office's revision when a new draft
+    # starts offline. A matching version alone cannot show the owner was seen.
+    tech.context.set_offline(True)
+    tech.get_by_test_id("session-menu").click()
+    tech.get_by_test_id("menu-follow-up").click()
+    tech.get_by_role("button", name="Unable to verify", exact=True).click()
+    tech.get_by_label("Next action", exact=True).fill("Unsent alternative")
+    expect(tech.get_by_text("Draft saved on this phone")).to_be_visible()
+    tech.context.set_offline(False)
+    expect(tech.get_by_text("Waiting for a part · Morgan Jacobs", exact=True)).to_be_in_viewport(ratio=0.95, timeout=4500)
+    expect(tech.get_by_text("Continue editing draft", exact=True)).to_be_visible()
+    expect(tech.get_by_role("button", name="Save follow-up", exact=True)).to_have_count(0)
+    expect(tech.get_by_label("Next action", exact=True)).to_have_value("Unsent alternative")
+    capture(tech, "draft-and-office")
+    tech.get_by_role("button", name="Discard draft", exact=True).click()
+    tech.get_by_role("button", name="Confirm discard", exact=True).click()
+    expect(tech.get_by_role("button", name="Edit follow-up", exact=True)).to_be_visible()
+    assert exported(dispatcher, job)["next_action"] == action
+    tech.go_back()
     print("Open visit, named follow-up, customer copy and office export agree", flush=True)
 
 
