@@ -128,13 +128,13 @@ export function CardNotices({ card, includeSafety = true }: { card: StoredStepCa
 
 
 export function StepCardView({ card, expected }: { card: StoredStepCard; expected?: ReactNode }) {
-  const look = stepKindLook[card.kind];
+  const label = card.escalation ? visitText.paused : stepKindLook[card.kind].label;
   return (
     <View key={card.seq} style={styles.card} testID="step-card">
       <CardNotices card={card} />
 
       <Text variant="kicker" tone="action" accessibilityRole="header" style={styles.kicker}>
-        {visitText.stepLabel(card.step_number, look.label)}
+        {visitText.stepLabel(card.step_number, label)}
       </Text>
       <Text variant="title1" testID="step-title" style={styles.title}>{card.title}</Text>
       <Text variant="body" tone="secondary">{card.instruction}</Text>

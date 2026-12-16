@@ -131,6 +131,7 @@ export const visitText = {
   youRecorded: (answer: string) => `You recorded: ${answer}`,
   measure: 'Measure',
   question: 'Question',
+  paused: 'Paused',
   conclusion: 'Conclusion',
   noSource: 'No manual page backs this step.',
   unconfirmed: 'Source not confirmed',

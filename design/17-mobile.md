@@ -1942,6 +1942,9 @@ job changed, show the current plan beside the unsent draft before discard.
 
 ### Asking for help during a visit
 
+Label stopped cards as Paused. A technician has no question to answer
+until the session receives a new supported step.
+
 Offer **Ask a lead** on a stopped step, when guidance is unavailable and
 in the visit menu. Keep the previous observation and its correction button
 visible below safety information. A stop cannot accept a new diagnostic answer. A safety stop

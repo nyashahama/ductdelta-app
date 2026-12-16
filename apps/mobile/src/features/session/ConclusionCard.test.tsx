@@ -236,3 +236,11 @@ it('shows source details without a numerical confidence claim', async () => {
   expect(details.queryByText(/86%|assistant confidence/i)).toBeNull();
   expect(details.getByText('Temperature range')).toBeVisible();
 });
+
+it('marks a halted check as paused, with no prompt to answer or open an unsupported source', async () => {
+  await render(<StepCardView card={{ ...measurement, kind: 'ask', escalation: true, title: 'More evidence needed' }} />);
+  const stopped = within(screen.getByTestId('step-card'));
+  expect(stopped.queryByText(/QUESTION/)).toBeNull();
+  expect(stopped.getByRole('header', { name: /PAUSED/ })).toBeVisible();
+  expect(stopped.queryByRole('button')).toBeNull();
+});
