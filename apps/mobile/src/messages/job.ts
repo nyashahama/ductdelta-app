@@ -44,7 +44,7 @@ export const jobText = {
   noTeam: 'No team visits',
   noVisits: 'No visits assigned',
   reconnectAssignments: 'Reconnect to check for assignments.',
-  emptyHelp: 'Create a job or pull down to check for new visits.',
+  emptyHelp: 'Refresh to check for new visits.',
   createJob: 'Create a job',
   viewProfile: 'View profile',
   mine: 'Mine',

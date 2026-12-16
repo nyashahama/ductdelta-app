@@ -879,7 +879,9 @@ warning. Keep the full site name readable in the job. Reserve space for
 Back on both sides of a centred web title.
 
 Keep Search and History within reach on an empty Day or when the list
-is temporarily unavailable. Leave room to create a job on a small phone.
+is temporarily unavailable. Leave room to create a job on a small phone,
+including when the lead inbox is visible. Drop the illustration before
+reducing the size of any touch target.
 Distinguish no saved visits from an empty live schedule.
 
 Show Open jobs on Day. Do not promote an arbitrary call as the next stop.

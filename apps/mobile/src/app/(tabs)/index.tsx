@@ -58,7 +58,7 @@ function VisitSummary({ compact, reference }: { compact: boolean; reference?: st
 
 function EmptyDay({ compact, saved, team }: { compact: boolean; saved: boolean; team: boolean }) {
   return (
-    <View testID="jobs-empty" style={styles.first}>
+    <View testID="jobs-empty" style={compact ? styles.compactEmpty : styles.first}>
       {!compact && <View style={styles.placeholder}>
         <View style={styles.icon}><Icon name="briefcase-outline" size={38} tint={color.action.primary} /></View>
       </View>}
@@ -131,7 +131,7 @@ export default function Jobs() {
         </View>}
         {draft && <ListRow icon="pencil-outline" title={jobText.finishNew} testID="resume-new-job"
           subtitle={issuePreview(draft.site?.name || draft.fault)} onPress={() => router.push('/job/new')} />}
-        {jobs.data && !hasVisits && !failed && !draft && <EmptyDay compact={compact} saved={!online || !!jobs.data._offline} team={scope === 'anyone'} />}
+        {jobs.data && !hasVisits && !failed && !draft && <EmptyDay compact={compact || height - top < (canSeeAll ? 810 : 700)} saved={!online || !!jobs.data._offline} team={scope === 'anyone'} />}
       </View>}
       renderItem={({ item }) => <JobRow job={item} detail={details.get(item.id)} reference={references.get(item.id)}
         onPress={() => router.push({ pathname: '/job/[id]', params: { id: item.id } })} />}
@@ -158,6 +158,7 @@ const styles = StyleSheet.create({
   status: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.bg.surface },
   copy: { flex: 1, gap: 4 },
   first: { gap: 14, paddingTop: 12 },
+  compactEmpty: { gap: 8 },
   placeholder: { minHeight: 154, borderRadius: 26, backgroundColor: color.info.bg, alignItems: 'center', justifyContent: 'center' },
   icon: { padding: 24, borderRadius: 26, backgroundColor: palette.white, ...shadow.raised },
   saved: { minHeight: 89, padding: 15, backgroundColor: color.verified.bg, borderRadius: 21, gap: 12, alignItems: 'center', flexDirection: 'row' },
