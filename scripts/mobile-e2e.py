@@ -747,7 +747,12 @@ def review_report(page, context, job_id, token):
     audit(page, "edited repair")
 
     step("spot a newer service report when returning to an unfinished edit")
-    page.get_by_role("button", name="Edit report").click()
+    # A read made on entering the editor can still be in flight when the
+    # technician switches apps. Do not join it on return after a lead edit.
+    opening_read = []
+    page.route(base + path, lambda route: opening_read.append(route), times=1)
+    with page.expect_request(base + path, timeout=WAIT):
+        page.get_by_role("button", name="Edit report").click()
     expect(action).to_have_value(changed, timeout=WAIT)
     draft = "Notes entered on this phone"
     action.fill(draft)
@@ -755,6 +760,7 @@ def review_report(page, context, job_id, token):
     api("PATCH", path, token, {"action": latest}, {"If-Match": f'"{edited["version"]}"'})
     with page.expect_response(base + path, timeout=WAIT):
         resume_after_idle(page)
+    opening_read[0].fulfill(json=edited)
     expect(save).to_have_count(0, timeout=WAIT)
     expect(action).to_have_value(draft)
     expect(page.get_by_text("This report changed while you were editing.", exact=False)).to_be_in_viewport(ratio=0.99, timeout=WAIT)

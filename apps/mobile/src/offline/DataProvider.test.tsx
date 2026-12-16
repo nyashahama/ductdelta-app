@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { AppState, Text } from 'react-native';
@@ -171,6 +171,37 @@ it('does not refresh unrelated units or jobs for a unit waiting to be linked', (
   expect(client.getQueryState(['assets', 'list'])?.isInvalidated).toBe(true);
   expect(client.getQueryState(['asset', 'other'])?.isInvalidated).toBe(false);
   expect(client.getQueryState(['job', 'other'])?.isInvalidated).toBe(false);
+});
+
+it.each([['fix-record', 'repair'], ['jobs', 'me']])('rechecks %s on return even when a read from before the switch is still pending', async (kind, id) => {
+  mockDb = nodeDatabase();
+  await prepare(mockDb);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
+  const queryKey = [kind, id];
+  const changed = { version: 2 };
+  const old = { version: 1 };
+  let finish!: (value: typeof old) => void;
+  const delayed = new Promise<typeof old>(resolve => { finish = resolve; });
+  const read = jest.fn().mockReturnValueOnce(delayed).mockResolvedValue(changed);
+  mockOnline = true;
+  await start(client);
+  expect(await screen.findByText('Jobs ready')).toBeTruthy();
+  client.setQueryData(queryKey, old);
+  const unsubscribe = new QueryObserver(client, { queryKey, queryFn: read }).subscribe(() => undefined);
+  try {
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { focusManager.setFocused(false); });
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { focusManager.setFocused(true); });
+    await act(async () => { finish(old); });
+    expect(client.getQueryData(queryKey)).toEqual(changed);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    unsubscribe();
+    focusManager.setFocused(undefined);
+    client.clear();
+    mockOnline = false;
+  }
 });
 
 it('rechecks offline status on return, even if no change arrived in the background', async () => {

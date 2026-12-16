@@ -1,4 +1,4 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { focusManager, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { SQLiteStorage } from 'expo-sqlite/kv-store';
@@ -218,6 +218,16 @@ function DataLayer({ children, onFailure, refusals, store }: LayerProps & { stor
     // A temporary network failure leaves the last verified expiry in force.
     const checkAccess = () => void refreshProfile().catch(() => undefined);
     if (onlineNow()) checkAccess();
+    const stopFocus = focusManager.subscribe(focused => {
+      if (!focused || !onlineNow()) return;
+      // Focus normally joins an in-flight read. Its response can predate
+      // a reassignment or another editor's save while the app was away.
+      void queryClient.refetchQueries({
+        type: 'active', fetchStatus: 'fetching',
+        predicate: ({ queryKey, state }) => !!state.data && queryKey.length === 2
+          && (queryKey[0] === 'jobs' || queryKey[0] === 'fix-record'),
+      });
+    });
     const unsubscribe = subscribeNetwork((online) => {
       if (online) {
         checkAccess();
@@ -236,9 +246,10 @@ function DataLayer({ children, onFailure, refusals, store }: LayerProps & { stor
     });
     return () => {
       unsubscribe();
+      stopFocus();
       appState.remove();
     };
-  }, [data, readyFor, userId, refreshProfile]);
+  }, [data, readyFor, userId, refreshProfile, queryClient]);
 
   const gated = userId !== null && readyFor !== data.outbox;
   return <DataContext.Provider value={data}>{gated ? <LaunchScreen /> : children}</DataContext.Provider>;

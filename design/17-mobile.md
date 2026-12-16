@@ -1311,6 +1311,11 @@ a follow-up read fails. Check that the job, unit, session and report match.
 Never overwrite another editor’s changes. Retrying an unchanged
 edit after a lost reply uses the same idempotency key.
 
+When returning to the app online, a Day list or repair report refresh
+already in progress with a copy on screen may predate a reassignment
+or another editor's save. Replace that read with a fresh one. Keep the
+technician's edits and avoid refreshing each job in the list.
+
 Open a direct link without previous screens and the back arrow returns to
 Day. Within the app, Back restores the previous screen and its search text.
 Missing or inaccessible records also give a route back to Day.
