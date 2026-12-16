@@ -88,3 +88,55 @@ func TestFollowUpStaysOpenAndProtectsTheCurrentAssignment(t *testing.T) {
 		t.Fatalf("audit: %d %v", n, err)
 	}
 }
+
+func TestPendingVisitCannotMoveToAnotherUnit(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5cb2")
+	plan := domain.FollowUpInput{Result: "awaiting_part", Summary: "Waiting for fan", NextAction: "Order fan", OwnerID: f.tech.UserID, UpdateBy: "2099-04-21"}
+	saved, err := f.app.SaveFollowUp(ctx, f.tech, domain.JobAction{ID: id, Version: job.Version, Key: key}, plan, "planned")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, _ := domain.ParseSiteID("01999724-7596-7707-8a20-fd53f31d5d01")
+	unit := mustAssetID(t, "01999724-7596-7707-8a20-fd53f31d5d22")
+	scan := domain.AssetInput{ID: unit, SiteID: site, ManufacturerText: "Trane", ModelText: "Replacement"}
+	action := domain.JobAction{ID: id, Version: saved.Version}
+	if _, err := f.app.ConfirmAssetForJob(ctx, f.tech, action, scan); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("replaced the unit on a planned visit through a scan: %v", err)
+	}
+	if _, _, err := f.app.CreateAsset(ctx, f.tech, scan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.UpdateJob(ctx, f.lead, domain.JobUpdate{JobAction: action, AssetID: &unit}); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("moved the pending visit through a job edit: %v", err)
+	}
+	if _, err := f.app.UpdateJob(ctx, f.lead, domain.JobUpdate{JobAction: action, AssignedTo: &f.lead.UserID}); err != nil {
+		t.Fatalf("transfer the visit to a different technician: %v", err)
+	}
+	state, err := f.app.FollowUp(ctx, f.lead, id)
+	if err != nil || state.Pending == nil || state.Pending.FollowUpInput != plan {
+		t.Fatalf("transfer changed the customer commitment: %+v, %v", state, err)
+	}
+
+	// A visit awaiting identification can still get its first unit.
+	unlinked, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5cb1")
+	open, _, err := f.app.CreateJob(ctx, f.tech, domain.JobInput{ID: unlinked}, "unlinked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ = domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5cb3")
+	saved, err = f.app.SaveFollowUp(ctx, f.tech, domain.JobAction{ID: unlinked, Version: open.Version, Key: key}, plan, "pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	action = domain.JobAction{ID: unlinked, Version: saved.Version}
+	if _, err := f.app.UpdateJob(ctx, f.tech, domain.JobUpdate{JobAction: action, AssetID: &unit}); err != nil {
+		t.Fatalf("first unit: %v", err)
+	}
+}

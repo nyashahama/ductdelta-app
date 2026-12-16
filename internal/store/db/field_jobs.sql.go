@@ -279,9 +279,23 @@ func (q *Queries) InsertFieldJob(ctx context.Context, arg InsertFieldJobParams) 
 	return i, err
 }
 
+const jobAssignmentLocked = `-- name: JobAssignmentLocked :one
+SELECT (EXISTS (SELECT 1 FROM sessions WHERE sessions.job_id = $1)
+    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = $1))::boolean AS locked
+`
+
+func (q *Queries) JobAssignmentLocked(ctx context.Context, jobID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, jobAssignmentLocked, jobID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
 const jobEquipmentLocked = `-- name: JobEquipmentLocked :one
 SELECT (EXISTS (SELECT 1 FROM sessions WHERE sessions.job_id = $1 AND status <> 'abandoned')
-    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = $1))::boolean AS locked
+    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = $1)
+    OR EXISTS (SELECT 1 FROM job_follow_ups f JOIN jobs j ON j.id = f.job_id
+               WHERE f.job_id = $1 AND f.retired_at IS NULL AND j.asset_id IS NOT NULL))::boolean AS locked
 `
 
 func (q *Queries) JobEquipmentLocked(ctx context.Context, jobID pgtype.UUID) (bool, error) {

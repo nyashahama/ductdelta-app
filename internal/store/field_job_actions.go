@@ -25,15 +25,12 @@ func (f *Field) UpdateJob(ctx context.Context, actor auth.Principal, input domai
 				if current.Status != string(domain.JobOpen) {
 					return current, domain.ErrInvalidTransition
 				}
-				count, err := q.CountJobSessions(ctx, current.ID)
+				locked, err := q.JobAssignmentLocked(ctx, current.ID)
 				if err != nil {
 					return current, err
 				}
-				if count != 0 {
+				if locked {
 					return current, domain.ErrInvalidTransition
-				}
-				if err := checkEquipmentChange(ctx, q, current.ID); err != nil {
-					return current, err
 				}
 			}
 			asset := nullableFieldID(input.AssetID)

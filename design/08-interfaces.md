@@ -127,6 +127,12 @@ date are required. The date cannot precede today in company time. Saving
 increments the job version without changing its status. Closing or cancelling
 retires the plan. Reopening does not revive it.
 
+Once a planned visit has a unit, a job edit or nameplate scan cannot move
+that plan to another unit. A visit without a unit can still receive its
+first one. A lead can transfer an open visit before the first session or
+repair. Transferring the visit does not change who owes the customer an
+update.
+
 The office lists active plans by update date at `/admin/follow-ups`.
 Leads and admins can revise a plan at `/admin/follow-ups/{id}`. Inactive
 owners need reassignment. The customer preview uses only the saved visit
