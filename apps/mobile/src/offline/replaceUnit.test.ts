@@ -207,7 +207,7 @@ it('replaces a refused setup once, preserving the entire manual report as a draf
   expect(sync).toHaveBeenCalledWith([{
     id: 'approve', resource_id: 'visit', idempotency_key: 'approve', method: 'PATCH',
     path: '/v1/jobs/visit', if_match: '"3"', body: { asset_id: unit.id },
-  }]);
+  }], expect.objectContaining({ aborted: false, addEventListener: expect.any(Function) }));
   expect((await outbox.all()).map(row => [row.id, row.last_status_code])).toEqual([['approve', 412]]);
   expect((await readRepairDraft(store, 'tech', context))?.form.action).toBe(report.action);
 });
