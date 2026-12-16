@@ -133,11 +133,14 @@ templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, r
 	if fix.SessionID != nil {
 		<a href={ templ.SafeURL("/app/sessions/" + fix.SessionID.String()) }>View diagnosis transcript</a>
 	}
-	@customerUpdate(fix.CustomerUpdate())
-	<h2>Service notes</h2>
-	<pre id="fsm-summary">{ fix.FSMSummary }</pre>
-	<button type="button" data-copy="#fsm-summary">Copy notes</button>
-	<p role="status" data-copy-status></p>
+	<div data-report={ fix.ID.String() } data-version={ strconv.Itoa(fix.Version) } data-job={ fix.JobID.String() } data-unit={ fix.AssetID.String() }>
+		@customerUpdate(fix.CustomerUpdate())
+		<h2>Service notes</h2>
+		<pre id="fsm-summary">{ fix.FSMSummary }</pre>
+		<button type="button" data-copy="#fsm-summary">Copy notes</button>
+		<p role="status" data-copy-status></p>
+		<a hidden data-report-review href={ templ.SafeURL(form.Target) } target="_blank" rel="noopener">Review latest report</a>
+	</div>
 	if canEdit {
 		<div class="fix-review-layout">
 			<div>

@@ -116,7 +116,7 @@ loads receive the full shell layout.
 | `GET /app/sessions/{id}/close` | Close-out form pre-filled from the accepted conclusion | The technician enters any fields without a validated proposal and records parts actually used |
 | `POST /app/sessions/{id}/close` | Confirm fix record (T3) | Redirect `303` to `/app/fix-records/{fid}` |
 | `POST /app/fix-records/{id}` | Edit an owned, unreviewed fix during its edit window | Save the versioned edit or show the current record on conflict |
-| `GET /app/fix-records/{id}` | Saved confirmation + copyable `fsm_summary` + 24 h edit button | Copy button via `app.js` |
+| `GET /app/fix-records/{id}` | Saved confirmation + copyable `fsm_summary` + 24 h edit button | Check the report before copying via `field.js` |
 | `GET /app/assets/{id}` | Asset detail + service history newest first (UC17) | Links to prior fix records and transcripts |
 | `GET /app/library` | Search manuals (UC3) | Live search form (`hx-get`, 250 ms debounce) swaps `#library-results` |
 | `GET /app/library/pages/{id}` | Citation & page viewer (high-res image + text + warnings) | Pinch-zoomable page view |
@@ -193,6 +193,12 @@ If the update date is invalid or another user changed the job, recheck
 access. Show the rejected entries separately from the current saved plan.
 The customer preview and copy action use only the saved plan with an active
 owner. Saving a plan never submits a repair or closes the order.
+
+On both technician and lead report pages, check the report ID, job,
+unit, version and current service summary on each copy. If the report
+changed, withhold both the old customer update and service notes. Open
+the latest record in a separate tab so unsaved review notes survive.
+Failed or interrupted checks leave the clipboard unchanged.
 
 ### Company setup
 

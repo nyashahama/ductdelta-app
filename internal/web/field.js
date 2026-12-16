@@ -18,6 +18,8 @@ document.addEventListener('click', async (event) => {
     const summary = document.querySelector(copyButton.dataset.copy)
     const plan = copyButton.closest('[data-plan-job]')
     if (plan && !await checkPlan(plan, copyButton, copyStatus, summary)) return
+    const report = copyButton.closest('[data-report]')
+    if (report && !await checkReport(report, copyStatus)) return
     try {
       await navigator.clipboard.writeText(summary.textContent)
       copyStatus.textContent = copyButton.dataset.copy === '#customer-summary' ? 'Customer update copied.' : 'Notes copied.'
@@ -26,6 +28,42 @@ document.addEventListener('click', async (event) => {
     }
   }
 })
+
+// Check both handoffs against the same revision. Keep any unsaved review
+// in the current tab when a colleague has already corrected this report.
+async function checkReport(panel, status) {
+  const { report, version, job, unit } = panel.dataset
+  const buttons = panel.querySelectorAll('[data-copy]')
+  const review = panel.querySelector('[data-report-review]')
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  const timer = setTimeout(cancel, 15000)
+  document.addEventListener('visibilitychange', cancel)
+  for (const button of buttons) button.disabled = true
+  for (const label of panel.querySelectorAll('[data-copy-status]')) label.textContent = ''
+  status.textContent = 'Checking the saved report…'
+  try {
+    const response = await fetch('/v1/fix-records/' + report, {
+      cache: 'no-store', redirect: 'error', signal: controller.signal
+    })
+    if (!response.ok) throw new Error('Report unavailable')
+    const fix = await response.json()
+    if (controller.signal.aborted || !panel.isConnected) throw new Error('Check cancelled')
+    if (fix.id === report && fix.job_id === job && fix.asset_id === unit &&
+        fix.version === Number(version) && fix.fsm_summary === panel.querySelector('#fsm-summary').textContent) return true
+    for (const item of panel.querySelectorAll('pre, [data-copy]')) item.hidden = true
+    status.textContent = 'Nothing copied. The report changed. Review it in a new tab before sharing.'
+    review.hidden = false
+  } catch {
+    status.textContent = 'Nothing copied. Couldn’t check the report. Try again before sharing.'
+    review.hidden = false
+  } finally {
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', cancel)
+    for (const button of buttons) button.disabled = false
+  }
+  return false
+}
 
 // The form can hold a private edit. Check the saved promise separately
 // and leave the form intact if dispatch has revised the visit.
