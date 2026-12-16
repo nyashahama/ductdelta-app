@@ -46,7 +46,7 @@ src/app/
 │   ├── index.tsx                Signed-in lead's or administrator's inbox
 │   └── [id].tsx                 Synced evidence, acknowledgement and reply
 ├── fix/
-│   └── [id].tsx                 Fix record with "Copy for FSM"
+│   └── [id].tsx                 Fix record with "Copy office notes"
 ├── asset/
 │   └── [id].tsx                 Unit detail + service history newest first (UC17)
 ├── manual/
@@ -1001,7 +1001,7 @@ an action to review refused changes and explain a failed refresh separately.
 Wait for the live session snapshot before opening the event
 stream so that its cursor matches the server response. Show a saved
 report and transcript during a slow read. Show the saved time above the
-report title so a long finding cannot hide it while Copy summary is visible.
+report title so a long finding cannot hide it while Copy office notes is visible.
 Keep the edit action off that copy until the current report arrives and
 the technician can edit it.
 Label the saved copy on Day and on the step itself. On an offline job,
@@ -1967,6 +1967,13 @@ Keep the draft for comparison until the user confirms discard. Never use
 a draft as a customer update. Offer selectable text and explicit copy from
 the current saved plan or the work action and explicit service result in a
 confirmed repair. Keep technical notes separate. Copy never sends a message.
+
+Label the full internal summary **Copy office notes** on both repair
+screens. Use one labelled action for it. Keep the two copy buttons
+locked through the clipboard write. Dismissing the office preview,
+changing reports or leaving the screen clears the previous customer
+copy confirmation. The next copy must identify the intended audience
+again.
 
 From the close-out receipt and the saved report, check the confirmed repair
 again before copying either message online. A newer version or different

@@ -420,6 +420,26 @@ def changed_commitment(tech, dispatcher, job, action):
     expect(dispatcher.locator("#customer-summary")).to_have_text(message)
 
 
+def copy_office_after_customer(tech, customer, private_check, screen):
+    # Copying office notes replaces the customer text. Dismissing the
+    # preview must not leave a customer success message on that screen.
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
+    assert tech.evaluate("navigator.clipboard.readText()") == customer
+    assert private_check not in customer
+    office_button = tech.get_by_role("button", name="Copy office notes", exact=True)
+    expect(office_button).to_have_count(1)
+    office_button.click()
+    expect(tech.get_by_text("Office notes copied", exact=True)).to_be_visible()
+    notes = tech.evaluate("navigator.clipboard.readText()")
+    assert private_check in notes
+    expect(tech.get_by_test_id("copied-summary")).to_have_text(notes)
+    capture(tech, "office-copy-" + screen)
+    tech.get_by_role("button", name="View repair", exact=True).click()
+    expect(tech.get_by_test_id("copied-summary")).to_have_count(0)
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_have_count(0)
+    assert tech.evaluate("navigator.clipboard.readText()") == notes
+
+
 def complete_return(tech, dispatcher, job):
     tech.get_by_role("button", name="Close out with what I found", exact=True).click()
     cause = tech.get_by_test_id("fix-root-cause")
@@ -469,7 +489,8 @@ def complete_return(tech, dispatcher, job):
     expect(tech.get_by_test_id("fix-done")).to_contain_text("Job closed")
     capture(tech, "completed")
     copied = copy_after_refusal(tech, "/v1/fix-records/")
-    assert done in copied and "working when we checked it" in copied and check not in copied
+    assert done in copied and "working when we checked it" in copied
+    copy_office_after_customer(tech, copied, check, "receipt")
     closed = exported(dispatcher, job)
     assert closed["service_result"] == "restored"
     dispatcher.goto(base + "/admin/fixes/" + closed["fix_id"])
@@ -597,6 +618,11 @@ def review_queue(dispatcher, fix, tech):
     expect(tech.get_by_text("Edit report", exact=True)).to_have_count(0)
     expect(tech.get_by_text("Waiting on outcome", exact=True).filter(visible=True)).to_be_visible()
     capture(tech, "field-review")
+    tech.get_by_role("button", name="Copy customer update", exact=True).click()
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
+    copied = tech.evaluate("navigator.clipboard.readText()")
+    assert team_note not in copied and private_note not in copied
+    copy_office_after_customer(tech, copied, "CLIP-2", "report")
     dispatcher.goto(base + "/admin/fixes?reviewed=true&outcome=pending&q=OPS-42")
     expect(row).to_contain_text("Reviewed by")
     expect(row).to_contain_text("Outcome pending")

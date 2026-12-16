@@ -77,9 +77,11 @@ the close date and any original resolution notes.
    through the company's agreed channel. DuctDelta sends no customer
    message. Leave the order open while the team owes a visit.
 4. On completion, enter the actual cause, work, items used and check.
-   If a check was impossible, say why. Compare the customer update and
-   the service summary. The latter can contain private notes. Review the
-   report on the lead's account and record the time spent.
+   If a check was impossible, say why. Use **Copy office notes** for the
+   internal work order. Those notes can contain private details. Use
+   **Copy customer update** for the customer and check the pasted text
+   before sending. Review the report on the lead's account and record
+   the time spent.
 5. In **Data exports** (`/admin/exports`), download the work orders CSV.
    Filter by **opening date** in company time. Split ranges over 50,000
    orders. Exported times use the company offset for each event. Keep

@@ -102,6 +102,35 @@ it('cancels the outstanding request on background and ignores duplicate taps and
   expect(mockCopy).not.toHaveBeenCalled();
 });
 
+it('blocks a second audience until the first clipboard write settles in either order', async () => {
+  const { result } = await openReport();
+  const customer = Promise.withResolvers<void>();
+  const office = Promise.withResolvers<boolean>();
+  mockGet.mockResolvedValue(saved);
+  mockCopy.mockReturnValueOnce(office.promise);
+  let first!: Promise<void>;
+  await act(async () => { first = result.current.runCopy(() => customer.promise); });
+  expect(result.current.checking).toBe(true);
+  await act(() => result.current.copy(saved.fsm_summary));
+  expect(mockCopy).not.toHaveBeenCalled();
+  await act(async () => { customer.resolve(); await first; });
+  expect(result.current.checking).toBe(false);
+
+  let second!: Promise<void>;
+  await act(async () => { second = result.current.copy(saved.fsm_summary); });
+  expect(mockCopy).toHaveBeenCalledTimes(1);
+  expect(result.current.checking).toBe(true);
+  const next = jest.fn().mockResolvedValue(undefined);
+  await act(() => result.current.runCopy(next));
+  expect(next).not.toHaveBeenCalled();
+  await act(async () => { office.resolve(false); await second; });
+  expect(result.current.checking).toBe(false);
+  expect(result.current.result).toEqual({ copied: false, text: saved.fsm_summary });
+  await act(() => result.current.dismiss());
+  await act(() => result.current.runCopy(next));
+  expect(next).toHaveBeenCalledTimes(1);
+});
+
 it('clears a report when the server refuses access on copy', async () => {
   const { result, client } = await openReport();
   mockGet.mockRejectedValue(new ApiError(403, null));

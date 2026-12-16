@@ -149,7 +149,7 @@ export default function FixRecordScreen() {
       <Screen topInset={false} scrollLabel={commonText.repairReport} onRefresh={() => record.refetch()} footer={
         <>
           {handoff.notice ? <Text variant="smallStrong" tone="unverified" accessibilityLiveRegion="polite">{handoff.notice}</Text> : null}
-          <Button label={repairText.copyShort} size="large" block disabled={handoff.checking} onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
+          <Button label={repairText.copySummary} iconRight="content-copy" size="large" block disabled={handoff.checking} onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
           <Button label={fromUnit === 'summary' ? commonText.backToUnit : fromUnit === 'history' || fromHistory === 'true' ? commonText.backToHistory : commonText.backToJob}
             variant="quiet" block onPress={returnToVisit} />
         </>
@@ -181,8 +181,8 @@ export default function FixRecordScreen() {
             permitted={equipment?.history.find(item => item.job_id === fix.job_id)?.can_open_job} />
         ) : null}
         {online && !record.isFetching && !record.isRefetchError && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title={repairText.edit} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
-        {online && fix.current_for_job && !record.isFetching && !record.isRefetchError && !fix._offline ? (
-          <CustomerUpdate text={customerRepair(fix)} verify={handoff.verify} />
+        {handoff.showCustomer && !record.isFetching && !record.isRefetchError && !fix._offline ? (
+          <CustomerUpdate key={fix.version} text={customerRepair(fix)} verify={handoff.verify} guard={handoff} />
         ) : null}
         <SectionHeader title={repairText.serviceSummary} />
         <Text variant="callout" selectable>{summary}</Text>

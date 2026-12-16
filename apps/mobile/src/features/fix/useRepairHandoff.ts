@@ -29,6 +29,7 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
   const active = useAppActive();
   const [notice, setNotice] = useState('');
   const [checking, setChecking] = useState(false);
+  const copying = useRef(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), [active, focused, online, fix]);
 
@@ -56,7 +57,6 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
     external?.addEventListener('abort', cancel);
     pending.current = controller;
     setNotice('');
-    setChecking(true);
     try {
       const fresh = await readVisit(cache, client, key, async () => {
         const report = await getFixRecord(api, fix.id, { signal: controller.signal, retryBriefRefusal: true });
@@ -90,7 +90,6 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
     } finally {
       external?.removeEventListener('abort', cancel);
       pending.current = null;
-      setChecking(false);
     }
   }
 
@@ -98,13 +97,30 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
     return check(true, signal);
   }
 
-  async function copy(summary: string) {
-    // An unsent close-out has no server report. Its internal summary is
-    // available offline, but it can never authorize a customer message.
-    if (!active || !focused || pending.current) return;
-    if (fix && online && !await check(false)) return;
-    setNotice('');
-    await handoff.copy(summary);
+  // Checking the report and writing to the device are one action. The
+  // clipboard may still be waiting for permission after the request ends.
+  async function runCopy(action: () => Promise<void>) {
+    if (!active || !focused || pending.current || copying.current) return;
+    copying.current = true;
+    setChecking(true);
+    try {
+      await action();
+    } finally {
+      copying.current = false;
+      setChecking(false);
+    }
   }
-  return { ...handoff, copy, verify, notice, checking };
+
+  function copy(summary: string) {
+    return runCopy(async () => {
+      // Only the office notes can be copied before sync or while offline.
+      if (fix && online && !await check(false)) return;
+      setNotice('');
+      await handoff.copy(summary);
+    });
+  }
+
+  // Unmount the customer confirmation when another message takes its place.
+  const showCustomer = !!fix?.current_for_job && online && active && focused && !handoff.result;
+  return { ...handoff, copy, verify, notice, checking, runCopy, showCustomer };
 }

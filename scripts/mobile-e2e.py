@@ -3813,7 +3813,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("fix-done")).to_contain_text("S/N AC2291047")
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range")
     page.get_by_test_id("copy-fsm").click()
-    expect(page.get_by_text("Summary copied", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Office notes copied", exact=True)).to_be_visible(timeout=WAIT)
     offline_copy = page.evaluate("navigator.clipboard.readText()")
     assert "S/N AC2291047" in offline_copy and "Worse after lunch." in offline_copy, offline_copy
     shot(page, "16a-offline-handoff")
@@ -3822,7 +3822,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("fix-done")).to_contain_text("Job closed", timeout=WAIT)
     shot(page, "16-job-closed")
     page.get_by_test_id("copy-fsm").click()
-    expect(page.get_by_text("Summary copied", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Office notes copied", exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "16b-summary")
     audit(page, "service summary")
     summary = page.evaluate("navigator.clipboard.readText()")

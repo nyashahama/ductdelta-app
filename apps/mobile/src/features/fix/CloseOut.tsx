@@ -18,7 +18,7 @@ import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
 import { useOutboxRows } from '@/offline/useOutbox';
-import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRow, Loading, Screen, shadow, space, Tag, Text } from '@/ui';
+import { Banner, Button, Card, color, Divider, haptics, Icon, ListRow, Loading, Screen, SectionHeader, shadow, space, Tag, Text } from '@/ui';
 import { outcomeLook } from '@/ui/format';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
@@ -223,7 +223,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
   return (
     <>
       <ServiceSummary {...handoff} site={siteName} unit={unitName} />
-      <Stack.Screen options={{ title: fix && !earlier ? repairText.complete : commonText.repairReport, headerRight: () => canCopy ? <IconButton icon="content-copy" label={repairText.copySummary} onPress={() => void handoff.copy(summary)} /> : null }} />
+      <Stack.Screen options={{ title: fix && !earlier ? repairText.complete : commonText.repairReport, headerRight: () => null }} />
       <Screen topInset={false} scrollLabel={commonText.repairReport} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
           {handoff.notice ? <Text variant="smallStrong" tone="unverified" accessibilityLiveRegion="polite">{handoff.notice}</Text> : null}
@@ -262,7 +262,9 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
           <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
         {earlier ? <Banner tone="info">{repairText.checkJob}</Banner> : null}
-        {fix?.current_for_job && online ? <CustomerUpdate text={customerRepair(fix)} verify={handoff.verify} /> : null}
+        {fix && handoff.showCustomer ? (
+          <CustomerUpdate key={fix.version} text={customerRepair(fix)} verify={handoff.verify} guard={handoff} />
+        ) : null}
         {fix && online && canEdit ? (
           <ListRow
             icon="pencil-outline"
@@ -272,6 +274,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
           />
         ) : null}
         {fix ? <Button label={commonText.viewFix} variant="quiet" icon="file-document-outline" onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id } })} /> : null}
+        <SectionHeader title={repairText.serviceSummary} />
         <Text variant="callout" selectable testID="fsm-summary" style={styles.preview}>{summary}</Text>
       </Screen>
     </>
