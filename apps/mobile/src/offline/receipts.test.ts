@@ -643,6 +643,19 @@ const endVisit = {
 const ending = { id: 'end', kind: 'abandoned', seq: 2, actor: 'tech', created_at: now,
   payload: { v: 1, reason: 'escalated', note: 'Lead on the way' } };
 
+it.each(['events', 'index'])('keeps a prior safety report in the offline job after ending the visit from %s', async source => {
+  const { cache, replay } = await setup();
+  const report = { id: 'risk', kind: 'skip', seq: 3, actor: 'tech', created_at: now,
+    payload: { v: 1, reason: 'unsafe', for_card_seq: 2, note: 'Private evidence' } };
+  const link = { id: 's', job_id: 'j', ended_at: now, reason: 'escalated', safety_reported: true };
+  const events = source === 'events' ? [...session.events, report] : session.events;
+  await cache.put('cached_sessions', 's', { ...session, events });
+  await cache.put('cached_jobs', 'j', { ...job, session, ended_diagnoses: source === 'index' ? [link] : [] });
+  const saved = await replay(endVisit, { ...session, status: 'abandoned', event: { ...ending, seq: 4 } });
+  const stored = await saved.get<JobDetail>('cached_jobs', 'j');
+  expect(stored?.ended_diagnoses).toEqual([link]);
+});
+
 it('preserves the end index and live session through a restart and late replies', async () => {
   const { cache, replay } = await setup();
   const previous = { id: 'old', job_id: job.id, ended_at: '2026-12-11T10:11:00Z', reason: 'other' };

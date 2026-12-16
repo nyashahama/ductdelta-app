@@ -260,7 +260,15 @@ templ fieldSkipAndFeedback(data fieldSessionData, seq int64) {
 }
 
 templ fieldTranscript(data fieldSessionData, canCorrect bool) {
-	<details>
+	if data.State.Status == domain.SessionAbandoned {
+		<h2>Original equipment</h2>
+		if data.OriginalEquipment != "" {
+			<p>{ data.OriginalEquipment }</p>
+		} else {
+			<p>No equipment details were saved with this diagnosis.</p>
+		}
+	}
+	<details open?={ data.State.Status == domain.SessionAbandoned && domain.UnsafeFrom(data.Events) != 0 }>
 		<summary>Diagnosis history</summary>
 		<ul class="records">
 			for _, event := range diagnosisHistory(data.Events) {

@@ -11,17 +11,18 @@ import (
 )
 
 type fieldSessionData struct {
-	ID          domain.SessionID
-	JobID       domain.JobID
-	FollowUpJob domain.JobID
-	CSRF        string
-	Pending     bool
-	State       domain.State
-	Card        *storedStep
-	Events      []domain.Event
-	Message     string
-	ReadOnly    bool
-	LatestHelp  *domain.LeadRequest
+	ID                domain.SessionID
+	JobID             domain.JobID
+	FollowUpJob       domain.JobID
+	CSRF              string
+	Pending           bool
+	State             domain.State
+	Card              *storedStep
+	Events            []domain.Event
+	Message           string
+	ReadOnly          bool
+	LatestHelp        *domain.LeadRequest
+	OriginalEquipment string
 }
 
 func (h fieldHandlers) registerDiagnosisPages(mux *http.ServeMux) {
@@ -84,6 +85,12 @@ func (h fieldHandlers) sessionData(r *http.Request, id domain.SessionID) (fieldS
 	}
 	if !data.ReadOnly && stored.FollowUpAvailable {
 		data.FollowUpJob = data.JobID
+	}
+	if unit := stored.EquipmentAtStart; unit != nil {
+		data.OriginalEquipment = strings.TrimSpace(unit.ManufacturerText + " " + unit.ModelText)
+		if unit.Serial != nil && *unit.Serial != "" {
+			data.OriginalEquipment += " · S/N " + *unit.Serial
+		}
 	}
 	return data, nil
 }

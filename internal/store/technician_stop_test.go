@@ -111,6 +111,24 @@ func TestTechnicianSafetyReportStopsAutomation(t *testing.T) {
 			if err != nil || !strings.Contains(string(original.Events[1].Payload), "Original direction") {
 				t.Fatal("lost audit evidence")
 			}
+			if _, err := service.Append(ctx, f.tech, id, newEvent(domain.EventAbandoned, `{"v":1,"reason":"escalated"}`)); err != nil {
+				t.Fatal(err)
+			}
+			job, err := f.app.JobDetail(ctx, f.tech, start.JobID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := f.app.Jobs(ctx, f.tech, domain.JobFilter{Limit: 10, Details: true})
+			if err != nil || len(rows) != 1 || rows[0].Details == nil {
+				t.Fatalf("workday: %v", err)
+			}
+			for _, links := range []domain.JobLinks{job.JobLinks, *rows[0].Details} {
+				wire, err := json.Marshal(links.EndedDiagnoses)
+				if err != nil || len(links.EndedDiagnoses) != 1 || links.EndedDiagnoses[0].ID != id ||
+					!strings.Contains(string(wire), `"safety_reported":true`) || strings.Contains(string(wire), "Original direction") {
+					t.Fatalf("ended visit must keep a safety flag without repeating instructions: %s, %v", wire, err)
+				}
+			}
 		})
 	}
 }

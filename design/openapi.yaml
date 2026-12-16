@@ -2042,6 +2042,9 @@ components:
         job_id: { $ref: '#/components/schemas/Id' }
         ended_at: { $ref: '#/components/schemas/Timestamp' }
         reason: { type: string, enum: [fixed_without_app, wrong_asset, escalated, other, idle_timeout, ''] }
+        safety_reported:
+          type: boolean
+          description: A technician reported a safety concern during this earlier diagnosis. Consult its log for the original equipment and observations.
     SessionStatus:
       type: string
       enum: [active, concluded, closed, abandoned]

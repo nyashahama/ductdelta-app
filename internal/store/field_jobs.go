@@ -262,7 +262,8 @@ func loadJobLinks(ctx context.Context, q *db.Queries, jobs []domain.JobRecord) (
 		for _, visit := range ended {
 			job := domain.JobID(visit.JobID.Bytes)
 			links[job].EndedDiagnoses = append(links[job].EndedDiagnoses, domain.EndedDiagnosis{
-				ID: domain.SessionID(visit.ID.Bytes), JobID: job, EndedAt: visit.EndedAt.Time.UTC(), Reason: visit.Reason,
+				SafetyReported: visit.SafetyReported,
+				ID:             domain.SessionID(visit.ID.Bytes), JobID: job, EndedAt: visit.EndedAt.Time.UTC(), Reason: visit.Reason,
 			})
 		}
 	}

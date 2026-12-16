@@ -16,7 +16,7 @@ import { jobDiagnosis } from '@/features/jobs/jobView';
 import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
-import { EarlierVisitLogs } from '@/features/session/EarlierVisitLogs';
+import { EarlierSafetyReport, EarlierVisitLogs } from '@/features/session/EarlierVisitLogs';
 import { endReason } from '@/features/session/visitEvidence';
 import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
@@ -254,6 +254,7 @@ export default function JobDetailScreen() {
         }
       >
         <SyncBanner refusedReport={view.refusedReport} refusedCancellation={view.refusedCancellation} savedCopy={savedCopy} />
+        {open && <EarlierSafetyReport job={job} />}
         <View style={[styles.hero, compact && styles.compact]}>
           <View style={[styles.head, tight && styles.tightHead]}>
             <View style={styles.kicker}>

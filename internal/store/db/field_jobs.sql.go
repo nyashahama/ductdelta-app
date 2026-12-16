@@ -85,7 +85,12 @@ func (q *Queries) FieldJobAssignees(ctx context.Context, jobIds []pgtype.UUID) (
 const fieldJobEndedDiagnoses = `-- name: FieldJobEndedDiagnoses :many
 SELECT s.job_id, s.id, ending.created_at AS ended_at,
   CASE WHEN ending.payload->>'reason' IN ('fixed_without_app', 'wrong_asset', 'escalated', 'other', 'idle_timeout')
-    THEN ending.payload->>'reason' ELSE '' END::text AS reason
+    THEN ending.payload->>'reason' ELSE '' END::text AS reason,
+  EXISTS (
+    SELECT 1 FROM session_events risk WHERE risk.session_id = s.id AND
+      ((risk.kind = 'skip' AND risk.payload->>'reason' = 'unsafe') OR
+       (risk.kind = 'feedback' AND risk.payload->>'reason' = 'unsafe_suggestion'))
+  ) AS safety_reported
 FROM sessions s
 JOIN LATERAL (
   SELECT e.created_at, e.payload FROM session_events e
@@ -97,10 +102,11 @@ ORDER BY s.job_id, ending.created_at DESC, s.id DESC
 `
 
 type FieldJobEndedDiagnosesRow struct {
-	JobID   pgtype.UUID
-	ID      pgtype.UUID
-	EndedAt pgtype.Timestamptz
-	Reason  string
+	JobID          pgtype.UUID
+	ID             pgtype.UUID
+	EndedAt        pgtype.Timestamptz
+	Reason         string
+	SafetyReported bool
 }
 
 func (q *Queries) FieldJobEndedDiagnoses(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobEndedDiagnosesRow, error) {
@@ -117,6 +123,7 @@ func (q *Queries) FieldJobEndedDiagnoses(ctx context.Context, jobIds []pgtype.UU
 			&i.ID,
 			&i.EndedAt,
 			&i.Reason,
+			&i.SafetyReported,
 		); err != nil {
 			return nil, err
 		}

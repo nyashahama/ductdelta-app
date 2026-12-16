@@ -180,6 +180,7 @@ export const JobSchema = z.object({
 export const EndedDiagnosisSchema = z.object({
   id: id.min(1),
   job_id: id,
+  safety_reported: z.boolean().optional(),
   ended_at: z.iso.datetime({ offset: true }),
   reason: z.enum([...abandonReasons, 'idle_timeout', '']).catch(''),
 });

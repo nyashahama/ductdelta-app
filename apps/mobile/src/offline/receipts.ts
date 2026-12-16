@@ -7,6 +7,7 @@ import {
 } from '@/api/schemas';
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
 import { cardEvent, mergeEvents } from '@/features/session/events';
+import { stopFrom } from '@/features/session/safety';
 import { clearReadingDraft } from '@/features/session/readingDraftStore';
 
 import type { DocumentTable } from './cache';
@@ -230,7 +231,7 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
     // flight. Keep the accepted event without restoring the old controls.
     const ended = [received, old, job?.session].find(s =>
       s?.id === received.id && (s.status === 'closed' || s.status === 'abandoned'));
-    const knownEnd = job?.ended_diagnoses?.some(log => log.id === received.id && log.job_id === received.job_id);
+    const knownEnd = job?.ended_diagnoses?.find(log => log.id === received.id && log.job_id === received.job_id);
     const session = ended ? { ...received, status: ended.status, step_count: ended.step_count ?? received.step_count }
       : knownEnd ? { ...received, status: 'abandoned' as const } : received;
     if (!target && old && (old.step_count ?? 0) > (session.step_count ?? 0)) {
@@ -253,8 +254,10 @@ export async function saveReceipt(client: QueryClient, userId: string, db: SqlDa
       const updated = { ...job, session };
       if (!target && job.status === 'open') updated.status = 'in_progress';
       if (ending?.event) {
+        const safety = knownEnd?.safety_reported || Number.isFinite(stopFrom(events));
         updated.ended_diagnoses = [
-          { id: session.id, job_id: job.id, ended_at: ending.event.created_at, reason: ending.event.payload.reason },
+          { id: session.id, job_id: job.id, ended_at: ending.event.created_at, reason: ending.event.payload.reason,
+            ...(safety ? { safety_reported: true } : {}) },
           ...(job.ended_diagnoses ?? []).filter(log => log.id !== session.id),
         ];
       }

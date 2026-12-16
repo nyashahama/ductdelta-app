@@ -130,10 +130,11 @@ type JobAssignee struct {
 
 // EndedDiagnosis locates a read-only visit. Fetch the notes through the session itself.
 type EndedDiagnosis struct {
-	ID      SessionID `json:"id"`
-	JobID   JobID     `json:"job_id"`
-	EndedAt time.Time `json:"ended_at"`
-	Reason  string    `json:"reason"`
+	SafetyReported bool      `json:"safety_reported,omitempty"`
+	ID             SessionID `json:"id"`
+	JobID          JobID     `json:"job_id"`
+	EndedAt        time.Time `json:"ended_at"`
+	Reason         string    `json:"reason"`
 }
 
 type SessionHeader struct {

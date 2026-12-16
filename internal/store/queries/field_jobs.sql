@@ -101,7 +101,12 @@ ORDER BY s.job_id, (s.status IN ('active', 'concluded')) DESC, s.created_at DESC
 -- name: FieldJobEndedDiagnoses :many
 SELECT s.job_id, s.id, ending.created_at AS ended_at,
   CASE WHEN ending.payload->>'reason' IN ('fixed_without_app', 'wrong_asset', 'escalated', 'other', 'idle_timeout')
-    THEN ending.payload->>'reason' ELSE '' END::text AS reason
+    THEN ending.payload->>'reason' ELSE '' END::text AS reason,
+  EXISTS (
+    SELECT 1 FROM session_events risk WHERE risk.session_id = s.id AND
+      ((risk.kind = 'skip' AND risk.payload->>'reason' = 'unsafe') OR
+       (risk.kind = 'feedback' AND risk.payload->>'reason' = 'unsafe_suggestion'))
+  ) AS safety_reported
 FROM sessions s
 JOIN LATERAL (
   SELECT e.created_at, e.payload FROM session_events e

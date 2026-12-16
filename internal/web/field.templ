@@ -118,6 +118,15 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 	if job.ExternalRef != nil {
 		<p>Work order { *job.ExternalRef }</p>
 	}
+	for _, previous := range job.EndedDiagnoses {
+		if previous.SafetyReported && previous.JobID == job.ID {
+			<section class="help-status">
+				<h3>Earlier safety concern</h3>
+				<p>Visit ended { companyTime(ctx, previous.EndedAt).Format("2 Jan 2006, 15:04") }. Check the original unit and findings with a lead before continuing.</p>
+				<a href={ templ.SafeURL("/app/sessions/" + previous.ID.String()) }>Review safety report</a>
+			</section>
+		}
+	}
 	if admin {
 		@assignment(job.Assignee)
 		<div class="job-links">

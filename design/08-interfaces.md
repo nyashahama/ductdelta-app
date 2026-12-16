@@ -59,8 +59,10 @@
   For assigned jobs include `assignee` with the same ID as `assigned_to`,
   name and active status. Omit email and other account fields.
   When present, `ended_diagnoses` lists confirmed abandoned visits on that
-  job, newest end first. Include only the session and job IDs, end time and
-  reason code. Read the log through the authorized session endpoint. Starting
+  job, newest end first. Include only the session and job IDs, end time,
+  reason code and an optional `safety_reported` flag for visits where a technician
+  reported a risk. Keep the actual report and the original equipment in the
+  log. Read it through the authorized session endpoint. Starting
   another visit or closing the job keeps earlier logs reachable. Read the
   job, current diagnosis and earlier visits from one consistent snapshot.
   Apply assignment and tenant checks before looking up related records.

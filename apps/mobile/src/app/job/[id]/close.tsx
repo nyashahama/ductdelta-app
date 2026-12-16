@@ -7,6 +7,7 @@ import { CloseOut } from '@/features/fix/CloseOut';
 import { emptyFix } from '@/features/fix/fixForm';
 import { jobRepairContext } from '@/features/fix/repairDraftStore';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
+import { EarlierSafetyReport } from '@/features/session/EarlierVisitLogs';
 import { commonText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { equipmentName } from '@/ui/format';
@@ -42,6 +43,7 @@ export default function CloseJob() {
 
   return (
     <CloseOut
+      intro={<EarlierSafetyReport job={job} />}
       followUpJobId={job.assigned_to && !view.local && !view.pendingAsset ? job.id : undefined}
       context={context}
       initial={emptyFix(asset?.refrigerant ?? null)}

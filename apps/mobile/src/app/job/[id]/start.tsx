@@ -20,6 +20,7 @@ import { issueObservations } from '@/features/jobs/issueObservations';
 import { sessionRestriction } from '@/features/jobs/jobView';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { VoiceIssue } from '@/features/jobs/VoiceIssue';
+import { EarlierSafetyReport } from '@/features/session/EarlierVisitLogs';
 import { ManualHelp } from '@/features/library/ManualHelp';
 import { captureText, commonText, errorText, jobText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
@@ -378,6 +379,7 @@ export default function StartDiagnosis() {
             {jobText.startOffline}
           </Banner>
         ) : null}
+        <EarlierSafetyReport job={job} />
         {online && asset && !asset.has_manuals && <ManualHelp warning disabled={stage !== 'idle'} />}
         <Text variant={narrow ? 'headline' : height < 640 ? 'title2' : 'display'} accessibilityRole="header">
           {narrow && asset?.site_name ? asset.site_name : jobText.confirmIssueTitle}
