@@ -14,9 +14,10 @@ const mockCopy = jest.fn();
 const mockGet = jest.fn();
 let mockOnline = true;
 let mockActive = true;
+let mockFocused = true;
 let mockCache: Cache;
 jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mockCopy(...args) }));
-jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+jest.mock('expo-router', () => ({ useIsFocused: () => mockFocused }));
 jest.mock('@/offline/appState', () => ({ useAppActive: () => mockActive }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ cache: mockCache }) }));
@@ -37,7 +38,7 @@ const corrected = { ...saved, version: 3, action: 'Inspected mount', service_res
 const key = ['fix-record', saved.id];
 
 async function openReport() {
-  mockOnline = mockActive = true;
+  mockOnline = mockActive = mockFocused = true;
   mockGet.mockReset();
   mockCopy.mockReset().mockResolvedValue(true);
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
@@ -99,6 +100,20 @@ it('cancels the outstanding request on background and ignores duplicate taps and
   await rerender({});
   expect(mockGet.mock.calls[0][2].signal.aborted).toBe(true);
   await act(async () => { response.resolve(saved); await first; });
+  expect(mockCopy).not.toHaveBeenCalled();
+});
+
+it('leaves a copy failure behind on another screen without reverting the corrected report', async () => {
+  const { result, rerender, client } = await openReport();
+  mockGet.mockResolvedValueOnce(corrected);
+  await act(() => result.current.copy(saved.fsm_summary));
+  expect(result.current.notice).toContain('report changed');
+  mockFocused = false;
+  await rerender({});
+  mockFocused = true;
+  await rerender({});
+  expect(result.current.notice).toBe('');
+  expect(client.getQueryData(key)).toEqual(corrected);
   expect(mockCopy).not.toHaveBeenCalled();
 });
 

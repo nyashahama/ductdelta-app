@@ -33,6 +33,10 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), [active, focused, online, fix]);
 
+  // The receipt may stay mounted while the saved report is open. Its
+  // last attempt says nothing about a later copy from the other screen.
+  if (notice && (!focused || !active)) setNotice('');
+
   useEffect(() => {
     if (!active || !focused || !online || fix?.current_for_job !== false || fix._offline) return;
     // The job can still be mounted behind the receipt, showing the old

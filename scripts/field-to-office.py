@@ -637,6 +637,13 @@ def review_queue(dispatcher, fix, tech):
     copied = tech.evaluate("navigator.clipboard.readText()")
     assert team_note not in copied and private_note not in copied
     copy_office_after_customer(tech, copied, "CLIP-2", "report")
+    notes = tech.evaluate("navigator.clipboard.readText()")
+    tech.go_back()
+    expect(tech.get_by_test_id("fix-done")).to_be_visible()
+    expect(tech.get_by_text("Nothing copied.", exact=False)).to_have_count(0)
+    expect(tech.get_by_text("Edit report", exact=True)).to_have_count(0)
+    assert tech.evaluate("navigator.clipboard.readText()") == notes
+    capture(tech, "reviewed-receipt")
     dispatcher.goto(base + "/admin/fixes?reviewed=true&outcome=pending&q=OPS-42")
     expect(row).to_contain_text("Reviewed by")
     expect(row).to_contain_text("Outcome pending")

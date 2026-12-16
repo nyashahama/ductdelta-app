@@ -1973,7 +1973,8 @@ screens. Use one labelled action for it. Keep the two copy buttons
 locked through the clipboard write. A pending or failed office check
 must replace any earlier customer confirmation. Dismissing the office
 preview, changing reports or leaving the screen also clears that
-confirmation.
+confirmation. After returning from the saved report, keep the updated
+facts and review status. Clear any copy failure from the earlier screen.
 
 From the close-out receipt and the saved report, check the confirmed repair
 again before copying either message online. A newer version or different
