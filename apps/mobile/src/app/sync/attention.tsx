@@ -163,9 +163,9 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
       {photo && <NameplatePhoto uri={photo} closeLabel={captureText.closePhoto} />}
       {item.photo && <ReviewPhoto row={row} kind={item.photo} />}
       {(photo || item.photo) && retryButton}
-      {check && <CorrectServiceCheck check={check} reviewed={row.body_json} online={online}
+      {check && <CorrectServiceCheck site={item.site} check={check} reviewed={row.body_json} online={online}
         save={correction => onRetry({ correction })}>
-        <Details title={syncText.yourChange} fields={report} />
+        <Details title={syncText.originalReport} fields={report} />
       </CorrectServiceCheck>}
       {missing && item.unit && <SaveWithoutPhoto unit={item.unit} fields={yours} disabled={busy || !online} save={send} />}
       <Button

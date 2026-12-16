@@ -1114,3 +1114,37 @@ it('corrects a rejected service check offline with a new decision and keeps a ca
   expect(mockOutbox.retry).toHaveBeenCalledTimes(1);
   expect(mockEngine.refreshCounts).toHaveBeenCalled();
 });
+
+it.each(['job', 'session'])('identifies the exact assigned %s in review and correction without the site address', async kind => {
+  const manual = kind === 'job';
+  const job = manual ? { ...assignedJob, status: 'open', session: null } : assignedJob;
+  const row = { ...refusedReport, resource_id: manual ? job.id : 'visit', idempotency_key: 'manual',
+    path: manual ? '/v1/jobs/job/close' : '/v1/sessions/visit/close', last_status_code: 422,
+    last_error: 'validation: Check the result.', server_current: null,
+    body_json: JSON.stringify({ ...(manual && { expected_asset_id: 'unit', expected_fix_count: 0 }), fix_record: {
+      id: 'report', action: 'Secured cover', root_cause: 'Loose cover', notes: 'Verification: Test failed.',
+      service_result: 'restored', accepted_brain_conclusion: !manual, fault_codes: [], parts_used: [], refrigerant: [],
+    } }),
+  };
+  mockRows.mockReturnValue({ rows: [row], loaded: true, failed: false });
+  mockVisits.mockResolvedValue([job]);
+  const title = 'West Laundry · S/N AC-7';
+  const view = await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  expect(await screen.findByText(title)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Correct service check' }));
+  // The original card stays mounted behind the correction sheet.
+  expect(screen.getAllByText(title)).toHaveLength(2);
+  expect(screen.getByText('Original report')).toBeVisible();
+  expect(screen.queryByText(/Private driveway/)).toBeNull();
+  await view.unmount();
+  for (const patch of [{ assigned_to: 'other' }, { asset_id: 'other' }, { status: 'closed' },
+    manual ? { fix_record_ids: ['prior'] } : { session: { ...assignedJob.session, job_id: 'other' } }]) {
+    const saved = [{ ...job, ...patch }];
+    mockVisits.mockResolvedValue(saved);
+    const client = testClient();
+    const mismatched = await render(<QueryClientProvider client={client}><Attention /></QueryClientProvider>);
+    await waitFor(() => expect(client.getQueryData(['saved-visits', 'tech', 'me'])).toEqual(saved));
+    expect(screen.queryByText(title)).toBeNull();
+    await mismatched.unmount();
+  }
+});

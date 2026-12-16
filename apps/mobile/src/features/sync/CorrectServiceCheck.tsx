@@ -9,6 +9,7 @@ import { correctedNotes, type RefusedCheck, type ServiceCorrection } from '@/off
 import { Button, Sheet, Text } from '@/ui';
 
 type Props = {
+  site?: string;
   check: RefusedCheck;
   reviewed: string;
   online: boolean;
@@ -29,7 +30,7 @@ export function CorrectServiceCheck(props: Props) {
   </>;
 }
 
-function Editor({ check, reviewed, online, save, children, close }: Props & { close: () => void }) {
+function Editor({ site, check, reviewed, online, save, children, close }: Props & { close: () => void }) {
   const { draft: { form }, read, changeForm } = useRepairEntry(() => ({ form: emptyFix(null), after: null }));
   const [error, setError] = useState('');
   const sending = useRef(false);
@@ -60,6 +61,7 @@ function Editor({ check, reviewed, online, save, children, close }: Props & { cl
         <Button label={online ? repairText.closeSaveReport : repairText.saveOffline} block loading={busy}
           disabled={!form.service_result || !!invalid} onPress={() => void submit()} />
       </>}>
+      {site && <Text variant="bodyStrong">{site}</Text>}
       <ServiceCheckFields form={form} busy={busy} onChange={changeForm}
         errors={{ verification: form.verification ? invalid : undefined }} />
       {children}

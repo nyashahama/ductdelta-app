@@ -1133,6 +1133,10 @@ Keep the original test and team notes so the technician can correct it.
 If a job or diagnosis close from an older app failed validation (422)
 and its service check conflicts with the selected result, offer
 **Correct service check** instead of repeating the same request.
+Identify the original report on the card and in the correction form.
+Show its site and serial only from a matching saved assignment. Match
+the active diagnosis or the original job, unit and prior repair count.
+Leave out the address and do not guess when the match is ambiguous.
 Show the saved work. Require a new decision and a new test or reason,
 even with a reading. Keep each choice's text separate. Cancelling
 leaves the original report in review. On explicit save, replace only

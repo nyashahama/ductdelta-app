@@ -62,6 +62,7 @@ export const syncText = {
   unsentCount: (count: number) => count === 1 ? '1 unsent change' : `${count} unsent changes`,
   waitingSummary: (waiting: number, refused: number) => `${waiting} waiting · ${refused} ${refused === 1 ? 'needs' : 'need'} attention`,
   copyReport: 'Copy report',
+  originalReport: 'Original report',
   correctCheck: 'Correct service check',
   replaceCheck: 'Choose the result again. Saving replaces the check and closes the job. Your work, parts and team notes stay the same.',
   shortCheck: 'Shorten the new check to keep your saved notes.',
