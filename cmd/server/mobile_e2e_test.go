@@ -362,6 +362,9 @@ func singlePage(dir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := filepath.Join(dir, filepath.FromSlash(path.Clean("/"+r.URL.Path)))
 		if info, err := os.Stat(name); err != nil || info.IsDir() {
+			// An upgrade can swap in an export built earlier. A cached route
+			// must not load the old entry script after revisiting Day.
+			w.Header().Set("Cache-Control", "no-store")
 			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
 			return
 		}

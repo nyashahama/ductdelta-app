@@ -2092,6 +2092,9 @@ screens against a real server in Chromium. It is a verification target, not a pr
 
 - One bundle: `expo-router` `asyncRoutes.web` is off, so every screen is in the first
   download and works offline after it loads, as on a phone.
+- Serve the verification build's route HTML with `Cache-Control: no-store`.
+  Replacing a bundle on the same origin must preserve saved work and load
+  the chosen build on every route, even if the new export has an older timestamp.
 - `expo-sqlite` runs as WebAssembly, which needs cross-origin isolation:
   `metro.config.js` sends `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: credentialless`, and a server hosting the build must too.
