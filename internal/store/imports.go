@@ -291,14 +291,13 @@ func importJobRow(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row do
 	}
 	var id, source, previousStatus, previousAsset string
 	var previousAssignee *string
-	var changed, used bool
+	var changed bool
 	err = tx.QueryRow(ctx, `SELECT j.id::text,j.source,j.status,coalesce(j.asset_id::text,''),j.assigned_to::text,
 		(j.status,j.opened_at,j.closed_at,j.reported_fault,j.resolution_notes,j.assigned_to)
-		IS DISTINCT FROM ($2::text,$3::timestamptz,$4::timestamptz,$5::text,$6::text,coalesce($7::uuid,j.assigned_to)),
-		EXISTS(SELECT FROM sessions WHERE job_id=j.id) OR EXISTS(SELECT FROM fix_records WHERE job_id=j.id)
+		IS DISTINCT FROM ($2::text,$3::timestamptz,$4::timestamptz,$5::text,$6::text,coalesce($7::uuid,j.assigned_to))
 		FROM jobs j WHERE j.external_ref=$1 FOR UPDATE`, row.ExternalRef, status, row.OpenedAt, row.ClosedAt,
 		optionalString(row.ReportedFault), optionalString(row.ResolutionNotes), assignee).
-		Scan(&id, &source, &previousStatus, &previousAsset, &previousAssignee, &changed, &used)
+		Scan(&id, &source, &previousStatus, &previousAsset, &previousAssignee, &changed)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		if apply {
@@ -315,10 +314,22 @@ func importJobRow(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row do
 		return "", importRowProblem("This reference belongs to another unit or person. Check the existing work order before changing its assignment.")
 	case !changed:
 		return "", nil
-	case used || source != "import" || previousStatus == "in_progress" || previousStatus == "cancelled":
+	case source != "import" || previousStatus == "in_progress" || previousStatus == "cancelled":
 		return "", importRowProblem("This job already has work recorded in DuctDelta.")
 	case previousStatus == "closed" && status == "open":
 		return "", importRowProblem("This work order is closed. Reopen it with a lead or use a new reference for a separate visit.")
+	}
+	// Take a fresh snapshot after locking the job. A field save may have
+	// committed while the import waited, even if the job is still open.
+	var used bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sessions WHERE job_id=$1)
+		OR EXISTS(SELECT FROM fix_records WHERE job_id=$1)
+		OR EXISTS(SELECT FROM job_follow_ups WHERE job_id=$1)`, id).Scan(&used)
+	if err != nil {
+		return "", err
+	}
+	if used {
+		return "", importRowProblem("This job has field work or a follow-up. Check the work order with the technician.")
 	}
 	if apply {
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET assigned_to=coalesce($2,assigned_to),status=$3,opened_at=$4,closed_at=$5,reported_fault=$6,resolution_notes=$7 WHERE id=$1`,

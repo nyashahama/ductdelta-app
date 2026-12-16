@@ -301,8 +301,33 @@ func TestTenantDataHTTP(t *testing.T) {
 		SELECT tenant_id,id,version,$2,'Private evidence','Coaching for field team',7 FROM fix_records WHERE tenant_id=$1`, tenant, user)
 	runSQL(t, ctx, owner, `INSERT INTO job_reopenings(tenant_id,job_id,closed_version,actor_id,kind,reason)
 		SELECT tenant_id,job_id,1,$2,'paperwork','Correct site paperwork' FROM fix_records WHERE tenant_id=$1`, tenant, user)
-	runSQL(t, ctx, owner, `INSERT INTO job_follow_ups(tenant_id,job_id,job_version,result,summary,next_action,owner_id,update_by,recorded_by)
- SELECT tenant_id,id,version,'awaiting_part','Temporary work','Order test fan',assigned_to,'2099-08-02',assigned_to FROM jobs WHERE tenant_id=$1 AND external_ref='WO-7'`, tenant)
+	// Dispatch previewed a closure before the technician recorded a visit.
+	// A follow-up alone is field work, even without a diagnostic session.
+	_, closeOrder := importFile("jobs", "external_ref,asset_external_ref,opened_at,closed_at,reported_fault\n"+
+		"WO-7,asset-1,2026-06-01,2026-06-02,No cooling\n")
+	if got := closeOrder("dry_run"); *got.RowsUpdated != 1 {
+		t.Fatalf("untouched order: %+v", got)
+	}
+	field := app.NewField(store.NewField(pool))
+	actor := auth.Principal{TenantID: tenantID, UserID: techID, Role: auth.Tech}
+	assigned, err := field.Jobs(ctx, actor, domain.JobFilter{View: domain.JobDay, Active: true, Limit: 10})
+	if err != nil || len(assigned) != 1 {
+		t.Fatalf("before follow-up: %+v, %v", assigned, err)
+	}
+	planKey, _ := domain.ParseIdempotencyKey(uuidText(t, ctx, owner))
+	action := domain.JobAction{ID: assigned[0].ID, Version: assigned[0].Version, Key: planKey}
+	plan := domain.FollowUpInput{Result: "awaiting_part", Summary: "Temporary work", NextAction: "Order test fan", OwnerID: techID, UpdateBy: "2099-08-02"}
+	if _, err := field.SaveFollowUp(ctx, actor, action, plan, "before-apply"); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"apply", "dry_run", "apply"} {
+		if got := closeOrder(mode); *got.RowsRejected != 1 || *got.RowsUpdated != 0 {
+			t.Fatalf("%s overwrote a follow-up: rejected %d, updated %d", mode, *got.RowsRejected, *got.RowsUpdated)
+		}
+	}
+	if got := work("apply"); *got.RowsRejected != 6 || *got.RowsUpdated != 0 {
+		t.Fatalf("unchanged order with follow-up: %+v", got)
+	}
 	runSQL(t, ctx, owner, "UPDATE fix_records SET service_result='restored',notes=$2 WHERE tenant_id=$1", tenant, " =1+1,\nVerification: ran normally")
 	helpSession := uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO sessions(id,tenant_id,job_id,started_by) SELECT $2,tenant_id,id,assigned_to FROM jobs WHERE tenant_id=$1 AND external_ref='WO-7'`, tenant, helpSession)

@@ -103,6 +103,10 @@ run, empty lines skipped, max 50,000 data rows, max 10 KB per row.
 | `jobs` | `external_ref*`, `asset_external_ref*`, `opened_at*` (RFC 3339 or `YYYY-MM-DD` in tenant TZ), `closed_at` (optional, ≥ `opened_at`), `reported_fault` (≤ 2000), `resolution_notes` (≤ 4000), `assigned_email` | `asset_external_ref` must exist in `assets`; `source = 'import'`; if `closed_at` set then `status = 'closed'`, else `status = 'open'`; upsert on `(tenant_id, external_ref)` |
 
 - **Dispatch.** Open work orders require a reported fault, an active company member’s email and no resolution. A supplied email is matched without case differences, in the importing company only. Closed history may omit the email and preserves an existing assignment. The importer cannot change a unit, replace an existing assignee, reopen a job or overwrite recorded field work. Resolve a conflict from the work order.
+- **Work saved after preview.** A session, repair or follow-up protects the
+  work order even when it is still open. Recheck after locking the job on
+  apply. Reject a changed row, including a closure. An identical row is
+  still a no-op.
 - **Batching:** `apply` mode commits in batches of 500 valid rows; the uploaded file must have a completed dry run of the same kind before apply. Re-importing an
   unchanged file reports `rows_created = 0, rows_updated = 0` (comparing values before
   updating so `version` does not churn on no-op re-imports). Each committed batch records its progress and rejected rows so a worker retry resumes from the last commit.
