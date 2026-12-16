@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
+import { View } from 'react-native';
 
 import { describeError, recordUnavailable } from '@/api/errors';
 import { uuidv7 } from '@/api/ids';
@@ -8,12 +9,13 @@ import { JobSchema } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { CustomerUpdate } from '@/features/jobs/CustomerUpdate';
 import { useFollowUp } from '@/features/jobs/FollowUpLink';
-import { customerPlan, deletePlan, initialPlan, readPlan, results, savePlan, type PlanDraft } from '@/features/jobs/followUp';
+import { customerPlan, deletePlan, initialPlan, readPlan, results, savePlan, typedUpdateDate, validUpdateDate, type PlanDraft } from '@/features/jobs/followUp';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, Loading, Screen, SectionHeader, Text, TextField, useToast } from '@/ui';
+import { Banner, Button, Chip, Loading, Screen, SectionHeader, Text, TextField, useToast } from '@/ui';
+import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function FollowUp() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -40,6 +42,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const toast = useToast();
   const client = useQueryClient();
   const online = useOnline();
+  const { nearbyDates } = useWorkTime();
   const { view, actions, blocked, query } = useJobScreen(id);
   const writable = !!(actions?.open && view.job.assigned_to && !view.local && !view.pendingAsset);
   const plan = useFollowUp(id, writable);
@@ -64,7 +67,9 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const locked = unavailable || stale || busy;
   const showPlan = current && (stale || (!editing && !draft));
   const owner = state?.owners.find(person => person.id === input.owner_id);
-  const ready = input.result && input.summary.trim() && input.next_action.trim() && owner && /^\d{4}-\d{2}-\d{2}$/.test(input.update_by);
+  const { today, tomorrow } = nearbyDates();
+  const validDate = validUpdateDate(input.update_by);
+  const ready = input.result && input.summary.trim() && input.next_action.trim() && owner && validDate;
 
   function edit(change: Partial<PlanDraft['input']>) {
     if (!form || locked || saving.current) return;
@@ -142,8 +147,14 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
           <Button key={person.id} label={person.name} selected={person.id === input.owner_id} disabled={locked}
             variant={person.id === input.owner_id ? 'primary' : 'ghost'} onPress={() => edit({ owner_id: person.id })} />
         )) : <Text tone="secondary">Check the owner when connected.</Text>}
-        <TextField label="Next customer update by" placeholder="YYYY-MM-DD" hint="Use company time · YYYY-MM-DD"
-          value={input.update_by} maxLength={10} editable={!locked} onChangeText={update_by => edit({ update_by })} />
+        <TextField label="Next customer update by" placeholder="YYYY-MM-DD" hint="Company time · enter 8 digits, year first"
+          inputMode="numeric" value={input.update_by} maxLength={10} editable={!locked}
+          error={input.update_by.length === 10 && !validDate ? 'Enter a real date in YYYY-MM-DD format.' : null}
+          onChangeText={value => edit({ update_by: typedUpdateDate(value) })} />
+        {!locked ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Chip label="Today" accessibilityHint={today} selected={input.update_by === today} onPress={() => edit({ update_by: today })} />
+          <Chip label="Tomorrow" accessibilityHint={tomorrow} selected={input.update_by === tomorrow} onPress={() => edit({ update_by: tomorrow })} />
+        </View> : null}
         {draft && storage === 'failed' ? <Banner tone="danger">Draft could not be saved. Keep this screen open and edit to retry.</Banner>
           : draft ? <Text tone="secondary">{storage === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}</Text> : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}

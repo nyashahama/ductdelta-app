@@ -48,3 +48,11 @@ it('never shifts a date-only installation or crashes on an unsupported zone or e
   expect(cape.time('')).toBe('');
   expect(cape.isToday('')).toBe(false);
 });
+
+it('offers the company date and the next calendar date over a year boundary and clock changes', () => {
+  const instant = Date.parse('2026-12-31T23:35:00Z');
+  expect(cape.nearbyDates(instant)).toEqual({ today: '2027-01-01', tomorrow: '2027-01-02' });
+  expect(pacific.nearbyDates(instant)).toEqual({ today: '2026-12-31', tomorrow: '2027-01-01' });
+  expect(pacific.nearbyDates(Date.parse('2026-03-08T07:30:00Z')).tomorrow).toBe('2026-03-08');
+  expect(pacific.nearbyDates(Date.parse('2026-11-01T07:05:00Z')).tomorrow).toBe('2026-11-02');
+});

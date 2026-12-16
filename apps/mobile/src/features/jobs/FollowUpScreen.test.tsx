@@ -94,3 +94,33 @@ it('retries the same confirmed plan after a failed response, then removes its lo
   expect(mockPost.mock.calls[0]).toEqual(mockPost.mock.calls[1]);
   expect(mockPost.mock.calls[1][3]).toEqual({ ifMatch: 5, idempotencyKey: draft.key });
 });
+
+it('keeps impossible customer dates in a draft and accepts a real date entered on a number pad', async () => {
+  await openPlan(5);
+  const field = screen.getByLabelText('Next customer update by');
+  const save = () => screen.getByRole('button', { name: 'Save follow-up' });
+  await fireEvent.changeText(field, '2031-02-29');
+  await screen.findByText('Enter a real date in YYYY-MM-DD format.');
+  await waitFor(() => expect(screen.getByText('Draft saved on this phone')).toBeTruthy());
+  expect(save()).toBeDisabled();
+  expect((await readPlan(mockStore, 'me', 'job'))?.input.update_by).toBe('2031-02-29');
+  await fireEvent.changeText(field, '20320229');
+  await waitFor(() => expect(save()).toBeEnabled());
+  expect(screen.getByDisplayValue('2032-02-29')).toBeTruthy();
+  expect((await readPlan(mockStore, 'me', 'job'))?.input.update_by).toBe('2032-02-29');
+  expect(mockPost).not.toHaveBeenCalled();
+});
+
+it('chooses today or tomorrow without publishing the saved visit plan', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2029-12-31T11:05:00Z'));
+  try {
+    await openPlan(5);
+    await fireEvent.press(screen.getByRole('button', { name: 'Today' }));
+    expect(screen.getByDisplayValue('2029-12-31')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tomorrow' }));
+    await waitFor(async () => expect((await readPlan(mockStore, 'me', 'job'))?.input.update_by).toBe('2030-01-01'));
+    expect(mockPost).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});

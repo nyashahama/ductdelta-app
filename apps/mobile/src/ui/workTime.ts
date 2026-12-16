@@ -61,6 +61,12 @@ export function workTime(zone: string) {
     return label.format(now);
   }
 
+  function nearbyDates(now = Date.now()) {
+    const stamp = calendarDay(now);
+    const iso = (value: number) => new Date(value).toISOString().slice(0, 10);
+    return { today: iso(stamp), tomorrow: iso(stamp + day) };
+  }
+
   function isToday(iso: string, now = Date.now()) {
     const instant = Date.parse(iso);
     return Number.isFinite(instant) && calendarDay(instant) === calendarDay(now);
@@ -103,7 +109,7 @@ export function workTime(zone: string) {
     }).format(stamp);
   }
 
-  return { calendarDate, dateTime, isToday, relativeTime, relativeTimeInSentence, shortDate, syncTime, time, todayLabel, visitDay };
+  return { calendarDate, dateTime, isToday, nearbyDates, relativeTime, relativeTimeInSentence, shortDate, syncTime, time, todayLabel, visitDay };
 }
 
 type VisitTime = { id: string; at: string; group?: string; sequence?: number };

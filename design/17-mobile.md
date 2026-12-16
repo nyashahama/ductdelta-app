@@ -1925,6 +1925,12 @@ the full summary selectable for manual copying.
 
 ### Reviewing a saved follow-up
 
+Use the company calendar for Today and Tomorrow even if the phone is in
+another time zone. Accept eight digits in year, month, day order or a
+YYYY-MM-DD date. Keep incomplete input in the local draft and prevent
+submission of impossible dates. The server checks whether the date has
+already passed in company time.
+
 Show the current owner and customer update first. Copying never sends an
 update. Keep the result beside the copy button and make the text selectable
 when copying fails. Require **Edit follow-up** to change a saved plan. If the

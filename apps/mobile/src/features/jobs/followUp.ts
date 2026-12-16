@@ -25,6 +25,16 @@ export const savedPlan = z.object({
 });
 export type PlanDraft = z.infer<typeof savedPlan>;
 
+// Drafts retain incomplete input. Only a real calendar date can be submitted.
+const date = z.iso.date();
+export function validUpdateDate(value: string) {
+  return !value.startsWith('0000-') && date.safeParse(value).success;
+}
+
+export function typedUpdateDate(value: string) {
+  return value.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+}
+
 export function customerPlan(p: NonNullable<PlanState['pending']>) {
   return `${results[p.result]}. ${p.summary}\nNext step: ${p.next_action}\nWe’ll update you by ${p.update_by}.`;
 }
