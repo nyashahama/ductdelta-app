@@ -136,8 +136,11 @@ repair. Transferring the visit does not change who owes the customer an
 update.
 
 The office lists active plans by update date at `/admin/follow-ups`.
-Leads and admins can revise a plan at `/admin/follow-ups/{id}`. Inactive
-owners need reassignment. The customer preview uses only the saved visit
+Leads and admins can revise a plan at `/admin/follow-ups/{id}`. On each
+read, `overdue` is true if the date has passed in company time. Keep the
+date and owner visible for the team. Withhold the customer preview and copy
+action until an active owner and a current date are on file. A date due
+today remains valid through the company day. The customer preview uses only the saved visit
 result, summary, next step and date, or the confirmed work action for a
 completed visit. Copy is explicit and never sends a message.
 

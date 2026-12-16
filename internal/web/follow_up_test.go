@@ -90,6 +90,26 @@ func TestFollowUpPages(t *testing.T) {
 			t.Errorf("%s %s returned %d, missing %q or action", method, tc.path, reply.Code, tc.match)
 		}
 	}
+	f.state.Pending.Overdue = true
+	for _, path := range []string{list, page, field, api} {
+		role := auth.Lead
+		if path == field || path == api {
+			role = auth.Tech
+		}
+		r := httptest.NewRequest("GET", path, nil)
+		r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{Principal: auth.Principal{TenantID: tenant, UserID: user, Role: role}}))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		body := w.Body.String()
+		want := "Update overdue"
+		if path == api {
+			want = `"overdue":true`
+		}
+		if w.Code != 200 || !strings.Contains(body, want) || !strings.Contains(body, "Check stock") ||
+			!strings.Contains(body, "2030-01-01") || strings.Contains(body, "Copy customer update") || strings.Contains(body, "We’ll update you by") {
+			t.Errorf("%s did not retain and flag the expired plan without a copy action", path)
+		}
+	}
 }
 
 func TestFollowUpIdentity(t *testing.T) {

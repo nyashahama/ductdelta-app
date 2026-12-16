@@ -14,6 +14,7 @@ type FollowUp struct {
 	JobID       JobID  `json:"job_id"`
 	OwnerName   string `json:"owner_name"`
 	OwnerActive bool   `json:"owner_active"`
+	Overdue     bool   `json:"overdue"`
 	Reference   string `json:"reference"`
 	Site        string `json:"site"`
 	Serial      string `json:"serial"`

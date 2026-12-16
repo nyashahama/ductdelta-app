@@ -663,11 +663,14 @@ paths:
                       - allOf:
                           - { $ref: '#/components/schemas/FollowUp' }
                           - type: object
-                            required: [job_id, owner_name, owner_active, reference, site, serial]
+                            required: [job_id, owner_name, owner_active, overdue, reference, site, serial]
                             properties:
                               job_id: { $ref: '#/components/schemas/Id' }
                               owner_name: { type: string }
                               owner_active: { type: boolean }
+                              overdue:
+                                type: boolean
+                                description: The promised update date has passed in company time.
                               reference: { type: string }
                               site: { type: string }
                               serial: { type: string }

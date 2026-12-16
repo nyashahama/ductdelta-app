@@ -11,14 +11,17 @@ import (
 )
 
 const pendingActions = `SELECT f.job_id,f.result,f.summary,f.next_action,f.update_by::text,f.owner_id,u.name,u.active,
- coalesce(j.external_ref,''),coalesce(s.name,''),coalesce(a.serial,'')
- FROM job_follow_ups f JOIN jobs j ON j.id=f.job_id JOIN users u ON u.id=f.owner_id
+ coalesce(j.external_ref,''),coalesce(s.name,''),coalesce(a.serial,''),
+ f.update_by < (now() AT TIME ZONE t.time_zone)::date
+ FROM job_follow_ups f JOIN tenants t ON t.id=f.tenant_id
+ JOIN jobs j ON j.id=f.job_id JOIN users u ON u.id=f.owner_id
  LEFT JOIN assets a ON a.id=j.asset_id LEFT JOIN sites s ON s.id=a.site_id
  WHERE f.retired_at IS NULL AND j.status IN ('open','in_progress')`
 
 func scanPending(row pgx.CollectableRow) (domain.FollowUp, error) {
 	var p domain.FollowUp
-	err := row.Scan(&p.JobID, &p.Result, &p.Summary, &p.NextAction, &p.UpdateBy, &p.OwnerID, &p.OwnerName, &p.OwnerActive, &p.Reference, &p.Site, &p.Serial)
+	err := row.Scan(&p.JobID, &p.Result, &p.Summary, &p.NextAction, &p.UpdateBy, &p.OwnerID, &p.OwnerName,
+		&p.OwnerActive, &p.Reference, &p.Site, &p.Serial, &p.Overdue)
 	return p, err
 }
 

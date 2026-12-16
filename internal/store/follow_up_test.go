@@ -89,6 +89,58 @@ func TestFollowUpStaysOpenAndProtectsTheCurrentAssignment(t *testing.T) {
 	}
 }
 
+func TestFollowUpDeadlineUsesCompanyDay(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id, _ := domain.ParseJobID("01999724-7596-7707-8a20-fd53f31d5cb1")
+	job, _, err := f.app.CreateJob(ctx, f.tech, domain.JobInput{ID: id}, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cross a date boundary without changing the server clock or the saved plan.
+	companyDay := func(zone string) string {
+		t.Helper()
+		var day string
+		err := f.owner.QueryRow(ctx, `UPDATE tenants SET time_zone=$2 WHERE id=$1
+			RETURNING (now() AT TIME ZONE time_zone)::date::text`, f.tech.TenantID.String(), zone).Scan(&day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return day
+	}
+	plan := domain.FollowUpInput{
+		Result: "awaiting_part", Summary: "Fan stopped", NextAction: "Confirm delivery",
+		OwnerID: f.tech.UserID, UpdateBy: companyDay("Pacific/Pago_Pago"),
+	}
+	key, _ := domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5cb2")
+	save := func() {
+		t.Helper()
+		job, err = f.app.SaveFollowUp(ctx, f.tech, domain.JobAction{ID: id, Version: job.Version, Key: key}, plan, "plan")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(overdue bool) {
+		t.Helper()
+		got, err := f.app.FollowUp(ctx, f.tech, id)
+		if err != nil || got.Pending == nil || got.Pending.Overdue != overdue || got.Pending.FollowUpInput != plan {
+			t.Fatalf("field plan, want overdue=%t: %+v, %v", overdue, got.Pending, err)
+		}
+		queue, err := f.app.PendingFollowUps(ctx, f.lead, 0)
+		if err != nil || len(queue) != 1 || queue[0] != *got.Pending {
+			t.Fatalf("office queue: %+v, %v", queue, err)
+		}
+	}
+	save()
+	check(false)
+	today := companyDay("Pacific/Kiritimati")
+	check(true)
+	key, _ = domain.ParseIdempotencyKey("01999724-7596-7707-8a20-fd53f31d5cb3")
+	plan.UpdateBy = today
+	save()
+	check(false)
+}
+
 func TestPendingVisitCannotMoveToAnotherUnit(t *testing.T) {
 	f := openFieldTest(t)
 	ctx := t.Context()

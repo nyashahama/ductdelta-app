@@ -21,7 +21,12 @@ templ followUpList(items []domain.FollowUp, offset int) {
 					<p>{ followUpEquipment(item) }</p>
 				}
 				<p>
-					<strong>Update by { item.UpdateBy }</strong> · { item.OwnerName }
+					if item.Overdue {
+						<strong>Update overdue · { item.UpdateBy }</strong>
+					} else {
+						<strong>Update by { item.UpdateBy }</strong>
+					}
+					· { item.OwnerName }
 					if !item.OwnerActive {
 						<strong>Inactive owner · reassign</strong>
 					}
@@ -76,6 +81,11 @@ templ followUpForm(state domain.FollowUpState, form planForm) {
 		<p>{ state.Pending.OwnerName } · Update by { state.Pending.UpdateBy }</p>
 		if !state.Pending.OwnerActive {
 			<p role="alert">Inactive owner · choose a new owner before sharing an update.</p>
+		}
+		if state.Pending.Overdue {
+			<p role="alert">Update overdue. Save a new date before sharing this plan.</p>
+		}
+		if !state.Pending.OwnerActive || state.Pending.Overdue {
 			<p>{ state.Pending.Summary }</p>
 			<p>Next · { state.Pending.NextAction }</p>
 		} else {
