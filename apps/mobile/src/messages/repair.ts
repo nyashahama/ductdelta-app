@@ -5,6 +5,8 @@ export const repairText = {
   save: 'Save report',
   saveOffline: 'Save report offline',
   keepOpen: 'Keep job open',
+  planFollowUp: 'Plan a follow-up',
+  unfinished: 'If more work is needed, keep the job open. Closing ends any active follow-up.',
   record: 'Record the repair',
   newReading: 'The original reading changed. Add a new follow-up reading.',
   sendLater: 'Save the report to send it when you reconnect.',

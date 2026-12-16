@@ -1885,6 +1885,12 @@ unit change or closing action before editing. Record temporary work, a
 needed part, approval or lead review, or an inability to verify. Ask for
 the work and current service, next action, owner and update date.
 
+When a technician chooses **Unable to verify** during close-out, explain
+that closing ends any active follow-up. On a synced, assigned job, offer
+**Plan a follow-up** once the repair draft is saved. Open the job plan,
+including from a guided session. Keep the unsubmitted repair separate,
+so the technician can go back to it without sharing or losing their work.
+
 Store an unfinished plan as an account-scoped draft that can be resumed
 from Profile. Preserve the job version, unit and retry key across restarts.
 Offline edits remain on the phone until the technician checks the current

@@ -43,6 +43,7 @@ type Receipt = Pick<Props, 'unitName' | 'serial' | 'siteName' | 'externalRef' | 
 
 type Props = HandoffContext & {
   context: RepairContext;
+  followUpJobId?: string;
   initial: FixForm;
   suggestedParts?: Conclusion['parts'];
   symptom: 'required' | 'optional' | 'hidden';
@@ -68,7 +69,7 @@ export function CloseOut(props: Props) {
   );
 }
 
-function Report({ context, restored, initial, suggestedParts, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
+function Report({ context, followUpJobId, restored, initial, suggestedParts, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
   const { form, after, read, changeForm, changeAfter, status, exit, retry } = useRepairDraft(context, initial, restored);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
@@ -169,6 +170,9 @@ function Report({ context, restored, initial, suggestedParts, symptom, symptomHi
         {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
         {!online ? <Banner tone="offline">{repairText.sendLater}</Banner> : null}
         <FixRecordForm suggestedParts={suggestedParts} measured={!!evidence && after !== null} scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
+          followUp={followUpJobId ? <Button label={repairText.planFollowUp} variant="secondary"
+            disabled={status === 'saving' || status === 'failed'}
+            onPress={() => router.push({ pathname: '/job/[id]/follow-up', params: { id: followUpJobId } })} /> : null}
           symptom={carriedSymptom ? 'optional' : symptom}
           symptomHint={carriedSymptom ? repairText.diagnosisSymptom : symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>

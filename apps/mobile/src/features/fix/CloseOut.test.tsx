@@ -13,7 +13,9 @@ import { readRepairDraft, writeRepairDraft } from './repairDraftStore';
 
 let mockStore: LocalStore;
 const mockRequest = jest.fn(() => new Promise<never>(() => {}));
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
+  router: { push: (value: unknown) => mockPush(value) },
   ...jest.requireActual('../draftNavigation.testutil').routerHooks, Stack: { Screen: () => null },
 }));
 jest.mock('@/auth/session', () => ({
@@ -72,6 +74,23 @@ it('preserves legacy suggested work but requires a deliberate review before clos
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ action: 'Secured mount' }));
 });
 
+it('keeps the draft and opens the assigned job for follow-up without closing its session', async () => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  const context = { ...job, id: 'session-8', kind: 'session' as const };
+  const submit = jest.fn();
+  await render(<QueryClientProvider client={new QueryClient()}>
+    <CloseOut context={context} followUpJobId="job-7" initial={emptyFix()} symptom="hidden" unitName="Unit" defaultSymptom="Noise"
+      accepted={false} submitLabel="Close" onSubmit={submit} />
+  </QueryClientProvider>);
+  await fireEvent.changeText(await screen.findByTestId('fix-action'), 'Secured panel');
+  await fireEvent.press(screen.getByRole('radio', { name: 'Unable to verify' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Plan a follow-up', disabled: false }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/job/[id]/follow-up', params: { id: 'job-7' } });
+  expect(submit).not.toHaveBeenCalled();
+  expect((await readRepairDraft(mockStore, 'me', context))?.form.action).toBe('Secured panel');
+});
+
 it('requires a technician verification or reason and an explicit quantity', async () => {
   const submit = await openRepair({ verification: '' }, [{ part_number: 'CP9', description: 'Clip' }]);
   const save = screen.getByTestId('submit-fix');
@@ -79,6 +98,7 @@ it('requires a technician verification or reason and an explicit quantity', asyn
   expect(submit).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Power unavailable');
   await fireEvent.press(screen.getByRole('radio', { name: 'Unable to verify' }));
+  expect(screen.queryByRole('button', { name: 'Plan a follow-up' })).toBeNull();
   await fireEvent.press(screen.getByText('Parts'));
   expect(screen.queryByLabelText('Part number')).toBeNull();
   await fireEvent.press(screen.getByText('I used CP9'));

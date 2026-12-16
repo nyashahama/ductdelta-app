@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
@@ -12,6 +12,7 @@ import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, ty
 import type { FormChange } from './useRepairEntry';
 
 type Props = {
+  followUp?: ReactNode;
   form: FixForm;
   suggestedParts?: Conclusion['parts'];
   measured?: boolean;
@@ -35,7 +36,7 @@ function useSection(attempt: FixErrors, field: 'parts' | 'refrigerant' | 'fault_
   return { expanded, toggle: () => choose({ expanded: !expanded, attempt }) };
 }
 
-export function FixRecordForm({ form, suggestedParts, measured, busy = false, onChange: set, scroll, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+export function FixRecordForm({ form, followUp, suggestedParts, measured, busy = false, onChange: set, scroll, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
   const { fontScale } = useWindowDimensions();
   const { reveal, invalid } = scroll;
   // Leave room for 99999999.99, both input borders and the text padding.
@@ -183,6 +184,10 @@ export function FixRecordForm({ form, suggestedParts, measured, busy = false, on
           </PressableScale>;
         })}
         {errors.service_result ? <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">{errors.service_result}</Text> : null}
+        {unverified && mode !== 'edit' && <>
+          <Text variant="callout" tone="secondary">{repairText.unfinished}</Text>
+          {followUp}
+        </>}
       </View>
       {(mode !== 'edit' || !!form.service_result || form.verification !== undefined) && <TextField
         label={repairText.verification}

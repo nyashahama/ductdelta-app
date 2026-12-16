@@ -42,6 +42,7 @@ export default function CloseJob() {
 
   return (
     <CloseOut
+      followUpJobId={job.assigned_to && !view.local && !view.pendingAsset ? job.id : undefined}
       context={context}
       initial={emptyFix(asset?.refrigerant ?? null)}
       symptom={job.reported_fault ? 'optional' : 'required'}
