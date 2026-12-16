@@ -350,7 +350,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const helpLabel = request && request.status !== 'cancelled' ? statusLine(request) : active && online ? 'Ask a lead' : 'Lead requests';
   const showHelp = () => router.push({ pathname: '/session/[id]/help', params: { id } });
   const leadAction = <Button label={helpLabel} block icon="message-text-outline" onPress={showHelp} testID="ask-lead" />;
-  const allowAlternative = card && (!card.escalation || card.unverified_claims) && card.step_number < 40;
+  const allowAlternative = showCard && card && (!card.escalation || card.unverified_claims) && card.step_number < 40;
+  const canFlag = card && !card.technician_stopped && active && !waiting;
   const repair = active && sessionDraftRoute(repairs, id);
   const manualDraft = repairs?.session[id] === 'manual';
   const asset = ended ? undefined : job.data?.asset;
@@ -360,12 +361,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     : null;
   const menu = [
     { icon: 'message-text-outline' as IconName, label: helpLabel, onPress: showHelp, testID: 'menu-help' },
-    ...(card && view.position === 'card' && !waiting
-      ? [{ icon: 'flag-outline' as IconName, label: visitText.wrongStep, detail: allowAlternative ? visitText.getDifferentStep : undefined, onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
+    ...(canFlag
+      ? [{ icon: 'flag-outline' as IconName, label: view.conclusion ? visitText.flagCause : visitText.wrongStep, detail: allowAlternative ? visitText.getDifferentStep : undefined, onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
       : []),
     ...(card && showCard && !card.escalation && card.kind !== 'test' ? [{ icon: 'keyboard-outline' as IconName, label: visitText.typeAnswerLong, onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
     ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: visitText.correctLastAnswer, onPress: openCorrection }] : []),
-    ...(active ? [{ icon: 'note-plus-outline' as IconName, label: visitText.addNoteLong, detail: visitText.noteHint, onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
+    ...(active ? [{ icon: 'note-plus-outline' as IconName, label: visitText.addNoteLong, detail: card?.technician_stopped ? undefined : visitText.noteHint, onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: visitText.addPhoto, onPress: () => setCamera('evidence') }] : []),
     ...(repair ? [{ icon: 'file-document-outline' as IconName, label: commonText.resumeRepair, onPress: () => router.push(repair) }] : []),
     ...(active && jobId && repairs?.job[jobId] ? [{
@@ -530,6 +531,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                   )}
                   {!manualDraft && <Button label={visitText.disagree} variant="quiet" size="large" block disabled={deciding}
                     onPress={() => setSheet('differentFinding')} testID="other-finding" />}
+                  {canFlag && <Button label={visitText.flagCause} variant="quiet" icon="shield-alert-outline" block disabled={deciding}
+                    onPress={() => setSheet('feedback')} testID="flag-suggestion" />}
                 </View>
               </>
             ) : null}
@@ -638,6 +641,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           title={visitText.skipTitle}
           subtitle={visitText.skipHint}
           reasons={skipReasonLabels}
+          stopReason="unsafe"
           noteLabel={visitText.optionalNote}
           noteMax={1000}
           confirmLabel={visitText.skipStep}
@@ -650,9 +654,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           key={`feedback-${card.seq}-${feedbackEntry}`}
           visible={sheet === 'feedback'}
           onClose={() => setSheet(null)}
-          title={visitText.feedbackTitle}
+          title={view.conclusion ? visitText.flagCause : visitText.feedbackTitle}
           subtitle={visitText.feedbackHint}
           reasons={feedbackReasonLabels}
+          stopReason="unsafe_suggestion"
           noteLabel={visitText.moreFeedback}
           noteMax={1000}
           confirmLabel={allowAlternative && alternative ? visitText.sendAndChange : visitText.sendFeedback}
@@ -660,7 +665,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
             answer({
               id: uuidv7(),
               kind: 'feedback',
-              payload: { v: 1, for_card_seq: card.seq, reason, ...(note ? { note } : {}), request_alternative: !!allowAlternative && alternative },
+              payload: { v: 1, for_card_seq: card.seq, reason, ...(note ? { note } : {}), request_alternative: reason !== 'unsafe_suggestion' && !!allowAlternative && alternative },
             }, [], (sent) => {
               setFeedbackEntry(entry => entry + 1);
               setAlternative(true);
@@ -682,7 +687,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         visible={sheet === 'note'}
         onClose={() => setSheet(null)}
         title={visitText.addNoteLong}
-        subtitle={visitText.noteDetail}
+        subtitle={card?.technician_stopped ? undefined : visitText.noteDetail}
         label={commonText.note}
         placeholder={visitText.noteExample}
         maxLength={4000}

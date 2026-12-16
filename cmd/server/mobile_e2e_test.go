@@ -81,7 +81,8 @@ func runMobileFixture(t *testing.T, script string) {
 	day := seedFieldDay(ctx, t, owner, tenant.String())
 
 	objects := &memoryObjects{items: map[string]storedObject{}}
-	assistant := &scriptedModel{day: day, wrongPart: script == officeScript}
+	assistant := &scriptedModel{day: day}
+	assistant.wrongPart.Store(script == officeScript)
 	model := httptest.NewServer(assistant)
 	defer model.Close()
 	// One origin serves the app, the API and the object store, so the page can
@@ -126,6 +127,9 @@ func runMobileFixture(t *testing.T, script string) {
 	})
 	mux.HandleFunc("POST /__e2e/assistant", func(w http.ResponseWriter, r *http.Request) {
 		assistant.down.Store(r.URL.Query().Get("down") == "1")
+		if r.URL.Query().Get("normal") == "1" {
+			assistant.wrongPart.Store(false)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /__e2e/code", func(w http.ResponseWriter, r *http.Request) {
@@ -434,7 +438,7 @@ type scriptedModel struct {
 	day        fieldDay
 	tools      atomic.Int64
 	down       atomic.Bool
-	wrongPart  bool
+	wrongPart  atomic.Bool
 	unexpected atomic.Bool
 }
 
@@ -610,7 +614,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 	}
 	var card map[string]any
 	switch {
-	case m.wrongPart:
+	case m.wrongPart.Load():
 		// A legitimate page and exact quote, but neither supports this part.
 		card = map[string]any{
 			"kind": "conclude", "title": "Replace the controller",

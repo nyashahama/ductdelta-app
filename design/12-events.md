@@ -27,16 +27,16 @@ since events are never rewritten).
 | Kind | Actor | Payload (v1) | Valid when | Written by |
 |---|---|---|---|---|
 | `symptom` | tech | `text`, `source` (`typed`/`voice`), `audio_key?`, `photo_keys[]` | First event of every session (seq 1) | `POST /v1/sessions` |
-| `photo` | tech | `key`, `for_card_seq?`, `caption?` | Session `active` | `POST …/events` |
+| `photo` | tech | `key`, `for_card_seq?`, `caption?` | Session `active`, or `concluded` for standalone visit evidence | `POST …/events` |
 | `audio` | tech | `key`, `duration_ms`, `for_card_seq?` | Session `active` | `POST …/events` |
 | `transcript` | system | `audio_seq`, `text`, `confidence`, `provider` | After an `audio` event | Transcription (Deepgram after the `audio` event commits; fallback to typing on temporary failure) |
 | `reading` | tech | `for_card_seq`, `quantity{value,unit}`, `confirmed_out_of_range` | `for_card_seq` is the awaited card and its kind is `test`; unit compatible with `expected.unit` | `POST …/events` |
 | `answer` | tech | `for_card_seq`, `choice?`, `text?` (one required) | Awaited card of kind `ask` or `inspect`; `choice` must be one of the card's `choices` when it has them | `POST …/events` |
-| `skip` | tech | `for_card_seq`, `reason`, `note?` | Awaited card of any kind except `conclude` | `POST …/events` |
+| `skip` | tech | `for_card_seq`, `reason`, `note?` | Awaited card except `conclude`. Allow an offline `unsafe` report on an earlier check of this open visit. | `POST …/events` |
 | `correction` | tech | `corrects_seq`, `replacement` (a reading or answer payload). An offline request can supply `corrects_event_id` in place of `corrects_seq`. Resolve it under the session lock to an original reading or answer. Resolve optional `expected_result_id` to `expected_result_seq` in the same session before deduplication and storage. | `corrects_seq` is a `reading` or `answer` in this session; replacement type matches; session `active` or `concluded` (a correction after conclusion reopens it to `active`) | `POST …/events` |
 | `feedback` | tech | `for_card_seq`, `reason`, `note?`, `request_alternative` | `for_card_seq` is a `step_card` in this session; session `active` or `concluded` (if `request_alternative` is true while `concluded`, reopens to `active`) | `POST …/events` |
 | `note` | tech | `text` | Any status except `closed`, `abandoned` | `POST …/events` |
-| `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `source_refs[]?`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated, evidence_reviewed?}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
+| `step_card` | brain or system | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `source_refs[]?`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated, evidence_reviewed?, technician_stopped?}` | Fencing lease `(for_seq, attempt)` still held (07 T2), or a deterministic stop on the technician's safety report | Brain or safety stop |
 | `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event or newer attempt | Brain |
 | `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded`. Mobile sends its `card_seq` to prevent a queued decision applying to a new proposal. Older clients can omit it | `POST …/conclusion` |
 | `conclusion_rejected` | tech | `card_seq`, `reason` | Same | `POST …/conclusion` |
@@ -51,6 +51,13 @@ nothing is written. Tech events that trigger a new step (`symptom`, `reading`,
 take the step lease (07 T1). `photo`, `audio`, `note` and `feedback` with
 `request_alternative = false` do not, unless `photo` is the answer to an `inspect`
 card (`for_card_seq` set to the awaited card).
+
+Safety reports override the lease rules above. Save the first `unsafe`
+skip or `unsafe_suggestion` feedback and an immediate `step_card` with
+`technician_stopped = true` in the same transaction. Do not dispatch
+a new model request. Return the report as the event receipt. Keep the
+visit active, clear pending generation and proposals, and await the fixed
+stop. A correction updates findings without replacing that stop.
 
 **Offline capture boundary (UC8):** while offline, a tech can queue an answer
 (`reading`, `answer`, `skip`) for the single currently awaited card, attach `photo`

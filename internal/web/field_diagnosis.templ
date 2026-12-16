@@ -80,6 +80,9 @@ templ fieldDiagnosisStep(data fieldSessionData) {
 						<h2>{ data.State.Conclusion.Cause }</h2>
 						<p>{ data.State.Conclusion.Action }</p>
 					}
+					if data.Card != nil {
+						@fieldSafetyReport(data, data.Card.Seq)
+					}
 					<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Confirm fix</a>
 				}
 			default:
@@ -164,6 +167,22 @@ templ fieldCurrentCard(data fieldSessionData, card storedStep) {
 		</form>
 		@fieldSkipAndFeedback(data, card.Seq)
 	}
+	if !card.Escalation {
+		@fieldSafetyReport(data, card.Seq)
+	}
+}
+
+templ fieldSafetyReport(data fieldSessionData, seq int64) {
+	<details>
+		<summary>Report a safety concern</summary>
+		<p>Guided checks will stop for this visit. You can still add notes, ask a lead and close out. This won’t contact a lead automatically.</p>
+		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") }>
+			@diagnosisEventFields(data, "feedback", seq)
+			<input type="hidden" name="reason" value="unsafe_suggestion"/>
+			<label>What looks unsafe? (optional)<textarea name="note" maxlength="1000"></textarea></label>
+			<button type="submit">Stop guided checks</button>
+		</form>
+	</details>
 }
 
 templ diagnosisEventFields(data fieldSessionData, kind string, seq int64) {
@@ -206,7 +225,8 @@ templ fieldSkipAndFeedback(data fieldSessionData, seq int64) {
 			@diagnosisEventFields(data, "skip", seq)
 			<label>Reason
 				<select name="reason" required>
-					<option value="unsafe">Unsafe</option>
+					<option value="">Choose a reason</option>
+					<option value="unsafe">Unsafe — stop guided checks for this visit</option>
 					<option value="no_access">Cannot access the equipment</option>
 					<option value="no_tool">Tool unavailable</option>
 					<option value="not_applicable">Does not apply</option>
@@ -225,7 +245,6 @@ templ fieldSkipAndFeedback(data fieldSessionData, seq int64) {
 				<select name="reason" required>
 					<option value="wrong_unit_type">Wrong equipment type</option>
 					<option value="already_checked">Already checked</option>
-					<option value="unsafe_suggestion">Unsafe suggestion</option>
 					<option value="inaccurate_citation">Inaccurate citation</option>
 					<option value="other">Other</option>
 				</select>

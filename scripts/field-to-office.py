@@ -789,6 +789,59 @@ def first_company(browser, errors):
     print("Empty company, invitations, PDF upload, three imports, offline page and confirmed export passed", flush=True)
 
 
+def unsafe_skip(tech):
+    # The regular scripted model repeats a measurement on a skip. An explicit
+    # risk must be handled locally and by the server before generation.
+    assert tech.request.post(base + "/__e2e/assistant?normal=1").ok
+    tech.goto(base + "/")
+    tech.get_by_test_id("job-" + day["diagnose_job"]).click()
+    tech.get_by_test_id("job-primary").click()
+    tech.get_by_test_id("start-session").click()
+    expect(tech.get_by_test_id("enter-reading")).to_be_visible()
+    disputed = tech.get_by_test_id("step-title").inner_text()
+    visit = tech.url.split("/session/")[1].split("?")[0]
+    tech.get_by_test_id("session-menu").click()
+    tech.get_by_test_id("menu-feedback").click()
+    tech.get_by_test_id("feedback-unsafe_suggestion").click()
+    expect(tech.get_by_role("switch")).to_have_count(0)
+    expect(tech.get_by_test_id("feedback-submit")).to_contain_text("Stop guided checks")
+    tech.get_by_test_id("feedback").get_by_role("button", name="Close sheet").click()
+    tech.context.set_offline(True)
+    tech.get_by_test_id("cannot-check").click()
+    tech.get_by_test_id("skip-no_tool").click()
+    expect(tech.get_by_test_id("skip-submit")).to_contain_text("Skip step")
+    tech.get_by_test_id("skip-unsafe").click()
+    stop = tech.get_by_test_id("skip-submit")
+    expect(stop).to_contain_text("Stop guided checks")
+    capture(tech, "safety-confirm")
+    stop.click()
+
+    def held():
+        expect(tech.get_by_test_id("step-title")).to_have_text("Safety concern reported")
+        expect(tech.get_by_text(disputed, exact=True)).to_have_count(0)
+        expect(tech.get_by_test_id("enter-reading")).to_have_count(0)
+        expect(tech.get_by_test_id("ask-lead")).to_be_visible()
+        expect(tech.get_by_text("Close out with what I found", exact=True)).to_be_visible()
+        expect(tech.get_by_test_id("hypothesis-pill")).to_have_count(0)
+
+    held()
+    capture(tech, "safety-offline")
+    with tech.expect_response(lambda r: r.url.endswith("/v1/sync") and r.status == 200):
+        tech.context.set_offline(False)
+    tech.reload()
+    held()
+    token = tech.evaluate("localStorage.getItem('dd.token')")
+    log = tech.request.get(base + "/v1/sessions/" + visit, headers={"Authorization": "Bearer " + token})
+    assert log.ok, log.status
+    events = log.json()["events"]
+    assert [e["kind"] for e in events] == ["symptom", "step_card", "skip", "step_card"]
+    assert events[2]["payload"]["reason"] == "unsafe"
+    assert events[-1]["payload"]["validation"]["technician_stopped"]
+    assert disputed not in log.text()
+    capture(tech, "safety-synced")
+    print("Technician safety stop held offline and after reload", flush=True)
+
+
 with sync_playwright() as driver:
     browser = driver.chromium.launch()
     dispatcher = office(browser, "dispatch@example.test")
@@ -811,6 +864,7 @@ with sync_playwright() as driver:
         # Run the retrospective after both companies have closed their jobs.
         # The second company's work must not appear in the comparison.
         compare_visits(dispatcher, job, report)
+        unsafe_skip(tech)
         assert not errors, errors
     finally:
         if errors:

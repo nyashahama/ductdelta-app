@@ -37,7 +37,21 @@ func TestWebConclusionBindsBothDecisionsToVisibleStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := body.String()
-	if !strings.Contains(html, "Fan belt") || strings.Count(html, `name="for_card_seq" value="6"`) != 2 || strings.Index(html, "Stop first") > strings.Index(html, "Review result") {
+	if !strings.Contains(html, "Fan belt") || strings.Count(html, `name="for_card_seq" value="6"`) != 3 || strings.Index(html, "Stop first") > strings.Index(html, "Review result") {
 		t.Fatalf("review: %s", html)
+	}
+}
+
+func TestWebSafetyReportOnProposedCause(t *testing.T) {
+	card := storedStep{Seq: 5, StepCard: domain.StepCard{Kind: domain.StepConclude,
+		Title: "Check", Conclusion: &domain.Conclusion{Cause: "Belt", Action: "Check the belt"}}}
+	var html strings.Builder
+	if err := fieldCurrentCard(fieldSessionData{}, card).Render(t.Context(), &html); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Report a safety concern", `value="unsafe_suggestion"`, `name="for_card_seq" value="5"`, "Stop guided checks"} {
+		if !strings.Contains(html.String(), want) {
+			t.Errorf("missing %q", want)
+		}
 	}
 }

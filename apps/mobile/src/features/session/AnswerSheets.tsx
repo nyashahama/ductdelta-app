@@ -55,6 +55,7 @@ type ReasonSheetProps<T extends string> = {
   title: string;
   subtitle?: string;
   reasons: Record<T, string>;
+  stopReason?: T;
   noteLabel: string;
   noteMax: number;
   confirmLabel: string;
@@ -65,20 +66,21 @@ type ReasonSheetProps<T extends string> = {
 };
 
 /** Pick one reason, optionally explain. Used for skip, feedback and abandon. */
-export function ReasonSheet<T extends string>({ visible, onClose, title, subtitle, reasons, noteLabel, noteMax, confirmLabel, danger, children, onSubmit, testID }: ReasonSheetProps<T>) {
+export function ReasonSheet<T extends string>({ visible, onClose, title, subtitle, reasons, stopReason, noteLabel, noteMax, confirmLabel, danger, children, onSubmit, testID }: ReasonSheetProps<T>) {
   const [reason, setReason] = useState<T | null>(null);
   const [note, setNote] = useState('');
+  const stopping = reason !== null && reason === stopReason;
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
-      title={title}
-      subtitle={subtitle}
+      title={stopping ? visitText.stopTitle : title}
+      subtitle={stopping ? visitText.stopDetail : subtitle}
       testID={testID}
       footer={
         <Button
-          label={confirmLabel}
-          variant={danger ? 'danger' : 'primary'}
+          label={stopping ? visitText.stopChecks : confirmLabel}
+          variant={danger || stopping ? 'danger' : 'primary'}
           size="large"
           block
           disabled={!reason}
@@ -112,7 +114,7 @@ export function ReasonSheet<T extends string>({ visible, onClose, title, subtitl
           );
         })}
       </View>
-      {children}
+      {!stopping && children}
       <TextField label={noteLabel} value={note} onChangeText={setNote} multiline maxLength={noteMax} hint={commonText.optional} />
     </Sheet>
   );

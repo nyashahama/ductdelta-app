@@ -43,6 +43,10 @@ dispatch and an in-app question from a phone call.
 Show applicable safety notes first. A supported check names what to
 observe and links to its source. Give each observation the same prominence.
 Keep the options to decline an unsafe or impossible check within reach.
+Separate an ordinary missing observation from a safety concern. Before
+saving a safety report, explain that guided checks will stop for the
+visit. Remove the alternative-step option. A technician can flag a
+suggested cause too. Contacting a lead remains an explicit action.
 A numeric entry shows the unit, expected range, supporting page and the
 exact value the technician will record. A voice note is separate.
 
