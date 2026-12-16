@@ -1178,6 +1178,9 @@ After a failed write, offer Retry on the form. Save the same report and
 follow-up without submitting either. Require a separate choice to leave
 unsaved edits.
 The previous draft stays available. Access revocation still locks the form.
+Before ending a diagnosis, explain that unsent report and reading drafts
+for that visit will be deleted. If a draft is present, name the deletion
+on the action. Dismissing the confirmation keeps the draft.
 Cancelling a job or abandoning a diagnosis retires
 the matching draft once confirmed. A confirmed session close also retires
 that technician's site and manual repair drafts for the closed job, even
@@ -2022,7 +2025,7 @@ Keep earlier observations in the log without prompting a new measurement.
 Exclude any draft follow-up reading and ask for a fresh service decision.
 Use neutral prompts. If an older draft used the disputed suggestion, hide
 its cause and any unreviewed work and parts. Show the technician’s notes,
-keep the original on the phone until explicit discard, and never submit
+keep the original on the phone until discard or confirmed end, and never submit
 the old draft. Identify the unit by its recorded details throughout the report.
 
 Only a deliberate send to another active lead or administrator creates a

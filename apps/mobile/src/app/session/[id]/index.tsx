@@ -353,6 +353,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const allowAlternative = showCard && card && (!card.escalation || card.unverified_claims) && card.step_number < 40;
   const canFlag = card && !card.technician_stopped && active && !waiting;
   const repair = active && sessionDraftRoute(repairs, id);
+  const hasDraftToRemove = !!(repair || savedDraft);
   const manualDraft = repairs?.session[id] === 'manual';
   const asset = ended ? undefined : job.data?.asset;
   const jobId = live.jobId;
@@ -719,11 +720,11 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         visible={sheet === 'abandon'}
         onClose={() => setSheet(null)}
         title={visitText.endTitle}
-        subtitle={visitText.endDetail}
+        subtitle={hasDraftToRemove ? visitText.endWithDraft : visitText.endDetail}
         reasons={abandonReasonLabels}
         noteLabel={visitText.optionalNote}
         noteMax={2000}
-        confirmLabel={commonText.endDiagnosis}
+        confirmLabel={hasDraftToRemove ? visitText.deleteDraftAndEnd : commonText.endDiagnosis}
         danger
         onSubmit={(reason, note) => void abandon(reason, note)}
         testID="abandon"
