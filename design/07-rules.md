@@ -58,7 +58,7 @@ verification, including when a reading is present. Recognize a separate
 reason after punctuation, “because” or “due to”. A bare dash or “N/A”
 supplies neither a result nor a reason. Check whole statements so a note
 such as “No test failures” remains valid. Apply the
-[same cases](../internal/domain/testdata/service-verification.json) before
+[same cases](../internal/web/testdata/service-verification.json) before
 queueing offline. If an older report fails that check, omit the
 restoration claim from customer updates and service summaries (including
 offline copies) and leave `service_result` blank in the work-order CSV.

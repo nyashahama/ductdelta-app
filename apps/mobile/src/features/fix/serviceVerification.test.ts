@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { checkVerification } from './fixForm';
 import { customerRepair, serviceSummary } from './fixRecord';
 
-const file = join(__dirname, '../../../../../internal/domain/testdata/service-verification.json');
+const file = join(__dirname, '../../../../../internal/web/testdata/service-verification.json');
 const samples: { noCheck: string[]; placeholder: string[]; checked: string[] } = JSON.parse(readFileSync(file, 'utf8'));
 
 it.each([...samples.noCheck, ...samples.placeholder])('withholds a restoration claim for “%s” on this phone', verification => {
