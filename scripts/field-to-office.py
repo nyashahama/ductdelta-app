@@ -474,6 +474,7 @@ def complete_return(tech, dispatcher, job):
     assert closed["service_result"] == "restored"
     dispatcher.goto(base + "/admin/fixes/" + closed["fix_id"])
     expect(dispatcher.locator("#customer-summary")).to_have_text(copied)
+    separate_office_notes(dispatcher, copied)
     assert closed["status"] == "closed" and closed["root_cause"] == root and closed["action"] == done, closed
     assert check in closed["notes"] and closed["confirmed_by"] == "Alex Rivera", closed
     for refused in ["No test possible", "Not tested, site locked"]:
@@ -488,6 +489,42 @@ def complete_return(tech, dispatcher, job):
     expect(dispatcher.locator('a[href="/admin/follow-ups/' + job + '"]')).to_have_count(0)
     print("Human report, post-repair check, two actual parts and retired plan passed", flush=True)
     return closed["fix_id"]
+
+
+def separate_office_notes(page, customer_text):
+    # Simulate an OS clipboard that has accepted a write but not finished.
+    # Keep both actions locked until it resolves, in both directions.
+    customer = page.get_by_role("button", name="Copy customer update", exact=True)
+    office_notes = page.get_by_role("button", name="Copy office notes", exact=True)
+    page.evaluate("""() => {
+        window.writes = []
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+            writeText: text => new Promise(resolve => {
+                window.writes.push(text)
+                window.finishWrite = resolve
+                document.documentElement.dataset.writes = String(window.writes.length)
+            })
+        }})
+    }""")
+    try:
+        for n, (first, other, label) in enumerate([
+            (customer, office_notes, "Customer update copied."),
+            (office_notes, customer, "Office notes copied."),
+        ], 1):
+            first.click()
+            expect(page.locator("html")).to_have_attribute("data-writes", str(n))
+            expect(first).to_be_disabled()
+            expect(other).to_be_disabled()
+            other.evaluate("button => button.click()")
+            page.evaluate("window.finishWrite()")
+            expect(page.locator("[data-copy-status]").filter(has_text=label)).to_be_visible()
+            expect(other).to_be_enabled()
+        update, notes = page.evaluate("window.writes")
+        assert update == customer_text
+        assert notes == page.locator("#fsm-summary").inner_text() and notes != update
+        expect(page.get_by_text("Customer update copied.", exact=True)).to_have_count(0)
+    finally:
+        page.evaluate("delete navigator.clipboard")
 
 
 def review_queue(dispatcher, fix, tech):
@@ -525,7 +562,7 @@ def review_queue(dispatcher, fix, tech):
     other.get_by_role("button", name="Copy customer update", exact=True).click()
     expect(other.get_by_text("Nothing copied. The report changed.", exact=False)).to_be_visible()
     expect(other.locator("#customer-summary")).to_be_hidden()
-    expect(other.get_by_role("button", name="Copy notes", exact=True)).to_have_count(0)
+    expect(other.locator('[data-copy="#fsm-summary"]:visible')).to_have_count(0)
     expect(other.get_by_role("link", name="Review latest report")).to_have_attribute("href", "/admin/fixes/" + fix)
     expect(other.get_by_label("Private review note")).to_have_value("Second review in progress")
     other.get_by_role("button", name="Mark reviewed").click()
@@ -540,7 +577,7 @@ def review_queue(dispatcher, fix, tech):
     expect(dispatcher.locator("#fsm-summary")).not_to_contain_text(team_note)
     dispatcher.route("**/v1/fix-records/" + fix,
                      lambda route: route.fulfill(status=403, json={"code": "forbidden"}), times=1)
-    dispatcher.get_by_role("button", name="Copy notes", exact=True).click()
+    dispatcher.get_by_role("button", name="Copy office notes", exact=True).click()
     expect(dispatcher.get_by_role("heading", name="Report no longer available")).to_be_visible()
     expect(dispatcher.locator("main")).not_to_contain_text(team_note)
     expect(dispatcher.locator("#customer-summary")).to_have_count(0)

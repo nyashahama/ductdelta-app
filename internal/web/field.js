@@ -13,21 +13,32 @@ document.addEventListener('click', async (event) => {
   }
 
   const copyButton = event.target.closest('button[data-copy]')
-  if (copyButton) {
-    const copyStatus = copyButton.nextElementSibling
-    const summary = document.querySelector(copyButton.dataset.copy)
-    const plan = copyButton.closest('[data-plan-job]')
-    if (plan && !await checkPlan(plan, copyButton, copyStatus, summary)) return
-    const report = copyButton.closest('[data-report]')
-    if (report && !await checkReport(report, copyStatus)) return
-    try {
-      await navigator.clipboard.writeText(summary.textContent)
-      copyStatus.textContent = copyButton.dataset.copy === '#customer-summary' ? 'Customer update copied.' : 'Notes copied.'
-    } catch {
-      copyStatus.textContent = 'Select the text to copy it.'
-    }
+  if (!copyButton || copyButton.disabled) return
+  const status = copyButton.nextElementSibling
+  const summary = document.querySelector(copyButton.dataset.copy)
+  const plan = copyButton.closest('[data-plan-job]')
+  const report = copyButton.closest('[data-report]')
+  // Clipboard permission may still be pending after the server check.
+  // Keep the two audiences separate until the write finishes.
+  const buttons = report ? report.querySelectorAll('[data-copy]') : [copyButton]
+  for (const button of buttons) button.disabled = true
+  try {
+    if (plan && !await checkPlan(plan, copyButton, status, summary)) return
+    if (report && !await checkReport(report, status)) return
+    await copySummary(summary, status)
+  } finally {
+    for (const button of buttons) button.disabled = false
   }
 })
+
+async function copySummary(summary, status) {
+  try {
+    await navigator.clipboard.writeText(summary.textContent)
+    status.textContent = summary.id === 'customer-summary' ? 'Customer update copied.' : 'Office notes copied.'
+  } catch {
+    status.textContent = 'Select the text to copy it.'
+  }
+}
 
 // A server refusal also withdraws access to the editor and owner list.
 // Keep unsent changes intact for temporary outages and version conflicts.
@@ -45,13 +56,11 @@ function accessWithdrawn(panel, response, title) {
 // in the current tab when a colleague has already corrected this report.
 async function checkReport(panel, status) {
   const { report, version, job, unit } = panel.dataset
-  const buttons = panel.querySelectorAll('[data-copy]')
   const review = panel.querySelector('[data-report-review]')
   const controller = new AbortController()
   const cancel = () => controller.abort()
   const timer = setTimeout(cancel, 15000)
   document.addEventListener('visibilitychange', cancel)
-  for (const button of buttons) button.disabled = true
   for (const label of panel.querySelectorAll('[data-copy-status]')) label.textContent = ''
   status.textContent = 'Checking the saved report…'
   try {
@@ -80,7 +89,6 @@ async function checkReport(panel, status) {
   } finally {
     clearTimeout(timer)
     document.removeEventListener('visibilitychange', cancel)
-    for (const button of buttons) button.disabled = false
   }
   return false
 }
@@ -95,7 +103,6 @@ async function checkPlan(plan, button, status, summary) {
   const cancel = () => controller.abort()
   const timer = setTimeout(cancel, 15000)
   document.addEventListener('visibilitychange', cancel)
-  button.disabled = true
   status.textContent = 'Checking the saved plan…'
   try {
     const response = await fetch('/v1/jobs/' + planJob + '/follow-up', {
@@ -125,7 +132,6 @@ async function checkPlan(plan, button, status, summary) {
   } finally {
     clearTimeout(timer)
     document.removeEventListener('visibilitychange', cancel)
-    button.disabled = false
   }
   heading.textContent = 'Plan when opened'
   review.href = location.pathname

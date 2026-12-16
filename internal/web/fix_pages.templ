@@ -139,9 +139,9 @@ templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, r
 		} else {
 			<p><strong>Earlier visit.</strong> Open the job to check the current work before updating the customer.</p>
 		}
-		<h2>Service notes</h2>
+		<h2>Office notes</h2>
 		<pre id="fsm-summary">{ fix.FSMSummary }</pre>
-		<button type="button" data-copy="#fsm-summary">Copy notes</button>
+		<button type="button" data-copy="#fsm-summary">Copy office notes</button>
 		<p role="status" data-copy-status></p>
 		<a hidden data-report-review href={ templ.SafeURL(form.Target) } target="_blank" rel="noopener">Review latest report</a>
 	</div>

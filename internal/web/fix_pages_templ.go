@@ -753,7 +753,7 @@ func fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, re
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 73, "<h2>Service notes</h2><pre id=\"fsm-summary\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 73, "<h2>Office notes</h2><pre id=\"fsm-summary\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -766,7 +766,7 @@ func fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, re
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 74, "</pre><button type=\"button\" data-copy=\"#fsm-summary\">Copy notes</button><p role=\"status\" data-copy-status></p><a hidden data-report-review href=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 74, "</pre><button type=\"button\" data-copy=\"#fsm-summary\">Copy office notes</button><p role=\"status\" data-copy-status></p><a hidden data-report-review href=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

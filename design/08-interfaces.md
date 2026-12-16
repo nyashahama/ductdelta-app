@@ -158,6 +158,12 @@ Show earlier reports as history. Keep their internal notes available
 and withhold the customer update. A changed report or lost access
 must leave the clipboard untouched.
 
+Use **Copy office notes** for the full service record and **Copy customer
+update** for the shorter message. Show only the confirmation for the
+latest action. Keep both actions unavailable until the check and the
+clipboard write finish. If either action fails, never substitute the
+other text.
+
 If the phone receives a `429` with `Retry-After` of at most one second
 during either Copy check, retry only that read. Wait one second before
 the first retry and two before the last. Keep the original account,
