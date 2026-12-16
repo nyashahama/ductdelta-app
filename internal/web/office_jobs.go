@@ -10,6 +10,7 @@ import (
 
 func (h fieldHandlers) registerOfficeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/setup", h.officeSetup)
+	mux.HandleFunc("POST /admin/setup/manual-owner", h.officeSetup)
 	mux.HandleFunc("POST /admin/setup/{id}/link", h.linkSetupUnit)
 	for _, method := range []string{"GET", "POST"} {
 		mux.HandleFunc(method+" /admin/jobs/new", h.officeJob)
@@ -20,7 +21,7 @@ func (h fieldHandlers) registerOfficeRoutes(mux *http.ServeMux) {
 type dispatchForm struct {
 	CSRF, Query, ID, Reference, Fault, Problem string
 	Job                                        *domain.JobDetail
-	Techs                                      []domain.TechnicianChoice
+	Techs                                      []domain.StaffChoice
 	Assets                                     []domain.AssetRecord
 }
 
@@ -89,7 +90,7 @@ func (h fieldHandlers) saveDispatch(r *http.Request, form *dispatchForm) (domain
 	var empty domain.JobRecord
 	form.Reference, form.Fault = r.PostForm.Get("external_ref"), r.PostForm.Get("reported_fault")
 	tech, err := domain.ParseUserID(r.PostForm.Get("assigned_to"))
-	if err != nil || !slices.ContainsFunc(form.Techs, func(t domain.TechnicianChoice) bool { return t.ID == tech }) {
+	if err != nil || !slices.ContainsFunc(form.Techs, func(t domain.StaffChoice) bool { return t.ID == tech }) {
 		return empty, domain.ErrValidation
 	}
 	if form.Job != nil {

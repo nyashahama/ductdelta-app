@@ -104,6 +104,9 @@ templ officeHome(counts domain.OfficeOverview) {
 			if counts.Units > 0 {
 				<a href="/admin/setup?missing=1#coverage">Manual gaps @queueCount(counts.UnitGaps)</a>
 				<p>Units with missing or partial manuals.</p>
+				if counts.Contact.Name!="" {
+					<a href="/admin/setup#manual-gaps">Manual owner · { counts.Contact.Name }</a>
+				}
 			}
 			<a href="/admin/documents">Manuals</a>
 			<p>Upload a manual or review processed pages.</p>

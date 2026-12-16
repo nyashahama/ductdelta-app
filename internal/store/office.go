@@ -9,26 +9,33 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
-func (f *Field) ListTechnicians(ctx context.Context, actor auth.Principal) ([]domain.TechnicianChoice, error) {
-	var choices []domain.TechnicianChoice
+func (f *Field) ListTechnicians(ctx context.Context, actor auth.Principal) ([]domain.StaffChoice, error) {
+	var choices []domain.StaffChoice
 	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "SELECT id,name,email::text FROM users WHERE active AND role='tech' ORDER BY name,email")
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id pgtype.UUID
-			var c domain.TechnicianChoice
-			if err := rows.Scan(&id, &c.Name, &c.Email); err != nil {
-				return err
-			}
-			c.ID = domain.UserID(id.Bytes)
-			choices = append(choices, c)
-		}
-		return rows.Err()
+		var err error
+		choices, err = staffChoices(ctx, tx, "tech")
+		return err
 	})
 	return choices, err
+}
+
+func staffChoices(ctx context.Context, tx pgx.Tx, roles ...string) ([]domain.StaffChoice, error) {
+	var choices []domain.StaffChoice
+	rows, err := tx.Query(ctx, "SELECT id,name,email::text FROM users WHERE active AND role=ANY($1) ORDER BY name,email", roles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id pgtype.UUID
+		var c domain.StaffChoice
+		if err := rows.Scan(&id, &c.Name, &c.Email); err != nil {
+			return nil, err
+		}
+		c.ID = domain.UserID(id.Bytes)
+		choices = append(choices, c)
+	}
+	return choices, rows.Err()
 }
 
 // Use the CSV importer's anchored catalogue match and precedence. Catalogue RLS
@@ -50,6 +57,16 @@ func (f *Field) OfficeSetup(ctx context.Context, actor auth.Principal, before do
 	const limit = 25
 	var data domain.OfficeSetup
 	err := withTenantSnapshot(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		if err := readManualContact(ctx, tx, &data.Contact); err != nil {
+			return err
+		}
+		if actor.Role == auth.Admin {
+			choices, err := staffChoices(ctx, tx, "lead", "admin")
+			if err != nil {
+				return err
+			}
+			data.Contacts = choices
+		}
 		err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE role='tech'),count(*) FILTER(WHERE role='lead'),
  (SELECT count(*) FROM documents WHERE status='ready'),
  (SELECT count(*) FROM documents WHERE status='ready_with_gaps'),
@@ -104,6 +121,9 @@ func (f *Field) OfficeOverview(ctx context.Context, actor auth.Principal) (domai
 	var data domain.OfficeOverview
 	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
 		if err := auth.Require(actor, auth.ViewTenantJobs, auth.Resource{TenantID: actor.TenantID}); err != nil {
+			return err
+		}
+		if err := readManualContact(ctx, tx, &data.Contact); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `WITH coverage AS (

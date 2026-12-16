@@ -17,6 +17,7 @@
 |---|---|---|---|
 | tenant | A customer company | id | DuctDelta |
 | user | A person who signs in | id; email unique (citext) | DuctDelta |
+| manual_contacts | Saved contact for missing or incomplete manuals | One versioned user choice per tenant | Administrator |
 | manufacturer, equipment_model | A make and model family | id; (manufacturer, family) unique | DuctDelta (curated, global, not tenant-owned) |
 | site | A customer location | id; (tenant, external_ref) unique if set | FSM when imported, else DuctDelta |
 | asset | One physical unit | id; (tenant, manufacturer_text, serial) unique when serial present; (tenant, external_ref) | FSM for identity when imported; DuctDelta for nameplate data captured in app |

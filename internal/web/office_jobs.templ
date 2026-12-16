@@ -63,7 +63,7 @@ templ officeJobForm(form dispatchForm) {
 	<a href="/admin/jobs">Company jobs</a>
 }
 
-templ technicianChoice(choices []domain.TechnicianChoice, current *domain.UserID) {
+templ technicianChoice(choices []domain.StaffChoice, current *domain.UserID) {
 	<label for="office-tech">Technician</label>
 	<select id="office-tech" name="assigned_to" required>
 		<option value="">Choose an active technician</option>

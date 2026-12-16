@@ -18,6 +18,7 @@ import (
 var exportTableQueries = []struct{ name, query string }{
 	{"tenant", `SELECT to_jsonb(t) FROM tenants t ORDER BY id`},
 	{"users", `SELECT to_jsonb(t) FROM users t ORDER BY id`},
+	{"manual_contacts", `SELECT to_jsonb(t) FROM manual_contacts t`},
 	{"sites", `SELECT to_jsonb(t)-'create_fingerprint' FROM sites t ORDER BY id`},
 	{"assets", `SELECT to_jsonb(t)-'create_fingerprint' FROM assets t ORDER BY id`},
 	{"equipment_models", `SELECT to_jsonb(t)||jsonb_build_object('manufacturer',m.name) FROM equipment_models t

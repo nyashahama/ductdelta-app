@@ -180,6 +180,19 @@ administrators get invitation and import links. These counts do not verify
 email delivery, manual relevance, phone sync or offline access. Ask the
 technician to check one real reference offline before dispatch.
 
+Each company has one contact for missing manuals. Show that name on the
+office dashboard beside manual gaps and in company setup. Administrators
+can choose an active lead or administrator in their company with
+`POST /admin/setup/manual-owner` (CSRF token, user ID and version).
+Record each change in the audit log. A replay of that change succeeds.
+On a competing edit, show the current owner and require a fresh choice.
+No message is sent.
+
+Until a choice is made, use the earliest active administrator, then the
+earliest active lead, or no contact if neither exists. Use this fallback
+while the saved owner is inactive or ineligible. Keep the saved preference
+until the administrator changes it.
+
 Show 25 units at a time. The missing or partial view includes units with no
 ready manual or with any partially processed manual. Show all visible matching
 families in import precedence order. A lead can link one to a previously

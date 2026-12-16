@@ -359,6 +359,12 @@ type ManualBatchCall struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type ManualContact struct {
+	TenantID pgtype.UUID
+	UserID   pgtype.UUID
+	Version  int32
+}
+
 type Manufacturer struct {
 	ID        pgtype.UUID
 	Name      string

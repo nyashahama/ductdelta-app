@@ -1868,3 +1868,14 @@ ALTER TABLE fix_records ADD COLUMN service_result text
 ALTER TABLE imports
   ADD COLUMN rows_without_serial integer CHECK (rows_without_serial BETWEEN 0 AND 50000),
   ADD COLUMN missing_serial_rows integer[] CHECK (cardinality(missing_serial_rows) <= 8);
+
+-- 00105_manual_contacts.sql
+CREATE TABLE manual_contacts (
+ tenant_id uuid PRIMARY KEY,
+ user_id uuid NOT NULL,
+ version integer NOT NULL DEFAULT 1 CHECK(version > 0),
+ FOREIGN KEY (tenant_id,user_id) REFERENCES users(tenant_id,id) ON DELETE CASCADE
+);
+ALTER TABLE manual_contacts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON manual_contacts USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
+GRANT SELECT, INSERT, UPDATE(user_id,version) ON manual_contacts TO ductdelta_app;

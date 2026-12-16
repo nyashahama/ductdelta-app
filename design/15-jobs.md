@@ -132,12 +132,14 @@ ductdelta-export-<export_id>/
 ├── tables/
 │   ├── tenant.ndjson             1 line (this tenant's metadata)
 │   ├── users.ndjson              active + deactivated users (no token hashes)
+│   ├── manual_contacts.ndjson    company's saved contact for gaps
 │   ├── sites.ndjson
 │   ├── assets.ndjson
 │   ├── equipment_models.ndjson   models this tenant contributed to the catalogue
 │   ├── documents.ndjson
 │   ├── document_models.ndjson
 │   ├── jobs.ndjson
+│   ├── job_reopenings.ndjson     reason and visit type for each reopening
 │   ├── job_follow_ups.ndjson
 │   ├── sessions.ndjson
 │   ├── session_events.ndjson

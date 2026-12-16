@@ -45,6 +45,7 @@ func TestTenantDataHTTP(t *testing.T) {
 	tenant, user, other := uuidText(t, ctx, owner), uuidText(t, ctx, owner), uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO tenants(id,name,time_zone) VALUES ($1,'Synthetic tenant','Africa/Johannesburg'),($2,'Foreign tenant','UTC')`, tenant, other)
 	runSQL(t, ctx, owner, `INSERT INTO users(id,tenant_id,email,name,role) VALUES ($1,$2,'admin@example.test','Synthetic admin','admin')`, user, tenant)
+	runSQL(t, ctx, owner, `INSERT INTO manual_contacts(tenant_id,user_id) VALUES($1,$2)`, tenant, user)
 	runSQL(t, ctx, owner, `INSERT INTO sites(id,tenant_id,name) VALUES(uuidv7(),$1,'Foreign site excluded from export')`, other)
 	tenantID, _ := domain.ParseTenantID(tenant)
 	userID, _ := domain.ParseUserID(user)
@@ -421,6 +422,9 @@ func TestTenantDataHTTP(t *testing.T) {
 		t.Fatal("API and download page must report the SHA-256 of the published compressed archive")
 	}
 	members := tenantArchive(t, archiveBytes, exportID)
+	if !bytes.Contains(members["tables/manual_contacts.ndjson"], []byte(user)) {
+		t.Fatal("admin archive missing manual owner")
+	}
 	if !bytes.Contains(members["tables/job_reopenings.ndjson"], []byte("Correct site paperwork")) {
 		t.Fatal("admin archive missing reopening history")
 	}

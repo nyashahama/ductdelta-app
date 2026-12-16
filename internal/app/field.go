@@ -12,10 +12,12 @@ import (
 
 // FieldRepository persists field work in a tenant-scoped transaction.
 type FieldRepository interface {
+	ManualContact(context.Context, auth.Principal) (domain.ManualContact, error)
+	SetManualContact(context.Context, auth.Principal, domain.UserID, int, string) error
 	OfficeOverview(context.Context, auth.Principal) (domain.OfficeOverview, error)
 	OfficeSetup(context.Context, auth.Principal, domain.AssetID, bool) (domain.OfficeSetup, error)
 	MatchingFamilies(context.Context, auth.Principal, string, string) ([]domain.EquipmentModel, error)
-	ListTechnicians(context.Context, auth.Principal) ([]domain.TechnicianChoice, error)
+	ListTechnicians(context.Context, auth.Principal) ([]domain.StaffChoice, error)
 	FollowUpRepository
 	CreateEquipmentModel(context.Context, auth.Principal, domain.EquipmentModelInput) (domain.EquipmentModel, bool, error)
 	ListEquipmentModels(context.Context, auth.Principal, string) ([]domain.EquipmentModel, error)

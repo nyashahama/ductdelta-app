@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,6 +13,22 @@ func (h fieldHandlers) officeSetup(w http.ResponseWriter, r *http.Request) {
 	if err := requireBackOffice(r); err != nil {
 		WriteProblem(w, r, err)
 		return
+	}
+	status, problem := http.StatusOK, ""
+	if r.Method == http.MethodPost {
+		err := h.saveManualOwner(r)
+		switch {
+		case err == nil:
+			webIdentityRedirect(w, r, "/admin/setup#manual-gaps")
+			return
+		case errors.Is(err, domain.ErrVersionMismatch):
+			status, problem = http.StatusPreconditionFailed, "The manual owner changed. Check the current owner before saving again."
+		case errors.Is(err, domain.ErrNotFound):
+			status, problem = http.StatusUnprocessableEntity, "That person is unavailable. Choose an active lead or administrator."
+		default:
+			WriteProblem(w, r, err)
+			return
+		}
 	}
 	var before domain.AssetID
 	query := r.URL.Query()
@@ -36,7 +53,25 @@ func (h fieldHandlers) officeSetup(w http.ResponseWriter, r *http.Request) {
 		next = "/admin/setup?" + query.Encode() + "#coverage"
 	}
 	csrf := h.creds.CSRF(actor.SessionID.String())
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Company setup", csrf, true, officeChecklist(setup, missing, next, csrf)))
+	renderIdentityHTML(w, r, status, fieldPage("Company setup", csrf, true, officeChecklist(setup, missing, next, csrf, problem)))
+}
+
+func (h fieldHandlers) saveManualOwner(r *http.Request) error {
+	if !isWorkspaceAdmin(r.Context()) {
+		return domain.ErrForbidden
+	}
+	if err := r.ParseForm(); err != nil {
+		return identityBodyError(err)
+	}
+	id, err := domain.ParseUserID(r.PostForm.Get("user_id"))
+	if err != nil {
+		return err
+	}
+	version, err := strconv.ParseInt(r.PostForm.Get("version"), 10, 32)
+	if err != nil || version < 0 {
+		return domain.ErrBadRequest
+	}
+	return h.service.SetManualContact(r.Context(), fieldActor(r), id, int(version), requestID(r.Context()))
 }
 
 func (h fieldHandlers) linkSetupUnit(w http.ResponseWriter, r *http.Request) {

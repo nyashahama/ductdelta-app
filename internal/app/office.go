@@ -7,7 +7,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
-func (f *Field) Technicians(ctx context.Context, actor auth.Principal) ([]domain.TechnicianChoice, error) {
+func (f *Field) Technicians(ctx context.Context, actor auth.Principal) ([]domain.StaffChoice, error) {
 	if err := requireFieldLead(actor); err != nil {
 		return nil, err
 	}
@@ -36,4 +36,21 @@ func (f *Field) OfficeOverview(ctx context.Context, actor auth.Principal) (domai
 		return domain.OfficeOverview{}, err
 	}
 	return f.repo.OfficeOverview(ctx, actor)
+}
+
+func (f *Field) ManualContact(ctx context.Context, actor auth.Principal) (domain.ManualContact, error) {
+	if err := auth.Require(actor, auth.SearchLibrary, auth.Resource{TenantID: actor.TenantID}); err != nil {
+		return domain.ManualContact{}, err
+	}
+	return f.repo.ManualContact(ctx, actor)
+}
+
+func (f *Field) SetManualContact(ctx context.Context, actor auth.Principal, user domain.UserID, version int, requestID string) error {
+	if err := auth.Require(actor, auth.ManageUsers, auth.Resource{TenantID: actor.TenantID}); err != nil {
+		return err
+	}
+	if user.IsZero() || version < 0 {
+		return domain.ErrValidation
+	}
+	return f.repo.SetManualContact(ctx, actor, user, version, requestID)
 }

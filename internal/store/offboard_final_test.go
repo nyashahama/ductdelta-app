@@ -58,6 +58,7 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
  VALUES($1,$2,1,'awaiting_part','Still down','Get fan',$3,current_date,$3)`, key, workOrder, user)
 	lead, visit := uuidText(t, ctx, owner), uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO users(id,tenant_id,name,email,role) VALUES($1,$2,'Synthetic lead','lead-purge@example.test','lead')`, lead, key)
+	runSQL(t, ctx, owner, `INSERT INTO manual_contacts(tenant_id,user_id) VALUES($1,$2)`, key, lead)
 	runSQL(t, ctx, owner, `INSERT INTO sessions(id,tenant_id,job_id,started_by) VALUES($1,$2,$3,$4)`, visit, key, workOrder, user)
 	runSQL(t, ctx, owner, `INSERT INTO lead_requests(id,tenant_id,session_id,requested_by,recipient_id,question)
     VALUES(uuidv7(),$1,$2,$3,$4,'Confirm reading')`, key, visit, user, lead)

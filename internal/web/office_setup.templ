@@ -5,7 +5,7 @@ import (
 	"strconv"
 )
 
-templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf string) {
+templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf, problem string) {
 	<p>Start with one equipment family and one real work order. Check the technician’s phone before dispatch.</p>
 	<ol class="records">
 		<li>
@@ -21,12 +21,41 @@ templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf string)
 		<li>
 			<h2>2. Prepare one manual</h2>
 			<p>Ready manuals · { strconv.Itoa(setup.Manuals) }<br/>Manuals with page gaps · { strconv.Itoa(setup.Partial) }</p>
-			<p>Ask your lead to check the model number, manual revision and missing pages. A ready document may still be the wrong revision.</p>
+			<p>Check the model number, manual revision and missing pages with the manual owner.</p>
 			<nav aria-label="Manual setup">
 				<a href="/admin/models">Check model families</a>
 				<a href="/admin/documents/new">Upload a manual</a>
 				<a href="/admin/documents">Review pages</a>
 			</nav>
+			<div id="manual-gaps">
+				if problem!="" {
+					<p role="alert">{ problem }</p>
+				}
+				if setup.Contact.Name!="" {
+					<h3>Manual owner · { setup.Contact.Name }</h3>
+					if setup.Contact.Automatic {
+						if setup.Contact.Version==0 {
+							<p>This is the default contact until an administrator chooses an owner.</p>
+						} else {
+							<p>The saved owner is unavailable. This is the backup contact until the owner returns or an administrator chooses someone else.</p>
+						}
+					}
+				}
+				if isWorkspaceAdmin(ctx) && len(setup.Contacts)>0 {
+					<form method="post" action="/admin/setup/manual-owner#manual-gaps">
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<input type="hidden" name="version" value={ strconv.Itoa(setup.Contact.Version) }/>
+						<label for="manual-owner">Responsible for missing manuals</label>
+						<select id="manual-owner" name="user_id" required>
+							for _,choice := range setup.Contacts {
+								<option value={ choice.ID.String() } selected?={ choice.ID==setup.Contact.ID }>{ choice.Name+" · "+choice.Email }</option>
+							}
+						</select>
+						<p>Technicians will see the name. Tell the owner directly. Saving sends no message.</p>
+						<button type="submit">Save manual owner</button>
+					</form>
+				}
+			</div>
 		</li>
 		<li>
 			<h2>3. Match units to manuals</h2>

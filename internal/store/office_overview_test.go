@@ -17,6 +17,9 @@ func TestOfficeOverviewTracksAssignedQuestionsAndOpenWork(t *testing.T) {
 	}
 	expect := func(actor auth.Principal, want domain.OfficeOverview) {
 		t.Helper()
+		if actor.TenantID == f.lead.TenantID {
+			want.Contact = domain.ManualContact{ID: f.lead.UserID, Name: "Synthetic user", Role: "lead", Automatic: true}
+		}
 		if got, err := f.app.OfficeOverview(ctx, actor); err != nil || got != want {
 			t.Fatalf("office totals: %+v, want %+v: %v", got, want, err)
 		}
