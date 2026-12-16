@@ -225,8 +225,10 @@ function DataLayer({ children, onFailure, refusals, store }: LayerProps & { stor
       // a reassignment or another editor's save while the app was away.
       void queryClient.refetchQueries({
         type: 'active', fetchStatus: 'fetching',
-        predicate: ({ queryKey, state }) => !!state.data && queryKey.length === 2
-          && (queryKey[0] === 'jobs' || queryKey[0] === 'fix-record'),
+        predicate: ({ queryKey, state }) => !!state.data && (
+          (queryKey.length === 2 && (queryKey[0] === 'jobs' || queryKey[0] === 'fix-record')) ||
+          (queryKey[0] === 'follow-up' && queryKey[2] === userId)
+        ),
       });
     });
     const unsubscribe = subscribeNetwork((online) => {

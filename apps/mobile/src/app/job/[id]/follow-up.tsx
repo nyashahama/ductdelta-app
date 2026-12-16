@@ -54,18 +54,20 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
-  const state = online && !plan.isError && writable ? plan.data : undefined;
+  // A warm query can still contain a promise the office has replaced.
+  const checking = online && writable && (plan.isPending || plan.fetchStatus !== 'idle');
+  const state = online && !checking && !plan.isError && writable ? plan.data : undefined;
   const current = state?.pending;
   const job = state?.job ?? view?.job;
   const unavailable = !writable || recordUnavailable(plan.error);
   if (!draft && !view) return blocked;
-  if (!draft && online && writable && plan.isPending) return <Loading label="Checking follow-up" />;
+  if (!draft && checking) return <Loading label="Checking follow-up" />;
   const form = draft ?? (job && initialPlan(job, current));
   if (!form) return blocked;
   const { input } = form;
   const stale = !!job && (form.version !== job.version || form.asset !== (job.asset_id ?? null));
   const compare = !!current && !!draft && !editing && !stale;
-  const readOnly = unavailable || stale || compare;
+  const readOnly = unavailable || stale || compare || (checking && !!plan.data?.pending && !editing);
   const locked = readOnly || busy;
   const showPlan = current && (stale || !editing);
   const owner = state?.owners.find(person => person.id === input.owner_id);
@@ -125,6 +127,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
       {showPlan ? null : <Text variant="callout" tone="secondary">Keep the job open. Describe the work in plain language for the customer.</Text>}
       {unavailable ? <Banner tone="danger">Check the assignment, job status and unsent changes before editing.</Banner>
         : !online ? <Banner tone="offline">Draft only. Reconnect to check the plan and save to the office.</Banner>
+        : checking ? <Text tone="secondary" accessibilityLiveRegion="polite">Checking the office plan and owner…</Text>
         : plan.isError ? <Banner tone="danger">{describeError(plan.error)}</Banner> : null}
       {showPlan && current ? <>
         <SectionHeader title="Current plan" />
@@ -155,7 +158,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
           {state ? state.owners.map(person => (
             <Button key={person.id} label={person.name} selected={person.id === input.owner_id} disabled={locked}
               variant={person.id === input.owner_id ? 'primary' : 'ghost'} onPress={() => edit({ owner_id: person.id })} />
-          )) : <Text tone="secondary">Check the owner when connected.</Text>}
+          )) : !online ? <Text tone="secondary">Check the owner when connected.</Text> : null}
           <TextField label="Next customer update by" placeholder="YYYY-MM-DD" hint="Company time · enter 8 digits, year first"
             inputMode="numeric" value={input.update_by} maxLength={10} editable={!locked}
             error={input.update_by.length === 10 && !validDate ? 'Enter a real date in YYYY-MM-DD format.' : null}
@@ -170,7 +173,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
         {error ? <Banner tone="danger">{error}</Banner> : null}
         {compare ? <Button label="Continue editing draft" variant="secondary" disabled={busy} onPress={() => setEditing(true)} /> : null}
         {state && !readOnly ? <Button label="Save follow-up" size="large" loading={busy}
-          disabled={!ready || !draft || plan.isFetching || storage !== 'saved'} onPress={() => void finish(true)} /> : null}
+          disabled={!ready || !draft || storage !== 'saved'} onPress={() => void finish(true)} /> : null}
         {editing && !draft && current ? <Button label="Cancel edit" variant="quiet" onPress={() => setEditing(false)} /> : null}
         {draft ? discarding ? <>
           <Button label="Confirm discard" variant="danger" disabled={busy} onPress={() => void finish(false)} />

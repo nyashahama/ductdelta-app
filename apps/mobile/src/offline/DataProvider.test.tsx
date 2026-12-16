@@ -173,11 +173,14 @@ it('does not refresh unrelated units or jobs for a unit waiting to be linked', (
   expect(client.getQueryState(['job', 'other'])?.isInvalidated).toBe(false);
 });
 
-it.each([['fix-record', 'repair'], ['jobs', 'me']])('rechecks %s on return even when a read from before the switch is still pending', async (kind, id) => {
+it.each([
+  ['fix-record', 'repair'],
+  ['jobs', 'me'],
+  ['follow-up', 'job', 'tech'],
+])('rechecks %s on return even when a read from before the switch is still pending', async (...queryKey) => {
   mockDb = nodeDatabase();
   await prepare(mockDb);
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
-  const queryKey = [kind, id];
   const changed = { version: 2 };
   const old = { version: 1 };
   let finish!: (value: typeof old) => void;

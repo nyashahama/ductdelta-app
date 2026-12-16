@@ -2008,10 +2008,15 @@ YYYY-MM-DD date. Keep incomplete input in the local draft and prevent
 submission of impossible dates. The server checks whether the date has
 already passed in company time.
 
-Show the current owner and customer update first. Copying never sends an
-update. Keep the result beside the copy button and make the text selectable
-when copying fails. Require **Edit follow-up** to change a saved plan. If the
-job changed, show the current plan beside the unsent draft before discard.
+Show the current owner and customer update first. While the phone checks
+the office plan, identify the check and keep any previous customer promise
+out of view. Do not offer to copy or replace it until the check succeeds.
+Keep local drafts available. On return to the app, supersede an outstanding
+refresh of a saved plan. The office may have changed it in the meantime.
+Copying never sends an update. Keep the result beside the copy button
+and make the text selectable when copying fails. Require **Edit follow-up**
+to change a saved plan. If the job changed, show the current plan beside
+the unsent draft before discard.
 Even when the job version matches, show the office plan before a restored
 or offline draft can replace it. Require a separate choice to continue
 editing. Compare using the selected result, owner, date and unsent text.

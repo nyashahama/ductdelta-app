@@ -329,8 +329,37 @@ def follow_up(tech, dispatcher, job):
     tech.get_by_role("button", name="Confirm discard", exact=True).click()
     expect(tech.get_by_role("button", name="Edit follow-up", exact=True)).to_be_visible()
     assert exported(dispatcher, job)["next_action"] == action
+    changed_commitment(tech, dispatcher, job, action)
     tech.go_back()
     print("Open visit, named follow-up, customer copy and office export agree", flush=True)
+
+
+def changed_commitment(tech, dispatcher, job, action):
+    path = base + "/v1/jobs/" + job + "/follow-up"
+    dispatcher.goto(base + "/admin/follow-ups/" + job)
+    expect(dispatcher.locator("#next-action")).to_have_value(action)
+    held = []
+    tech.route(path, lambda route: held.append(route), times=1)
+    with tech.expect_request(path, timeout=7000):
+        tech.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
+    copy = tech.get_by_role("button", name="Copy customer update", exact=True)
+    expect(copy).to_have_count(0, timeout=2300)
+    expect(tech.get_by_text(action, exact=False)).to_have_count(0, timeout=2300)
+    previous = held[0].fetch().json()
+    assert previous["pending"]["next_action"] == action
+    updated = "Call to confirm delivery before coming back."
+    dispatcher.locator("#next-action").fill(updated)
+    dispatcher.get_by_role("button", name="Save follow-up", exact=True).click()
+    expect(dispatcher.locator("#customer-summary")).to_contain_text(updated)
+    with tech.expect_response(path, timeout=9000):
+        tech.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
+    held[0].fulfill(json=previous)
+    copy.click()
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
+    message = tech.evaluate("navigator.clipboard.readText()")
+    assert updated in message and action not in message, message
+    expect(dispatcher.locator("#customer-summary")).to_have_text(message)
+    capture(tech, "updated-promise")
 
 
 def complete_return(tech, dispatcher, job):

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ApiError, ContractError, describeError } from '@/api/errors';
 import { Cache } from '@/offline/cache';
@@ -75,7 +75,7 @@ it('presents the saved update first, shows copy failure inline and opens editing
 
 it('retains changed-job drafts for comparison and requires confirmation before discard', async () => {
   await openPlan(6);
-  expect(screen.getByText('Order motor')).toBeTruthy();
+  expect(await screen.findByText('Order motor')).toBeTruthy();
   expect(screen.getByText('Owner · Alex')).toBeTruthy();
   expect(screen.getByText('Next update · 2030-02-01')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Waiting for approval' })).toBeNull();
@@ -135,11 +135,47 @@ it('does not nominate the technician as the owner of an unseen plan offline', as
   }
 });
 
+it('keeps an online draft editable while waiting for the owner and never sends it automatically', async () => {
+  let release!: (value: unknown) => void;
+  mockGet.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  await openPlan(5);
+  expect(screen.queryByText('Check the owner when connected.')).toBeNull();
+  expect(screen.getByText('Checking the office plan and owner…')).toBeTruthy();
+  expect(screen.queryByText('Save follow-up')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Next action'), 'Confirm delivery');
+  await waitFor(async () => expect((await readPlan(mockStore, 'me', 'job'))?.input.next_action).toBe('Confirm delivery'));
+  await act(async () => { release({ job: mockJob, pending: null, owners: [{ id: 'me', name: 'Alex' }] }); });
+  expect(await screen.findByRole('button', { name: 'Save follow-up' })).toBeEnabled();
+  expect(screen.getByDisplayValue('Confirm delivery')).toBeTruthy();
+  expect(mockPost).not.toHaveBeenCalled();
+});
+
+it('withholds the previous customer promise and editing until the office plan is checked', async () => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const pending = { ...draft.input, job_id: 'job', owner_name: 'Alex', owner_active: true };
+  const plan = { job: mockJob, pending, owners: [{ id: 'me', name: 'Alex' }] };
+  client.setQueryData(['follow-up', 'job', 'me'], plan);
+  let release!: (value: unknown) => void;
+  mockGet.mockReset().mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  await render(<QueryClientProvider client={client}><FollowUp /></QueryClientProvider>);
+  await waitFor(() => expect(mockGet).toHaveBeenCalled());
+  expect(screen.queryByText('Copy customer update')).toBeNull();
+  expect(screen.queryByText('Edit follow-up')).toBeNull();
+  expect(screen.queryByText(/Order motor/)).toBeNull();
+  await act(async () => {
+    release({ ...plan, job: { ...mockJob, version: 6 }, pending: { ...pending, next_action: 'Confirm delivery' } });
+  });
+  expect(await screen.findByText(/Confirm delivery/)).toBeTruthy();
+  expect(screen.getByText('Copy customer update')).toBeTruthy();
+});
+
 it.each([{ id: 'elsewhere', version: 6 }, { version: 5 }, { asset_id: 'different', version: 6 }])(
   'retains the local plan if a save receipt cannot establish the change %j', async change => {
     await openPlan(5);
     mockPost.mockResolvedValueOnce({ ...mockJob, ...change });
-    await fireEvent.press(screen.getByText('Save follow-up'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save follow-up' }));
     await screen.findByText(describeError(new ContractError('test', 'invalid')));
     expect(await readPlan(mockStore, 'me', 'job')).toEqual(draft);
   });
@@ -163,7 +199,7 @@ it('retries the same confirmed plan after a failed response, then removes its lo
   await openPlan(5);
   mockPost.mockRejectedValueOnce(new ApiError(503, null)).mockResolvedValueOnce({ ...mockJob, version: 6 });
   expect(mockPost).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByText('Save follow-up'));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Save follow-up' }));
   await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
   expect(await readPlan(mockStore, 'me', 'job')).toEqual(draft);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save follow-up' })).toBeEnabled());
@@ -175,6 +211,7 @@ it('retries the same confirmed plan after a failed response, then removes its lo
 
 it('keeps impossible customer dates in a draft and accepts a real date entered on a number pad', async () => {
   await openPlan(5);
+  await screen.findByRole('button', { name: 'Save follow-up' });
   const field = screen.getByLabelText('Next customer update by');
   const save = () => screen.getByRole('button', { name: 'Save follow-up' });
   await fireEvent.changeText(field, '2031-02-29');
@@ -228,6 +265,24 @@ it('finds a saved follow-up on the job after an offline restart and refreshes wh
     mockOnline = true;
     mockFocused = true;
   }
+});
+
+it('does not announce a cached follow-up deadline on the job until the office confirms it', async () => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const pending = { ...draft.input, job_id: 'job', owner_name: 'Alex', owner_active: true };
+  client.setQueryData(['follow-up', 'job', 'me'], { job: mockJob, pending, owners: [] });
+  let release!: (value: unknown) => void;
+  mockGet.mockReset().mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  await render(<QueryClientProvider client={client}><FollowUpLink id="job" /></QueryClientProvider>);
+  await waitFor(() => expect(mockGet).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: /2030-02-01/ })).toBeNull();
+  await screen.findByRole('button', { name: /Checking the office plan/ });
+  await act(async () => {
+    release({ job: mockJob, pending: { ...pending, update_by: '2030-02-06' }, owners: [] });
+  });
+  await screen.findByRole('button', { name: /Visit follow-up.*Alex.*2030-02-06/ });
 });
 
 it('announces the unsent edit separately from the current owner and next update', async () => {
