@@ -827,6 +827,34 @@ def review_report(page, context, job_id, token):
         check_job_identity(page)
 
 
+def check_refused_headers(page, context):
+    step("remove the customer name and record actions on a live access refusal")
+    visit, asset = day["diagnose_job"], day["asset"]
+    job = f"/job/{visit}"
+    for screen, path, name, action in [
+        (job, f"/jobs/{visit}", "Harbor View Dental", "Manage job"),
+        (job + "/start", f"/jobs/{visit}", "Harbor View Dental", None),
+        (f"/asset/{asset}", f"/assets/{asset}", "AR-48TC", "Service history"),
+    ]:
+        url = f"{base}/v1{path}"
+        page.goto(base + screen)
+        detail = page.get_by_text(name, exact=True).filter(visible=True)
+        expect(detail.first).to_be_visible(timeout=WAIT)
+        if action:
+            button = page.get_by_role("button", name=action, exact=True)
+            expect(button.first).to_be_visible(timeout=WAIT)
+        context.set_offline(True)
+        page.route(url, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
+        with page.expect_response(url, timeout=WAIT) as denied:
+            context.set_offline(False)
+        assert denied.value.status == 403
+        expect(page.get_by_test_id("record-unavailable")).to_be_visible(timeout=WAIT)
+        page.unroute(url)
+        expect(detail).to_have_count(0)
+        if action:
+            expect(button).to_have_count(0)
+
+
 def check_day_identity(page):
     row = page.get_by_test_id(f"job-{day['diagnose_job']}")
     expect(row).to_contain_text("Harbor View Dental", timeout=WAIT)
@@ -1464,7 +1492,14 @@ def review_reopened_report(page, context, dispatcher):
     page.get_by_test_id("attention-discard").click()
     page.get_by_test_id("confirm-discard").click()
     expect(page.get_by_text("Nothing to review")).to_be_visible(timeout=WAIT)
-    page.goto(f"{base}/job/{job_id}/close")
+    page.goto(f"{base}/job/{job_id}")
+    previous = page.get_by_role("button", name=re.compile("^Earlier repair report,"))
+    previous.click(timeout=WAIT)
+    expect(page.get_by_text("Earlier visit", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Secured cover", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Copy customer update", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Back to job", exact=True).click()
+    page.get_by_role("button", name="Close without diagnosis", exact=True).click()
     expect(page.get_by_test_id("fix-action")).to_have_value("", timeout=WAIT)
     page.get_by_test_id("fix-root-cause").fill("Loose mount")
     page.get_by_test_id("fix-action").fill("Secured bracket on return visit")
@@ -1482,13 +1517,46 @@ def review_reopened_report(page, context, dispatcher):
     assert "unable to verify service" in update and "Secured bracket on return visit" in update
     assert "Site shut" not in update and "working when we checked" not in update
     shot(page, "20fc-return-visit")
-    page.goto(f"{base}/fix/{first_id}")
+    page.get_by_role("button", name="View fix record", exact=True).click()
+    expect(previous).to_contain_text("Report 1 of 2", timeout=WAIT)
+    previous.scroll_into_view_if_needed()
+    shot(page, "20fc-earlier-link")
+    previous.click()
+    expect(page).to_have_url(re.compile(f"/fix/{first_id}([?]|$)"))
     expect(page.get_by_text("Earlier visit", exact=True)).to_be_visible(timeout=WAIT)
-    expect(page.get_by_test_id("copy-fsm")).to_be_enabled()
+    office = page.get_by_role("button", name="Copy office notes", exact=True)
+    expect(office).to_be_enabled()
     expect(page.get_by_text("Secured cover", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Copy customer update", exact=True)).to_have_count(0)
     assert page.evaluate("navigator.clipboard.readText()") == update
     shot(page, "20fc-prior-visit")
+    page.get_by_role("button", name="Back to report", exact=True).click()
+    expect(page.get_by_text("Secured bracket on return visit", exact=True).filter(visible=True)).to_be_visible()
+    context.set_offline(True)
+    previous.click(timeout=WAIT)
+    expect(page.get_by_text("Secured cover", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Earlier visit", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Copy customer update", exact=True)).to_have_count(0)
+    shot(page, "20fc-offline-prior")
+    refused = f"{base}/v1/fix-records/{first_id}"
+    page.route(refused, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
+    context.set_offline(False)
+    expect(page.get_by_test_id("record-unavailable")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Secured cover", exact=True)).to_have_count(0)
+    expect(office).to_have_count(0)
+    page.unroute(refused)
+    shot(page, "20fc-prior-withdrawn")
+    expect(page.get_by_text("AR-48TC", exact=True).filter(visible=True)).to_have_count(0)
+    context.set_offline(True)
+    page.go_back()
+    reconnect = page.get_by_text("Reconnect to open this report", exact=True).filter(visible=True)
+    expect(reconnect).to_be_visible(timeout=WAIT)
+    expect(previous).to_have_count(0)
+    context.set_offline(False)
+    page.goto(f"{base}/fix/{first_id}?earlierJob={job_id}&earlierUnit={job_id}")
+    expect(page.get_by_test_id("record-unavailable")).to_contain_text("does not match the selected job and unit", timeout=WAIT)
+    expect(office).to_have_count(0)
+    expect(page.get_by_text("Secured cover", exact=True)).to_have_count(0)
 
 
 def review_immediate_refusal(page, token, job, replacement):
@@ -2702,6 +2770,7 @@ def field_day(page, context):
     page.get_by_role("button", name="Return to workday", exact=True).click(timeout=5000)
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
+    check_refused_headers(page, context)
     step("keep a visit private offline after the server withdraws access")
     visit = day['diagnose_job']
     url = f"{base}/job/{visit}"

@@ -8,6 +8,7 @@ import { uuidv7 } from '@/api/ids';
 import { UnitConflictReview } from '@/features/assets/UnitConflictReview';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
+import { EarlierReports } from '@/features/fix/EarlierReports';
 import { UnlinkedRepair } from '@/features/fix/RepairDraft';
 import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SiteAddress } from '@/features/assets/SiteAddress';
@@ -64,7 +65,14 @@ export default function JobDetailScreen() {
   useEffect(() => {
     if (historicFix) router.replace({ pathname: '/fix/[id]', params: { id: historicFix, fromHistory: 'true' } });
   }, [historicFix]);
-  if (!view) return blocked;
+  if (!view) {
+    return (
+      <>
+        <Stack.Screen options={{ title: commonText.jobDetails, headerRight: undefined }} />
+        {blocked}
+      </>
+    );
+  }
 
   const { job, pendingAsset } = view;
   const { open } = actions;
@@ -340,7 +348,10 @@ export default function JobDetailScreen() {
         {open && job.assigned_to && !view.local && !pendingAsset ? <FollowUpLink id={id} /> : null}
 
         {actions.mine && !pendingAsset && !ending && (open || job.status === 'closed') ? (
-          <EarlierVisitLogs job={job} exclude={ended ? visitId : undefined} />
+          <>
+            <EarlierReports job={job} saved={saved} />
+            <EarlierVisitLogs job={job} exclude={ended ? visitId : undefined} />
+          </>
         ) : null}
 
         {open && activeSession && !missingStep && repairs?.job[id] ? (

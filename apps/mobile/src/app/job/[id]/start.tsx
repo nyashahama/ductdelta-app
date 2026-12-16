@@ -121,7 +121,14 @@ export default function StartDiagnosis() {
     exit.repeat();
   }
 
-  if (!view) return blocked;
+  if (!view) {
+    return (
+      <>
+        <Stack.Screen options={{ title: commonText.startDiagnosis }} />
+        {blocked}
+      </>
+    );
+  }
   const job = view.job;
   if (unitChanged) {
     if (conflict === 'voice' && query.isFetching) return <Loading label={jobText.checkingVisit} />;

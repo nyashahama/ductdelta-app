@@ -31,30 +31,45 @@ import { useWorkTime } from '@/ui/useWorkTime';
 
 export default function FixRecordScreen() {
   const { calendarDate, relativeTimeInSentence } = useWorkTime();
-  const { id, view, fromHistory, fromUnit } = useLocalSearchParams<{
+  const { id, view, fromHistory, fromUnit, fromReport, earlierJob, earlierUnit } = useLocalSearchParams<{
     id: string; view?: 'edit' | 'transcript'; fromHistory?: string; fromUnit?: 'summary' | 'history';
+    fromReport?: string; earlierJob?: string; earlierUnit?: string;
   }>();
   const { user, tenant } = useSignedIn();
   const online = useOnline();
   const record = useFixRecord(id);
-  const handoff = useRepairHandoff(record.data);
-  const canEdit = useCanEditFix(record.data, user);
-  const asset = useAsset(record.data?.asset_id);
-  const session = useSessionQuery(record.data?.session_id ?? undefined);
+  const earlierLink = !!(earlierJob || earlierUnit);
+  const data = record.data;
+  const mismatch = data && (data.id !== id ||
+    (earlierLink && (data.job_id !== earlierJob || data.asset_id !== earlierUnit)));
+  const fix = mismatch || recordUnavailable(record.error) ? undefined : data;
+  const handoff = useRepairHandoff(fix);
+  const canEdit = useCanEditFix(fix, user);
+  const asset = useAsset(fix?.asset_id);
+  const session = useSessionQuery(fix?.session_id ?? undefined);
 
-  if (record.isPending && (!record.data || view === 'edit')) return <Loading label={repairText.loadingFix} />;
-  if (!record.data || recordUnavailable(record.error)) {
-    return <RecordUnavailable title={repairText.unavailable} error={record.error} retry={() => void record.refetch()} />;
+  if (record.isPending && (!fix || view === 'edit')) return <Loading label={repairText.loadingFix} />;
+  if (!fix) {
+    return (
+      <>
+        <Stack.Screen options={{ title: commonText.fixRecord }} />
+        <RecordUnavailable title={repairText.unavailable} error={record.error}
+          message={mismatch ? repairText.reportMismatch : undefined} retry={() => void record.refetch()} />
+      </>
+    );
   }
-
-  const fix = record.data;
+  // A cached report can predate the reopening that retired it.
+  const earlier = earlierLink || fix.current_for_job === false;
+  const backToReport = fromReport === 'true' && router.canGoBack();
   function viewRepair() {
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/fix/[id]', params: { id } });
   }
 
-  function returnToVisit() {
-    if (fromUnit) {
+  const returnToVisit = () => {
+    if (backToReport) {
+      router.back();
+    } else if (fromUnit) {
       if (router.canGoBack()) router.back();
       else router.replace({ pathname: '/asset/[id]', params: { id: fix.asset_id, view: fromUnit } });
     } else if (fromHistory === 'true') {
@@ -63,7 +78,7 @@ export default function FixRecordScreen() {
     } else {
       router.dismissTo({ pathname: '/job/[id]', params: { id: fix.job_id } });
     }
-  }
+  };
   const equipment = !recordUnavailable(asset.error) && asset.data?.id === fix.asset_id ? asset.data : undefined;
   const unit = equipmentName(equipment);
   const header = equipment?.model_text || unit || commonText.repairReport;
@@ -142,6 +157,10 @@ export default function FixRecordScreen() {
   }
 
   const summary = serviceSummary(fix);
+  let backLabel: string = commonText.backToJob;
+  if (backToReport) backLabel = repairText.backToReport;
+  else if (fromUnit === 'summary') backLabel = commonText.backToUnit;
+  else if (fromUnit === 'history' || fromHistory === 'true') backLabel = commonText.backToHistory;
   return (
     <>
       <ServiceSummary {...handoff} site={equipment?.site_name} unit={unit} />
@@ -150,12 +169,11 @@ export default function FixRecordScreen() {
         <>
           {handoff.notice ? <Text variant="smallStrong" tone="unverified" accessibilityLiveRegion="polite">{handoff.notice}</Text> : null}
           <Button label={repairText.copySummary} iconRight="content-copy" size="large" block disabled={handoff.checking} onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
-          <Button label={fromUnit === 'summary' ? commonText.backToUnit : fromUnit === 'history' || fromHistory === 'true' ? commonText.backToHistory : commonText.backToJob}
-            variant="quiet" block onPress={returnToVisit} />
+          <Button label={backLabel} variant="quiet" block onPress={returnToVisit} />
         </>
       }>
         {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{commonText.showSaved(relativeTimeInSentence(fix._offline.savedAt))}</Banner> : null}
-        {fix.current_for_job === false ? <Banner tone="info" title={repairText.earlierVisit}>{repairText.checkJob}</Banner> : null}
+        {earlier ? <Banner tone="info" title={repairText.earlierVisit}>{repairText.checkJob}</Banner> : null}
         <View style={styles.head}>
           <Tag label={outcome.label} tone={fix.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} />
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
@@ -181,7 +199,7 @@ export default function FixRecordScreen() {
             permitted={equipment?.history.find(item => item.job_id === fix.job_id)?.can_open_job} />
         ) : null}
         {online && !record.isFetching && !record.isRefetchError && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title={repairText.edit} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
-        {handoff.showCustomer && !record.isFetching && !record.isRefetchError && !fix._offline ? (
+        {!earlier && handoff.showCustomer && !record.isFetching && !record.isRefetchError && !fix._offline ? (
           <CustomerUpdate key={fix.version} text={customerRepair(fix)} verify={handoff.verify} guard={handoff} />
         ) : null}
         <SectionHeader title={repairText.serviceSummary} />

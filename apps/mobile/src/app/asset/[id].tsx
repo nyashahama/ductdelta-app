@@ -102,7 +102,12 @@ export default function AssetScreen() {
   }, [dateTime, entries, full]);
   if (asset.isPending && !asset.data) return <Loading label={assetText.loading} />;
   if (!asset.data || recordUnavailable(asset.error)) {
-    return <RecordUnavailable title={assetText.missing} error={asset.error} retry={() => void asset.refetch()} />;
+    return (
+      <>
+        <Stack.Screen options={{ title: commonText.unit, headerRight: undefined }} />
+        <RecordUnavailable title={assetText.missing} error={asset.error} retry={() => void asset.refetch()} />
+      </>
+    );
   }
   const unit = asset.data;
   const backLabel = full && (!canGoBack || fromVisit !== 'true') ? commonText.backToUnit

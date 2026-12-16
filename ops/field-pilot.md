@@ -94,7 +94,11 @@ the close date and any original resolution notes.
    templates and customer messages.
 6. Reopen the test order for the same fault. Check that the earlier
    repair remains in history and the export no longer presents it as
-   current. Review an unrelated return, a planned visit and a paperwork
+   current. On the phone, open **Earlier repair report** from the job.
+   Finish the return visit. Open the new report and follow the same link
+   back to the first repair. Only the new report should offer a customer
+   update. Check that the new export shows two reports and the latest
+   work. Review an unrelated return, a planned visit and a paperwork
    correction separately. A review alone does not prove a repair held.
 
 

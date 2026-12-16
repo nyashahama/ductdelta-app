@@ -976,6 +976,9 @@ unavailable, allow a retry. After an access refusal, keep that list or
 search filter hidden for the rest of this signed-in session until a fresh
 response allows it. Keep it hidden while offline and during retries.
 Do not store search terms on disk or erase unrelated saved work.
+If an open job, diagnosis setup, unit or report becomes unavailable,
+clear the customer and equipment details from the navigation bar and
+remove its record actions along with the body of the screen.
 Give each loading indicator one accessible name for the pending action.
 Keep progress in the heading so the same first match stays under the
 technician's finger as saved results give way to live results.
@@ -1125,6 +1128,19 @@ Identify the unit and work order when writing the repair. Give the full
 serial its own line when known. Keep the original unit on the receipt
 through reconnect. When reading or editing a completed report or viewing
 its transcript, use only the unit on that record if still accessible.
+On a job with a return visit, let the assigned technician open earlier
+repair reports from job details and from the newer report. A reopened job
+has no current repair. Include the last report among its earlier reports.
+Number confirmed reports from the first visit and show the newest first.
+Open a single earlier report directly. For several, expand a list and
+load only the selection. Back returns to the report or job it came from.
+
+Use the job's ordered report IDs and verify the original unit and job
+when opening the report. Withhold the links on refusal, reassignment or
+an inconsistent list. Offline, offer only reports saved for this job and
+unit. Explain when to reconnect. An earlier report stays labelled as
+such and has no customer copy action, even if it was saved before reopening.
+
 Offer the assigned technician earlier visit logs from the completed report
 when the matching job still includes that report on that unit. Only include
 diagnoses that ended by the report time. A refusal in service history
