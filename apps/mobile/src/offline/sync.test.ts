@@ -630,6 +630,63 @@ describe('SyncEngine', () => {
     expect(e.snapshot()).toMatchObject({ phase: 'idle', pending: 0, lastError: null });
   });
 
+  it('sends new work during a transcription outage without retrying the recording early', async () => {
+    const { outbox } = await setup();
+    const path = '/v1/sessions/session/events';
+    const voice = mutation({ path, body: { kind: 'audio', payload: { key: 'stored' } } });
+    let now = 10_000;
+    let ready = false;
+    const t = transport(m => m.id === voice.id && !ready
+      ? { id: m.id, status: 503, problem: { code: 'degraded', degraded_features: ['typed_input'] } }
+      : { id: m.id, status: 200, body: m.body });
+    const { e, timers, applied } = engine(outbox, t, { value: true }, () => now);
+    await outbox.enqueue(voice);
+    await e.trigger('online');
+    now += 300;
+    const reading = mutation({ path, resourceId: voice.resourceId, body: { kind: 'reading', payload: { for_card_seq: 2 } } });
+    await expect(e.submit(reading)).resolves.toMatchObject({ state: 'applied' });
+    await e.trigger('enqueue');
+    expect(t.batches.map(batch => batch.map(row => row.id))).toEqual([[voice.id], [reading.id]]);
+    expect(e.snapshot()).toMatchObject({ pending: 1, phase: 'backoff', nextAttemptAt: 11_000 });
+    expect(timers.map(timer => timer.delay)).toEqual([700]);
+    ready = true;
+    now += 700;
+    timers.shift()!.task();
+    await e.trigger('enqueue');
+    expect(applied).toEqual([reading.id, voice.id]);
+    expect(e.snapshot()).toMatchObject({ pending: 0, phase: 'idle' });
+  });
+
+  it('keeps draining an offline queue even when the first 25 recordings are awaiting speech', async () => {
+    const { outbox } = await setup();
+    const path = '/v1/sessions/session/events';
+    for (let i = 0; i < 25; i++) {
+      await outbox.enqueue(mutation({ path, body: { kind: 'audio', payload: { key: 'clip-' + i } } }));
+    }
+    const job = mutation();
+    await outbox.enqueue(job);
+    const t = transport(m => m.id === job.id
+      ? { id: m.id, status: 201, body: m.body }
+      : { id: m.id, status: 503, problem: { code: 'degraded', degraded_features: ['typed_input'] } });
+    const { e, timers, applied } = engine(outbox, t);
+    await e.trigger('online');
+    expect(applied).toEqual([job.id]);
+    expect(t.batches.map(batch => batch.length)).toEqual([25, 1]);
+    expect(timers).toHaveLength(1);
+    expect(e.snapshot()).toMatchObject({ pending: 25, phase: 'backoff' });
+  });
+
+  it.each([429, 503])('does not treat a general %s as permission to skip a failed audio write', async status => {
+    const { outbox } = await setup();
+    const path = '/v1/sessions/session/events';
+    await outbox.enqueue(mutation({ path, body: { kind: 'audio', payload: { key: 'stored' } } }));
+    const t = transport(m => ({ id: m.id, status, problem: { code: 'degraded' } }));
+    const { e } = engine(outbox, t);
+    await e.trigger('online');
+    await expect(e.submit(mutation())).resolves.toEqual({ state: 'queued', reason: 'retrying' });
+    expect(t.batches).toHaveLength(1);
+  });
+
   it('confirms later notes while speech is unavailable and retries the same audio without a second upload', async () => {
     const { outbox } = await setup();
     const voice = mutation({

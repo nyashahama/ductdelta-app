@@ -31,7 +31,9 @@ export default function Me() {
     : unfinished ? draftText.saved : syncText.synced;
   const title = sync.countsFailed ? syncText.checkSaved
     : !online ? (compact ? commonText.offline : syncText.savedOnPhone)
-    : busy ? syncText.sending : attention ? syncText.needsAttention : queued ? syncText.waitingToSend : clearQueue;
+    : busy ? syncText.sending : attention ? syncText.needsAttention
+    : sync.waitingForSpeech ? syncText.transcriptPending(queued)
+    : queued ? syncText.waitingToSend : clearQueue;
   const alert = sync.countsFailed || drafts.isError || attention > 0;
   const icon = !online ? 'wifi-off' : alert ? 'alert-circle-outline'
     : busy || queued || checking ? 'cloud-sync-outline' : unfinished ? 'pencil-outline' : 'check-all';

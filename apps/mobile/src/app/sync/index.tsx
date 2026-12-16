@@ -71,7 +71,9 @@ export default function SyncStatus() {
   } else if (online && busy) {
     status = { title: syncText.sending, message: queued.length ? syncText.untilConfirmed : syncText.checkingUpdates, icon: 'cloud-upload-outline' };
   } else if (online && sync.phase === 'backoff') {
-    status = { title: syncText.tryingIn(seconds), message: delayed ? syncText.serverWait : sync.lastError ?? syncText.noReply, icon: 'clock-outline' };
+    const message = sync.waitingForSpeech ? syncText.speechDelay(sync.pending)
+      : delayed ? syncText.serverWait : sync.lastError ?? syncText.noReply;
+    status = { title: syncText.tryingIn(seconds), message, icon: 'clock-outline' };
   } else if (rejected.length) {
     status = { title: syncText.needsAttention, message: syncText.reviewRefused, icon: 'alert-circle-outline', tone: 'danger' };
   } else if (queued.length) {
@@ -110,7 +112,7 @@ export default function SyncStatus() {
       >
         <DetailIntro {...status} />
         {unfinished ? <ListRow icon="pencil-outline" title={unfinished} onPress={() => router.push('/profile/drafts')} /> : null}
-        <WaitingChanges title={syncText.awaiting} rows={sent} />
+        <WaitingChanges title={sync.waitingForSpeech ? syncText.savedRecordings : syncText.awaiting} rows={sent} />
         <WaitingChanges title={syncText.waitingToSend} rows={unsent} />
         {rejected.length ? (
           <View>

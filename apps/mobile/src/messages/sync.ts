@@ -38,6 +38,12 @@ export const syncText = {
   sending: 'Sending changes',
   needsAttention: 'Needs attention',
   waitingToSend: 'Waiting to send',
+  transcriptPending: (count: number) => count === 1 ? 'Transcript pending' : 'Transcripts pending',
+  voiceSaved: 'Voice saved',
+  savedRecordings: 'Saved recordings',
+  speechDelay: (count: number) => count === 1
+    ? 'The recording is saved. You can keep working while we retry transcription.'
+    : 'The recordings are saved. You can keep working while we retry transcription.',
   onPhone: 'On this phone',
   countFailed: 'Couldn’t count changes',
   pending: 'Pending',

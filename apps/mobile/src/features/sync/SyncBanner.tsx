@@ -35,13 +35,15 @@ function useSyncNotice(props: BannerProps = {}) {
   const { engine } = useData();
   const now = useNow(sync.phase === 'backoff');
 
-  let tone: 'unchecked' | 'offline' | 'sending' | 'retry' | 'attention' | null = null;
+  let tone: 'unchecked' | 'offline' | 'sending' | 'retry' | 'speech' | 'attention' | null = null;
   if (sync.countsFailed && !review) {
     tone = 'unchecked';
   } else if (review || sync.needsAttention > 0) {
     tone = 'attention';
   } else if (!online || sync.phase === 'offline') {
     tone = 'offline';
+  } else if (sync.waitingForSpeech) {
+    tone = 'speech';
   } else if (sync.pending > 0 && sync.phase === 'backoff') {
     tone = 'retry';
   } else if (sync.pending > 0) {
@@ -80,6 +82,14 @@ function useSyncNotice(props: BannerProps = {}) {
       fg: color.offline.text,
       onPress: undefined,
     },
+    speech: {
+      icon: 'microphone-outline' as const,
+      title: syncText.transcriptPending(sync.pending),
+      detail: syncText.speechDelay(sync.pending),
+      bg: color.info.bg,
+      fg: color.info.text,
+      onPress: () => router.push('/sync'),
+    },
     retry: {
       icon: 'cloud-sync-outline' as const,
       title: syncText.waitingCount(sync.pending),
@@ -111,6 +121,7 @@ export function VisitConnection({ savedVisit, draft = false }: { savedVisit: boo
     : { icon: 'check-all' as const, title: syncText.confirmed, detail: undefined, bg: color.verified.bg, fg: color.verified.text });
   const label = notice?.tone === 'unchecked' ? syncText.checkSync
     : notice?.tone === 'attention' ? syncText.shortReview(sync.needsAttention)
+    : notice?.tone === 'speech' ? syncText.voiceSaved
     : notice?.tone === 'retry' && notice.delayed ? syncText.shortWaiting(sync.pending)
     : notice?.tone === 'retry' ? syncText.shortRetry(sync.pending)
     : notice?.tone === 'sending' ? syncText.shortSending(sync.pending)

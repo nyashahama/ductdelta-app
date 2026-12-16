@@ -161,6 +161,26 @@ it('rechecks the queue from On this phone and offers retry if the count still fa
   expect(mockRetry).toHaveBeenCalled();
 });
 
+it('distinguishes a stored recording from unsent work when only speech is waiting', async () => {
+  mockSync.mockReturnValue({ pending: 1, needsAttention: 0, phase: 'backoff', waitingForSpeech: true });
+  mockRows.mockReturnValue({ loaded: true, failed: false, rows: [{
+    id: 'voice', status: 'pending', attempts: 1, path: '/v1/sessions/s/events', method: 'POST',
+    body_json: '{"kind":"audio","payload":{"key":"protected","duration_ms":9000}}',
+  }] });
+  const client = testClient();
+  const view = await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
+  expect(await screen.findByText('Transcript pending')).toBeVisible();
+  expect(screen.queryByText('Waiting to send')).toBeNull();
+  await view.rerender(<VisitConnection savedVisit={false} />);
+  await fireEvent.press(screen.getByRole('button', { name: /Transcript pending.*recording is saved/i }));
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+  await view.rerender(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  expect(await screen.findByText('Saved recordings')).toBeVisible();
+  expect(screen.getByText('Voice note')).toBeVisible();
+  expect(screen.getByText(/You can keep working/)).toBeVisible();
+  expect(screen.queryByText('Waiting to send')).toBeNull();
+});
+
 it('announces the last confirmed sync and number of saved pages on the Profile action', async () => {
   mockSync.mockReturnValue({
     pending: 0, needsAttention: 0, phase: 'idle', lastSyncedAt: Date.parse('2026-02-01T08:57:00Z'),

@@ -511,6 +511,13 @@ stateDiagram-v2
    later items for the same resource with 424, including when a service is
    temporarily unavailable. Post-commit transcription failure does not undo
    a successful write.
+   Only an audio event with its own 503 `degraded` result naming
+   `typed_input` confirms that recording while transcription is pending.
+   Keep the original event ID, upload and retry time. Let other queued items
+   and new changes proceed, even past a full batch of these recordings.
+   On a new connection, restart or manual retry, replay the same IDs.
+   Label a queue waiting only on speech as saved recordings. Ordinary
+   upload, network or batch errors still pause replay.
    If the bytes have yet to arrive, retrying after the PUT checks storage again.
 4. **Per-item result handling:**
    - Expect one result per sent ID, with an integer status in 200–299 or
