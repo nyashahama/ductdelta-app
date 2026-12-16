@@ -108,4 +108,20 @@ func TestOfficeSetupCoverage(t *testing.T) {
 	if err != nil || len(data.Units) != 1 || data.Units[0].Linked != "YS" || data.Units[0].Ready != 0 {
 		t.Fatalf("manual gap = %+v %v", data, err)
 	}
+	for i, kind := range []string{"service", "parts", "service"} {
+		runSQL(t, ctx, f.owner, `WITH upload AS (
+			INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,sha256,uploaded_by)
+			VALUES ($1, $2, 'manual', 'application/pdf', 20, sha256(convert_to($1,'UTF8')),$3)
+			RETURNING *
+		), manual AS (
+			INSERT INTO documents(id,tenant_id,title,kind,blob_key,sha256,uploaded_by,status,page_count)
+			SELECT uuidv7(),tenant_id,key,$4,key,sha256,uploaded_by,'ready',1 FROM upload
+			RETURNING *
+		) INSERT INTO document_models(tenant_id,document_id,equipment_model_id) SELECT tenant_id,id,$5 FROM manual`,
+			"t/"+f.lead.TenantID.String()+"/uploads/"+uuidText(t, ctx, f.owner), f.lead.TenantID.String(), f.lead.UserID.String(), kind, linked.String())
+		data, err = f.app.OfficeSetup(ctx, f.lead, domain.AssetID{}, false)
+		if err != nil || len(data.Units) != 1 || data.Units[0].LinkedID != linked || data.Units[0].CompareRevisions != (i == 2) {
+			t.Fatalf("after %d manuals: %+v, %v", i+1, data.Units, err)
+		}
+	}
 }

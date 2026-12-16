@@ -144,6 +144,12 @@ with sync_playwright() as driver:
         page.get_by_role("button", name="Link family").click()
         expect(page.get_by_text("Linked family", exact=False)).to_contain_text("Workshop")
         check_page_width(page, "/admin/setup")
+        page.get_by_role("link", name="Check manuals for Workshop", exact=True).click(timeout=3500)
+        expect(page.get_by_role("heading", name="Manuals for this family")).to_be_visible()
+        assert "equipment_model_id=" in page.url
+        expect(page.locator("#manual-list")).to_contain_text("No manuals linked to this family.")
+        page.get_by_role("link", name="Show all manuals").click()
+        assert page.url == base + "/admin/documents"
         page.goto(base + "/admin/jobs")
         page.locator("main").get_by_role("link", name="Create work order").click()
         page.get_by_label("Unit", exact=True).select_option(index=1)

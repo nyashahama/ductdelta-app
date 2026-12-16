@@ -78,12 +78,19 @@ func manualStatusText(status string) string {
 	return status
 }
 
-func manualListURL(cursor string) string {
+func manualListURL(cursor, model string) string {
 	const path = "/admin/documents"
-	if cursor == "" {
+	query := url.Values{}
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	if model != "" {
+		query.Set("equipment_model_id", model)
+	}
+	if len(query) == 0 {
 		return path
 	}
-	return path + "?" + url.Values{"cursor": {cursor}}.Encode()
+	return path + "?" + query.Encode()
 }
 
 func registerLibraryPages(mux *http.ServeMux, service manualLibraryReader, identify func(*http.Request) (auth.Principal, error), credentials *auth.Credentials) {
@@ -119,6 +126,13 @@ func registerLibraryPages(mux *http.ServeMux, service manualLibraryReader, ident
 			return nil, err
 		}
 		filter := domain.ManualFilter{Limit: 50}
+		if value := r.URL.Query().Get("equipment_model_id"); value != "" {
+			model, err := domain.ParseEquipmentModelID(value)
+			if err != nil {
+				return nil, err
+			}
+			filter.Model = model.String()
+		}
 		if cursor := r.URL.Query().Get("cursor"); cursor != "" {
 			id, err := domain.ParseDocumentID(cursor)
 			if err != nil {
@@ -133,12 +147,12 @@ func registerLibraryPages(mux *http.ServeMux, service manualLibraryReader, ident
 		pending := slices.ContainsFunc(docs.Items, func(doc domain.Manual) bool { return manualPending(doc.Status) })
 		pollURL := ""
 		if pending {
-			pollURL = manualListURL(filter.BeforeID)
+			pollURL = manualListURL(filter.BeforeID, filter.Model)
 		}
 		if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "manual-list" && r.Header.Get("HX-History-Restore-Request") != "true" {
-			return manualListFragment(docs, pollURL), nil
+			return manualListFragment(docs, pollURL, filter.Model), nil
 		}
-		return manualListView(docs, pollURL, credentials != nil), nil
+		return manualListView(docs, pollURL, filter.Model, credentials != nil), nil
 	})
 	render("GET /admin/documents/{id}", func(r *http.Request, who auth.Principal) (templ.Component, error) {
 		if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {

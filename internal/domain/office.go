@@ -14,11 +14,13 @@ type OfficeSetup struct {
 }
 
 type UnitCoverage struct {
-	ID             AssetID
-	Version        int
-	Label, Linked  string
-	Ready, Partial int
-	Matches        []EquipmentModel
+	ID               AssetID
+	Version          int
+	Label, Linked    string
+	LinkedID         EquipmentModelID
+	CompareRevisions bool
+	Ready, Partial   int
+	Matches          []EquipmentModel
 }
 
 // OfficeOverview counts work the current lead can open from the office.

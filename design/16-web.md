@@ -179,6 +179,13 @@ families in import precedence order. A lead can link one to a previously
 imported unit with `POST /admin/setup/{id}/link`. Check the current company,
 matching model, asset version and replay key. Never bulk-change existing units.
 
+For each linked unit, open the family's manuals with
+`/admin/documents?equipment_model_id=…`. Preserve the family when refreshing
+progress or turning the page. Show each manual's kind, status and page counts.
+If two ready or partially ready manuals cover the same kind, ask the lead to
+compare their revisions. This is a prompt for review. It does not establish
+that their instructions disagree or that the newest upload applies.
+
 On `/admin/models` enter a literal model prefix and a full example from a
 nameplate. Check the example against the prefix and list existing matches in
 import order. Multiple families can match. Confirm the correct family on the

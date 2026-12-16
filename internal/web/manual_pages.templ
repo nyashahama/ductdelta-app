@@ -52,17 +52,23 @@ templ manualPageView(page domain.ManualPage) {
 	}
 }
 
-templ manualListView(docs domain.ManualList, pollURL string, canEdit bool) {
+templ manualListView(docs domain.ManualList, pollURL, model string, canEdit bool) {
 	@manualLayout("Manuals","",false,false) {
-		<h1>Manuals</h1>
+		if model != "" {
+			<h1>Manuals for this family</h1>
+			<p>Compare the model, revision and page gaps before dispatch. If two sources disagree, check with your lead.</p>
+			<p><a href="/admin/setup#coverage">Unit coverage</a> · <a href="/admin/documents">Show all manuals</a></p>
+		} else {
+			<h1>Manuals</h1>
+		}
 		if canEdit {
 			<p><a href="/admin/documents/new">Upload manual</a></p>
 		}
-		@manualListFragment(docs,pollURL)
+		@manualListFragment(docs,pollURL,model)
 	}
 }
 
-templ manualListFragment(docs domain.ManualList, pollURL string) {
+templ manualListFragment(docs domain.ManualList, pollURL, model string) {
 	<section id="manual-list"
 		if pollURL!="" {
 			hx-get={ pollURL } hx-trigger="every 5s" hx-target="this" hx-swap="outerHTML"
@@ -74,7 +80,12 @@ templ manualListFragment(docs domain.ManualList, pollURL string) {
 				<tbody>
 					for _, doc := range docs.Items {
 						<tr>
-							<th scope="row"><a id={ "manual-"+doc.ID } href={ "/admin/documents/"+doc.ID }>{ doc.Title }</a></th>
+							<th scope="row">
+								<a id={ "manual-"+doc.ID } href={ "/admin/documents/"+doc.ID }>{ doc.Title }</a>
+								if doc.Kind != "" {
+									<br/><small>{ doc.Kind }</small>
+								}
+							</th>
 							<td>{ manualStatusText(doc.Status) }</td>
 							<td>
 								{ strconv.Itoa(doc.PagesDone) }
@@ -87,8 +98,10 @@ templ manualListFragment(docs domain.ManualList, pollURL string) {
 				</tbody>
 			</table>
 			if docs.NextCursor!=nil {
-				<p><a id="manual-list-next" href={ manualListURL(*docs.NextCursor) }>Next page</a></p>
+				<p><a id="manual-list-next" href={ manualListURL(*docs.NextCursor,model) }>Next page</a></p>
 			}
+		} else if model != "" {
+			<p>No manuals linked to this family.</p>
 		} else {
 			<p>No manuals have been uploaded.</p>
 		}

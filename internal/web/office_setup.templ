@@ -70,6 +70,10 @@ templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf string)
 					<p>No family linked.</p>
 				} else {
 					<p>Linked family · { unit.Linked } · { strconv.Itoa(unit.Ready) } ready manuals · { strconv.Itoa(unit.Partial) } with gaps</p>
+					if unit.CompareRevisions {
+						<p>More than one manual of the same kind covers this family. Compare revisions before choosing a page.</p>
+					}
+					<a href={ manualListURL("",unit.LinkedID.String()) }>Check manuals for { unit.Linked }</a>
 				}
 				if len(unit.Matches)>1 {
 					<p>Several families match. Check the nameplate and manual revision before choosing one.</p>

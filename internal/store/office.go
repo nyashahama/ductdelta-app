@@ -62,17 +62,20 @@ func (f *Field) OfficeSetup(ctx context.Context, actor auth.Principal, before do
 		}
 		rows, err := tx.Query(ctx, `WITH coverage AS (
  SELECT dm.equipment_model_id,count(*) FILTER(WHERE d.status='ready') AS ready,
- count(*) FILTER(WHERE d.status='ready_with_gaps') AS partial
- FROM document_models dm JOIN documents d ON d.id=dm.document_id GROUP BY dm.equipment_model_id
+ count(*) FILTER(WHERE d.status='ready_with_gaps') AS partial,
+ count(*) > count(DISTINCT d.kind) AS compare_revisions
+ FROM document_models dm JOIN documents d ON d.id=dm.document_id
+ WHERE d.status IN ('ready','ready_with_gaps') GROUP BY dm.equipment_model_id
  ), unit AS (
  SELECT a.id,a.version,a.manufacturer_text AS make,a.model_text AS model,
  concat_ws(' · ',s.name,a.manufacturer_text||' '||a.model_text,a.serial,a.external_ref) AS label,
- coalesce(e.family,'') AS family,coalesce(c.ready,0) AS ready,coalesce(c.partial,0) AS partial
+ e.id AS model_id,coalesce(e.family,'') AS family,coalesce(c.ready,0) AS ready,
+ coalesce(c.partial,0) AS partial,coalesce(c.compare_revisions,false) AS compare_revisions
  FROM assets a JOIN sites s ON s.id=a.site_id LEFT JOIN equipment_models e ON e.id=a.equipment_model_id
  LEFT JOIN coverage c ON c.equipment_model_id=a.equipment_model_id
  WHERE ($1::uuid IS NULL OR a.id<$1) AND (NOT $2::boolean OR coalesce(c.ready,0)=0 OR c.partial>0)
  ORDER BY a.id DESC LIMIT $3)
- SELECT id,version,label,family,ready,partial,(`+matchingFamilies+`) FROM unit ORDER BY id DESC`, pgUUID(before), missing, limit+1)
+ SELECT id,version,label,model_id,family,ready,partial,compare_revisions,(`+matchingFamilies+`) FROM unit ORDER BY id DESC`, pgUUID(before), missing, limit+1)
 		if err != nil {
 			return err
 		}
@@ -83,11 +86,13 @@ func (f *Field) OfficeSetup(ctx context.Context, actor auth.Principal, before do
 				break
 			}
 			var unit domain.UnitCoverage
-			var id pgtype.UUID
-			if err := rows.Scan(&id, &unit.Version, &unit.Label, &unit.Linked, &unit.Ready, &unit.Partial, &unit.Matches); err != nil {
+			var id, linked pgtype.UUID
+			if err := rows.Scan(&id, &unit.Version, &unit.Label, &linked, &unit.Linked, &unit.Ready,
+				&unit.Partial, &unit.CompareRevisions, &unit.Matches); err != nil {
 				return err
 			}
 			unit.ID = domain.AssetID(id.Bytes)
+			unit.LinkedID = domain.EquipmentModelID(linked.Bytes)
 			data.Units = append(data.Units, unit)
 		}
 		return rows.Err()
