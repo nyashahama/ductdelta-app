@@ -131,6 +131,7 @@ export const syncText = {
   reviewOne: 'The server did not accept it. Tap to review.',
   reviewSeveral: 'The server did not accept them. Tap to review.',
   savesHere: 'Your work saves on this phone',
+  savesHereShort: 'Saves here',
   tapToSend: 'Tap to send now.',
   savedVisit: 'Saved visit',
   checking: 'Checking',

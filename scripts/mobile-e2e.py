@@ -1836,6 +1836,23 @@ def open_slow_day(page):
     page.go_back()
     expect(row).to_be_visible(timeout=WAIT)
     expect(saved).to_have_count(0, timeout=WAIT)
+    step("keep the same Day job under a tap when coverage changes")
+    offline = page.get_by_text("Offline", exact=True)
+    before = row.bounding_box()["y"]
+    page.context.set_offline(True)
+    expect(offline).to_be_visible(timeout=WAIT)
+    assert abs(row.bounding_box()["y"] - before) <= 1, "Losing coverage moved an unchanged job"
+    # The compact phone scrolled past the header to open the third job.
+    offline.scroll_into_view_if_needed()
+    expect(offline).to_be_in_viewport()
+    before = row.bounding_box()["y"]
+    shot(page, "03c-radio-lost")
+    audit(page, "Day without coverage")
+    with page.expect_response(lambda res: lists.search(res.url) and res.ok, timeout=WAIT):
+        page.context.set_offline(False)
+    expect(offline).to_have_count(0, timeout=WAIT)
+    expect(saved).to_have_count(0, timeout=WAIT)
+    assert abs(row.bounding_box()["y"] - before) <= 1, "Restoring coverage moved an unchanged job"
 
 
 def retire_with_unsent_work(page, context):

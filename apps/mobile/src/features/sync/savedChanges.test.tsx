@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Dimensions } from 'react-native';
+import { Dimensions, View } from 'react-native';
 
 import Me from '@/app/(tabs)/me';
 import Drafts from '@/app/profile/drafts';
@@ -10,7 +10,7 @@ import SyncStatus from '@/app/sync/index';
 import UpdateRequired from '@/app/update';
 import type { DraftSummary } from '@/offline/draftIndex';
 
-import { SyncBanner, VisitConnection } from './SyncBanner';
+import { SyncBanner, useDaySync, VisitConnection } from './SyncBanner';
 
 const mockToast = jest.fn();
 const mockCopy = jest.fn();
@@ -316,6 +316,26 @@ it('shows a saved job time once with offline status and keeps refused work actio
   expect(screen.getByText(savedCopy)).toBeVisible();
   await view.rerender(<SyncBanner />);
   expect(screen.queryByText(savedCopy)).toBeNull();
+});
+
+it('keeps routine changes in the Day header and gives refused work its own action', async () => {
+  function Day() {
+    const { status, alert } = useDaySync(true);
+    return <><View testID="header">{status}</View>{alert}</>;
+  }
+  mockSync.mockReturnValue({ pending: 3, needsAttention: 0, phase: 'offline' });
+  const view = await render(<Day />);
+  const header = () => within(screen.getByTestId('header'));
+  expect(header().getByText('Offline')).toBeVisible();
+  expect(header().getByText('3 waiting')).toBeVisible();
+  mockSync.mockReturnValue({ pending: 3, needsAttention: 0, phase: 'sending' });
+  await view.rerender(<Day />);
+  expect(header().getByText('Sending 3')).toBeVisible();
+  mockSync.mockReturnValue({ pending: 0, needsAttention: 1, phase: 'idle' });
+  await view.rerender(<Day />);
+  expect(header().queryByText('Sending 3')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: /1 change needs attention/ }));
+  expect(mockOpen).toHaveBeenLastCalledWith('/sync/attention');
 });
 
 it('keeps the saved visit distinct from confirmed, waiting and refused work', async () => {

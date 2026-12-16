@@ -11,7 +11,7 @@ import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
 import { useWorkday } from '@/features/jobs/Workday';
-import { SyncBanner } from '@/features/sync/SyncBanner';
+import { useDaySync } from '@/features/sync/SyncBanner';
 import { commonText, jobText, statusText, syncText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Icon, IconButton, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
@@ -82,6 +82,7 @@ export default function Jobs() {
   const { top } = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
   const compact = height < 700 || width < 360;
+  const sync = useDaySync(width / fontScale < 380);
   const online = useOnline();
   const focused = useIsFocused();
   const wasFocused = useRef(focused);
@@ -118,7 +119,7 @@ export default function Jobs() {
                 <Text variant="smallStrong" chrome>{shortStatus ? jobText.savedJobs : jobText.savedList}</Text>
                 <Text variant="footnote" chrome tone="secondary">{shortStatus ? jobText.updating : jobText.checkingUpdates}</Text>
               </View>
-            ) : atTop ? <InlineConfirmation><Wordmark /></InlineConfirmation> : <Wordmark />}
+            ) : sync.status ?? (atTop ? <InlineConfirmation><Wordmark /></InlineConfirmation> : <Wordmark />)}
           </View>
           <PressableScale style={styles.status} accessibilityRole="button" accessibilityLabel={syncText.status} onPress={() => router.push('/sync')}>
             <Icon name={online ? 'cloud-outline' : 'wifi-off'} size={21} />
@@ -133,7 +134,7 @@ export default function Jobs() {
         </View>
         {canSeeAll && <SegmentedControl testID="assigned" value={scope} onChange={setScope}
           options={[{ value: 'me', label: jobText.mine }, { value: 'anyone', label: jobText.everyone }]} />}
-        <SyncBanner />
+        {sync.alert}
         {canSeeAll && <InboxLink />}
         {jobs.data?._offline && online && !checkingList && <Banner title={jobText.savedList} tone="info">
           {jobs.error ? describeError(jobs.error) : jobText.pullRefresh}

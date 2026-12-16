@@ -144,12 +144,39 @@ export function VisitConnection({ savedVisit, draft = false }: { savedVisit: boo
   );
 }
 
+/** Only a change that needs help should add a row above the Day list. */
+export function useDaySync(short: boolean) {
+  const { sync, notice } = useSyncNotice();
+  if (!notice) return {};
+  if (notice.tone !== 'offline' && notice.tone !== 'sending') {
+    return { alert: <NoticeBar notice={notice} /> };
+  }
+  const { content } = notice;
+  const sending = notice.tone === 'sending';
+  const title = short && sending ? syncText.shortSending(sync.pending) : content.title;
+  const detail = short && !sending
+    ? (sync.pending ? syncText.shortWaiting(sync.pending) : syncText.savesHereShort)
+    : content.detail;
+  return {
+    status: (
+      <View testID="sync-banner" accessible accessibilityLiveRegion="polite"
+        accessibilityLabel={[content.title, content.detail].filter(Boolean).join('. ')}>
+        <Text variant="smallStrong" chrome>{title}</Text>
+        {detail ? <Text variant="footnote" chrome tone="secondary">{detail}</Text> : null}
+      </View>
+    ),
+  };
+}
+
 export function SyncBanner(props: BannerProps) {
   const { savedCopy } = props;
   const { notice } = useSyncNotice(props);
   const copy = savedCopy && notice?.tone !== 'offline'
     ? <Banner tone="info" icon="cloud-off-outline">{savedCopy}</Banner> : null;
-  if (!notice) return copy;
+  return <>{notice && <NoticeBar notice={notice} />}{copy}</>;
+}
+
+function NoticeBar({ notice }: { notice: NonNullable<ReturnType<typeof useSyncNotice>['notice']> }) {
   const { tone, content } = notice;
   const body = (
     <View style={[styles.bar, { backgroundColor: content.bg }]}>
@@ -168,7 +195,7 @@ export function SyncBanner(props: BannerProps) {
     </View>
   );
 
-  const status = (
+  return (
     <View accessibilityLiveRegion="polite" testID="sync-banner">
       {content.onPress ? (
         <PressableScale depth={0.985} accessibilityRole="button" accessibilityLabel={`${content.title}. ${content.detail ?? ''}`} onPress={content.onPress}>
@@ -181,7 +208,6 @@ export function SyncBanner(props: BannerProps) {
       )}
     </View>
   );
-  return <>{status}{copy}</>;
 }
 
 const styles = StyleSheet.create({
