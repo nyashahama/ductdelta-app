@@ -49,3 +49,10 @@ No invented customer names, logos, testimonials or statistics. Large figures des
 product works (30/90-day callback check, one-tap citations), never results; add measured
 results only once a pilot produces them. Equipment model and part numbers are fictional. Photo licences are in
 `src/assets/photos/SOURCES.md`. Regenerate the social image with `pnpm images`.
+
+The home page visit shows three unedited screens from `TestFieldToOfficeFlow`
+against the Expo browser build at 390 × 844 and 2× scale. Use only the
+disposable fixture, with generic labels (“Example clinic”, “100 Example
+Street”, “Example lead”). The screenshots come from `office-assigned-unit`,
+`office-replied` and `office-completed`. Review each for private data before
+replacing it. The follow-up timeline is an illustrative calculation.

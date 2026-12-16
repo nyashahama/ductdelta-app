@@ -1,6 +1,6 @@
 ---
 import { Picture } from "astro:assets";
-import PhoneStepCard from "./PhoneStepCard.astro";
+import ExampleVisit from "./ExampleVisit.astro";
 import rooftop from "../assets/photos/rooftop-condensers.jpg";
 
 const equipment = [
@@ -45,11 +45,9 @@ const equipment = [
     </div>
 
     <div class="stage" data-reveal="200">
-      <div class="float">
-        <PhoneStepCard />
-      </div>
+      <ExampleVisit />
       <a class="record" href="/pilot#examples">
-        <span>Example visit · AR-48TC</span>
+        <span>Work order OPS-42</span>
         See the service note and follow-up ↳
       </a>
     </div>
@@ -177,15 +175,7 @@ const equipment = [
     position: relative;
     display: grid;
     place-items: center;
-    min-height: 680px;
-  }
-  .float {
-    animation: bob 8s ease-in-out infinite;
-  }
-  @keyframes bob {
-    50% {
-      transform: translateY(-10px);
-    }
+    grid-template-columns: minmax(0, 1fr);
   }
   .record {
     display: grid;
@@ -247,9 +237,6 @@ const equipment = [
     }
   }
   @media (max-width: 560px) {
-    .stage :global(.phone) {
-      width: 280px;
-    }
     .display { font-size: clamp(36px, 11.2vw, 54px); }
   }
 </style>

@@ -12,6 +12,14 @@ schema, offline sync state machine, and sunlight ≥ 7:1 design tokens.)
 - Trust is earned: every claim shows where it came from; unverified claims look different.
 - Nothing is lost: every input is saved locally first; status is always visible.
 
+## Public example
+
+The home page shows a fictional job from assignment through a lead reply
+to a confirmed report. Visitors choose the screen with a tap or arrow keys.
+Use the rendered field app with synthetic data. Link to the same work order
+in the illustrative pilot worksheet. Distinguish file transfer from automatic
+dispatch and an in-app question from a phone call.
+
 ## Screens (mobile; I1 web pages mirror them)
 
 | Screen | Discover | Complete | Recognise success | Recover from a mistake |

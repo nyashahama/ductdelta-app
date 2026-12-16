@@ -1,0 +1,71 @@
+---
+import job from "../assets/field/assigned-unit.png";
+import reply from "../assets/field/replied.png";
+import report from "../assets/field/completed.png";
+
+const screens = [
+  { label: "Job", src: job, alt: "Work order OPS-42 assigned to the technician. The AR-48TC has a stopped fan. The manual is saved as text." },
+  { label: "Lead reply", src: reply, alt: "The display differs from the manual. The lead asks the technician to confirm the serial number and keep the job open." },
+  { label: "Report", src: report, alt: "Job closed after the technician refitted a display cable and replaced two fasteners. The customer update confirms service worked during the visit." },
+];
+---
+
+<fieldset>
+  <legend>Example visit · Fictional data</legend>
+  {screens.map(({ label, src, alt }, i) => (
+    <>
+      <input class="sr-only" id={`visit-${i}`} name="example-visit" type="radio" checked={i === 0} />
+      <label for={`visit-${i}`}>{label}</label>
+      <div class="phone">
+        <img src={src.src} width={src.width} height={src.height} alt={alt} fetchpriority={i ? "low" : "high"} />
+      </div>
+    </>
+  ))}
+</fieldset>
+
+<style>
+  fieldset {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr 1fr;
+    width: min(100%, 302px);
+    min-inline-size: 0;
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+  legend {
+    margin: 0 auto 12px;
+    font: 13px var(--mono);
+    color: var(--paper-2);
+  }
+  label {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--paper-2);
+    background: var(--night-2);
+    border-bottom: 2px solid var(--night-line);
+  }
+  label:hover { color: var(--signal-soft); }
+  input:checked + label {
+    color: white;
+    border-bottom-color: var(--signal);
+    background: #303339;
+  }
+  input:focus-visible + label { outline: 2px solid white; outline-offset: 2px; z-index: 1; }
+  .phone {
+    display: none;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-top: 14px;
+    padding: 8px;
+    border-radius: 32px;
+    background: linear-gradient(145deg, #474b52, #121316 40%, #2a2c31);
+    box-shadow: 0 0 0 1px #ffffff25 inset, 0 32px 70px -18px #0009;
+  }
+  input:checked + label + .phone { display: block; }
+  img { width: 100%; height: auto; border-radius: 24px; }
+</style>

@@ -19,9 +19,9 @@ const reviews = windows.map(([day, window]) => summarizeRepairs(repairs, day, wi
     <div class="samples">
       <article class="receipt on-night">
         <span class="eyebrow">Sample service note</span>
-        <h3>WO-104 · Roof B · Unit 7</h3>
-        <p>Aurora Comfort AR-48TC. No cooling. Outdoor unit hummed but the fan did not spin. Found a failed fan capacitor. Replaced one CAP-4505 and confirmed the outdoor fan started and ran.</p>
-        <p>No refrigerant added or recovered. Technician confirmed the work on day 12.</p>
+        <h3>OPS-42 · Aurora Comfort AR-48TC</h3>
+        <p>The fan stopped. The display didn’t match the manual, so the technician asked a lead to review the model and left the job open.</p>
+        <p>On the return visit the technician found a loose display cable, refitted it and replaced two CLIP-2 fasteners. Both the screen and fan worked at close-out on day 12.</p>
         <footer>Day 42 · No related return recorded in the first 30 days. The 90-day outcome is pending.</footer>
       </article>
       <article class="sheet">
@@ -42,7 +42,7 @@ const reviews = windows.map(([day, window]) => summarizeRepairs(repairs, day, wi
         <p>Any return includes planned service. Related counts callbacks for the same fault. Waiting means the window is still open. Gaps mean records are missing after it closes.</p>
         <details>
           <summary>How to read the results</summary>
-          <p>At six weeks, no repair has 90 days of follow-up. A dash means there is no eligible repair yet. For the last repair on day 42, check 30 days on day 72 and 90 days on day 132. Unit 7 returns for the same fault 50 days after repair, so it counts only in the 90-day figures.</p>
+          <p>At six weeks, no repair has 90 days of follow-up. A dash means there is no eligible repair yet. For the last repair on day 42, check 30 days on day 72 and 90 days on day 132. In this example, the unit on OPS-42 needs another visit for the same fault 50 days after repair, so it counts only in the 90-day figures.</p>
           <p>Compare similar jobs in your own records, including calls where the crew skipped the app. Check missing visits with your lead. Only a lead can confirm that a repair held.</p>
         </details>
       </article>
