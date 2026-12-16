@@ -153,3 +153,17 @@ a reference, fault and active technician. The technician's Day queue uses the
 existing job assignment. `/admin/jobs/{id}/assign` changes the technician on an
 untouched open job. Submit the displayed version and replay key. A stale form
 shows the latest assignment. Work already started stays with its technician.
+
+### Company setup
+
+`/admin/setup` shows leads and administrators counts of active technicians and
+leads, ready and partial manuals, units, and assigned active visits. Only
+administrators get invitation and import links. These counts do not verify
+email delivery, manual relevance, phone sync or offline access. Ask the
+technician to check one real reference offline before dispatch.
+
+Show 25 units at a time. The missing or partial view includes units with no
+ready manual or with any partially processed manual. Show all visible matching
+families in import precedence order. A lead can link one to a previously
+imported unit with `POST /admin/setup/{id}/link`. Check the current company,
+matching model, asset version and replay key. Never bulk-change existing units.

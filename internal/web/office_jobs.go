@@ -9,6 +9,8 @@ import (
 )
 
 func (h fieldHandlers) registerOfficeRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /admin/setup", h.officeSetup)
+	mux.HandleFunc("POST /admin/setup/{id}/link", h.linkSetupUnit)
 	for _, method := range []string{"GET", "POST"} {
 		mux.HandleFunc(method+" /admin/jobs/new", h.officeJob)
 		mux.HandleFunc(method+" /admin/jobs/{id}/assign", h.officeJob)

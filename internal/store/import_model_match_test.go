@@ -46,9 +46,16 @@ func TestAssetImportMatchesModelsLikeAssetEntry(t *testing.T) {
 	repo := store.NewTenantData(pool, queue)
 	objects := &tenantDataObjects{data: make(map[string]dataObject)}
 	worker := app.NewTenantDataWorker(repo, objects)
+	field := app.NewField(store.NewField(pool))
+	privateID, _ := domain.ParseEquipmentModelID(uuidText(t, ctx, owner))
+	privateModel := domain.EquipmentModelInput{EquipmentModel: domain.EquipmentModel{ID: privateID, Manufacturer: "Synthetic", Family: "Company", Kind: "rooftop"}, ModelPattern: "^Q1"}
+	if _, _, err := field.CreateEquipmentModel(ctx, principal, privateModel); err != nil {
+		t.Fatal(err)
+	}
 	csv := "external_ref,site_external_ref,manufacturer,model\n" +
 		"specific,site,Synthetic,48tcx-123\n" + // lower case as typed on many work orders
-		"suffix-only,site,Synthetic,50TC\n"
+		"suffix-only,site,Synthetic,50TC\n" +
+		"unit,site,Synthetic,Q1-100\n"
 	key := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by)
 		VALUES($1,$2,'import','text/csv',$3,$4)`, key, tenant, len(csv), user)
@@ -69,7 +76,28 @@ func TestAssetImportMatchesModelsLikeAssetEntry(t *testing.T) {
 		FROM assets a LEFT JOIN equipment_models e ON e.id=a.equipment_model_id WHERE a.tenant_id=$1`, tenant).Scan(&matched); err != nil {
 		t.Fatal(err)
 	}
-	if matched != "specific:Specific,suffix-only:none" {
+	if matched != "specific:Specific,suffix-only:none,unit:Company" {
 		t.Fatalf("imported matches = %q", matched)
+	}
+
+	manual := uuidText(t, ctx, owner)
+	pdf := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by,sha256,referenced_at)
+	 VALUES($1,$2,'manual','application/pdf',100,$3,decode(repeat('11',32),'hex'),now())`, pdf, tenant, user)
+	runSQL(t, ctx, owner, `INSERT INTO documents(id,tenant_id,title,kind,blob_key,sha256,status,uploaded_by)
+	 VALUES($1,$2,'Synthetic manual','service',$3,decode(repeat('11',32),'hex'),'ready',$4)`, manual, tenant, pdf, user)
+	runSQL(t, ctx, owner, `INSERT INTO document_models(tenant_id,document_id,equipment_model_id) VALUES($1,$2,$3)`, tenant, manual, privateID.String())
+	assets, err := field.Assets(ctx, principal, domain.AssetFilter{Query: "Q1-100", Limit: 1})
+	if err != nil || len(assets) != 1 || !assets[0].HasManuals {
+		t.Fatalf("imported company unit = %+v %v", assets, err)
+	}
+	gaps, err := field.OfficeSetup(ctx, principal, domain.AssetID{}, true)
+	if err != nil || len(gaps.Units) != 2 || gaps.Manuals != 1 {
+		t.Fatalf("missing coverage = %+v %v", gaps, err)
+	}
+	runSQL(t, ctx, owner, "UPDATE documents SET status='ready_with_gaps' WHERE id=$1", manual)
+	gaps, err = field.OfficeSetup(ctx, principal, domain.AssetID{}, true)
+	if err != nil || len(gaps.Units) != 3 || gaps.Partial != 1 {
+		t.Fatalf("partial coverage = %+v %v", gaps, err)
 	}
 }

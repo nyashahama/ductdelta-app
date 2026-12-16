@@ -57,3 +57,41 @@ func TestOfficeWorkOrder(t *testing.T) {
 		t.Fatalf("reassigned active work: %v", err)
 	}
 }
+
+func TestOfficeSetupCoverage(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	seedServiceFixture(t, ctx, f.owner, "Different company")
+	if _, err := f.app.OfficeSetup(ctx, f.tech, domain.AssetID{}, false); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tech saw setup: %v", err)
+	}
+	data, err := f.app.OfficeSetup(ctx, f.lead, domain.AssetID{}, false)
+	if err != nil || data.Technicians != 1 || data.Leads != 1 || data.Assigned != 0 || data.Manuals != 0 || len(data.Units) != 0 {
+		t.Fatalf("fresh company = %+v %v", data, err)
+	}
+	fixture := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var linked domain.EquipmentModelID
+	for _, prefix := range []string{"Y", "YS"} {
+		id, _ := domain.ParseEquipmentModelID(uuidText(t, ctx, f.owner))
+		_, _, err := f.app.CreateEquipmentModel(ctx, f.lead, domain.EquipmentModelInput{EquipmentModel: domain.EquipmentModel{ID: id, Manufacturer: "Trane", Family: prefix, Kind: "rooftop"}, ModelPattern: "^" + prefix})
+		if err != nil {
+			t.Fatal(err)
+		}
+		linked = id
+	}
+	data, err = f.app.OfficeSetup(ctx, f.lead, domain.AssetID{}, true)
+	if err != nil || len(data.Units) != 1 || len(data.Units[0].Matches) != 2 || data.Units[0].Linked != "" || data.Assigned != 1 {
+		t.Fatalf("matching families = %+v %v", data, err)
+	}
+	if _, err := f.app.UpdateAsset(ctx, f.lead, domain.AssetUpdate{ID: *job.AssetID, Version: data.Units[0].Version, EquipmentModelID: domain.FieldChange[domain.EquipmentModelID]{Present: true, Value: &linked}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err = f.app.OfficeSetup(ctx, f.lead, domain.AssetID{}, true)
+	if err != nil || len(data.Units) != 1 || data.Units[0].Linked != "YS" || data.Units[0].Ready != 0 {
+		t.Fatalf("manual gap = %+v %v", data, err)
+	}
+}

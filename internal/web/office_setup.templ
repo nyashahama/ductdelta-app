@@ -1,0 +1,102 @@
+package web
+
+import (
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"strconv"
+)
+
+templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf string) {
+	<p>Start with one equipment family and one real work order. Check the technician’s phone before dispatch.</p>
+	<ol class="records">
+		<li>
+			<h2>1. Bring in the team</h2>
+			<p>{ strconv.Itoa(setup.Technicians) } active technicians · { strconv.Itoa(setup.Leads) } active leads</p>
+			if isWorkspaceAdmin(ctx) {
+				<a href="/admin/users">Invite a lead and a technician</a>
+			} else {
+				<p>Ask your administrator to invite any missing team members.</p>
+			}
+			<p>Confirm each person can sign in. If a code is missing, check the work email and spam folder with your administrator.</p>
+		</li>
+		<li>
+			<h2>2. Prepare one manual</h2>
+			<p>{ strconv.Itoa(setup.Manuals) } ready manuals · { strconv.Itoa(setup.Partial) } with page gaps</p>
+			<p>Ask your lead to check the model number, manual revision and missing pages. A ready document may still be the wrong revision.</p>
+			<nav aria-label="Manual setup">
+				<a href="/admin/models">Check model families</a>
+				<a href="/admin/documents/new">Upload a manual</a>
+				<a href="/admin/documents">Review pages</a>
+			</nav>
+		</li>
+		<li>
+			<h2>3. Match units to manuals</h2>
+			<p>{ strconv.Itoa(setup.UnitsTotal) } units on file. Load sites before units. Check the serial on each nameplate.</p>
+			if isWorkspaceAdmin(ctx) {
+				<a href="/admin/imports">Download templates and preview CSV files</a>
+			} else {
+				<p>Your administrator can import sites, units and work orders.</p>
+			}
+			<a href="#coverage">Check unit coverage</a>
+		</li>
+		<li>
+			<h2>4. Assign the first visit</h2>
+			<p>{ strconv.Itoa(setup.Assigned) } open or ongoing jobs link a unit to an active technician.</p>
+			<a href="/admin/jobs/new">Create and assign a work order</a>
+		</li>
+		<li>
+			<h2>5. Check the phone together</h2>
+			<p>Refresh Day and verify the reference and unit. Save the manual pages, switch to airplane mode and open a known page. Reconnect before starting guided checks.</p>
+			<a href="/app/library">Check the library</a>
+		</li>
+	</ol>
+	<h2 id="coverage">Unit coverage</h2>
+	<nav aria-label="Filter unit coverage">
+		<a href="/admin/setup#coverage" aria-current={ currentCoverage(!missing) }>All units</a>
+		<a href="/admin/setup?missing=1#coverage" aria-current={ currentCoverage(missing) }>Missing or partial manuals</a>
+	</nav>
+	if len(setup.Units)==0 {
+		if setup.UnitsTotal==0 {
+			<p>No units yet. Import a site and a unit to check its manuals.</p>
+		} else {
+			<p>No more units in this view.</p>
+		}
+	}
+	<ul class="records">
+		for _,unit:=range setup.Units {
+			<li>
+				<a href={ templ.SafeURL("/admin/assets/" + unit.ID.String()) }>{ unit.Label }</a>
+				if unit.Linked=="" {
+					<p>No family linked.</p>
+				} else {
+					<p>Linked family · { unit.Linked } · { strconv.Itoa(unit.Ready) } ready manuals · { strconv.Itoa(unit.Partial) } with gaps</p>
+				}
+				if len(unit.Matches)>1 {
+					<p>Several families match. Check the nameplate and manual revision before choosing one.</p>
+				}
+				if len(unit.Matches)>0 {
+					<form method="post" action={ templ.SafeURL("/admin/setup/" + unit.ID.String() + "/link") }>
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<input type="hidden" name="version" value={ strconv.Itoa(unit.Version) }/>
+						<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+						<label for={ "family-" + unit.ID.String() }>Matching model family</label>
+						<select id={ "family-" + unit.ID.String() } name="equipment_model_id" required>
+							<option value="">Choose a family</option>
+							for _,model:=range unit.Matches {
+								<option value={ model.ID.String() }>{ model.Manufacturer+" "+model.Family }</option>
+							}
+						</select>
+						<button type="submit">Link family</button>
+					</form>
+				} else {
+					<p>No matching model number prefix. Check the unit details or <a href="/admin/models">add a model family</a>.</p>
+				}
+				if unit.Ready==0 && unit.Linked!="" {
+					<a href="/admin/documents">Check manuals for this family</a>
+				}
+			</li>
+		}
+	</ul>
+	if next!="" {
+		<a href={ templ.SafeURL(next) }>More units</a>
+	}
+}
