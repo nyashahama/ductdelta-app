@@ -11,16 +11,17 @@ import (
 )
 
 type fieldSessionData struct {
-	ID         domain.SessionID
-	JobID      domain.JobID
-	CSRF       string
-	Pending    bool
-	State      domain.State
-	Card       *storedStep
-	Events     []domain.Event
-	Message    string
-	ReadOnly   bool
-	LatestHelp *domain.LeadRequest
+	ID          domain.SessionID
+	JobID       domain.JobID
+	FollowUpJob domain.JobID
+	CSRF        string
+	Pending     bool
+	State       domain.State
+	Card        *storedStep
+	Events      []domain.Event
+	Message     string
+	ReadOnly    bool
+	LatestHelp  *domain.LeadRequest
 }
 
 func (h fieldHandlers) registerDiagnosisPages(mux *http.ServeMux) {
@@ -80,6 +81,9 @@ func (h fieldHandlers) sessionData(r *http.Request, id domain.SessionID) (fieldS
 				break
 			}
 		}
+	}
+	if !data.ReadOnly && stored.FollowUpAvailable {
+		data.FollowUpJob = data.JobID
 	}
 	return data, nil
 }
@@ -317,7 +321,7 @@ func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	form := h.newFixForm(r, "/app/sessions/"+data.ID.String()+"/close")
-	form.FollowUpJob = data.JobID
+	form.useVisit(data)
 	if data.State.Symptom != nil {
 		form.Fix.Symptom = data.State.Symptom.Text
 	}

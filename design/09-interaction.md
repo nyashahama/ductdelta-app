@@ -54,6 +54,9 @@ A stopped step explains what is missing. Offer a manual lookup, a named
 lead request or a report based on the technician's work. No percentage
 or unsupported recommendation may appear in a heading, summary, reading
 or suggested part. A question to a lead never counts as a diagnostic answer.
+On phone and web, show the safety stop again on the manual report,
+including after a validation error. Link directly to a follow-up when
+the job remains open and assigned. Do not suggest new checks.
 See [Rules](07-rules.md) and [Mobile](17-mobile.md).
 
 ## Back-office screens

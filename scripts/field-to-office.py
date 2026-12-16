@@ -848,6 +848,24 @@ def unsafe_skip(tech):
     tech.get_by_role("button", name="Plan a follow-up", exact=True).click()
     expect(tech.get_by_role("button", name="Save follow-up", exact=True)).to_be_visible()
     assert "/job/" + day["diagnose_job"] + "/follow-up" in tech.url
+    field = office(tech.context.browser, day["tech_email"])
+    field.set_viewport_size({"width": 320, "height": 568})
+    field.goto(base + "/app/sessions/" + visit)
+    expect(field.get_by_text(disputed, exact=True)).to_have_count(0)
+    expect(field.get_by_role("link", name="Plan a follow-up")).to_have_attribute(
+        "href", "/app/jobs/" + day["diagnose_job"] + "/follow-up")
+    field.get_by_role("link", name="Write my own report").click()
+    expect(field.get_by_text("Guided checks stopped", exact=True)).to_be_visible()
+    expect(field.locator("#fix-root-cause")).to_have_value("")
+    expect(field.locator("#fix-action")).to_have_value("")
+    field.locator("#fix-root-cause").fill("Unconfirmed")
+    field.locator("#fix-action").fill("Recorded the concern")
+    field.locator("#fix-result").select_option("unverified")
+    field.get_by_role("button", name="Confirm and close job").click()
+    expect(field.get_by_role("alert")).to_be_visible()
+    expect(field.get_by_text("Guided checks stopped", exact=True)).to_be_visible()
+    capture(field, "safety-web-close")
+    field.context.close()
     print("Technician safety stop held offline and after reload", flush=True)
 
 

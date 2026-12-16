@@ -15,12 +15,18 @@ import (
 type fixFormData struct {
 	Target, CSRF, Key  string
 	FollowUpJob        domain.JobID
+	TechnicianStopped  bool
 	Fix                domain.FixInput
 	Version            int
 	Existing           bool
 	Message            string
 	TestResult, Reason string
 	Suggestions        []domain.SuggestedPart
+}
+
+func (data *fixFormData) useVisit(visit fieldSessionData) {
+	data.FollowUpJob = visit.FollowUpJob
+	data.TechnicianStopped = visit.Card != nil && visit.Card.TechnicianStopped
 }
 
 func (data *fixFormData) allowFollowUp(job domain.JobRecord) {
@@ -114,7 +120,7 @@ func (h fieldHandlers) submitFixForm(w http.ResponseWriter, r *http.Request, clo
 	if errors.Is(err, domain.ErrValidation) {
 		if !close.SessionID.IsZero() {
 			if visit, readErr := h.sessionByPath(r); readErr == nil && !visit.ReadOnly {
-				data.FollowUpJob = visit.JobID
+				data.useVisit(visit)
 			}
 		} else if job, readErr := h.jobByPath(r); readErr == nil {
 			data.allowFollowUp(job)

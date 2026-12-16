@@ -116,6 +116,9 @@ templ fieldCurrentCard(data fieldSessionData, card storedStep) {
 	<p>{ card.Instruction }</p>
 	@fieldCitations(card.Citations)
 	if card.Escalation {
+		if card.TechnicianStopped && !data.FollowUpJob.IsZero() {
+			<a href={ templ.SafeURL(fieldPlanPath(data.FollowUpJob)) }>Plan a follow-up</a>
+		}
 		<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Write my own report</a>
 		if card.StepNumber < domain.MaxSessionSteps && card.UnverifiedClaims {
 			<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") }>

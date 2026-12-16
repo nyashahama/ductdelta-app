@@ -91,7 +91,7 @@ func TestSessionFixAndLeadReview(t *testing.T) {
 		t.Fatalf("session close = %+v, %v", fix, err)
 	}
 	closed, err := f.sessions.Get(ctx, f.tech, sessionID)
-	if err != nil || closed.Status != domain.SessionClosed || closed.Pending {
+	if err != nil || closed.Status != domain.SessionClosed || closed.Pending || closed.FollowUpAvailable {
 		t.Fatalf("session after close = %+v, %v", closed, err)
 	}
 	newCause := "Worn mount"

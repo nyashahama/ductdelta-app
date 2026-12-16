@@ -89,6 +89,9 @@ func TestTechnicianSafetyReportStopsAutomation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !session.FollowUpAvailable {
+				t.Error("safety stop lost the assigned job's follow-up")
+			}
 			replay, err := service.Replay(ctx, f.tech, id, saved.Event.Seq)
 			if err != nil || len(replay) == 0 || replay[0].Seq != stopSeq {
 				t.Fatalf("cursor replay: %v", err)

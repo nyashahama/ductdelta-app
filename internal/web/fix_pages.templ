@@ -13,6 +13,10 @@ templ fixForm(data fixFormData) {
 	if data.Message != "" {
 		<p role="alert">{ data.Message }</p>
 	}
+	if data.TechnicianStopped {
+		<h2>Guided checks stopped</h2>
+		<p>Only record work you completed safely. Keep the job open if you still need a lead to review it.</p>
+	}
 	<form method="post" action={ templ.SafeURL(data.Target) }>
 		<input type="hidden" name="_csrf" value={ data.CSRF }/>
 		<input type="hidden" name="fix_id" value={ data.Fix.ID.String() }/>
