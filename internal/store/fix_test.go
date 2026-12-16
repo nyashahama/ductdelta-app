@@ -385,6 +385,9 @@ func TestConfirmedSameFaultReopen(t *testing.T) {
 	if err != nil || fix.Outcome != domain.OutcomeCallback || fix.OutcomeSource == nil || *fix.OutcomeSource != domain.OutcomeLead {
 		t.Fatalf("same fault = %+v %v", fix, err)
 	}
+	if fix.ReviewedAt != nil || fix.ReviewedBy != nil {
+		t.Fatal("identifying a callback must not mark the report as reviewed")
+	}
 	var count int
 	if err := f.owner.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE subject_id=$1 AND action='job_reopened' AND detail->>'callback_fix_id'=$2", id.String(), fixID.String()).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("audits = %d %v", count, err)

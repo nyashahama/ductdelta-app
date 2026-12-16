@@ -36,6 +36,10 @@ Keep a recorded callback, the prior review and the technician's edit lock.
 A new decision needs evidence for the amended report. An unchanged form
 does not withdraw approval.
 
+Confirming the same fault on a return visit records a lead callback and locks
+technician edits. It never signs off on the quality of the original report.
+Preserve any prior review, including its original reviewer and date.
+
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
 (HTTP 409).
 

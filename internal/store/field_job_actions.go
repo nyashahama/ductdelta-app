@@ -101,11 +101,11 @@ func (f *Field) ReopenJob(ctx context.Context, actor auth.Principal, input domai
 					WHERE job_id=$1 ORDER BY confirmed_at DESC,id DESC LIMIT 1 FOR UPDATE
 				)
 				UPDATE fix_records f SET outcome='callback',outcome_source='lead',outcome_checked_at=now(),
-					outcome_recheck_at=NULL,reviewed_by=$2,reviewed_at=now()
+					outcome_recheck_at=NULL,editable_until=least(f.editable_until,now())
 				FROM latest l JOIN tenants t ON t.id=l.tenant_id
 				WHERE f.id=l.id AND l.confirmed_at<=now()
 					AND (now() AT TIME ZONE t.time_zone)::date <= (l.confirmed_at AT TIME ZONE t.time_zone)::date+90
-				RETURNING f.id::text,l.outcome`, current.ID, pgUUID(actor.UserID)).Scan(&id, &previous)
+				RETURNING f.id::text,l.outcome`, current.ID).Scan(&id, &previous)
 				if errors.Is(err, pgx.ErrNoRows) {
 					return current, &domain.ValidationError{Fields: []domain.FieldError{{
 						Field: "same_fault", Message: "A callback requires a confirmed repair within the last 90 days.",
