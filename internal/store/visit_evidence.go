@@ -130,3 +130,15 @@ func visitFacts[T any](ctx context.Context, tx pgx.Tx, query string, args ...any
 	}
 	return records, err
 }
+
+func (s *TenantData) AuditVisitComparison(ctx context.Context, p auth.Principal, period domain.VisitRange, digest string, eligible int, requestID string) error {
+	if err := auth.Require(p, auth.ManageTenantData, auth.Resource{TenantID: p.TenantID}); err != nil {
+		return err
+	}
+	return WithTenantTx(ctx, s.pool, p.TenantID.String(), func(tx pgx.Tx) error {
+		return recordIdentityAudit(ctx, tx, p.TenantID, p.UserID, "visits_compared", "tenant", pgUUID(p.TenantID), requestID, map[string]any{
+			"from": period.From, "through": period.Through, "history_through": period.HistoryThrough,
+			"complete": period.Complete, "source_sha256": digest, "eligible": eligible, "expected": period.Expected,
+		})
+	})
+}

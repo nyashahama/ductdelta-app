@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
@@ -135,4 +138,39 @@ func parseVisit(row int, f []string) (visitRow, error) {
 		return v, visitError(row, "Choose unknown, planned, same_fault, unrelated or paperwork.")
 	}
 	return v, nil
+}
+
+func (s *TenantData) CompareVisits(ctx context.Context, p auth.Principal, period domain.VisitRange, data []byte, requestID string) (VisitReport, error) {
+	if err := dataAccess(p); err != nil {
+		return VisitReport{}, err
+	}
+	if s == nil || s.repo == nil {
+		return VisitReport{}, &domain.DegradedError{DegradedFeatures: []string{"tenant_data"}}
+	}
+	if period.Expected < 1 || period.Expected > maxVisits {
+		return VisitReport{}, visitError(0, "Enter the number of eligible visits from the office system, from 1 to 5,000.")
+	}
+	visits, err := readVisits(data)
+	if err != nil {
+		return VisitReport{}, err
+	}
+	orders := make([]string, 0, len(visits))
+	for _, v := range visits {
+		if v.Order != "" {
+			orders = append(orders, v.Order)
+		}
+	}
+	evidence, err := s.repo.VisitEvidence(ctx, p, period, orders)
+	if err != nil {
+		return VisitReport{}, err
+	}
+	report, err := compareVisits(period, visits, evidence)
+	if err != nil {
+		return VisitReport{}, err
+	}
+	report.Digest = fmt.Sprintf("%x", sha256.Sum256(data))
+	if err := s.repo.AuditVisitComparison(ctx, p, period, report.Digest, report.Eligible, requestID); err != nil {
+		return VisitReport{}, err
+	}
+	return report, nil
 }

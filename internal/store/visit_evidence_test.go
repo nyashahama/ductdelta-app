@@ -1,10 +1,13 @@
 package store_test
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/store"
@@ -65,5 +68,31 @@ func TestVisitEvidenceSeparatesUnsettledUsageAndOrderHistory(t *testing.T) {
 	}
 	if e.Reopened[0].Fix != fix.ID || e.Reopened[0].Kind != domain.ReopenSameFault || e.Fixes[0].Minutes != 11 || e.Fixes[0].MissingMinutes != 0 || e.Fixes[0].Source != domain.OutcomeLead {
 		t.Fatalf("unmatched review and callback: %+v", e)
+	}
+}
+
+func TestVisitComparisonAuditsDigestWithoutStoringPrivateInput(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	service := app.NewTenantData(store.NewTenantData(f.pool, nil), nil)
+	data := []byte("visit_ref,external_ref,asset_external_ref,opened_at,closed_at,family,difficulty,eligible,return_of,relation\nPrivate-Reference,EXT,UNIT,2025-01-01T12:00:00Z,,Fan,routine,yes,,unknown\n")
+	dates := domain.VisitRange{From: "2025-01-01", Through: "2025-01-02", HistoryThrough: "2025-01-02", Complete: true, Expected: 1}
+	if _, err := service.CompareVisits(ctx, f.lead, dates, data, "lead"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("lead comparison: %v", err)
+	}
+	admin := f.lead
+	admin.Role = auth.Admin
+	runSQL(t, ctx, f.owner, "UPDATE users SET role='admin' WHERE id=$1", admin.UserID.String())
+	for range 2 {
+		result, err := service.CompareVisits(ctx, admin, dates, data, "read")
+		if err != nil || result.Eligible != 1 || result.Digest != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			t.Fatalf("%+v %v", result, err)
+		}
+	}
+	var count, jobs int
+	err := f.owner.QueryRow(ctx, `SELECT count(*),(SELECT count(*) FROM jobs) FROM audit_log WHERE action='visits_compared'
+        AND detail->>'source_sha256'=$1 AND detail->>'eligible'='1' AND detail::text NOT LIKE '%Private-Reference%'`, fmt.Sprintf("%x", sha256.Sum256(data))).Scan(&count, &jobs)
+	if err != nil || count != 2 || jobs != 0 {
+		t.Fatalf("audit=%d jobs=%d %v", count, jobs, err)
 	}
 }

@@ -374,6 +374,10 @@ and generation time. Show only recorded costs and distinguish unknown
 review minutes from zero. Time from starting a session to accepting a
 conclusion measures app activity. It cannot establish arrival time or savings.
 
+Comparison requires an admin. It records the operator, time, range, coverage
+declaration, expected and actual counts and SHA-256 of the file in the audit.
+Do not store the comparison file or change any order, repair or outcome.
+
 ## External integrations
 
 | Service | We send | We get | Contract notes |
