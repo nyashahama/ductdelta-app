@@ -7,7 +7,7 @@ import { useApi, useSignedIn } from '@/auth/session';
 import type { MessageDraft } from '@/features/help/drafts';
 import { MessageEditor } from '@/features/help/MessageEditor';
 import { cancelReceipt, pending, questionReceipt, type LeadRequest } from '@/features/help/receipts';
-import { helpKey, statusLine, useVisitHelp } from '@/features/help/useVisitHelp';
+import { helpKey, statusLine, useSavedReplies, useVisitHelp } from '@/features/help/useVisitHelp';
 import { useJob } from '@/features/jobs/queries';
 import { useSessionQuery } from '@/features/session/useSessionLive';
 import { useOnline } from '@/offline/network';
@@ -61,9 +61,11 @@ export default function VisitHelp() {
     <Screen topInset={false} scrollLabel="Lead requests">
       {location ? <Text variant="headline" selectable>{location}</Text> : null}
       {equipment ? <Text variant="subhead" tone="secondary" selectable>{equipment}</Text> : null}
-      {!online ? <Banner tone="offline" title="Offline">Draft here. Reconnect to check replies, choose a lead and send.</Banner>
+      {!online ? <Banner tone="offline" title="Offline">Draft here. Reconnect to check for new replies, choose a lead and send.</Banner>
         : query.isError ? <Banner tone="unverified" title="Could not check requests">{describeError(query.error)}</Banner>
         : query.isPending ? <Loading label="Checking requests" /> : null}
+      {!online && visit && !recordUnavailable(job.error) && !recordUnavailable(query.error)
+        ? <SavedReplies session={id} job={visit.job_id} /> : null}
       {latest ? <Receipt row={latest} /> : null}
       {latest && waiting ? <Cancel key={latest.id} request={latest} update={update} refresh={() => void query.refetch()} /> : null}
       {state && !state.active ? <Text tone="secondary">This visit has ended. New questions are closed.</Text> : null}
@@ -82,6 +84,21 @@ export default function VisitHelp() {
       {older.length ? <SectionHeader title="Earlier requests" /> : null}
       {older.map(row => <Receipt key={row.id} row={row} />)}
     </Screen>
+  </>;
+}
+
+function SavedReplies({ session, job }: { session: string; job: string }) {
+  const { data } = useSavedReplies(session, job);
+  const { zonedDateTime, syncTime } = useWorkTime();
+  if (!data) return null;
+  return <>
+    <Text variant="smallStrong">Saved replies · {syncTime(Date.parse(data.savedAt))}</Text>
+    {data.answers.map(row => <Card key={row.id} testID="saved-reply" style={{ gap: 8 }}>
+      <Text selectable>{row.question}</Text>
+      <Text variant="smallStrong" tone="action">{row.recipient_name}</Text>
+      <Text variant="footnote" tone="secondary">{zonedDateTime(row.answered_at)}</Text>
+      <Text selectable>{row.reply}</Text>
+    </Card>)}
   </>;
 }
 

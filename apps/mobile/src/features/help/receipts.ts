@@ -27,6 +27,15 @@ export const visitHelp = (user: string, session: string) => z.object({
   active: z.boolean(), recipients: z.array(recipient.refine(p => p.id !== user)),
   requests: z.array(byOwner(user, session)),
 });
+
+// The read copy has no directory, unit details or live request state.
+const answer = z.object({
+  id, session_id: id, requested_by: id, job_id: id,
+  recipient_name: z.string(), question: z.string().min(1),
+  reply: z.string().min(1), answered_at: date,
+});
+export const confirmedAnswers = (user: string, session: string) =>
+  z.array(answer.refine(r => r.requested_by === user && r.session_id === session));
 export const questionReceipt = (user: string, session: string, draft: MessageDraft) =>
   byOwner(user, session).refine(r => matchesDraft(draft, r));
 export const cancelReceipt = (user: string, session: string, question: string) =>

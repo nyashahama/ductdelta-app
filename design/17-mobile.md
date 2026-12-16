@@ -1990,6 +1990,13 @@ or send on reconnect. Retain the request ID on an unchanged retry. Clear a
 draft only on explicit discard or a matching receipt, including a later read
 after a lost response. Preserve a competing edit for copying or discard.
 
+When the technician opens a visit or checks requests, keep confirmed replies
+with its saved copy. Offline, show the question, author, reply and company
+times under **Saved replies**. A copy can be out of date. Reconnect for
+pending requests, recipients, new replies, sending or cancellation. Do not
+save a directory or a lead's inbox. Remove the copy on refusal of the job,
+session or request history, or when the account's read cache is cleared.
+
 ## 7. Web verification build
 
 `npx expo export --platform web` produces a single-page build that exercises the same

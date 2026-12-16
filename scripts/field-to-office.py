@@ -256,6 +256,16 @@ def answer(tech, lead, request):
     capture(tech, "replied")
     tech.go_back()
     expect(tech.get_by_test_id("ask-lead")).to_contain_text("Reply from Morgan Jacobs")
+    tech.context.set_offline(True)
+    tech.get_by_test_id("ask-lead").click()
+    expect(tech.get_by_text(re.compile("^Saved replies · "))).to_be_visible(timeout=3000)
+    expect(tech.get_by_test_id("saved-reply")).to_contain_text(reply)
+    expect(tech.get_by_test_id("send-message")).to_have_count(0)
+    capture(tech, "offline-reply")
+    tech.context.set_offline(False)
+    expect(tech.get_by_test_id("lead-receipt")).to_contain_text(reply)
+    tech.go_back()
+    expect(tech.get_by_test_id("ask-lead")).to_contain_text("Reply from Morgan Jacobs")
     print("Offline draft, one explicit send, lost receipt, acknowledgement and reply passed", flush=True)
 
 

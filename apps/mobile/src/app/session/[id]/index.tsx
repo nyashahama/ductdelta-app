@@ -342,7 +342,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
 
   const active = view.status === 'active' || view.status === 'concluded';
   const request = online && !help.isError ? help.data?.requests[0] : undefined;
-  const helpLabel = request && request.status !== 'cancelled' ? statusLine(request) : active ? 'Ask a lead' : 'Lead requests';
+  const helpLabel = request && request.status !== 'cancelled' ? statusLine(request) : active && online ? 'Ask a lead' : 'Lead requests';
   const showHelp = () => router.push({ pathname: '/session/[id]/help', params: { id } });
   const leadAction = <Button label={helpLabel} block icon="message-text-outline" onPress={showHelp} testID="ask-lead" />;
   const allowAlternative = card && (!card.escalation || card.unverified_claims) && card.step_number < 40;

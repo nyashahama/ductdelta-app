@@ -13,18 +13,20 @@ import VisitHelp from '@/app/session/[id]/help';
 import { questionDraft, replyDraft } from './drafts';
 
 let mockStore: LocalStore;
+let mockCache: Cache;
 let mockOnline = true;
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockSession = '0190a6e4-0000-7000-8000-000000000002';
 const mockTech = '0190a6e4-0000-7000-8000-000000000004';
+const mockJob = '0190a6e4-0000-7000-8000-000000000006';
 const lead = '0190a6e4-0000-7000-8000-000000000003';
 const key = '0190a6e4-0000-7000-8000-000000000005';
 let mockUser = { id: mockTech, role: 'tech' };
 let mockId = mockSession;
 const draft = { id: key, recipient: lead, text: 'Which family?' };
 const sent = {
-  id: key, session_id: mockSession, job_id: '0190a6e4-0000-7000-8000-000000000006',
+  id: key, session_id: mockSession, job_id: mockJob,
   recipient_id: lead, recipient_name: 'Morgan', recipient_active: true, status: 'sent',
   requested_by: mockTech, requester_name: 'Alex', question: draft.text,
   requested_at: '2026-12-15T10:19:00Z', reference: 'OPS-42', site: 'School', equipment: 'AR-48', serial: '7345',
@@ -36,17 +38,17 @@ jest.mock('expo-router', () => ({
   useIsFocused: () => true, useNavigation: () => ({ addListener: () => jest.fn() }), usePreventRemove: () => jest.fn(),
 }));
 jest.mock('@/features/session/useSessionLive', () => ({ useSessionQuery: () => ({
-  data: { id: mockSession, job_id: 'job' },
+  data: { id: mockSession, job_id: mockJob },
 }) }));
 jest.mock('@/features/jobs/queries', () => ({ useJob: () => ({
-  data: { id: 'job', session: { id: mockSession }, external_ref: 'OPS-42', asset: { site_name: 'School', serial: '7345' } },
+  data: { id: mockJob, session: { id: mockSession }, external_ref: 'OPS-42', asset: { site_name: 'School', serial: '7345' } },
 }) }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => '0190a6e4-0000-7000-8000-000000000005' }));
 jest.mock('@/auth/session', () => ({
   useSignedIn: () => ({ user: mockUser, tenant: { unit_system: 'metric' } }), useApi: () => ({ post: mockPost, get: mockGet }),
 }));
 jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => jest.fn() }));
-jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore }) }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore, cache: mockCache }) }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/features/capture/PhotoViewer', () => ({}));
 jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
@@ -66,7 +68,9 @@ beforeEach(async () => {
   mockId = mockSession;
   mockUser = { id: mockTech, role: 'tech' };
   mockStore = await prepare(nodeDatabase());
-  await new Cache(mockStore, mockTech).putMeta(cacheOwnerKey, mockTech);
+  mockCache = new Cache(mockStore, mockTech);
+  await mockCache.putMeta(cacheOwnerKey, mockTech);
+  await mockCache.put('cached_sessions', mockSession, { id: mockSession, job_id: mockJob });
   mockPost.mockReset();
   mockGet.mockReset().mockResolvedValue(state);
   mockOnline = true;
@@ -93,6 +97,54 @@ it('saves offline, asks for a recipient after restart and never sends on reconne
   await waitFor(async () => expect(await read()).toEqual(draft));
   expect(mockPost).not.toHaveBeenCalled();
   expect(screen.getByText('Send to Morgan')).toBeTruthy();
+});
+
+const answered = { ...sent, status: 'answered', reply: 'Check the revision.', answered_at: '2026-12-15T10:25:00Z' };
+
+async function saveReply() {
+  mockGet.mockResolvedValue({ ...state, requests: [answered] });
+  const view = await open();
+  expect(await screen.findByText(answered.reply)).toBeTruthy();
+  await view.unmount();
+}
+
+it('keeps confirmed answers after an offline restart without the directory or stale actions', async () => {
+  await saveReply();
+  const copy = await mockCache.getDoc(`replies:${mockSession}`);
+  expect(copy).toMatchObject({ job_id: mockJob, replies: [{ question: draft.text, reply: answered.reply }] });
+  expect(JSON.stringify(copy)).not.toMatch(/recipients|recipient_active|serial|equipment|site|status/);
+  mockOnline = false;
+  const offline = await open();
+  expect(await screen.findByText(answered.reply)).toBeTruthy();
+  expect(screen.getByText(/Saved replies · .*UTC/)).toBeTruthy();
+  expect(screen.getByText('Which family?')).toBeTruthy();
+  expect(screen.queryByText('Send to Morgan')).toBeNull();
+  expect(screen.queryByText('Morgan · Lead')).toBeNull();
+  expect(screen.getByLabelText('Your question')).toBeTruthy();
+  expect(mockGet).toHaveBeenCalledTimes(1);
+  expect(mockPost).not.toHaveBeenCalled();
+  await offline.unmount();
+  mockUser = { id: lead, role: 'tech' };
+  await open();
+  expect(await screen.findByLabelText('Your question')).toBeTruthy();
+  expect(screen.queryByText(answered.reply)).toBeNull();
+});
+
+it.each(['job', 'session', 'request'] as const)('removes saved answers after a %s refusal', async kind => {
+  await saveReply();
+  if (kind === 'request') {
+    mockGet.mockRejectedValue(new ApiError(403, null));
+    const denied = await open();
+    expect(await screen.findByText('Could not check requests')).toBeTruthy();
+    await denied.unmount();
+  } else {
+    await mockCache.forgetVisit([kind, kind === 'job' ? mockJob : mockSession], Date.now());
+  }
+  mockOnline = false;
+  await open();
+  expect(await screen.findByLabelText('Your question')).toBeTruthy();
+  expect(screen.queryByText(answered.reply)).toBeNull();
+  expect(await mockCache.getDoc(`replies:${mockSession}`)).toBeNull();
 });
 
 it('keeps the same request ID through an outage and only clears a confirmed question', async () => {

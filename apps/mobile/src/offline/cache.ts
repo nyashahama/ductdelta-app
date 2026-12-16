@@ -30,6 +30,7 @@ const matchLimit = 20;
 export type JobPage = { items: JobDetail[]; next_cursor?: string | null };
 export type VisitKey = readonly ['job' | 'session' | 'fix-record', string];
 export type RecordKey = VisitKey | readonly ['asset', string];
+export type RemovalKey = RecordKey | readonly ['replies', string];
 
 export { cacheOwnerKey, pageImageBudgetBytes };
 
@@ -91,12 +92,12 @@ export class Cache {
 
   /** A refused visit must not reappear from an older copy on the next
    * network failure. Keep unsent changes and any newer server receipt. */
-  async forgetVisit([kind, id]: RecordKey, startedAt: number): Promise<boolean> {
+  async forgetVisit([kind, id]: RemovalKey, startedAt: number): Promise<boolean> {
     const cutoff = new Date(startedAt).toISOString();
     return this.store.transaction(async db => {
       if (!await ownsData(db, this.userId)) return false;
-      if (kind === 'fix-record') {
-        const key = `doc:fix:${id}`;
+      if (kind === 'fix-record' || kind === 'replies') {
+        const key = `doc:${kind === 'fix-record' ? 'fix' : 'replies'}:${id}`;
         const newer = await db.getFirstAsync("SELECT 1 FROM sync_meta WHERE key = ? AND json_extract(value, '$.savedAt') > ?", [key, cutoff]);
         if (newer) return false;
         await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [key]);
@@ -105,6 +106,7 @@ export class Cache {
       const table = documentTables[kind];
       if (await db.getFirstAsync(`SELECT 1 FROM ${table} WHERE id = ? AND updated_at > ?`, [id, cutoff])) return false;
       await db.runAsync(`DELETE FROM ${table} WHERE id = ?`, [id]);
+      if (kind === 'session') await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [`doc:replies:${id}`]);
       if (kind === 'asset') {
         // A separately accessible job may still identify this unit. Do not
         // reconstruct its history until the unit itself is available again.
@@ -112,7 +114,7 @@ export class Cache {
       }
       if (kind !== 'job') return true;
       await db.runAsync("DELETE FROM cached_sessions WHERE json_extract(payload_json, '$.job_id') = ?", [id]);
-      await db.runAsync("DELETE FROM sync_meta WHERE key GLOB 'doc:fix:*' AND json_extract(value, '$.payload.job_id') = ?", [id]);
+      await db.runAsync("DELETE FROM sync_meta WHERE (key GLOB 'doc:fix:*' OR key GLOB 'doc:replies:*') AND json_extract(value, '$.payload.job_id') = ?", [id]);
       const pages = await db.getAllAsync<{ key: string; value: string }>(`
         SELECT key, value FROM sync_meta AS page WHERE key GLOB 'doc:jobs:*'
         AND EXISTS (SELECT 1 FROM json_each(page.value, '$.payload.items') AS item WHERE json_extract(item.value, '$.id') = ?)
@@ -253,6 +255,22 @@ export class Cache {
       const personal = key === 'jobs:me' || key.startsWith('jobs:me:');
       const scoped = personal ? items.filter(job => !job.assigned_to || job.assigned_to === this.userId) : items;
       return { ...payload, items: scoped, _offline: { savedAt } };
+    });
+  }
+
+  /** A late response cannot restore a visit that has been removed. */
+  async putReplies(session: string, job: string, replies: object[], signal: AbortSignal) {
+    await this.store.transaction(async db => {
+      if (!await ownsData(db, this.userId) || signal.aborted) return;
+      const key = `doc:replies:${session}`;
+      if (!replies.length) {
+        await db.runAsync('DELETE FROM sync_meta WHERE key = ?', [key]);
+        return;
+      }
+      const value = { payload: { job_id: job, replies }, savedAt: new Date().toISOString() };
+      await db.runAsync(`INSERT OR REPLACE INTO sync_meta (key, value)
+        SELECT ?, ? FROM cached_sessions WHERE id = ? AND json_extract(payload_json, '$.job_id') = ?`,
+      [key, JSON.stringify(value), session, job]);
     });
   }
 

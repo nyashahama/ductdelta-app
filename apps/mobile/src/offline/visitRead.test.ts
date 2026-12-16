@@ -95,6 +95,9 @@ it('finishes a refused transcript removal before reading offline after an interr
   const text = 'Do not keep this note';
   const session = { id: 's', job_id: job.id, events: [{ text }] };
   await cache.put('cached_sessions', session.id, session);
+  const answers = [{ reply: 'Check with your lead' }];
+  await cache.putReplies('s', job.id, answers, new AbortController().signal);
+  expect(await cache.getDoc('replies:s')).toMatchObject({ replies: answers });
   await cache.putDoc('fix:f', { id: 'f', job_id: job.id });
   const refused = new ApiError(403, null);
   jest.spyOn(cache, 'forgetVisit').mockRejectedValueOnce(new Error('Stopped before the SQLite commit'));
@@ -106,8 +109,29 @@ it('finishes a refused transcript removal before reading offline after an interr
   await new RefusalLog(storage, failed).recover(store);
   const reopened = new Cache(store, 'tech');
   await expect(readVisit(reopened, client, ['session', 's'], offline)).rejects.toBeInstanceOf(NetworkError);
+  expect(await reopened.getDoc('replies:s')).toBeNull();
+  await cache.putReplies('s', job.id, answers, new AbortController().signal);
+  expect(await reopened.getDoc('replies:s')).toBeNull();
   expect(await reopened.getDoc('fix:f')).toMatchObject({ id: 'f' });
   expect(await reopened.get('cached_jobs', job.id)).toMatchObject(job);
+  expect(await storage.getAllKeysAsync()).toHaveLength(0);
+});
+
+it('recovers a refused reply removal without losing a visit or writing to a different job', async () => {
+  const storage = deviceStorage();
+  const log = new RefusalLog(storage, jest.fn());
+  const { cache, store } = await setup(log);
+  const signal = new AbortController().signal;
+  const answers = [{ reply: 'Use the latest document' }];
+  await cache.put('cached_sessions', 's', { id: 's', job_id: job.id });
+  await cache.putReplies('s', other.id, answers, signal);
+  expect(await cache.getDoc('replies:s')).toBeNull();
+  await cache.putReplies('s', job.id, answers, signal);
+  expect(await cache.getDoc('replies:s')).toMatchObject({ replies: answers });
+  log.remember('tech', ['replies', 's'], Date.now());
+  await new RefusalLog(storage, jest.fn()).recover(store);
+  expect(await cache.getDoc('replies:s')).toBeNull();
+  expect(await cache.get('cached_sessions', 's')).toMatchObject({ id: 's' });
   expect(await storage.getAllKeysAsync()).toHaveLength(0);
 });
 
