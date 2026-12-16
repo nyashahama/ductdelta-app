@@ -19,7 +19,7 @@ const card: StoredStepCard = {
   seq: 2,
   step_number: 1,
   for_seq: 1,
-  unverified_claims: false,
+  unverified_claims: false, evidence_reviewed: true,
   safety_added_by_server: true,
   escalation: false,
 };

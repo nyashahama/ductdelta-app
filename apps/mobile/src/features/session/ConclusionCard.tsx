@@ -6,9 +6,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { Conclusion, StoredStepCard } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
 import { commonText, readingText, visitText } from '@/messages';
-import { color, Icon, IconButton, Meter, PressableScale, radius, Sheet, space, Text, touch, type IconName } from '@/ui';
-import { percent } from '@/ui/format';
-import { Photo } from '@/ui/Photo';
+import { color, Icon, IconButton, PressableScale, radius, Sheet, space, Text, touch, type IconName } from '@/ui';
 
 import type { StepRecord } from './model';
 import { rangeText } from './ReadingInstrument';
@@ -40,16 +38,14 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
   const { tenant } = useSignedIn();
   const measurementSource = measurement?.card.citations.find(source => source.verified);
   const observationSource = question ? undefined : observation?.card.citations.find(source => source.verified);
-  const hasFilterImage = /filter/i.test(conclusion.cause);
   const gauge = reading?.kind === 'reading'
     ? readingGauge(measurement?.card.expected, reading.quantity, reading.quantity.unit) : null;
 
   return (
     <View style={styles.root} testID="conclusion">
       {card ? <CardNotices card={card} /> : null}
-      <PressableScale style={[styles.hero, hasFilterImage && styles.heroPhoto]} onPress={() => setShowDetail(true)}
+      <PressableScale style={styles.hero} onPress={() => setShowDetail(true)}
         accessibilityRole="button" accessibilityLabel={visitText.suggestedDetails}>
-        {hasFilterImage ? <Photo kind="filter" style={styles.photo} /> : null}
         <View style={styles.tag}>
           <Icon name="pulse" size={18} />
           <Text variant="smallStrong" chrome style={styles.evidenceLabel}>{visitText.suggestedCause}</Text>
@@ -80,10 +76,7 @@ export function ConclusionCard({ conclusion, card, steps, onEvidence, onAlternat
         <Text variant="body">{conclusion.action}</Text>
         {conclusion.parts ? <SuggestedParts parts={conclusion.parts} /> : null}
         {card ? <Citations card={card} /> : null}
-        <View style={styles.confidence}>
-          <Text variant="subhead" tone="secondary">{visitText.confidenceValue(percent(conclusion.confidence))}</Text>
-          <Meter value={conclusion.confidence} label={visitText.confidence} tone={card?.unverified_claims ? 'unverified' : 'brand'} />
-        </View>
+        <Text variant="footnote" tone="secondary">{visitText.reviewBeforeRepair}</Text>
       </Sheet>
     </View>
   );
@@ -136,10 +129,7 @@ function EvidenceRow({ icon, label, value, onPress, preview }: {
 const styles = StyleSheet.create({
   root: { gap: 12 },
   hero: { borderRadius: radius.button, overflow: 'hidden' },
-  photo: { ...StyleSheet.absoluteFill },
   tag: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: color.bg.surface, minHeight: touch.min, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.button },
-  heroPhoto: { minHeight: 180, padding: space.md },
-  confidence: { gap: space.sm },
   bold: { fontFamily: 'Geist-600' },
   titleBlock: { gap: 5, paddingBottom: 4 },
   evidence: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 60, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.border.subtle },

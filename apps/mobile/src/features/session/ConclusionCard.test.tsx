@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react-native
 import { router } from 'expo-router';
 
 import type { StoredStepCard } from '@/api/schemas';
+import { color } from '@/ui';
 
 import { ConclusionCard } from './ConclusionCard';
 import { ProgressFeed } from './ProgressFeed';
@@ -111,13 +112,18 @@ it('keeps one text entry action on an open question with or without a recording'
 it('keeps confirmed manual and repair links usable separately from an unconfirmed source', async () => {
   await render(<StepCardView card={measurement} />);
   expect(screen.getByText('Check before you act')).toBeVisible();
-  expect(screen.getByText('Check the dial')).toBeVisible();
+  expect(screen.queryByText('Check the dial')).toBeNull();
   expect(screen.getByText('Source not confirmed')).toBeVisible();
   expect(screen.getAllByRole('button')).toHaveLength(2);
   await fireEvent.press(screen.getByRole('button', { name: 'Service p.12' }));
   await fireEvent.press(screen.getByRole('button', { name: 'May repair' }));
   expect(router.push).toHaveBeenNthCalledWith(1, { pathname: '/page/[id]', params: { id: 'real' } });
   expect(router.push).toHaveBeenNthCalledWith(2, { pathname: '/fix/[id]', params: { id: 'repair' } });
+});
+
+it('never invents an answer from words in the name of a check', async () => {
+  await render(<StepCardView card={{ ...measurement, kind: 'inspect', title: 'Read the filter display' }} />);
+  expect(screen.queryByText('CHECK FILTER')).toBeNull();
 });
 
 it('opens a confirmed source for the range even if the first reference was unconfirmed', async () => {
@@ -198,4 +204,35 @@ it('keeps precautions and source warnings with the action in the details sheet',
   expect(details.getByRole('button', { name: 'Service p.12' })).toBeVisible();
   await fireEvent.press(details.getByRole('button', { name: 'Close sheet' }));
   expect(screen.queryByTestId('suggested-repair')).toBeNull();
+});
+
+it('gives every observation the same weight and saves only the selected answer', async () => {
+  const choices = ['Spins freely', 'Stiff or seized', 'Could not check'];
+  const onChoose = jest.fn();
+  const question = { ...measurement, kind: 'ask' as const, choices, expected: null, unverified_claims: false };
+  await render(<StepAnswers card={question} awaitingTranscript={false} onChoose={onChoose}
+    onCorrect={jest.fn()} onType={jest.fn()} onPhoto={jest.fn()} />);
+  for (const choice of choices) {
+    const button = screen.getByRole('button', { name: choice });
+    expect(button).toHaveStyle({ backgroundColor: color.action.secondaryBg });
+    expect(button).not.toBeSelected();
+  }
+  await fireEvent.press(screen.getByRole('button', { name: choices[1] }));
+  expect(onChoose).toHaveBeenCalledTimes(1);
+  expect(onChoose).toHaveBeenCalledWith('Stiff or seized');
+});
+
+it('never treats a lead request as a diagnostic answer', async () => {
+  const question = { ...measurement, kind: 'ask' as const, escalation: true, choices: ['Escalate to lead', 'Enter my own conclusion', 'Continue troubleshooting'] };
+  await render(<StepAnswers card={question} awaitingTranscript={false} onChoose={jest.fn()}
+    onCorrect={jest.fn()} onType={jest.fn()} onPhoto={jest.fn()} />);
+  expect(screen.queryByRole('button', { name: 'Escalate to lead' })).toBeNull();
+});
+
+it('shows source details without a numerical confidence claim', async () => {
+  await render(<ConclusionCard card={card} conclusion={conclusion} steps={[reading]} onEvidence={jest.fn()} onAlternative={jest.fn()} />);
+  await fireEvent.press(screen.getByText('Details'));
+  const details = within(screen.getByTestId('suggested-repair'));
+  expect(details.queryByText(/86%|assistant confidence/i)).toBeNull();
+  expect(details.getByText('Temperature range')).toBeVisible();
 });

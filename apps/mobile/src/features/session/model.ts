@@ -71,11 +71,28 @@ export function storedCard(event: SessionEvent): StoredStepCard | null {
     seq: event.seq,
     step_number: p.step_number,
     for_seq: p.for_seq,
+    evidence_reviewed: validation.evidence_reviewed === true,
     unverified_claims: validation.unverified_claims === true,
     safety_added_by_server: validation.safety_added_by_server === true,
     escalation: validation.escalation === true,
   });
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const saved = parsed.data;
+  const supported = (saved.kind === 'ask' || saved.citations.length > 0) &&
+    saved.citations.every(source => source.verified === true);
+  if (saved.evidence_reviewed && !saved.escalation && !saved.unverified_claims && supported) return saved;
+  // Older app versions stored the original wording on downgraded cards.
+  // Keep sequence numbers so observations and corrections still reconcile.
+  const stopped = saved.escalation && !saved.unverified_claims && saved.kind === 'ask';
+  return {
+    seq: saved.seq, step_number: saved.step_number, for_seq: saved.for_seq,
+    kind: 'ask', escalation: true, unverified_claims: true,
+    title: stopped ? visitText.pausedCheck : visitText.unsupportedTitle,
+    instruction: stopped ? visitText.stoppedAdvice : visitText.unsupportedHint,
+    safety: stopped || (saved.escalation && saved.safety_added_by_server) ? saved.safety : [],
+    safety_added_by_server: !!saved.escalation && saved.safety_added_by_server,
+    hypotheses: [], citations: [], choices: [], conclusion: null,
+  };
 }
 
 function response(event: SessionEvent): Response | null {

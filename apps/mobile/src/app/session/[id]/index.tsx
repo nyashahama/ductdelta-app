@@ -43,11 +43,11 @@ import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
-import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
+import { Banner, Button, color, EmptyState, haptics, Icon, Loading, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
 import { chromeScale, type } from '@/ui/tokens';
 import { useWorkTime } from '@/ui/useWorkTime';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
-import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels, visitUnit } from '@/ui/format';
+import { abandonReasonLabels, equipmentName, feedbackReasonLabels, skipReasonLabels, visitUnit } from '@/ui/format';
 
 export default function SessionScreen() {
   const params = useLocalSearchParams<{ id: string; history?: string; reading?: string }>();
@@ -227,7 +227,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   }
 
   function choose(choice: string) {
-    if (card) {
+    if (card && !card.escalation) {
       answer({ id: uuidv7(), kind: 'answer', payload: { v: 1, for_card_seq: card.seq, choice } });
     }
   }
@@ -350,7 +350,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(card && view.position === 'card' && !waiting
       ? [{ icon: 'flag-outline' as IconName, label: visitText.wrongStep, detail: visitText.getDifferentStep, onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
       : []),
-    ...(card && showCard && card.kind !== 'test' ? [{ icon: 'keyboard-outline' as IconName, label: visitText.typeAnswerLong, onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
+    ...(card && showCard && !card.escalation && card.kind !== 'test' ? [{ icon: 'keyboard-outline' as IconName, label: visitText.typeAnswerLong, onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
     ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: visitText.correctLastAnswer, onPress: openCorrection }] : []),
     ...(active ? [{ icon: 'note-plus-outline' as IconName, label: visitText.addNoteLong, detail: visitText.noteHint, onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: visitText.addPhoto, onPress: () => setCamera('evidence') }] : []),
@@ -368,7 +368,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(active ? [{ icon: 'close-octagon-outline' as IconName, label: commonText.endDiagnosis, detail: visitText.stopWithoutReport, danger: true, onPress: () => setSheet('abandon'), testID: 'menu-abandon' }] : []),
   ];
 
-  const tools = showCard ? (
+  const tools = showCard && !card.escalation ? (
     <View style={styles.tools}>
       <Tool icon="camera-outline" label={commonText.photo} onPress={() => setCamera(card.kind === 'inspect' ? 'answer' : 'evidence')} testID="take-photo" />
       {voiceSupported ? <TalkButton key={card.seq} purpose={card.kind === 'test' ? 'note' : 'answer'} disabled={!!sheet || !!camera || showHistory} onRecorded={(clip) => void voice(clip)} label={commonText.voice} /> : card.kind !== 'test' && <Tool icon="keyboard-outline" label={commonText.type} onPress={() => setSheet('text')} testID="tool-type" />}
@@ -468,7 +468,14 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                 ) : (
                   <>
                     <StepCardView card={card} expected={card.kind === 'test' ? <ExpectedReading card={card} /> : undefined} />
-                    {card.kind === 'test' ? (
+                    {card.escalation ? (
+                      <>
+                        <Button label={visitText.manualReport} icon="clipboard-check-outline" variant="secondary" block
+                          onPress={() => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } })} />
+                        {card.step_number < 40 && <Button label={visitText.anotherCheck} variant="ghost" block
+                          onPress={() => answer({ id: uuidv7(), kind: 'feedback', payload: { v: 1, for_card_seq: card.seq, reason: 'other', request_alternative: true } })} />}
+                      </>
+                    ) : card.kind === 'test' ? (
                       <EnterReading status={draftQuery.status} open={() => setSheet('reading')} retry={() => void draftQuery.refetch()} />
                     ) : (
                       <StepAnswers card={card} previous={originalAnswer} awaitingTranscript={view.awaitingTranscript}
@@ -555,23 +562,14 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                 <Text variant="body">{view.symptom}</Text>
               </View>
             ) : null}
-            {lead && view.status === 'active' ? (
-              <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button" accessibilityLabel={visitText.showCauses(lead.cause, percent(lead.likelihood))} style={styles.lead} testID="hypothesis-pill">
+            {showCard && !card.escalation && <Button label={visitText.cannotCheck} icon="shield-alert-outline"
+              variant="quiet" block onPress={() => setSheet('skip')} testID="cannot-check" />}
+            {lead && view.status === 'active' && !waiting ? (
+              <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button"
+                accessibilityLabel={visitText.showCauses} style={styles.lead} testID="hypothesis-pill">
                 <Icon name="lightbulb-on-outline" size={20} tint={color.action.primary} />
-                <View style={styles.flex}>
-                  <Text variant="subhead">
-                    <Text variant="subhead" tone="secondary">
-                      {visitText.likely}{' '}
-                    </Text>
-                    <Text variant="subhead" style={styles.bold}>
-                      {lead.cause}
-                    </Text>
-                  </Text>
-                  <Meter value={lead.likelihood} label={visitText.likelihood(lead.cause)} />
-                </View>
-                <Text variant="subhead" tone="action" style={styles.bold}>
-                  {percent(lead.likelihood)}
-                </Text>
+                <Text variant="subhead" style={[styles.bold, styles.flex]}>{visitText.showCauses}</Text>
+                <Icon name="chevron-right" size={18} tint={color.action.primary} />
               </PressableScale>
             ) : null}
             {tools}

@@ -247,6 +247,7 @@ export const StoredStepCardSchema = StepCardSchema.extend({
   step_number: z.number(),
   for_seq: z.number(),
   unverified_claims: z.boolean(),
+  evidence_reviewed: z.boolean().optional(),
   safety_added_by_server: z.boolean(),
   escalation: z.boolean().optional(),
 });

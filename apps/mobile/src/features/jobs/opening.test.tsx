@@ -731,7 +731,7 @@ it('withholds an older answer and loads a newer check even while the session que
   const active = { ...job, status: 'in_progress', session: latest };
   const step = (n: number) => ({
     id: 'e' + n, seq: 2 * n, actor: 'brain', kind: 'step_card', created_at: job.opened_at,
-    payload: { v: 1, step_number: n, for_seq: 2 * n - 1, validation: {},
+    payload: { v: 1, step_number: n, for_seq: 2 * n - 1, validation: { evidence_reviewed: true },
       card: { kind: 'ask', title: 'Check ' + n, instruction: 'Inspect the unit', safety: [], citations: [], hypotheses: [] } },
   });
   mockOutbox.all.mockResolvedValue([]);

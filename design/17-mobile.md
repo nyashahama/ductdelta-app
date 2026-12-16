@@ -1827,9 +1827,14 @@ In the visit log,
 show the complete step title, current answer and most recently replaced
 answer. Keep all earlier answers in order in the completed transcript.
 Check each citation separately. Link only pages and previous repairs the
-server confirmed for this session. Show any unconfirmed claim and label it
-as such, even beside a confirmed source. For a measurement or observation
-with no confirmed link, open the visit log.
+server confirmed for this session. Hide unsupported directions, claims,
+parts and hypotheses, including on older cached steps that lack evidence
+review. Keep observations and corrections in order. A paused step offers
+human review or a manual report. A request for another check is explicit.
+Never record these actions as an observation. Show all choices equally,
+without preselection or an example answer inferred from the title.
+Offer a way to skip an unsafe check. With no confirmed reference for a
+reading, open the visit log.
 Label the suggested cause with a visible Details action. Show the latest
 measurement and observation or answer, including corrections. Tap Your
 answer to read it in the visit log. Allow the full cause to wrap on a
@@ -1838,7 +1843,7 @@ warnings before the proposed work. Give each part number a full line
 above its description. Offer one tap to copy only the identifier. Confirm
 success in the sheet. If the clipboard is unavailable, keep the number
 selectable and explain how to copy it manually.
-Identify the assistant’s confidence separately from confirmation of a source.
+Keep model confidence and likelihood percentages out of the field UI.
 From there, a technician can open the cited manual page or past repair.
 Hide the sheet while that record is open.
 Back returns to the same suggestion without submitting a decision.

@@ -8,13 +8,13 @@ import { parseBody, type OutboxRow } from '@/offline/outbox';
 
 /** The step_card event a stream `card` frame stands for. */
 export function cardEvent(card: StoredStepCard, createdAt = new Date().toISOString()): SessionEvent {
-  const { seq, step_number, for_seq, unverified_claims, safety_added_by_server, escalation, ...body } = card;
+  const { seq, step_number, for_seq, unverified_claims, evidence_reviewed, safety_added_by_server, escalation, ...body } = card;
   return {
     id: `stream-${seq}`,
     seq,
     actor: 'brain',
     kind: 'step_card',
-    payload: { v: 1, card: body, for_seq, step_number, validation: { unverified_claims, safety_added_by_server, escalation: escalation ?? false } },
+    payload: { v: 1, card: body, for_seq, step_number, validation: { unverified_claims, evidence_reviewed, safety_added_by_server, escalation: escalation ?? false } },
     created_at: createdAt,
   };
 }

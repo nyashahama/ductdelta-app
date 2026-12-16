@@ -3,8 +3,7 @@ import { StyleSheet, useWindowDimensions, View, type TextInputInstance } from 'r
 
 import type { Hypothesis } from '@/api/schemas';
 import { commonText, visitText } from '@/messages';
-import { Button, color, haptics, Icon, Meter, PressableScale, radius, Sheet, space, Text, TextField, type IconName } from '@/ui';
-import { percent } from '@/ui/format';
+import { Button, color, haptics, Icon, PressableScale, radius, Sheet, space, Text, TextField, type IconName } from '@/ui';
 
 type TextSheetProps = {
   visible: boolean;
@@ -129,16 +128,8 @@ export function HypothesesSheet({ visible, onClose, hypotheses }: { visible: boo
         </Text>
       ) : (
         sorted.map((h, index) => (
-          <View key={h.cause} style={styles.hypothesis}>
-            <View style={styles.hypothesisTop}>
-              <Text variant={index === 0 ? 'headline' : 'body'} style={styles.flex}>
-                {h.cause}
-              </Text>
-              <Text variant="bodyStrong" tone={index === 0 ? 'action' : 'secondary'} style={styles.tabular}>
-                {percent(h.likelihood)}
-              </Text>
-            </View>
-            <Meter value={h.likelihood} label={visitText.likelihood(h.cause)} tone={index === 0 ? 'brand' : 'unverified'} />
+          <View key={`${index}-${h.cause}`} style={styles.hypothesis}>
+            <Text variant="body">{h.cause}</Text>
           </View>
         ))
       )}
@@ -200,8 +191,6 @@ const styles = StyleSheet.create({
   optionOn: { borderColor: color.action.primary, backgroundColor: color.action.secondaryBg },
   flex: { flex: 1, gap: 2 },
   hypothesis: { gap: space.sm, paddingVertical: space.sm },
-  hypothesisTop: { flexDirection: 'row', alignItems: 'baseline', gap: space.md },
-  tabular: { fontVariant: ['tabular-nums'] },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingVertical: space.xs },
   menuIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: color.action.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   menuIconDanger: { backgroundColor: color.danger.bg },

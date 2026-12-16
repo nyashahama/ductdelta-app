@@ -1,6 +1,6 @@
 import type { SessionEvent } from '@/api/schemas';
 
-import { visitPreview, answersCurrentCard, isVisitObservation, deriveSession, leadingHypothesis } from './model';
+import { visitPreview, answersCurrentCard, isVisitObservation, deriveSession, storedCard, leadingHypothesis } from './model';
 import { checkReading, compareToExpected, compatibleUnits, pressKey } from './units';
 
 let seq = 0;
@@ -23,7 +23,7 @@ const testCard = {
 };
 
 function card(forSeq: number, step: number, overrides: Record<string, unknown> = {}) {
-  return event('step_card', { card: { ...testCard, ...overrides }, for_seq: forSeq, step_number: step, validation: { unverified_claims: false } }, 'brain');
+  return event('step_card', { card: { ...testCard, ...overrides }, for_seq: forSeq, step_number: step, validation: { unverified_claims: false, evidence_reviewed: true } }, 'brain');
 }
 
 beforeEach(() => {
@@ -225,4 +225,24 @@ it('keeps the originating event for a photo answer without exposing the storage 
   const shot = event('photo', { key: 'private/unit', for_card_seq: inspection.seq });
   const result = deriveSession([issue, inspection, shot]);
   expect(result.steps[0]?.response).toEqual({ kind: 'photo', seq: shot.seq, eventId: shot.id });
+});
+
+it('withholds a cached card with conflicting source status', () => {
+  const c = card(1, 1, { citations: [{ source: 'page', id: 'p1', claim: 'Bad excerpt', verified: false }] });
+  expect(storedCard(c)).toMatchObject({ escalation: true, citations: [] });
+});
+
+it.each([{}, { unverified_claims: true }, { escalation: true }])('hides unreviewed directions from saved visits, including the log %j', validation => {
+  const symptom = event('symptom', { text: 'No cooling' });
+  const earlier = card(1, 1, {
+    kind: 'conclude', title: 'Replace display', instruction: 'Fit the display.',
+    hypotheses: [{ cause: 'Display failure', likelihood: 0.98 }],
+    conclusion: { cause: 'Display failure', action: 'Fit new display', confidence: 0.98 },
+  });
+  const blocked = { ...earlier, payload: { ...earlier.payload, validation } };
+  const view = deriveSession([symptom, blocked]);
+  expect(view.conclusion).toBeNull();
+  expect(view.awaiting?.escalation).toBe(true);
+  expect(view.hypotheses).toEqual([]);
+  expect(JSON.stringify(view)).not.toMatch(/display|0\.98/i);
 });
