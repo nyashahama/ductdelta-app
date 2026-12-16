@@ -4,7 +4,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"github.com/nyashahama/ductdelta-app/internal/store"
 )
 
 func TestOfficeWorkOrder(t *testing.T) {
@@ -123,5 +125,28 @@ func TestOfficeSetupCoverage(t *testing.T) {
 		if err != nil || len(data.Units) != 1 || data.Units[0].LinkedID != linked || data.Units[0].CompareRevisions != (i == 2) {
 			t.Fatalf("after %d manuals: %+v, %v", i+1, data.Units, err)
 		}
+	}
+}
+
+func TestManualUploadResolvesOnlyAnAuthorizedFamily(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id, _ := domain.ParseEquipmentModelID(uuidText(t, ctx, f.owner))
+	input := domain.EquipmentModelInput{EquipmentModel: domain.EquipmentModel{ID: id, Manufacturer: "Local make", Family: "Series A", Kind: "rooftop"}, ModelPattern: "^SA"}
+	model, _, err := f.app.CreateEquipmentModel(ctx, f.lead, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	library := app.NewLibrary(store.NewLibraryStore(f.pool, nil), nil)
+	if got, err := library.UploadModel(ctx, f.lead, id); err != nil || got.ID != model.ID || got.Family != model.Family {
+		t.Fatalf("selected = %+v %v", got, err)
+	}
+	if _, err := library.UploadModel(ctx, f.tech, id); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tech = %v", err)
+	}
+	other := f.other
+	other.Role = f.lead.Role
+	if _, err := library.UploadModel(ctx, other, id); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unrelated lead = %v", err)
 	}
 }

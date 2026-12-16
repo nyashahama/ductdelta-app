@@ -61,6 +61,8 @@ templ fieldModels(models []domain.EquipmentModel, query, csrf string, form model
 			<li>
 				<strong>{ model.Manufacturer + " " + model.Family }</strong>
 				<p>{ model.Kind }</p>
+				<a href={ manualListURL("",model.ID.String()) }>Check manuals</a>
+				<a href={ manualUploadURL(model.ID) }>Upload a manual</a>
 			</li>
 		}
 	</ul>

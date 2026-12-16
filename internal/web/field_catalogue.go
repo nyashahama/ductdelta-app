@@ -97,7 +97,7 @@ func (h fieldHandlers) createModelPage(w http.ResponseWriter, r *http.Request) {
 		h.renderModels(w, r, http.StatusOK, form)
 		return
 	}
-	_, _, err = h.service.CreateEquipmentModel(r.Context(), fieldActor(r), domain.EquipmentModelInput{
+	model, _, err := h.service.CreateEquipmentModel(r.Context(), fieldActor(r), domain.EquipmentModelInput{
 		EquipmentModel: domain.EquipmentModel{ID: id, Manufacturer: form.Manufacturer, Family: form.Family, Kind: form.Kind},
 		ModelPattern:   "^" + regexp.QuoteMeta(form.Prefix),
 	})
@@ -110,5 +110,5 @@ func (h fieldHandlers) createModelPage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, err)
 		return
 	}
-	webIdentityRedirect(w, r, "/admin/setup#coverage")
+	webIdentityRedirect(w, r, manualUploadURL(model.ID))
 }

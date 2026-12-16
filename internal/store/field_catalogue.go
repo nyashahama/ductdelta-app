@@ -13,6 +13,19 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/store/db"
 )
 
+func (s *LibraryStore) UploadModel(ctx context.Context, tenant domain.TenantID, id domain.EquipmentModelID) (domain.EquipmentModel, error) {
+	var model domain.EquipmentModel
+	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
+		row, err := db.New(tx).CatalogueModelByID(ctx, pgUUID(id))
+		if err != nil {
+			return fieldNotFound(err)
+		}
+		model = equipmentModel(row)
+		return nil
+	})
+	return model, err
+}
+
 func (f *Field) ListEquipmentModels(ctx context.Context, actor auth.Principal, query string) ([]domain.EquipmentModel, error) {
 	items := []domain.EquipmentModel{}
 	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {

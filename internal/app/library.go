@@ -227,6 +227,16 @@ func libraryField(field, message string) error {
 	return &domain.ValidationError{Fields: []domain.FieldError{{Field: field, Message: message}}}
 }
 
+func (s *Library) UploadModel(ctx context.Context, who auth.Principal, id domain.EquipmentModelID) (domain.EquipmentModel, error) {
+	if err := auth.Require(who, auth.ManageDocuments, auth.Resource{TenantID: who.TenantID}); err != nil {
+		return domain.EquipmentModel{}, err
+	}
+	if err := s.libraryAvailable(false); err != nil {
+		return domain.EquipmentModel{}, err
+	}
+	return s.repo.UploadModel(ctx, who.TenantID, id)
+}
+
 func (s *Library) Documents(ctx context.Context, who auth.Principal, filter domain.ManualFilter) (domain.ManualList, error) {
 	if err := auth.Require(who, auth.SearchLibrary, auth.Resource{TenantID: who.TenantID}); err != nil {
 		return domain.ManualList{}, err

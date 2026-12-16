@@ -196,10 +196,15 @@ templ manualProgressView(data manualProgressData) {
 	}
 }
 
-templ manualUploadView(csrf, id string, kinds []string) {
+templ manualUploadView(csrf, id string, kinds []string, selected domain.EquipmentModel) {
 	@manualLayout("Upload manual | DuctDelta",csrf,true,false) {
 		<p><a href="/admin/documents">Manuals</a></p>
 		<h1>Upload manual</h1>
+		if !selected.ID.IsZero() {
+			<p>Model family selected · <strong>{ selected.Manufacturer+" "+selected.Family }</strong></p>
+			<p>Check the revision and covered models before uploading.</p>
+			<p><a href={ manualListURL("",selected.ID.String()) }>Check existing manuals</a> · <a href="/admin/setup#coverage">Check unit coverage</a></p>
+		}
 		<noscript>JavaScript is required to verify and upload the PDF from this browser.</noscript>
 		<form class="manual-fields" data-new-manual>
 			<input type="hidden" name="id" value={ id }/>
@@ -217,7 +222,14 @@ templ manualUploadView(csrf, id string, kinds []string) {
 				<a href="/admin/models">Manage the equipment catalogue</a>
 				<label>Find model <input type="search" data-model-search maxlength="100"/></label>
 				<button type="button" data-find-models>Find models</button>
-				<div data-model-results></div>
+				<div data-model-results>
+					if !selected.ID.IsZero() {
+						<label>
+							<input name="equipment_model_ids" type="checkbox" value={ selected.ID.String() } checked data-model-label={ selected.Manufacturer+" "+selected.Family }/>
+							{ selected.Manufacturer+" "+selected.Family }
+						</label>
+					}
+				</div>
 				<p role="status" data-model-status></p>
 			</fieldset>
 			<button type="submit">Upload and process</button>

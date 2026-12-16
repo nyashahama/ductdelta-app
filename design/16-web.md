@@ -190,3 +190,7 @@ On `/admin/models` enter a literal model prefix and a full example from a
 nameplate. Check the example against the prefix and list existing matches in
 import order. Multiple families can match. Confirm the correct family on the
 unit before using a manual. Save the prefix as an escaped, anchored pattern.
+After adding or reusing a family, open the manual upload page with the
+returned family selected. Resolve the ID within the signed-in company's
+catalogue. Let the lead remove that selection, search for additional covered
+models, check existing manuals or go straight to unit coverage without a PDF.
