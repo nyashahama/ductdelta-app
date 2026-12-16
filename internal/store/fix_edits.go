@@ -18,8 +18,12 @@ func (f *Field) EditFix(ctx context.Context, actor auth.Principal, input domain.
 			if !canReviewFix(actor) && (row.ReviewedAt.Valid || !time.Now().Before(row.EditableUntil.Time)) {
 				return domain.ConfirmedFix{}, domain.ErrForbidden
 			}
+			service, err := input.Patch.ResultAfter(before.FixInput)
+			if err != nil {
+				return domain.ConfirmedFix{}, err
+			}
 			reset := (before.ReviewedAt != nil || before.Outcome == domain.OutcomeHeld) && input.Patch.ChangesEvidence(before.FixInput)
-			updated, err := patchFixRow(ctx, q, row, input.Patch, reset)
+			updated, err := patchFixRow(ctx, q, row, input.Patch, service, reset)
 			if err != nil {
 				return domain.ConfirmedFix{}, err
 			}
@@ -37,7 +41,7 @@ func (f *Field) EditFix(ctx context.Context, actor auth.Principal, input domain.
 		})
 }
 
-func patchFixRow(ctx context.Context, q *db.Queries, row db.FixRecord, patch domain.FixPatch, reset bool) (db.FixRecord, error) {
+func patchFixRow(ctx context.Context, q *db.Queries, row db.FixRecord, patch domain.FixPatch, service domain.ServiceResult, reset bool) (db.FixRecord, error) {
 	var codes []string
 	if patch.FaultCodes != nil {
 		codes = append([]string{}, (*patch.FaultCodes)...)
@@ -45,7 +49,8 @@ func patchFixRow(ctx context.Context, q *db.Queries, row db.FixRecord, patch dom
 	updated, err := q.PatchConfirmedFix(ctx, db.PatchConfirmedFixParams{
 		ID: row.ID, RootCause: fieldText(patch.RootCause), Action: fieldText(patch.Action),
 		SetNotes: patch.Notes.Present, Notes: fieldText(patch.Notes.Value), FaultCodes: codes,
-		ResetReview: reset,
+		ResetReview:   reset,
+		ServiceResult: pgtype.Text{String: string(service), Valid: service != ""},
 	})
 	if err != nil {
 		return row, err
@@ -82,6 +87,9 @@ func fixAuditChanges(before, after domain.ConfirmedFix, patch domain.FixPatch) m
 	}
 	if patch.Notes.Present {
 		put("notes", before.Notes, after.Notes)
+	}
+	if before.ServiceResult != after.ServiceResult {
+		put("service_result", before.ServiceResult, after.ServiceResult)
 	}
 	if patch.FaultCodes != nil {
 		put("fault_codes", before.FaultCodes, after.FaultCodes)

@@ -1857,3 +1857,8 @@ CREATE TABLE job_reopenings (
 ALTER TABLE job_reopenings ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON job_reopenings USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
 GRANT SELECT, INSERT ON job_reopenings TO ductdelta_app;
+
+-- 00103_service_result.sql
+-- A human check at the visit is separate from a later callback decision.
+ALTER TABLE fix_records ADD COLUMN service_result text
+ CHECK (service_result IN ('restored','unverified'));

@@ -17,6 +17,9 @@ func (f *Field) CloseFix(ctx context.Context, actor auth.Principal, input domain
 		return domain.ConfirmedFix{}, 0, err
 	}
 	fix := &input.Fix
+	if err := fix.ServiceResult.Validate(fix.Notes); err != nil {
+		return domain.ConfirmedFix{}, 0, err
+	}
 	fix.RootCause = strings.TrimSpace(fix.RootCause)
 	fix.Action = strings.TrimSpace(fix.Action)
 	fix.Symptom = strings.TrimSpace(fix.Symptom)
@@ -56,7 +59,7 @@ func (f *Field) EditFix(ctx context.Context, actor auth.Principal, input domain.
 	}
 	p := &input.Patch
 	fields := validateField(nil, "body", "Provide a field to edit.",
-		p.RootCause != nil || p.Action != nil || p.Notes.Present || p.FaultCodes != nil || p.PartsUsed != nil || p.Refrigerant != nil)
+		p.RootCause != nil || p.Action != nil || p.Notes.Present || p.FaultCodes != nil || p.PartsUsed != nil || p.Refrigerant != nil || p.ServiceResult != nil)
 	if p.RootCause != nil {
 		p.RootCause = trimmedNonNil(p.RootCause)
 		fields = validateField(fields, "root_cause", "Enter a root cause up to 2,000 characters.", *p.RootCause != "" && optionalFieldText(p.RootCause, 2000))

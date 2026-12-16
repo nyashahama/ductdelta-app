@@ -194,6 +194,7 @@ type FixRecord struct {
 	Version                 int32
 	CreateFingerprint       []byte
 	OutcomeRecheckAt        pgtype.Timestamptz
+	ServiceResult           pgtype.Text
 }
 
 type FixReview struct {

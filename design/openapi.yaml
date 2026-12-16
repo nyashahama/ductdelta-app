@@ -2356,6 +2356,10 @@ components:
           description: Defaults to the session symptom or job reported_fault; required when neither is set.
         root_cause: { type: string, minLength: 1, maxLength: 2000 }
         action: { type: string, minLength: 1, maxLength: 4000 }
+        service_result:
+          type: string
+          enum: [restored, unverified]
+          description: "Technician-confirmed result at this visit. Unverified requires a reason. Omission on older reports makes no restoration claim."
         notes: { type: [string, 'null'], maxLength: 4000 }
         fault_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
         accepted_brain_conclusion: { type: boolean, default: false }
@@ -2368,6 +2372,10 @@ components:
       properties:
         root_cause: { type: string, minLength: 1, maxLength: 2000 }
         action: { type: string, minLength: 1, maxLength: 4000 }
+        service_result:
+          type: string
+          enum: [restored, unverified]
+          description: "Technician-confirmed result at this visit. Unverified requires a reason. Omission on older reports makes no restoration claim."
         notes: { type: [string, 'null'], maxLength: 4000 }
         fault_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
         parts_used: { type: array, maxItems: 30, items: { $ref: '#/components/schemas/PartUsed' } }
@@ -2394,6 +2402,10 @@ components:
         root_cause: { type: string }
         action: { type: string }
         fsm_summary: { type: string, description: Plain-text summary formatted for pasting into FSM job notes. }
+        service_result:
+          type: string
+          enum: [restored, unverified]
+          description: "Technician-confirmed result at this visit. Unverified requires a reason. Omission on older reports makes no restoration claim."
         notes: { type: [string, 'null'] }
         accepted_brain_conclusion: { type: boolean }
         brain_top_causes: { type: array, items: { $ref: '#/components/schemas/Hypothesis' } }

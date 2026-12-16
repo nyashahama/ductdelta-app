@@ -40,6 +40,15 @@ Confirming the same fault on a return visit records a lead callback and locks
 technician edits. It never signs off on the quality of the original report.
 Preserve any prior review, including its original reviewer and date.
 
+Record the service result at the visit independently of the long-term
+outcome. Only a person may select **Repaired and checked** or **Unable to
+verify**. A restored result needs a recorded test or an after-repair reading.
+An unverified result needs a written reason even if a reading exists. The
+existing notes format carries that evidence. Older queued reports can omit
+the result and remain unclassified. An edit that changes the evidence without
+reconfirming the service result clears it. Do not infer it from an outcome,
+proposed work, diagnosis or free text.
+
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
 (HTTP 409).
 

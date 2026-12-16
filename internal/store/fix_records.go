@@ -122,7 +122,8 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 	for _, row := range rows {
 		fix := domain.ConfirmedFix{
 			FixInput: domain.FixInput{
-				ID: domain.FixRecordID(row.ID.Bytes), Symptom: row.Symptom, RootCause: row.RootCause,
+				ServiceResult: domain.ServiceResult(row.ServiceResult.String),
+				ID:            domain.FixRecordID(row.ID.Bytes), Symptom: row.Symptom, RootCause: row.RootCause,
 				Action: row.Action, Notes: nullableFieldText(row.Notes), FaultCodes: row.FaultCodes,
 				AcceptedBrainConclusion: row.AcceptedBrainConclusion, PartsUsed: []domain.FixPart{}, Refrigerant: []domain.FixRefrigerant{},
 			},
@@ -168,7 +169,7 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 			return nil, pgx.ErrNoRows
 		}
 		fix.FSMSummary = domain.FormatFSMSummary(
-			domain.FixRecord{Symptom: row.Symptom, RootCause: row.RootCause, Action: row.Action, Notes: row.Notes.String, FaultCodes: row.FaultCodes},
+			domain.FixRecord{Symptom: row.Symptom, RootCause: row.RootCause, Action: row.Action, Notes: row.Notes.String, FaultCodes: row.FaultCodes, ServiceResult: fix.ServiceResult},
 			domain.Asset{ManufacturerText: asset.ManufacturerText, ModelText: asset.ModelText, Serial: asset.Serial.String},
 			logParts, logRefrigerant, domain.UnitSystem(units),
 		)

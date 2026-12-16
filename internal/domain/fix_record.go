@@ -18,6 +18,7 @@ type FixRefrigerant struct {
 }
 
 type FixInput struct {
+	ServiceResult           ServiceResult    `json:"service_result,omitempty"`
 	ID                      FixRecordID      `json:"id"`
 	Symptom                 string           `json:"symptom,omitempty"`
 	RootCause               string           `json:"root_cause"`
@@ -91,12 +92,13 @@ type FixEdit struct {
 }
 
 type FixPatch struct {
-	RootCause   *string             `json:"root_cause"`
-	Action      *string             `json:"action"`
-	Notes       FieldChange[string] `json:"notes"`
-	FaultCodes  *[]string           `json:"fault_codes"`
-	PartsUsed   *[]FixPart          `json:"parts_used"`
-	Refrigerant *[]FixRefrigerant   `json:"refrigerant"`
+	ServiceResult *ServiceResult      `json:"service_result,omitempty"`
+	RootCause     *string             `json:"root_cause"`
+	Action        *string             `json:"action"`
+	Notes         FieldChange[string] `json:"notes"`
+	FaultCodes    *[]string           `json:"fault_codes"`
+	PartsUsed     *[]FixPart          `json:"parts_used"`
+	Refrigerant   *[]FixRefrigerant   `json:"refrigerant"`
 }
 
 // ChangesEvidence compares values, including nested descriptions. The office
@@ -106,7 +108,8 @@ func (p FixPatch) ChangesEvidence(f FixInput) bool {
 	samePart := func(a, b FixPart) bool {
 		return a.PartNumber == b.PartNumber && a.Quantity == b.Quantity && sameText(a.Description, b.Description)
 	}
-	return p.RootCause != nil && *p.RootCause != f.RootCause ||
+	return p.ServiceResult != nil && *p.ServiceResult != f.ServiceResult ||
+		p.RootCause != nil && *p.RootCause != f.RootCause ||
 		p.Action != nil && *p.Action != f.Action ||
 		p.Notes.Present && !sameText(p.Notes.Value, f.Notes) ||
 		p.FaultCodes != nil && !slices.Equal(*p.FaultCodes, f.FaultCodes) ||

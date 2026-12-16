@@ -8,11 +8,12 @@ import (
 )
 
 type FixRecord struct {
-	Symptom    string
-	FaultCodes []string
-	RootCause  string
-	Action     string
-	Notes      string
+	ServiceResult ServiceResult
+	Symptom       string
+	FaultCodes    []string
+	RootCause     string
+	Action        string
+	Notes         string
 }
 
 type Asset struct {
@@ -46,6 +47,9 @@ func FormatFSMSummary(fix FixRecord, asset Asset, parts []PartUsed, refrigerant 
 		lines = append(lines, "Fault codes: "+singleLine(strings.Join(fix.FaultCodes, ", ")))
 	}
 	lines = append(lines, "Root cause: "+singleLine(fix.RootCause), "Action taken: "+singleLine(fix.Action))
+	if result := fix.ServiceResult.Label(); result != "" {
+		lines = append(lines, "Service at visit: "+result)
+	}
 
 	if len(parts) != 0 {
 		partNotes := make([]string, 0, len(parts))
