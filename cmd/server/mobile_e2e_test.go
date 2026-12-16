@@ -81,7 +81,7 @@ func runMobileFixture(t *testing.T, script string) {
 	day := seedFieldDay(ctx, t, owner, tenant.String())
 
 	objects := &memoryObjects{items: map[string]storedObject{}}
-	assistant := &scriptedModel{day: day}
+	assistant := &scriptedModel{day: day, wrongPart: script == officeScript}
 	model := httptest.NewServer(assistant)
 	defer model.Close()
 	// One origin serves the app, the API and the object store, so the page can
@@ -422,9 +422,10 @@ func (m *memoryObjects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // reads the manual through the server's tools before each card, so citations
 // verify, and adapts its conclusion to the capacitor reading.
 type scriptedModel struct {
-	day   fieldDay
-	tools atomic.Int64
-	down  atomic.Bool
+	day       fieldDay
+	tools     atomic.Int64
+	down      atomic.Bool
+	wrongPart bool
 }
 
 type modelRequest struct {
@@ -605,6 +606,16 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 	}
 	var card map[string]any
 	switch {
+	case m.wrongPart:
+		// A legitimate page and exact quote, but neither supports this part.
+		card = map[string]any{
+			"kind": "conclude", "title": "Replace the controller",
+			"instruction": "Replace the controller with WRONG-884.",
+			"safety":      []string{}, "hypotheses": hypotheses,
+			"citations": cite(fan, "With power off, spin the fan blade by hand. It should turn freely and coast."),
+			"conclusion": map[string]any{"cause": "Failed controller", "action": "Install WRONG-884.", "confidence": 0.99,
+				"parts": []map[string]any{{"part_number": "WRONG-884", "description": "Unsupported controller"}}},
+		}
 	case results.reading == nil:
 		card = map[string]any{
 			"kind": "test", "title": "Measure the fan side of the run capacitor",
@@ -619,6 +630,15 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"kind": "ask", "title": "Does the fan blade spin freely by hand?",
 			"instruction": "With power still off, give the fan blade a firm spin. A healthy motor turns freely and coasts.",
 			"choices":     []string{"Spins freely", "Stiff or seized", "Could not check"},
+			"safety":      []string{},
+			"citations":   cite(fan, "With power off, spin the fan blade by hand. It should turn freely and coast."),
+			"hypotheses":  hypotheses,
+		}
+	case results.answer == "Could not check":
+		card = map[string]any{
+			"kind": "ask", "title": "What prevented the fan check?",
+			"instruction": "Describe what you observed. Leave the unit off.",
+			"choices":     []string{"Access blocked", "Equipment isolated", "Other"},
 			"safety":      []string{},
 			"citations":   cite(fan, "With power off, spin the fan blade by hand. It should turn freely and coast."),
 			"hypotheses":  hypotheses,

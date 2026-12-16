@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -126,15 +127,222 @@ def import_jobs(page):
     assert len(jobs) == 1 and jobs[0]["external_ref"] == "OPS-42", jobs
     assert jobs[0]["assigned_email"] == day["tech_email"] and jobs[0]["status"] == "open"
     print("Preview, rejection report, apply, repeat and export passed", flush=True)
+    return jobs[0]["job_id"]
+
+
+def phone(browser, email, errors):
+    context = browser.new_context(viewport={"width": width, "height": height},
+                                  is_mobile=True, has_touch=True)
+    context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+    page = context.new_page()
+    page.set_default_timeout(14000)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(base + "/")
+    page.get_by_test_id("email").fill(email)
+    page.get_by_test_id("send-code").click()
+    page.get_by_test_id("code").wait_for(state="attached")
+    page.get_by_test_id("code").fill(code(context, email))
+    expect(page.get_by_role("tab").first).to_be_visible()
+    return page
+
+
+def begin_visit(tech, job):
+    row = tech.get_by_test_id("job-" + job)
+    expect(row).to_contain_text("OPS-42")
+    expect(row).to_contain_text("AC2291047")
+    capture(tech, "imported-day")
+    row.click()
+    expect(tech.get_by_test_id("job-primary")).to_be_visible()
+    capture(tech, "assigned-unit")
+    tech.get_by_test_id("job-primary").click()
+    tech.get_by_test_id("start-session").click()
+    expect(tech.get_by_test_id("step-title")).to_have_text("More evidence needed")
+    expect(tech.get_by_text("WRONG-884", exact=False)).to_have_count(0)
+    expect(tech.get_by_test_id("accept-conclusion")).to_have_count(0)
+    expect(tech.get_by_test_id("ask-lead")).to_be_visible()
+    capture(tech, "unsupported")
+
+
+def ask(tech):
+    submitted = []
+    text = "The display does not match the manual. Can you review the model?"
+    tech.on("request", lambda r: submitted.append(r.post_data_json)
+            if r.method == "POST" and r.url.endswith("/help") else None)
+    tech.context.set_offline(True)
+    tech.get_by_test_id("ask-lead").click()
+    field = tech.get_by_label("Your question", exact=True)
+    field.fill(text)
+    expect(tech.get_by_text("OPS-42", exact=False).filter(visible=True)).to_be_visible()
+    expect(tech.get_by_text("Draft saved on this phone")).to_be_visible()
+    expect(tech.get_by_test_id("send-message")).to_have_count(0)
+    capture(tech, "unsent")
+    tech.go_back()
+    tech.get_by_test_id("ask-lead").click()
+    expect(field).to_have_value(text)
+    tech.context.set_offline(False)
+    tech.get_by_role("button", name="Morgan Jacobs · Lead", exact=True).click()
+    send = tech.get_by_test_id("send-message")
+    expect(send).to_have_accessible_name("Send to Morgan Jacobs")
+    expect(send).to_be_enabled()
+    capture(tech, "recipient")
+    assert not submitted
+
+    def lose_receipt(route):
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        assert route.fetch().status == 201
+        route.abort("connectionreset")
+
+    tech.route("**/v1/sessions/*/help", lose_receipt)
+    send.click()
+    expect(tech.get_by_test_id("lead-receipt")).to_contain_text("Sent to Morgan Jacobs")
+    tech.unroute("**/v1/sessions/*/help", lose_receipt)
+    expect(send).to_have_count(0)
+    assert len(submitted) == 1 and submitted[0]["question"] == text, submitted
+    capture(tech, "receipt")
+    return submitted[0]["id"]
+
+
+def answer(tech, lead, request):
+    lead.get_by_test_id("lead-inbox").click()
+    item = lead.get_by_test_id("request-" + request)
+    expect(item).to_contain_text("OPS-42")
+    capture(lead, "inbox")
+    item.click()
+    expect(lead.get_by_text("Synced visit", exact=True)).to_be_visible()
+    expect(lead.get_by_text("AC2291047", exact=False).filter(visible=True)).to_be_visible()
+    expect(lead.get_by_text("More evidence needed")).to_be_visible()
+    expect(lead.get_by_text("WRONG-884", exact=False)).to_have_count(0)
+    capture(lead, "question")
+    lead.get_by_role("button", name="Acknowledge", exact=True).click()
+    expect(lead.get_by_text("Acknowledged", exact=True)).to_be_visible()
+    refresh = tech.get_by_role("button", name="Check for updates", exact=True)
+    refresh.click()
+    expect(tech.get_by_test_id("lead-receipt")).to_contain_text("Seen by Morgan Jacobs")
+    reply = "Please confirm the serial on the original work order. Keep the visit open for a return."
+    lead.get_by_label("Your reply", exact=True).fill(reply)
+    lead.get_by_test_id("send-message").click()
+    expect(lead.get_by_text("Reply sent", exact=True)).to_be_visible()
+    refresh.click()
+    expect(tech.get_by_test_id("lead-receipt")).to_contain_text(reply)
+    capture(tech, "replied")
+    tech.go_back()
+    expect(tech.get_by_test_id("ask-lead")).to_contain_text("Reply from Morgan Jacobs")
+    print("Offline draft, one explicit send, lost receipt, acknowledgement and reply passed", flush=True)
+
+
+def exported(page, job):
+    matches = [row for row in export_jobs(page) if row["external_ref"] == "OPS-42"]
+    assert len(matches) == 1 and matches[0]["job_id"] == job, matches
+    return matches[0]
+
+
+def follow_up(tech, dispatcher, job):
+    summary = "The fan is still off. The display needs a return visit."
+    action = "Check the model number and bring a replacement display."
+    due = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
+    tech.get_by_test_id("session-menu").click()
+    tech.get_by_test_id("menu-follow-up").click()
+    tech.get_by_role("button", name="Waiting for a part", exact=True).click()
+    tech.get_by_label("Work done and current service", exact=True).fill(summary)
+    tech.get_by_label("Next action", exact=True).fill(action)
+    tech.get_by_role("button", name="Morgan Jacobs", exact=True).click()
+    tech.get_by_label("Next customer update by", exact=True).fill(due)
+    tech.get_by_role("button", name="Save follow-up", exact=True).click()
+    tech.get_by_role("button", name="Copy customer update", exact=True).click()
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
+    copied = tech.evaluate("navigator.clipboard.readText()")
+    assert all(item in copied for item in (summary, action, due)), copied
+    assert not any(item in copied for item in ("Morgan", "WRONG-884", "Alex")), copied
+    capture(tech, "update")
+    dispatcher.goto(base + "/admin/follow-ups")
+    dispatcher.locator('a[href="/admin/follow-ups/' + job + '"]').click()
+    expect(dispatcher.locator("#customer-summary")).to_have_text(copied)
+    capture(dispatcher, "return")
+    pending = exported(dispatcher, job)
+    assert pending["status"] == "in_progress" and not pending["fix_id"], pending
+    assert pending["visit_result"] == "awaiting_part" and pending["follow_up_owner"] == "Morgan Jacobs", pending
+    assert pending["customer_update_by"] == due and pending["next_action"] == action, pending
+    tech.go_back()
+    print("Open visit, named follow-up, customer copy and office export agree", flush=True)
+
+
+def complete_return(tech, dispatcher, job):
+    tech.get_by_role("button", name="Close out with what I found", exact=True).click()
+    cause = tech.get_by_test_id("fix-root-cause")
+    work = tech.get_by_test_id("fix-action")
+    verification = tech.get_by_test_id("fix-verification")
+    for entry in (cause, work, verification):
+        expect(entry).to_have_value("")
+    root = "Display cable came loose"
+    done = "Refitted the display cable and replaced the fasteners"
+    check = "Screen and fan worked on the return visit"
+    cause.fill(root)
+    work.fill(done)
+    tech.get_by_test_id("submit-fix").click()
+    expect(verification).to_be_focused()
+    verification.fill(check)
+    tech.get_by_role("button", name="Parts", exact=True).click()
+    expect(tech.get_by_label("Part number", exact=True)).to_have_count(0)
+    tech.get_by_test_id("add-part").click()
+    tech.get_by_label("Part number", exact=True).fill("CLIP-2")
+    tech.get_by_label("Qty", exact=True).fill("2")
+    tech.get_by_test_id("submit-fix").click()
+    expect(tech.get_by_test_id("fix-done")).to_contain_text("Job closed")
+    capture(tech, "completed")
+    closed = exported(dispatcher, job)
+    assert closed["status"] == "closed" and closed["root_cause"] == root and closed["action"] == done, closed
+    assert check in closed["notes"] and closed["confirmed_by"] == "Alex Rivera", closed
+    assert closed["report_count"] == "1" and not closed["visit_result"] and "WRONG-884" not in str(closed)
+    [part] = json.loads(closed["parts_used"])
+    assert part["part_number"] == "CLIP-2" and part["quantity"] == 2, part
+    dispatcher.goto(base + "/admin/follow-ups")
+    expect(dispatcher.locator('a[href="/admin/follow-ups/' + job + '"]')).to_have_count(0)
+    print("Human report, post-repair check, two actual parts and retired plan passed", flush=True)
+    return closed["fix_id"]
+
+
+def reopen(dispatcher, job, fix):
+    dispatcher.goto(base + "/admin/jobs/" + job)
+    dispatcher.locator("#reopen-reason").fill("The same display failed again")
+    same = dispatcher.locator('input[name="same_fault"]')
+    expect(same).not_to_be_checked()
+    same.check()
+    dispatcher.get_by_role("button", name="Reopen job").click()
+    expect(dispatcher.locator("#reopen-reason")).to_have_count(0)
+    current = exported(dispatcher, job)
+    assert current["status"] == "in_progress" and current["report_count"] == "1", current
+    assert not current["fix_id"] and not current["action"] and not current["visit_result"], current
+    record = dispatcher.request.get(base + "/v1/fix-records/" + fix)
+    assert record.ok and record.json()["outcome"] == "callback", record.status
+    print("Same-fault reopening retained the prior report as a callback", flush=True)
 
 
 with sync_playwright() as driver:
     browser = driver.chromium.launch()
     dispatcher = office(browser, "dispatch@example.test")
-    dispatcher.on("pageerror", lambda err: print("Page error", err, flush=True))
+    errors = []
+    dispatcher.on("pageerror", lambda err: errors.append(str(err)))
+    tech = lead = None
     try:
-        import_jobs(dispatcher)
+        job = import_jobs(dispatcher)
         protected_links(browser)
+        tech = phone(browser, day["tech_email"], errors)
+        begin_visit(tech, job)
+        request = ask(tech)
+        lead = phone(browser, "morgan@example.test", errors)
+        answer(tech, lead, request)
+        follow_up(tech, dispatcher, job)
+        fix = complete_return(tech, dispatcher, job)
+        reopen(dispatcher, job, fix)
+        assert not errors, errors
     finally:
+        if errors:
+            print("Page errors", errors, flush=True)
         capture(dispatcher, "last-page")
+        if tech:
+            capture(tech, "last-phone")
+        if lead:
+            capture(lead, "last-lead")
         browser.close()

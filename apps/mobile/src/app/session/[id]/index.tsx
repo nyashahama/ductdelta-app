@@ -25,7 +25,7 @@ import { checkReading, maxReadingDigits, parseReading, readingInputText, unitLab
 import { EarlierAnswer } from '@/features/session/EarlierAnswer';
 import { EarlierReading, ReadingLookup } from '@/features/session/EarlierReading';
 import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
-import { StepAnswers } from '@/features/session/StepAnswers';
+import { PreviousAnswer, StepAnswers } from '@/features/session/StepAnswers';
 import { responseText } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
 import { VisitLogContents } from '@/features/session/VisitLogContents';
@@ -480,6 +480,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                     <StepCardView card={card} expected={card.kind === 'test' ? <ExpectedReading card={card} /> : undefined} />
                     {card.escalation ? (
                       <>
+                        <PreviousAnswer previous={originalAnswer} onCorrect={openCorrection} />
                         {leadAction}
                         <Button label={visitText.manualReport} icon="clipboard-check-outline" variant="secondary" block
                           onPress={() => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } })} />

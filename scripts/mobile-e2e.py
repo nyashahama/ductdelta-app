@@ -198,8 +198,7 @@ def check_delayed_speech(page, context, session_id):
     audit(page, "unsent typed answer")
     review.get_by_role("button", name="Save as note", exact=True).click()
     expect(review).to_have_count(0, timeout=WAIT)
-    expect(page.get_by_test_id("step-title")).to_contain_text("lead technician", timeout=WAIT)
-    expect(fallback).to_have_count(0)
+    expect(page.get_by_test_id("step-title")).to_have_text("What prevented the fan check?", timeout=WAIT)
     return text
 
 
@@ -229,7 +228,15 @@ def check_long_answer(page, context):
         return row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight < 200 &&
           row.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth + 1
     }"""), "the previous answer shifted the next check off the phone"
-    expect(page.get_by_test_id("choice-Contact lead")).to_be_visible()
+    expect(page.get_by_test_id("step-title")).to_have_text("Stop and review this check", timeout=WAIT)
+    expect(page.get_by_test_id("choice-Contact lead")).to_have_count(0)
+    expect(page.get_by_test_id("ask-lead")).to_be_visible()
+    page.get_by_test_id("session-menu").click()
+    expect(page.get_by_test_id("menu-type")).to_have_count(0)
+    page.get_by_test_id("menu-feedback").click()
+    expect(page.get_by_test_id("feedback")).to_be_visible()
+    expect(page.get_by_role("switch")).to_have_count(0)
+    close.click()
     shot(page, "07ac-long-answer")
     correct.click()
     expect(page.get_by_label("Corrected answer", exact=True)).to_have_value(answer)
@@ -811,16 +818,19 @@ def review_report(page, context, job_id, token):
     # Opening the old close link replaces the whole document. Verify the
     # returned job has finished rendering before leaving that screen.
     if job.is_visible():
-        check_studio_art(page)
+        check_job_identity(page)
 
 
-def check_studio_art(page):
-    art = page.locator('img[src*="/assets/assets/studio."]:visible').first
-    expect(art).to_be_visible(timeout=WAIT)
-    assert art.evaluate("""async image => {
-      await image.decode()
-      return image.naturalWidth > 0 && image.naturalHeight > 0
-    }""")
+def check_day_identity(page):
+    row = page.get_by_test_id(f"job-{day['diagnose_job']}")
+    expect(row).to_contain_text("Harbor View Dental", timeout=WAIT)
+    expect(row).to_contain_text("AC2291047", timeout=WAIT)
+    expect(row.locator('img[src*="/assets/assets/studio."]')).to_have_count(0)
+
+
+def check_job_identity(page):
+    expect(page.get_by_text("AC2291047", exact=False).filter(visible=True).first).to_be_visible(timeout=WAIT)
+    expect(page.locator('img[src*="/assets/assets/studio."]:visible')).to_have_count(0)
 
 
 def check_saved_history(page):
@@ -834,15 +844,13 @@ def check_saved_history(page):
     expect(page.get_by_test_id("job-primary")).to_contain_text("Reconnect for fix record", timeout=WAIT)
     expect(page.get_by_test_id("job-primary")).to_be_disabled()
     expect(page.get_by_text("1200 Harbor Way", exact=True)).to_be_visible()
-    # An immediate navigation can interrupt decoding and leave a blank hero.
-    check_studio_art(page)
+    check_job_identity(page)
     shot(page, "03-saved-job")
     audit(page, "saved job without its report")
     page.unroute("**/v1/jobs**")
     page.goto(base + "/")
     expect(page.get_by_test_id("finished-jobs")).to_be_visible(timeout=WAIT)
-    if page.viewport_size["width"] >= 300:
-        check_studio_art(page)
+    check_day_identity(page)
 
 
 def check_unit_picker(page):
@@ -1939,9 +1947,7 @@ def check_old_links(page):
             audit(page, "old link")
         back.click()
         expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
-        # The next full navigation must not cancel the return to Day mid-image.
-        if page.viewport_size["width"] >= 300:
-            check_studio_art(page)
+        check_day_identity(page)
 
 
 def check_manual_controls(web):
@@ -2651,8 +2657,7 @@ def field_day(page, context):
     expect(page.get_by_text("This record is missing or you no longer have access to it.")).to_be_visible(timeout=WAIT)
     page.get_by_test_id("return-day").click()
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
-    if page.viewport_size["width"] >= 300:
-        check_studio_art(page)
+    check_day_identity(page)
 
     step("use manual entry when camera access is denied")
     context.grant_permissions([], origin=base)
@@ -3547,6 +3552,7 @@ def field_day(page, context):
     cause = page.get_by_test_id("fix-root-cause")
     expect(cause).to_have_value("")
     expect(page.get_by_text("S/N AC2291047", exact=True).filter(visible=True)).to_be_visible(timeout=WAIT)
+    check_job_identity(page)
     cause.click()
     expect(cause).to_be_focused()
     cause.fill("Found a loose terminal")

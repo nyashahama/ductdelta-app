@@ -17,21 +17,26 @@ type Props = {
   onCorrect: () => void;
 };
 
+export function PreviousAnswer({ previous, onCorrect }: Pick<Props, 'previous' | 'onCorrect'>) {
+  if (!previous) return null;
+  return (
+    <View style={[styles.savedAnswer, previous.kind !== 'reading' && styles.wrapText]}>
+      <Icon name="check-all" tint={color.verified.text} size={20} />
+      <Text variant="subhead" style={styles.previous} numberOfLines={previous.kind === 'reading' ? undefined : 3}>{
+        previous.kind === 'reading' ? readingText.valueSaved(responseText(previous)) : visitText.youRecorded(responseText(previous))
+      }</Text>
+      <Button label={commonText.correct} variant="quiet" iconRight="pencil-outline" onPress={onCorrect} testID="correct-last" />
+    </View>
+  );
+}
+
 export function StepAnswers({ card, previous, awaitingTranscript, onChoose, onType, onPhoto, onCorrect }: Props) {
   if (card.escalation) return null;
   const choices = card.choices ?? [];
   const openQuestion = card.kind === 'ask' && !choices.length;
   return (
     <>
-      {previous ? (
-        <View style={[styles.savedAnswer, previous.kind !== 'reading' && styles.wrapText]}>
-          <Icon name="check-all" tint={color.verified.text} size={20} />
-          <Text variant="subhead" style={styles.previous} numberOfLines={previous.kind === 'reading' ? undefined : 3}>{
-            previous.kind === 'reading' ? readingText.valueSaved(responseText(previous)) : visitText.youRecorded(responseText(previous))
-          }</Text>
-          <Button label={commonText.correct} variant="quiet" iconRight="pencil-outline" onPress={onCorrect} testID="correct-last" />
-        </View>
-      ) : null}
+      <PreviousAnswer previous={previous} onCorrect={onCorrect} />
       {awaitingTranscript ? (
         <Banner tone="info" icon="microphone-outline" title={visitText.voiceRecorded}>
           {visitText.voiceFallback}

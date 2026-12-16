@@ -1918,7 +1918,8 @@ job changed, show the current plan beside the unsent draft before discard.
 ### Asking for help during a visit
 
 Offer **Ask a lead** on a stopped step, when guidance is unavailable and
-in the visit menu. A stop cannot accept a diagnostic answer. A safety stop
+in the visit menu. Keep the previous observation and its correction button
+visible below safety information. A stop cannot accept a new diagnostic answer. A safety stop
 can accept feedback but cannot solicit an alternative step. A technician
 can still open the manual, record their own report or leave a follow-up.
 Identify the unit by its recorded details throughout the report.
@@ -1974,8 +1975,10 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - `just mobile-check`: frozen install, `tsc --noEmit`, `expo lint` with no warnings, and
   the Jest suites (offline cache and outbox against SQLite, sync engine, SSE parsing,
   step model, units, formatting, OpenAPI contract).
-- `just mobile-e2e` also runs `TestFieldToOfficeFlow` for CSV preview, rejected
-  rows, assignment, export and signed-out deep links.
+- `TestFieldToOfficeFlow` covers CSV preview, rejected rows, assignment,
+  signed-out deep links, an unsupported part, offline help, lost receipt,
+  a second signed-in phone, a copied customer update, a return visit,
+  parts used, the exported work order and same-fault reopening.
 - `just mobile-e2e` exports the web build and runs `TestMobileFieldFlow`
   (`cmd/server/mobile_e2e_test.go`). It starts a disposable PostgreSQL 18 cluster and the
   real server with a scripted model provider and an in-memory object store, seeds one
