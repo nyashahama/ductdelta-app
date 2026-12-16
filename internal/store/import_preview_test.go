@@ -3,6 +3,8 @@ package store_test
 import (
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,6 +48,10 @@ func TestAssetImportPreviewMatchesApplySerialRelease(t *testing.T) {
 	worker := app.NewTenantDataWorker(repo, objects)
 	const header = "external_ref,site_external_ref,manufacturer,model,serial\n"
 	const release = "asset-a,site,Synthetic,RTU,T\nasset-b,site,synthetic,RTU,S\n"
+	var missing strings.Builder
+	for n := 0; n < 12; n++ {
+		fmt.Fprintf(&missing, "unit-%d,site,Synthetic,RTU,\n", n)
+	}
 	type result struct{ created, updated, rejected int }
 	for _, scenario := range []struct {
 		name, rows string
@@ -53,11 +59,14 @@ func TestAssetImportPreviewMatchesApplySerialRelease(t *testing.T) {
 		retry      bool
 		legacy     bool
 		failed     bool
+		noSerial   []int
 	}{
 		{name: "release", rows: release, want: result{created: 1, updated: 1}},
-		{name: "clear serial", rows: "asset-a,site,Synthetic,RTU,\nasset-b,site,synthetic,RTU,S\n", want: result{created: 1, updated: 1}},
+		{name: "sample capped", rows: missing.String(), want: result{created: 12}, noSerial: []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}},
+		{name: "clear serial", rows: "asset-a,site,Synthetic,RTU,\nasset-b,site,synthetic,RTU,S\n", want: result{created: 1, updated: 1}, noSerial: []int{2}},
+		{name: "new without serial", rows: "asset-b,site,Synthetic,RTU,\nasset-c,wrong,Synthetic,RTU,\nasset-d,site,Synthetic,RTU,\n", want: result{created: 2, rejected: 1}, noSerial: []int{2, 4}},
 		{name: "rejected release", rows: "asset-a,missing,Synthetic,RTU,T\nasset-b,site,synthetic,RTU,S\n", want: result{rejected: 2}},
-		{name: "resume at batch boundary", want: result{created: 1, updated: 1, rejected: 500}, retry: true},
+		{name: "resume at batch boundary", want: result{created: 2, updated: 1, rejected: 499}, retry: true, noSerial: []int{2}},
 		{name: "resume legacy preview", want: result{created: 1, updated: 1, rejected: 500}, legacy: true},
 		{name: "final failure clears projection", retry: true, failed: true},
 	} {
@@ -68,6 +77,9 @@ func TestAssetImportPreviewMatchesApplySerialRelease(t *testing.T) {
 			csv := header + scenario.rows
 			if scenario.retry || scenario.legacy {
 				csv = header + strings.Repeat("invalid,site,Synthetic,,\n", 499) + release + "invalid,site,Synthetic,,\n"
+				if len(scenario.noSerial) > 0 {
+					csv = strings.Replace(csv, "invalid,site,Synthetic,,", "new-one,site,Synthetic,RTU,", 1)
+				}
 			}
 			key := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
 			runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by)
@@ -139,7 +151,7 @@ func TestAssetImportPreviewMatchesApplySerialRelease(t *testing.T) {
 					assertProjectionCount(0)
 					return
 				}
-				if got := read(preview, "running", 500); got != (result{updated: 1, rejected: 499}) {
+				if got := read(preview, "running", 500); got != (result{created: 1, updated: 1, rejected: 498}) {
 					t.Fatalf("first batch = %+v", got)
 				}
 				assertProjectionCount(1)
@@ -176,6 +188,13 @@ func TestAssetImportPreviewMatchesApplySerialRelease(t *testing.T) {
 			if applied := read(apply, "done", rows); predicted != scenario.want || applied != scenario.want {
 				t.Errorf("preview = %+v, apply = %+v, want both %+v", predicted, applied, scenario.want)
 			}
+			for _, job := range []domain.ImportJob{preview, apply} {
+				record, err := repo.Import(ctx, tenantID, job.ImportID)
+				sample := scenario.noSerial[:min(8, len(scenario.noSerial))]
+				if err != nil || record.WithoutSerial == nil || *record.WithoutSerial != len(scenario.noSerial) || !slices.Equal(record.MissingSerialRows, sample) {
+					t.Fatalf("serial warnings = %v count %v, err = %v", record.MissingSerialRows, record.WithoutSerial, err)
+				}
+			}
 			if scenario.want.rejected != 0 {
 				report := func(job domain.ImportJob) string {
 					return string(objects.contents("t/" + tenant + "/imports/" + job.ImportID.String() + "_errors.csv"))
@@ -193,6 +212,10 @@ func TestAssetImportPreviewMatchesApplySerialRelease(t *testing.T) {
 			}
 			if got := read(replay, "done", rows); got.created != 0 || got.updated != 0 {
 				t.Errorf("unchanged re-import had changes: %+v", got)
+			}
+			record, err := repo.Import(ctx, tenantID, replay.ImportID)
+			if err != nil || record.WithoutSerial == nil || *record.WithoutSerial != 0 || len(record.MissingSerialRows) > 0 {
+				t.Errorf("unchanged records incorrectly flagged as new changes: %+v, %v", record, err)
 			}
 		})
 	}

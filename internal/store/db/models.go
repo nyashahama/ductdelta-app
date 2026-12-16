@@ -238,6 +238,8 @@ type Import struct {
 	SourceSha256          []byte
 	AssetPreviewRows      pgtype.Int4
 	AssetPreviewCompleted bool
+	RowsWithoutSerial     pgtype.Int4
+	MissingSerialRows     []int32
 }
 
 type ImportAssetPreviewChange struct {

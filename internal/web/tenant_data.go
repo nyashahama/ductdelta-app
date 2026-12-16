@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -156,7 +157,8 @@ func (h tenantDataHTTP) importsPage(w http.ResponseWriter, r *http.Request, p au
 		return err
 	}
 	csrf := h.csrf(p)
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("CSV imports", csrf, true, importsOverview(imports, csrf, newFieldKey())))
+	kind := r.URL.Query().Get("kind")
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("CSV imports", csrf, true, importsOverview(imports, csrf, newFieldKey(), kind)))
 	return nil
 }
 func (h tenantDataHTTP) importPage(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -245,6 +247,17 @@ func dataCount(n *int) string {
 		return "—"
 	}
 	return strconv.Itoa(*n)
+}
+
+func serialWarning(rows []int) string {
+	if len(rows) == 1 {
+		return "Check CSV row " + strconv.Itoa(rows[0]) + "."
+	}
+	numbers := make([]string, len(rows))
+	for i, row := range rows {
+		numbers[i] = strconv.Itoa(row)
+	}
+	return "Check CSV rows " + strings.Join(numbers, ", ") + "."
 }
 
 func dataStatusLabel(status string) string {

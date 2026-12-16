@@ -31,6 +31,7 @@ func (s *TenantData) StartImport(ctx context.Context, job domain.ImportJob) (dom
 		if record.Kind == "assets" && record.Mode == "dry_run" {
 			// A partial legacy preview has no serial projection. Rebuild it from row one.
 			reset, err := tx.Exec(ctx, `UPDATE imports SET asset_preview_rows=0,rows_processed=0,
+				rows_without_serial=NULL,missing_serial_rows=NULL,
 				rows_total=0,rows_created=0,rows_updated=0,rows_rejected=0
 				WHERE id=$1 AND status='running' AND asset_preview_rows IS NULL`, job.ImportID.String())
 			if err != nil {
@@ -88,6 +89,7 @@ func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, reco
 			return err
 		}
 		var created, updated, rejected int
+		var missingSerial []int
 		for _, row := range batch {
 			if row.Error == "" {
 				var change string
@@ -112,6 +114,9 @@ func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, reco
 				if change == "updated" {
 					updated++
 				}
+				if err == nil && change != "" && record.Kind == "assets" && row.Serial == "" {
+					missingSerial = append(missingSerial, row.Number)
+				}
 			}
 			if row.Error != "" {
 				rejected++
@@ -121,10 +126,16 @@ func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, reco
 				}
 			}
 		}
+		// Record warnings with the batch. A resumed older import without a
+		// complete count must not present a partial result as a full check.
 		_, err := tx.Exec(ctx, `UPDATE imports SET rows_processed=rows_processed+$2,rows_total=rows_total+$2,
 			rows_created=rows_created+$3,rows_updated=rows_updated+$4,rows_rejected=rows_rejected+$5,
+			rows_without_serial=CASE WHEN kind='assets' AND (rows_processed=0 OR rows_without_serial IS NOT NULL)
+				THEN COALESCE(rows_without_serial,0)+$6 END,
+			missing_serial_rows=CASE WHEN kind='assets' AND (rows_processed=0 OR rows_without_serial IS NOT NULL)
+				THEN (missing_serial_rows || $7::integer[])[1:8] END,
 			asset_preview_rows=asset_preview_rows+$2
-			WHERE id=$1`, job.ImportID.String(), len(batch), created, updated, rejected)
+			WHERE id=$1`, job.ImportID.String(), len(batch), created, updated, rejected, len(missingSerial), missingSerial)
 		return err
 	})
 }

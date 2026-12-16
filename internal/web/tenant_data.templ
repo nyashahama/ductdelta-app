@@ -2,7 +2,7 @@ package web
 
 import "github.com/nyashahama/ductdelta-app/internal/domain"
 
-templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
+templ importsOverview(items []domain.ImportRecord, csrf, newID, kind string) {
 	<p>Use the same reference for each site, unit and work order every time. A dry run checks the file before you apply changes.</p>
 	<div class="comparison">
 		<section>
@@ -31,7 +31,11 @@ templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
 			<input type="hidden" name="_csrf" value={ csrf }/>
 			<input type="hidden" name="import_id" value={ newID }/>
 			<label for="import-kind">Records to import</label>
-			<select id="import-kind" name="kind"><option value="sites">Sites</option><option value="assets">Assets</option><option value="jobs">Work orders and history</option></select>
+			<select id="import-kind" name="kind">
+				<option value="sites">Sites</option>
+				<option value="assets" selected?={ kind=="assets" }>Assets</option>
+				<option value="jobs" selected?={ kind=="jobs" }>Work orders and history</option>
+			</select>
 			<label for="import-file">CSV file</label>
 			<input id="import-file" type="file" name="file" accept=".csv,text/csv" required/>
 			<button type="submit" disabled>Run dry run</button>
@@ -71,8 +75,23 @@ templ importDetails(item domain.ImportRecord, csrf, newID string) {
 		<dt>Rejected</dt><dd>{ dataCount(item.RowsRejected) }</dd>
 		if item.Status == "done" {
 			<dt>Unchanged</dt><dd>{ unchangedRows(item) }</dd>
+			if item.WithoutSerial != nil {
+				<dt>Without a serial number</dt><dd>{ dataCount(item.WithoutSerial) }</dd>
+			}
 		}
 	</dl>
+	if item.Status == "done" && item.Kind=="assets" && hasImportChanges(item) {
+		if item.WithoutSerial==nil {
+			<p>This import did not check for missing serial numbers. Run a new dry run before relying on these counts.</p>
+		} else if *item.WithoutSerial>0 {
+			<p><strong>{ serialWarning(item.MissingSerialRows) }</strong>
+				New or changed units have no serial number. A blank value can clear an existing serial.
+				if *item.WithoutSerial>len(item.MissingSerialRows) {
+					Only the first eight rows are listed.
+				}
+			</p>
+		}
+	}
 	if item.FailureReason != nil {
 		<p>{ *item.FailureReason }</p>
 	}
@@ -93,6 +112,10 @@ templ importDetails(item domain.ImportRecord, csrf, newID string) {
 	}
 	if item.Status == "done" && item.Mode == "apply" && item.Kind == "jobs" {
 		<p><a href="/admin/jobs">Check team assignments</a> · <a href="/admin/exports">Download work orders</a></p>
+	} else if item.Status=="done" && item.Mode=="apply" && item.Kind=="sites" {
+		<p><a href="/admin/imports?kind=assets">Next, import equipment</a></p>
+	} else if item.Status=="done" && item.Mode=="apply" && item.Kind=="assets" {
+		<p><a href="/admin/setup#coverage">Check unit coverage</a> · <a href="/admin/imports?kind=jobs">Next, import work orders</a></p>
 	}
 	if item.Status == "queued" || item.Status == "running" {
 		<a data-import-progress={ item.ID.String() } href={ templ.SafeURL("/admin/imports/" + item.ID.String()) }>Refresh progress</a>

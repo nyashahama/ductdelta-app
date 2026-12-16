@@ -194,3 +194,8 @@ After adding or reusing a family, open the manual upload page with the
 returned family selected. Resolve the ID within the signed-in company's
 catalogue. Let the lead remove that selection, search for additional covered
 models, check existing manuals or go straight to unit coverage without a PDF.
+
+After importing sites, offer equipment import. After importing equipment,
+offer unit coverage and work orders. The next link selects the correct CSV
+kind. Each file still requires its own preview and explicit application.
+Show serial warnings separately from rejected records before applying.

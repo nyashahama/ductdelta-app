@@ -2516,6 +2516,14 @@ components:
         rows_created: { type: [integer, 'null'] }
         rows_updated: { type: [integer, 'null'] }
         rows_rejected: { type: [integer, 'null'] }
+        rows_without_serial:
+          type: integer
+          description: Created or changed asset rows with no serial. Absent when the check was unavailable.
+        missing_serial_rows:
+          type: array
+          maxItems: 8
+          items: { type: integer, minimum: 2 }
+          description: First affected CSV row numbers, counting the header as row 1.
         error_report_url: { type: [string, 'null'], format: uri }
     Export:
       type: object

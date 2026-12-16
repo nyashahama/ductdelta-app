@@ -1862,3 +1862,9 @@ GRANT SELECT, INSERT ON job_reopenings TO ductdelta_app;
 -- A human check at the visit is separate from a later callback decision.
 ALTER TABLE fix_records ADD COLUMN service_result text
  CHECK (service_result IN ('restored','unverified'));
+
+-- 00104_import_serial_warnings.sql
+-- Keep row numbers only. Serial numbers and other CSV fields stay in the file.
+ALTER TABLE imports
+  ADD COLUMN rows_without_serial integer CHECK (rows_without_serial BETWEEN 0 AND 50000),
+  ADD COLUMN missing_serial_rows integer[] CHECK (cardinality(missing_serial_rows) <= 8);

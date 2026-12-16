@@ -107,6 +107,13 @@ run, empty lines skipped, max 50,000 data rows, max 10 KB per row.
   unchanged file reports `rows_created = 0, rows_updated = 0` (comparing values before
   updating so `version` does not churn on no-op re-imports). Each committed batch records its progress and rejected rows so a worker retry resumes from the last commit.
 - **Asset serials:** Dry run and apply check serial ownership in file order. A later row can use a serial an earlier accepted row released. A rejected row leaves ownership as it was. Each dry-run batch checkpoints its proposed serial changes without changing asset records. A retry of a legacy partial asset dry run rebuilds the preview from the first row. A completed asset preview from an older worker requires a new dry run before starting a new apply. Drain older `run_import` workers before handing their retries to new workers. An overlapping old worker cannot approve the restarted preview, but its final failure handler can still mark the run failed.
+- **Missing serials.** The asset preview and applied result count valid new or
+  changed rows with blank serials. Show the first eight affected CSV row
+  numbers, with the header counted as row 1. A blank serial can remove a
+  previous value. A rejected or unchanged row does not affect the count.
+  Save the warning and batch progress together. Omit counts when an older
+  worker did not check the whole file. Keep the original CSV out of this
+  summary.
 - **File identity:** The first full dry-run download records the SHA-256 of the original CSV before processing rows. Each apply request takes its expected digest from the latest completed dry run of that upload and import kind. Every worker attempt checks the full file before it resumes a batch. A changed source fails the import and keeps the counts for batches already committed. To import a corrected CSV, upload it under a new key and run a fresh preview. Migration 87 preserves older previews with a client checksum that the previous worker verified. Older previews without one need a fresh dry run.
 - **Error report:** if `rows_rejected > 0`, worker writes
   `t/{tenant_id}/imports/{import_id}_errors.csv` containing `row_number`, all original

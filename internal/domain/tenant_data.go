@@ -10,18 +10,20 @@ type ImportRequest struct {
 }
 
 type ImportRecord struct {
-	ID             ImportID  `json:"id"`
-	Kind           string    `json:"kind"`
-	Mode           string    `json:"mode"`
-	Status         string    `json:"status"`
-	FileKey        UploadKey `json:"-"`
-	ErrorReportKey *string   `json:"-"`
-	ErrorReportURL *string   `json:"error_report_url"`
-	RowsTotal      *int      `json:"rows_total"`
-	RowsCreated    *int      `json:"rows_created"`
-	RowsUpdated    *int      `json:"rows_updated"`
-	RowsRejected   *int      `json:"rows_rejected"`
-	FailureReason  *string   `json:"failure_reason,omitempty"`
+	ID                ImportID  `json:"id"`
+	Kind              string    `json:"kind"`
+	Mode              string    `json:"mode"`
+	Status            string    `json:"status"`
+	FileKey           UploadKey `json:"-"`
+	ErrorReportKey    *string   `json:"-"`
+	ErrorReportURL    *string   `json:"error_report_url"`
+	RowsTotal         *int      `json:"rows_total"`
+	RowsCreated       *int      `json:"rows_created"`
+	RowsUpdated       *int      `json:"rows_updated"`
+	RowsRejected      *int      `json:"rows_rejected"`
+	WithoutSerial     *int      `json:"rows_without_serial,omitempty"`
+	MissingSerialRows []int     `json:"missing_serial_rows,omitempty"`
+	FailureReason     *string   `json:"failure_reason,omitempty"`
 }
 type ExportRequest struct {
 	ID ExportID `json:"id"`

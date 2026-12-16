@@ -516,11 +516,17 @@ def template_rows(page, label, records):
 
 def first_import(page, kind, label, row):
     upload(page, template_rows(page, label, [row]), kind)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), kind
     count(page, "Would create", 1)
     count(page, "Rejected", 0)
     page.get_by_role("button", name="Apply valid rows").click()
     expect(page.locator("main [role=status]")).to_have_text("Completed")
     count(page, "Created", 1)
+    if kind != "jobs":
+        following = "assets" if kind == "sites" else "jobs"
+        page.get_by_role("link", name=re.compile("^Next, import")).click()
+        expect(page.locator("#import-kind")).to_have_value(following, timeout=3000)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), following
 
 
 def first_report(tech, job):
@@ -564,8 +570,18 @@ def first_company(browser, errors):
     lead.on("pageerror", lambda err: errors.append(str(err)))
     first_model(lead)
     first_manual(lead)
+    admin.set_viewport_size({"width": 320, "height": 568})
     first_import(admin, "sites", "Sites", ["SITE-1", "Workshop annex", "21 Example Road"])
     asset = ["UNIT-7", "SITE-1", "Polar Test", "PT-714", "A018", "R-410A", ""]
+    preview = template_rows(admin, "Assets", [
+        asset, ["UNIT-8", *asset[1:]], ["UNIT-9", *asset[1:4], "", "", ""],
+    ])
+    upload(admin, preview, "assets")
+    count(admin, "Rejected", 1)
+    count(admin, "Without a serial number", 1)
+    expect(admin.locator("main")).to_contain_text("Check CSV row 4.")
+    assert admin.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    capture(admin, "first-serial-warning")
     first_import(admin, "assets", "Assets", asset)
     admin.goto(base + "/admin/setup")
     admin.get_by_role("link", name="Check manuals for Workshop", exact=True).click()
