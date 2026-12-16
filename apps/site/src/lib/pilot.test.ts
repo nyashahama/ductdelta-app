@@ -65,15 +65,14 @@ test("lays out the request with one-tap reply and call actions", () => {
   const email = buildPilotEmail(
     parsed.request,
     { from: "a@example.test", to: "b@example.test" },
-    { receivedAt: new Date("2026-12-08T09:30:00Z") },
   );
   assert.match(email.html, /^<!DOCTYPE html>/);
   assert.ok(email.html.includes('href="mailto:sam%40northgate.example?subject=Re%3A%20Your%20DuctDelta%20pilot%20request"'));
   assert.ok(email.html.includes('href="tel:+15550102030"'));
   assert.ok(email.html.includes("Line one<br>Line &lt;two&gt;"));
   assert.ok(email.html.includes("Northgate Mechanical · 6-15 technicians"));
-  assert.ok(email.html.includes("8 Dec 2026, 09:30 UTC"));
-  assert.ok(email.text.includes("Received 8 Dec 2026, 09:30 UTC"));
+  assert.ok(email.html.includes("We aim to reply within one business day."));
+  assert.ok(email.text.includes("We aim to reply within one business day."));
   assert.ok(email.text.includes("Reply to this email to answer Sam Rivera directly."));
 });
 
@@ -116,13 +115,13 @@ test("sends through Resend with auth and an idempotency key", async () => {
   };
   await sendPilotEmail(
     { from: "a@example.test", to: ["b@example.test"], reply_to: "c@example.test", subject: "s", text: "t", html: "h" },
-    { apiKey: "re_test", apiUrl: "http://127.0.0.1:9", idempotencyKey: "k1", fetch: fakeFetch },
+    { apiKey: "re_test", apiUrl: "http://127.0.0.1:9", fetch: fakeFetch },
   );
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "http://127.0.0.1:9/emails");
   const headers = new Headers(calls[0].init.headers);
   assert.equal(headers.get("authorization"), "Bearer re_test");
-  assert.equal(headers.get("idempotency-key"), "k1");
+  assert.match(headers.get("idempotency-key") ?? "", /^[0-9a-f]{64}$/);
 });
 
 test("raises when Resend refuses the message", async () => {
@@ -130,7 +129,7 @@ test("raises when Resend refuses the message", async () => {
   await assert.rejects(
     sendPilotEmail(
       { from: "a", to: ["b"], reply_to: "c", subject: "s", text: "t", html: "h" },
-      { apiKey: "k", apiUrl: "http://x", idempotencyKey: "k", fetch: fakeFetch },
+      { apiKey: "k", apiUrl: "http://x", fetch: fakeFetch },
     ),
     /422/,
   );
@@ -145,4 +144,34 @@ test("rate limiter allows a burst then blocks until the window passes", () => {
   assert.equal(limiter.allow("other"), true);
   now = 1001;
   assert.equal(limiter.allow("ip"), true);
+});
+
+test("a later retry preserves the exact mail and key while contact and crew corrections get new keys", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-08T09:30:00Z") });
+  const send = async (changes: Partial<typeof valid> = {}) => {
+    const parsed = parsePilotForm({ ...valid, ...changes });
+    assert.equal(parsed.kind, "ok");
+    const email = buildPilotEmail(parsed.request, { from: "a@example.test", to: "b@example.test" });
+    let key = "";
+    let body = "";
+    await sendPilotEmail(email, {
+      apiKey: "fixture",
+      apiUrl: "http://127.0.0.1:9",
+      fetch: async (_, init) => {
+        key = new Headers(init?.headers).get("idempotency-key") ?? "";
+        body = String(init?.body);
+        return new Response('{"id":"ok"}');
+      },
+    });
+    return { key, body };
+  };
+  const initial = await send();
+  t.mock.timers.tick(65_000);
+  const retry = await send();
+  assert.ok(initial.body === retry.body, "the timestamp must not change a repeated request");
+  assert.match(initial.key, /^[0-9a-f]{64}$/);
+  assert.equal(retry.key, initial.key);
+  for (const change of [{ phone: "555-0100" }, { name: "Sam Carter" }, { technicians: "16-50" }]) {
+    assert.notEqual((await send(change)).key, initial.key);
+  }
 });

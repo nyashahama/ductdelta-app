@@ -1,4 +1,5 @@
 ---
+import { PILOT_REPLY_TARGET } from "../../lib/pilot";
 import Page from "../../layouts/Page.astro";
 ---
 
@@ -7,7 +8,7 @@ import Page from "../../layouts/Page.astro";
   description="Thanks for your interest in the DuctDelta pilot."
   eyebrow="Request received"
   heading="Thanks. We'll be in touch."
-  intro="We’ll review your request and email you to agree on a time. Your call is reserved once we both confirm it."
+  intro={`${PILOT_REPLY_TARGET} Look for an email about your 30-minute call. Your time is reserved once we both confirm it.`}
   cta={false}
   noindex
 >

@@ -5,6 +5,13 @@ who normally work on it. Keep dispatch in the existing service system.
 The office brings work into DuctDelta, checks what happened and reconciles
 the results. This procedure needs no connection to a dispatch provider.
 
+## Reply to a request
+
+Name an owner and a backup for the pilot inbox. We aim to reply within one
+business day of receipt. Use the inbox timestamp and check for corrections
+from the same crew. Reply directly to propose a 30-minute call. Reserve the
+time once both sides confirm it.
+
 ## Agree on the decision
 
 Before importing a customer file, agree on the team, equipment, comparison
