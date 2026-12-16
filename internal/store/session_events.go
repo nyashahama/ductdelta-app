@@ -215,7 +215,9 @@ func techEventLease(ctx context.Context, tx pgx.Tx, row sessionRow, event domain
 		if err := json.Unmarshal(event.Payload, &p); err != nil {
 			return false, domain.ErrBadRequest
 		}
-		if row.Status != domain.SessionActive {
+		// A proposed cause still leaves the visit open for documentation.
+		// A photograph can never answer or implicitly accept a proposal.
+		if row.Status != domain.SessionActive && (row.Status != domain.SessionConcluded || p.ForCardSeq != 0) {
 			return false, domain.ErrInvalidTransition
 		}
 		if err := referenceUploads(ctx, tx, user, "photo", []domain.UploadKey{p.Key}); err != nil {
