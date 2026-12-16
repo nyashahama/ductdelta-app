@@ -1,18 +1,20 @@
 import { FixRecordSchema, type FixRecord, type FixRecordInput, type User } from '@/api/schemas';
 import { commonText, repairText } from '@/messages';
 
-import { checkVerification, emptyFix, rowKey, toFixInput, type FixForm } from './fixForm';
+import { checkVerification, emptyFix, rowKey, splitVerification, toFixInput, type FixForm } from './fixForm';
 
 export type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
 export type FixPatch = Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant' | 'service_result'>;
 
+export function serviceEvidence(notes: string) {
+  const reading = /^Repair check \(step .+\): .+ before, .+ after\.(?=\n|$)/.exec(notes)?.[0];
+  return { reading, ...splitVerification(reading ? notes.slice(reading.length + 1) : notes) };
+}
+
 export function checkedRestoration(fix: Pick<FixRecord, 'service_result' | 'notes'>): boolean {
   if (fix.service_result !== 'restored') return false;
-  const [first, second] = (fix.notes ?? '').split('\n', 2);
-  const measured = /^Repair check \(step .+\): .+ before, .+ after\.$/.test(first ?? '');
-  const line = measured ? second : first;
-  const verification = line?.startsWith('Verification: ') ? line.slice('Verification: '.length) : '';
-  return !checkVerification({ service_result: 'restored', verification }, measured);
+  const { reading, verification } = serviceEvidence(fix.notes ?? '');
+  return !checkVerification({ service_result: 'restored', verification }, !!reading);
 }
 
 // A cached report can contain the summary returned by an older server.

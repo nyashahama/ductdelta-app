@@ -3,6 +3,7 @@ import { sameUnit } from '@/features/assets/identification';
 import { checkedRestoration } from '@/features/fix/fixRecord';
 import { captureText, commonText, errorText, mutationText, repairText, syncText } from '@/messages';
 import { localRefPrefix, parseBody, type OutboxRow } from '@/offline/outbox';
+import { refusedCheck } from '@/offline/repairCheck';
 import { abandonReasonLabels, feedbackReasonLabels, jobStatusLook, quantityText, skipReasonLabels } from '@/ui/format';
 
 export type MutationLabel = { title: string; detail: string | null };
@@ -256,6 +257,7 @@ export function serverMessage(lastError: string | null): string | null {
 /** An older server refused standalone evidence on a proposed cause. Reuse
  * the same upload and ID. Never rebind a targeted answer to another check. */
 export function canRetry(row: OutboxRow, attention: OutboxRow[] = []): boolean {
+  if (refusedCheck(row)) return false;
   if (row.last_status_code === 409 && refusedPhoto(row) === 'visit') return true;
   if ([409, 410, 412, 413].includes(row.last_status_code ?? 0)) return false;
   return row.last_status_code !== 424 || !attention.some(other => other.resource_id === row.resource_id && other.seq < row.seq);

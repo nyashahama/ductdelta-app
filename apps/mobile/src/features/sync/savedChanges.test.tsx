@@ -1076,3 +1076,41 @@ it.each([undefined, 7])('shows evidence refused by the visit, with a retry only 
     expect(mockOutbox.retry).toHaveBeenCalledWith('shot', undefined);
   }
 });
+
+it('corrects a rejected service check offline with a new decision and keeps a cancelled edit out of the queue', async () => {
+  const body = JSON.stringify({ expected_asset_id: 'unit', expected_fix_count: 1, fix_record: {
+    id: 'report', action: 'Secured cover', root_cause: 'Loose cover', notes: 'Verification: Test failed.\nInternal note',
+    service_result: 'restored', accepted_brain_conclusion: false, fault_codes: [], parts_used: [], refrigerant: [],
+  } });
+  const refused = { ...refusedReport, body_json: body, idempotency_key: 'manual', last_status_code: 422,
+    last_error: 'validation: Check the result.', server_current: null };
+  mockRows.mockReturnValue({ rows: [refused], loaded: true, failed: false });
+  mockOutbox.retry.mockResolvedValue(true);
+  mockOnline.mockReturnValue(false);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  const correct = () => fireEvent.press(screen.getByRole('button', { name: 'Correct service check' }));
+  expect(screen.queryByTestId('attention-retry')).toBeNull();
+  await correct();
+  expect(screen.getByText('Secured cover')).toBeVisible();
+  expect(screen.getByTestId('service-restored')).not.toBeChecked();
+  const submit = () => screen.getByRole('button', { name: 'Save report offline' });
+  expect(submit()).toBeDisabled();
+  await fireEvent.press(screen.getByTestId('service-restored'));
+  await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Test failed.');
+  expect(submit()).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close sheet' }));
+  expect(mockOutbox.retry).not.toHaveBeenCalled();
+  await correct();
+  await fireEvent.press(screen.getByTestId('service-unverified'));
+  expect(screen.getByTestId('fix-verification')).toHaveDisplayValue('');
+  await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Site closed');
+  await fireEvent.press(screen.getByTestId('service-restored'));
+  expect(screen.getByTestId('fix-verification')).toHaveDisplayValue('');
+  await fireEvent.press(screen.getByTestId('service-unverified'));
+  await fireEvent.press(submit());
+  await waitFor(() => expect(mockOutbox.retry).toHaveBeenCalledWith('manual', {
+    correction: { reviewed: body, result: 'unverified', verification: 'Site closed' },
+  }));
+  expect(mockOutbox.retry).toHaveBeenCalledTimes(1);
+  expect(mockEngine.refreshCounts).toHaveBeenCalled();
+});

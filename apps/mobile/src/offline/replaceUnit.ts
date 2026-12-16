@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AssetSchema, JobDetailSchema, PartUsedSchema, RefrigerantEntrySchema, ServiceResultSchema } from '@/api/schemas';
+import { AssetSchema, JobDetailSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
 import type { FixForm } from '@/features/fix/fixForm';
 import { fixFromRecord } from '@/features/fix/fixRecord';
@@ -9,6 +9,7 @@ import { jobRepairContext, repairDraftKey, savedRepair } from '@/features/fix/re
 import type { SqlDatabase } from './database';
 import { duplicateUnit } from './duplicateUnit';
 import type { AttachmentRow, OutboxRow, Submission } from './outbox';
+import { queuedFix } from './repairCheck';
 import { workOwner } from './workOwner';
 
 export type UnitReplacement = {
@@ -22,12 +23,7 @@ export type UnitReplacement = {
 const manualClose = z.strictObject({
   expected_asset_id: z.string().min(1),
   expected_fix_count: z.literal(0),
-  fix_record: z.strictObject({
-    service_result: ServiceResultSchema.optional(),
-    id: z.string().min(1), symptom: z.string().optional(), root_cause: z.string(), action: z.string(),
-    notes: z.string().nullish(), fault_codes: z.array(z.string()), accepted_brain_conclusion: z.literal(false),
-    parts_used: z.array(PartUsedSchema.strict()), refrigerant: z.array(RefrigerantEntrySchema.strict()),
-  }),
+  fix_record: queuedFix.extend({ accepted_brain_conclusion: z.literal(false) }),
 });
 
 /** Only a single, held first repair can become an editable draft. Other

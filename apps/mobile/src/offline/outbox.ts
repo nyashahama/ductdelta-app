@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import { uuidv7 } from '@/api/ids';
 import { AssetSchema, type Problem } from '@/api/schemas';
 
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
@@ -9,9 +10,11 @@ import { ownsData, type LocalStore, type SqlDatabase } from './database';
 import { refusedNameplate } from './duplicateUnit';
 import { fileExists } from './files';
 import { prepareUnitReplacement, reviewUnit, type UnitReplacement } from './replaceUnit';
+import { correctedCheck, refusedCheck, type ServiceCorrection } from './repairCheck';
 import { newJobDraftKey, siteDraftKey, type SiteChoice } from './siteDrafts';
 import { workOwner } from './workOwner';
 
+export type RetryOptions = { withoutPhoto: UnitReplacement } | { correction: ServiceCorrection };
 export type MutationMethod = 'POST' | 'PATCH';
 export type MutationStatus = 'pending' | 'syncing' | 'needs_attention';
 export type AttachmentKind = 'photo' | 'audio';
@@ -351,15 +354,25 @@ export class Outbox {
   }
 
   /** Requeues a rejected mutation and the later ones that failed because of it. */
-  async retry(id: string, options?: { withoutPhoto: UnitReplacement }): Promise<boolean> {
+  async retry(id: string, options?: RetryOptions): Promise<boolean> {
     return this.store.transaction(async (db) => {
       if (!await ownsData(db, this.userId)) return false;
-      const row = await db.getFirstAsync<Pick<OutboxRow, 'seq' | 'resource_id' | 'last_status_code'>>(
-        `SELECT seq, resource_id, last_status_code FROM outbox_mutations
+      const row = await db.getFirstAsync<OutboxRow>(
+        `SELECT * FROM outbox_mutations
          WHERE user_id = ? AND id = ? AND status = 'needs_attention'`, [this.owner, id],
       );
       if (!row) return false;
-      if (options && !await this.omitMissingPhoto(db, row.resource_id, id, options.withoutPhoto)) return false;
+      const review = refusedCheck(row);
+      if (options && 'correction' in options) {
+        if (!review || options.correction.reviewed !== row.body_json) return false;
+        const body = correctedCheck(review, options.correction);
+        if (!body || await db.getFirstAsync('SELECT 1 FROM local_attachments WHERE mutation_id = ?', [id])) return false;
+        // A new request needs its own key. Keep the original queue position
+        // so dependent changes cannot pass it before the transaction commits.
+        const fresh = uuidv7();
+        await db.runAsync(`UPDATE outbox_mutations SET id = ?, idempotency_key = ?, body_json = ?, created_at = ?
+          WHERE user_id = ? AND id = ?`, [fresh, fresh, JSON.stringify(body), this.now().toISOString(), this.owner, id]);
+      } else if (review || (options && !await this.omitMissingPhoto(db, row.resource_id, id, options.withoutPhoto))) return false;
       const rejected = `FROM outbox_mutations WHERE user_id = ? AND resource_id = ? AND status = 'needs_attention'`;
       const params = [this.owner, row.resource_id, row.seq];
       if (row.last_status_code === 424 && await db.getFirstAsync(`SELECT 1 ${rejected} AND seq < ?`, params)) return false;
