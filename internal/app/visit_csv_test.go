@@ -62,18 +62,18 @@ func TestComparisonNeverDropsRowsSilently(t *testing.T) {
 func TestComparisonCutoffUsesCompanyLocalDays(t *testing.T) {
 	zone := time.FixedZone("local", 2*60*60)
 	now := time.Date(2026, 4, 1, 2, 0, 0, 0, zone)
-	input := VisitRange{From: "2026-02-01", Through: "2026-02-28", HistoryThrough: "2026-03-31"}
-	start, end, until, err := input.limits(now)
+	input := domain.VisitRange{From: "2026-02-01", Through: "2026-02-28", HistoryThrough: "2026-03-31"}
+	start, end, until, err := input.Limits(now)
 	if err != nil || start.UTC().Format(time.RFC3339) != "2026-01-31T22:00:00Z" || end.Day() != 1 || end.Month() != time.March || !until.Equal(now.Add(-2*time.Hour)) {
 		t.Fatalf("bounds %v %v %v %v", start, end, until, err)
 	}
 	input.HistoryThrough = "2026-04-01"
-	if _, _, until, err = input.limits(now); err != nil || !until.Equal(now) {
+	if _, _, until, err = input.Limits(now); err != nil || !until.Equal(now) {
 		t.Fatalf("today must be partial: %v %v", until, err)
 	}
 	for _, day := range []string{"invalid", "2026-02-26", "2026-04-02", "2026-02-29"} {
 		input.HistoryThrough = day
-		if _, _, _, err = input.limits(now); !errors.Is(err, domain.ErrValidation) {
+		if _, _, _, err = input.Limits(now); !errors.Is(err, domain.ErrValidation) {
 			t.Fatalf("accepted cutoff %q: %v", day, err)
 		}
 	}

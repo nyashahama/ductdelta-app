@@ -24,33 +24,6 @@ func WriteVisitTemplate(dst io.Writer) error {
 	return csv.NewWriter(dst).WriteAll([][]string{visitColumns})
 }
 
-type VisitRange struct {
-	From, Through, HistoryThrough string
-	Complete                      bool
-	Expected                      int
-}
-
-// Return exclusive ends. Today is observable only up to the current instant.
-func (r VisitRange) limits(now time.Time) (start, end, until time.Time, err error) {
-	day := func(value string) time.Time {
-		d, e := time.ParseInLocation(time.DateOnly, value, now.Location())
-		if e != nil || d.Year() < 1 || d.After(now) {
-			err = visitError(0, "Use valid company dates no later than today.")
-		}
-		return d
-	}
-	start = day(r.From)
-	end = day(r.Through).AddDate(0, 0, 1)
-	until = day(r.HistoryThrough).AddDate(0, 0, 1)
-	if err == nil && (!start.Before(end) || end.After(until)) {
-		err = visitError(0, "History must cover the full comparison period. Check the start and end dates.")
-	}
-	if until.After(now) {
-		until = now
-	}
-	return
-}
-
 type visitRow struct {
 	domain.ServiceVisit
 	Family, Difficulty string

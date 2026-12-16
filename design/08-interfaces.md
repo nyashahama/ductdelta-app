@@ -358,6 +358,14 @@ initial or unresolved visits. Paperwork is never eligible. Missing order
 and unit references stay visible. Reject the entire comparison on a row or
 link error so a missing return cannot improve results.
 
+The comparison reads a consistent company snapshot. Admins can reconcile
+visit times against work orders, guidance sessions, named requests, review
+minutes and recorded per-session charges. Mark abandoned sessions and
+unsettled reservations separately. Count each charge once, including retries.
+Do not include private review text, questions, transcripts or customer details.
+Treat costs as the recorded subset. Exclude manual preparation, unlinked calls,
+storage and other overhead from that subtotal.
+
 ## External integrations
 
 | Service | We send | We get | Contract notes |
