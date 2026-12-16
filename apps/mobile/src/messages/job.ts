@@ -62,7 +62,8 @@ export const jobText = {
   checkingPages: 'Checking saved pages…',
   checkPages: 'Couldn’t check saved pages',
   prepareManual: 'Open to save or refresh pages before leaving coverage.',
-  openOffline: 'Reconnect to download pages or get the next guided check.',
+  downloadWhenOnline: 'Reconnect to download pages.',
+  openOffline: 'Open saved pages now. Guided checks need a connection.',
   coverage: {
     none: 'No pages saved',
     text: 'Text only offline',

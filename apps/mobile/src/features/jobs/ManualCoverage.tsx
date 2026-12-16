@@ -9,7 +9,7 @@ import { ListRow } from '@/ui';
 
 import { savedCoverage } from './manualDownloads';
 
-export function useManualCoverage(model?: string | null) {
+export function useManualCoverage(model?: string | null, context: 'day' | 'job' = 'day') {
   const { cache } = useData();
   const online = useOnline();
   const result = useQuery({
@@ -21,13 +21,16 @@ export function useManualCoverage(model?: string | null) {
   });
   if (!model) return undefined;
   if (result.isError) return jobText.checkPages;
-  return result.data ? jobText.coverage[result.data] : jobText.checkingPages;
+  if (!result.data) return jobText.checkingPages;
+  const status = jobText.coverage[result.data];
+  if (context === 'day') return status;
+  const action = online ? jobText.prepareManual
+    : result.data === 'none' ? jobText.downloadWhenOnline : jobText.openOffline;
+  return `${status}. ${action}`;
 }
 
 export function ManualCoverage({ model, id, jobId }: { model: string; id: string; jobId: string }) {
-  const status = useManualCoverage(model);
-  const next = useOnline() ? jobText.prepareManual : jobText.openOffline;
-  const subtitle = status === jobText.checkingPages ? status : `${status}. ${next}`;
+  const subtitle = useManualCoverage(model, 'job');
   return <ListRow title={commonText.serviceManual} icon="book-open-variant" subtitle={subtitle}
     accessibilityLabel={commonText.serviceManual + '. ' + subtitle}
     onPress={() => router.push({ pathname: '/manual/[id]', params: { id, jobId } })} />;

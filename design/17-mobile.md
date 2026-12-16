@@ -1618,7 +1618,9 @@ On Day and in job details, check saved pages for the unit’s model. Distinguish
 no matching manual, no local pages, text only, some scans and scans for all
 saved pages. Check local files before reporting saved scans. A storage error
 leaves coverage unknown. Opening the service manual online requests a copy
-for offline use. Do not promise the whole manual or offline guided checks.
+for offline use. When disconnected, offer to read saved pages immediately.
+Ask for a connection to download pages when no copy is present. Do not
+promise the whole manual or offline guided checks.
 
 Only a successful unfiltered `GET /v1/documents?limit=1` with an empty list
 establishes that a company has no manuals. A failed check or a local miss
