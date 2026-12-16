@@ -1148,6 +1148,13 @@ report. Keep the corrected report offline until it can sync. Do not
 apply this action to a timeout, changed job, attachment or unknown
 report format.
 
+When the failed check still matches this visit, **Open unsent report**
+takes priority over starting another report. Day, its job list, the
+job itself, Library and Profile must open the same refused entry.
+Opening a saved link to the close form goes to that entry too. Keep the
+visit log available. Leave a different diagnosis or a reopened visit
+alone. A changed unit or repair count must not redirect a later close.
+
 A missing server record for a new, unsent job shows the local entry alone.
 Never reveal a cached server job after access is denied.
 Identify the unit and work order when writing the repair. Give the full

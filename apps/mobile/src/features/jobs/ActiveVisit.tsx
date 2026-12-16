@@ -48,7 +48,7 @@ function Scale({ gauge }: { gauge: ReturnType<typeof readingGauge> }) {
 
 export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: string }) {
   const { syncTime } = useWorkTime();
-  const { upcoming, jobs, current, repair, visit, session, missingStep, setOverview } = useWorkday();
+  const { upcoming, jobs, current, repair, correction, resume, visit, session, missingStep, setOverview } = useWorkday();
   const { width, height, fontScale } = useWindowDimensions();
   const queueLabel = jobs.hasNextPage ? jobText.allJobs : jobText.count(upcoming.length);
   const small = width <= 340 || height < 730;
@@ -91,7 +91,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
   const rowStyle = [styles.row, small && { minHeight: 49, gap: 6 }];
   const concluded = session.position === 'concluded';
   const report = session.position !== 'closed' && repair;
-  const proceed = session.position === 'closed'
+  const proceed = correction ? resume : session.position === 'closed'
     ? () => router.push({ pathname: '/job/[id]', params: { id: job.id } })
     : session.accepted && !report ? () => router.push({ pathname: '/session/[id]/close', params: { id: sessionId } })
       : () => router.push({ pathname: '/session/[id]', params: { id: sessionId } });
@@ -192,7 +192,7 @@ export function ActiveVisit({ job, sessionId }: { job: JobDetail; sessionId: str
     <View style={[styles.root, { paddingTop: top }]}>
       {content}
       <View style={[styles.action, small && { paddingHorizontal: 16 }]}>
-        <Button block size="large" label={report ? commonText.resumeRepair : preview.action} iconRight="arrow-right"
+        <Button block size="large" label={correction ? syncText.openUnsentReport : report ? commonText.resumeRepair : preview.action} iconRight="arrow-right"
           testID={`resume-${job.id}`} onPress={report ? () => router.push(report) : proceed} />
       </View>
     </View>

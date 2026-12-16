@@ -482,6 +482,32 @@ it('confirms cancellation on Day only after a quick server receipt', async () =>
   expect(mockReplace).toHaveBeenCalledWith('/');
 });
 
+it.each([false, true])('opens the refused check from the matching job instead of a new editor, guided = %s', async guided => {
+  const session = guided ? { id: 'visit', status: 'concluded', job_id: 'job', step_count: 1 } : null;
+  const job = { id: 'job', status: guided ? 'in_progress' : 'open', asset_id: 'unit', session };
+  const report = {
+    id: 'saved', status: 'needs_attention', method: 'POST', last_status_code: 422, last_error: 'validation: Check the result.',
+    idempotency_key: 'saved', resource_id: guided ? 'visit' : 'job',
+    path: guided ? '/v1/sessions/visit/close' : '/v1/jobs/job/close',
+    body_json: JSON.stringify({
+      ...(!guided && { expected_asset_id: 'unit', expected_fix_count: 0 }),
+      fix_record: { id: 'fix', root_cause: 'Loose grille', action: 'Secured grille', service_result: 'restored',
+        notes: 'Verification: Test failed.', accepted_brain_conclusion: guided, fault_codes: [], parts_used: [], refrigerant: [] },
+    }),
+  };
+  const actions = { mine: true, open: true, start: !guided, close: !guided };
+  mockVisit.mockReturnValue({ job, actions, refusedReport: 'saved', rows: [report] });
+  const view = await render(<JobDetailScreen />);
+  expect(screen.getByTestId('job-primary')).toHaveTextContent('Open unsent report');
+  expect(screen.queryByTestId('close-without-session')).toBeNull();
+  await fireEvent.press(screen.getByTestId('job-primary'));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'saved' } });
+  const later = guided ? { session: { ...session, id: 'other' } } : { fix_record_ids: ['earlier'] };
+  mockVisit.mockReturnValue({ job: { ...job, ...later }, actions, refusedReport: 'saved', rows: [report] });
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.queryByText('Open unsent report')).toBeNull();
+});
+
 it('keeps a refused cancellation on its job without covering the review link', async () => {
   mockSubmit.mockResolvedValueOnce({ state: 'rejected', status: 409, message: 'Changed' });
   await render(<JobDetailScreen />);

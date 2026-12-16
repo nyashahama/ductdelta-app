@@ -8,12 +8,12 @@ import { sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession } from '@/features/session/model';
 import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
-import { commonText } from '@/messages';
+import { commonText, syncText } from '@/messages';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { useWorkTime } from '@/ui/useWorkTime';
 
 import { resumeTarget, workday } from './day';
-import { hasPendingAbandon, hasPendingClose, refusedReport } from './jobView';
+import { hasPendingAbandon, hasPendingClose, refusedReport, reportCorrection } from './jobView';
 import { useJobDetails, useJobs, useDayManuals, useMergedJobs } from './queries';
 
 function useDayData() {
@@ -69,15 +69,19 @@ function useDayData() {
     (data && (data.id !== sessionId || data.job_id !== current?.id)));
   const target = blocked ? null : candidate;
   const repair = target?.kind === 'session' && !missingStep && !current?.refusedReport ? sessionDraftRoute(repairs, target.id) : null;
-  const review = missingStep ? commonText.updateVisit : session.position === 'concluded' ? (session.accepted ? commonText.reviewRepair : commonText.reviewConclusion) : null;
+  const correction = target?.kind === 'session' && detail ? reportCorrection(detail, rows) : null;
+  const review = correction ? syncText.openUnsentReport
+    : missingStep ? commonText.updateVisit
+      : session.position === 'concluded' ? (session.accepted ? commonText.reviewRepair : commonText.reviewConclusion) : null;
   function resume() {
-    if (repair) router.push(repair);
+    if (correction) router.push(correction);
+    else if (repair) router.push(repair);
     else if (target?.kind === 'session' && session.accepted) router.push({ pathname: '/session/[id]/close', params: { id: target.id } });
     else if (target?.kind === 'session') router.push({ pathname: '/session/[id]', params: { id: target.id } });
     else if (target?.kind === 'report') router.push({ pathname: '/fix/[id]', params: { id: target.id } });
     else if (current) router.push({ pathname: '/job/[id]', params: { id: current.id } });
   }
-  return { jobs, repair, visit, session, missingStep, review, failed, retry, upcoming, history, details, current, detail, target, resume, scope, setScope, canSeeAll, overview, setOverview };
+  return { jobs, repair, visit, session, missingStep, review, failed, retry, upcoming, history, details, current, detail, target, correction, resume, scope, setScope, canSeeAll, overview, setOverview };
 }
 
 const Context = createContext<ReturnType<typeof useDayData> | null>(null);

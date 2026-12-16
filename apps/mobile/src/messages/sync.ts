@@ -128,6 +128,7 @@ export const syncText = {
   stillOffline: 'Still offline. Check Wi-Fi or mobile data.',
   checkConnection: 'Check connection',
   reviewUnsentReport: 'Review unsent report',
+  openUnsentReport: 'Open unsent report',
   reportOnPhone: 'This report is still on your phone. Check why it didn’t send.',
   reviewCancel: 'Review cancellation',
   cancellationChanged: 'The job changed. Your cancellation was not accepted.',

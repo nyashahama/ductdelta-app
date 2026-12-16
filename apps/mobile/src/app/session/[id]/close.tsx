@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -9,6 +9,7 @@ import { EarlierRepair } from '@/features/fix/EarlierRepair';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { lastRepairReading } from '@/features/fix/RepairEvidence';
 import { emptyFix, fixFromAcceptedCause } from '@/features/fix/fixForm';
+import { reportCorrection } from '@/features/jobs/jobView';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession, type SessionView } from '@/features/session/model';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
@@ -25,6 +26,8 @@ export default function CloseSession() {
   if (priorJob !== undefined) {
     return <EarlierRepair key={JSON.stringify([id, priorJob, job.data.asset_id])} job={job.data} jobId={priorJob} visitId={id} />;
   }
+  const correction = !submitting ? reportCorrection(job.data, rows) : null;
+  if (correction) return <Redirect href={correction} />;
   const { events, status } = session.data;
   const view = deriveSession([...events, ...queuedEvents(rows, id, events)], status);
   return <ReviewSession key={JSON.stringify([id, manualParam])} id={id} view={view} job={job.data} manualEntry={manualParam === '1'}

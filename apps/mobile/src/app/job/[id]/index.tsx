@@ -13,7 +13,7 @@ import { UnlinkedRepair } from '@/features/fix/RepairDraft';
 import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SiteAddress } from '@/features/assets/SiteAddress';
 import { assignmentLabel, issuePreview } from '@/features/jobs/day';
-import { jobDiagnosis } from '@/features/jobs/jobView';
+import { jobDiagnosis, reportCorrection } from '@/features/jobs/jobView';
 import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
@@ -186,7 +186,8 @@ export default function JobDetailScreen() {
   }
 
   const report = activeSession && open && !missingStep ? sessionDraftRoute(repairs, activeSession.id) : null;
-  const resume = report ? () => router.push(report) : actions.close && repairs?.job[id] ? manualClose : null;
+  const correction = open && !pendingAsset && !unavailable ? reportCorrection(job, rows) : null;
+  const resume = correction ? null : report ? () => router.push(report) : actions.close && repairs?.job[id] ? manualClose : null;
   let primary: { label: string; icon: 'camera-outline' | 'play' | 'arrow-right' | 'clipboard-check-outline' | 'file-document-outline'; onPress: () => void; disabled?: boolean } | null = null;
   if (view.rejectedChange) {
     const change = view.rejectedChange;
@@ -197,6 +198,8 @@ export default function JobDetailScreen() {
     primary = { label: syncText.reviewUnit, icon: 'arrow-right', onPress: () => setReviewing(duplicate.create.id) };
   } else if (nameplate) {
     primary = { label: jobText.reviewNameplate, icon: 'arrow-right', onPress: () => router.push({ pathname: '/sync/attention', params: { change: nameplate } }) };
+  } else if (correction) {
+    primary = { label: syncText.openUnsentReport, icon: 'file-document-outline', onPress: () => router.push(correction) };
   } else if (actions.identify && !hasUnit) {
     primary = { label: jobText.scanLabel, icon: 'camera-outline', onPress: () => identify() };
   } else if (visitId && !ended && !activeSession) {
@@ -255,7 +258,7 @@ export default function JobDetailScreen() {
             ) : (
               <>
                 {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={busy || primary.disabled} onPress={pressPrimary} testID="job-primary" /> : null}
-                {actions.close ? <Button label={commonText.closeManual} variant="quiet" block disabled={busy} onPress={manualClose} testID="close-without-session" /> : null}
+                {actions.close && !correction ? <Button label={commonText.closeManual} variant="quiet" block disabled={busy} onPress={manualClose} testID="close-without-session" /> : null}
               </>
             )}
           </>

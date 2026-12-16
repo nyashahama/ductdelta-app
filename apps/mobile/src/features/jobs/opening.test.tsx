@@ -23,7 +23,8 @@ const mockReport = jest.fn();
 let mockCache: Cache;
 let mockOnline = true;
 let mockStore: Awaited<ReturnType<typeof prepare>>;
-jest.mock('expo-router', () => ({ useIsFocused: () => true, useFocusEffect: () => undefined }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ router: { push: (path: unknown) => mockPush(path) }, useIsFocused: () => true, useFocusEffect: () => undefined }));
 jest.mock('@/api/endpoints', () => ({
   getAsset: () => mockUnit(), prefetchLibrary: () => mockPrefetch(), listJobs: () => mockPage(), getJob: () => mockVisit(),
   getSession: () => mockSession(), getFixRecord: () => mockReport(),
@@ -63,6 +64,28 @@ async function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   return { client, wrapper };
 }
+
+it('opens the refused repair from the active visit shortcut before offering a new report', async () => {
+  const { wrapper: Queries, client } = await setup();
+  const session = { id: 's', job_id: job.id, status: 'concluded', step_count: 1, created_at: job.opened_at };
+  const active = { ...job, status: 'in_progress', session };
+  mockPage.mockResolvedValue({ items: [active] });
+  client.setQueryData(['session', 's'], { ...session, events: [] });
+  mockOutbox.all.mockResolvedValue([{
+    id: 'saved', idempotency_key: 'saved', resource_id: 's', method: 'POST', path: '/v1/sessions/s/close',
+    status: 'needs_attention', last_status_code: 422, last_error: 'validation: Check the result.',
+    body_json: JSON.stringify({ fix_record: {
+      id: 'fix', root_cause: 'Loose grille', action: 'Secured grille', service_result: 'restored',
+      notes: 'Verification: Test failed.', accepted_brain_conclusion: true, fault_codes: [], parts_used: [], refrigerant: [],
+    } }),
+  }]);
+  const wrapper = ({ children }: { children: ReactNode }) => <Queries><WorkdayProvider>{children}</WorkdayProvider></Queries>;
+  const { result } = await renderHook(useWorkday, { wrapper });
+  await waitFor(() => expect(result.current.target?.id).toBe('s'));
+  expect(result.current.review).toBe('Open unsent report');
+  result.current.resume();
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'saved' } });
+});
 
 it('takes cancelled calls off Day and updates its offline copy when History gets the newer version', async () => {
   const { wrapper: Queries, client } = await setup();

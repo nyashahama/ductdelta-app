@@ -1,10 +1,12 @@
 import { ApiError, recordUnavailable } from '@/api/errors';
 import type { JobDetail, Session, SessionWithEvents, User } from '@/api/schemas';
+import { jobRepairContext } from '@/features/fix/repairDraftStore';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession } from '@/features/session/model';
 import { jobText } from '@/messages';
 import { refusedNameplate } from '@/offline/duplicateUnit';
 import { parseBody, UnitPreviewSchema, type OutboxRow, type UnitPreview } from '@/offline/outbox';
+import { refusedCheck } from '@/offline/repairCheck';
 
 type Visit = Pick<JobDetail, 'id' | 'session'>;
 
@@ -34,6 +36,28 @@ export function hasPendingClose(job: Visit, rows: OutboxRow[]) {
 
 export function refusedReport(job: Visit, rows: OutboxRow[]) {
   return rows.find(row => row.status === 'needs_attention' && closesVisit(job, row))?.id;
+}
+
+/** Only recover a rejected check for this visit. Older refusals stay in Sync. */
+export function reportCorrection(job: JobDetail, rows: OutboxRow[]) {
+  if (job.status !== 'open' && job.status !== 'in_progress') return null;
+  const visit = job.session;
+  const guided = visit?.status === 'active' || visit?.status === 'concluded';
+  if (guided && (visit.job_id !== job.id || job.status !== 'in_progress')) return null;
+  const path = guided ? `/v1/sessions/${visit.id}/close` : `/v1/jobs/${job.id}/close`;
+  for (const row of rows) {
+    if (row.path !== path) continue;
+    const check = refusedCheck(row);
+    if (!check) continue;
+    if (!guided) {
+      const { body } = check;
+      if (!('expected_asset_id' in body && 'expected_fix_count' in body)) continue;
+      const context = jobRepairContext(job, job.asset_id ?? null);
+      if (body.expected_asset_id !== context.assetId || body.expected_fix_count !== context.fixCount) continue;
+    }
+    return { pathname: '/sync/attention', params: { change: row.id } } as const;
+  }
+  return null;
 }
 
 export function hasPendingAbandon(job: JobDetail, rows: OutboxRow[]) {
