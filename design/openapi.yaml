@@ -1225,7 +1225,11 @@ paths:
                 outcome_override:
                   type: string
                   enum: [held, callback, unknown]
-                note: { type: string, maxLength: 2000 }
+                note: { type: string, maxLength: 2000, description: Private review note. Evidence is required for a decision. }
+                minutes: { type: integer, minimum: 0, maximum: 1440, description: Time spent on this review. Omit when unmeasured. }
+                team_note: { type: string, maxLength: 1000, description: Internal advice shown with the report. Omit to keep the current text. Use an empty string to clear it. }
+              dependentRequired:
+                outcome_override: [note]
       responses:
         '200':
           description: Reviewed.
@@ -2395,6 +2399,7 @@ components:
         editable_until: { $ref: '#/components/schemas/Timestamp' }
         reviewed_by: { $ref: '#/components/schemas/NullableId' }
         reviewed_at: { type: [string, 'null'], format: date-time }
+        team_note: { type: string, maxLength: 1000, description: Internal advice for the field team. Omit from copied service and customer messages. }
         outcome: { $ref: '#/components/schemas/Outcome' }
         outcome_source: { type: [string, 'null'], enum: [labeller, lead, null] }
         callbacks:
