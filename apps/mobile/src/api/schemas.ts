@@ -188,24 +188,30 @@ function logsMatch(jobId: string, { session, ended_diagnoses: logs }: LogLinks) 
     logs.every(log => log.job_id === jobId && (log.id !== session?.id || session.status === 'abandoned')));
 }
 
+const JobAssigneeSchema = z.object({ id, name: z.string(), active: z.boolean() });
+
 export const JobDetailSchema = JobSchema.extend({
+  assignee: JobAssigneeSchema.optional(),
   asset: AssetSchema.nullish(),
   session: SessionSchema.nullish(),
   ended_diagnoses: z.array(EndedDiagnosisSchema).optional(),
   fix_record_id: id.nullish(),
   fix_record_ids: z.array(id).optional(),
-}).refine(job => logsMatch(job.id, job), 'The visit logs do not match this job.');
+}).refine(job => !job.assignee || job.assignee.id === job.assigned_to, 'The technician does not match this job.')
+  .refine(job => logsMatch(job.id, job), 'The visit logs do not match this job.');
 
 /** Servers predating include=details return only the list fields. */
 export const WorkdayJobSchema = JobSchema.extend({
   details: z.object({
+    assignee: JobAssigneeSchema.optional(),
     asset: AssetSchema.nullable(),
     session: SessionSchema.nullable(),
     ended_diagnoses: z.array(EndedDiagnosisSchema).optional(),
     fix_record_id: id.nullable(),
     fix_record_ids: z.array(id),
   }).optional(),
-}).refine(({ id, asset_id, details }) => !details || (
+}).refine(({ id, asset_id, assigned_to, details }) => !details || (
+  (!details.assignee || details.assignee.id === assigned_to) &&
   details.asset?.id === (asset_id ?? undefined) &&
   (!details.session || details.session.job_id === id) && logsMatch(id, details) &&
   details.fix_record_id === (details.fix_record_ids[0] ?? null)

@@ -13,6 +13,7 @@ import (
 type jobPageData struct {
 	Items      []domain.JobRecord `json:"items"`
 	NextCursor *string            `json:"next_cursor"`
+	Query      string             `json:"-"`
 }
 
 func (h fieldHandlers) jobPage(r *http.Request, filter domain.JobFilter) (jobPageData, error) {
@@ -34,7 +35,7 @@ func (h fieldHandlers) jobPage(r *http.Request, filter domain.JobFilter) (jobPag
 	if err != nil {
 		return jobPageData{}, err
 	}
-	page := jobPageData{Items: items}
+	page := jobPageData{Items: items, Query: filter.Query}
 	if len(items) > limit {
 		last := items[limit-1]
 		page.Items = items[:limit]
@@ -204,8 +205,15 @@ func jobStatusText(status domain.JobStatus) string {
 	return string(status)
 }
 
-func nextJobPage(path, status, cursor string) string {
-	return path + "?" + url.Values{"status": {status}, "cursor": {cursor}}.Encode()
+func jobPageURL(path, status, query, cursor string) string {
+	params := url.Values{"status": {status}}
+	if query != "" {
+		params.Set("q", query)
+	}
+	if cursor != "" {
+		params.Set("cursor", cursor)
+	}
+	return path + "?" + params.Encode()
 }
 
 func (h fieldHandlers) jobDetailByPath(r *http.Request) (domain.JobDetail, error) {

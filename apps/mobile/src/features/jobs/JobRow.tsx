@@ -9,7 +9,7 @@ import { color, Icon, PressableScale, Skeleton, Tag, Text } from '@/ui';
 import { jobStatusLook } from '@/ui/format';
 
 import { useManualCoverage } from './ManualCoverage';
-import { jobLabel, visitEquipment } from './day';
+import { assignmentLabel, jobLabel, visitEquipment } from './day';
 import type { JobListItem } from './queuedJobs';
 
 function useShowTile() {
@@ -21,8 +21,7 @@ export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; 
   const { user } = useSignedIn();
   const unit = visitEquipment(job, detail);
   const open = job.status === 'open' || job.status === 'in_progress';
-  const assignee = detail && detail.id === job.id && detail.version > job.version ? detail.assigned_to : job.assigned_to;
-  const owner = open && assignee ? (assignee === user.id ? jobText.ownJob : jobText.otherJob) : null;
+  const owner = open ? assignmentLabel(job, user.id, detail) : null;
   const saved = useManualCoverage(open && unit?.has_manuals ? unit.equipment_model_id : null);
   const coverage = open && unit?.has_manuals === false ? jobText.noMatchingManual : saved;
   const info = [owner, coverage].filter(Boolean).join(' · ');

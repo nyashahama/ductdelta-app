@@ -145,7 +145,7 @@ func (h fieldHandlers) adminJobsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := r.URL.Query().Get("status")
-	filter := domain.JobFilter{Status: domain.JobStatus(status)}
+	filter := domain.JobFilter{Status: domain.JobStatus(status), Query: strings.TrimSpace(r.URL.Query().Get("q")), Details: true}
 	if status == "" || status == "open" {
 		status, filter.Status, filter.Active = "open", "", true
 	}

@@ -886,7 +886,9 @@ Distinguish no saved visits from an empty live schedule.
 
 Show Open jobs on Day. Do not promote an arbitrary call as the next stop.
 Show the work order, street, equipment, serial and whether the visit is
-assigned to the signed-in technician when known. Include the identifying
+assigned to the signed-in technician when known. On the team view show
+the other technician's name and whether the account is inactive. Only
+use a name matching the assignment on the current job version. Include the identifying
 details in the button name, including for the current visit in the list.
 Use icons or text in place of stock photos on job and manual screens.
 Keep real nameplate photos available. Use the site

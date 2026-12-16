@@ -45,12 +45,21 @@ templ fieldJobList(page jobPageData, status, base string) {
 	<section id="jobs-list" aria-label="Jobs by status">
 		if base == "/admin/jobs" {
 			<a class="primary-link" href="/admin/jobs/new">Create work order</a>
+			<form method="get" action="/admin/jobs">
+				<input type="hidden" name="status" value={ status }/>
+				<label for="team-query">Search team jobs</label>
+				<input id="team-query" type="search" name="q" value={ page.Query } maxlength="201" placeholder="Work order, technician, site or unit"/>
+				<button type="submit">Search</button>
+				if page.Query != "" {
+					<a href={ templ.SafeURL(jobPageURL(base, status, "", "")) }>Clear search</a>
+				}
+			</form>
 		}
 		<nav aria-label="Job status">
 			for _, item := range []string{"open", "closed", "cancelled"} {
 				<a
-					href={ templ.SafeURL(base + "?status=" + item) }
-					hx-get={ base + "?status=" + item }
+					href={ templ.SafeURL(jobPageURL(base, item, page.Query, "")) }
+					hx-get={ jobPageURL(base, item, page.Query, "") }
 					hx-target="#jobs-list"
 					hx-swap="outerHTML"
 					hx-push-url="true"
@@ -67,6 +76,15 @@ templ fieldJobList(page jobPageData, status, base string) {
 			for _, job := range page.Items {
 				<li>
 					<a href={ templ.SafeURL(base + "/" + job.ID.String()) }>{ fieldJobTitle(job) }</a>
+					if job.ExternalRef != nil {
+						<p>Work order { *job.ExternalRef }</p>
+					}
+					if job.Details != nil {
+						if job.Details.Asset != nil {
+							<p>{ assetOption(*job.Details.Asset) }</p>
+						}
+						@assignment(job.Details.Assignee)
+					}
 					<p>
 						{ jobStatusText(job.Status) }
 						<span aria-hidden="true"> · </span>
@@ -76,9 +94,22 @@ templ fieldJobList(page jobPageData, status, base string) {
 			}
 		</ul>
 		if page.NextCursor != nil {
-			<a href={ templ.SafeURL(nextJobPage(base, status, *page.NextCursor)) }>More jobs</a>
+			<a href={ templ.SafeURL(jobPageURL(base, status, page.Query, *page.NextCursor)) }>More jobs</a>
 		}
 	</section>
+}
+
+templ assignment(owner *domain.JobAssignee) {
+	if owner == nil {
+		<p>No technician assigned</p>
+	} else {
+		<p>
+			Assigned to { owner.Name }
+			if !owner.Active {
+				<strong> (inactive)</strong>
+			}
+		</p>
+	}
 }
 
 templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) {
@@ -88,6 +119,7 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 		<p>Work order { *job.ExternalRef }</p>
 	}
 	if admin {
+		@assignment(job.Assignee)
 		<div class="job-links">
 			if canChangeAssignment(job) {
 				<a href={ templ.SafeURL("/admin/jobs/" + job.ID.String() + "/assign") }>Change assignment</a>

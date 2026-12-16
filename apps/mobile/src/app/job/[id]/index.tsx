@@ -11,7 +11,7 @@ import { useSiteDrafts } from '@/features/assets/siteDraft';
 import { UnlinkedRepair } from '@/features/fix/RepairDraft';
 import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SiteAddress } from '@/features/assets/SiteAddress';
-import { issuePreview } from '@/features/jobs/day';
+import { assignmentLabel, issuePreview } from '@/features/jobs/day';
 import { jobDiagnosis } from '@/features/jobs/jobView';
 import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
@@ -261,7 +261,7 @@ export default function JobDetailScreen() {
             <View style={styles.kicker}>
               <Tag label={status.label} tone={status.tone} icon={status.icon} />
               {showSaved ? <Tag label={online ? syncText.savedOnPhone : syncText.waitingToSend} tone="dark" icon="cloud-upload-outline" /> : null}
-              {job.assigned_to && actions.mine ? <Text variant="footnote" tone="inverse">{jobText.ownJob}</Text> : null}
+              {job.assigned_to ? <Text variant="footnote" tone="inverse">{actions.mine ? jobText.ownJob : assignmentLabel(job)}</Text> : null}
               {job.external_ref ? <Text selectable variant="smallStrong" tone="inverse" style={styles.number}>{commonText.workOrder(job.external_ref)}</Text> : null}
             </View>
             <Text variant={headingSize} accessibilityRole="header" tone="inverse">

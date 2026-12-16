@@ -2,13 +2,23 @@ import type { JobDetail } from '@/api/schemas';
 
 import { workTime } from '@/ui/workTime';
 
-import { jobLabel, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates } from './day';
+import { assignmentLabel, jobLabel, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates } from './day';
 
 const visit: JobDetail = {
   id: 'visit', assigned_to: 'me', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
   session: { id: 'step', job_id: 'visit', status: 'active', created_at: '2026-12-11T06:01:00Z' },
 };
 const closed: JobDetail = { ...visit, id: 'done', status: 'closed', closed_at: '2026-12-11T08:00:00Z', fix_record_id: 'report' };
+
+it('shows who has the job and drops stale names after reassignment', () => {
+  const assigned = { ...visit, assignee: { id: 'me', name: 'Avery', active: true } };
+  expect(assignmentLabel(assigned, 'lead')).toBe('Assigned to Avery');
+  expect(assignmentLabel(assigned, 'me')).toBe('Assigned to you');
+  expect(assignmentLabel({ ...assigned, assignee: { ...assigned.assignee, active: false } }, 'lead')).toContain('inactive');
+  expect(assignmentLabel({ ...assigned, assigned_to: 'new', version: 2 }, 'lead', assigned)).toBe('Assigned to another technician');
+  expect(assignmentLabel(assigned, 'lead', { ...visit, assigned_to: 'new', version: 2 })).toBe('Assigned to another technician');
+  expect(assignmentLabel(assigned, 'lead', { ...visit, assigned_to: null, version: 2 })).toBeNull();
+});
 
 it('keeps the active assignment first and shows completed work newest first', () => {
   const list = workday([closed, { ...visit, id: 'new', status: 'open' }, visit,

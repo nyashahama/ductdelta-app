@@ -6,6 +6,15 @@ import { distinctVisitTimes, type workTime } from '@/ui/workTime';
 
 import type { JobListItem } from './queuedJobs';
 
+export function assignmentLabel(job: JobDetail, viewer?: string, detail?: JobDetail) {
+  const current = detail && detail.id === job.id && detail.version > job.version ? detail : job;
+  if (!current.assigned_to) return null;
+  if (current.assigned_to === viewer) return jobText.ownJob;
+  const person = current.assignee;
+  if (!person || person.id !== current.assigned_to || !person.name.trim()) return jobText.otherJob;
+  return jobText.assignedName(person.name, person.active);
+}
+
 export function distinctJobs(pages: { items: JobDetail[] }[]) {
   const unique = new Map<string, JobDetail>();
   for (const page of pages) {

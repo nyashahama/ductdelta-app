@@ -62,6 +62,19 @@ with sync_playwright() as driver:
             check_page_width(page, route)
             assert page.locator("main").bounding_box()["y"] <= 128, route
             expect(page.get_by_role("navigation", name="Workspace")).to_be_visible()
+            if width == 390:
+                page.set_viewport_size({"width": 320, "height": height})
+                check_page_width(page, route)
+                if route in ["/admin", "/admin/help", "/admin/follow-ups", "/admin/setup"]:
+                    menu = page.locator(".workspace-menu")
+                    summary = menu.locator("summary")
+                    summary.click()
+                    check_page_width(page, route + " menu")
+                    expect(menu.get_by_role("link", name="Company setup")).to_be_visible()
+                    page.keyboard.press("Escape")
+                    expect(summary).to_be_focused()
+                    expect(menu.locator(".menu-links")).to_be_hidden()
+                page.set_viewport_size({"width": width, "height": height})
         page.goto(base + "/admin/exports")
         page.locator("main .records a").click()
         detail = page.url.removeprefix(base)
@@ -73,17 +86,6 @@ with sync_playwright() as driver:
         if width == 390:
             page.set_viewport_size({"width": 320, "height": height})
             check_page_width(page, detail)
-            for path in ["/admin", "/admin/help", "/admin/follow-ups", "/admin/setup"]:
-                page.goto(base + path)
-                check_page_width(page, path)
-                menu = page.locator(".workspace-menu")
-                summary = menu.locator("summary")
-                summary.click()
-                check_page_width(page, path + " menu")
-                expect(menu.get_by_role("link", name="Company setup")).to_be_visible()
-                page.keyboard.press("Escape")
-                expect(summary).to_be_focused()
-                expect(menu.locator(".menu-links")).to_be_hidden()
             page.goto(base + "/admin/imports")
             page.get_by_label("CSV file").set_input_files({
                 "name": "annual-maintenance-records.csv",
@@ -92,10 +94,10 @@ with sync_playwright() as driver:
             })
             check_page_width(page, "/admin/imports")
             page.set_viewport_size({"width": width, "height": height})
+        page.goto(base + "/app/me")
         for label, path in [("Library", "/app/library"), ("CSV imports", "/admin/imports"),
                             ("Data exports", "/admin/exports"), ("Follow-ups", "/admin/follow-ups"),
                             ("Lead inbox", "/admin/help"), ("Company setup", "/admin/setup")]:
-            page.goto(base + "/app/me")
             nav = page.get_by_role("navigation", name="Workspace")
             link = nav.get_by_role("link", name=label, exact=True)
             for _ in range(32):
@@ -160,6 +162,19 @@ with sync_playwright() as driver:
             assert result.status == 200
             return [job["external_ref"] for job in result.json()["items"]]
         assert workday() == ["WO-105"]
+        expect(page.locator("main")).to_contain_text("Assigned to Avery")
+        page.goto(base + "/admin/jobs")
+        page.get_by_label("Search team jobs").fill("wo-105")
+        page.get_by_role("button", name="Search", exact=True).click()
+        work = page.locator("#jobs-list .records")
+        expect(work).to_contain_text("Assigned to Avery")
+        expect(work).to_contain_text("WO-105")
+        expect(work).to_contain_text("Bench")
+        page.get_by_role("link", name="Closed", exact=True).click()
+        expect(page.locator("#jobs-list")).to_contain_text("No closed jobs")
+        expect(page.get_by_label("Search team jobs")).to_have_value("wo-105")
+        page.get_by_role("link", name="Open", exact=True).click()
+        work.get_by_role("link", name="Fan stopped").click()
         expect(page.locator("main").get_by_role("link", name="Visit follow-up")).to_have_attribute("href", job_path.replace("/jobs/", "/follow-ups/"))
         page.locator("main").get_by_role("link", name="Change assignment").click()
         expect(page).to_have_url(base + job_path + "/assign")
@@ -168,6 +183,7 @@ with sync_playwright() as driver:
         page.get_by_label("Technician", exact=True).select_option(index=2)
         page.get_by_role("button", name="Save assignment").click()
         expect(page).to_have_url(base + job_path)
+        expect(page.locator("main")).to_contain_text("Assigned to Jordan")
         assert workday() == []
         field.close()
         context.close()

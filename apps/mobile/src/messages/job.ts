@@ -57,6 +57,7 @@ export const jobText = {
   savedJobs: 'Saved jobs',
   openJobs: 'Open jobs',
   ownJob: 'Assigned to you',
+  assignedName: (name: string, active: boolean) => `Assigned to ${name}${active ? '' : ' (inactive)'}`,
   otherJob: 'Assigned to another technician',
   checkingPages: 'Checking saved pages…',
   checkPages: 'Couldn’t check saved pages',
