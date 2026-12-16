@@ -2,10 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
 
 import { useApi, useSignedIn } from '@/auth/session';
+import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { ListRow } from '@/ui';
 
-import { planState, results } from './followUp';
+import { planState, readPlan, results } from './followUp';
 
 export function useFollowUp(id: string, enabled = true) {
   const api = useApi();
@@ -19,11 +20,25 @@ export function useFollowUp(id: string, enabled = true) {
 
 export function FollowUpLink({ id }: { id: string }) {
   const online = useOnline();
-  const query = useFollowUp(id, useIsFocused());
+  const { user } = useSignedIn();
+  const { store } = useData();
+  const focused = useIsFocused();
+  const query = useFollowUp(id, focused);
+  const draft = useQuery({
+    queryKey: ['drafts', user.id, 'follow-up', id],
+    queryFn: async () => Boolean(await readPlan(store, user.id, id)),
+    enabled: focused, networkMode: 'always', retry: false, staleTime: 0, gcTime: 0,
+  });
   const pending = online && !query.isError && query.data?.pending;
-  const subtitle = pending ? `${results[pending.result]} · ${pending.owner_active ? pending.owner_name : 'Inactive owner'} · ${pending.update_by}`
-    : !online ? 'Start a local draft · reconnect to check the current plan'
+  const current = pending ? `${results[pending.result]} · ${pending.owner_active ? pending.owner_name : 'Inactive owner'} · ${pending.update_by}` : '';
+  const detail = draft.isError ? 'Couldn’t check the draft on this phone'
+    : draft.isPending ? 'Checking for a draft…'
+    : draft.data ? 'Continue your draft'
+    : '';
+  const prompt = !online ? 'Start a local draft · reconnect to check the current plan'
     : query.isError ? 'Open to retry loading the plan' : 'Record an incomplete visit and keep the job open';
+  const subtitle = detail && current ? detail + '. On file · ' + current : detail || current || prompt;
   return <ListRow title="Visit follow-up" subtitle={subtitle} icon="clock-outline" testID="follow-up"
+    accessibilityLabel={'Visit follow-up. ' + subtitle}
     onPress={() => router.push({ pathname: '/job/[id]/follow-up', params: { id } })} />;
 }

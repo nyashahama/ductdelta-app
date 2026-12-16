@@ -8,19 +8,22 @@ import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
 import FollowUp from '@/app/job/[id]/follow-up';
 
-import { readPlan, savePlan, type PlanDraft } from './followUp';
+import { FollowUpLink } from './FollowUpLink';
+import { deletePlan, readPlan, savePlan, type PlanDraft } from './followUp';
 
 let mockStore: LocalStore;
 const mockPost = jest.fn();
 const mockGet = jest.fn();
 const mockCopy = jest.fn();
+let mockOnline = true;
+let mockFocused = true;
 jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mockCopy(...args) }));
 const mockJob = { id: 'job', version: 5, status: 'open', asset_id: 'unit', assigned_to: 'me' };
 const draft: PlanDraft = {
   version: 5, asset: 'unit', key: '01999724-7596-7707-8a20-fd53f31d5cb2',
   input: { result: 'awaiting_part', summary: 'Fan stopped', next_action: 'Order motor', owner_id: 'me', update_by: '2030-02-01' },
 };
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: 'job' }), Stack: { Screen: () => null } }));
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: 'job' }), useIsFocused: () => mockFocused, Stack: { Screen: () => null } }));
 jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({
   view: { job: mockJob }, actions: { open: true }, query: { refetch: jest.fn() },
 }) }));
@@ -29,7 +32,7 @@ jest.mock('@/auth/session', () => ({
 }));
 jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => jest.fn() }));
 jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore }) }));
-jest.mock('@/offline/network', () => ({ useOnline: () => true }));
+jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline }));
 jest.mock('@/features/capture/PhotoViewer', () => ({}));
 jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
 jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
@@ -123,4 +126,40 @@ it('chooses today or tomorrow without publishing the saved visit plan', async ()
   } finally {
     now.mockRestore();
   }
+});
+
+it('finds a saved follow-up on the job after an offline restart and refreshes when the technician returns', async () => {
+  mockOnline = false;
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  await savePlan(mockStore, 'me', 'job', draft);
+  mockGet.mockReset();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const link = () => <QueryClientProvider client={client}><FollowUpLink id="job" /></QueryClientProvider>;
+  try {
+    const view = await render(link());
+    await screen.findByText(/Continue your draft/);
+    expect(screen.queryByText(/Start a local draft/)).toBeNull();
+    expect(mockGet).not.toHaveBeenCalled();
+    mockFocused = false;
+    await view.rerender(link());
+    await deletePlan(mockStore, 'me', 'job', draft);
+    await savePlan(mockStore, 'me', 'another-job', draft);
+    mockFocused = true;
+    await view.rerender(link());
+    await screen.findByText(/Start a local draft/);
+    expect(screen.queryByText(/Continue your draft/)).toBeNull();
+  } finally {
+    mockOnline = true;
+    mockFocused = true;
+  }
+});
+
+it('announces the unsent edit separately from the current owner and next update', async () => {
+  await openPlan(5, true);
+  await savePlan(mockStore, 'me', 'job', draft);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}><FollowUpLink id="job" /></QueryClientProvider>);
+  await screen.findByRole('button', { name: /Visit follow-up.*Continue your draft.*Waiting for a part.*Alex.*2030-02-01/i });
+  expect(mockPost).not.toHaveBeenCalled();
 });

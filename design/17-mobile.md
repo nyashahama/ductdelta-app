@@ -1925,6 +1925,10 @@ the full summary selectable for manual copying.
 
 ### Reviewing a saved follow-up
 
+On the job, check this person's local draft on each return. Offer to
+continue a draft offline. When the office already has a plan, distinguish
+that owner's commitment from any unsent edit, including for screen readers.
+
 Use the company calendar for Today and Tomorrow even if the phone is in
 another time zone. Accept eight digits in year, month, day order or a
 YYYY-MM-DD date. Keep incomplete input in the local draft and prevent
