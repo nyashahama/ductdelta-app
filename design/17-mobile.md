@@ -35,6 +35,7 @@ src/app/
 │   ├── new.tsx                  Modal: reported fault (quick chips) → create, offline too
 │   ├── [id]/index.tsx           Job: unit card, primary action by state, cancel while empty
 │   ├── [id]/identify.tsx        Nameplate camera frame → review/edit fields → confirm asset
+│   ├── [id]/follow-up.tsx       Incomplete visit and next customer update
 │   ├── [id]/start.tsx           Modal: confirm the symptom, then start the diagnosis
 │   └── [id]/close.tsx           Close without session (UC18)
 ├── session/
@@ -1855,6 +1856,22 @@ return to review without submitting the same decision twice. If a manual
 draft for this unit exists when they choose the suggestion, show their
 notes and offer to resume the manual draft. Require confirmation before
 replacing it. A changed unit never gets that shortcut.
+
+For an assigned job already on the server, Visit follow-up opens a plan
+without ending the job or diagnosis. Show the current result, named owner
+and next update date on the job when available. Wait for an outstanding
+unit change or closing action before editing. Record temporary work, a
+needed part, approval or lead review, or an inability to verify. Ask for
+the work and current service, next action, owner and update date.
+
+Store an unfinished plan as an account-scoped draft that can be resumed
+from Profile. Preserve the job version, unit and retry key across restarts.
+Offline edits remain on the phone until the technician checks the current
+plan and explicitly saves online. A changed version or unit blocks posting.
+Keep the draft for comparison until the user confirms discard. Never use
+a draft as a customer update. Offer selectable text and explicit copy from
+the current saved plan or the work action in a confirmed repair. Keep
+technical notes separate. Copy never sends a message.
 
 A technician can enter a follow-up measurement in the original unit during
 repair review. The report encodes it as the first line of the service notes

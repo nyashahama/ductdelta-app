@@ -30,6 +30,7 @@ jest.mock('@/offline/files', () => ({
   fileExists: (file: string) => file === 'pending/capture.jpg',
   previewUri: (file: string) => 'file:///' + file,
 }));
+jest.mock('@/features/jobs/FollowUpLink', () => ({ FollowUpLink: () => null }));
 jest.mock('@/features/jobs/queries', () => ({
   useSavedReports: () => mockReports(), useAsset: () => ({ refetch: mockRefetchUnit }),
 }));

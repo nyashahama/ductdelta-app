@@ -50,6 +50,8 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'GET', path: '/v1/jobs/{id}' },
   { method: 'PATCH', path: '/v1/jobs/{id}' },
   { method: 'POST', path: '/v1/jobs/{id}/cancel' },
+  { method: 'GET', path: '/v1/jobs/{id}/follow-up' },
+  { method: 'POST', path: '/v1/jobs/{id}/follow-up' },
   { method: 'POST', path: '/v1/jobs/{id}/close' },
   { method: 'POST', path: '/v1/jobs/{id}/symptom-transcript' },
   { method: 'POST', path: '/v1/sessions' },

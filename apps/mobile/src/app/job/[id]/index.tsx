@@ -24,6 +24,7 @@ import { assetText, commonText, draftText, jobText, statusText, syncText } from 
 import { ReviewChanged, reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { FollowUpLink } from '@/features/jobs/FollowUpLink';
 import { ManualCoverage } from '@/features/jobs/ManualCoverage';
 import { ManualHelp } from '@/features/library/ManualHelp';
 import { equipmentName, jobStatusLook, sessionStatusLabel, visitHeading } from '@/ui/format';
@@ -332,6 +333,8 @@ export default function JobDetailScreen() {
             <DiagnosisRow session={session} visit={visit} available={!!visitId} ending={view.pendingAbandon} />
           </>
         ) : null}
+
+        {open && job.assigned_to && !view.local && !pendingAsset ? <FollowUpLink id={id} /> : null}
 
         {actions.mine && !pendingAsset && !ending && (open || job.status === 'closed') ? (
           <EarlierVisitLogs job={job} exclude={ended ? visitId : undefined} />

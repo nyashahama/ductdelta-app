@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
+import { CustomerUpdate } from '@/features/jobs/CustomerUpdate';
 import { uuidv7 } from '@/api/ids';
 import { FixRecordSchema, type Conclusion, type FixRecord, type FixRecordInput } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
@@ -236,6 +237,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
           <Divider />
           <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
+        {fix ? <CustomerUpdate text={`Work performed: ${fix.action}`} /> : null}
         {fix && online && canEdit ? (
           <ListRow
             icon="pencil-outline"

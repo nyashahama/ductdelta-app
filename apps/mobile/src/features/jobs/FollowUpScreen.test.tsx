@@ -1,0 +1,78 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+import { ApiError } from '@/api/errors';
+import { Cache } from '@/offline/cache';
+import { cacheOwnerKey, prepare, type LocalStore } from '@/offline/database';
+import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
+
+import FollowUp from '@/app/job/[id]/follow-up';
+
+import { readPlan, savePlan, type PlanDraft } from './followUp';
+
+let mockStore: LocalStore;
+const mockPost = jest.fn();
+const mockGet = jest.fn();
+const mockJob = { id: 'job', version: 5, status: 'open', asset_id: 'unit', assigned_to: 'me' };
+const draft: PlanDraft = {
+  version: 5, asset: 'unit', key: '01999724-7596-7707-8a20-fd53f31d5cb2',
+  input: { result: 'awaiting_part', summary: 'Fan stopped', next_action: 'Order motor', owner_id: 'me', update_by: '2030-02-01' },
+};
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: 'job' }), Stack: { Screen: () => null } }));
+jest.mock('@/features/jobs/useJobScreen', () => ({ useJobScreen: () => ({
+  view: { job: mockJob }, actions: { open: true }, query: { refetch: jest.fn() },
+}) }));
+jest.mock('@/auth/session', () => ({
+  useSignedIn: () => ({ user: { id: 'me', role: 'tech' } }), useApi: () => ({ post: mockPost, get: mockGet }),
+}));
+jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => jest.fn() }));
+jest.mock('@/offline/DataProvider', () => ({ useData: () => ({ store: mockStore }) }));
+jest.mock('@/offline/network', () => ({ useOnline: () => true }));
+jest.mock('@/features/capture/PhotoViewer', () => ({}));
+jest.mock('@/ui/Sheet', () => ({ Sheet: () => null }));
+jest.mock('@/ui/Icon', () => ({ Icon: () => null }));
+jest.mock('@/ui/reveal', () => ({ revealInForm: jest.fn() }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+jest.mock('react-native-reanimated', () => {
+  const View = jest.requireActual('react-native').View;
+  const transition = { duration: () => transition, reduceMotion: () => transition };
+  return { createAnimatedComponent: (component: unknown) => component, View,
+    FadeIn: transition, FadeOut: transition, LinearTransition: transition, ReduceMotion: { System: 'system' },
+    useSharedValue: () => ({ set: jest.fn() }), useReducedMotion: () => true, useAnimatedStyle: () => ({}) };
+});
+
+async function openPlan(version: number) {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  await savePlan(mockStore, 'me', 'job', draft);
+  mockPost.mockReset();
+  mockGet.mockResolvedValue({ job: { ...mockJob, version }, pending: null, owners: [{ id: 'me', name: 'Alex' }] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}><FollowUp /></QueryClientProvider>);
+  await screen.findByText('Alex');
+}
+
+it('retains changed-job drafts for comparison and requires confirmation before discard', async () => {
+  await openPlan(6);
+  expect(screen.getByDisplayValue('Order motor')).toBeTruthy();
+  expect(screen.queryByText('Save follow-up')).toBeNull();
+  await fireEvent.press(screen.getByText('Discard draft'));
+  expect(await readPlan(mockStore, 'me', 'job')).toEqual(draft);
+  await fireEvent.press(screen.getByText('Confirm discard'));
+  await waitFor(async () => expect(await readPlan(mockStore, 'me', 'job')).toBeNull());
+  expect(mockPost).not.toHaveBeenCalled();
+});
+
+it('retries the same confirmed plan after a failed response, then removes its local draft', async () => {
+  await openPlan(5);
+  mockPost.mockRejectedValueOnce(new ApiError(503, null)).mockResolvedValueOnce({ ...mockJob, version: 6 });
+  expect(mockPost).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Save follow-up'));
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  expect(await readPlan(mockStore, 'me', 'job')).toEqual(draft);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save follow-up' })).toBeEnabled());
+  await fireEvent.press(screen.getByText('Save follow-up'));
+  await waitFor(async () => expect(await readPlan(mockStore, 'me', 'job')).toBeNull());
+  expect(mockPost.mock.calls[0]).toEqual(mockPost.mock.calls[1]);
+  expect(mockPost.mock.calls[1][3]).toEqual({ ifMatch: 5, idempotencyKey: draft.key });
+});

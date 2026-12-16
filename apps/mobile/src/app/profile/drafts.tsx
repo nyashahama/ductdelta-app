@@ -17,6 +17,7 @@ import { distinctVisitTimes, type workTime } from '@/ui/workTime';
 function action(target: NonNullable<DraftSummary['target']>): { title: string; icon: IconName; href: Href } {
   switch (target.kind) {
     case 'new': return { title: commonText.newJob, icon: 'briefcase-outline', href: '/job/new' };
+    case 'follow-up': return { title: 'Visit follow-up', icon: 'clock-outline', href: { pathname: '/job/[id]/follow-up', params: { id: target.id } } };
     case 'site': return { title: commonText.equipment, icon: 'layers-outline', href: { pathname: '/job/[id]', params: { id: target.id } } };
     case 'reading': return { title: commonText.reading, icon: 'gauge', href: { pathname: '/session/[id]', params: { id: target.id, reading: String(target.cardSeq) } } };
     case 'job-repair': return target.visit

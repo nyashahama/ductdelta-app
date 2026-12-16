@@ -1,0 +1,154 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+
+import { describeError, recordUnavailable } from '@/api/errors';
+import { uuidv7 } from '@/api/ids';
+import { JobSchema } from '@/api/schemas';
+import { useApi, useSignedIn } from '@/auth/session';
+import { CustomerUpdate } from '@/features/jobs/CustomerUpdate';
+import { useFollowUp } from '@/features/jobs/FollowUpLink';
+import { customerPlan, deletePlan, initialPlan, readPlan, results, savePlan, type PlanDraft } from '@/features/jobs/followUp';
+import { useJobScreen } from '@/features/jobs/useJobScreen';
+import { StorageUnavailable } from '@/features/RecordUnavailable';
+import { useData } from '@/offline/DataProvider';
+import { useOnline } from '@/offline/network';
+import { Banner, Button, Loading, Screen, SectionHeader, Text, TextField, useToast } from '@/ui';
+
+export default function FollowUp() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { user } = useSignedIn();
+  const { store } = useData();
+  const local = useQuery({
+    queryKey: ['local-plan', user.id, id], queryFn: () => readPlan(store, user.id, id),
+    networkMode: 'always', retry: false, gcTime: 0, staleTime: Infinity,
+  });
+  return (
+    <>
+      <Stack.Screen options={{ title: 'Visit follow-up' }} />
+      {local.isError ? <StorageUnavailable retry={() => void local.refetch()} />
+        : local.isPending ? <Loading label="Checking saved draft" />
+        : <Editor key={id} id={id} restored={local.data} />}
+    </>
+  );
+}
+
+function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
+  const { user } = useSignedIn();
+  const { store } = useData();
+  const api = useApi();
+  const toast = useToast();
+  const client = useQueryClient();
+  const online = useOnline();
+  const { view, actions, blocked, query } = useJobScreen(id);
+  const writable = !!(actions?.open && view.job.assigned_to && !view.local && !view.pendingAsset);
+  const plan = useFollowUp(id, writable);
+  const [draft, setDraft] = useState(restored);
+  const latest = useRef(restored);
+  const [storage, setStorage] = useState<'saving' | 'saved' | 'failed'>('saved');
+  const [discarding, setDiscarding] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const state = online && !plan.isError && writable ? plan.data : undefined;
+  const current = state?.pending;
+  const job = state?.job ?? view?.job;
+  const unavailable = !writable || recordUnavailable(plan.error);
+  if (!draft && !view) return blocked;
+  const form = draft ?? (job && initialPlan(job, current));
+  if (!form) return blocked;
+  const { input } = form;
+  const stale = !!job && (form.version !== job.version || form.asset !== (job.asset_id ?? null));
+  const locked = unavailable || stale || busy;
+  const owner = state?.owners.find(person => person.id === input.owner_id);
+  const ready = input.result && input.summary.trim() && input.next_action.trim() && owner && /^\d{4}-\d{2}-\d{2}$/.test(input.update_by);
+
+  function edit(change: Partial<PlanDraft['input']>) {
+    if (!form || locked || saving.current) return;
+    const next = { ...form, key: uuidv7(), input: { ...(latest.current ?? form).input, ...change } };
+    latest.current = next;
+    setDraft(next);
+    setStorage('saving');
+    setError('');
+    setDiscarding(false);
+    void savePlan(store, user.id, id, next).then(() => {
+      if (latest.current === next) setStorage('saved');
+    }).catch(() => {
+      if (latest.current === next) setStorage('failed');
+    });
+  }
+
+  async function finish(submit: boolean) {
+    if (!draft || saving.current || (submit && (locked || !ready || storage !== 'saved' || !state))) return;
+    saving.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (submit) {
+        await api.post(`/v1/jobs/${id}/follow-up`, draft.input, JobSchema, { ifMatch: draft.version, idempotencyKey: draft.key });
+        await Promise.all([plan.refetch(), client.invalidateQueries({ queryKey: ['job', id] }), client.invalidateQueries({ queryKey: ['jobs'] })]);
+        toast('Follow-up saved · job still open');
+      }
+      await deletePlan(store, user.id, id, draft);
+      latest.current = null;
+      setDraft(null);
+      setDiscarding(false);
+      void client.invalidateQueries({ queryKey: ['drafts'] });
+    } catch (reason) {
+      setError(describeError(reason));
+      if (submit) void plan.refetch();
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Screen topInset={false} scrollLabel="Visit follow-up">
+      <Text variant="headline">{job?.external_ref || view?.job.asset?.site_name || 'Incomplete visit'}</Text>
+      <Text variant="callout" tone="secondary">Keep the job open. Describe the work in plain language for the customer.</Text>
+      {unavailable ? <Banner tone="danger">Check the assignment, job status and unsent changes before editing.</Banner>
+        : !online ? <Banner tone="offline">Draft only. Reconnect to check the plan and save to the office.</Banner>
+        : plan.isError ? <Banner tone="danger">{describeError(plan.error)}</Banner> : null}
+      {current ? <>
+        <SectionHeader title="Current plan" />
+        <Text variant="headline">{results[current.result]} · {current.owner_name}</Text>
+        {current.owner_active ? <CustomerUpdate text={customerPlan(current)} /> : <>
+          <Banner tone="unverified">Inactive owner. Choose a new owner.</Banner>
+          <Text selectable>{current.summary}{'\n'}{current.next_action} · {current.update_by}</Text>
+        </>}
+      </> : null}
+      {stale ? <Banner tone="unverified">The job changed. Review your draft and the current plan. Discard the draft to start again.</Banner> : null}
+      {online && (stale || unavailable || plan.isError || error) ? <Button label="Refresh job and plan" variant="secondary" loading={plan.isFetching}
+        onPress={() => { void query.refetch(); if (writable) void plan.refetch(); }} /> : null}
+      {draft || !unavailable ? <>
+        <SectionHeader title={draft ? 'Your draft' : 'Visit result'} />
+        {(Object.keys(results) as (keyof typeof results)[]).map(result => (
+          <Button key={result} label={results[result]} variant={input.result === result ? 'primary' : 'ghost'}
+            selected={input.result === result} disabled={locked} onPress={() => edit({ result })} />
+        ))}
+        <TextField label="Work done and current service" value={input.summary} multiline maxLength={1000}
+          editable={!locked} onChangeText={summary => edit({ summary })} />
+        <TextField label="Next action" value={input.next_action} multiline maxLength={500}
+          editable={!locked} onChangeText={next_action => edit({ next_action })} />
+        <SectionHeader title="Owner" />
+        {state && !owner ? <Banner tone="unverified">Choose an active owner before saving.</Banner> : null}
+        {state ? state.owners.map(person => (
+          <Button key={person.id} label={person.name} selected={person.id === input.owner_id} disabled={locked}
+            variant={person.id === input.owner_id ? 'primary' : 'ghost'} onPress={() => edit({ owner_id: person.id })} />
+        )) : <Text tone="secondary">Check the owner when connected.</Text>}
+        <TextField label="Next customer update by" placeholder="YYYY-MM-DD" hint="Use company time · YYYY-MM-DD"
+          value={input.update_by} maxLength={10} editable={!locked} onChangeText={update_by => edit({ update_by })} />
+        {draft && storage === 'failed' ? <Banner tone="danger">Draft could not be saved. Keep this screen open and edit to retry.</Banner>
+          : draft ? <Text tone="secondary">{storage === 'saving' ? 'Saving draft…' : 'Draft saved on this phone'}</Text> : null}
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {online && !unavailable && !stale ? <Button label="Save follow-up" size="large" loading={busy}
+          disabled={!ready || !draft || plan.isFetching || storage !== 'saved'} onPress={() => void finish(true)} /> : null}
+        {draft ? discarding ? <>
+          <Button label="Confirm discard" variant="danger" disabled={busy} onPress={() => void finish(false)} />
+          <Button label="Keep draft" variant="quiet" onPress={() => setDiscarding(false)} />
+        </> : <Button label="Discard draft" variant="quiet" disabled={busy} onPress={() => setDiscarding(true)} /> : null}
+      </> : null}
+    </Screen>
+  );
+}

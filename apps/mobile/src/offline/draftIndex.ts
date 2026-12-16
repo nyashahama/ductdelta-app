@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { savedRepair } from '@/features/fix/repairDraftStore';
+import { savedPlan } from '@/features/jobs/followUp';
 import { pendingUnits } from '@/features/jobs/jobView';
 import { savedReading } from '@/features/session/readingDraftStore';
 
@@ -12,6 +13,7 @@ import { unfinishedDrafts } from './unfinishedDrafts';
 import { workOwner } from './workOwner';
 
 type Target = { kind: 'new' } | { kind: 'site'; id: string }
+  | { kind: 'follow-up'; id: string }
   | { kind: 'job-repair'; id: string; visit?: string; checkUnit?: true }
   | { kind: 'reading'; id: string; cardSeq: number }
   | { kind: 'session-repair'; id: string; manual: boolean };
@@ -51,6 +53,10 @@ function destination({ key, body }: Draft): Destination | null {
   if (key === `site:${id}`) {
     const site = readSiteChoice(body);
     return site ? { target: { kind: 'site', id }, site } : null;
+  }
+  if (key === `follow-up:${id}`) {
+    const plan = savedPlan.safeParse(JSON.parse(body));
+    return plan.success ? { target: { kind: 'follow-up', id }, repairUnit: plan.data.asset } : null;
   }
   const repair = savedRepair.safeParse(JSON.parse(body));
   if (!repair.success) return null;

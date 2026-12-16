@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { describeError, isOffline, recordUnavailable } from '@/api/errors';
+import { CustomerUpdate } from '@/features/jobs/CustomerUpdate';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
@@ -173,6 +174,7 @@ export default function FixRecordScreen() {
             permitted={equipment?.history.find(item => item.job_id === fix.job_id)?.can_open_job} />
         ) : null}
         {online && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title={repairText.edit} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
+        <CustomerUpdate text={`Work performed: ${fix.action}`} />
         <SectionHeader title={repairText.serviceSummary} />
         <Text variant="callout" selectable>{fix.fsm_summary}</Text>
       </Screen>
