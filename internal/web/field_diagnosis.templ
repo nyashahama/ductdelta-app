@@ -9,6 +9,14 @@ import (
 templ fieldDiagnosisPage(data fieldSessionData) {
 	<div id="diagnosis">
 		<a href={ templ.SafeURL("/app/jobs/" + data.JobID.String()) }>Back to job</a>
+		if data.LatestHelp != nil {
+			<section class="help-status">
+				@helpReceipt(*data.LatestHelp)
+				<a href={ templ.SafeURL(helpPath(data.ID)) }>View lead help</a>
+			</section>
+		} else if data.State.Status.CanRequestHelp() {
+			<a class="help-link" href={ templ.SafeURL(helpPath(data.ID)) }>Ask a lead</a>
+		}
 		if data.State.Symptom != nil {
 			<p>{ data.State.Symptom.Text }</p>
 		}

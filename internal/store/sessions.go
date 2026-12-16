@@ -47,6 +47,7 @@ type StoredSession struct {
 	Events           []domain.Event       `json:"events"`
 	State            domain.State         `json:"-"`
 	Pending          bool                 `json:"-"`
+	ReadOnly         bool                 `json:"-"`
 }
 
 type SessionChange struct {
@@ -127,6 +128,7 @@ func (s *Sessions) Get(ctx context.Context, p auth.Principal, id domain.SessionI
 			}
 		}
 		result = row.StoredSession
+		result.ReadOnly = row.owner != p.UserID
 		return nil
 	})
 	return result, err

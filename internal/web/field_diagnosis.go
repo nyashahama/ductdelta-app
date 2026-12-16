@@ -11,17 +11,20 @@ import (
 )
 
 type fieldSessionData struct {
-	ID      domain.SessionID
-	JobID   domain.JobID
-	CSRF    string
-	Pending bool
-	State   domain.State
-	Card    *storedStep
-	Events  []domain.Event
-	Message string
+	ID         domain.SessionID
+	JobID      domain.JobID
+	CSRF       string
+	Pending    bool
+	State      domain.State
+	Card       *storedStep
+	Events     []domain.Event
+	Message    string
+	ReadOnly   bool
+	LatestHelp *domain.LeadRequest
 }
 
 func (h fieldHandlers) registerDiagnosisPages(mux *http.ServeMux) {
+	h.registerHelpPages(mux)
 	mux.HandleFunc("POST /app/jobs/{id}/start", h.startDiagnosisPage)
 	mux.HandleFunc("GET /app/sessions/{id}", h.diagnosisPage)
 	mux.HandleFunc("POST /app/sessions/{id}/events", h.diagnosisEventPage)
@@ -64,7 +67,7 @@ func (h fieldHandlers) sessionData(r *http.Request, id domain.SessionID) (fieldS
 	}
 	data := fieldSessionData{
 		ID: id, JobID: stored.JobID, Pending: stored.Pending, State: stored.State, Events: stored.Events,
-		CSRF: h.creds.CSRF(actor.SessionID.String()),
+		CSRF: h.creds.CSRF(actor.SessionID.String()), ReadOnly: stored.ReadOnly,
 	}
 	if data.State.Awaiting != nil {
 		for _, event := range data.Events {
@@ -99,7 +102,15 @@ func (h fieldHandlers) diagnosisPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h fieldHandlers) renderDiagnosis(w http.ResponseWriter, r *http.Request, data fieldSessionData, status int) {
+	if !data.ReadOnly {
+		if state, err := h.features.Diagnosis.VisitHelp(r.Context(), fieldActor(r), data.ID); err == nil && len(state.Requests) > 0 {
+			data.LatestHelp = &state.Requests[0]
+		}
+	}
 	component := fieldDiagnosisPage(data)
+	if data.ReadOnly {
+		component = fieldTranscript(data, false)
+	}
 	if r.Header.Get("HX-Request") != "true" {
 		component = fieldPage("Diagnosis", data.CSRF, requireBackOffice(r) == nil, component)
 	}
@@ -287,6 +298,9 @@ func diagnosisFixDraft(data fieldSessionData, suggestion domain.FixDraft) domain
 
 func (h fieldHandlers) fixDraft(w http.ResponseWriter, r *http.Request) {
 	data, err := h.sessionByPath(r)
+	if data.ReadOnly {
+		err = domain.ErrForbidden
+	}
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
@@ -301,6 +315,9 @@ func (h fieldHandlers) fixDraft(w http.ResponseWriter, r *http.Request) {
 
 func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request) {
 	data, err := h.sessionByPath(r)
+	if data.ReadOnly {
+		err = domain.ErrForbidden
+	}
 	if err != nil {
 		WriteProblem(w, r, err)
 		return

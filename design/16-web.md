@@ -97,6 +97,8 @@ loads receive the full shell layout.
 | `GET /app/sessions/{id}` | Live diagnosis screen (history + current step card) | When `position == pending`, mounts `hx-ext="sse" sse-connect="/app/sessions/{id}/stream"` |
 | `GET /app/sessions/{id}/stream` | HTML-fragment SSE stream (`progress`, `card`, `error`) | Reuses same `LISTEN` multiplexer as `/v1/sessions/{id}/stream`; sends rendered `templ` card fragment on `card` |
 | `POST /app/sessions/{id}/events` | Submit reading, answer, skip, correction, feedback, note, resume | Swaps `#active-step` with skeleton + SSE mount |
+| `GET, POST /app/sessions/{id}/help` | View receipts and send a question to one named lead (UC20) | Return to the same visit. Show the latest reply with the diagnosis |
+| `POST /app/sessions/{id}/help/{request}/cancel` | Withdraw an open question | Return to the current receipt, including a concurrent reply |
 | `POST /app/sessions/{id}/conclusion` | Accept or reject conclusion (UC7) | Accept redirects to `/app/sessions/{id}/close`; reject swaps `#active-step` |
 | `POST /app/sessions/{id}/abandon` | Abandon session (UC15) | Redirect `303` to `/app/jobs/{job_id}` |
 | `GET /app/sessions/{id}/close` | Close-out form pre-filled from the accepted conclusion | The technician enters any fields without a validated proposal and records parts actually used |
@@ -122,6 +124,9 @@ and are omitted from navigation for Leads.
 | Method & Path | Role | Purpose |
 |---|---|---|
 | `GET /admin` | Lead+ | Redirect `303` to `/admin/fixes` |
+| `GET /admin/help` | Lead+ | Personal inbox, oldest open requests first |
+| `GET /admin/help/{request}` | Named recipient | Review question, unit, reported fault and read-only visit history |
+| `POST /admin/help/{request}/respond` | Named recipient | Acknowledge or reply. Keep unsent text visible if the visit ended |
 | `GET /admin/fixes` | Lead+ | Review queue (filterable by `reviewed`, `outcome`) |
 | `GET /admin/fixes/{id}` | Lead+ | Side-by-side fix record editor + full session transcript & citations |
 | `POST /admin/fixes/{id}` | Lead+ | Save edits (`If-Match` version in hidden field); 412 renders side-by-side diff |

@@ -23,7 +23,11 @@ func (h fieldHandlers) diagnosisPageStream(w http.ResponseWriter, r *http.Reques
 		WriteProblem(w, r, domain.ErrDegraded)
 		return
 	}
-	if _, err := h.sessionData(r, id); err != nil {
+	initial, err := h.sessionData(r, id)
+	if initial.ReadOnly {
+		err = domain.ErrForbidden
+	}
+	if err != nil {
 		WriteProblem(w, r, err)
 		return
 	}

@@ -1,3 +1,11 @@
+function showLocalTimes(root) {
+  for (const label of root.querySelectorAll('time[data-local-time]')) {
+    label.textContent = new Date(label.dateTime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  }
+}
+showLocalTimes(document)
+document.addEventListener('htmx:afterSwap', event => showLocalTimes(event.detail.target))
+
 document.addEventListener('click', async (event) => {
   const addButton = event.target.closest('button[data-add-row]')
   if (addButton) {
