@@ -27,15 +27,15 @@ templ importsOverview(items []domain.ImportRecord, csrf, newID string) {
 		<p>Choose a UTF-8 CSV up to 50 MB with up to 50,000 rows. Keep references as text so leading zeroes survive.</p>
 	</details>
 	if csrf != "" {
-		<form id="import-upload">
+		<form id="import-upload" method="post">
 			<input type="hidden" name="_csrf" value={ csrf }/>
 			<input type="hidden" name="import_id" value={ newID }/>
 			<label for="import-kind">Records to import</label>
 			<select id="import-kind" name="kind"><option value="sites">Sites</option><option value="assets">Assets</option><option value="jobs">Work orders and history</option></select>
 			<label for="import-file">CSV file</label>
 			<input id="import-file" type="file" name="file" accept=".csv,text/csv" required/>
-			<button type="submit">Run dry run</button>
-			<p id="import-upload-status" role="status"></p>
+			<button type="submit" disabled>Run dry run</button>
+			<p id="import-upload-status" role="status">Waiting for the file checker. Reload this page if it does not start.</p>
 		</form>
 		<script defer src="/assets/tenant-data.js"></script>
 	}

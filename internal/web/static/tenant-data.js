@@ -73,4 +73,10 @@
       button.disabled = false;
     }
   });
+  if (window.crypto?.subtle) {
+    status.textContent = "";
+    button.disabled = false;
+  } else {
+    status.textContent = "File checks need a secure connection. Open this page over HTTPS.";
+  }
 })();

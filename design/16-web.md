@@ -145,7 +145,7 @@ and are omitted from navigation for Leads.
 | `GET /admin/sites`, `POST /admin/sites/{id}` | Lead+ | Site list and edit form |
 | `GET /admin/users` | Admin | User directory + invite form (`POST /admin/users`) |
 | `POST /admin/users/{id}` | Admin | Change name/role or deactivate/reactivate (UC11) |
-| `GET /admin/imports` | Admin | CSV import list + upload form (`sites`/`assets`/`jobs`, mandatory dry-run preview before apply, UC12) |
+| `GET /admin/imports` | Admin | CSV import list + upload form. Keep the upload disabled until the file checker can hash the file in a secure browser context. Show how to recover if it cannot start. (`sites`/`assets`/`jobs`, mandatory dry-run preview before apply, UC12) |
 | `GET /admin/imports/{id}` | Admin | Import progress/counts + Apply button (from dry run) + Download rejected CSV |
 | `POST /admin/imports/{id}/apply` | Admin | Apply the accepted rows from a completed dry run. The form carries a new import ID and a session-bound CSRF token. |
 | `GET /admin/exports`, `POST /admin/exports` | Admin | Request & list tenant exports (UC16) |

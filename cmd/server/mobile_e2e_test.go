@@ -43,6 +43,17 @@ import (
 // Everything is synthetic and local: a disposable PostgreSQL cluster, an
 // in-memory object store and a scripted diagnostic model.
 func TestMobileFieldFlow(t *testing.T) {
+	runMobileFixture(t, "../../scripts/mobile-e2e.py")
+}
+
+const officeScript = "../../scripts/field-to-office.py"
+
+func TestFieldToOfficeFlow(t *testing.T) {
+	runMobileFixture(t, officeScript)
+}
+
+func runMobileFixture(t *testing.T, script string) {
+	t.Helper()
 	dist := os.Getenv("MOBILE_WEB_DIST")
 	if dist == "" {
 		t.Skip("set MOBILE_WEB_DIST to the output of `npx expo export --platform web`")
@@ -92,9 +103,11 @@ func TestMobileFieldFlow(t *testing.T) {
 	// Exercise the separate web sign-in when a manager follows the
 	// manual upload link. Never let the mobile fallback answer these.
 	mux.Handle("/admin/", proxy)
+	mux.Handle("/admin", proxy)
 	mux.Handle("/app/", proxy)
 	mux.Handle("/static/", proxy)
 	mux.Handle("/assets/library.css", proxy)
+	mux.Handle("/assets/tenant-data.js", proxy)
 	mux.Handle("/fixture/", http.StripPrefix("/fixture/", objects))
 	// Reproduce the state after the daily sweep while the phone is offline.
 	// Only unclaimed photos in this disposable field day are eligible.
@@ -132,13 +145,16 @@ func TestMobileFieldFlow(t *testing.T) {
 		_, _ = io.WriteString(w, code)
 	})
 	mux.Handle("/", singlePage(dist))
+	if script == officeScript {
+		startOfficeFixture(t, pg.AppDSN, front.URL, tenant.String(), day.Asset)
+	}
 
 	input, err := json.Marshal(day)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// #nosec G204 -- the executable and script are fixed and the URL is a local test server.
-	cmd := exec.CommandContext(ctx, "python3", "../../scripts/mobile-e2e.py", front.URL)
+	cmd := exec.CommandContext(ctx, "python3", script, front.URL)
 	cmd.Stdin = bytes.NewReader(input)
 	out, err := cmd.CombinedOutput()
 	t.Logf("%s", out)

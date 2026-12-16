@@ -33,7 +33,7 @@ func importsOverview(items []domain.ImportRecord, csrf, newID string) templ.Comp
 			return templ_7745c5c3_Err
 		}
 		if csrf != "" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<form id=\"import-upload\"><input type=\"hidden\" name=\"_csrf\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<form id=\"import-upload\" method=\"post\"><input type=\"hidden\" name=\"_csrf\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -59,7 +59,7 @@ func importsOverview(items []domain.ImportRecord, csrf, newID string) templ.Comp
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "\"> <label for=\"import-kind\">Records to import</label> <select id=\"import-kind\" name=\"kind\"><option value=\"sites\">Sites</option><option value=\"assets\">Assets</option><option value=\"jobs\">Work orders and history</option></select> <label for=\"import-file\">CSV file</label> <input id=\"import-file\" type=\"file\" name=\"file\" accept=\".csv,text/csv\" required> <button type=\"submit\">Run dry run</button><p id=\"import-upload-status\" role=\"status\"></p></form><script defer src=\"/assets/tenant-data.js\"></script>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "\"> <label for=\"import-kind\">Records to import</label> <select id=\"import-kind\" name=\"kind\"><option value=\"sites\">Sites</option><option value=\"assets\">Assets</option><option value=\"jobs\">Work orders and history</option></select> <label for=\"import-file\">CSV file</label> <input id=\"import-file\" type=\"file\" name=\"file\" accept=\".csv,text/csv\" required> <button type=\"submit\" disabled>Run dry run</button><p id=\"import-upload-status\" role=\"status\">Waiting for the file checker. Reload this page if it does not start.</p></form><script defer src=\"/assets/tenant-data.js\"></script>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
