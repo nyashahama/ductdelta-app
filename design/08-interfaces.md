@@ -111,6 +111,7 @@ client's types are generated from or tested against it.
 | Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/assets/{id}/nameplate`, `/v1/equipment-models` |
 | Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close`, `/v1/jobs/{id}/follow-up` |
 | Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
+| Lead questions | `/v1/sessions/{id}/help`, `…/help/{request}/cancel`, `/v1/help[/{request}]`, `/v1/help/{request}/respond` |
 | Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
 | Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
@@ -146,6 +147,16 @@ correction in `expected_result_id`. This is in addition to `corrects_seq` or
 the expectation under the session lock after recognizing exact retries.
 A changed result returns `409 invalid_transition` on direct writes and the
 corresponding item failure in a sync batch. Older clients may omit this field.
+
+The assigned technician reads the visit's help history and active recipients
+at `GET /v1/sessions/{id}/help`. Sending a question uses a client UUID,
+one recipient and the question. The server returns 201 once and 200 for
+the same request. Changed payloads and competing open requests return 409.
+Only the sender may cancel. No diagnostic event or external notification
+is produced. Only the named active lead or administrator can open the
+inbox item, acknowledge or reply. Acknowledgments and identical replies
+are safe to retry. Answered, cancelled and ended visits leave the inbox.
+Status and receipts are server-confirmed. See UC20.
 
 For an abandoned diagnosis, `GET /v1/sessions/{id}` can return
 `equipment_at_start`. After checking session read access, return only the

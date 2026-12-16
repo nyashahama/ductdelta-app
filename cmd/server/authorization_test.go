@@ -152,6 +152,12 @@ func TestRoleRestrictedRoutesFollowTheAuthorizationMatrix(t *testing.T) {
 	}{
 		// View all jobs and sessions in tenant; reopen job.
 		{auth.Lead, "GET", "/admin", ""},
+		{auth.Lead, "GET", "/v1/help", ""},
+		{auth.Lead, "GET", "/v1/help/" + missing(), ""},
+		{auth.Lead, "POST", "/v1/help/" + missing() + "/respond", `{"action":"acknowledge"}`},
+		{auth.Lead, "GET", "/admin/follow-ups", ""},
+		{auth.Lead, "GET", "/admin/follow-ups/" + jobID, ""},
+		{auth.Lead, "POST", "/admin/follow-ups/" + jobID, ""},
 		{auth.Lead, "GET", "/admin/setup", ""},
 		{auth.Lead, "POST", "/admin/setup/" + assetID + "/link", ""},
 		{auth.Lead, "GET", "/admin/jobs/new", ""},

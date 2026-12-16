@@ -829,6 +829,113 @@ paths:
                     properties:
                       events: { type: array, items: { $ref: '#/components/schemas/SessionEvent' } }
         '404': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/help:
+    get:
+      tags: [sessions]
+      operationId: visitHelp
+      summary: The visit owner's active recipients and most recent questions first
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Questions and available recipients on this visit
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active, recipients, requests]
+                properties:
+                  active: { type: boolean }
+                  recipients: { type: array, items: { $ref: '#/components/schemas/LeadRecipient' } }
+                  requests: { type: array, items: { $ref: '#/components/schemas/LeadRequest' } }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [sessions]
+      operationId: askLead
+      summary: Deliver one question to a named lead or administrator
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LeadQuestion' }
+      responses:
+        '201': { $ref: '#/components/responses/LeadRequest' }
+        '200': { $ref: '#/components/responses/LeadRequest' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/help/{request}/cancel:
+    post:
+      tags: [sessions]
+      operationId: cancelHelp
+      summary: Cancel an unanswered request as its sender
+      parameters: [{ $ref: '#/components/parameters/Id' }, { $ref: '#/components/parameters/Request' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '200': { $ref: '#/components/responses/LeadRequest' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /v1/help:
+    get:
+      tags: [sessions]
+      operationId: leadInbox
+      summary: Up to 50 open requests for the signed-in lead, oldest first
+      parameters:
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        '200':
+          description: Pending requests for this recipient only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, more]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/LeadRequest' } }
+                  more: { type: boolean }
+        '403': { $ref: '#/components/responses/Problem' }
+  /v1/help/{request}:
+    get:
+      tags: [sessions]
+      operationId: assignedHelp
+      summary: One question for the signed-in recipient
+      parameters: [{ $ref: '#/components/parameters/Request' }]
+      responses:
+        '200': { $ref: '#/components/responses/LeadRequest' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/{request}/respond:
+    post:
+      tags: [sessions]
+      operationId: respondToHelp
+      summary: Acknowledge or answer a question as its recipient
+      parameters: [{ $ref: '#/components/parameters/Request' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [action]
+                  properties:
+                    action: { type: string, const: acknowledge }
+                  additionalProperties: false
+                - type: object
+                  required: [action, reply]
+                  properties:
+                    action: { type: string, const: reply }
+                    reply: { type: string, minLength: 1, maxLength: 2000 }
+                  additionalProperties: false
+      responses:
+        '200': { $ref: '#/components/responses/LeadRequest' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
   /v1/sessions/{id}/events:
     post:
       tags: [sessions]
@@ -1549,6 +1656,11 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
+    Request:
+      name: request
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
     IfMatch:
       name: If-Match
       in: header
@@ -1571,6 +1683,11 @@ components:
       schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
 
   responses:
+    LeadRequest:
+      description: Current receipt for this request, including on retry
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LeadRequest' }
     PrivatePhoto:
       description: Oriented image with camera metadata removed.
       headers:
@@ -1881,6 +1998,42 @@ components:
     SessionStatus:
       type: string
       enum: [active, concluded, closed, abandoned]
+    LeadRecipient:
+      type: object
+      required: [id, name, role]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        role: { type: string, enum: [lead, admin] }
+    LeadQuestion:
+      type: object
+      required: [id, recipient_id, question]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        recipient_id: { $ref: '#/components/schemas/Id' }
+        question: { type: string, minLength: 1, maxLength: 1000 }
+    LeadRequest:
+      allOf:
+        - { $ref: '#/components/schemas/LeadQuestion' }
+        - type: object
+          required: [session_id, job_id, reference, site, equipment, serial, requested_by, requester_name, recipient_name, recipient_active, status, requested_at]
+          properties:
+            session_id: { $ref: '#/components/schemas/Id' }
+            job_id: { $ref: '#/components/schemas/Id' }
+            reference: { type: string }
+            site: { type: string }
+            equipment: { type: string }
+            serial: { type: string }
+            requested_by: { $ref: '#/components/schemas/Id' }
+            requester_name: { type: string }
+            recipient_name: { type: string }
+            recipient_active: { type: boolean }
+            status: { type: string, enum: [sent, acknowledged, answered, cancelled, ended] }
+            requested_at: { type: string, format: date-time }
+            acknowledged_at: { type: string, format: date-time }
+            answered_at: { type: string, format: date-time }
+            cancelled_at: { type: string, format: date-time }
+            reply: { type: string, minLength: 1, maxLength: 2000 }
     Session:
       type: object
       required: [id, job_id, status, created_at]
