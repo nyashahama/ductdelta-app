@@ -252,7 +252,12 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 
 type syntheticStepModel struct{}
 
-func (syntheticStepModel) Turn(context.Context, llm.TurnRequest) (llm.TurnResult, error) {
+const acceptedEvidenceReview = `{"source_support":true,"observations_consistent":true,"action_supported":true,"parts_supported":true}`
+
+func (syntheticStepModel) Turn(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+	if req.ReviewEvidence {
+		return llm.TurnResult{Output: json.RawMessage(acceptedEvidenceReview), Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 10, OutputTokens: 10, CostUSD: 0.01}}, nil
+	}
 	return llm.TurnResult{Output: json.RawMessage(`{"kind":"ask","title":"Synthetic card","instruction":"Record the symptom.","safety":[],"citations":[],"hypotheses":[]}`),
 		Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 20, OutputTokens: 15, CostUSD: 0.02}}, nil
 }

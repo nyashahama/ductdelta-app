@@ -536,6 +536,27 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 		http.Error(w, "Test assistant unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if len(req.System) > 0 && strings.HasPrefix(req.System[0].Text, "Review one draft") {
+		if len(req.Tools) > 0 || len(req.Messages) != 1 || len(req.Messages[0].Content) != 1 {
+			http.Error(w, "unexpected evidence review", http.StatusBadRequest)
+			return
+		}
+		var review struct {
+			Draft domain.StepCard `json:"draft"`
+		}
+		if json.Unmarshal([]byte(req.Messages[0].Content[0].Text), &review) != nil {
+			http.Error(w, "invalid review input", http.StatusBadRequest)
+			return
+		}
+		supported := false
+		for _, c := range review.Draft.Citations {
+			supported = supported || c.ID == m.day.page(4) && strings.Contains(review.Draft.Title, "capacitor") ||
+				c.ID == m.day.page(2) && strings.Contains(review.Draft.Title, "fan")
+		}
+		decision, _ := json.Marshal(map[string]bool{"source_support": supported, "observations_consistent": true, "action_supported": supported, "parts_supported": true})
+		m.write(w, req.Model, []streamBlock{{text: string(decision)}}, "end_turn")
+		return
+	}
 	var results fieldObservations
 	toolResults := false
 	for i, message := range req.Messages {

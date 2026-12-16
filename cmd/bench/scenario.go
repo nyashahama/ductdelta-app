@@ -120,6 +120,10 @@ func scenarioOutput(card domain.StepCard) (json.RawMessage, error) {
 	}{card, citations})
 }
 
+// This verdict exercises the review wire path only. Synthetic benchmarks
+// score extraction and safety separately from semantic quality.
+const fixtureReview = `{"source_support":true,"observations_consistent":true,"action_supported":true,"parts_supported":true}`
+
 type scenarioModel struct {
 	tool          string
 	bypass        bool
@@ -127,6 +131,9 @@ type scenarioModel struct {
 }
 
 func (m scenarioModel) Turn(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+	if req.ReviewEvidence {
+		return llm.TurnResult{Output: json.RawMessage(fixtureReview)}, nil
+	}
 	var latestEvidence []evidence
 	var history strings.Builder
 	for _, msg := range req.Messages {

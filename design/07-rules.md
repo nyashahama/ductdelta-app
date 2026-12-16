@@ -112,6 +112,9 @@ being stored or streamed:
    entire proposal with a server-written request to review the evidence. Drop
    model wording, choices, likelihoods, citations, directions and part numbers.
    Check the original proposal for unsafe directions before replacing it.
+   Require a separate tool-free review of the source, observations, action
+   and parts before publishing a draft, including uncited questions. Only
+   four explicit affirmative checks pass. See [evidence review](brain.md#evidence-review).
 4. **Page warning propagation:** every warning stored on any verified cited page is
    merged into `card.safety` (deduplicated) and shown before the instruction.
 5. **Hazard keyword and unit injection (`domain/safety`):** text and expected units are

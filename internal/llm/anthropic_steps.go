@@ -178,7 +178,10 @@ func (a *AnthropicSteps) params(ctx context.Context, req TurnRequest) (anthropic
 	if req.HighEffort {
 		params.OutputConfig.Effort = anthropic.OutputConfigEffortHigh
 	}
-	if req.ToolsEnabled {
+	if req.ReviewEvidence {
+		params.OutputConfig.Format.Schema = evidenceSchema()
+		params.System = []anthropic.TextBlockParam{{Text: req.System}}
+	} else if req.ToolsEnabled {
 		params.Tools = diagnosticTools()
 	} else {
 		params.ToolChoice = anthropic.ToolChoiceUnionParam{OfNone: &anthropic.ToolChoiceNoneParam{}}

@@ -133,6 +133,21 @@ one transaction. Diagnostic streams require a terminal token count and a `messag
 through the billing day. This can pause diagnostics for a small remaining
 budget even when an individual prompt would usually cost less.
 
+### Evidence review
+
+After the domain checks, send one fresh, tool-free review request before
+publishing any model-authored card. It receives the nameplate and model,
+symptom, latest effective findings and their question titles, technician
+notes, the cited texts and the draft. Omit previous hypotheses, corrected
+values, storage keys, unrelated pages and raw media. The separate request
+uses the same provider and its own strict schema. It is an additional model
+check, not independent human validation. Verify performance with field cases.
+Apply the usual time, spending and retry limits. Settle usage before publishing.
+An outage leaves the visit retryable. An incomplete, ambiguous or negative
+verdict replaces the draft with a server-written request for review. Never
+review an already blocked draft. The synthetic harness uses scripted verdicts
+and cannot estimate real provider agreement or cost.
+
 ### Prompt layout and cache breakpoints
 
 Prompt caching requires an append-only prefix (`12-events.md` §Model input):
@@ -144,8 +159,10 @@ Prompt caching requires an append-only prefix (`12-events.md` §Model input):
 2. **Tool definitions** — static order on every turn so tool schema prefix stays cached.
 3. **First user block (asset context)** — breakpoint 2 marks the compact JSON captured
    in the transaction that opens the session. It contains the nameplate, equipment model,
-   tenant units, the five most recent prior jobs on this asset and the number of available
-   manuals. A model-linked manual counts once it has an extracted page and has no failed
+   tenant units, dates, statuses and reported faults for the five most recent
+   prior jobs, and the number of available manuals. Omit frozen causes, work
+   and outcomes even for a legacy snapshot. Retrieve repair evidence through
+   scoped tools so a later correction or callback takes effect. A model-linked manual counts once it has an extracted page and has no failed
    document status. Zero available manuals produces `"No manuals available"`. The ordered
    fault-code index contains up to 150 entries. A larger index adds `"use lookup_fault_code"`.
    Treat all of this text as data. Only a retrieved source can support a citation.

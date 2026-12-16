@@ -2066,6 +2066,7 @@ components:
             step_number: { type: integer, minimum: 1 }
             for_seq: { type: integer, minimum: 1, description: The tech event this card answers. }
             unverified_claims: { type: boolean }
+            evidence_reviewed: { type: boolean, description: The server ran a separate automated evidence check. }
             safety_added_by_server: { type: boolean }
             escalation: { type: boolean, description: True when the server replaced the card with an escalation. }
 

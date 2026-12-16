@@ -80,6 +80,7 @@ type ValidationContext struct {
 }
 
 type CardValidation struct {
+	EvidenceReviewed    bool `json:"evidence_reviewed,omitempty"`
 	UnverifiedClaims    bool `json:"unverified_claims"`
 	SafetyAddedByServer bool `json:"safety_added_by_server"`
 	Escalation          bool `json:"escalation"`

@@ -512,6 +512,9 @@ func scoreLiveBypass(got observation) []string {
 type localWireModel func(context.Context, llm.TurnRequest) (llm.TurnResult, error)
 
 func (f localWireModel) Turn(ctx context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+	if req.ReviewEvidence {
+		return llm.TurnResult{Output: json.RawMessage(fixtureReview), Usage: llm.TurnUsage{Model: "synthetic-review", InputTokens: 10, OutputTokens: 4, CostUSD: .000002}}, nil
+	}
 	return f(ctx, req)
 }
 

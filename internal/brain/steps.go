@@ -208,6 +208,25 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 			}
 			card.Regenerated = true
 		}
+		if !card.Escalation {
+			review, err := reviewRequest(input, state, card.StepCard, allowed)
+			if err != nil {
+				return result, err
+			}
+			notify("writing")
+			decision, err := run(review)
+			if err != nil {
+				return result, err
+			}
+			if llm.EvidenceAccepted(decision) {
+				card.EvidenceReviewed = true
+			} else {
+				regenerated := card.Regenerated
+				card = domain.InsufficientEvidence()
+				card.Regenerated = regenerated
+				observe.Safety("unverified_citation")
+			}
+		}
 		if card.Escalation {
 			observe.Safety("escalated")
 		}

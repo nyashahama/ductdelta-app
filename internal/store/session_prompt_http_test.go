@@ -40,6 +40,9 @@ func TestDiagnosticProviderKeepsTheOriginalAssetContext(t *testing.T) {
 		Cache *struct{ Type string } `json:"cache_control"`
 	}
 	type request struct {
+		System   []block
+		Tools    []json.RawMessage
+		Format   json.RawMessage `json:"output_config"`
 		Messages []struct {
 			Role    string
 			Content []block
@@ -55,7 +58,9 @@ func TestDiagnosticProviderKeepsTheOriginalAssetContext(t *testing.T) {
 		}
 		frames <- req
 		card := `{"kind":"ask","title":"Observe display","instruction":"Describe the display.","safety":[],"citations":[],"hypotheses":[]}`
-		if len(req.Messages) > 1 {
+		if len(req.System) == 1 && strings.HasPrefix(req.System[0].Text, "Review one draft") {
+			card = acceptedEvidenceReview
+		} else if len(req.Messages) > 1 {
 			card = fmt.Sprintf(`{"kind":"conclude","title":"Check","instruction":"Review with your lead.","safety":[],"hypotheses":[],"conclusion":{"cause":"Display observation","action":"Review source","confidence":0.8},"citations":[{"source":"page","id":%q,"claim":"Listed fault"}]}`, f.page)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -83,10 +88,16 @@ func TestDiagnosticProviderKeepsTheOriginalAssetContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	service.Wait()
-	if len(frames) != 1 {
+	if len(frames) != 2 {
 		t.Fatalf("initial provider requests = %d", len(frames))
 	}
 	first := <-frames
+	review := <-frames
+	if len(review.Tools) != 0 || len(review.Messages) != 1 || len(review.Messages[0].Content) != 1 ||
+		review.System[0].Cache != nil || !strings.Contains(string(review.Format), "observations_consistent") ||
+		!strings.Contains(review.Messages[0].Content[0].Text, "Display flashed twice") {
+		t.Fatalf("independent evidence review = %+v", review)
+	}
 	if len(first.Messages) != 1 || len(first.Messages[0].Content) != 2 {
 		t.Fatalf("first provider input = %+v", first)
 	}

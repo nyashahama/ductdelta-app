@@ -60,7 +60,7 @@ func TestPrivateCorpusUsesProductionHybridSearchAndPageImages(t *testing.T) {
 				t.Fatal("private case identifier leaked into the diagnostic prompt")
 			}
 			if json.Unmarshal([]byte(prefix), &snapshot) != nil || snapshot.Source != "session_start" ||
-				snapshot.Manuals != 2 || !strings.Contains(prefix, "Trainer model A") || !strings.Contains(prefix, "Debris in track") ||
+				snapshot.Manuals != 2 || !strings.Contains(prefix, "Trainer model A") || strings.Contains(prefix, "Debris in track") ||
 				!strings.Contains(last.Text, nameplate) {
 				t.Fatal("private benchmark skipped the production session snapshot or lost its supplied evidence")
 			}
@@ -106,7 +106,7 @@ func TestPrivateCorpusUsesProductionHybridSearchAndPageImages(t *testing.T) {
 	if foreign, err := run.retrieval.Call(t.Context(), empty.tenant, empty.context, llm.ToolCall{Name: "search_manual", Input: json.RawMessage(`{"query":"Damper movement"}`)}); err != nil || len(foreign.Sources) != 0 {
 		t.Fatal("sources from another fixture tenant appeared in empty corpus")
 	}
-	if prior, err := run.retrieval.Call(t.Context(), unit.tenant, unit.context, llm.ToolCall{Name: "search_prior_fixes", Input: json.RawMessage(`{"query":"Damper movement"}`)}); err != nil || len(prior.Sources) != 1 {
+	if prior, err := run.retrieval.Call(t.Context(), unit.tenant, unit.context, llm.ToolCall{Name: "search_prior_fixes", Input: json.RawMessage(`{"query":"Damper movement"}`)}); err != nil || len(prior.Sources) != 1 || !strings.Contains(prior.Text, "Debris in track") {
 		t.Fatal("independent prior fix was not available through production retrieval")
 	}
 }

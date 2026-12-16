@@ -36,7 +36,7 @@ since events are never rewritten).
 | `correction` | tech | `corrects_seq`, `replacement` (a reading or answer payload). An offline request can supply `corrects_event_id` in place of `corrects_seq`. Resolve it under the session lock to an original reading or answer. Resolve optional `expected_result_id` to `expected_result_seq` in the same session before deduplication and storage. | `corrects_seq` is a `reading` or `answer` in this session; replacement type matches; session `active` or `concluded` (a correction after conclusion reopens it to `active`) | `POST …/events` |
 | `feedback` | tech | `for_card_seq`, `reason`, `note?`, `request_alternative` | `for_card_seq` is a `step_card` in this session; session `active` or `concluded` (if `request_alternative` is true while `concluded`, reopens to `active`) | `POST …/events` |
 | `note` | tech | `text` | Any status except `closed`, `abandoned` | `POST …/events` |
-| `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `source_refs[]?`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
+| `step_card` | brain | `card` (`StepCard`, with server-enriched `citations[].verified`/`label` and injected safety notes), `for_seq`, `step_number`, `sources_seen[]`, `source_refs[]?`, `llm_call_ids[]`, `validation{unverified_claims, safety_added_by_server, escalation, regenerated, evidence_reviewed?}` | Fencing lease `(for_seq, attempt)` still held (07 T2) | Brain |
 | `superseded_card` | brain | Same as `step_card` plus `superseded_by_seq` | Lease lost to a newer tech event or newer attempt | Brain |
 | `conclusion_accepted` | tech | `card_seq` | Latest card is `conclude`; status `concluded`. Mobile sends its `card_seq` to prevent a queued decision applying to a new proposal. Older clients can omit it | `POST …/conclusion` |
 | `conclusion_rejected` | tech | `card_seq`, `reason` | Same | `POST …/conclusion` |
@@ -151,3 +151,8 @@ and source-kind pairs in `source_refs`. The next turn resolves each pair against
 the current tenant's library and fix records. Older cards without `source_refs`
 retain their verified citation pairs. Deleted sources are unavailable to future
 turns.
+
+`evidence_reviewed` is set by the server only when the draft passed a fresh
+evidence check. Never infer this from the cited page ID or a model score.
+Preserve the original events for audit. A separate review request uses only
+the current effective results, excluding superseded values and raw media.
