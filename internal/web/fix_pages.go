@@ -56,6 +56,9 @@ func (h fieldHandlers) submitJobClose(w http.ResponseWriter, r *http.Request) {
 
 func (data fixFormData) confirmedFix() (domain.FixInput, error) {
 	fix := data.Fix
+	if fix.ServiceResult.Label() == "" {
+		return fix, &domain.ValidationError{Fields: []domain.FieldError{{Field: "service_result", Message: "Choose whether service was restored and checked."}}}
+	}
 	verification := strings.TrimSpace(data.Verification)
 	if verification == "" {
 		return fix, &domain.ValidationError{Fields: []domain.FieldError{{Field: "verification", Message: "Enter the test result or why you could not verify the repair."}}}
@@ -117,7 +120,8 @@ func (h fieldHandlers) parseFixForm(r *http.Request, existing bool) (fixFormData
 		}
 	}
 	data.Fix = domain.FixInput{
-		ID: id, Symptom: fields.Get("symptom"), RootCause: fields.Get("root_cause"),
+		ServiceResult: domain.ServiceResult(fields.Get("service_result")),
+		ID:            id, Symptom: fields.Get("symptom"), RootCause: fields.Get("root_cause"),
 		Action: fields.Get("action"), Notes: formText(r, "notes"), AcceptedBrainConclusion: fields.Get("accepted") == "yes",
 	}
 	for _, code := range strings.FieldsFunc(fields.Get("fault_codes"), func(r rune) bool { return r == ',' || r == '\n' }) {
@@ -205,6 +209,9 @@ func (h fieldHandlers) renderFixPage(w http.ResponseWriter, r *http.Request, fix
 	form := fixFormData{
 		Target: r.URL.Path, CSRF: csrf, Key: newFieldKey(), Fix: fix.FixInput, Version: fix.Version, Existing: true,
 	}
+	// Reconfirm deliberately when changing evidence. Do not replay the
+	// previously submitted service claim as part of a new edit.
+	form.Fix.ServiceResult = ""
 	if admin {
 		form.Target = "/admin/fixes/" + fix.ID.String()
 		history, err := h.service.ReviewHistory(r.Context(), actor, fix.ID)
@@ -248,6 +255,9 @@ func (h fieldHandlers) editFixPage(w http.ResponseWriter, r *http.Request) {
 			Notes: domain.FieldChange[string]{Present: true, Value: form.Fix.Notes}, FaultCodes: &form.Fix.FaultCodes,
 			PartsUsed: &form.Fix.PartsUsed, Refrigerant: &form.Fix.Refrigerant,
 		},
+	}
+	if form.Fix.ServiceResult != "" {
+		input.Patch.ServiceResult = &form.Fix.ServiceResult
 	}
 	if _, err := h.service.EditFix(r.Context(), fieldActor(r), input, requestID(r.Context())); err != nil {
 		if stale, ok := errors.AsType[*domain.VersionMismatchError](err); ok {

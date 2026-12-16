@@ -332,6 +332,10 @@ follow_up_owner and customer_update_by. The archive also retains prior entries.
 The latest confirmed repair appears only on a closed job. Previous reports
 remain in the archive. The CSV separates imported notes from actual work, parts
 (JSON quantities and descriptions), technician notes, confirmation and outcome.
+The final `service_result` column records restored or unverified at that
+visit. It stays blank for older or reopened orders without a current result.
+The office and technician use the same confirmed work and visit result for
+the customer preview. Do not include private notes or a long-term verdict.
 It is an office report with internal notes, not a customer handout or upload
 template. CSVs over 50,000 jobs require a shorter date range. No dispatch
 provider connection is required.

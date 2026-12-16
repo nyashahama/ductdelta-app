@@ -21,6 +21,7 @@ type WorkOrderRow struct {
 	Confirmed                                                      *time.Time
 	ConfirmedBy                                                    string
 	VisitResult, VisitSummary, NextAction, FollowUpOwner, UpdateBy string
+	ServiceResult                                                  string
 }
 
 func (s *TenantData) WorkOrders(ctx context.Context, p auth.Principal, from, through, requestID string, visit func(WorkOrderRow) error) error {
@@ -34,7 +35,8 @@ func (s *TenantData) WorkOrders(ctx context.Context, p auth.Principal, from, thr
 			coalesce((SELECT jsonb_agg(jsonb_build_object('part_number',part_number,'quantity',quantity,
 				'description',description) ORDER BY part_number,id)::text FROM parts_used WHERE fix_record_id=f.id),'[]'),
 			coalesce(f.notes,''),coalesce(f.outcome,''),f.confirmed_at,coalesce(tech.name,''),
-			coalesce(p.result,''),coalesce(p.summary,''),coalesce(p.next_action,''),coalesce(o.name,''),coalesce(p.update_by::text,'')
+			coalesce(p.result,''),coalesce(p.summary,''),coalesce(p.next_action,''),coalesce(o.name,''),coalesce(p.update_by::text,''),
+			coalesce(f.service_result,'')
 			FROM jobs j JOIN tenants t ON t.id=j.tenant_id
 			LEFT JOIN users u ON u.id=j.assigned_to
 			LEFT JOIN assets a ON a.id=j.asset_id LEFT JOIN sites s ON s.id=a.site_id

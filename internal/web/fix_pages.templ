@@ -30,6 +30,17 @@ templ fixForm(data fixFormData) {
 		<textarea id="fix-root-cause" name="root_cause" maxlength="2000" required>{ data.Fix.RootCause }</textarea>
 		<label for="fix-action">Action taken</label>
 		<textarea id="fix-action" name="action" maxlength="4000" required>{ data.Fix.Action }</textarea>
+		<label for="fix-result">Service at this visit</label>
+		<select id="fix-result" name="service_result" required?={ !data.Existing }>
+			<option value="">Choose a result</option>
+			<option value="restored" selected?={ data.Fix.ServiceResult == domain.ServiceRestored }>Repaired and checked</option>
+			<option value="unverified" selected?={ data.Fix.ServiceResult == domain.ServiceUnverified }>Unable to verify</option>
+		</select>
+		if data.Existing {
+			<p>Check the result against the service notes. If you change the report without confirming a result, the customer update will omit it.</p>
+		} else {
+			<p>If work remains, keep this order open and save a follow-up from the job.</p>
+		}
 		if !data.Existing {
 			<label for="fix-verification">Verification — test result or why you could not verify the repair</label>
 			<textarea id="fix-verification" name="verification" maxlength="500" required>{ data.Verification }</textarea>
@@ -115,7 +126,7 @@ templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, r
 	if fix.SessionID != nil {
 		<a href={ templ.SafeURL("/app/sessions/" + fix.SessionID.String()) }>View diagnosis transcript</a>
 	}
-	@customerUpdate("Work performed: " + fix.Action)
+	@customerUpdate(fix.CustomerUpdate())
 	<h2>Service notes</h2>
 	<pre id="fsm-summary">{ fix.FSMSummary }</pre>
 	<button type="button" data-copy="#fsm-summary">Copy notes</button>

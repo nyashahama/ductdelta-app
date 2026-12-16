@@ -33,6 +33,10 @@ func TestCloseRequiresVerificationWithoutDuplicatingItOnRetry(t *testing.T) {
 		t.Fatal("closed without verification")
 	}
 	form.Verification = "Unable to run with site power off"
+	if _, err := form.confirmedFix(); err == nil {
+		t.Fatal("a verification note alone cannot decide whether service was restored")
+	}
+	form.Fix.ServiceResult = domain.ServiceUnverified
 	for range 2 {
 		fix, err := form.confirmedFix()
 		if err != nil || textValue(fix.Notes) != "Verification: Unable to run with site power off\nOriginal" || textValue(form.Fix.Notes) != "Original" {

@@ -301,7 +301,7 @@ func TestTenantDataHTTP(t *testing.T) {
 		SELECT tenant_id,job_id,1,$2,'paperwork','Correct site paperwork' FROM fix_records WHERE tenant_id=$1`, tenant, user)
 	runSQL(t, ctx, owner, `INSERT INTO job_follow_ups(tenant_id,job_id,job_version,result,summary,next_action,owner_id,update_by,recorded_by)
  SELECT tenant_id,id,version,'awaiting_part','Temporary work','Order test fan',assigned_to,'2099-08-02',assigned_to FROM jobs WHERE tenant_id=$1 AND external_ref='WO-7'`, tenant)
-	runSQL(t, ctx, owner, "UPDATE fix_records SET notes=$2 WHERE tenant_id=$1", tenant, " =1+1,\nVerification: ran normally")
+	runSQL(t, ctx, owner, "UPDATE fix_records SET service_result='restored',notes=$2 WHERE tenant_id=$1", tenant, " =1+1,\nVerification: ran normally")
 	helpSession := uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO sessions(id,tenant_id,job_id,started_by) SELECT $2,tenant_id,id,assigned_to FROM jobs WHERE tenant_id=$1 AND external_ref='WO-7'`, tenant, helpSession)
 	runSQL(t, ctx, owner, `INSERT INTO lead_requests(id,tenant_id,session_id,requested_by,recipient_id,question)
@@ -363,6 +363,7 @@ func TestTenantDataHTTP(t *testing.T) {
 		if open["next_action"] != "Order test fan" || closed["next_action"] != "" || open["assigned_email"] != "field@example.test" || open["status"] != "open" || open["action"] != "" ||
 			closed["asset_external_ref"] != "asset-1" || closed["site"] != "First Site Updated" ||
 			closed["root_cause"] != "Synthetic cause" || closed["action"] != "Synthetic repair" ||
+			closed["service_result"] != "restored" || open["service_result"] != "" ||
 			!strings.Contains(closed["parts_used"], "CAP-TEST") || closed["notes"] != "' =1+1,\nVerification: ran normally" {
 			t.Fatalf("work orders = %q", summary)
 		}
