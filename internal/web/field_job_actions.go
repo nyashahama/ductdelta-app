@@ -179,6 +179,10 @@ func (h fieldHandlers) adminJobPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h fieldHandlers) reopenJobPage(w http.ResponseWriter, r *http.Request) {
+	if err := requireBackOffice(r); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
 	input, err := jobFormAction(r)
 	if err != nil {
 		WriteProblem(w, r, err)
