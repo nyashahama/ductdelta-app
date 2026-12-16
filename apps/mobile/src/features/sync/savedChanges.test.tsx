@@ -102,6 +102,19 @@ beforeEach(() => {
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
 });
 
+it.each([[0, 0], [2, 1]])('identifies the offline profile with %i waiting and %i needing attention', async (pending, needsAttention) => {
+  mockOnline.mockReturnValue(false);
+  mockSync.mockReturnValue({ pending, needsAttention, phase: 'offline' });
+  const client = testClient();
+  await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
+  const status = screen.getByRole('button', {
+    name: new RegExp(`Sync status: Offline.*Waiting, ${pending}.*Needs attention, ${needsAttention}`),
+  });
+  expect(within(status).getByText('Offline')).toBeVisible();
+  await fireEvent.press(status);
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+});
+
 it('shows drafts alongside waiting and refused counts when large type pushes the list off screen', async () => {
   const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
   try {

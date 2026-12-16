@@ -2297,7 +2297,9 @@ def resume_local_reading(page, context):
     expect(link).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("Everything synced", exact=True).filter(visible=True)).to_have_count(0)
     context.set_offline(True)
-    status = page.get_by_role("button", name=re.compile("^Sync status: .*Waiting, 0.*Needs attention, 0"))
+    status = page.get_by_role("button", name=re.compile("^Sync status: Offline.*Waiting, 0.*Needs attention, 0"))
+    expect(status).to_be_visible()
+    shot(page, "12c-offline-profile")
     status.click()
     # Profile has a link with the same name throughout the transition.
     expect(page.get_by_role("heading", name="On this phone", exact=True)).to_be_visible()

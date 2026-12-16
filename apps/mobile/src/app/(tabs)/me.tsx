@@ -30,7 +30,7 @@ export default function Me() {
   const clearQueue = checking ? syncText.checkingSaved : drafts.isError ? syncText.checkSaved
     : unfinished ? draftText.saved : syncText.synced;
   const title = sync.countsFailed ? syncText.checkSaved
-    : !online ? (compact ? commonText.offline : syncText.savedOnPhone)
+    : !online ? commonText.offline
     : busy ? syncText.sending : attention ? syncText.needsAttention
     : sync.waitingForSpeech ? syncText.transcriptPending(queued)
     : queued ? syncText.waitingToSend : clearQueue;

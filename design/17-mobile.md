@@ -127,6 +127,8 @@ src/app/
   failed. When text is large, show a nonzero draft count with the waiting
   and attention counts so the technician can see all three before scrolling.
   Never claim all work has synced while the draft check is incomplete.
+  If the counts are known and the phone is offline, label the Profile sync
+  button Offline at every text size. Show the waiting and attention counts.
   The Profile sync button announces the same details it displays, including
   the time of the last sync and the number of saved pages when available.
   Opening the drafts list from sign-out replaces the confirmation and keeps
