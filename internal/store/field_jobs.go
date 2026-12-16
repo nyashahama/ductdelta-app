@@ -234,6 +234,15 @@ func loadJobLinks(ctx context.Context, q *db.Queries, jobs []domain.JobRecord) (
 			}
 		}
 	}
+	assignees, err := q.FieldJobAssignees(ctx, jobIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, user := range assignees {
+		links[domain.JobID(user.JobID.Bytes)].Assignee = &domain.JobAssignee{
+			ID: domain.UserID(user.ID.Bytes), Name: user.Name, Active: user.Active,
+		}
+	}
 	sessions, err := q.FieldJobSessionHeaders(ctx, jobIDs)
 	if err != nil {
 		return nil, err

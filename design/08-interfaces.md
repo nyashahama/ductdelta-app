@@ -40,7 +40,7 @@
   office jobs and CSV imports. A duplicate returns 409. Change the assignee only
   on an open job without a session or a fix, with the current job version.
 - `GET /v1/jobs?q=…` searches the caller's accessible visits by site name, address,
-  work order, reported fault, manufacturer, model or serial. Match a literal
+  work order, assigned technician, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 201 characters. Apply assignment, asset and
   status filters before the existing cursor. Blank queries list all matches.
 - `GET /v1/jobs?view=day` puts work in progress first, then open jobs,
@@ -56,6 +56,8 @@
 - `GET /v1/jobs?include=details` adds a `details` object to each job on
   the same scoped page. It includes the unit, current or latest session
   header and confirmed report IDs, newest first, as in `GET /v1/jobs/{id}`.
+  For assigned jobs include `assignee` with the same ID as `assigned_to`,
+  name and active status. Omit email and other account fields.
   When present, `ended_diagnoses` lists confirmed abandoned visits on that
   job, newest end first. Include only the session and job IDs, end time and
   reason code. Read the log through the authorized session endpoint. Starting

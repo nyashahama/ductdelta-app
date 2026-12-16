@@ -32,16 +32,30 @@ func TestOfficeWorkOrder(t *testing.T) {
 	if _, _, err := f.app.CreateJob(ctx, f.lead, input, "duplicate"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("duplicate = %v", err)
 	}
-	day := domain.JobFilter{View: domain.JobDay, Mine: true, Query: "WO-105", Limit: 20}
+	day := domain.JobFilter{View: domain.JobDay, Mine: true, Query: "WO-105", Limit: 20, Details: true}
 	jobs, err := f.app.Jobs(ctx, f.tech, day)
 	if err != nil || len(jobs) != 1 || jobs[0].ID != id {
 		t.Fatalf("tech day = %+v %v", jobs, err)
+	}
+	if a := jobs[0].Details.Assignee; a == nil || a.ID != f.tech.UserID || !a.Active || a.Name != "Synthetic user" {
+		t.Fatalf("assignee = %+v", a)
+	}
+	order, err := f.app.JobDetail(ctx, f.lead, id)
+	if err != nil || order.Assignee == nil || *order.Assignee != *jobs[0].Details.Assignee {
+		t.Fatalf("assignment mismatch: %+v %v", order.Assignee, err)
 	}
 	if jobs, err := f.app.Jobs(ctx, f.lead, day); err != nil || len(jobs) != 0 {
 		t.Fatalf("office day = %+v %v", jobs, err)
 	}
 	if jobs, err := f.app.Jobs(ctx, f.other, day); err != nil || len(jobs) != 0 {
 		t.Fatalf("foreign day = %+v %v", jobs, err)
+	}
+	byName := domain.JobFilter{Query: "SYNTHETIC USER", Limit: 20}
+	if jobs, err := f.app.Jobs(ctx, f.lead, byName); err != nil || len(jobs) != 2 {
+		t.Fatalf("office search by technician = %+v %v", jobs, err)
+	}
+	if jobs, err := f.app.Jobs(ctx, f.other, byName); err != nil || len(jobs) != 0 {
+		t.Fatalf("foreign search by technician = %+v %v", jobs, err)
 	}
 	change := domain.JobUpdate{JobAction: domain.JobAction{ID: id, Version: job.Version}, AssignedTo: &f.other.UserID}
 	if _, err := f.app.UpdateJob(ctx, f.lead, change); !errors.Is(err, domain.ErrNotFound) {

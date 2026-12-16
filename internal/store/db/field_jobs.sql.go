@@ -44,6 +44,44 @@ func (q *Queries) FieldAssetExists(ctx context.Context, id pgtype.UUID) (bool, e
 	return exists, err
 }
 
+const fieldJobAssignees = `-- name: FieldJobAssignees :many
+SELECT j.id AS job_id, u.id, u.name, u.active
+FROM jobs j JOIN users u ON u.tenant_id=j.tenant_id AND u.id=j.assigned_to
+WHERE j.id=ANY($1::uuid[])
+`
+
+type FieldJobAssigneesRow struct {
+	JobID  pgtype.UUID
+	ID     pgtype.UUID
+	Name   string
+	Active bool
+}
+
+func (q *Queries) FieldJobAssignees(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobAssigneesRow, error) {
+	rows, err := q.db.Query(ctx, fieldJobAssignees, jobIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FieldJobAssigneesRow
+	for rows.Next() {
+		var i FieldJobAssigneesRow
+		if err := rows.Scan(
+			&i.JobID,
+			&i.ID,
+			&i.Name,
+			&i.Active,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const fieldJobEndedDiagnoses = `-- name: FieldJobEndedDiagnoses :many
 SELECT s.job_id, s.id, ending.created_at AS ended_at,
   CASE WHEN ending.payload->>'reason' IN ('fixed_without_app', 'wrong_asset', 'escalated', 'other', 'idle_timeout')
@@ -275,6 +313,10 @@ WITH ranked AS (
     AND ($10::text = ''
       OR strpos(lower(jobs.reported_fault), lower($10)) > 0
       OR strpos(lower(jobs.external_ref), lower($10)) > 0
+      OR EXISTS (
+        SELECT FROM users u WHERE u.tenant_id = jobs.tenant_id AND u.id = jobs.assigned_to
+          AND strpos(lower(u.name), lower($10)) > 0
+      )
       OR EXISTS (
         SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
         WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id

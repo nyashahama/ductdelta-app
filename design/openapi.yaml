@@ -1978,6 +1978,14 @@ components:
     JobLinks:
       type: object
       properties:
+        assignee:
+          type: object
+          description: The current assignee only. Its id matches assigned_to.
+          required: [id, name, active]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            name: { type: string }
+            active: { type: boolean }
         asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
         session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
         ended_diagnoses:

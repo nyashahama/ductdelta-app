@@ -262,6 +262,34 @@ type Job struct {
 	CreateFingerprint []byte
 }
 
+type JobFollowUp struct {
+	TenantID   pgtype.UUID
+	JobID      pgtype.UUID
+	JobVersion int32
+	Result     string
+	Summary    string
+	NextAction string
+	OwnerID    pgtype.UUID
+	UpdateBy   pgtype.Date
+	RecordedBy pgtype.UUID
+	RecordedAt pgtype.Timestamptz
+	RetiredAt  pgtype.Timestamptz
+}
+
+type LeadRequest struct {
+	TenantID       pgtype.UUID
+	ID             pgtype.UUID
+	SessionID      pgtype.UUID
+	RequestedBy    pgtype.UUID
+	RecipientID    pgtype.UUID
+	Question       string
+	RequestedAt    pgtype.Timestamptz
+	AcknowledgedAt pgtype.Timestamptz
+	AnsweredAt     pgtype.Timestamptz
+	Reply          pgtype.Text
+	CancelledAt    pgtype.Timestamptz
+}
+
 type LlmCall struct {
 	ID               pgtype.UUID
 	TenantID         pgtype.UUID

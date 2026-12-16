@@ -14,6 +14,11 @@ SELECT EXISTS (SELECT 1 FROM assets WHERE id = sqlc.arg(id));
 -- name: ActiveFieldAssignee :one
 SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active FOR SHARE);
 
+-- name: FieldJobAssignees :many
+SELECT j.id AS job_id, u.id, u.name, u.active
+FROM jobs j JOIN users u ON u.tenant_id=j.tenant_id AND u.id=j.assigned_to
+WHERE j.id=ANY(sqlc.arg(job_ids)::uuid[]);
+
 -- name: ListFieldJobs :many
 WITH ranked AS (
   SELECT jobs.*,
@@ -36,6 +41,10 @@ WITH ranked AS (
     AND (sqlc.arg(query)::text = ''
       OR strpos(lower(jobs.reported_fault), lower(sqlc.arg(query))) > 0
       OR strpos(lower(jobs.external_ref), lower(sqlc.arg(query))) > 0
+      OR EXISTS (
+        SELECT FROM users u WHERE u.tenant_id = jobs.tenant_id AND u.id = jobs.assigned_to
+          AND strpos(lower(u.name), lower(sqlc.arg(query))) > 0
+      )
       OR EXISTS (
         SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
         WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
