@@ -637,6 +637,69 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
+  /v1/jobs/{id}/follow-up:
+    get:
+      tags: [jobs]
+      operationId: getFollowUp
+      summary: Current open visit plan and permitted active owners
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Current plan, or null before the first update.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job, pending, owners]
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+                  pending:
+                    oneOf:
+                      - type: 'null'
+                      - allOf:
+                          - { $ref: '#/components/schemas/FollowUp' }
+                          - type: object
+                            required: [job_id, owner_name, owner_active, reference, site, serial]
+                            properties:
+                              job_id: { $ref: '#/components/schemas/Id' }
+                              owner_name: { type: string }
+                              owner_active: { type: boolean }
+                              reference: { type: string }
+                              site: { type: string }
+                              serial: { type: string }
+                  owners:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: { $ref: '#/components/schemas/Id' }
+                        name: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [jobs]
+      operationId: saveFollowUp
+      summary: Record an incomplete visit without closing the job
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FollowUp' }
+      responses:
+        '200':
+          description: Job with updated version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/jobs/{id}/cancel:
     post:
       tags: [jobs]
@@ -1769,6 +1832,15 @@ components:
     JobStatus:
       type: string
       enum: [open, in_progress, closed, cancelled]
+    FollowUp:
+      type: object
+      required: [result, summary, next_action, owner_id, update_by]
+      properties:
+        result: { type: string, enum: [awaiting_part, awaiting_approval, temporary, unable_to_verify, needs_lead] }
+        summary: { type: string, minLength: 1, maxLength: 1000 }
+        next_action: { type: string, minLength: 1, maxLength: 500 }
+        owner_id: { $ref: '#/components/schemas/Id' }
+        update_by: { type: string, format: date }
     Job:
       type: object
       required: [id, status, opened_at, version]

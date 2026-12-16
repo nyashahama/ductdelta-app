@@ -1,0 +1,101 @@
+package web
+
+import (
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+	"strconv"
+)
+
+templ followUpList(items []domain.FollowUp, offset int) {
+	<p>Open jobs in order of the next customer update.</p>
+	if len(items)==0 {
+		<p>No pending updates on this page.</p>
+	}
+	for _, item := range items[:min(50,len(items))] {
+		<article>
+			<h2>
+				<a href={ templ.SafeURL("/admin/follow-ups/" + item.JobID.String()) }>
+					if item.Reference!="" {
+						{ item.Reference }
+					} else {
+						{ item.JobID.String() }
+					}
+					· { followUpLabel(item.Result) }
+				</a>
+			</h2>
+			<p>{ item.Site } { item.Serial }</p>
+			<p>
+				<strong>Update by { item.UpdateBy }</strong> · { item.OwnerName }
+				if !item.OwnerActive {
+					<strong>Inactive owner · reassign</strong>
+				}
+			</p>
+			<p>{ item.Summary }</p>
+			<p>Next · { item.NextAction }</p>
+			<a href={ templ.SafeURL("/admin/jobs/" + item.JobID.String()) }>View job</a>
+		</article>
+	}
+	if offset>0 {
+		<a href={ templ.SafeURL("/admin/follow-ups?offset=" + strconv.Itoa(max(0, offset-50))) }>Previous updates</a>
+	}
+	if len(items)>50 {
+		<a href={ templ.SafeURL("/admin/follow-ups?offset=" + strconv.Itoa(offset+50)) }>Next updates</a>
+	}
+}
+
+templ customerUpdate(text string) {
+	<h2>Customer update</h2>
+	<p>Review before sharing. Copying sends nothing.</p>
+	<pre id="customer-summary">{ text }</pre>
+	<button type="button" data-copy="#customer-summary">Copy customer update</button>
+	<p role="status" data-copy-status></p>
+}
+
+templ followUpForm(state domain.FollowUpState, input domain.FollowUpInput, csrf string) {
+	<a href="/admin/follow-ups">All follow-ups</a>
+	<p>
+		<a href={ templ.SafeURL("/admin/jobs/" + state.Job.ID.String()) }>
+			View job
+			if state.Job.ExternalRef!=nil {
+				{ *state.Job.ExternalRef }
+			} else {
+				{ state.Job.ID.String() }
+			}
+		</a>
+	</p>
+	if state.Pending!=nil {
+		<p>{ state.Pending.Site } { state.Pending.Serial }</p>
+		if !state.Pending.OwnerActive {
+			<p role="alert">Inactive owner · choose a new owner before sharing an update.</p>
+		} else {
+			@customerUpdate(followUpLabel(input.Result) + ". " + input.Summary + "\nNext step: " + input.NextAction + "\nWe’ll update you by " + input.UpdateBy + ".")
+		}
+	}
+	<h2>Plan the next step</h2>
+	<p>This keeps the job open. Use plain language for the customer.</p>
+	<form method="post">
+		<input type="hidden" name="_csrf" value={ csrf }/>
+		<input type="hidden" name="version" value={ strconv.Itoa(state.Job.Version) }/>
+		<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+		<label for="result">Visit result</label>
+		<select required id="result" name="result">
+			<option value="">Choose a result</option>
+			for _, option:= range followUpResults {
+				<option value={ option.value } selected?={ input.Result==option.value }>{ option.label }</option>
+			}
+		</select>
+		<label for="summary">Work done and current service</label>
+		<textarea required id="summary" name="summary" maxlength="1000">{ input.Summary }</textarea>
+		<label for="next-action">Next action</label>
+		<textarea required id="next-action" name="next_action" maxlength="500">{ input.NextAction }</textarea>
+		<label for="owner">Owner</label>
+		<select required id="owner" name="owner_id">
+			<option value="">Choose an active owner</option>
+			for _, owner:= range state.Owners {
+				<option value={ owner.ID.String() } selected?={ input.OwnerID==owner.ID }>{ owner.Name }</option>
+			}
+		</select>
+		<label for="update-by">Next customer update by</label>
+		<input required type="date" id="update-by" name="update_by" value={ input.UpdateBy }/>
+		<button type="submit">Save follow-up</button>
+	</form>
+}

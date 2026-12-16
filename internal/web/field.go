@@ -63,6 +63,7 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 		}
 		http.Redirect(w, r, "/admin/fixes", http.StatusSeeOther)
 	})
+	h.registerFollowUps(mux)
 	mux.HandleFunc("GET /v1/jobs", h.listJobs)
 	mux.HandleFunc("POST /v1/jobs", h.createJob)
 	mux.HandleFunc("GET /v1/jobs/{id}", h.getJob)

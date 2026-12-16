@@ -109,11 +109,26 @@ client's types are generated from or tested against it.
 | Auth | `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/sign-out`, `/v1/auth/sessions[/{id}]`, `/v1/me` |
 | Users (admin) | `/v1/users[/{id}]` |
 | Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/assets/{id}/nameplate`, `/v1/equipment-models` |
-| Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close` |
+| Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close`, `/v1/jobs/{id}/follow-up` |
 | Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
 | Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
 | Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
+
+`GET /v1/jobs/{id}/follow-up` returns the assigned open job, current plan
+(if any) and eligible active owners. A technician may name themselves or
+an active lead or admin. Leads and admins can choose any active teammate.
+`POST` requires the job version in `If-Match` and a UUIDv7 `Idempotency-Key`.
+The visit result, customer-safe work summary, next action, owner and update
+date are required. The date cannot precede today in company time. Saving
+increments the job version without changing its status. Closing or cancelling
+retires the plan. Reopening does not revive it.
+
+The office lists active plans by update date at `/admin/follow-ups`.
+Leads and admins can revise a plan at `/admin/follow-ups/{id}`. Inactive
+owners need reassignment. The customer preview uses only the saved visit
+result, summary, next step and date, or the confirmed work action for a
+completed visit. Copy is explicit and never sends a message.
 
 When closing a job without diagnosis, a phone sends `expected_asset_id`
 and `expected_fix_count`. Count the confirmed reports on that job, including

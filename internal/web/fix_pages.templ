@@ -105,6 +105,7 @@ templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit, admin 
 	if fix.SessionID != nil {
 		<a href={ templ.SafeURL("/app/sessions/" + fix.SessionID.String()) }>View diagnosis transcript</a>
 	}
+	@customerUpdate("Work performed: " + fix.Action)
 	<h2>Service notes</h2>
 	<pre id="fsm-summary">{ fix.FSMSummary }</pre>
 	<button type="button" data-copy="#fsm-summary">Copy notes</button>

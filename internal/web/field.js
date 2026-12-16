@@ -14,12 +14,12 @@ document.addEventListener('click', async (event) => {
 
   const copyButton = event.target.closest('button[data-copy]')
   if (copyButton) {
-    const copyStatus = document.querySelector('[data-copy-status]')
+    const copyStatus = copyButton.nextElementSibling
     try {
       await navigator.clipboard.writeText(document.querySelector(copyButton.dataset.copy).textContent)
-      copyStatus.textContent = 'Notes copied.'
+      copyStatus.textContent = copyButton.dataset.copy === '#customer-summary' ? 'Customer update copied.' : 'Notes copied.'
     } catch {
-      copyStatus.textContent = 'Select the notes to copy them.'
+      copyStatus.textContent = 'Select the text to copy it.'
     }
   }
 })
