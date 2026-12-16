@@ -68,6 +68,10 @@ form label:has(input:not([type="checkbox"])), form label:has(textarea), form lab
 .work-grid h2 { font-size: 1.25rem; margin: 0 0 .5rem; }
 .work-grid a, .primary-link, .job-links a { display: flex; align-items: center; min-height: 3rem; font-weight: 650; }
 .work-grid p { margin: -.25rem 0 .625rem; color: #415066; }
+.queue-count { margin-left: auto; padding: .125rem .625rem; background: #e8efff; border-radius: 1rem; font-variant-numeric: tabular-nums; }
+.first-visit { padding: 1rem 1.25rem; background: #e8efff; border-radius: 1rem; margin-bottom: 1rem; }
+.first-visit h2 { margin: 0; font-size: 1.25rem; }
+.first-visit a { margin: .75rem 0 0; }
 .primary-link { width: fit-content; padding: .5rem 1rem; text-decoration: none; color: white; background: #193ecd; border-radius: .7rem; margin-bottom: .625rem; }
 .job-links { display: flex; flex-wrap: wrap; column-gap: 1.25rem; }
 @media (max-width: 23rem) {

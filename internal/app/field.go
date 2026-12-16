@@ -12,6 +12,7 @@ import (
 
 // FieldRepository persists field work in a tenant-scoped transaction.
 type FieldRepository interface {
+	OfficeOverview(context.Context, auth.Principal) (domain.OfficeOverview, error)
 	OfficeSetup(context.Context, auth.Principal, domain.AssetID, bool) (domain.OfficeSetup, error)
 	MatchingFamilies(context.Context, auth.Principal, string, string) ([]domain.EquipmentModel, error)
 	ListTechnicians(context.Context, auth.Principal) ([]domain.TechnicianChoice, error)

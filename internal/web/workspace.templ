@@ -1,5 +1,11 @@
 package web
 
+import (
+	"strconv"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
 templ workspaceNav(office bool) {
 	<header class="site-header">
 		if office {
@@ -55,23 +61,35 @@ templ workspaceNav(office bool) {
 	</header>
 }
 
-templ officeHome() {
+templ officeHome(counts domain.OfficeOverview) {
+	if counts.Units == 0 {
+		<div class="first-visit">
+			<h2>Prepare the first visit</h2>
+			<p>Invite the crew, check one manual and link the first unit before assigning a job.</p>
+			<a class="primary-link" href="/admin/setup">Start company setup</a>
+		</div>
+	}
 	<div class="work-grid">
 		<section>
 			<h2>Visit support</h2>
-			<a href="/admin/help">Lead inbox</a>
-			<p>Answer questions addressed to you.</p>
-			<a href="/admin/follow-ups">Follow-ups</a>
-			<p>Check who owes the customer an update.</p>
-			<a href="/admin/fixes">Fix reviews</a>
-			<p>Check completed work and record returns.</p>
+			<a href="/admin/help">Lead inbox @queueCount(counts.Inbox)</a>
+			<p>Questions waiting for your reply.</p>
+			<a href="/admin/follow-ups">Follow-ups @queueCount(counts.FollowUps)</a>
+			if counts.Due > 0 {
+				<p><strong>Due today or overdue · { strconv.Itoa(counts.Due) }</strong></p>
+			} else {
+				<p>No customer updates due today.</p>
+			}
+			<a href="/admin/fixes?reviewed=false">Awaiting review @queueCount(counts.Unreviewed)</a>
+			<p>Completed work to check.</p>
+			<a href="/admin/fixes">All fix reviews</a>
 		</section>
 		<section>
 			<h2>Dispatch</h2>
 			<a href="/admin/jobs/new">Create work order</a>
 			<p>Choose a unit and assign a technician.</p>
-			<a href="/admin/jobs">Team jobs</a>
-			<p>Find an existing job or change its assignment.</p>
+			<a href="/admin/jobs">Team jobs @queueCount(counts.OpenJobs)</a>
+			<p>Open and in progress.</p>
 			if isWorkspaceAdmin(ctx) {
 				<a href="/admin/imports">CSV imports</a>
 				<p>Preview work orders and correct rejected rows.</p>
@@ -82,11 +100,19 @@ templ officeHome() {
 		<section>
 			<h2>Company</h2>
 			<a href="/admin/setup">Company setup</a>
-			<p>Check the team, equipment and manual coverage.</p>
+			<p>Check the team and equipment.</p>
+			if counts.Units > 0 {
+				<a href="/admin/setup?missing=1#coverage">Manual gaps @queueCount(counts.UnitGaps)</a>
+				<p>Units with missing or partial manuals.</p>
+			}
 			<a href="/admin/documents">Manuals</a>
 			<p>Upload a manual or review processed pages.</p>
 			<a href="/app/library">Library</a>
 			<p>Look up a part, fault code or symptom.</p>
 		</section>
 	</div>
+}
+
+templ queueCount(n int) {
+	<span class="queue-count">{ strconv.Itoa(n) }</span>
 }

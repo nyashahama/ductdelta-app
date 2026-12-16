@@ -94,3 +94,32 @@ func (f *Field) OfficeSetup(ctx context.Context, actor auth.Principal, before do
 	})
 	return data, err
 }
+
+func (f *Field) OfficeOverview(ctx context.Context, actor auth.Principal) (domain.OfficeOverview, error) {
+	var data domain.OfficeOverview
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		if err := auth.Require(actor, auth.ViewTenantJobs, auth.Resource{TenantID: actor.TenantID}); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `WITH coverage AS (
+ SELECT dm.equipment_model_id, bool_or(d.status='ready') AS ready, bool_or(d.status='ready_with_gaps') AS partial
+ FROM document_models dm JOIN documents d ON d.id=dm.document_id GROUP BY dm.equipment_model_id
+), units AS (
+ SELECT count(*) AS total,count(*) FILTER (WHERE NOT coalesce(c.ready,false) OR c.partial) AS gaps
+ FROM assets a LEFT JOIN coverage c ON c.equipment_model_id=a.equipment_model_id
+), updates AS (
+ SELECT count(*) AS total,count(*) FILTER(WHERE f.update_by <= (now() AT TIME ZONE t.time_zone)::date) AS due
+ FROM job_follow_ups f JOIN jobs j ON j.id=f.job_id JOIN tenants t ON t.id=j.tenant_id
+ WHERE f.retired_at IS NULL AND j.status IN ('open','in_progress')
+)
+SELECT units.total,units.gaps,updates.total,updates.due,
+ (SELECT count(*) FROM jobs WHERE status IN ('open','in_progress')),
+ (SELECT count(*) FROM fix_records WHERE reviewed_at IS NULL),
+ (SELECT count(*) FROM lead_requests r JOIN sessions s ON s.id=r.session_id JOIN users u ON u.id=r.recipient_id
+  WHERE r.recipient_id=$1 AND r.answered_at IS NULL AND r.cancelled_at IS NULL AND u.active AND u.role IN ('lead','admin')
+  AND s.status IN ('active','concluded'))
+FROM units CROSS JOIN updates`, pgUUID(actor.UserID)).Scan(
+			&data.Units, &data.UnitGaps, &data.FollowUps, &data.Due, &data.OpenJobs, &data.Unreviewed, &data.Inbox)
+	})
+	return data, err
+}

@@ -61,8 +61,14 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 			WriteProblem(w, r, err)
 			return
 		}
-		csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
-		renderIdentityHTML(w, r, http.StatusOK, fieldPage("Office", csrf, true, officeHome()))
+		actor := fieldActor(r)
+		counts, err := h.service.OfficeOverview(r.Context(), actor)
+		if err != nil {
+			WriteProblem(w, r, err)
+			return
+		}
+		csrf := h.creds.CSRF(actor.SessionID.String())
+		renderIdentityHTML(w, r, http.StatusOK, fieldPage("Office", csrf, true, officeHome(counts)))
 	})
 	h.registerFollowUps(mux)
 	mux.HandleFunc("GET /v1/jobs", h.listJobs)

@@ -123,7 +123,7 @@ and are omitted from navigation for Leads.
 
 | Method & Path | Role | Purpose |
 |---|---|---|
-| `GET /admin` | Lead+ | Office home links to visit support, dispatch, setup and manuals. Only admins see team access, import and export tools |
+| `GET /admin` | Lead+ | Show unanswered active questions for this recipient, company follow-ups due by today in the company time zone, unreviewed repairs, open jobs and units with manual gaps. Offer setup first when there are no units. Only admins see team access, import and export tools |
 | `GET /admin/help` | Lead+ | Personal inbox, oldest open requests first |
 | `GET /admin/help/{request}` | Named recipient | Review question, unit, reported fault and read-only visit history |
 | `POST /admin/help/{request}/respond` | Named recipient | Acknowledge or reply. Keep unsent text visible if the visit ended |

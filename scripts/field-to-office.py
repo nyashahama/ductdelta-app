@@ -256,7 +256,11 @@ def follow_up(tech, dispatcher, job):
     assert all(item in copied for item in (summary, action, due)), copied
     assert not any(item in copied for item in ("Morgan", "WRONG-884", "Alex")), copied
     capture(tech, "update")
-    dispatcher.goto(base + "/admin/follow-ups")
+    dispatcher.goto(base + "/admin")
+    updates = dispatcher.locator('main a[href="/admin/follow-ups"]')
+    expect(updates).to_have_text("Follow-ups 1")
+    capture(dispatcher, "support")
+    updates.click()
     dispatcher.locator('a[href="/admin/follow-ups/' + job + '"]').click()
     expect(dispatcher.locator("#customer-summary")).to_have_text(copied)
     capture(dispatcher, "return")
@@ -297,7 +301,10 @@ def complete_return(tech, dispatcher, job):
     assert closed["report_count"] == "1" and not closed["visit_result"] and "WRONG-884" not in str(closed)
     [part] = json.loads(closed["parts_used"])
     assert part["part_number"] == "CLIP-2" and part["quantity"] == 2, part
-    dispatcher.goto(base + "/admin/follow-ups")
+    dispatcher.goto(base + "/admin")
+    updates = dispatcher.locator('main a[href="/admin/follow-ups"]')
+    expect(updates).to_have_text("Follow-ups 0")
+    updates.click()
     expect(dispatcher.locator('a[href="/admin/follow-ups/' + job + '"]')).to_have_count(0)
     print("Human report, post-repair check, two actual parts and retired plan passed", flush=True)
     return closed["fix_id"]

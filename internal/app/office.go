@@ -30,3 +30,10 @@ func (f *Field) MatchingFamilies(ctx context.Context, actor auth.Principal, manu
 	}
 	return f.repo.MatchingFamilies(ctx, actor, manufacturer, model)
 }
+
+func (f *Field) OfficeOverview(ctx context.Context, actor auth.Principal) (domain.OfficeOverview, error) {
+	if err := requireFieldLead(actor); err != nil {
+		return domain.OfficeOverview{}, err
+	}
+	return f.repo.OfficeOverview(ctx, actor)
+}
