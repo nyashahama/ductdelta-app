@@ -25,6 +25,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "permissions": ["android.permission.ACCESS_NETWORK_STATE"],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.USE_BIOMETRIC",
@@ -94,7 +95,8 @@
       "expo-font",
       "expo-asset",
       "expo-status-bar",
-      "./plugins/withOptionalHardware"
+      "./plugins/withOptionalHardware",
+      "./plugins/withNetworkHandoff"
     ]
   }
 }

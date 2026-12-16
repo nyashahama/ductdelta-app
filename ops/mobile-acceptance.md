@@ -213,6 +213,12 @@ gap. Scroll to the last job search result while typing.
    acceptance and separately to the phone showing that everything synced.
    Check that the server has exactly twenty notes in sequence, once each,
    within ten seconds. Repeat with a lost response and check for duplicates.
+   Keep the app open and the server's idle connections alive. Switch from
+   Wi-Fi to airplane mode for a minute and then to mobile data. Repeat
+   in reverse. Include both a change queued after disconnecting and a
+   transfer interrupted while waiting for a response. Confirm that a
+   new connection carries the pending work without an app restart. Use an
+   installed Android build for this check.
 5. Run a separate interruption with photos and audio. Confirm each stored
    object belongs to the visit, retry a failed upload and check the result
    after restarting. Record the media sizes separately from the note test.

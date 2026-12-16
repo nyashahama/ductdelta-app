@@ -464,6 +464,9 @@ stateDiagram-v2
    queue worker to release the interrupted batch, then retry on the new
    connection without waiting out the old request timeout. A server refusal
    or explicit retry delay still applies.
+   On Android, before reusing a connection, discard idle connections if
+   the default network changed. This applies to installed builds. Expo Go
+   does not include the app's native network configuration.
 2. **Attachment phase:** for each `local_attachments` row where `uploaded_key IS NULL`
    belonging to the next batch of up to 25 `pending` mutations:
    - `POST /v1/uploads {kind, content_type, bytes}` → `PUT` file directly to R2 with
