@@ -33,7 +33,8 @@ templ fixForm(data fixFormData) {
 		<label for="fix-root-cause">Root cause</label>
 		<textarea id="fix-root-cause" name="root_cause" maxlength="2000" required>{ data.Fix.RootCause }</textarea>
 		<label for="fix-action">Action taken</label>
-		<textarea id="fix-action" name="action" maxlength="4000" required>{ data.Fix.Action }</textarea>
+		<textarea id="fix-action" aria-describedby="fix-action-help" name="action" maxlength="4000" required>{ data.Fix.Action }</textarea>
+		<p id="fix-action-help">This can appear in the customer update. Put internal details in Notes.</p>
 		<label for="fix-result">Service at this visit</label>
 		<select id="fix-result" name="service_result" required?={ !data.Existing }>
 			<option value="">Choose a result</option>
@@ -55,7 +56,8 @@ templ fixForm(data fixFormData) {
 		<label for="fix-fault-codes">Fault codes, separated by commas</label>
 		<input id="fix-fault-codes" name="fault_codes" value={ strings.Join(data.Fix.FaultCodes, ", ") } maxlength="819"/>
 		<label for="fix-notes">Notes</label>
-		<textarea id="fix-notes" name="notes" maxlength="4000">{ textValue(data.Fix.Notes) }</textarea>
+		<textarea id="fix-notes" aria-describedby="fix-notes-help" name="notes" maxlength="4000">{ textValue(data.Fix.Notes) }</textarea>
+		<p id="fix-notes-help">For your team only. Included in office notes.</p>
 		<details open?={ len(data.Fix.PartsUsed)>0 }>
 			<summary>Parts used</summary>
 			if len(data.Suggestions) > 0 {

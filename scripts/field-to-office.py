@@ -459,6 +459,7 @@ def complete_return(tech, dispatcher, job):
     cause = tech.get_by_test_id("fix-root-cause")
     work = tech.get_by_test_id("fix-action")
     verification = tech.get_by_test_id("fix-verification")
+    expect(work).to_have_accessible_description(re.compile("customer update.*Codes & notes"))
     for entry in (cause, work, verification):
         expect(entry).to_have_value("")
     root = "Display cable came loose"
@@ -466,6 +467,8 @@ def complete_return(tech, dispatcher, job):
     check = "Screen and fan worked on the return visit"
     cause.fill(root)
     work.fill(done)
+    work.scroll_into_view_if_needed()
+    capture(tech, "work-audience")
     expect(tech.get_by_test_id("service-restored")).not_to_be_checked()
     tech.get_by_test_id("submit-fix").click()
     expect(tech.get_by_text("Choose the service result for this visit.", exact=True)).to_be_visible()
@@ -494,6 +497,12 @@ def complete_return(tech, dispatcher, job):
     expect(work).to_have_value(done)
     capture(tech, "inconsistent-check")
     verification.fill(check)
+    tech.get_by_role("button", name=re.compile("^Codes & notes")).click()
+    notes = tech.get_by_label("Service notes", exact=True)
+    expect(notes).to_have_accessible_description(re.compile("team only"))
+    internal = "Lead to review the replacement batch"
+    notes.fill(internal)
+    capture(tech, "notes-audience")
     tech.get_by_role("button", name="Parts", exact=True).click()
     expect(tech.get_by_label("Part number", exact=True)).to_have_count(0)
     tech.get_by_test_id("add-part").click()
@@ -503,12 +512,14 @@ def complete_return(tech, dispatcher, job):
     expect(tech.get_by_test_id("fix-done")).to_contain_text("Job closed")
     capture(tech, "completed")
     copied = copy_after_refusal(tech, "/v1/fix-records/")
-    assert done in copied and "working when we checked it" in copied
+    assert done in copied and "working when we checked it" in copied and internal not in copied
     copy_office_after_customer(tech, copied, check, "receipt")
     closed = exported(dispatcher, job)
     assert closed["service_result"] == "restored"
     dispatcher.goto(base + "/admin/fixes/" + closed["fix_id"])
     expect(dispatcher.locator("#customer-summary")).to_have_text(copied)
+    expect(dispatcher.locator("#fsm-summary")).to_contain_text(internal)
+    assert internal in closed["notes"]
     separate_office_notes(dispatcher, copied)
     assert closed["status"] == "closed" and closed["root_cause"] == root and closed["action"] == done, closed
     assert check in closed["notes"] and closed["confirmed_by"] == "Alex Rivera", closed
@@ -864,6 +875,8 @@ def field_web_plan(browser, admin, job):
     tech.goto(url)
     expect(tech.get_by_role("link", name="Visit follow-up")).to_have_attribute("href", "/app/jobs/" + job + "/follow-up")
     tech.get_by_role("link", name="Close without diagnosis").click()
+    expect(tech.locator("#fix-action")).to_have_accessible_description(re.compile("customer update.*Notes"))
+    expect(tech.locator("#fix-notes")).to_have_accessible_description(re.compile("team only"))
     tech.locator("#fix-action").fill("My unsubmitted report")
     result = tech.locator("#fix-result")
     result.select_option("unverified")

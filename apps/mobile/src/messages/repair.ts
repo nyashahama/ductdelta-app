@@ -66,6 +66,8 @@ export const repairText = {
   chargedLb: 'Charged (lb)',
   addGas: 'Add refrigerant',
   codesAndNotes: 'Codes & notes',
+  workAudience: (section: string) => `This can appear in the customer update. Put internal details in ${section}.`,
+  noteAudience: 'For your team only. Included in office notes.',
   addCode: 'Add a fault code',
   exampleCode: 'e.g. E4',
   saved: 'Your repair draft is saved',

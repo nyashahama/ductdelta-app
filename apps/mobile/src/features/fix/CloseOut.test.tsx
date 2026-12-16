@@ -241,6 +241,24 @@ it('sends the last edit and uses the open report version when updating a complet
   }));
 });
 
+it('explains which field can reach the customer and restores that hint after correcting an error', async () => {
+  const submit = await openRepair({ action: '', service_result: 'restored' });
+  const work = screen.getByTestId('fix-action');
+  const notes = screen.getByLabelText('Service notes');
+  expect(work).toHaveProp('accessibilityHint', expect.stringMatching(/customer update/i));
+  expect(notes).toHaveProp('accessibilityHint', expect.stringMatching(/team only/i));
+  await fireEvent.changeText(notes, 'Review with lead');
+  await fireEvent.press(screen.getByTestId('submit-fix'));
+  expect(submit).not.toHaveBeenCalled();
+  expect(work.props.accessibilityHint).not.toMatch(/customer update/i);
+  await fireEvent.changeText(work, 'Secured cover');
+  expect(work).toHaveProp('accessibilityHint', expect.stringMatching(/customer update/i));
+  await fireEvent.press(screen.getByTestId('submit-fix'));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    action: 'Secured cover', notes: 'Verification: Ran quietly\nReview with lead',
+  }));
+});
+
 it('stops a contradictory older report before queueing it for sync', async () => {
   const submit = await openRepair({ service_result: 'restored', verification: 'Site locked.\nNo test possible.' });
   await fireEvent.press(screen.getByTestId('submit-fix'));

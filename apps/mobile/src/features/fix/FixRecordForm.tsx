@@ -47,6 +47,10 @@ export function FixRecordForm({ form, followUp, suggestedParts, measured, busy =
   const lastGas = useNewEntry(form.refrigerant.length, reveal);
   const errors = remainingFixErrors(form, submitted);
   const firstKey = Object.keys(errors)[0];
+  const notes = (
+    <TextField editable={!busy} label={commonText.serviceNotes} hint={repairText.noteAudience}
+      value={form.notes} onChangeText={text => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} />
+  );
   const unverified = form.service_result === 'unverified';
   const readingSuffices = measured && !unverified;
   useEffect(() => {
@@ -158,6 +162,7 @@ export function FixRecordForm({ form, followUp, suggestedParts, measured, busy =
       <TextField
         editable={!busy}
         label={commonText.completed}
+        hint={repairText.workAudience(mode === 'repair' ? commonText.serviceNotes : repairText.codesAndNotes)}
         numberOfLines={previewLines}
         value={form.action}
         onChangeText={(text) => set({ action: text })}
@@ -337,7 +342,7 @@ export function FixRecordForm({ form, followUp, suggestedParts, measured, busy =
         </View>
       </RepairSection>
 
-      {mode === 'repair' ? <TextField editable={!busy} label={commonText.serviceNotes} value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
+      {mode === 'repair' ? notes : null}
       <RepairSection
         icon="notebook-outline"
         title={mode === 'repair' ? commonText.faultCodes : repairText.codesAndNotes}
@@ -385,7 +390,7 @@ export function FixRecordForm({ form, followUp, suggestedParts, measured, busy =
             </View>
             <Button label={commonText.add} variant="secondary" onPress={addCode} disabled={busy || !code.trim() || !!codeError} style={styles.addButton} />
           </View>
-          {mode !== 'repair' ? <TextField editable={!busy} label={commonText.serviceNotes} value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
+          {mode !== 'repair' ? notes : null}
         </View>
       </RepairSection>
     </View>

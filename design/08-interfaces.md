@@ -149,6 +149,11 @@ verification, leave the clipboard and any form edits intact. Offer a way
 to review the saved plan before a new copy attempt. On a browser refusal
 (401, 403, 404 or 410), clear the plan and form without copying.
 
+When entering or editing a repair on the web or phone, identify which
+text the customer may read. Link the work field to a visible hint that
+points to the internal notes. Mark notes as team information. Include
+the notes in the office copy and keep them out of the customer text.
+
 For a completed visit, read the report again on Copy. On each read,
 `current_for_job` is true only for the latest report on a closed job
 with the same unit. A reopening can change this flag without changing

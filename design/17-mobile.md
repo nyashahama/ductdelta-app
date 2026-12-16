@@ -1984,6 +1984,11 @@ a draft as a customer update. Offer selectable text and explicit copy from
 the current saved plan or the work action and explicit service result in a
 confirmed repair. Keep technical notes separate. Copy never sends a message.
 
+At **Work completed**, explain that the text can appear in a customer
+update and point to **Service notes** or **Codes & notes**. At the notes
+field, identify the team as the audience. Make both hints available to
+screen readers. A validation error takes precedence until corrected.
+
 Label the full internal summary **Copy office notes** on both repair
 screens. Use one labelled action for it. Keep the two copy buttons
 locked through the clipboard write. A pending or failed office check
