@@ -832,8 +832,29 @@ def field_web_plan(browser, admin, job):
     capture(plan, "withdrawn-plan")
     plan.close()
     expect(tech.locator("#fix-action")).to_have_value("My unsubmitted report")
+    workspace_history(tech, job)
     tech.context.close()
     print("Technician web plan, invalid date recovery and stale office draft passed", flush=True)
+
+
+def workspace_history(tech, job):
+    jobs = tech.context.new_page()
+    jobs.goto(base + "/app/jobs")
+    # Include a snapshot from a previous build.
+    jobs.evaluate("sessionStorage.setItem('htmx-history-cache', '[]')")
+    jobs.reload()
+    assigned = jobs.locator('a[href="/app/jobs/' + job + '"]')
+    expect(assigned).to_be_visible()
+    tabs = jobs.get_by_role("navigation", name="Job status")
+    tabs.get_by_role("link", name="Closed", exact=True).click()
+    expect(assigned).to_have_count(0)
+    # Cached HTMX snapshots used to contain job details and form tokens.
+    for key in ["htmx-history-cache", "htmx-current-path-for-history"]:
+        assert not jobs.evaluate("key => sessionStorage.getItem(key)", key)
+    jobs.go_back()
+    expect(assigned).to_be_visible()
+    expect(jobs.get_by_role("navigation", name="Workspace")).to_be_visible()
+    expect(tech.locator("#fix-action")).to_have_value("My unsubmitted report")
 
 
 def first_company(browser, errors):

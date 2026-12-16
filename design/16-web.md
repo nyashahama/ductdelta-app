@@ -87,7 +87,11 @@ next update day unchanged.
 
 Built mobile-first (touch targets ≥ 48 px, body ≥ 16 px, ≥ 7:1 sunlight contrast).
 HTMX requests (`HX-Request: true`) receive targeted HTML fragments; direct browser
-loads receive the full shell layout.
+loads receive the full shell layout. Keep job filters in the browser URL.
+Disable HTMX history snapshots on workspace pages and remove previous
+snapshots and paths from session storage, including on sign-in. On Back or
+Forward, fetch the page with the current session instead of restoring saved
+customer records or form tokens.
 
 | Method & Path | Purpose | HTMX / SSE behaviour |
 |---|---|---|
