@@ -132,7 +132,12 @@ func mutates(method string) bool {
 func verifyCookieCSRF(r *http.Request, credentials *auth.Credentials, session domain.AuthSessionID) error {
 	token := r.Header.Get("X-CSRF-Token")
 	if token == "" && htmlRoute(r.URL.Path) {
-		if err := r.ParseForm(); err != nil {
+		if r.URL.Path == "/admin/visits" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+			// The HTTP middleware caps the entire body at 1 MiB.
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				return identityBodyError(err)
+			}
+		} else if err := r.ParseForm(); err != nil {
 			return err
 		}
 		token = r.PostForm.Get("_csrf")

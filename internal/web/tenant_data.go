@@ -37,6 +37,9 @@ func RegisterTenantData(mux *http.ServeMux, service *app.TenantData, identify fu
 	mux.HandleFunc("POST /admin/imports/{id}/apply", h.page(h.applyPage))
 	mux.HandleFunc("GET /admin/exports", h.page(h.exportsPage))
 	mux.HandleFunc("GET /admin/exports/work-orders.csv", h.page(h.workOrders))
+	mux.HandleFunc("GET /admin/visits", h.page(h.visitComparison))
+	mux.HandleFunc("POST /admin/visits", h.page(h.visitComparison))
+	mux.HandleFunc("GET /admin/visits/template.csv", h.page(h.visitTemplate))
 	mux.HandleFunc("POST /admin/exports", h.page(h.requestExportPage))
 	mux.HandleFunc("GET /admin/exports/{id}", h.page(h.exportPage))
 	mux.HandleFunc("GET /assets/tenant-data.js", func(w http.ResponseWriter, _ *http.Request) {

@@ -1,6 +1,7 @@
 """A dispatcher and technician share a work order in an isolated test company."""
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -380,6 +381,77 @@ def reopen(dispatcher, job, fix):
     record = dispatcher.request.get(base + "/v1/fix-records/" + fix)
     assert record.ok and record.json()["outcome"] == "callback", record.status
     print("Same-fault reopening retained the prior report as a callback", flush=True)
+    return record.json()
+
+
+def compare_visits(page, job, fix):
+    confirmed = datetime.fromisoformat(fix["confirmed_at"].replace("Z", "+00:00"))
+    start = (confirmed - timedelta(hours=1)).isoformat()
+    today = datetime.now(timezone.utc).date().isoformat()
+    page.goto(base + "/admin/exports")
+    page.get_by_role("link", name="Compare service visits").click(timeout=3000)
+    template = page.get_by_role("link", name="Download visit template")
+    expect(template).to_be_visible()
+    header = page.request.get(base + template.get_attribute("href"))
+    assert header.ok and "no-store" in header.headers["cache-control"]
+    body = header.text() + f"V1,OPS-42,AR-48-FIELD,{start},{fix['confirmed_at']},Fan,complex,yes,,unknown\n"
+    body += f"V2,NO-APP,OTHER,{start},,Fan,routine,yes,,unknown\n"
+    invalid = body.replace("V2,", "V1,")
+    assert page.request.post(base + "/admin/visits", multipart={"_csrf": "incorrect"}).status == 403
+    page.get_by_label("Visits from").fill(start[:10])
+    page.get_by_label("Visits through").fill(today)
+    page.get_by_label("History through").fill(today)
+    page.get_by_label("Expected eligible visits").fill("2")
+
+    def upload(data):
+        page.get_by_label("Visit CSV").set_input_files({
+            "name": "service.csv", "mimeType": "text/csv", "buffer": data.encode(),
+        })
+        page.get_by_role("button", name="Compare visits").click()
+
+    upload(invalid)
+    expect(page.get_by_role("alert")).to_contain_text("Row 3")
+    expect(page.get_by_label("Expected eligible visits")).to_have_value("2")
+    expect(page.get_by_role("link", name="Download comparison CSV")).to_have_count(0)
+    capture(page, "visits-invalid")
+    upload(body)
+    expect(page.get_by_role("heading", name="Visit comparison")).to_be_visible()
+    expect(page.locator("main")).to_contain_text("History incomplete")
+    expect(page.locator("main")).not_to_contain_text("Verified the dated service sheet")
+    with page.expect_download() as file:
+        page.get_by_role("link", name="Download comparison CSV").click()
+    with file.value.path().open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    first, skipped = [r for r in rows if r["kind"] == "visit"]
+    assert first["source_sha256"] == hashlib.sha256(body.encode()).hexdigest()
+    assert first["job_id"] == job and first["report_ids"] == fix["id"]
+    assert first["review_minutes"] == "8" and first["lead_requests"] == "1", first
+    assert first["related_30"] == "return_recorded" and first["mature_30"] == "false", first
+    assert skipped["activity"] == "external_only" and skipped["eligible_in_file"] == "2"
+    assert any(r["kind"] == "reopening" and r["return_of"] == "V1" for r in rows)
+    capture(page, "visits")
+    page.set_viewport_size({"width": 320, "height": 568})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    capture(page, "visits-small")
+    print("Service file, refused duplicates, external visit, review time and dated callback agree", flush=True)
+    page.get_by_role("link", name="Compare another file").click()
+    long_file = header.text() + "".join(
+        f"V{i},W{i},U{i},2025-09-01T01:00:00Z,2025-09-01T02:00:00Z,Fan,routine,yes,,unknown\n"
+        for i in range(5000))
+    page.get_by_label("Visits from").fill("2025-09-01")
+    page.get_by_label("Visits through").fill("2025-09-01")
+    page.get_by_label("History through").fill("2025-12-01")
+    page.get_by_label("Expected eligible visits").fill("5000")
+    page.get_by_role("checkbox", name="I checked").check()
+    upload(long_file)
+    expect(page.locator("main")).to_contain_text("5000 of 5000")
+    with page.expect_download(timeout=12000) as download:
+        page.get_by_role("link", name="Download comparison CSV").click()
+    with download.value.path().open(encoding="utf-8-sig", newline="") as stream:
+        cases = [row for row in csv.DictReader(stream) if row["kind"] == "visit"]
+    assert len(cases) == 5000 and cases[-1]["visit_ref"] == "V4999"
+    assert all(row["related_90"] == "none_recorded" for row in cases)
+    print("5000 eligible visits survived comparison and download", flush=True)
 
 
 with sync_playwright() as driver:
@@ -399,7 +471,8 @@ with sync_playwright() as driver:
         follow_up(tech, dispatcher, job)
         fix = complete_return(tech, dispatcher, job)
         review_queue(dispatcher, fix, tech)
-        reopen(dispatcher, job, fix)
+        report = reopen(dispatcher, job, fix)
+        compare_visits(dispatcher, job, report)
         assert not errors, errors
     finally:
         if errors:

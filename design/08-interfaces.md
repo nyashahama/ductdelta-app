@@ -377,6 +377,11 @@ conclusion measures app activity. It cannot establish arrival time or savings.
 Comparison requires an admin. It records the operator, time, range, coverage
 declaration, expected and actual counts and SHA-256 of the file in the audit.
 Do not store the comparison file or change any order, repair or outcome.
+In Data exports, open Compare service visits (`GET /admin/visits`) and
+download the template (`GET /admin/visits/template.csv`). The protected
+multipart form posts to the same page. Validate the file before showing
+counts. Return line-specific errors and keep the date and count inputs.
+The private download uses the exact snapshot shown on screen.
 
 ## External integrations
 

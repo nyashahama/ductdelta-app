@@ -1,0 +1,188 @@
+package web
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ visitForm(csrf string, period domain.VisitRange, message string) {
+	if message!="" {
+		<p role="alert">{ message } Choose the corrected CSV and try again.</p>
+	}
+	<div class="work-grid visit-input">
+		<section>
+			<h2>1. Prepare the office file</h2>
+			<p>Include visits with and without DuctDelta, plus all later visits through the history date. Leave out customer names and notes.</p>
+			<a href="/admin/visits/template.csv">Download visit template</a>
+			<details>
+				<summary>How to fill in the file</summary>
+				<p>Use a unique <strong>visit_ref</strong> each time the crew visits. Use the same work order and unit references as the CSV import. Leave missing IDs blank.</p>
+				<p>Use times such as 2026-02-01T09:00:00+02:00. Leave closed_at blank for open visits.</p>
+				<p>Enter a model family and a difficulty of routine, complex or unknown. Use yes or no for eligible. Include every eligible call even if nobody opened the app.</p>
+				<p>Use unknown for an initial visit or an uncertain return. For planned, unrelated or same_fault returns, put the earlier visit_ref in return_of. Mark paperwork as ineligible.</p>
+			</details>
+		</section>
+		<section>
+			<h2>2. Choose the visits to compare</h2>
+			<p>Use opening dates in your company’s time zone. The history can extend beyond these dates to capture later returns.</p>
+			<form method="post" action="/admin/visits" enctype="multipart/form-data">
+				<input type="hidden" name="_csrf" value={ csrf }/>
+				<label for="visit-start">Visits from</label>
+				<input id="visit-start" type="date" name="from" required value={ period.From }/>
+				<label for="visit-end">Visits through</label>
+				<input id="visit-end" type="date" name="through" required value={ period.Through }/>
+				<label for="history-end">History through</label>
+				<input id="history-end" type="date" name="history_through" required value={ period.HistoryThrough }/>
+				<label for="expected">Expected eligible visits</label>
+				<input
+					id="expected"
+					type="number"
+					name="expected"
+					min="1"
+					max="5000"
+					required
+					placeholder="Count from your office system"
+					if period.Expected>0 {
+						value={ strconv.Itoa(period.Expected) }
+					}
+				/>
+				<label for="visit-file">Visit CSV</label>
+				<input id="visit-file" type="file" name="visits" required accept=".csv,text/csv" aria-describedby="visit-limit"/>
+				<p id="visit-limit">Up to 5,000 rows and 900 KiB. The comparison leaves work orders unchanged. The audit keeps your comparison settings, file fingerprint and counts. The file is discarded.</p>
+				<label class="check"><input type="checkbox" name="complete" checked?={ period.Complete } value="yes"/> I checked that this file covers every visit through the history date, with no missing periods.</label>
+				<button type="submit">Compare visits</button>
+			</form>
+		</section>
+	</div>
+}
+
+templ visitResults(report app.VisitReport, s app.VisitSummary, download string) {
+	<section class="first-visit">
+		<h2>{ fmt.Sprintf("%d of %d expected eligible visits",report.Eligible,report.Period.Expected) }</h2>
+		<p>{ report.Period.From } to { report.Period.Through } · History through { report.Period.HistoryThrough } · { report.Now.Location().String() }</p>
+		if !report.Period.Complete || report.Eligible!=report.Period.Expected || s.All.Unlinked>0 || len(report.Unmatched)>0 || s.All.Related90.Gap>0 {
+			<p><strong>History incomplete.</strong> Check the file against the office count, missing days, unit references and unmatched orders.</p>
+		} else {
+			<p>The office confirmed coverage. Only elapsed windows can show no return recorded.</p>
+		}
+		<a class="primary-link" href={ templ.SafeURL(download) } download="visit-comparison.csv">Download comparison CSV</a>
+		<a href="/admin/visits">Compare another file</a>
+	</section>
+	<h2>Returns after closing a visit</h2>
+	<div class="work-grid">
+		@visitWindow("Any return within 30 days", s.All.Any30)
+		@visitWindow("Same fault within 30 days", s.All.Related30)
+		@visitWindow("Same fault within 90 days", s.All.Related90)
+	</div>
+	<p>Any return includes planned visits. Same fault needs a linked return. Paperwork is excluded. Only a lead can confirm that a repair held.</p>
+	<h2>Use across all eligible visits</h2>
+	@visitUse(s.All)
+	<details>
+		<summary>Compare model families and difficulty</summary>
+		<ul class="records">
+			for _,g:=range s.Groups {
+				<li>
+					<strong>{ g.Family } · { g.Difficulty }</strong>
+					@visitUse(g)
+					<p>Any return in 30 days · { returnCounts(g.Any30) }</p>
+					<p>Same fault in 30 days · { returnCounts(g.Related30) }</p>
+					<p>Same fault in 90 days · { returnCounts(g.Related90) }</p>
+				</li>
+			}
+		</ul>
+	</details>
+	<h2>Activity matched to eligible visits</h2>
+	<div class="work-grid">
+		<section>
+			<h2>Guidance</h2>
+			<dl class="visit-metrics">
+				@visitMetric("Sessions", s.Sessions)
+				@visitMetric("Abandoned", s.Abandoned)
+				@visitMetric("Requests to a lead", s.Requests)
+			</dl>
+			if s.WithTiming>0 {
+				<p>{ fmt.Sprintf("Median time to accept a cause was %d min %d sec. Visits timed · %d.",s.MedianSeconds/60,s.MedianSeconds%60,s.WithTiming) }</p>
+			}
+			<p>A step may ask for more evidence or a lead. Session time excludes work before opening the app.</p>
+		</section>
+		<section>
+			<h2>Recorded charges</h2>
+			<dl class="visit-metrics">
+				<dt>USD</dt>
+				<dd>{ app.VisitUSD(s.Micros) }</dd>
+				@visitMetric("Model calls", s.Charges)
+				@visitMetric("Unsettled", s.Unsettled)
+			</dl>
+			<p>Includes recorded retries. Excludes unlinked calls, document preparation and other overhead.</p>
+		</section>
+		<section>
+			<h2>Office workload</h2>
+			<dl class="visit-metrics">
+				@visitMetric("Reviews", s.Reviews)
+				@visitMetric("Minutes recorded", s.Minutes)
+				@visitMetric("Missing times", s.MissingMinutes)
+				@visitMetric("Active follow-ups", s.FollowUps)
+			</dl>
+			<a href="/admin/follow-ups">Open follow-ups</a>
+		</section>
+	</div>
+	<h2>Check the source records</h2>
+	<p>{ fmt.Sprintf("Unmatched orders · %d. Unassigned sessions · %d. Unassigned reports · %d.",len(report.Unmatched),len(report.UnassignedSessions),len(report.UnassignedFixes)) }</p>
+	<p>The first 20 file rows are shown here. Download the CSV for every reference, report and unmatched entry.</p>
+	<ul class="records">
+		for _,v:=range report.Rows[:min(20,len(report.Rows))] {
+			<li>
+				<strong>{ v.Ref } · { visitActivity(v.Use) }</strong>
+				if !v.InScope {
+					<span class="tag">Outside cohort</span>
+				}
+				if v.InScope {
+					<p>Same fault within 90 days · { comparisonState(v.Related90) }</p>
+				}
+				<div class="job-links">
+					if !v.Job.ID.IsZero() {
+						<a href={ templ.SafeURL("/admin/jobs/" + v.Job.ID.String()) }>Work order { v.Order }</a>
+					}
+					for _,f:=range v.Fixes {
+						<a href={ templ.SafeURL("/admin/fixes/" + f.ID.String()) }>{ f.Confirmed.In(report.Now.Location()).Format("2 Jan 2006") } · { comparisonDecision(f.Outcome,f.Source) }</a>
+					}
+				</div>
+			</li>
+		}
+	</ul>
+}
+
+templ visitUse(g app.VisitGroup) {
+	<dl class="visit-metrics visit-use">
+		@visitMetric("Step issued", g.Guided)
+		@visitMetric("Started without a step", g.Attempted)
+		@visitMetric("Matched without guidance", g.Unguided)
+		@visitMetric("Office file only", g.External)
+		@visitMetric("To match", g.Unlinked)
+	</dl>
+}
+
+templ visitMetric(name string, n int) {
+	<dt>{ name }</dt>
+	<dd>{ strconv.Itoa(n) }</dd>
+}
+
+templ visitWindow(title string, c app.ReturnCounts) {
+	<section>
+		<h2>{ title }</h2>
+		<dl class="visit-metrics">
+			@visitMetric("Recorded", c.Recorded)
+			@visitMetric("None recorded", c.Clear)
+			@visitMetric("Awaiting follow-up", c.Pending)
+			@visitMetric("Still open", c.Open)
+			@visitMetric("Incomplete history", c.Gap)
+			@visitMetric("To confirm", c.Unresolved)
+		</dl>
+		if c.Early>0 {
+			<p>{ fmt.Sprintf("Recorded before the window ends · %d",c.Early) }</p>
+		}
+	</section>
+}

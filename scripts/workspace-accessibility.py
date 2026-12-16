@@ -15,7 +15,7 @@ routes = (
     "/admin", "/admin/help", "/admin/follow-ups",
     "/app/jobs", "/app/library", "/app/me", "/admin/jobs", "/admin/assets",
     "/admin/fixes", "/admin/sites", "/admin/models", "/admin/users",
-    "/admin/documents", "/admin/imports", "/admin/exports", "/admin/jobs/new", "/admin/setup",
+    "/admin/documents", "/admin/imports", "/admin/exports", "/admin/visits", "/admin/jobs/new", "/admin/setup",
 )
 issues = []
 

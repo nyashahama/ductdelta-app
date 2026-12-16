@@ -111,6 +111,9 @@ templ exportsOverview(list domain.ExportList, csrf, newID string) {
 		<input id="work-end" name="through" type="date"/>
 		<button type="submit">Download work orders CSV</button>
 	</form>
+	<h2>Service history</h2>
+	<p>Compare office visits with app activity, including repeat faults and work done without DuctDelta.</p>
+	<a class="primary-link" href="/admin/visits">Compare service visits</a>
 	<h2>Company archive</h2>
 	<p>Request a full copy of your company’s records and files.</p>
 	if csrf != "" {
