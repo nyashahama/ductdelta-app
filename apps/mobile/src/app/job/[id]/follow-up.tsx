@@ -47,6 +47,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const latest = useRef(restored);
   const [storage, setStorage] = useState<'saving' | 'saved' | 'failed'>('saved');
   const [discarding, setDiscarding] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -55,11 +56,13 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const job = state?.job ?? view?.job;
   const unavailable = !writable || recordUnavailable(plan.error);
   if (!draft && !view) return blocked;
+  if (!draft && online && writable && plan.isPending) return <Loading label="Checking follow-up" />;
   const form = draft ?? (job && initialPlan(job, current));
   if (!form) return blocked;
   const { input } = form;
   const stale = !!job && (form.version !== job.version || form.asset !== (job.asset_id ?? null));
   const locked = unavailable || stale || busy;
+  const showPlan = current && (stale || (!editing && !draft));
   const owner = state?.owners.find(person => person.id === input.owner_id);
   const ready = input.result && input.summary.trim() && input.next_action.trim() && owner && /^\d{4}-\d{2}-\d{2}$/.test(input.update_by);
 
@@ -93,6 +96,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
       latest.current = null;
       setDraft(null);
       setDiscarding(false);
+      setEditing(false);
       void client.invalidateQueries({ queryKey: ['drafts'] });
     } catch (reason) {
       setError(describeError(reason));
@@ -106,22 +110,23 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   return (
     <Screen topInset={false} scrollLabel="Visit follow-up">
       <Text variant="headline">{job?.external_ref || view?.job.asset?.site_name || 'Incomplete visit'}</Text>
-      <Text variant="callout" tone="secondary">Keep the job open. Describe the work in plain language for the customer.</Text>
+      {showPlan ? null : <Text variant="callout" tone="secondary">Keep the job open. Describe the work in plain language for the customer.</Text>}
       {unavailable ? <Banner tone="danger">Check the assignment, job status and unsent changes before editing.</Banner>
         : !online ? <Banner tone="offline">Draft only. Reconnect to check the plan and save to the office.</Banner>
         : plan.isError ? <Banner tone="danger">{describeError(plan.error)}</Banner> : null}
-      {current ? <>
+      {showPlan && current ? <>
         <SectionHeader title="Current plan" />
         <Text variant="headline">{results[current.result]} · {current.owner_name}</Text>
         {current.owner_active ? <CustomerUpdate text={customerPlan(current)} /> : <>
           <Banner tone="unverified">Inactive owner. Choose a new owner.</Banner>
           <Text selectable>{current.summary}{'\n'}{current.next_action} · {current.update_by}</Text>
         </>}
+        {!draft ? <Button label="Edit follow-up" variant="ghost" disabled={busy} onPress={() => setEditing(true)} /> : null}
       </> : null}
       {stale ? <Banner tone="unverified">The job changed. Review your draft and the current plan. Discard the draft to start again.</Banner> : null}
       {online && (stale || unavailable || plan.isError || error) ? <Button label="Refresh job and plan" variant="secondary" loading={plan.isFetching}
         onPress={() => { void query.refetch(); if (writable) void plan.refetch(); }} /> : null}
-      {draft || !unavailable ? <>
+      {draft || (!unavailable && !showPlan) ? <>
         <SectionHeader title={draft ? 'Your draft' : 'Visit result'} />
         {(Object.keys(results) as (keyof typeof results)[]).map(result => (
           <Button key={result} label={results[result]} variant={input.result === result ? 'primary' : 'ghost'}
@@ -144,6 +149,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
         {error ? <Banner tone="danger">{error}</Banner> : null}
         {online && !unavailable && !stale ? <Button label="Save follow-up" size="large" loading={busy}
           disabled={!ready || !draft || plan.isFetching || storage !== 'saved'} onPress={() => void finish(true)} /> : null}
+        {editing && !draft && current ? <Button label="Cancel edit" variant="quiet" onPress={() => setEditing(false)} /> : null}
         {draft ? discarding ? <>
           <Button label="Confirm discard" variant="danger" disabled={busy} onPress={() => void finish(false)} />
           <Button label="Keep draft" variant="quiet" onPress={() => setDiscarding(false)} />

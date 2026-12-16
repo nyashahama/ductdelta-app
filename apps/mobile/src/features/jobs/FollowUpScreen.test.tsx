@@ -13,6 +13,8 @@ import { readPlan, savePlan, type PlanDraft } from './followUp';
 let mockStore: LocalStore;
 const mockPost = jest.fn();
 const mockGet = jest.fn();
+const mockCopy = jest.fn();
+jest.mock('expo-clipboard', () => ({ setStringAsync: (...args: unknown[]) => mockCopy(...args) }));
 const mockJob = { id: 'job', version: 5, status: 'open', asset_id: 'unit', assigned_to: 'me' };
 const draft: PlanDraft = {
   version: 5, asset: 'unit', key: '01999724-7596-7707-8a20-fd53f31d5cb2',
@@ -41,16 +43,32 @@ jest.mock('react-native-reanimated', () => {
     useSharedValue: () => ({ set: jest.fn() }), useReducedMotion: () => true, useAnimatedStyle: () => ({}) };
 });
 
-async function openPlan(version: number) {
+async function openPlan(version: number, saved = false) {
   mockStore = await prepare(nodeDatabase());
   await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
-  await savePlan(mockStore, 'me', 'job', draft);
+  if (!saved) await savePlan(mockStore, 'me', 'job', draft);
   mockPost.mockReset();
-  mockGet.mockResolvedValue({ job: { ...mockJob, version }, pending: null, owners: [{ id: 'me', name: 'Alex' }] });
+  const pending = saved ? { ...draft.input, job_id: 'job', owner_name: 'Alex', owner_active: true } : null;
+  mockGet.mockResolvedValue({ job: { ...mockJob, version }, pending, owners: [{ id: 'me', name: 'Alex' }] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   await render(<QueryClientProvider client={client}><FollowUp /></QueryClientProvider>);
-  await screen.findByText('Alex');
+  await screen.findByText(saved ? 'Current plan' : 'Alex');
 }
+
+it('presents the saved update first, shows copy failure inline and opens editing only on request', async () => {
+  await openPlan(5, true);
+  expect(screen.queryByText('Save follow-up')).toBeNull();
+  mockCopy.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await fireEvent.press(screen.getByText('Copy customer update'));
+  await screen.findByText('Select the text to copy it.');
+  await fireEvent.press(screen.getByText('Copy customer update'));
+  await screen.findByText('Customer update copied');
+  expect(screen.queryByText('Select the text to copy it.')).toBeNull();
+  expect(mockCopy.mock.calls[1]?.[0]).toContain('Order motor');
+  await fireEvent.press(screen.getByText('Edit follow-up'));
+  expect(screen.getByDisplayValue('Order motor')).toBeTruthy();
+  expect(mockPost).not.toHaveBeenCalled();
+});
 
 it('retains changed-job drafts for comparison and requires confirmation before discard', async () => {
   await openPlan(6);

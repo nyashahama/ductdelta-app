@@ -1908,6 +1908,13 @@ displays the copied text and offers a return to the report or the queue.
 Mark the summary sensitive on Android. When clipboard access fails, leave
 the full summary selectable for manual copying.
 
+### Reviewing a saved follow-up
+
+Show the current owner and customer update first. Copying never sends an
+update. Keep the result beside the copy button and make the text selectable
+when copying fails. Require **Edit follow-up** to change a saved plan. If the
+job changed, show the current plan beside the unsent draft before discard.
+
 ### Asking for help during a visit
 
 Offer **Ask a lead** on a stopped step, when guidance is unavailable and
