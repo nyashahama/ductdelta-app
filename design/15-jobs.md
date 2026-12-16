@@ -111,6 +111,12 @@ run, empty lines skipped, max 50,000 data rows, max 10 KB per row.
   unchanged file reports `rows_created = 0, rows_updated = 0` (comparing values before
   updating so `version` does not churn on no-op re-imports). Each committed batch records its progress and rejected rows so a worker retry resumes from the last commit.
 - **Asset serials:** Dry run and apply check serial ownership in file order. A later row can use a serial an earlier accepted row released. A rejected row leaves ownership as it was. Each dry-run batch checkpoints its proposed serial changes without changing asset records. A retry of a legacy partial asset dry run rebuilds the preview from the first row. A completed asset preview from an older worker requires a new dry run before starting a new apply. Drain older `run_import` workers before handing their retries to new workers. An overlapping old worker cannot approve the restarted preview, but its final failure handler can still mark the run failed.
+- **Unit identity.** A CSV can fill in a missing serial. Once a unit has a
+  work order, reject changes to its make or model (except case), and changes
+  to or removal of a known serial. Check again at apply. The rejected row
+  does not free the old serial for use by a later row. Correct typos on the
+  individual asset after checking its history. Give a replacement a new
+  external reference.
 - **Missing serials.** The asset preview and applied result count valid new or
   changed rows with blank serials. Show the first eight affected CSV row
   numbers, with the header counted as row 1. A blank serial can remove a

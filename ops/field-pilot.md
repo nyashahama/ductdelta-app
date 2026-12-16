@@ -37,6 +37,8 @@ private location outside this repository.
 4. Run a dry run and **Apply valid rows** for each file, in the order
    shown. Review the counts before applying. An accepted asset can still
    lack a serial. Check the flagged rows and confirm the physical unit.
+   A replacement needs a new reference. If a unit with work orders has a
+   typo, check its history and correct it in **Assets** and in dispatch.
    Download rejected rows, correct the original file and preview again.
    A failure can leave earlier batches of 500 saved. Reuse the same
    references. A repeat of an unchanged file must add no work.

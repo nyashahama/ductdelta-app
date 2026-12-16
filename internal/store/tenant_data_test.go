@@ -228,10 +228,29 @@ func TestTenantDataHTTP(t *testing.T) {
 			t.Fatalf("assets %s = %+v", mode, got)
 		}
 	}
+	// An external reference for the original unit was accidentally reused
+	// for its replacement. A history import lands before the asset apply.
+	const unitHeader = "external_ref,site_external_ref,manufacturer,model,serial\n"
+	_, swap := importFile("assets", unitHeader+
+		"asset-1,site-1,Synthetic,RTU,Serial-2\nasset-2,site-1,Synthetic,RTU,Serial-1\n")
+	if got := swap("dry_run"); *got.RowsUpdated != 1 || *got.RowsCreated != 1 {
+		t.Fatalf("before linking the unit: %+v", got)
+	}
 	_, jobsCSV := importFile("jobs", "external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes\njob-1,asset-1,2023-06-01,2023-06-02,No cooling,Repaired wiring\n")
 	for _, mode := range []string{"dry_run", "apply"} {
 		if got := jobsCSV(mode); got.RowsCreated == nil || *got.RowsCreated != 1 {
 			t.Fatalf("jobs %s = %+v", mode, got)
+		}
+	}
+	for _, mode := range []string{"apply", "dry_run", "apply"} {
+		if got := swap(mode); *got.RowsRejected != 2 || *got.RowsUpdated != 0 || *got.RowsCreated != 0 {
+			t.Fatalf("%s moved the history to another serial: rejected %d updated %d created %d", mode, *got.RowsRejected, *got.RowsUpdated, *got.RowsCreated)
+		}
+	}
+	for _, nameplate := range []string{"Other,RTU,Serial-1", "Synthetic,NextModel,Serial-1", "Synthetic,RTU,"} {
+		_, change := importFile("assets", unitHeader+"asset-1,site-1,"+nameplate+"\n")
+		if got := change("dry_run"); *got.RowsRejected != 1 {
+			t.Fatalf("overwrote %q with existing history: %+v", nameplate, got)
 		}
 	}
 	var opened time.Time

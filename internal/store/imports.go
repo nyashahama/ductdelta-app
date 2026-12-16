@@ -207,11 +207,13 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
 		return "", err
 	}
 	var id string
-	var changed bool
+	var changed, differentNameplate bool
 	var oldSerial *string
 	// A lead may have chosen a different matching family in setup. Only
 	// auto-match an unlinked unit or a changed nameplate on a refresh.
 	err = tx.QueryRow(ctx, `SELECT id::text,serial,choice.family::text,
+        lower(manufacturer_text) <> lower($4) OR lower(model_text) <> lower($5)
+            OR (serial IS NOT NULL AND serial IS DISTINCT FROM $6::text),
         (site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
         IS DISTINCT FROM ($2::uuid,choice.family,$4::text,$5::text,$6::text,$7::text,$8::text::date)
         FROM assets a CROSS JOIN LATERAL (
@@ -219,7 +221,7 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
                 THEN a.equipment_model_id ELSE $3::uuid END AS family
         ) choice WHERE a.external_ref=$1 FOR UPDATE OF a`,
 		row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial),
-		optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &oldSerial, &equipment, &changed)
+		optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &oldSerial, &equipment, &differentNameplate, &changed)
 	isNew := errors.Is(err, pgx.ErrNoRows)
 	if err != nil && !isNew {
 		return "", err
@@ -243,6 +245,17 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
 	}
 	if !isNew && !changed {
 		return "", nil
+	}
+	if differentNameplate {
+		// The asset is locked. A job added since the preview can now
+		// depend on this unit, even if it has no diagnostic session yet.
+		var inUse bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM jobs WHERE asset_id=$1)", id).Scan(&inUse); err != nil {
+			return "", err
+		}
+		if inUse {
+			return "", importRowProblem("This unit has work orders. Correct its nameplate in Assets, or use a new reference for a replacement.")
+		}
 	}
 	err = nil
 	if previewID != nil {
