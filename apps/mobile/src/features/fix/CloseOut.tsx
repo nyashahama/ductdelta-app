@@ -193,7 +193,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
   const parts = fix ? refForParts(fix.parts_used) : '';
   if (!fix && !loaded && !failed) return <Loading label={repairText.checkingSaved} />;
   const title = fix ? repairText.closed : refused ? statusText.reportReview : waiting ? syncText.savedOnPhone : repairText.checkStatus;
-  const detail = fix ? (fix.outcome === 'pending' ? repairText.outcomePending : outcomeLook(fix.outcome).label)
+  const detail = fix ? (fix.outcome === 'pending' ? repairText.outcomePending : outcomeLook(fix.outcome, fix.outcome_source).label)
     : conflict ? repairText.conflict(conflict.reason)
     : refused ? repairText.refused
     : waiting ? repairText.waiting

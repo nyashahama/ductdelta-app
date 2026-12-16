@@ -136,6 +136,8 @@ export const AssetSchema = z.object({
   version: z.number(),
 });
 
+const decisionSource = z.enum(['labeller', 'lead']).nullish().catch(null);
+
 export const AssetHistoryItemSchema = z.object({
   job_id: id,
   // Older saved histories have summaries only. Don't infer permission from a job ID.
@@ -148,6 +150,7 @@ export const AssetHistoryItemSchema = z.object({
   reported_fault: z.string().nullish(),
   root_cause: z.string().nullish(),
   outcome: z.enum(outcomes).nullish().catch(null),
+  outcome_source: decisionSource,
 });
 
 export const AssetDetailSchema = AssetSchema.extend({
@@ -347,6 +350,8 @@ export const FixRecordSchema = z.object({
   confirmed_at: timestamp,
   editable_until: timestamp,
   reviewed_at: timestamp.nullish(),
+  team_note: z.string().optional(),
+  outcome_source: decisionSource,
   outcome: z.enum(outcomes).catch('unknown'),
   version: z.number(),
 });

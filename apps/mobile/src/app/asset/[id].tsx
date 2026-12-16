@@ -43,7 +43,7 @@ function HistoryEntry({ item, full, saved, opened }: {
   item: AssetDetail['history'][number]; full: boolean; saved?: SavedLinks | null; opened: string;
 }) {
   const status = jobStatusLook(item.status);
-  const outcome = item.outcome ? outcomeLook(item.outcome) : null;
+  const outcome = item.outcome ? outcomeLook(item.outcome, item.outcome_source) : null;
   const target = saved === null ? null : historyTarget(item, saved);
   const summaryOnly = !target && full;
   const cause = summaryOnly ? item.root_cause : issuePreview(item.root_cause);

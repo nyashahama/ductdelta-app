@@ -1949,6 +1949,7 @@ components:
         reported_fault: { type: [string, 'null'] }
         root_cause: { type: [string, 'null'] }
         outcome: { oneOf: [{ $ref: '#/components/schemas/Outcome' }, { type: 'null' }] }
+        outcome_source: { type: string, enum: [labeller, lead], description: Decision source when an outcome has been assessed. }
 
     JobStatus:
       type: string

@@ -2005,3 +2005,13 @@ screens against a real server in Chromium. It is a verification target, not a pr
   request and keeps the screenshots as an artifact.
 - Native builds are checked on devices with `npx expo run:ios` / `run:android`; the
   e2e run does not cover the camera, haptics, secure storage or hold-to-talk on phones.
+
+### Review decisions on the phone
+
+Refresh a report when opening it, including from a new receipt. A lead may
+already have reviewed it and ended the technician's edit window.
+Keep the review date separate from the repair outcome. A held label requires
+a lead decision, even for a saved record. Show older held labels without a
+source as unknown. Distinguish a possible automatic callback from a confirmed
+one. Show the field team note with the report. Keep it out of the service
+summary, clipboard handoff and customer copy.

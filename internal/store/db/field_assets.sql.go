@@ -137,10 +137,10 @@ func (q *Queries) InsertFieldAsset(ctx context.Context, arg InsertFieldAssetPara
 const listAssetHistory = `-- name: ListAssetHistory :many
 SELECT j.id AS job_id, j.version AS job_version, j.opened_at, j.status, j.reported_fault,
   coalesce(f.root_cause, j.resolution_notes, '')::text AS root_cause, coalesce(f.outcome, '')::text AS outcome,
-  f.id AS fix_record_id, f.session_id, f.confirmed_by, coalesce(j.assigned_to, j.created_by, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS job_owner
+  f.id AS fix_record_id, f.session_id, f.confirmed_by, f.outcome_source, coalesce(j.assigned_to, j.created_by, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS job_owner
 FROM jobs j
 LEFT JOIN LATERAL (
-  SELECT id, root_cause, outcome, session_id, confirmed_by FROM fix_records
+  SELECT id, root_cause, outcome, outcome_source, session_id, confirmed_by FROM fix_records
   WHERE job_id = j.id ORDER BY confirmed_at DESC, id DESC LIMIT 1
 ) f ON true
 WHERE j.asset_id = $1
@@ -158,6 +158,7 @@ type ListAssetHistoryRow struct {
 	FixRecordID   pgtype.UUID
 	SessionID     pgtype.UUID
 	ConfirmedBy   pgtype.UUID
+	OutcomeSource pgtype.Text
 	JobOwner      pgtype.UUID
 }
 
@@ -181,6 +182,7 @@ func (q *Queries) ListAssetHistory(ctx context.Context, assetID pgtype.UUID) ([]
 			&i.FixRecordID,
 			&i.SessionID,
 			&i.ConfirmedBy,
+			&i.OutcomeSource,
 			&i.JobOwner,
 		); err != nil {
 			return nil, err

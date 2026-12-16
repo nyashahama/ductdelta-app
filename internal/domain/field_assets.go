@@ -93,16 +93,17 @@ type AssetDetail struct {
 }
 
 type AssetHistory struct {
-	JobID         JobID        `json:"job_id"`
-	CanOpenJob    bool         `json:"can_open_job"`
-	JobVersion    int          `json:"job_version,omitempty"`
-	OpenedAt      time.Time    `json:"opened_at"`
-	Status        JobStatus    `json:"status"`
-	ReportedFault *string      `json:"reported_fault"`
-	RootCause     *string      `json:"root_cause"`
-	Outcome       *Outcome     `json:"outcome"`
-	FixRecordID   *FixRecordID `json:"fix_record_id,omitempty"`
-	SessionID     *SessionID   `json:"session_id,omitempty"`
+	JobID         JobID          `json:"job_id"`
+	CanOpenJob    bool           `json:"can_open_job"`
+	JobVersion    int            `json:"job_version,omitempty"`
+	OpenedAt      time.Time      `json:"opened_at"`
+	Status        JobStatus      `json:"status"`
+	ReportedFault *string        `json:"reported_fault"`
+	RootCause     *string        `json:"root_cause"`
+	Outcome       *Outcome       `json:"outcome"`
+	OutcomeSource *OutcomeSource `json:"outcome_source,omitempty"`
+	FixRecordID   *FixRecordID   `json:"fix_record_id,omitempty"`
+	SessionID     *SessionID     `json:"session_id,omitempty"`
 }
 
 type AssetUpdate struct {

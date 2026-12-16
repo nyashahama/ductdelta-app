@@ -310,7 +310,7 @@ def complete_return(tech, dispatcher, job):
     return closed["fix_id"]
 
 
-def review_queue(dispatcher, fix):
+def review_queue(dispatcher, fix, tech):
     dispatcher.goto(base + "/admin/fixes?reviewed=false")
     dispatcher.get_by_label("Find a repair").fill("OPS-42")
     dispatcher.get_by_role("button", name="Filter fixes").click()
@@ -349,6 +349,14 @@ def review_queue(dispatcher, fix):
     expect(dispatcher.locator("main")).to_contain_text(team_note)
     expect(dispatcher.locator("main")).not_to_contain_text(private_note)
     expect(dispatcher.locator("#fsm-summary")).not_to_contain_text(team_note)
+    with tech.expect_response("**/v1/fix-records/" + fix, timeout=8000) as latest:
+        tech.get_by_role("button", name="View fix record", exact=True).click()
+    assert latest.value.json()["team_note"] == team_note and private_note not in latest.value.text()
+    expect(tech.get_by_text(team_note, exact=True)).to_be_visible()
+    expect(tech.get_by_text(private_note, exact=True)).to_have_count(0)
+    expect(tech.get_by_text("Edit report", exact=True)).to_have_count(0)
+    expect(tech.get_by_text("Waiting on outcome", exact=True).filter(visible=True)).to_be_visible()
+    capture(tech, "field-review")
     dispatcher.goto(base + "/admin/fixes?reviewed=true&outcome=pending&q=OPS-42")
     expect(row).to_contain_text("Reviewed by")
     expect(row).to_contain_text("Outcome pending")
@@ -388,7 +396,7 @@ with sync_playwright() as driver:
         answer(tech, lead, request)
         follow_up(tech, dispatcher, job)
         fix = complete_return(tech, dispatcher, job)
-        review_queue(dispatcher, fix)
+        review_queue(dispatcher, fix, tech)
         reopen(dispatcher, job, fix)
         assert not errors, errors
     finally:

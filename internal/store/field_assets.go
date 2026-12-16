@@ -166,6 +166,10 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 				outcome := domain.Outcome(item.Outcome)
 				entry.Outcome = &outcome
 			}
+			if item.OutcomeSource.Valid {
+				source := domain.OutcomeSource(item.OutcomeSource.String)
+				entry.OutcomeSource = &source
+			}
 			detail.History = append(detail.History, entry)
 		}
 		return err

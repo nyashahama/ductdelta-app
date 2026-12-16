@@ -66,7 +66,7 @@ export default function FixRecordScreen() {
   const unit = equipmentName(equipment);
   const header = equipment?.model_text || unit || commonText.repairReport;
   const identification = <ReportUnit name={equipment?.site_name} serial={equipment?.serial} />;
-  const outcome = outcomeLook(fix.outcome);
+  const outcome = outcomeLook(fix.outcome, fix.outcome_source);
   const refused = recordUnavailable(session.error);
   const transcript = !refused && session.data?.job_id === fix.job_id && session.data.id === fix.session_id
     ? session.data : undefined;
@@ -92,6 +92,7 @@ export default function FixRecordScreen() {
         <Stack.Screen options={{ title: header }} />
         <Screen topInset={false} scrollLabel={repairText.transcript} footer={<Button label={repairText.viewRepair} size="large" block onPress={viewRepair} />}>
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
+          {fix.reviewed_at ? <Text variant="footnote" tone="secondary">{repairText.leadReviewed} · {calendarDate(fix.reviewed_at)}</Text> : null}
           <Text variant="display" accessibilityRole="header">{repairText.transcript}</Text>
           {identification}
           {!transcript && session.isPending && fix.session_id ? <Loading label={repairText.loadingTranscript} /> : null}
@@ -157,6 +158,7 @@ export default function FixRecordScreen() {
           <Text variant="display" accessibilityRole="header">{fix.root_cause}</Text>
           <Text variant="body" tone="secondary">{fix.symptom}</Text>
         </View>
+        {fix.team_note ? <Banner tone="info" title={repairText.teamNote}>{fix.team_note}</Banner> : null}
         {evidence && <RepairEvidence evidence={evidence} notes={fix.notes} />}
         <RepairFields fix={{ ...fix, notes }} />
         {transcript ? (
@@ -173,7 +175,7 @@ export default function FixRecordScreen() {
           <ReportVisitLogs report={fix} userId={user.id}
             permitted={equipment?.history.find(item => item.job_id === fix.job_id)?.can_open_job} />
         ) : null}
-        {online && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title={repairText.edit} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
+        {online && !record.isFetching && !record.isRefetchError && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title={repairText.edit} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
         <CustomerUpdate text={`Work performed: ${fix.action}`} />
         <SectionHeader title={repairText.serviceSummary} />
         <Text variant="callout" selectable>{fix.fsm_summary}</Text>
