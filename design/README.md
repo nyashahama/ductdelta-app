@@ -1,9 +1,12 @@
 # DuctDelta v2 design
 
-DuctDelta is a field-diagnosis copilot for commercial HVAC/R technicians. A tech
-identifies the unit, describes the fault, and the app walks them through the
-diagnosis one step at a time. Every step cites the OEM manual or a prior fix. Each
-job ends as a structured fix record, labelled later by whether the unit came back.
+DuctDelta supports commercial HVAC/R service visits from dispatch to review.
+Technicians can consult a manual, request guided checks or document their
+own findings. If a recommendation lacks support, guidance pauses. A technician
+can ask a named lead and record who owns the next action. Confirmed repairs
+separate the work and service check from any later callback decision.
+See the [field pilot guide](../ops/field-pilot.md) for the file exchange
+and acceptance checks.
 
 ## Status
 

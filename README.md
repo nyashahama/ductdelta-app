@@ -1,11 +1,14 @@
 # DuctDelta
 
-A field-diagnosis copilot for commercial HVAC/R technicians. A tech identifies the
-unit, describes the fault, and the app walks them through the diagnosis one step at a
-time. Every step cites the OEM manual or a prior fix, and each job ends as a
-structured fix record that is later labelled by whether the unit came back.
+DuctDelta helps commercial HVAC/R crews diagnose faults and document visits.
+The office imports or assigns work orders. Technicians check unit history,
+look up manuals, request guidance and ask a lead for help. They record
+completed work or leave a follow-up with an owner and a customer update date.
+The office can export reports and compare them with the dispatch history.
 
-v2 integrates on the `rewrite` branch. Read the [design](design/README.md), [backend acceptance record](ops/backend-acceptance.md) and [mobile release checks](ops/mobile-acceptance.md).
+v2 integrates on the `rewrite` branch. Read the [design](design/README.md),
+[field pilot guide](ops/field-pilot.md), [backend acceptance record](ops/backend-acceptance.md)
+and [mobile release checks](ops/mobile-acceptance.md).
 
 ## Layout
 

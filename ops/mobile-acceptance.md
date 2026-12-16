@@ -14,7 +14,9 @@ revision, device, OS, network conditions and result of each run.
    scoped nameplate and visit photo previews, missing upload receipts, history access
    flags, the ended diagnosis index, original unit labels and end receipts,
    voice symptom preview, equipment checks at start and close, and
-   the expected result and proposal checks during replay. Keep supporting the prior
+   the expected result and proposal checks during replay. Check the same
+   server for manual ownership, lead requests, visit follow-ups, reviewed
+   evidence and explicit service results. Keep supporting the prior
    app while its users update. See [08 Interfaces](../design/08-interfaces.md).
 2. Use `com.ductdelta.mobile` for both the Android package and iOS bundle.
    The EAS `production` profile reads the production environment. Supply
@@ -49,6 +51,37 @@ revision, device, OS, network conditions and result of each run.
    by 170 ms on the test service. Confirm the site survives on the phone,
    the server has one copy of the job and no sync starts in the departing
    page after navigation begins. Check the browser error log.
+
+## Office and field handoff
+
+Run the [file exchange](field-pilot.md) with two phones and an office
+browser. Keep the original reference, job ID and unit constant throughout.
+Use a separate empty company to check that no manuals, contacts, answers,
+work orders or comparison rows appear across companies.
+
+1. Leave Day open before assignment. Import the order and return to Day.
+   Verify the site, serial, owner and reference. Download a diagram and
+   open it after an offline restart. Test a second unit with no manual.
+2. Use the scripted unsupported part with a real but irrelevant page.
+   Confirm the visit is paused on Day and in the visit. The proposed
+   part, recommendation and confidence must never become a repair.
+3. Save a question in airplane mode. Restart. Reconnect without sending.
+   Choose a lead, send once and lose the receipt. Check the duplicate
+   count, acknowledgement and reply from the other phone. Reopen offline
+   and read the saved reply. Confirm another account cannot read it.
+4. Keep a repair draft. Record an open visit plan, name an owner and
+   confirm the next update. Start an alternative offline draft at the
+   same job version. Check that reconnect shows the saved plan above
+   the unsent changes. Discard only the alternative. Check the repair,
+   owner, update date and office export again.
+5. Choose **Unable to verify** and type a reason. Switch to **Repaired
+   and checked**. The reason must not become a test. Restart and switch
+   back. The original reason must still be available. Enter a successful
+   check on the return visit and confirm the report and parts used.
+6. Check the office CSV and both customer previews. No private notes or
+   discarded reason may appear in the customer update. The office sees
+   a single report. A follow-up does not remain active after closure.
+   Test correction, lead review and reopening on the original order.
 
 ## Phone walkthrough
 
