@@ -845,6 +845,8 @@ def workspace_history(tech, job):
     jobs.reload()
     assigned = jobs.locator('a[href="/app/jobs/' + job + '"]')
     expect(assigned).to_be_visible()
+    issue = jobs.get_by_label("Reported fault", exact=True)
+    issue.fill("Panel rattles on startup")
     tabs = jobs.get_by_role("navigation", name="Job status")
     tabs.get_by_role("link", name="Closed", exact=True).click()
     expect(assigned).to_have_count(0)
@@ -854,6 +856,13 @@ def workspace_history(tech, job):
     jobs.go_back()
     expect(assigned).to_be_visible()
     expect(jobs.get_by_role("navigation", name="Workspace")).to_be_visible()
+    expect(issue).to_have_value("Panel rattles on startup")
+    jobs.go_forward()
+    expect(tabs.locator('[aria-current="page"]')).to_have_text("Closed")
+    expect(issue).to_have_value("Panel rattles on startup")
+    jobs.go_back()
+    expect(assigned).to_be_visible()
+    expect(issue).to_have_value("Panel rattles on startup")
     # Opening a login tab is not a sign-out. Preserve the report until
     # the server confirms that the browser no longer owns this session.
     tech.route("**/v1/me", lambda route: route.fulfill(status=503), times=1)

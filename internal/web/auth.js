@@ -1,8 +1,9 @@
 // HTMX otherwise keeps entire pages, including CSRF fields, in session
-// storage. Keep status filters in browser history and reload them on Back.
+// storage. On the jobs page only reload the list, so the unsent fault
+// outside it survives Back and Forward without being saved to disk.
 if (window.htmx) {
   htmx.config.historyCacheSize = 0
-  htmx.config.refreshOnHistoryMiss = true
+  htmx.config.refreshOnHistoryMiss = !document.querySelector('[hx-history-elt]')
 }
 
 function clearHistorySnapshot() {
@@ -17,6 +18,7 @@ function clearHistorySnapshot() {
 clearHistorySnapshot()
 document.addEventListener('htmx:pushedIntoHistory', clearHistorySnapshot)
 document.addEventListener('htmx:replacedInHistory', clearHistorySnapshot)
+document.addEventListener('htmx:historyRestore', clearHistorySnapshot)
 
 document.addEventListener('htmx:beforeSwap', (event) => {
   const { target, xhr } = event.detail

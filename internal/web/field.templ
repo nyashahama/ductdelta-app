@@ -43,7 +43,7 @@ templ jobWorkspace(page jobPageData, status, newID, csrf string) {
 }
 
 templ fieldJobList(page jobPageData, status, base string) {
-	<section id="jobs-list" aria-label="Jobs by status">
+	<section id="jobs-list" aria-label="Jobs by status" hx-history-elt>
 		if base == "/admin/jobs" {
 			<a class="primary-link" href="/admin/jobs/new">Create work order</a>
 			<form method="get" action="/admin/jobs">

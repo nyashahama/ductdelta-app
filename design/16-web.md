@@ -90,8 +90,9 @@ HTMX requests (`HX-Request: true`) receive targeted HTML fragments; direct brows
 loads receive the full shell layout. Keep job filters in the browser URL.
 Disable HTMX history snapshots on workspace pages and remove previous
 snapshots and paths from session storage, including on sign-in. On Back or
-Forward, fetch the page with the current session instead of restoring saved
-customer records or form tokens.
+Forward, fetch the job list with the current session. Keep the unsent
+fault in its original form outside the list, without saving a copy of
+the fault or form tokens in browser storage.
 
 Protected browser tabs recheck the cookie session on return, reconnection
 and a sign-in page notification from a peer tab. Compare the page's
