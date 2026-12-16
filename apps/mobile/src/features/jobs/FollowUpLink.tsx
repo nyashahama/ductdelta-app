@@ -6,8 +6,9 @@ import { useApi, useSignedIn } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { ListRow } from '@/ui';
+import { useWorkTime } from '@/ui/useWorkTime';
 
-import { planState, readPlan, results } from './followUp';
+import { planOverdue, planState, readPlan, results } from './followUp';
 
 export function useFollowUp(id: string, enabled = true) {
   const api = useApi();
@@ -31,6 +32,7 @@ export function FollowUpLink({ id }: { id: string }) {
   const { user } = useSignedIn();
   const { store } = useData();
   const focused = useIsFocused();
+  const { nearbyDates } = useWorkTime();
   const query = useFollowUp(id, focused);
   const draft = useQuery({
     queryKey: ['drafts', user.id, 'follow-up', id],
@@ -39,7 +41,11 @@ export function FollowUpLink({ id }: { id: string }) {
   });
   const checking = query.isPending || query.fetchStatus !== 'idle';
   const pending = online && !checking && !query.isError && query.data?.pending;
-  const current = pending ? `${results[pending.result]} · ${pending.owner_active ? pending.owner_name : 'Inactive owner'} · ${pending.update_by}` : '';
+  const late = pending && planOverdue(pending, nearbyDates().today);
+  const current = pending ? [
+    results[pending.result], pending.owner_active ? pending.owner_name : 'Inactive owner',
+    late ? 'Update overdue' : '', pending.update_by,
+  ].filter(Boolean).join(' · ') : '';
   const detail = draft.isError ? 'Couldn’t check the draft on this phone'
     : draft.isPending ? 'Checking for a draft…'
     : draft.data ? 'Continue your draft'

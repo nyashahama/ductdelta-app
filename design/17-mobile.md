@@ -2013,8 +2013,11 @@ that owner's commitment from any unsent edit, including for screen readers.
 Use the company calendar for Today and Tomorrow even if the phone is in
 another time zone. Accept eight digits in year, month, day order or a
 YYYY-MM-DD date. Keep incomplete input in the local draft and prevent
-submission of impossible dates. The server checks whether the date has
-already passed in company time.
+submission of impossible dates. Check for a past date in company time on
+the phone and on the server. A date is still valid today. Flag an overdue
+update on both the job and plan if either clock says the date has passed.
+Keep the old date and action for correction. Do not offer the customer
+message until an active owner and a current date are confirmed.
 
 Show the current owner and customer update first. While the phone checks
 the office plan, identify the check and keep any previous customer promise

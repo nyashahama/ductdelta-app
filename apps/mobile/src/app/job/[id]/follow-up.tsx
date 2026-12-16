@@ -9,7 +9,7 @@ import { JobSchema } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { CustomerUpdate } from '@/features/jobs/CustomerUpdate';
 import { useFollowUp } from '@/features/jobs/FollowUpLink';
-import { customerPlan, deletePlan, initialPlan, readPlan, results, savePlan, typedUpdateDate, validUpdateDate, type PlanDraft } from '@/features/jobs/followUp';
+import { customerPlan, deletePlan, initialPlan, planOverdue, readPlan, results, savePlan, typedUpdateDate, validUpdateDate, type PlanDraft } from '@/features/jobs/followUp';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useData } from '@/offline/DataProvider';
@@ -72,8 +72,10 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const showPlan = current && (stale || !editing);
   const owner = state?.owners.find(person => person.id === input.owner_id);
   const { today, tomorrow } = nearbyDates();
+  const overdue = current && planOverdue(current, today);
   const validDate = validUpdateDate(input.update_by);
-  const ready = input.result && input.summary.trim() && input.next_action.trim() && owner && validDate;
+  const pastDate = validDate && (input.update_by < today || (overdue && input.update_by <= current.update_by));
+  const ready = input.result && input.summary.trim() && input.next_action.trim() && owner && validDate && !pastDate;
 
   function edit(change: Partial<PlanDraft['input']>) {
     if (!form || locked || saving.current) return;
@@ -133,8 +135,9 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
         <SectionHeader title="Current plan" />
         <Text variant="headline">{results[current.result]} · {current.owner_name}</Text>
         {compare ? <Text accessibilityLiveRegion="polite">Your draft is below. Check this plan before replacing it.</Text> : null}
-        {current.owner_active ? <CustomerUpdate text={customerPlan(current)} /> : <>
-          <Banner tone="unverified">Inactive owner. Choose a new owner.</Banner>
+        {current.owner_active && !overdue ? <CustomerUpdate text={customerPlan(current)} /> : <>
+          {!current.owner_active && <Banner tone="unverified">Inactive owner. Choose a new owner.</Banner>}
+          {overdue && <Banner tone="unverified">Update overdue. Save a new date before sharing this plan.</Banner>}
           <Text selectable>{current.summary}{'\n'}{current.next_action} · {current.update_by}</Text>
         </>}
         {!draft ? <Button label="Edit follow-up" variant="ghost" disabled={busy} onPress={() => setEditing(true)} /> : null}
@@ -161,7 +164,8 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
           )) : !online ? <Text tone="secondary">Check the owner when connected.</Text> : null}
           <TextField label="Next customer update by" placeholder="YYYY-MM-DD" hint="Company time · enter 8 digits, year first"
             inputMode="numeric" value={input.update_by} maxLength={10} editable={!locked}
-            error={input.update_by.length === 10 && !validDate ? 'Enter a real date in YYYY-MM-DD format.' : null}
+            error={pastDate ? 'Choose today or a later date in company time.'
+              : input.update_by.length === 10 && !validDate ? 'Enter a real date in YYYY-MM-DD format.' : null}
             onChangeText={value => edit({ update_by: typedUpdateDate(value) })} />
           {!locked ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <Chip label="Today" accessibilityHint={today} selected={input.update_by === today} onPress={() => edit({ update_by: today })} />

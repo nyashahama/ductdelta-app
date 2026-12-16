@@ -13,6 +13,7 @@ const input = z.object({
 });
 const pending = input.extend({
   job_id: z.string(), owner_name: z.string(), owner_active: z.boolean(),
+  update_by: z.iso.date(), overdue: z.boolean().optional(),
   reference: z.string(), site: z.string(), serial: z.string(),
 });
 export const planState = z.object({
@@ -33,6 +34,12 @@ export function validUpdateDate(value: string) {
 
 export function typedUpdateDate(value: string) {
   return value.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+}
+
+// The office may know it is a later day than the phone. Conversely, a
+// screen can stay open across midnight or connect to an older server.
+export function planOverdue(plan: NonNullable<PlanState['pending']>, today: string) {
+  return plan.overdue === true || plan.update_by < today;
 }
 
 export function customerPlan(p: NonNullable<PlanState['pending']>) {

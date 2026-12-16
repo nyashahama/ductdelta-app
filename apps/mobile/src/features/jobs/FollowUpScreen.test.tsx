@@ -209,6 +209,38 @@ it('retries the same confirmed plan after a failed response, then removes its lo
   expect(mockPost.mock.calls[1][3]).toEqual({ ifMatch: 5, idempotencyKey: draft.key });
 });
 
+it.each([
+  { today: '2030-01-31', overdue: true },
+  { today: '2030-02-02', overdue: false },
+  { today: '2030-02-02', overdue: undefined },
+])('keeps the expired plan available for correction without offering a past promise ($today, $overdue)', async ({ today, overdue }) => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse(today + 'T12:00:00Z'));
+  try {
+    mockStore = await prepare(nodeDatabase());
+    await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+    mockPost.mockReset();
+    const pending = { ...draft.input, job_id: 'job', owner_name: 'Alex', owner_active: true, overdue };
+    mockGet.mockResolvedValue({ job: mockJob, pending, owners: [{ id: 'me', name: 'Alex' }] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const view = await render(<QueryClientProvider client={client}><FollowUpLink id="job" /></QueryClientProvider>);
+    await screen.findByRole('button', { name: /Update overdue.*2030-02-01/ });
+    await view.rerender(<QueryClientProvider client={client}><FollowUp /></QueryClientProvider>);
+    await screen.findByText(/Update overdue/);
+    expect(screen.getByText(/Order motor.*2030-02-01/)).toBeVisible();
+    expect(screen.queryByText(/We’ll update you by/)).toBeNull();
+    expect(screen.queryByText('Copy customer update')).toBeNull();
+    await fireEvent.press(screen.getByText('Edit follow-up'));
+    expect(screen.getByDisplayValue('Order motor')).toBeVisible();
+    expect(screen.getByDisplayValue('2030-02-01')).toBeVisible();
+    expect(screen.getByText('Choose today or a later date in company time.')).toBeVisible();
+    await fireEvent.changeText(screen.getByLabelText('Next customer update by'), '20300203');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save follow-up' })).toBeEnabled());
+    expect(mockPost).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it('keeps impossible customer dates in a draft and accepts a real date entered on a number pad', async () => {
   await openPlan(5);
   await screen.findByRole('button', { name: 'Save follow-up' });
