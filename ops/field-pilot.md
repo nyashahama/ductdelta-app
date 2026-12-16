@@ -82,7 +82,9 @@ the close date and any original resolution notes.
    report on the lead's account and record the time spent.
 5. In **Data exports** (`/admin/exports`), download the work orders CSV.
    Filter by **opening date** in company time. Split ranges over 50,000
-   orders. Reconcile the reference, job ID, unit, status, assignee,
+   orders. Exported times use the company offset for each event. Keep
+   the offset when comparing timestamps across clock changes.
+   Reconcile the reference, job ID, unit, status, assignee,
    follow-up or latest closed report, parts and service result. Check
    for missing and duplicate references before updating the dispatch
    system. Match a locally created job by its DuctDelta ID when there is

@@ -841,9 +841,11 @@ def first_company(browser, errors):
     expect(admin.locator("#manual-list")).to_contain_text("Workshop service · Revision B")
     expect(admin.locator("#manual-list")).not_to_contain_text(day["document_title"])
     capture(admin, "first-coverage")
-    first_import(admin, "jobs", "Work orders", ["WO-007", "UNIT-7", "2025-12-16", "", "Rattling panel", "", "casey@example.test"])
+    opened_day = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
+    first_import(admin, "jobs", "Work orders", ["WO-007", "UNIT-7", opened_day, "", "Rattling panel", "", "casey@example.test"])
     [opened] = export_jobs(admin)
     assert opened["external_ref"] == "WO-007" and opened["asset_external_ref"] == "UNIT-7"
+    assert opened["opened_at"] == opened_day + "T00:00:00+02:00", opened["opened_at"]
     field_web_plan(browser, admin, opened["job_id"])
     with tech.expect_response(re.compile(r"/v1/jobs\?.*view=day")) as assigned:
         tech.get_by_role("tab", name="Day").click()

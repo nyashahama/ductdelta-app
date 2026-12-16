@@ -48,15 +48,25 @@ func (s *TenantData) WriteWorkOrders(ctx context.Context, p auth.Principal, dst 
 		return err
 	}
 	count := 0
+	var zone *time.Location
 	err := s.repo.WorkOrders(ctx, p, from, through, requestID, func(row store.WorkOrderRow) error {
+		// Use the same company setting as the opening-date filter, even if
+		// the administrator changed it after this user signed in.
+		if zone == nil {
+			loc, err := time.LoadLocation(row.TimeZone)
+			if err != nil {
+				return err
+			}
+			zone = loc
+		}
 		count++
 		if count > maxCSVRows {
 			return &domain.ValidationError{Fields: []domain.FieldError{{Field: "from", Message: "More than 50,000 work orders. Choose a shorter date range."}}}
 		}
 		return writeSpreadsheetRow(writer, []string{
 			row.Reference, row.Asset, row.SiteRef, row.Site, row.Make, row.Model, row.Serial,
-			row.JobID, row.Source, row.Status, row.AssignedEmail, csvDate(&row.Opened), csvDate(row.Closed), row.Fault, row.HistoricalNotes,
-			strconv.Itoa(row.Reports), row.FixID, row.Cause, row.Action, row.Parts, row.Notes, row.Outcome, csvDate(row.Confirmed), row.ConfirmedBy,
+			row.JobID, row.Source, row.Status, row.AssignedEmail, csvDate(&row.Opened, zone), csvDate(row.Closed, zone), row.Fault, row.HistoricalNotes,
+			strconv.Itoa(row.Reports), row.FixID, row.Cause, row.Action, row.Parts, row.Notes, row.Outcome, csvDate(row.Confirmed, zone), row.ConfirmedBy,
 			row.VisitResult, row.VisitSummary, row.NextAction, row.FollowUpOwner, row.UpdateBy,
 			string(domain.ServiceResult(row.ServiceResult).ForHandoff(&row.Notes)),
 		})
@@ -68,9 +78,14 @@ func (s *TenantData) WriteWorkOrders(ctx context.Context, p auth.Principal, dst 
 	return writer.Error()
 }
 
-func csvDate(t *time.Time) string {
+func csvDate(t *time.Time, zone *time.Location) string {
 	if t == nil {
 		return ""
 	}
-	return t.UTC().Format(time.RFC3339Nano)
+	local := t.In(zone)
+	// RFC 3339 cannot represent the seconds in some historical offsets.
+	if _, offset := local.Zone(); offset%60 != 0 {
+		local = t.UTC()
+	}
+	return local.Format(time.RFC3339Nano)
 }

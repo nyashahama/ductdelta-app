@@ -406,6 +406,12 @@ func TestTenantDataHTTP(t *testing.T) {
 			indexed[item["external_ref"]] = item
 		}
 		open, closed := indexed["WO-7"], indexed["job-1"]
+		if open["opened_at"] != "2026-06-01T00:00:00+02:00" || open["closed_at"] != "" || open["confirmed_at"] != "" ||
+			closed["opened_at"] != "2023-06-01T00:00:00+02:00" || closed["closed_at"] != "2023-06-02T00:00:00+02:00" ||
+			!strings.HasSuffix(closed["confirmed_at"], "+02:00") {
+			t.Errorf("office export changed the imported calendar dates or zone: %q, %q, %q, %q",
+				open["opened_at"], closed["opened_at"], closed["closed_at"], closed["confirmed_at"])
+		}
 		if open["next_action"] != "Order test fan" || closed["next_action"] != "" || open["assigned_email"] != "field@example.test" || open["status"] != "open" || open["action"] != "" ||
 			closed["asset_external_ref"] != "asset-1" || closed["site"] != "First Site Updated" ||
 			closed["root_cause"] != "Synthetic cause" || closed["action"] != "Synthetic repair" ||

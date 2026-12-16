@@ -346,6 +346,11 @@ Administrators can download header-only templates under
 `GET /admin/exports/work-orders.csv` reconciles each work order by external
 reference and DuctDelta job ID. Optional `from` and `through` dates apply to the
 opening date in company time, inclusive. Downloads are private and audited.
+For both work order and service history comparison CSVs, write timestamps
+in the company's time zone with the RFC 3339 offset at that instant. This
+keeps dates aligned with the filter and distinguishes repeated hours during
+clock changes. Keep UTC for historical offsets that include seconds and
+cannot be represented exactly. Leave missing times blank.
 There is one row per job, including jobs without a diagnosis or linked unit.
 Current follow-ups include visit_result, visit_summary, next_action,
 follow_up_owner and customer_update_by. The archive also retains prior entries.

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"encoding/csv"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,52 @@ import (
 const visitsHeader = "visit_ref,external_ref,asset_external_ref,opened_at,closed_at,family,difficulty,eligible,return_of,relation\n"
 const sampleVisit = "V-1,A,U,2026-02-02T08:00:00Z,2026-02-02T10:00:00Z,Fan,routine,yes,,unknown\n"
 const sampleRepeat = "V-2,A,U,2026-02-03T15:00:00+02:00,,Fan,complex,no,V-1,same_fault\n"
+
+func TestVisitExportDistinguishesBothOccurrencesOfTheSameHour(t *testing.T) {
+	zone, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	visits, err := readVisits([]byte(visitsHeader +
+		"V-1,W,U,2026-11-01T05:30:00.542Z,2026-11-01T06:30:00.542Z,Fan,routine,yes,,unknown\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := VisitReport{
+		Now: time.Date(2026, 11, 2, 12, 0, 0, 0, zone), Until: time.Date(2026, 11, 2, 5, 0, 0, 0, time.UTC),
+		Rows: []ComparedVisit{{visitRow: visits[0]}},
+	}
+	var buf strings.Builder
+	if err := report.WriteCSV(&buf); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(buf.String())).ReadAll()
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("visit CSV: %v, %v", rows, err)
+	}
+	for name, want := range map[string]string{
+		"opened_at": "2026-11-01T01:30:00.542-04:00", "closed_at": "2026-11-01T01:30:00.542-05:00",
+		"history_cutoff_exclusive": "2026-11-02T00:00:00-05:00", "generated_at": "2026-11-02T12:00:00-05:00",
+	} {
+		if i := slices.Index(rows[0], name); i < 0 || rows[1][i] != want {
+			t.Errorf("%s should be %s in company time, got row %q", name, want, rows[1])
+		}
+	}
+}
+
+func TestHistoricalCSVTimePreservesTheInstant(t *testing.T) {
+	zone, err := time.LoadLocation("Africa/Monrovia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The local offset in 1970 had 30 seconds beyond the whole minutes.
+	original := time.Unix(0, 542000000)
+	stamp := csvDate(&original, zone)
+	got, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil || !got.Equal(original) {
+		t.Fatalf("CSV timestamp %q changed %v: %v", stamp, original, err)
+	}
+}
 
 func TestReadComparisonVisits(t *testing.T) {
 	// Accept reversed visit order, a UTF-8 BOM, embedded commas, missing
