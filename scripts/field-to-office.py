@@ -310,6 +310,26 @@ def complete_return(tech, dispatcher, job):
     return closed["fix_id"]
 
 
+def review_queue(dispatcher, fix):
+    dispatcher.goto(base + "/admin/fixes?reviewed=false")
+    dispatcher.get_by_label("Find a repair").fill("OPS-42")
+    dispatcher.get_by_role("button", name="Filter fixes").click()
+    row = dispatcher.locator("main li").filter(has=dispatcher.locator('a[href="/admin/fixes/' + fix + '"]'))
+    for label in ["Awaiting review", "Outcome pending", "OPS-42", "Alex Rivera", "AC2291047",
+                  "Check note recorded", "Guidance withheld"]:
+        expect(row).to_contain_text(label)
+    expect(row).not_to_contain_text("WRONG-884")
+    capture(dispatcher, "queue")
+    row.get_by_role("link", name="Display cable came loose").click()
+    dispatcher.get_by_label("Review note").fill("Read the manual and checked the return visit.")
+    dispatcher.get_by_role("button", name="Mark reviewed").click()
+    dispatcher.goto(base + "/admin/fixes?reviewed=true&outcome=pending&q=OPS-42")
+    expect(row).to_contain_text("Reviewed by")
+    expect(row).to_contain_text("Outcome pending")
+    capture(dispatcher, "reviewed")
+    print("Review state, guidance warning and outcome remain distinct", flush=True)
+
+
 def reopen(dispatcher, job, fix):
     dispatcher.goto(base + "/admin/jobs/" + job)
     dispatcher.locator("#reopen-reason").fill("The same display failed again")
@@ -342,6 +362,7 @@ with sync_playwright() as driver:
         answer(tech, lead, request)
         follow_up(tech, dispatcher, job)
         fix = complete_return(tech, dispatcher, job)
+        review_queue(dispatcher, fix)
         reopen(dispatcher, job, fix)
         assert not errors, errors
     finally:

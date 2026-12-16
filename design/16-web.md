@@ -127,7 +127,7 @@ and are omitted from navigation for Leads.
 | `GET /admin/help` | Lead+ | Personal inbox, oldest open requests first |
 | `GET /admin/help/{request}` | Named recipient | Review question, unit, reported fault and read-only visit history |
 | `POST /admin/help/{request}/respond` | Named recipient | Acknowledge or reply. Keep unsent text visible if the visit ended |
-| `GET /admin/fixes` | Lead+ | Review queue (filterable by `reviewed`, `outcome`) |
+| `GET /admin/fixes` | Lead+ | Search by work order, technician, reviewer, site, unit or cause. Filter review state and repair outcome separately. Put unanswered questions and withheld steps first, then returns, missing check notes, other unreviewed reports and finally reviewed repairs. Order each group newest first. A check note may explain why testing was impossible. A repeat visit alone does not establish a callback. |
 | `GET /admin/fixes/{id}` | Lead+ | Side-by-side fix record editor + full session transcript & citations |
 | `POST /admin/fixes/{id}` | Lead+ | Save edits (`If-Match` version in hidden field); 412 renders side-by-side diff |
 | `POST /admin/fixes/{id}/review` | Lead+ | Mark reviewed + optional outcome override (UC9) |

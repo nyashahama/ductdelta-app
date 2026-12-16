@@ -133,3 +133,18 @@ func validateFixHistory(fields []domain.FieldError, faultCodes []string, parts [
 func fixQuantity(value, max float64) bool {
 	return value >= 0 && value <= max && math.Abs(value*100-math.Round(value*100)) < 0.00001
 }
+
+func (f *Field) ReviewQueue(ctx context.Context, actor auth.Principal, filter domain.ReviewFilter) ([]domain.ReviewItem, error) {
+	if err := requireFieldLead(actor); err != nil {
+		return nil, err
+	}
+	if filter.Limit < 1 || filter.Limit > 101 || filter.Outcome != "" && !validOutcome(filter.Outcome, true) ||
+		!optionalFieldText(&filter.Search, equipmentSearchLimit) {
+		return nil, domain.ErrBadRequest
+	}
+	if c := filter.After; c != (domain.ReviewCursor{}) &&
+		(c.ID.IsZero() || c.ConfirmedAt.IsZero() || c.Priority < 0 || c.Priority > 4) {
+		return nil, domain.ErrBadRequest
+	}
+	return f.repo.ReviewQueue(ctx, actor, filter)
+}

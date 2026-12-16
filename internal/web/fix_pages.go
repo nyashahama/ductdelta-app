@@ -277,18 +277,53 @@ func (h fieldHandlers) reviewFixPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h fieldHandlers) adminFixesPage(w http.ResponseWriter, r *http.Request) {
-	items, err := h.fixList(r)
+	if err := requireBackOffice(r); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	limit, err := fieldPageLimit(r)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
+	query := r.URL.Query()
+	filter := domain.ReviewFilter{Search: query.Get("q"), Outcome: domain.Outcome(query.Get("outcome")), Limit: limit + 1}
+	if value := query.Get("reviewed"); value != "" {
+		reviewed, err := strconv.ParseBool(value)
+		if err != nil {
+			WriteProblem(w, r, domain.ErrBadRequest)
+			return
+		}
+		filter.Reviewed = &reviewed
+	}
+	if err := readFieldCursor(query.Get("cursor"), &filter.After); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	rows, err := h.service.ReviewQueue(r.Context(), fieldActor(r), filter)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	items := fieldPagedItems(rows, limit, func(item domain.ReviewItem) any { return item.ReviewCursor })
 	csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Fix reviews", csrf, true, reviewFixList(items, r.URL.Query())))
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Fix reviews", csrf, true, reviewFixList(items, query)))
+}
+
+func reviewAge(days int) string {
+	switch days {
+	case 0:
+		return "Today"
+	case 1:
+		return "Yesterday"
+	default:
+		return strconv.Itoa(days) + " days ago"
+	}
 }
 
 func nextFixPage(query url.Values, cursor string) string {
 	next := url.Values{"cursor": {cursor}}
-	for _, field := range []string{"reviewed", "outcome", "limit"} {
+	for _, field := range []string{"reviewed", "outcome", "limit", "q"} {
 		if value := query.Get(field); value != "" {
 			next.Set(field, value)
 		}

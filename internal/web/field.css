@@ -81,3 +81,16 @@ form label:has(input:not([type="checkbox"])), form label:has(textarea), form lab
   .menu-links { padding: .5rem; }
   .menu-links a { padding-inline: .25rem; }
 }
+.review-filters { max-width: none; align-items: end; margin-top: 1rem; gap: .75rem; }
+.review-filters label { display: grid; gap: .375rem; min-width: 0; }
+.review-filters input, .review-filters select { background: white; min-width: 0; font-weight: 400; }
+.review-status { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; color: #435066; font-size: .9375rem; }
+.review-status time { margin-left: auto; }
+.review-status strong, .review-status .waiting { color: #7c3905; }
+.review-status .waiting { background: #fff0d8; }
+.review-list li { padding-block: 1.25rem; }
+.review-list li a { font-size: 1.125rem; }
+.review-list p { margin-top: 0; }
+@media (min-width: 50rem) {
+  .review-filters { grid-template-columns: minmax(0, 2fr) minmax(11rem, 1fr) minmax(10rem, 1fr) auto; }
+}

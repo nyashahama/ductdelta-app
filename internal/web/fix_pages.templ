@@ -165,34 +165,83 @@ templ staleFix(submitted fixFormData, current domain.ConfirmedFix) {
 	<a href={ templ.SafeURL(submitted.Target) }>Open current record</a>
 }
 
-templ reviewFixList(page fieldItems[domain.ConfirmedFix], query url.Values) {
-	<form method="get" action="/admin/fixes">
-		<label for="review-state">Review status</label>
-		<select id="review-state" name="reviewed">
-			<option value="">All reviews</option>
-			<option value="false" selected?={ query.Get("reviewed") == "false" }>Not reviewed</option>
-			<option value="true" selected?={ query.Get("reviewed") == "true" }>Reviewed</option>
-		</select>
-		<label for="fix-outcome">Outcome</label>
-		<select id="fix-outcome" name="outcome">
-			<option value="">All outcomes</option>
-			for _, value := range []string{"pending", "held", "callback", "unknown"} {
-				<option value={ value } selected?={ query.Get("outcome") == value }>{ value }</option>
-			}
-		</select>
+templ reviewFixList(page fieldItems[domain.ReviewItem], query url.Values) {
+	<p>Unanswered questions and withheld guidance come first, then repeat visits and missing checks.</p>
+	<form class="review-filters" method="get" action="/admin/fixes">
+		<label for="review-search">
+			Find a repair
+			<input id="review-search" name="q" type="search" placeholder="Work order, person, site, unit or cause" maxlength="201" value={ query.Get("q") }/>
+		</label>
+		<label for="review-state">
+			Review status
+			<select id="review-state" name="reviewed">
+				<option value="">All reviews</option>
+				<option value="false" selected?={ query.Get("reviewed") == "false" }>Awaiting review</option>
+				<option value="true" selected?={ query.Get("reviewed") == "true" }>Reviewed</option>
+			</select>
+		</label>
+		<label for="fix-outcome">
+			Outcome
+			<select id="fix-outcome" name="outcome">
+				<option value="">All outcomes</option>
+				for _, value := range []string{"pending", "held", "callback", "unknown"} {
+					<option value={ value } selected?={ query.Get("outcome") == value }>{ value }</option>
+				}
+			</select>
+		</label>
 		<button type="submit">Filter fixes</button>
 	</form>
-	<ul class="records">
+	<ul class="records review-list">
 		for _, fix := range page.Items {
 			<li>
-				<a href={ templ.SafeURL("/admin/fixes/" + fix.ID.String()) }>{ fix.RootCause }</a>
+				<div class="review-status">
+					if fix.Reviewed {
+						<span class="tag">Reviewed by { fix.Reviewer }</span>
+					} else {
+						<span class="tag waiting">Awaiting review</span>
+					}
+					<span>Outcome { string(fix.Outcome) }</span>
+					if fix.Source == domain.OutcomeLead {
+						<span>Lead decision</span>
+					} else if fix.Source == domain.OutcomeLabeller {
+						<span>Automatic check</span>
+					}
+					<time datetime={ fix.ConfirmedAt.Format(time.RFC3339) }>{ reviewAge(fix.AgeDays) }</time>
+				</div>
+				<a href={ templ.SafeURL("/admin/fixes/" + fix.ID.String()) }>{ fix.Cause }</a>
+				<p>{ fix.Technician } · { fix.Site } · { fix.Unit }
+					if fix.Serial != "" {
+						<span> · { fix.Serial }</span>
+					}
+					if fix.Reference != "" {
+						<span> · { fix.Reference }</span>
+					}
+				</p>
 				<p>{ fix.Action }</p>
-				<p>{ string(fix.Outcome) }</p>
+				<div class="review-status">
+					if fix.Unanswered {
+						<strong>Lead question ended without a reply</strong>
+					}
+					if fix.Withheld {
+						<strong>Guidance withheld</strong>
+					}
+					if fix.Repeat {
+						<strong>Repeat visit or reopening</strong>
+					}
+					if fix.CheckNote {
+						<span>Check note recorded</span>
+					} else {
+						<strong>No check note found</strong>
+					}
+				</div>
 			</li>
 		}
 	</ul>
 	if len(page.Items) == 0 {
 		<p>No matching fixes.</p>
+		if query.Get("q") != "" || query.Get("reviewed") != "" || query.Get("outcome") != "" {
+			<a href="/admin/fixes">Clear filters</a>
+		}
 	}
 	if page.NextCursor != nil {
 		<a href={ templ.SafeURL(nextFixPage(query, *page.NextCursor)) }>More fixes</a>
