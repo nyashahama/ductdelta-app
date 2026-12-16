@@ -48,10 +48,16 @@ templ customerUpdate(text string) {
 	<p role="status" data-copy-status></p>
 }
 
-templ followUpForm(state domain.FollowUpState, input domain.FollowUpInput, csrf string) {
-	<a href="/admin/follow-ups">All follow-ups</a>
+templ followUpForm(state domain.FollowUpState, form planForm) {
+	{{ input := form.Input }}
+	if form.Problem!="" {
+		<p role="alert">Changes not saved. { form.Problem }</p>
+	}
+	if form.Office {
+		<a href="/admin/follow-ups">All follow-ups</a>
+	}
 	<p>
-		<a href={ templ.SafeURL("/admin/jobs/" + state.Job.ID.String()) }>
+		<a href={ templ.SafeURL(form.JobURL) }>
 			View job
 			if state.Job.ExternalRef!=nil {
 				{ *state.Job.ExternalRef }
@@ -63,20 +69,27 @@ templ followUpForm(state domain.FollowUpState, input domain.FollowUpInput, csrf 
 		</a>
 	</p>
 	if state.Pending!=nil {
+		<h2>Current plan</h2>
 		if state.Pending.Reference != "" && followUpEquipment(*state.Pending) != "" {
 			<p>{ followUpEquipment(*state.Pending) }</p>
 		}
-		<p>{ state.Pending.OwnerName } · Update by { input.UpdateBy }</p>
+		<p>{ state.Pending.OwnerName } · Update by { state.Pending.UpdateBy }</p>
 		if !state.Pending.OwnerActive {
 			<p role="alert">Inactive owner · choose a new owner before sharing an update.</p>
+			<p>{ state.Pending.Summary }</p>
+			<p>Next · { state.Pending.NextAction }</p>
 		} else {
-			@customerUpdate(followUpLabel(input.Result) + ". " + input.Summary + "\nNext step: " + input.NextAction + "\nWe’ll update you by " + input.UpdateBy + ".")
+			@customerUpdate(followUpLabel(state.Pending.Result) + ". " + state.Pending.Summary + "\nNext step: " + state.Pending.NextAction + "\nWe’ll update you by " + state.Pending.UpdateBy + ".")
 		}
 	}
-	<h2>Plan the next step</h2>
+	if form.Problem!="" {
+		<h2>Your unsaved changes</h2>
+	} else {
+		<h2>Plan the next step</h2>
+	}
 	<p>This keeps the job open. Use plain language for the customer.</p>
 	<form method="post">
-		<input type="hidden" name="_csrf" value={ csrf }/>
+		<input type="hidden" name="_csrf" value={ form.CSRF }/>
 		<input type="hidden" name="version" value={ strconv.Itoa(state.Job.Version) }/>
 		<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
 		<label for="result">Visit result</label>

@@ -94,6 +94,7 @@ loads receive the full shell layout.
 | `GET /app/jobs` | Today's & open assigned jobs list | Filter tabs (`open`, `closed`, `cancelled`) swap `#jobs-list` |
 | `POST /app/jobs` | Create new job | Redirect `303` to `/app/jobs/{id}` |
 | `GET /app/jobs/{id}` | Job detail: asset card, manual chip, primary CTA | Shows Identify → Start/Resume diagnosis → Close-out |
+| `GET, POST /app/jobs/{id}/follow-up` | The assigned technician can view or save an unfinished visit | Stay on the work order. Offer the same action from repair forms in a separate tab so unsubmitted repair details stay on the original page |
 | `POST /app/jobs/{id}/cancel` | Cancel empty job (UC13) | Redirect `303` to `/app/jobs` |
 | `GET /app/jobs/{id}/identify` | Upload/camera nameplate photo + confirm asset form (UC4) | Direct R2 PUT via `app.js` → `POST /v1/assets/identify` → pre-filled form |
 | `POST /app/jobs/{id}/asset` | Confirm new asset or link existing asset | Redirect `303` to `/app/jobs/{id}` |
@@ -132,6 +133,8 @@ and are omitted from navigation for Leads.
 |---|---|---|
 | `GET /admin` | Lead+ | Show unanswered active questions for this recipient, company follow-ups due by today in the company time zone, unreviewed repairs, open jobs and units with manual gaps. Offer setup first when there are no units. Only admins see team access, import and export tools |
 | `GET /admin/help` | Lead+ | Personal inbox, oldest open requests first |
+| `GET /admin/follow-ups` | Lead+ | Open work with a next customer update, earliest date first |
+| `GET, POST /admin/follow-ups/{id}` | Lead+ | Check the current plan for an assigned open job, record the next action, owner and customer update date |
 | `GET /admin/help/{request}` | Named recipient | Review question, unit, reported fault and read-only visit history |
 | `POST /admin/help/{request}/respond` | Named recipient | Acknowledge or reply. Keep unsent text visible if the visit ended |
 | `GET /admin/fixes` | Lead+ | Search by work order, technician, reviewer, site, unit or cause. Filter review state and repair outcome separately. Put unanswered questions and withheld steps first, then returns, missing check notes, other unreviewed reports and finally reviewed repairs. Order each group newest first. A check note may explain why testing was impossible. A repeat visit alone does not establish a callback. |
@@ -171,6 +174,15 @@ a reference, fault and active technician. The technician's Day queue uses the
 existing job assignment. `/admin/jobs/{id}/assign` changes the technician on an
 untouched open job. Submit the displayed version and replay key. A stale form
 shows the latest assignment. Work already started stays with its technician.
+
+### Unfinished visits
+
+Both workspaces check job access and the permitted owners on the server.
+Require the current job version, a retry key and a CSRF token on save.
+If the update date is invalid or another user changed the job, recheck
+access. Show the rejected entries separately from the current saved plan.
+The customer preview and copy action use only the saved plan with an active
+owner. Saving a plan never submits a repair or closes the order.
 
 ### Company setup
 

@@ -14,12 +14,19 @@ import (
 
 type fixFormData struct {
 	Target, CSRF, Key string
+	FollowUpJob       domain.JobID
 	Fix               domain.FixInput
 	Version           int
 	Existing          bool
 	Message           string
 	Verification      string
 	Suggestions       []domain.SuggestedPart
+}
+
+func (data *fixFormData) allowFollowUp(job domain.JobRecord) {
+	if job.AssignedTo != nil && (job.Status == domain.JobOpen || job.Status == domain.JobInProgress) {
+		data.FollowUpJob = job.ID
+	}
 }
 
 func (h fieldHandlers) closeJobPage(w http.ResponseWriter, r *http.Request) {
@@ -33,6 +40,7 @@ func (h fieldHandlers) closeJobPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := h.newFixForm(r, "/app/jobs/"+job.ID.String()+"/close")
+	data.allowFollowUp(job)
 	data.Fix.Symptom = textValue(job.ReportedFault)
 	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Close without diagnosis", data.CSRF, requireBackOffice(r) == nil, fixForm(data)))
 }
@@ -77,13 +85,21 @@ func (h fieldHandlers) submitFixForm(w http.ResponseWriter, r *http.Request, clo
 		close.Key, err = fieldKey(data.Key)
 	}
 	if err == nil {
-		record, _, err := h.service.CloseFix(r.Context(), fieldActor(r), close, requestID(r.Context()))
+		var record domain.ConfirmedFix
+		record, _, err = h.service.CloseFix(r.Context(), fieldActor(r), close, requestID(r.Context()))
 		if err == nil {
 			webIdentityRedirect(w, r, "/app/fix-records/"+record.ID.String())
 			return
 		}
-		h.renderCloseFailure(w, r, data, title, err)
-		return
+	}
+	if errors.Is(err, domain.ErrValidation) {
+		if !close.SessionID.IsZero() {
+			if visit, readErr := h.sessionByPath(r); readErr == nil && !visit.ReadOnly {
+				data.FollowUpJob = visit.JobID
+			}
+		} else if job, readErr := h.jobByPath(r); readErr == nil {
+			data.allowFollowUp(job)
+		}
 	}
 	h.renderCloseFailure(w, r, data, title, err)
 }

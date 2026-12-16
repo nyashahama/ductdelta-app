@@ -39,7 +39,10 @@ templ fixForm(data fixFormData) {
 		if data.Existing {
 			<p>Check the result against the service notes. If you change the report without confirming a result, the customer update will omit it.</p>
 		} else {
-			<p>If work remains, keep this order open and save a follow-up from the job.</p>
+			<p>If work remains, keep the job open. Closing ends any active follow-up.</p>
+			if !data.FollowUpJob.IsZero() {
+				<p><a href={ templ.SafeURL(fieldPlanPath(data.FollowUpJob)) } target="_blank" rel="noopener">Plan a follow-up</a> in a new tab. This report stays here.</p>
+			}
 		}
 		if !data.Existing {
 			<label for="fix-verification">Verification — test result or why you could not verify the repair</label>

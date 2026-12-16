@@ -585,6 +585,53 @@ def first_report(tech, job):
     capture(tech, "first-report-sent")
 
 
+def field_web_plan(browser, admin, job):
+    tech = office(browser, "casey@example.test")
+    tech.set_viewport_size({"width": 320, "height": 568})
+    url = base + "/app/jobs/" + job
+    office_url = base + "/admin/follow-ups/" + job
+    assert tech.request.get(office_url).status == 403
+    assert tech.request.get(base + "/app/jobs/" + day["diagnose_job"] + "/follow-up").status == 404
+    tech.goto(url)
+    expect(tech.get_by_role("link", name="Visit follow-up")).to_have_attribute("href", "/app/jobs/" + job + "/follow-up")
+    tech.get_by_role("link", name="Close without diagnosis").click()
+    tech.locator("#fix-action").fill("My unsubmitted report")
+    with tech.context.expect_page() as opened:
+        tech.get_by_role("link", name="Plan a follow-up").click()
+    plan = opened.value
+    plan.set_viewport_size({"width": 320, "height": 568})
+    expect(plan).to_have_url(url + "/follow-up")
+    expect(plan.get_by_role("link", name="All follow-ups")).to_have_count(0)
+    assert plan.request.post(plan.url, form={"_csrf": "invalid"}).status == 403
+    admin.goto(office_url)
+    due = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
+    for page, message, date in [(admin, "Old office draft", due), (plan, "Waiting to test", "2000-01-01")]:
+        page.locator("#result").select_option("unable_to_verify")
+        page.locator("#summary").fill(message)
+        page.locator("#next-action").fill("Arrange access")
+        page.locator("#update-by").fill(date)
+    save = plan.get_by_role("button", name="Save follow-up")
+    save.click()
+    expect(plan.get_by_role("alert")).to_contain_text("Choose today or a later date")
+    expect(plan.locator("#summary")).to_have_value("Waiting to test")
+    expect(plan.locator("#customer-summary")).to_have_count(0)
+    plan.locator("#update-by").fill(due)
+    save.click()
+    expect(plan.locator("#customer-summary")).to_contain_text("Waiting to test")
+    expect(plan.locator("#customer-summary")).not_to_contain_text("My unsubmitted report")
+    assert plan.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    capture(plan, "first-web-plan")
+    admin.get_by_role("button", name="Save follow-up").click()
+    expect(admin.get_by_role("alert")).to_contain_text("job changed")
+    expect(admin.locator("#summary")).to_have_value("Old office draft")
+    expect(admin.locator("#customer-summary")).to_have_text(plan.locator("#customer-summary").inner_text())
+    capture(admin, "first-plan-conflict")
+    plan.close()
+    expect(tech.locator("#fix-action")).to_have_value("My unsubmitted report")
+    tech.context.close()
+    print("Technician web plan, invalid date recovery and stale office draft passed", flush=True)
+
+
 def first_company(browser, errors):
     admin = office(browser, "first@example.test")
     admin.on("pageerror", lambda err: errors.append(str(err)))
@@ -654,6 +701,7 @@ def first_company(browser, errors):
     first_import(admin, "jobs", "Work orders", ["WO-007", "UNIT-7", "2025-12-16", "", "Rattling panel", "", "casey@example.test"])
     [opened] = export_jobs(admin)
     assert opened["external_ref"] == "WO-007" and opened["asset_external_ref"] == "UNIT-7"
+    field_web_plan(browser, admin, opened["job_id"])
     with tech.expect_response(re.compile(r"/v1/jobs\?.*view=day")) as assigned:
         tech.get_by_role("tab", name="Day").click()
     assert assigned.value.ok
@@ -685,8 +733,10 @@ with sync_playwright() as driver:
         fix = complete_return(tech, dispatcher, job)
         review_queue(dispatcher, fix, tech)
         report = reopen(dispatcher, job, fix)
-        compare_visits(dispatcher, job, report)
         first_company(browser, errors)
+        # Run the retrospective after both companies have closed their jobs.
+        # The second company's work must not appear in the comparison.
+        compare_visits(dispatcher, job, report)
         assert not errors, errors
     finally:
         if errors:

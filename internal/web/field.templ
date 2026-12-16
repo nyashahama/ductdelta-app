@@ -128,6 +128,8 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 				<a href={ templ.SafeURL("/admin/follow-ups/" + job.ID.String()) }>Visit follow-up</a>
 			}
 		</div>
+	} else if job.AssignedTo != nil && (job.Status==domain.JobOpen || job.Status==domain.JobInProgress) {
+		<a href={ templ.SafeURL(fieldPlanPath(job.ID)) }>Visit follow-up</a>
 	}
 	<p>Opened <time datetime={ job.OpenedAt.UTC().Format(time.RFC3339) }>{ companyTime(ctx, job.OpenedAt).Format("2 Jan 2006") }</time></p>
 	if job.AssetID == nil {

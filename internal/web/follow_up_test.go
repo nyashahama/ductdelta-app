@@ -52,6 +52,7 @@ func TestFollowUpPages(t *testing.T) {
 	RegisterField(mux, app.NewField(f), creds)
 	list := "/admin/follow-ups"
 	page := list + "/" + job.String()
+	field := "/app/jobs/" + job.String() + "/follow-up"
 	api := "/v1/jobs/" + job.String() + "/follow-up"
 	for _, tc := range []struct {
 		path, body, match string
@@ -60,6 +61,8 @@ func TestFollowUpPages(t *testing.T) {
 	}{
 		{list, "", "", auth.Tech, 403}, {page, "", "", auth.Tech, 403}, {list, "", "Inactive owner", auth.Lead, 200},
 		{page, "", "Copy customer update", auth.Lead, 200}, {api, "", "Check stock", auth.Tech, 200},
+		{field, "", "Copy customer update", auth.Tech, 200},
+		{field, "version=1&idempotency_key=" + newFieldKey() + "&result=temporary&summary=Running&next_action=Call&update_by=2030-02-01&owner_id=" + user.String(), "", auth.Tech, 303},
 		{api, `{"result":"temporary","summary":"Running","next_action":"Call","update_by":"2030-02-01","owner_id":"` + user.String() + `"}`, "", auth.Tech, 200},
 		{page, "version=1&idempotency_key=" + newFieldKey() + "&result=temporary&summary=Running&next_action=Call&update_by=2030-02-01&owner_id=" + user.String(), "", auth.Lead, 303},
 	} {
@@ -80,6 +83,9 @@ func TestFollowUpPages(t *testing.T) {
 		reply := httptest.NewRecorder()
 		f.saved = domain.FollowUpInput{}
 		mux.ServeHTTP(reply, r)
+		if tc.path == field && (strings.Contains(reply.Body.String(), "/admin/") || tc.status == 303 && reply.Header().Get("Location") != field) {
+			t.Errorf("technician sent to wrong workspace, location %s", reply.Header().Get("Location"))
+		}
 		if reply.Code != tc.status || !strings.Contains(reply.Body.String(), tc.match) || tc.body != "" && f.saved.NextAction != "Call" {
 			t.Errorf("%s %s returned %d, missing %q or action", method, tc.path, reply.Code, tc.match)
 		}
@@ -95,5 +101,42 @@ func TestFollowUpIdentity(t *testing.T) {
 	}
 	if !strings.Contains(page.String(), "North plant · S/N SN-412") || strings.Contains(page.String(), ">"+id.String()+" ") {
 		t.Fatal("expected site and serial instead of internal job number")
+	}
+}
+
+func (f *followWeb) GetJob(context.Context, auth.Principal, domain.JobID) (domain.JobRecord, error) {
+	return f.state.Job, nil
+}
+
+func TestPlanFromUnverifiedReport(t *testing.T) {
+	tenant, _ := domain.ParseTenantID(newFieldKey())
+	user, _ := domain.ParseUserID(newFieldKey())
+	job, _ := domain.ParseJobID(newFieldKey())
+	asset, _ := domain.ParseAssetID(newFieldKey())
+	creds, _ := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	mux := http.NewServeMux()
+	f := &followWeb{state: domain.FollowUpState{Job: domain.JobRecord{ID: job, AssetID: &asset, AssignedTo: &user, Status: domain.JobOpen, Version: 1}}}
+	RegisterField(mux, app.NewField(f), creds)
+	for _, tc := range []struct {
+		method   string
+		status   int
+		assigned bool
+	}{
+		{"GET", 200, true}, {"POST", 422, true}, {"GET", 200, false}, {"POST", 422, false},
+	} {
+		if !tc.assigned {
+			f.state.Job.AssignedTo = nil
+		}
+		raw := "fix_id=" + newFieldKey() + "&service_result=unverified&verification=+&action=Checked"
+		r := httptest.NewRequest(tc.method, "/app/jobs/"+job.String()+"/close", strings.NewReader(raw))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		actor := auth.Principal{TenantID: tenant, UserID: user, Role: auth.Tech}
+		r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{Principal: actor}))
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, r)
+		link := strings.Contains(out.Body.String(), `href="/app/jobs/`+job.String()+`/follow-up"`)
+		if out.Code != tc.status || link != tc.assigned || (tc.status == 422 && !strings.Contains(out.Body.String(), "Checked")) {
+			t.Errorf("%s assigned=%v gave %d link=%v", tc.method, tc.assigned, out.Code, link)
+		}
 	}
 }

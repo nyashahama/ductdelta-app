@@ -317,6 +317,7 @@ func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	form := h.newFixForm(r, "/app/sessions/"+data.ID.String()+"/close")
+	form.FollowUpJob = data.JobID
 	if data.State.Symptom != nil {
 		form.Fix.Symptom = data.State.Symptom.Text
 	}
