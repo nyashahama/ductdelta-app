@@ -122,8 +122,13 @@ vectors even when older projections still exist. [0.8.7 full cosine](https://git
   - Max **4 pages** per `read_pages` call; max **6 page images** loaded across a single
     step generation (`include_images` defaults to `true` only for `wiring` pages and `false`
     for pure text pages unless explicitly requested by the model).
-  - Tool result truncation: page text capped at 8,000 chars per page; prior fix list capped
-    at 10 records; asset history capped at 15 jobs.
+  - Return at most 8,000 characters per page, 10 prior fixes and 15 jobs in
+    asset history. Limit each prior cause to 500 characters and each symptom,
+    action and reported fault to 1,000. Read one extra character. If the
+    original is longer, keep only the text through the last sentence ending
+    followed by whitespace within that read. A period inside a part number
+    does not end a sentence. A field with no complete sentence can be empty.
+    Preserve the original record and the page warnings.
 
 Before calling the provider, the step engine holds a tenant-scoped generation
 slot and reserves the call's maximum cost against the tenant-local daily

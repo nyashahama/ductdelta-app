@@ -133,8 +133,10 @@ being stored or streamed:
 2. **Citation verification.** Every cited source must be available to this
    company and applicable to the identified unit on this turn. The claim must
    be an exact, complete sentence or adjacent sentences from that source, up
-   to 300 characters. Normalize whitespace only. Use the server label and
-   disregard model-supplied verification.
+   to 300 characters. Normalize whitespace only. A retrieval limit is never
+   a sentence boundary. Drop the unfinished sentence from the tool response
+   and the evidence check, including a cut through a part number, its suffix
+   or a condition. Use the server label and disregard model-supplied verification.
 3. **Evidence gate.** Require citations for tests, inspections and conclusions.
    Only an observation question can be uncited. An invalid citation invalidates
    the whole proposal. Every suggested part number must occur as a complete

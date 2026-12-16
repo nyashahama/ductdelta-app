@@ -6,6 +6,23 @@ import (
 	"unicode/utf8"
 )
 
+// EvidenceExcerpt preserves a whole field that fits. For a longer field, the
+// caller supplies at least one extra rune so a cut through an identifier or
+// a condition cannot pass for the end of a quote.
+func EvidenceExcerpt(text string, limit int) string {
+	complete, count := 0, 0
+	for i, r := range text {
+		if i > 0 && sentenceEnd(text[i-1]) && unicode.IsSpace(r) {
+			complete = i
+		}
+		if count == limit {
+			return text[:complete]
+		}
+		count++
+	}
+	return text
+}
+
 // quotePresent matches complete source sentences. A substring can silently
 // drop "do not", a test condition, or a qualification at the end of a line.
 // Normalize PDF line wrapping but keep case, punctuation and units intact.
