@@ -235,18 +235,36 @@ templ fieldTranscript(data fieldSessionData, canCorrect bool) {
 		<ul class="records">
 			for _, event := range diagnosisHistory(data.Events) {
 				<li>
+					if event.Card != nil {
+						for _, warning := range event.Card.Safety {
+							<p><strong>{ warning }</strong></p>
+						}
+					}
 					<strong>{ event.Title }</strong>
+					if event.Replaced {
+						<span class="status">Replaced</span>
+					}
 					if event.Text != "" {
-						<p>{ event.Text }</p>
+						if event.Replaced {
+							<p><s>{ event.Text }</s></p>
+						} else {
+							<p>{ event.Text }</p>
+						}
+					}
+					for index := range event.PhotoCount {
+						<a href={ templ.SafeURL("/v1/sessions/" + data.ID.String() + "/events/" + event.Event.ID.String() + "/photos/" + strconv.Itoa(index + 1)) }>
+							Open photo { strconv.Itoa(index + 1) }
+						</a>
 					}
 					if event.Card != nil {
 						@fieldCitations(event.Card.Citations)
 					}
-					if canCorrect && data.State.Status == domain.SessionActive && (event.Reading != nil || event.Answer != nil) {
+					if canCorrect && !event.Replaced && data.State.Status == domain.SessionActive && (event.Reading != nil || event.Answer != nil) {
 						<details>
 							<summary>Correct this result</summary>
 							<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") } hx-post={ "/app/sessions/" + data.ID.String() + "/events" } hx-target="#diagnosis" hx-swap="outerHTML">
-								<input type="hidden" name="corrects_seq" value={ strconv.FormatInt(event.Event.Seq, 10) }/>
+								<input type="hidden" name="corrects_seq" value={ strconv.FormatInt(event.OriginalSeq, 10) }/>
+								<input type="hidden" name="expected_result_id" value={ event.Event.ID.String() }/>
 								if event.Reading != nil {
 									@diagnosisEventFields(data, "correction", event.Reading.ForCardSeq)
 									<input type="hidden" name="replacement" value="reading"/>

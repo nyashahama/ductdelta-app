@@ -108,6 +108,12 @@ loads receive the full shell layout.
 | `GET /app/library/pages/{id}` | Citation & page viewer (high-res image + text + warnings) | Pinch-zoomable page view |
 | `GET /app/me` | Signed-in devices list, sign out device (UC19), sign out | `POST /app/me/sessions/{id}/revoke` swaps device row |
 
+In diagnosis history, mark earlier results as replaced and keep all values in
+order. Only the current answer or reading has a correction form. Submit its
+event ID with the original sequence to reject stale forms. Show transcripts,
+captions and numbered photo links through the private visit endpoint. Keep
+storage keys out of the page. Office transcripts are read-only.
+
 ## 4. Back-office routes (`/admin/*`, Lead & Admin)
 
 All `/admin/*` routes require `Lead` or `Admin`; Admin-only routes return `403` for Leads

@@ -165,12 +165,16 @@ func buildDiagnosisEvent(r *http.Request) (domain.EventKind, any, error) {
 		if err != nil || corrected < 1 {
 			return "", nil, domain.ErrBadRequest
 		}
+		current, err := domain.ParseEventID(form.Get("expected_result_id"))
+		if err != nil {
+			return "", nil, err
+		}
 		replacement, err := fieldReadingOrAnswer(r, domain.EventKind(form.Get("replacement")), card)
 		if err != nil {
 			return "", nil, err
 		}
 		raw, err := json.Marshal(replacement)
-		return kind, domain.CorrectionPayload{PayloadVersion: version, CorrectsSeq: corrected, Replacement: raw}, err
+		return kind, domain.CorrectionInput{PayloadVersion: version, CorrectsSeq: &corrected, ExpectedResultID: &current, Replacement: raw}, err
 	}
 	return "", nil, domain.ErrInvalidTransition
 }
@@ -338,16 +342,37 @@ func diagnosisLabel(kind domain.EventKind) string {
 }
 
 type diagnosisHistoryEntry struct {
-	Title   string
-	Text    string
-	Event   domain.Event
-	Reading *domain.ReadingPayload
-	Answer  *domain.AnswerPayload
-	Card    *domain.StepCard
+	Title       string
+	Text        string
+	Event       domain.Event
+	Reading     *domain.ReadingPayload
+	Answer      *domain.AnswerPayload
+	Card        *domain.StepCard
+	PhotoCount  int
+	OriginalSeq int64
+	Replaced    bool
+}
+
+func (item *diagnosisHistoryEntry) result(kind domain.EventKind, raw json.RawMessage) {
+	switch kind {
+	case domain.EventReading:
+		var payload domain.ReadingPayload
+		if json.Unmarshal(raw, &payload) == nil {
+			item.Text = quantityValue(payload.Quantity.Value) + " " + string(payload.Quantity.Unit)
+			item.Reading = &payload
+		}
+	case domain.EventAnswer:
+		var payload domain.AnswerPayload
+		if json.Unmarshal(raw, &payload) == nil {
+			item.Text = strings.TrimSpace(payload.Choice + " " + payload.Text)
+			item.Answer = &payload
+		}
+	}
 }
 
 func diagnosisHistory(events []domain.Event) []diagnosisHistoryEntry {
-	out := []diagnosisHistoryEntry{}
+	out := make([]diagnosisHistoryEntry, 0, len(events))
+	latest := make(map[int64]int)
 	for _, event := range events {
 		item := diagnosisHistoryEntry{Title: diagnosisLabel(event.Kind), Event: event}
 		switch event.Kind {
@@ -355,6 +380,7 @@ func diagnosisHistory(events []domain.Event) []diagnosisHistoryEntry {
 			var payload domain.SymptomPayload
 			if json.Unmarshal(event.Payload, &payload) == nil {
 				item.Text = payload.Text
+				item.PhotoCount = len(payload.PhotoKeys)
 			}
 		case domain.EventStepCard:
 			var payload domain.StepCardPayload
@@ -362,17 +388,35 @@ func diagnosisHistory(events []domain.Event) []diagnosisHistoryEntry {
 				item.Title, item.Text = payload.Card.Title, payload.Card.Instruction
 				item.Card = &payload.Card
 			}
-		case domain.EventReading:
-			var payload domain.ReadingPayload
-			if json.Unmarshal(event.Payload, &payload) == nil {
-				item.Text = quantityValue(payload.Quantity.Value) + " " + string(payload.Quantity.Unit)
-				item.Reading = &payload
+		case domain.EventReading, domain.EventAnswer:
+			latest[event.Seq] = len(out)
+			item.OriginalSeq = event.Seq
+			item.result(event.Kind, event.Payload)
+		case domain.EventCorrection:
+			var edit domain.CorrectionPayload
+			if json.Unmarshal(event.Payload, &edit) == nil {
+				if index, ok := latest[edit.CorrectsSeq]; ok {
+					old := &out[index]
+					old.Replaced = true
+					item.OriginalSeq = edit.CorrectsSeq
+					kind := domain.EventAnswer
+					if old.Reading != nil {
+						kind = domain.EventReading
+					}
+					item.Title = "Corrected " + string(kind)
+					item.result(kind, edit.Replacement)
+					latest[edit.CorrectsSeq] = len(out)
+				}
 			}
-		case domain.EventAnswer:
-			var payload domain.AnswerPayload
-			if json.Unmarshal(event.Payload, &payload) == nil {
-				item.Text = strings.TrimSpace(payload.Choice + " " + payload.Text)
-				item.Answer = &payload
+		case domain.EventPhoto:
+			var photo domain.PhotoPayload
+			if json.Unmarshal(event.Payload, &photo) == nil {
+				item.PhotoCount, item.Text = 1, photo.Caption
+			}
+		case domain.EventTranscript:
+			var transcript domain.TranscriptPayload
+			if json.Unmarshal(event.Payload, &transcript) == nil {
+				item.Text = transcript.Text
 			}
 		case domain.EventNote:
 			var payload domain.NotePayload
