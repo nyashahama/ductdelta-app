@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -42,6 +43,20 @@ def office(browser, email):
     assert context.request.post(auth + "verify", data={
         "email": email, "code": code(context, email), "client": "web",
     }).ok
+    # The scripted office can fill four CSV files in seconds. Stay inside the
+    # per-user allowance (2 requests/s, burst of 30), leaving room for redirects
+    # and direct API assertions. Never replay a refused request.
+    next_slot = 0.0
+
+    def pace(route):
+        nonlocal next_slot
+        now = time.monotonic()
+        next_slot = max(next_slot + 0.5, now - 8)
+        if next_slot > now:
+            time.sleep(next_slot - now)
+        route.continue_()
+
+    context.route(re.compile(re.escape(base) + r"/(?:admin|app|v1)(?:/|$)"), pace)
     return context.new_page()
 
 
@@ -72,7 +87,6 @@ def export_jobs(page):
 
 
 def upload(page, data, kind="jobs"):
-    page.goto(base + "/admin/imports")
     page.locator("#import-kind").select_option(kind)
     page.locator("#import-file").set_input_files({
         "name": kind + ".csv", "mimeType": "text/csv", "buffer": data,
@@ -120,6 +134,7 @@ def import_jobs(page):
     expect(page.get_by_role("link", name="Check team assignments")).to_be_visible()
     count(page, "Created", 1)
     count(page, "Rejected", 1)
+    page.goto(base + "/admin/imports")
     upload(page, data)
     count(page, "Would create", 0)
     expect(page.get_by_role("button", name="Apply valid rows")).to_have_count(0)
