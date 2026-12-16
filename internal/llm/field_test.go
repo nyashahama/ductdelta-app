@@ -10,7 +10,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
-func TestFieldModelReadsStructuredNameplateAndRetainsFailedDraftUsage(t *testing.T) {
+func TestFieldModelReadsNameplateAndRetainsUsageOnInvalidOutput(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Model        string `json:"model"`
@@ -33,7 +33,7 @@ func TestFieldModelReadsStructuredNameplateAndRetainsFailedDraftUsage(t *testing
 			}
 			output = `{"manufacturer":{"value":"Trane","confidence":0.97},"model":{"value":"YSC","confidence":0.88},"serial":{"value":null,"confidence":0},"refrigerant":{"value":null,"confidence":0},"voltage":{"value":null,"confidence":0}}`
 		case "claude-haiku-5-5":
-			output = `{"root_cause":"loose mount","action":"tighten mount","fault_codes":[],"parts_used":[],"extra":"reject this"}`
+			output = `{"extra":"reject this"}`
 		default:
 			t.Errorf("unexpected model %q", request.Model)
 		}
@@ -51,7 +51,7 @@ func TestFieldModelReadsStructuredNameplateAndRetainsFailedDraftUsage(t *testing
 	if err != nil || plate.Manufacturer.Value == nil || *plate.Manufacturer.Value != "Trane" || plate.Serial.Value != nil || usage.CostUSD <= 0 {
 		t.Fatalf("identify = %+v, %+v, %v", plate, usage, err)
 	}
-	if _, used, err := model.DraftFieldFix(t.Context(), "Synthetic findings"); err == nil || used.CostUSD <= 0 {
-		t.Fatalf("draft with unknown field = %+v, %v", used, err)
+	if used, err := model.fieldStructured(t.Context(), manualModel, "Synthetic question", anthropic.NewTextBlock("Synthetic input"), object(map[string]any{}), &struct{}{}); err == nil || used.CostUSD <= 0 {
+		t.Fatalf("response with unknown field = %+v, %v", used, err)
 	}
 }

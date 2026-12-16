@@ -15,13 +15,14 @@ func TestDiagnosisDraftNeverConfirmsSuggestedWork(t *testing.T) {
 			{Seq: 5, Kind: domain.EventConclusionAccepted, Payload: []byte(`{"v":1,"card_seq":4}`)},
 		},
 	}
-	model := diagnosisFixDraft(data, domain.FixDraft{Action: "Verified rotation", PartsUsed: []domain.FixPart{{PartNumber: "B1", Quantity: 1}}, FaultCodes: []string{"E1"}})
-	if model.Action != "" || len(model.PartsUsed) != 0 || len(model.FaultCodes) != 1 {
-		t.Fatalf("model: %+v", model)
+	draft := diagnosisFixDraft(data)
+	if draft.RootCause != "Worn belt" || draft.Action != "" || len(draft.PartsUsed) != 0 || len(draft.FaultCodes) != 0 {
+		t.Fatalf("accepted cause is the only prefilled evidence: %+v", draft)
 	}
-	draft := diagnosisFixDraft(data, domain.FixDraft{})
-	if draft.RootCause != "Worn belt" || draft.Action != "" || len(draft.PartsUsed) != 0 {
-		t.Fatalf("fallback: %+v", draft)
+	data.Events = data.Events[:1]
+	blank := diagnosisFixDraft(data)
+	if blank.RootCause != "" || blank.FaultCodes == nil || blank.PartsUsed == nil {
+		t.Fatalf("unaccepted finding should return an empty form: %+v", blank)
 	}
 }
 

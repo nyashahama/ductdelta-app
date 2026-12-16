@@ -203,12 +203,14 @@ a card, `NextStep` performs **at most one regeneration** appending the exact val
 error as a user nudge (`regenerated = true`); a second failure produces the deterministic
 escalation card.
 
-### Close-out draft (`brain.DraftFix`)
+### Close-out draft
 
-One call (`claude-haiku-5-5`, `draft_fix.md`, structured output) over the session's
-effective findings and accepted conclusion returning `FixRecordDraft`
-(`{root_cause, action, fault_codes[], parts_used[]}`). Logged in `llm_calls` with
-`purpose = 'draft_fix'`. A rejected, over-budget, or unavailable draft falls back to the accepted conclusion or a blank form. Each server process reuses a validated draft for 30 minutes while the tenant, session and evidence sent to the model are unchanged, so reopening the confirm-fix page does not pay again. Only technician confirmation writes a fix record.
+Opening a report makes no model call. The technician may prefill the exact
+cause they accepted for the latest reviewed proposal. Work performed,
+verification, codes, parts and quantities start empty. Suggested parts are
+separate choices. A manually entered report starts without a cause.
+The legacy `/fix-draft` read returns this same starting point and never
+saves a repair. Keep historical `draft_fix` charges in cost reports.
 
 ## 4. Nameplate identification (`brain.IdentifyAsset`)
 
