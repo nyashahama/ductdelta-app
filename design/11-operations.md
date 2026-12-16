@@ -28,6 +28,11 @@
    Readers require every embedded migration and accept newer migrations through the
    recorded head. A contract migration advances `minimum_reader` and `release_head`
    together. An older admin binary rejects a newer migration history.
+   For migrations 98–105, also keep the current worker and owner CLI. A
+   server that predates these changes can pass readiness while missing
+   evidence checks, technician stops and follow-up protections. Drain old
+   instances before returning field and office traffic to service. Follow
+   the [field rollout procedure](../ops/deployment.md#field-work-and-repair-review).
 7. Mobile: JavaScript-only fixes via EAS Update; native changes through store builds;
    the server keeps supporting the previous app version (426 only for retired ones).
 8. Prompts ship with code. A prompt or retrieval change needs a bench run in its PR

@@ -203,6 +203,8 @@ gap. Scroll to the last job search result while typing.
 | Revoke the phone from another session while a change waits | The next authenticated request expires access. A different technician cannot view or send the first user's work. Sign the first user back in and verify one accepted change. |
 | Stop the app during sign-out and restart offline | The previous account stays locked. After cleanup, sign in as a different technician and check that records, queued work and media do not cross accounts. |
 | Retire a test app version with unsent work and install the update over it | The old build stays on the update screen after HTTP 426 and an offline restart. The unsent count stays visible. The updated build recovers the queue. Repeat with restored server support and an expired session. Only the original technician can send the change. Never uninstall or clear app storage during this test. |
+| Update over an older queued repair | Before the update, link a new unit offline, record two of the same part and queue the report. Upgrade in place and reconnect. Verify the original job, one unit, one report and quantity two. For a report with no service result, the CSV field stays blank and the customer update makes no claim about restoration. |
+| Update over an unfinished repair draft | Repeat without submitting. Check the original cause, work, parts and notes. Neither service result is selected. Also try an older draft with suggested work. Remove unused items and confirm the work and quantities before saving. Check the office received only the corrected parts. |
 
 ## Recovery and timing
 
