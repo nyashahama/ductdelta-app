@@ -8,6 +8,7 @@ import type { MessageDraft } from '@/features/help/drafts';
 import { MessageEditor } from '@/features/help/MessageEditor';
 import { cancelReceipt, pending, questionReceipt, type LeadRequest } from '@/features/help/receipts';
 import { helpKey, statusLine, useVisitHelp } from '@/features/help/useVisitHelp';
+import { useJob } from '@/features/jobs/queries';
 import { useSessionQuery } from '@/features/session/useSessionLive';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Card, Loading, Screen, SectionHeader, Text } from '@/ui';
@@ -25,7 +26,14 @@ export default function VisitHelp() {
   const [latest, ...older] = state?.requests ?? [];
   const waiting = latest && pending(latest);
   const available = !!state?.active && !waiting;
-  const unit = !recordUnavailable(log.error) && log.data?.id === id ? log.data.equipment_at_start : undefined;
+  const visit = !recordUnavailable(log.error) && log.data?.id === id ? log.data : undefined;
+  const job = useJob(visit?.job_id);
+  const order = !recordUnavailable(job.error) && job.data?.id === visit?.job_id && job.data?.session?.id === id
+    ? job.data : undefined;
+  const unit = visit?.equipment_at_start ?? order?.asset;
+  const location = [latest?.reference || order?.external_ref, latest?.site || order?.asset?.site_name].filter(Boolean).join(' · ');
+  const model = latest?.equipment || [unit?.manufacturer_text, unit?.model_text].filter(Boolean).join(' ');
+  const equipment = [model, latest?.serial || unit?.serial].filter(Boolean).join(' · ');
 
   async function update(receipt: LeadRequest) {
     const queryKey = helpKey(user.id, id);
@@ -51,7 +59,8 @@ export default function VisitHelp() {
   return <>
     <Stack.Screen options={{ title: 'Ask a lead' }} />
     <Screen topInset={false} scrollLabel="Lead requests">
-      {unit ? <Text variant="headline" selectable>{[unit.manufacturer_text, unit.model_text, unit.serial].filter(Boolean).join(' · ')}</Text> : null}
+      {location ? <Text variant="headline" selectable>{location}</Text> : null}
+      {equipment ? <Text variant="subhead" tone="secondary" selectable>{equipment}</Text> : null}
       {!online ? <Banner tone="offline" title="Offline">Draft here. Reconnect to check replies, choose a lead and send.</Banner>
         : query.isError ? <Banner tone="unverified" title="Could not check requests">{describeError(query.error)}</Banner>
         : query.isPending ? <Loading label="Checking requests" /> : null}
@@ -62,7 +71,7 @@ export default function VisitHelp() {
         Ask your office to add a lead or administrator. No one has been contacted.
       </Banner> : null}
       {available && state?.recipients.length ? <>
-        <SectionHeader title={latest ? 'Ask another question' : 'Ask a lead'} />
+        {latest ? <SectionHeader title="Ask another question" /> : null}
         <Text>Send to one team member’s DuctDelta inbox. They can see this visit’s synced readings, notes and photos.</Text>
         <Text tone="secondary" variant="footnote">No call or text goes out. For urgent help, contact your team directly.</Text>
       </> : null}
@@ -78,9 +87,11 @@ export default function VisitHelp() {
 
 function Receipt({ row }: { row: LeadRequest }) {
   const { dateTime } = useWorkTime();
-  return <Card testID="lead-receipt">
+  return <Card testID="lead-receipt" style={{ gap: 8 }}>
     <Text variant="headline" accessibilityLiveRegion="polite">{statusLine(row)}</Text>
-    <Text variant="footnote" tone="secondary">To {row.recipient_name} · {dateTime(row.requested_at)}</Text>
+    <Text variant="footnote" tone="secondary">
+      {row.status === 'sent' ? dateTime(row.requested_at) : `To ${row.recipient_name} · ${dateTime(row.requested_at)}`}
+    </Text>
     <Text selectable>{row.question}</Text>
     {row.reply ? <>
       <Text variant="smallStrong" tone="action">{row.recipient_name} · {dateTime(row.answered_at!)}</Text>

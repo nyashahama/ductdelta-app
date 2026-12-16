@@ -35,7 +35,12 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: mockId }), Stack: { Screen: () => null },
   useIsFocused: () => true, useNavigation: () => ({ addListener: () => jest.fn() }), usePreventRemove: () => jest.fn(),
 }));
-jest.mock('@/features/session/useSessionLive', () => ({ useSessionQuery: () => ({}) }));
+jest.mock('@/features/session/useSessionLive', () => ({ useSessionQuery: () => ({
+  data: { id: mockSession, job_id: 'job' },
+}) }));
+jest.mock('@/features/jobs/queries', () => ({ useJob: () => ({
+  data: { id: 'job', session: { id: mockSession }, external_ref: 'OPS-42', asset: { site_name: 'School', serial: '7345' } },
+}) }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => '0190a6e4-0000-7000-8000-000000000005' }));
 jest.mock('@/auth/session', () => ({
   useSignedIn: () => ({ user: mockUser, tenant: { unit_system: 'metric' } }), useApi: () => ({ post: mockPost, get: mockGet }),
@@ -76,6 +81,8 @@ it('saves offline, asks for a recipient after restart and never sends on reconne
   mockOnline = false;
   const view = await open();
   await fireEvent.changeText(await screen.findByLabelText('Your question'), draft.text);
+  expect(screen.getByText(/OPS-42/)).toBeTruthy();
+  expect(screen.getByText(/7345/)).toBeTruthy();
   await waitFor(async () => expect(await read()).toEqual({ ...draft, recipient: '' }));
   await view.unmount();
   expect(mockGet).not.toHaveBeenCalled();

@@ -72,7 +72,7 @@ function Question({ id }: { id: string }) {
     {row ? <>
       <Text variant="title2">{row.requester_name}</Text>
       <Text tone="secondary" selectable>{[row.reference, row.site, row.equipment, row.serial].filter(Boolean).join(' · ')}</Text>
-      <Card>
+      <Card style={{ gap: 6 }}>
         <Text variant="footnote" tone="secondary">{dateTime(row.requested_at)}</Text>
         <Text variant="bodyStrong" selectable>{row.question}</Text>
       </Card>

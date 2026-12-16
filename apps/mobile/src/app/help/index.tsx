@@ -33,7 +33,7 @@ export default function LeadInbox() {
     {items.map(r => {
       const visit = [r.reference, r.site, r.equipment, r.serial].filter(Boolean).join(' · ');
       const status = r.status === 'sent' ? 'New' : 'Acknowledged';
-      return <Card key={r.id} onPress={() => router.push({ pathname: '/help/[id]', params: { id: r.id } })}
+      return <Card key={r.id} style={{ gap: 6 }} onPress={() => router.push({ pathname: '/help/[id]', params: { id: r.id } })}
         accessibilityLabel={[status, r.requester_name, visit, r.question].filter(Boolean).join('. ')} testID={`request-${r.id}`}>
         <Text variant="footnote" tone="action">{status} · {dateTime(r.requested_at)}</Text>
         <Text variant="headline">{r.requester_name}</Text>
