@@ -871,6 +871,42 @@ def check_unit_picker(page):
     page.get_by_role("button", name="Close sheet", exact=True).click()
 
 
+def reload_created_job(page):
+    # Start a real reload the instant the phone shows the saved job. The
+    # outgoing page can still paint while the next document is in transit.
+    job_url = re.compile(re.escape(base) + r"/job/[0-9a-f-]+$")
+
+    def delay_document(route):
+        assert route.request.resource_type == "document"
+        time.sleep(0.170)
+        route.continue_()
+
+    page.route(job_url, delay_document, times=1)
+    page.evaluate("""() => {
+        window.watchingJob = true;
+        sessionStorage.removeItem("departingSync");
+        const saved = new MutationObserver(() => {
+            if (!document.querySelector('[data-testid="job-primary"]')) return;
+            saved.disconnect();
+            const send = window.fetch;
+            window.fetch = function (input, options) {
+                if (new URL(input.url || input, location.href).pathname === "/v1/sync") {
+                    sessionStorage.setItem("departingSync", "yes");
+                }
+                return send.call(this, input, options);
+            };
+            location.reload();
+        });
+        saved.observe(document, { childList: true, subtree: true });
+    }""")
+    with page.expect_response(lambda res: res.request.is_navigation_request() and job_url.fullmatch(res.url), timeout=WAIT):
+        page.get_by_test_id("create-job").click()
+    page.wait_for_function("!window.watchingJob", timeout=WAIT)
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    assert not page.evaluate("sessionStorage.getItem('departingSync')"), "Outgoing page started a sync during reload"
+    return page.url.rsplit("/", 1)[-1]
+
+
 def manual_visit(page, context):
     step("keep a site through a restart and link equipment without signal")
     page.goto(base + "/")
@@ -882,10 +918,7 @@ def manual_visit(page, context):
     page.get_by_test_id("site-address").fill("2 Orchard Lane")
     page.get_by_test_id("add-site").click()
     page.get_by_test_id("reported-fault").fill("Poor airflow in kitchen")
-    page.get_by_test_id("create-job").click()
-    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
-    job_id = page.url.rsplit("/", 1)[-1]
-    page.reload()
+    job_id = reload_created_job(page)
     expect(page.get_by_role("heading", name=site, exact=True).first).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("2 Orchard Lane", exact=True)).to_be_visible()
     context.set_offline(True)

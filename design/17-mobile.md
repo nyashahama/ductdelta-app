@@ -394,7 +394,12 @@ CREATE TABLE sync_meta (
   old list when assignments, account or connectivity change. Before a
   background download starts, recheck that the app is active. Recheck
   an incomplete list when it returns. A departing browser page must not
-  start another automatic download.
+  start another automatic download or replay queued work. A slow reload
+  can leave the outgoing page visible and deliver a reconnect event.
+  Leave the saved changes for the new page. Allow the current page to
+  continue if navigation is cancelled, or the browser restores the page.
+  Moving between app screens in the same document, following a download
+  link or receiving a no-content response to a link must not suspend sync.
   Each model refresh replaces its fault codes and pages. Remove scans and text
   only when no other saved model references them. Retry failed downloads on
   reconnect. Give concurrent downloads separate files, even if two models
