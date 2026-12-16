@@ -13,6 +13,7 @@ import { FramedCamera } from '@/features/capture/FramedCamera';
 import type { CapturedPhoto } from '@/features/capture/photo';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
+import { statusLine, useVisitHelp } from '@/features/help/useVisitHelp';
 import { SavedFaultCodes } from '@/features/library/SavedFaultCodes';
 import { HypothesesSheet, MenuSheet, ReasonSheet, TextSheet } from '@/features/session/AnswerSheets';
 import { ConclusionCard } from '@/features/session/ConclusionCard';
@@ -65,6 +66,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const cachedLastSeq = query.data?.events.reduce((max, e) => Math.max(max, e.seq), 0) ?? null;
   const detached = detachedAt !== null && detachedAt === cachedLastSeq;
   const live = useSessionLive(id, { detached: detached || !!blocked, rows, query });
+  const help = useVisitHelp(id, !blocked && query.data?.id === id);
   const { view } = live;
   const online = useOnline();
   const { engine, store } = useData();
@@ -339,6 +341,11 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   }
 
   const active = view.status === 'active' || view.status === 'concluded';
+  const request = online && !help.isError ? help.data?.requests[0] : undefined;
+  const helpLabel = request && request.status !== 'cancelled' ? statusLine(request) : active ? 'Ask a lead' : 'Lead requests';
+  const showHelp = () => router.push({ pathname: '/session/[id]/help', params: { id } });
+  const leadAction = <Button label={helpLabel} block icon="message-text-outline" onPress={showHelp} testID="ask-lead" />;
+  const allowAlternative = card && (!card.escalation || card.unverified_claims) && card.step_number < 40;
   const repair = active && sessionDraftRoute(repairs, id);
   const manualDraft = repairs?.session[id] === 'manual';
   const asset = ended ? undefined : job.data?.asset;
@@ -347,8 +354,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId } })
     : null;
   const menu = [
+    { icon: 'message-text-outline' as IconName, label: helpLabel, onPress: showHelp, testID: 'menu-help' },
     ...(card && view.position === 'card' && !waiting
-      ? [{ icon: 'flag-outline' as IconName, label: visitText.wrongStep, detail: visitText.getDifferentStep, onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
+      ? [{ icon: 'flag-outline' as IconName, label: visitText.wrongStep, detail: allowAlternative ? visitText.getDifferentStep : undefined, onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
       : []),
     ...(card && showCard && !card.escalation && card.kind !== 'test' ? [{ icon: 'keyboard-outline' as IconName, label: visitText.typeAnswerLong, onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
     ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: visitText.correctLastAnswer, onPress: openCorrection }] : []),
@@ -360,6 +368,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       onPress: () => router.push(earlierRepairRoute(jobId, id)),
     }] : []),
     ...(active && !manualDraft ? [{ icon: 'clipboard-check-outline' as IconName, label: visitText.manualReport, detail: visitText.selfReport, onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
+    ...(active && jobId ? [{ icon: 'clock-outline' as IconName, label: 'Visit follow-up', detail: 'Record the next action and keep the job open',
+      onPress: () => router.push({ pathname: '/job/[id]/follow-up', params: { id: jobId } }), testID: 'menu-follow-up' }] : []),
     ...(openManual ? [{
       icon: 'book-open-variant' as IconName, label: commonText.serviceManual, testID: 'menu-manual',
       onPress: openManual,
@@ -470,9 +480,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                     <StepCardView card={card} expected={card.kind === 'test' ? <ExpectedReading card={card} /> : undefined} />
                     {card.escalation ? (
                       <>
+                        {leadAction}
                         <Button label={visitText.manualReport} icon="clipboard-check-outline" variant="secondary" block
                           onPress={() => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } })} />
-                        {card.unverified_claims && card.step_number < 40 && <Button label={visitText.anotherCheck} variant="ghost" block
+                        {allowAlternative && <Button label={visitText.anotherCheck} variant="ghost" block
                           onPress={() => answer({ id: uuidv7(), kind: 'feedback', payload: { v: 1, for_card_seq: card.seq, reason: 'other', request_alternative: true } })} />}
                       </>
                     ) : card.kind === 'test' ? (
@@ -530,6 +541,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                     : view.lastError?.message || visitText.assistantUnavailable}
                 </Banner>
                 {view.lastError?.code !== 'budget_exceeded' ? <Button label={commonText.tryAgain} icon="refresh" size="large" block onPress={() => answer({ id: uuidv7(), kind: 'resumed', payload: { v: 1 } })} testID="retry" /> : null}
+                {leadAction}
                 {openManual && asset ? (
                   <>
                     <Button label={visitText.searchManual} icon="book-open-variant" variant="secondary" size="large" block onPress={openManual} />
@@ -554,6 +566,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               />
             ) : null}
 
+            {request && request.status !== 'cancelled' && !waiting && !card?.escalation && view.position !== 'unavailable' ?
+              <Button label={helpLabel} variant="secondary" icon="message-text-outline" block onPress={showHelp} testID="ask-lead" /> : null}
             {view.symptom && view.steps.length === 0 && !showCard ? (
               <View style={styles.symptom}>
                 <Text variant="kicker" tone="secondary">
@@ -640,12 +654,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           reasons={feedbackReasonLabels}
           noteLabel={visitText.moreFeedback}
           noteMax={1000}
-          confirmLabel={alternative ? visitText.sendAndChange : visitText.sendFeedback}
+          confirmLabel={allowAlternative && alternative ? visitText.sendAndChange : visitText.sendFeedback}
           onSubmit={(reason, note) => {
             answer({
               id: uuidv7(),
               kind: 'feedback',
-              payload: { v: 1, for_card_seq: card.seq, reason, ...(note ? { note } : {}), request_alternative: alternative },
+              payload: { v: 1, for_card_seq: card.seq, reason, ...(note ? { note } : {}), request_alternative: !!allowAlternative && alternative },
             }, [], (sent) => {
               setFeedbackEntry(entry => entry + 1);
               setAlternative(true);
@@ -654,12 +668,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           }}
           testID="feedback"
         >
-          <PressableScale onPress={() => setAlternative((a) => !a)} accessibilityRole="switch" accessibilityLabel={visitText.suggestDifferent} aria-checked={alternative} style={styles.toggle}>
+          {allowAlternative && <PressableScale onPress={() => setAlternative((a) => !a)} accessibilityRole="switch" accessibilityLabel={visitText.suggestDifferent} aria-checked={alternative} style={styles.toggle}>
             <Icon name={alternative ? 'checkbox-marked' : 'checkbox-blank-outline'} size={26} tint={color.action.primary} />
             <Text variant="bodyStrong" style={styles.flex}>
               {visitText.suggestDifferent}
             </Text>
-          </PressableScale>
+          </PressableScale>}
         </ReasonSheet>
       ) : null}
       <TextSheet

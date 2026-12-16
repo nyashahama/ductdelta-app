@@ -41,6 +41,24 @@ def office(browser, email):
     return context.new_page()
 
 
+def protected_links(browser):
+    page = browser.new_page(viewport={"width": width, "height": height})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        job = day["diagnose_job"]
+        for path in ["/", f"/job/{job}/follow-up", f"/session/{job}/help", "/help", f"/help/{job}"]:
+            page.goto(base + path)
+            expect(page.get_by_test_id("email")).to_be_visible(timeout=6500)
+            expect(page.get_by_test_id("send-message")).to_have_count(0)
+    finally:
+        if errors:
+            print("Direct link", path, "page errors", errors, flush=True)
+        capture(page, "signed-out")
+        page.context.close()
+    assert not errors, errors
+
+
 def export_jobs(page):
     page.goto(base + "/admin/exports")
     with page.expect_download() as file:
@@ -116,6 +134,7 @@ with sync_playwright() as driver:
     dispatcher.on("pageerror", lambda err: print("Page error", err, flush=True))
     try:
         import_jobs(dispatcher)
+        protected_links(browser)
     finally:
         capture(dispatcher, "last-page")
         browser.close()

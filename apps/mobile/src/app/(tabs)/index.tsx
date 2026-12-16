@@ -4,6 +4,7 @@ import { FlatList, RefreshControl, StyleSheet, View, useWindowDimensions } from 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeError, retryableRead } from '@/api/errors';
+import { InboxLink } from '@/features/help/InboxLink';
 import { ActiveVisit } from '@/features/jobs/ActiveVisit';
 import { issuePreview, visitReferences } from '@/features/jobs/day';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
@@ -110,6 +111,7 @@ export default function Jobs() {
         {canSeeAll && <SegmentedControl testID="assigned" value={scope} onChange={setScope}
           options={[{ value: 'me', label: jobText.mine }, { value: 'anyone', label: jobText.everyone }]} />}
         <SyncBanner />
+        {canSeeAll && <InboxLink />}
         {jobs.data?._offline && online && <Banner title={jobText.savedList} tone="info">
           {jobs.isFetching ? jobText.checkingUpdates : jobs.error ? describeError(jobs.error) : jobText.pullRefresh}
         </Banner>}

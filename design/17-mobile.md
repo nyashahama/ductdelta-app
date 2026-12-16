@@ -40,7 +40,11 @@ src/app/
 │   └── [id]/close.tsx           Close without session (UC18)
 ├── session/
 │   ├── [id]/index.tsx           Step card, answer sheets, history, hold-to-talk, photo, notes
+│   ├── [id]/help.tsx            Question for a named lead and visit receipts
 │   └── [id]/close.tsx           Conclusion & fix-record close-out (UC7) + FSM summary copy
+├── help/
+│   ├── index.tsx                Signed-in lead's or administrator's inbox
+│   └── [id].tsx                 Synced evidence, acknowledgement and reply
 ├── fix/
 │   └── [id].tsx                 Fix record with "Copy for FSM"
 ├── asset/
@@ -1904,6 +1908,33 @@ displays the copied text and offers a return to the report or the queue.
 Mark the summary sensitive on Android. When clipboard access fails, leave
 the full summary selectable for manual copying.
 
+### Asking for help during a visit
+
+Offer **Ask a lead** on a stopped step, when guidance is unavailable and
+in the visit menu. A stop cannot accept a diagnostic answer. A safety stop
+can accept feedback but cannot solicit an alternative step. A technician
+can still open the manual, record their own report or leave a follow-up.
+Identify the unit by its recorded details throughout the report.
+
+Only a deliberate send to another active lead or administrator creates a
+request. Explain that this is an in-app inbox. For urgent help, use the
+company's direct contact procedure. Show the recipient and distinguish a
+server receipt, an explicit acknowledgement and a reply. Refresh while a
+question is waiting. Cancellation requires confirmation. A closed visit or
+an unavailable recipient must never cause automatic rerouting.
+
+Day and Profile link leads and administrators to requests addressed to them.
+Opening a request changes nothing. Show the latest synced evidence read-only,
+including corrections, notes and protected photo links. Keep replies outside
+the model transcript and customer report. Restrict all of these routes and
+visit follow-up to the signed-in navigator, including direct links.
+
+Save unsent questions by visit and replies by request on the current account's
+phone. Drafts lists the destination without the message body. Never enqueue
+or send on reconnect. Retain the request ID on an unchanged retry. Clear a
+draft only on explicit discard or a matching receipt, including a later read
+after a lost response. Preserve a competing edit for copying or discard.
+
 ## 7. Web verification build
 
 `npx expo export --platform web` produces a single-page build that exercises the same
@@ -1936,7 +1967,9 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - `just mobile-check`: frozen install, `tsc --noEmit`, `expo lint` with no warnings, and
   the Jest suites (offline cache and outbox against SQLite, sync engine, SSE parsing,
   step model, units, formatting, OpenAPI contract).
-- `just mobile-e2e`: exports the web build and runs `TestMobileFieldFlow`
+- `just mobile-e2e` also runs `TestFieldToOfficeFlow` for CSV preview, rejected
+  rows, assignment, export and signed-out deep links.
+- `just mobile-e2e` exports the web build and runs `TestMobileFieldFlow`
   (`cmd/server/mobile_e2e_test.go`). It starts a disposable PostgreSQL 18 cluster and the
   real server with a scripted model provider and an in-memory object store, seeds one
   synthetic tenant, then `scripts/mobile-e2e.py` drives Chromium through a field day:

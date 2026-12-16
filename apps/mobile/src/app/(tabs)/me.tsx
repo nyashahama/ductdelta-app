@@ -108,6 +108,10 @@ export default function Me() {
             <Divider />
           </>
         ) : null}
+        {user.role !== 'tech' && <>
+          <ListRow icon="inbox-outline" title="Lead inbox" onPress={() => router.push('/help')} />
+          <Divider />
+        </>}
         <ListRow icon="book-open-page-variant-outline" title={commonText.savedPages} onPress={openSavedPages} />
         <Divider />
         <ListRow icon="cellphone" title={deviceText.signedInDevices} onPress={() => router.push('/profile/devices')} />

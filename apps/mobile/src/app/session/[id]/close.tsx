@@ -19,7 +19,6 @@ import { commonText, repairText, visitText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Icon, Loading, space, Text } from '@/ui';
-import { Photo } from '@/ui/Photo';
 import { equipmentName } from '@/ui/format';
 
 export default function CloseSession() {
@@ -113,7 +112,7 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
       intro={
         <View style={styles.intro}>
           <View style={styles.unit}>
-            <Photo kind="unit" style={{ width: 52, height: 52, borderRadius: 14 }} />
+            <Icon name="office-building-outline" size={25} tint={color.action.primary} />
             <View style={styles.flex}>
               <Text variant="title3">{job.asset?.site_name || unitName || commonText.thisJob}</Text>
               <ReportUnit name={job.asset?.site_name ? unitName : null} serial={job.asset?.serial} order={job.external_ref} />
