@@ -81,7 +81,7 @@ Leads and administrators use the responsive, keyboard-accessible
 | Empty: no manuals for this model | “No matching manual” marks checks unverified. The technician can continue and ask a lead to add a manual |
 | Empty: library | Search by code, part or symptom. Leads can use Upload manual on web. Show which pages need a connection when offline |
 | Loading: step card | Show progress with Continue in background. If it takes longer, show Still working and Stop waiting. The technician can return to the pending check |
-| Loading: lists | Cached data shown immediately; quiet refresh indicator |
+| Loading: lists and active checks | Show cached data immediately. Use the pull-to-refresh spinner only for an explicit pull. Background reads must not cover the heading or safety notes. Announce progress stages separately from the heading. |
 | Offline | Show the saved state and waiting count. Keep readings and attachments on the device and link to saved work, manual pages, fault codes and parts. A new diagnosis needs a connection |
 | Brain degraded | "The assistant is unavailable right now." with fault-code lookup and page search |
 | Permission denied: camera/mic | Explain why it's needed, button to open settings, and a fallback (manual entry, typing) |

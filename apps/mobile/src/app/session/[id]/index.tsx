@@ -47,6 +47,7 @@ import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
 import { Banner, Button, color, EmptyState, haptics, Icon, Loading, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
 import { chromeScale, type } from '@/ui/tokens';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { usePullRefresh } from '@/ui/usePullRefresh';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
 import { abandonReasonLabels, equipmentName, feedbackReasonLabels, skipReasonLabels, visitUnit } from '@/ui/format';
 
@@ -63,6 +64,10 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   // "Stop waiting" detaches the stream until the session moves on.
   const [detachedAt, setDetachedAt] = useState<number | null>(null);
   const { session: query, job, rows, blocked } = useVisitScreen(id, 'step');
+  const pull = usePullRefresh(() => {
+    setDetachedAt(null);
+    return Promise.all([query.refetch(), job.data?._offline || job.isError ? job.refetch() : undefined]);
+  });
   const cachedLastSeq = query.data?.events.reduce((max, e) => Math.max(max, e.seq), 0) ?? null;
   const detached = detachedAt !== null && detachedAt === cachedLastSeq;
   const live = useSessionLive(id, { detached: detached || !!blocked, rows, query });
@@ -438,12 +443,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           key={waiting ? 'pending' : view.card?.seq ?? view.position}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
-          refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => {
-                setDetachedAt(null);
-                void query.refetch();
-                if (job.data?._offline || job.isError) void job.refetch();
-              }}
-              tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
+          refreshControl={<RefreshControl {...pull} tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
         >
           {instrument && card.safety.length > 0 ? <View style={styles.instrumentSafety}><SafetyNote card={card} /></View> : null}
           {instrument ? <ReadingInstrument card={card} reading={quantity} draft={draft} saved={!input.retry && !!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}

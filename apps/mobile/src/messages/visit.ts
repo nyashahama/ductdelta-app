@@ -109,6 +109,7 @@ export const visitText = {
   checkPastFixes: 'Checking past fixes on this model',
   checkHistory: 'Checking this unit’s history',
   prepare: 'Preparing your check',
+  writingStep: 'Writing the next step',
   waitRateLimit: 'The server asked us to wait. Your answer will send automatically.',
   waitKeepOpen: 'Your answer is saved. Keep this screen open to continue the visit.',
   autoSend: 'Your answer will send automatically when you reconnect. The next check needs a connection.',

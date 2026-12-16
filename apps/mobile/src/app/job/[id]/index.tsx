@@ -219,8 +219,7 @@ export default function JobDetailScreen() {
   }
 
   function refreshJob() {
-    void query.refetch();
-    if (visitId) void visit.refetch();
+    return Promise.all([query.refetch(), visitId ? visit.refetch() : undefined]);
   }
 
   function pressPrimary() {
@@ -237,7 +236,6 @@ export default function JobDetailScreen() {
       <Screen
         topInset={false}
         scrollLabel={jobText.information}
-        refreshing={query.isRefetching || visit.isRefetching}
         onRefresh={refreshJob}
         footer={
           <>

@@ -13,6 +13,7 @@ import { ResultsHeading } from '@/ui/SearchField';
 import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { usePullRefresh } from '@/ui/usePullRefresh';
 
 function PastVisit({ job, first, compact, reports, reference }: {
   job: JobListItem; first: boolean; compact: boolean; reports?: ReadonlyMap<string, string>; reference?: string;
@@ -72,6 +73,7 @@ export default function History() {
   const { user } = useSignedIn();
   const online = useOnline();
   const jobs = usePastVisits(scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me');
+  const pull = usePullRefresh(() => jobs.refetch());
   const reports = useSavedReports(jobs.saved);
   const clock = useWorkTime();
   const failed = !!jobs.refusal || (jobs.isError && !jobs.isFetchNextPageError && !jobs.opening);
@@ -91,7 +93,7 @@ export default function History() {
           onPress={() => router.push({ pathname: '/find-job', params: { scope } })} />
       } />
       <FlatList data={history} keyExtractor={item => item.id} contentContainerStyle={styles.content}
-        initialNumToRender={6} windowSize={7} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
+        initialNumToRender={6} windowSize={7} {...pull}
         ListHeaderComponent={<View style={styles.heading}>
           <ResultsHeading title={checking ? assetText.savedVisits : jobText.pastVisits}
             variant={compact ? 'title2' : 'display'} checking={checking} />

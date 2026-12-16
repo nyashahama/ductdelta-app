@@ -145,7 +145,7 @@ export default function FixRecordScreen() {
     <>
       <ServiceSummary {...handoff} site={equipment?.site_name} unit={unit} />
       <Stack.Screen options={{ title: header }} />
-      <Screen topInset={false} scrollLabel={commonText.repairReport} refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
+      <Screen topInset={false} scrollLabel={commonText.repairReport} onRefresh={() => record.refetch()} footer={
         <>
           <Button label={repairText.copyShort} size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
           <Button label={fromUnit === 'summary' ? commonText.backToUnit : fromUnit === 'history' || fromHistory === 'true' ? commonText.backToHistory : commonText.backToJob}

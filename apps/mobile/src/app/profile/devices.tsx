@@ -70,8 +70,7 @@ export default function Devices() {
       <Screen
         topInset={false}
         scrollLabel={selected ? deviceText.confirmationLabel : deviceText.listLabel}
-        refreshing={devices.isRefetching}
-        onRefresh={online && !selected ? () => void devices.refetch() : undefined}
+        onRefresh={online && !selected ? () => devices.refetch() : undefined}
         contentStyle={{ paddingHorizontal: space.xxl }}
         footer={selected ? (
           <>

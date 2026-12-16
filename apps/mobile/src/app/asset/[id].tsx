@@ -17,6 +17,7 @@ import { localRefPrefix } from '@/offline/outbox';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
 import { equipmentName, jobStatusLook, outcomeLook } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { usePullRefresh } from '@/ui/usePullRefresh';
 import { distinctVisitTimes } from '@/ui/workTime';
 
 function Spec({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
@@ -87,6 +88,7 @@ export default function AssetScreen() {
   const [plate, setPlate] = useState<string | null>(null);
   const closePlate = () => setPlate(null);
   const links = useSavedUnitLinks(id, saved);
+  const pull = usePullRefresh(() => Promise.all([asset.refetch(), saved ? links.refetch() : undefined]));
   const insets = useSafeAreaInsets();
   const full = view === 'history';
   const { width, fontScale } = useWindowDimensions();
@@ -172,11 +174,7 @@ export default function AssetScreen() {
         ListEmptyComponent={<Text variant="callout" tone="secondary">{unit._offline?.partial ? assetText.noOtherSaved : full ? assetText.noJobs : assetText.noRepairs}</Text>}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
         refreshControl={(
-          <RefreshControl refreshing={asset.isRefetching || (saved && links.isRefetching)}
-            onRefresh={() => {
-              void asset.refetch();
-              if (saved) void links.refetch();
-            }} tintColor={color.action.primary} colors={[color.action.primary]} />
+          <RefreshControl {...pull} tintColor={color.action.primary} colors={[color.action.primary]} />
         )}
         windowSize={7}
         initialNumToRender={8}

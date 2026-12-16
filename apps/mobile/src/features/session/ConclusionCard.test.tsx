@@ -44,6 +44,14 @@ const reading: StepRecord = {
 
 beforeEach(() => { jest.clearAllMocks(); });
 
+it('announces the progress heading once while the next step is being written', async () => {
+  await render(<ProgressFeed progress={[{ stage: 'writing', at: Date.now() }]} stream="connecting" waitingToSend={false}
+    sendingVoice={false} online retrying={false} retryAllowedAt={null} lastAnswer={null} lastCard={null}
+    detached={false} onStopWaiting={jest.fn()} onResume={jest.fn()} onSync={jest.fn()} onViewQueue={jest.fn()} onVisitLog={jest.fn()} />);
+  expect(screen.getAllByText('Preparing your check')).toHaveLength(1);
+  expect(screen.getByText('Writing the next step')).toBeVisible();
+});
+
 it('identifies the recording in flight instead of confirming a previous reading', async () => {
   const props = {
     progress: [], stream: 'idle' as const, waitingToSend: false, online: true, retrying: false, retryAllowedAt: null,

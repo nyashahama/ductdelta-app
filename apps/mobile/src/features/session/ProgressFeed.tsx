@@ -17,7 +17,7 @@ export const stageLabels: Record<ProgressStage, string> = {
   reading_pages: visitText.readManual,
   checking_prior_fixes: visitText.checkPastFixes,
   checking_asset_history: visitText.checkHistory,
-  writing: visitText.prepare,
+  writing: visitText.writingStep,
 };
 
 /** Seconds before offering to stop waiting (design/09-interaction.md). */

@@ -18,6 +18,7 @@ import { Banner, Button, color, Icon, IconButton, ListRow, palette, PressableSca
 import { InlineConfirmation } from '@/ui/ToastProvider';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { usePullRefresh } from '@/ui/usePullRefresh';
 
 function VisitSummary({ compact, reference }: { compact: boolean; reference?: string }) {
   const { target, detail, current, repair, setOverview, resume, review } = useWorkday();
@@ -85,6 +86,7 @@ export default function Jobs() {
   const focused = useIsFocused();
   const wasFocused = useRef(focused);
   const refresh = jobs.refetch;
+  const pull = usePullRefresh(() => refresh());
   // The shared workday stays mounted behind the other tabs. A dispatcher
   // may have assigned or removed a visit while this screen was hidden.
   useEffect(() => {
@@ -105,7 +107,7 @@ export default function Jobs() {
       onScroll={({ nativeEvent }) => setAtTop(nativeEvent.contentOffset.y <= 4)}
       scrollEventThrottle={80}
       contentContainerStyle={[styles.content, { paddingTop: 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
-      refreshControl={<RefreshControl refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()} tintColor={color.action.primary} />}
+      refreshControl={<RefreshControl {...pull} tintColor={color.action.primary} />}
       ListHeaderComponent={<View style={[styles.header, compact && { gap: 9 }]}>
         <View style={styles.tools}>
           <View style={styles.flex}>
