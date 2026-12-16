@@ -43,9 +43,9 @@ export type WireMutation = {
 };
 
 export type SyncTransport = {
-  createUpload(body: { kind: 'photo' | 'audio'; content_type: string; bytes: number }): Promise<UploadSlot>;
+  createUpload(body: { kind: 'photo' | 'audio'; content_type: string; bytes: number }, signal: AbortSignal): Promise<UploadSlot>;
   put(attachment: AttachmentRow, slot: UploadSlot, signal: AbortSignal): Promise<void>;
-  sync(mutations: WireMutation[]): Promise<SyncResult[]>;
+  sync(mutations: WireMutation[], signal: AbortSignal): Promise<SyncResult[]>;
 };
 
 export type MutationOutcome =
@@ -172,6 +172,7 @@ export class SyncEngine {
   private readonly waiters = new Map<string, Waiter>();
   private readonly submitting = new Set<string>();
   private running: Promise<void> | null = null;
+  private transfer: AbortController | null = null;
   private rerun = false;
   private failures = 0;
   private paused = false;
@@ -214,6 +215,13 @@ export class SyncEngine {
     }
     this.set({ ...counts, countsFailed: false });
     return true;
+  }
+
+  /** Leave the old connection without starting a second writer to the queue. */
+  connectionLost(): void {
+    // Let the queue worker settle sends. A new save may still be writing
+    // locally and must get a chance to start replay after it commits.
+    this.transfer?.abort();
   }
 
   /** Stop replay before signing out, including a batch waiting on an upload. */
@@ -402,25 +410,29 @@ export class SyncEngine {
         return;
       }
       const candidates = await outbox.pending(batchLimit * 2 - 1);
+      if (!this.deps.isOnline()) continue;
       if (candidates.length === 0) {
         this.set({ phase: 'idle', nextAttemptAt: null, retryAllowedAt: null, lastError: null });
         return;
       }
+      this.transfer = new AbortController();
       try {
-        if (await this.replayBatch(trimBatch(candidates)) === 'stop') return;
+        if (await this.replayBatch(trimBatch(candidates), this.transfer.signal) === 'stop') return;
       } finally {
+        this.transfer = null;
         if (!this.paused) this.deps.onBatchEnd?.();
       }
     }
   }
 
-  private async replayBatch(batch: OutboxRow[]): Promise<'next' | 'stop'> {
+  private async replayBatch(batch: OutboxRow[], signal: AbortSignal): Promise<'next' | 'stop'> {
     const { outbox } = this.deps;
     this.set({ phase: 'uploading' });
     const waiting = (await outbox.attachments(batch.map((r) => r.id))).filter((a) => a.uploaded_key === null);
     const refused = new Set<string>();
     for (const attachment of waiting) {
       if (this.paused) return 'stop';
+      if (signal.aborted) return 'next';
       if (refused.has(attachment.mutation_id)) {
         continue;
       }
@@ -429,17 +441,22 @@ export class SyncEngine {
           kind: attachment.kind,
           content_type: attachment.content_type,
           bytes: attachment.bytes,
-        });
+        }, signal);
         if (this.paused) return 'stop';
+        if (signal.aborted) return 'next';
         const controller = new AbortController();
-        const cancel = this.schedule(() => controller.abort(), uploadTimeoutMs);
+        const abort = () => controller.abort();
+        signal.addEventListener('abort', abort);
+        const cancel = this.schedule(abort, uploadTimeoutMs);
         try {
           await this.deps.transport.put(attachment, slot, controller.signal);
         } finally {
           cancel();
+          signal.removeEventListener('abort', abort);
         }
         await outbox.markUploaded(attachment, slot.key);
       } catch (error) {
+        if (signal.aborted && !(error instanceof ApiError)) return 'next';
         if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
           this.block(error);
           return 'stop';
@@ -460,21 +477,27 @@ export class SyncEngine {
       }
     }
     batch = (await outbox.rows(batch.map((r) => r.id))).filter((r) => r.status === 'pending');
-    if (batch.length === 0) return 'next';
+    if (batch.length === 0 || signal.aborted) return 'next';
 
     this.set({ phase: 'replaying' });
     const ids = batch.map((r) => r.id);
     await outbox.markSyncing(ids);
-    if (this.paused) {
+    if (this.paused || signal.aborted) {
       await outbox.retryLater(ids, null, null);
-      return 'stop';
+      return this.paused ? 'stop' : 'next';
     }
     let results: SyncResult[];
     try {
-      results = await this.deps.transport.sync(batch.map(toWire));
+      results = await this.deps.transport.sync(batch.map(toWire), signal);
       if (this.paused) return 'stop';
     } catch (error) {
       if (this.paused) return 'stop';
+      // A late response may still carry a refusal or a Retry-After.
+      // Only an interrupted send can resume immediately on the new link.
+      if (signal.aborted && !(error instanceof ApiError)) {
+        await outbox.retryLater(ids, null, unconfirmed);
+        return 'next';
+      }
       const message = batchMessage(error);
       await outbox.retryLater(ids, error instanceof ApiError ? error.status : null, message);
       if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {

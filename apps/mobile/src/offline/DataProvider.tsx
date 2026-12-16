@@ -64,9 +64,9 @@ async function initialize(db: SQLiteDatabase): Promise<void> {
 
 function transport(api: ApiClient): SyncTransport {
   return {
-    createUpload: (body) => createUpload(api, body),
+    createUpload: (body, signal) => createUpload(api, body, { signal }),
     put: (attachment, slot, signal) => uploadFile(attachment.local_uri, slot.put_url, slot.required_headers, signal),
-    sync: async (mutations) => (await api.post('/v1/sync', { mutations }, SyncResponseSchema, { timeoutMs: 30_000 })).results,
+    sync: async (mutations, signal) => (await api.post('/v1/sync', { mutations }, SyncResponseSchema, { signal, timeoutMs: 30_000 })).results,
   };
 }
 
@@ -223,6 +223,7 @@ function DataLayer({ children, onFailure, refusals, store }: LayerProps & { stor
         checkAccess();
         void data.engine.trigger('online');
       } else {
+        data.engine.connectionLost();
         void data.engine.refreshCounts();
       }
     });

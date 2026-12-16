@@ -458,6 +458,12 @@ stateDiagram-v2
    Read the current connection, keep newer network events, and explain when
    the phone is still offline or the check failed. A restored connection uses
    normal replay and its retry limits. Only a server receipt confirms delivery.
+   On loss of connectivity, cancel the current upload request, file transfer
+   or batch request. Keep the change, its IDs and any saved upload keys.
+   Finish processing receipts that already arrived. Wait for the same
+   queue worker to release the interrupted batch, then retry on the new
+   connection without waiting out the old request timeout. A server refusal
+   or explicit retry delay still applies.
 2. **Attachment phase:** for each `local_attachments` row where `uploaded_key IS NULL`
    belonging to the next batch of up to 25 `pending` mutations:
    - `POST /v1/uploads {kind, content_type, bytes}` → `PUT` file directly to R2 with
