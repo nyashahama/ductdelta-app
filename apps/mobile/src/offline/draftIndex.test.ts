@@ -231,3 +231,14 @@ it('never opens a damaged reading or an empty object as a recoverable draft', as
   expect(drafts.every(draft => !draft.target)).toBe(true);
   expect(await cache.draftCount()).toBe(4);
 });
+
+it('reopens a lead question or reply under its precise visit without exposing the message', async () => {
+  const { store, cache } = await setup();
+  await cache.putMeta(`${draftPrefix('me')}lead-question:${session}`, { id: other, recipient: job, text: 'Private question' });
+  await cache.putMeta(`${draftPrefix('me')}lead-reply:${other}`, { id: other, recipient: '', text: 'Private reply' });
+  const recovered = await readDraftIndex(await prepare(store.db), 'me');
+  expect(recovered).toContainEqual(expect.objectContaining({ target: { kind: 'lead-question', id: session }, reference: 'WO-110' }));
+  expect(recovered).toContainEqual(expect.objectContaining({ target: { kind: 'lead-reply', id: other } }));
+  expect(JSON.stringify(recovered)).not.toMatch(/private/i);
+  expect(await readDraftIndex(store, 'other')).toEqual([]);
+});

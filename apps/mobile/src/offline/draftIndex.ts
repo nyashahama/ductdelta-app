@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { savedRepair } from '@/features/fix/repairDraftStore';
+import { savedMessage } from '@/features/help/drafts';
 import { savedPlan } from '@/features/jobs/followUp';
 import { pendingUnits } from '@/features/jobs/jobView';
 import { savedReading } from '@/features/session/readingDraftStore';
@@ -13,6 +14,8 @@ import { unfinishedDrafts } from './unfinishedDrafts';
 import { workOwner } from './workOwner';
 
 type Target = { kind: 'new' } | { kind: 'site'; id: string }
+  | { kind: 'lead-question'; id: string }
+  | { kind: 'lead-reply'; id: string }
   | { kind: 'follow-up'; id: string }
   | { kind: 'job-repair'; id: string; visit?: string; checkUnit?: true }
   | { kind: 'reading'; id: string; cardSeq: number }
@@ -57,6 +60,12 @@ function destination({ key, body }: Draft): Destination | null {
   if (key === `follow-up:${id}`) {
     const plan = savedPlan.safeParse(JSON.parse(body));
     return plan.success ? { target: { kind: 'follow-up', id }, repairUnit: plan.data.asset } : null;
+  }
+  if (key === `lead-question:${id}` || key === `lead-reply:${id}`) {
+    const message = savedMessage.safeParse(JSON.parse(body));
+    if (!message.success) return null;
+    if (pieces[0] === 'lead-question') return { target: { kind: 'lead-question', id } };
+    return message.data.id === id ? { target: { kind: 'lead-reply', id } } : null;
   }
   const repair = savedRepair.safeParse(JSON.parse(body));
   if (!repair.success) return null;
@@ -110,8 +119,8 @@ export function readDraftIndex(store: LocalStore, userId: string): Promise<Draft
     }
     return entries.map(({ key, entry }): DraftSummary => {
       const target = entry?.target ?? null;
-      const job = !target || target.kind === 'new' ? undefined
-        : target.kind === 'reading' || target.kind === 'session-repair'
+      const job = !target || target.kind === 'new' || target.kind === 'lead-reply' ? undefined
+        : target.kind === 'reading' || target.kind === 'session-repair' || target.kind === 'lead-question'
           ? bySession.get(target.id) : byJob.get(target.id);
       // Session drafts belong to the confirmed diagnosis. Only a standalone
       // repair can start against a selection that has not yet reached dispatch.
