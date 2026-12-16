@@ -1,8 +1,9 @@
 package web
 
 import (
-	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"strconv"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
 templ followUpList(items []domain.FollowUp, offset int) {
@@ -10,30 +11,27 @@ templ followUpList(items []domain.FollowUp, offset int) {
 	if len(items)==0 {
 		<p>No pending updates on this page.</p>
 	}
-	for _, item := range items[:min(50,len(items))] {
-		<article>
-			<h2>
+	<ul class="records">
+		for _, item := range items[:min(50, len(items))] {
+			<li>
 				<a href={ templ.SafeURL("/admin/follow-ups/" + item.JobID.String()) }>
-					if item.Reference!="" {
-						{ item.Reference }
-					} else {
-						{ item.JobID.String() }
-					}
-					· { followUpLabel(item.Result) }
+					{ followUpIdentity(item) } · { followUpLabel(item.Result) }
 				</a>
-			</h2>
-			<p>{ item.Site } { item.Serial }</p>
-			<p>
-				<strong>Update by { item.UpdateBy }</strong> · { item.OwnerName }
-				if !item.OwnerActive {
-					<strong>Inactive owner · reassign</strong>
+				if item.Reference != "" && followUpEquipment(item) != "" {
+					<p>{ followUpEquipment(item) }</p>
 				}
-			</p>
-			<p>{ item.Summary }</p>
-			<p>Next · { item.NextAction }</p>
-			<a href={ templ.SafeURL("/admin/jobs/" + item.JobID.String()) }>View job</a>
-		</article>
-	}
+				<p>
+					<strong>Update by { item.UpdateBy }</strong> · { item.OwnerName }
+					if !item.OwnerActive {
+						<strong>Inactive owner · reassign</strong>
+					}
+				</p>
+				<p>{ item.Summary }</p>
+				<p>Next · { item.NextAction }</p>
+				<a href={ templ.SafeURL("/admin/jobs/" + item.JobID.String()) }>View job</a>
+			</li>
+		}
+	</ul>
 	if offset>0 {
 		<a href={ templ.SafeURL("/admin/follow-ups?offset=" + strconv.Itoa(max(0, offset-50))) }>Previous updates</a>
 	}
@@ -57,13 +55,18 @@ templ followUpForm(state domain.FollowUpState, input domain.FollowUpInput, csrf 
 			View job
 			if state.Job.ExternalRef!=nil {
 				{ *state.Job.ExternalRef }
-			} else {
-				{ state.Job.ID.String() }
+			} else if state.Pending != nil {
+				{ followUpIdentity(*state.Pending) }
+			} else if state.Job.ReportedFault != nil {
+				{ *state.Job.ReportedFault }
 			}
 		</a>
 	</p>
 	if state.Pending!=nil {
-		<p>{ state.Pending.Site } { state.Pending.Serial }</p>
+		if state.Pending.Reference != "" && followUpEquipment(*state.Pending) != "" {
+			<p>{ followUpEquipment(*state.Pending) }</p>
+		}
+		<p>{ state.Pending.OwnerName } · Update by { input.UpdateBy }</p>
 		if !state.Pending.OwnerActive {
 			<p role="alert">Inactive owner · choose a new owner before sharing an update.</p>
 		} else {

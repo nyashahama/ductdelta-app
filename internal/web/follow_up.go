@@ -129,3 +129,23 @@ func followUpLabel(result string) string {
 	}
 	return "Follow-up needed"
 }
+
+func followUpEquipment(item domain.FollowUp) string {
+	if item.Serial == "" {
+		return item.Site
+	}
+	if item.Site == "" {
+		return "S/N " + item.Serial
+	}
+	return item.Site + " · S/N " + item.Serial
+}
+
+func followUpIdentity(item domain.FollowUp) string {
+	if item.Reference != "" {
+		return item.Reference
+	}
+	if unit := followUpEquipment(item); unit != "" {
+		return unit
+	}
+	return "Job " + item.JobID.String()
+}
