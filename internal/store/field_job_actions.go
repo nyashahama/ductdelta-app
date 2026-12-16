@@ -93,8 +93,12 @@ func (f *Field) ReopenJob(ctx context.Context, actor auth.Principal, input domai
 			if err != nil {
 				return current, err
 			}
-			detail := map[string]any{"reason": reason}
-			if input.SameFault {
+			kind, err := input.Reopening()
+			if err != nil {
+				return current, err
+			}
+			detail := map[string]any{"reason": reason, "kind": kind}
+			if kind == domain.ReopenSameFault {
 				var id, previous string
 				err := tx.QueryRow(ctx, `WITH latest AS (
 					SELECT id,tenant_id,confirmed_at,outcome FROM fix_records
@@ -115,6 +119,13 @@ func (f *Field) ReopenJob(ctx context.Context, actor auth.Principal, input domai
 					return current, err
 				}
 				detail["callback_fix_id"], detail["previous_outcome"] = id, previous
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO job_reopenings
+				(tenant_id,job_id,closed_version,actor_id,kind,reason,asset_id,fix_record_id)
+				VALUES($1,$2,$3,$4,$5,$6,$7,
+					(SELECT id FROM fix_records WHERE job_id=$2 ORDER BY confirmed_at DESC,id DESC LIMIT 1))`,
+				current.TenantID, current.ID, current.Version, pgUUID(actor.UserID), kind, reason, current.AssetID); err != nil {
+				return current, err
 			}
 			return storeJobTransition(ctx, tx, actor, q, current, next, "job_reopened", requestID, detail)
 		})

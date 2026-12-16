@@ -107,12 +107,14 @@ func (h fieldHandlers) reopenJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Reason string `json:"reason"`
+		Reason string            `json:"reason"`
+		Kind   domain.ReopenKind `json:"reopen_kind"`
 	}
 	if err := decodeIdentityBody(r, &body); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
+	input.ReopenKind = body.Kind
 	job, err := h.service.ReopenJob(r.Context(), fieldActor(r), input, body.Reason, requestID(r.Context()))
 	if err != nil {
 		WriteProblem(w, r, err)
@@ -183,6 +185,11 @@ func (h fieldHandlers) reopenJobPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.SameFault = r.PostForm.Get("same_fault") == "yes"
+	input.ReopenKind = domain.ReopenKind(r.PostForm.Get("reopen_kind"))
+	if input.ReopenKind == "" && !input.SameFault {
+		WriteProblem(w, r, &domain.ValidationError{Fields: []domain.FieldError{{Field: "reopen_kind", Message: "Choose what happened before reopening this job."}}})
+		return
+	}
 	if _, err := h.service.ReopenJob(r.Context(), fieldActor(r), input, r.PostForm.Get("reason"), requestID(r.Context())); err != nil {
 		WriteProblem(w, r, err)
 		return

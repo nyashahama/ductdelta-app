@@ -65,11 +65,39 @@ type JobFilter struct {
 	Limit   int
 }
 
+type ReopenKind string
+
+const (
+	ReopenUnknown    ReopenKind = "unknown"
+	ReopenPaperwork  ReopenKind = "paperwork"
+	ReopenPlanned    ReopenKind = "planned"
+	ReopenUnexpected ReopenKind = "unexpected"
+	ReopenSameFault  ReopenKind = "same_fault"
+)
+
+// Reopening keeps requests from earlier clients unclassified unless a lead
+// explicitly confirmed the same fault. Never derive a return from free text.
+func (a JobAction) Reopening() (ReopenKind, error) {
+	if a.SameFault && (a.ReopenKind == "" || a.ReopenKind == ReopenSameFault) {
+		return ReopenSameFault, nil
+	}
+	if !a.SameFault {
+		switch a.ReopenKind {
+		case "":
+			return ReopenUnknown, nil
+		case ReopenUnknown, ReopenPaperwork, ReopenPlanned, ReopenUnexpected, ReopenSameFault:
+			return a.ReopenKind, nil
+		}
+	}
+	return "", &ValidationError{Fields: []FieldError{{Field: "reopen_kind", Message: "Choose one reason for reopening."}}}
+}
+
 type JobAction struct {
-	SameFault bool `json:"same_fault,omitempty"`
-	ID        JobID
-	Version   int
-	Key       IdempotencyKey
+	ReopenKind ReopenKind `json:"reopen_kind,omitempty"`
+	SameFault  bool       `json:"same_fault,omitempty"`
+	ID         JobID
+	Version    int
+	Key        IdempotencyKey
 }
 
 type JobUpdate struct {

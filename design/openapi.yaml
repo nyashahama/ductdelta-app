@@ -736,6 +736,10 @@ paths:
               required: [reason]
               properties:
                 reason: { type: string, minLength: 3, maxLength: 1000 }
+                reopen_kind:
+                  type: string
+                  enum: [paperwork, planned, unexpected, same_fault, unknown]
+                  description: "Only same_fault confirms a callback on the latest repair within 90 local days. Omission records an unclassified reopening."
       responses:
         '200':
           description: Reopened.

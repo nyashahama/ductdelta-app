@@ -143,6 +143,9 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 	}
 	if job.FixRecordID != nil {
 		<a href={ templ.SafeURL("/app/fix-records/" + job.FixRecordID.String()) }>View confirmed fix</a>
+		if admin {
+			<a href={ templ.SafeURL("/admin/fixes/" + job.FixRecordID.String()) }>Review report</a>
+		}
 	}
 	if !admin && job.AssetID != nil && (job.Status == domain.JobOpen || job.Status == domain.JobInProgress) {
 		if job.Session != nil && diagnosis && (job.Session.Status == domain.SessionActive || job.Session.Status == domain.SessionConcluded) {
@@ -173,12 +176,22 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 			<input type="hidden" name="_csrf" value={ csrf }/>
 			<input type="hidden" name="version" value={ strconv.Itoa(job.Version) }/>
 			<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+			<h2>Reopen job</h2>
+			<label for="reopen-kind">What happened?</label>
+			<select id="reopen-kind" name="reopen_kind" required>
+				<option value="">Choose one</option>
+				<option value="paperwork">Paperwork only · no visit</option>
+				<option value="planned">Planned return visit</option>
+				<option value="unexpected">Unexpected visit · cause to check</option>
+				if job.FixRecordID != nil {
+					<option value="same_fault">Confirmed return for the same fault</option>
+				}
+			</select>
+			if job.FixRecordID != nil {
+				<p>Only a confirmed return for the same fault within 90 days marks the last repair as a callback.</p>
+			}
 			<label for="reopen-reason">Reason for reopening</label>
 			<textarea id="reopen-reason" name="reason" minlength="3" maxlength="1000" required></textarea>
-			if job.FixRecordID != nil {
-				<label class="check"><input type="checkbox" name="same_fault" value="yes"/> Confirm a return visit for the same fault within 90 days</label>
-				<p>This marks the latest repair as a callback. Leave unchecked for paperwork or unfinished work.</p>
-			}
 			<button type="submit">Reopen job</button>
 		</form>
 	}

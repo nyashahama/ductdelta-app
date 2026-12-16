@@ -175,7 +175,7 @@ Examples
 | | |
 |---|---|
 | Actor | Tech (cancel own job with no session); Lead (reopen any closed job) |
-| Inputs | Job; a reason for reopening; optional same-fault return confirmation in the office |
+| Inputs | Job, reason and the office's choice of paperwork, planned visit, unexpected visit or confirmed return for the same fault |
 | Rules | Cancel only when the job has no session; reopening sets the job to *in_progress*, retains the repair history and audits the reason; a new session and subsequent close-out record a new fix record on the job |
 | Result | Job cancelled (hidden from active lists) or reopened |
 | Failure | Cancel with a session → 409 "This job has a diagnosis; close or abandon it instead" |
@@ -183,7 +183,8 @@ Examples
 Examples
 - Given a job created by mistake with no session, when the tech cancels it, then it disappears from Jobs and is listed under Cancelled.
 - Given a closed job, when a lead reopens it with reason "customer reports same fault", then the job is *in_progress* and the audit log has the reason. Text alone never changes a repair outcome.
-- A lead who checks the same-fault confirmation within 90 local days marks the latest repair as a lead-decided callback in the same transaction. Record the repair ID and prior outcome in the audit. Reject a checked confirmation outside that window or without a repair. Leave unchecked for paperwork or continued work.
+- A lead who confirms a return for the same fault within 90 local days marks the latest repair as a lead-decided callback in the same transaction. Record the repair ID and prior outcome in the audit. Reject that choice outside the window or without a repair.
+- Require an explicit choice in the office. Paperwork is not a visit. A planned or unexpected visit alone cannot decide relatedness. Keep the original classification, tenant, closed version, order, unit, repair if present, date, lead and reason in the company archive. Earlier clients that omit the choice produce an unclassified event. An identical retry records one reopening.
 
 ### UC14 Manage documents [I1]
 | | |

@@ -136,7 +136,7 @@ func TestReopenRequiresExplicitSameFaultConfirmation(t *testing.T) {
 	if err := fieldJobDetails(job, "", true, false).Render(t.Context(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body.String(), `name="same_fault"`) || strings.Contains(body.String(), ` checked`) {
+	if !strings.Contains(body.String(), `value="same_fault"`) || strings.Contains(body.String(), ` checked`) {
 		t.Fatalf("missing unchecked return confirmation: %s", body.String())
 	}
 }

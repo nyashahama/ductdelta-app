@@ -288,6 +288,18 @@ type JobFollowUp struct {
 	RetiredAt  pgtype.Timestamptz
 }
 
+type JobReopening struct {
+	TenantID      pgtype.UUID
+	JobID         pgtype.UUID
+	ClosedVersion int32
+	ActorID       pgtype.UUID
+	OccurredAt    pgtype.Timestamptz
+	Kind          string
+	Reason        string
+	AssetID       pgtype.UUID
+	FixRecordID   pgtype.UUID
+}
+
 type LeadRequest struct {
 	TenantID       pgtype.UUID
 	ID             pgtype.UUID

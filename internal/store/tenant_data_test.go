@@ -297,6 +297,8 @@ func TestTenantDataHTTP(t *testing.T) {
 	runSQL(t, ctx, owner, `INSERT INTO parts_used(tenant_id,fix_record_id,part_number,quantity) SELECT tenant_id,id,'CAP-TEST',2 FROM fix_records WHERE tenant_id=$1`, tenant)
 	runSQL(t, ctx, owner, `INSERT INTO fix_reviews(tenant_id,fix_record_id,fix_version,reviewed_by,note,team_note,minutes)
 		SELECT tenant_id,id,version,$2,'Private evidence','Coaching for field team',7 FROM fix_records WHERE tenant_id=$1`, tenant, user)
+	runSQL(t, ctx, owner, `INSERT INTO job_reopenings(tenant_id,job_id,closed_version,actor_id,kind,reason)
+		SELECT tenant_id,job_id,1,$2,'paperwork','Correct site paperwork' FROM fix_records WHERE tenant_id=$1`, tenant, user)
 	runSQL(t, ctx, owner, `INSERT INTO job_follow_ups(tenant_id,job_id,job_version,result,summary,next_action,owner_id,update_by,recorded_by)
  SELECT tenant_id,id,version,'awaiting_part','Temporary work','Order test fan',assigned_to,'2099-08-02',assigned_to FROM jobs WHERE tenant_id=$1 AND external_ref='WO-7'`, tenant)
 	runSQL(t, ctx, owner, "UPDATE fix_records SET notes=$2 WHERE tenant_id=$1", tenant, " =1+1,\nVerification: ran normally")
@@ -418,6 +420,9 @@ func TestTenantDataHTTP(t *testing.T) {
 		t.Fatal("API and download page must report the SHA-256 of the published compressed archive")
 	}
 	members := tenantArchive(t, archiveBytes, exportID)
+	if !bytes.Contains(members["tables/job_reopenings.ndjson"], []byte("Correct site paperwork")) {
+		t.Fatal("admin archive missing reopening history")
+	}
 	if !bytes.Contains(members["tables/fix_reviews.ndjson"], []byte("Private evidence")) {
 		t.Fatal("admin archive missing private review history")
 	}
