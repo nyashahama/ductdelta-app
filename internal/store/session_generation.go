@@ -84,7 +84,17 @@ func (s *Sessions) Replay(ctx context.Context, p auth.Principal, id domain.Sessi
 		if err := sessionAccess(p, row.owner, false); err != nil {
 			return err
 		}
+		if after >= row.nextSeq-1 {
+			return nil
+		}
 		events, err = loadSessionEvents(ctx, tx, id, after)
+		if err != nil {
+			return err
+		}
+		events, err = domain.FieldEvents(events)
+		for len(events) > 0 && events[0].Seq <= after {
+			events = events[1:]
+		}
 		return err
 	})
 	return events, err

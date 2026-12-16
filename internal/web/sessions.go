@@ -105,6 +105,13 @@ func writePosition(w http.ResponseWriter, result app.DiagnosisChange) error {
 }
 
 func writePositionWithTranscript(w http.ResponseWriter, result app.DiagnosisChange, transcript string) error {
+	if domain.UnsafeFrom(result.Events) != 0 {
+		session, err := app.FieldSession(result.StoredSession)
+		if err != nil {
+			return err
+		}
+		result.StoredSession = session
+	}
 	pos := struct {
 		Session    app.DiagnosisSession `json:"session"`
 		Event      *domain.Event        `json:"event,omitempty"`

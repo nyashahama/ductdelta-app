@@ -85,11 +85,12 @@ Examples
 | Actor | Tech |
 | Inputs | Depending on the card: a reading (number + unit), a choice, a photo, free text or voice; or "Skip / can't do this" with a reason |
 | Rules | Readings must have a unit compatible with the card's expected unit (V, A, Ω, µF, psig, °F/°C, inWC …); out-of-range values (e.g. 4,000 V) need a confirm. "Correct last answer" appends a correction event, never edits; the brain re-plans from the corrected history |
-| Result | The next card appears. Previous cards stay visible above in a history list |
+| Result | The next card appears. Previous cards stay in history. A safety report replaces the disputed check and later instructions with a stop for this visit. A correction still updates the record but cannot restart checks after this stop. |
 | Failure | Answer saved but the brain fails → answer kept, "Retry" shown; double tap → one answer recorded |
 
 Examples
 - Given the card "Measure coil voltage A1–A2, expect 24 VAC ±3", when the tech enters 24.6 VAC, then the next card is about the contactor contacts.
+- Given a step the technician marks unsafe, stop guided checks even offline. Offer lead contact and manual documentation. The technician must still send a request to notify a lead.
 - Given a photo attached to a fault, a step or a visit note, the technician can reopen it from that visit, enlarge it and return to the same place. A reader without access to the session cannot retrieve the photo.
 - Given the tech entered 2.4 instead of 24, when they tap "Correct last answer" and enter 24, then both events are stored and the next card is based on 24.
 

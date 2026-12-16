@@ -349,8 +349,10 @@ func findOpenSession(ctx context.Context, tx pgx.Tx, input StartSession) (domain
 }
 
 func loadSessionEvents(ctx context.Context, tx pgx.Tx, id domain.SessionID, after int64) ([]domain.Event, error) {
+	// A partial stream still needs earlier safety reports for the field
+	// projection. Replay removes all prefix rows before returning to the caller.
 	rows, err := tx.Query(ctx, `SELECT id::text,seq,actor,actor_user_id::text,kind,payload,client_created_at,created_at
-		FROM session_events WHERE session_id=$1 AND seq>$2 ORDER BY seq`, id.String(), after)
+		FROM session_events WHERE session_id=$1 AND (seq>$2 OR kind IN ('skip','feedback')) ORDER BY seq`, id.String(), after)
 	if err != nil {
 		return nil, err
 	}

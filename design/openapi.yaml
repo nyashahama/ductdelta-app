@@ -2207,6 +2207,7 @@ components:
         text: { type: string, maxLength: 4000 }
     SkipPayload:
       type: object
+      description: An unsafe skip ends automated guidance for the visit, even on a late upload.
       additionalProperties: false
       required: [v, for_card_seq, reason]
       properties:
@@ -2245,7 +2246,7 @@ components:
         for_card_seq: { type: integer, minimum: 1 }
         reason: { type: string, enum: [wrong_unit_type, already_checked, unsafe_suggestion, inaccurate_citation, other] }
         note: { type: string, maxLength: 1000 }
-        request_alternative: { type: boolean, description: 'When true, takes the step lease so the brain proposes a different approach.' }
+        request_alternative: { type: boolean, description: 'Requests a different approach. An unsafe_suggestion always stops guidance for this visit, regardless of this flag.' }
     NotePayload:
       type: object
       additionalProperties: false
@@ -2342,6 +2343,7 @@ components:
             evidence_reviewed: { type: boolean, description: The server ran a separate automated evidence check. }
             safety_added_by_server: { type: boolean }
             escalation: { type: boolean, description: True when the server replaced the card with an escalation. }
+            technician_stopped: { type: boolean, description: A technician reported a safety concern. No further guided checks for this visit. }
 
     Outcome:
       type: string

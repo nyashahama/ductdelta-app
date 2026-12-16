@@ -8,7 +8,7 @@ import (
 // ReviewedForField requires both the independent review and every applicable
 // source check. A question can collect an observation without asserting a fact.
 func (p StepCardPayload) ReviewedForField() bool {
-	return p.Validation.EvidenceReviewed && !p.Validation.UnverifiedClaims && !p.Validation.Escalation &&
+	return p.Validation.EvidenceReviewed && !p.Validation.UnverifiedClaims && !p.Validation.Escalation && !p.Validation.TechnicianStopped &&
 		(p.Card.Kind == StepAsk || len(p.Card.Citations) != 0) &&
 		!slices.ContainsFunc(p.Card.Citations, func(c Citation) bool { return !c.Verified })
 }
@@ -22,6 +22,9 @@ func (p StepCardPayload) FieldStep() StepCardPayload {
 	}
 	stop := InsufficientEvidence()
 	switch {
+	case p.Validation.TechnicianStopped:
+		stop = TechnicianStop()
+		p.SourceRefs = nil
 	case p.Validation.Escalation && !p.Validation.UnverifiedClaims:
 		switch {
 		case p.StepNumber > MaxSessionSteps:
@@ -44,6 +47,7 @@ func (p StepCardPayload) FieldStep() StepCardPayload {
 // for audit and the reducer. Superseded attempts get the same treatment.
 func FieldEvents(events []Event) ([]Event, error) {
 	out := slices.Clone(events)
+	stopped := UnsafeFrom(events)
 	for i, event := range events {
 		if event.Kind != EventStepCard && event.Kind != EventSupersededCard {
 			continue
@@ -52,7 +56,9 @@ func FieldEvents(events []Event) ([]Event, error) {
 		if err != nil {
 			return nil, err
 		}
-		if p.ReviewedForField() {
+		if stopped != 0 && event.Seq >= stopped {
+			p.Validation.TechnicianStopped = true
+		} else if p.ReviewedForField() {
 			continue
 		}
 		p.StepCardPayload = p.FieldStep()
@@ -82,6 +88,9 @@ func stepFor(events []Event, seq int64) (StepCardPayload, bool) {
 // Retain genuine offline observations from older phones. An escalation
 // choice or a voice response to a stop is never a diagnostic observation.
 func ValidateFieldAction(state State, events []Event, event Event) error {
+	if UnsafeFrom(events) != 0 && !allowedWhileStopped(event) {
+		return ErrInvalidTransition
+	}
 	switch event.Kind {
 	case EventConclusionAccepted:
 		if !reviewedConclusion(state, events) {
@@ -92,7 +101,7 @@ func ValidateFieldAction(state State, events []Event, event Event) error {
 		if err != nil {
 			return err
 		}
-		if feedback.RequestAlternative {
+		if feedback.RequestAlternative && UnsafeTarget(event) == 0 {
 			p, ok := stepFor(events, feedback.ForCardSeq)
 			if !ok || p.Validation.Escalation && !p.Validation.UnverifiedClaims {
 				return ErrInvalidTransition
@@ -116,7 +125,7 @@ func ValidateFieldAction(state State, events []Event, event Event) error {
 }
 
 func reviewedConclusion(state State, events []Event) bool {
-	if state.Status != SessionConcluded || state.Awaiting == nil || state.Conclusion == nil {
+	if state.Status != SessionConcluded || state.Awaiting == nil || state.Conclusion == nil || UnsafeFrom(events) != 0 {
 		return false
 	}
 	p, ok := stepFor(events, state.Awaiting.CardSeq)

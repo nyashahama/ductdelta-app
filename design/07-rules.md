@@ -164,6 +164,15 @@ being stored or streamed:
    provenance but cannot authorize a proposed bypass. The brain regenerates once
    with refusal feedback (`regenerated = true`); if the retry still violates, the
    server emits the deterministic escalation `ask` card (`escalation = true`).
+7. **Technician safety stop.** An `unsafe` skip or `unsafe_suggestion`
+   feedback on a real step immediately ends automated guidance for that
+   visit, even when the phone also requests an alternative. Record the
+   report and server stop in one transaction, clear pending generation and
+   acknowledge the original event ID. Late replies remain audit-only. On
+   all field reads suppress the disputed direction and subsequent proposals,
+   including older sessions. Keep the original evidence and allow notes,
+   corrections, lead help, manual close-out and abandonment. None of these
+   restarts guidance. Lack of a tool or access alone does not report a risk.
 
 Every rule has table-driven unit tests and bench cases (brain.md §6). The exact
 unit-conversion matrix, physical out-of-range thresholds, verbatim safety notes,

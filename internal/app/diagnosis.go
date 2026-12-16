@@ -88,17 +88,33 @@ func (d *Diagnosis) recordEvent(ctx context.Context, p auth.Principal, id domain
 }
 func (d *Diagnosis) Get(ctx context.Context, p auth.Principal, id domain.SessionID) (store.StoredSession, error) {
 	session, err := d.repo.Get(ctx, p, id)
-	if err == nil {
-		session.Events, err = domain.FieldEvents(session.Events)
+	if err != nil {
+		return session, err
+	}
+	return FieldSession(session)
+}
+
+// FieldSession keeps the current position consistent with the projected log.
+// In older visits a safety report could leave a proposal, error or pending
+// step active. Even a replayed mutation receipt must show the hold instead.
+func FieldSession(session DiagnosisSession) (DiagnosisSession, error) {
+	var err error
+	session.Events, err = domain.FieldEvents(session.Events)
+	if err != nil || session.Status == domain.SessionClosed || session.Status == domain.SessionAbandoned || domain.UnsafeFrom(session.Events) == 0 {
+		return session, err
+	}
+	for i := len(session.Events) - 1; i >= 0; i-- {
+		if event := session.Events[i]; event.Kind == domain.EventStepCard {
+			session.State.Awaiting = &domain.Awaiting{CardSeq: event.Seq, Kind: domain.StepAsk}
+			session.State.Conclusion, session.State.LastError = nil, nil
+			session.Status, session.State.Status, session.Pending = domain.SessionActive, domain.SessionActive, false
+			break
+		}
 	}
 	return session, err
 }
 func (d *Diagnosis) Replay(ctx context.Context, p auth.Principal, id domain.SessionID, after int64) ([]domain.Event, error) {
-	events, err := d.repo.Replay(ctx, p, id, after)
-	if err != nil {
-		return nil, err
-	}
-	return domain.FieldEvents(events)
+	return d.repo.Replay(ctx, p, id, after)
 }
 func (d *Diagnosis) Recover(ctx context.Context, tenant domain.TenantID, id domain.SessionID) error {
 	select {
@@ -169,6 +185,15 @@ func (d *Diagnosis) generate(ctx context.Context, tenant domain.TenantID, id dom
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	// An older server may have queued another check for a safety report.
+	if domain.UnsafeFrom(generation.Events) != 0 {
+		stop := domain.TechnicianStop()
+		_, err := d.repo.Publish(ctx, tenant, id, lease, domain.StepCardPayload{
+			Card: stop.StepCard, Validation: stop.CardValidation, StepNumber: generation.StepCount + 1,
+			SourcesSeen: []string{}, LLMCallIDs: []string{},
+		})
 		return err
 	}
 	if d.engine == nil {
