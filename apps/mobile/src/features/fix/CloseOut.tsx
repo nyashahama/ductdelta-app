@@ -43,7 +43,6 @@ type Receipt = Pick<Props, 'unitName' | 'serial' | 'siteName' | 'externalRef' | 
 
 type Props = HandoffContext & {
   context: RepairContext;
-  loadingInitial?: ReactNode;
   initial: FixForm;
   suggestedParts?: Conclusion['parts'];
   symptom: 'required' | 'optional' | 'hidden';
@@ -64,8 +63,7 @@ export function CloseOut(props: Props) {
   if (receipt) return <FixDone {...receipt} />;
   return (
     <RepairDraftGate context={props.context}>
-      {saved => !saved && props.loadingInitial ? props.loadingInitial :
-        <Report key={JSON.stringify(props.context)} {...props} restored={saved} onDone={setReceipt} />}
+      {saved => <Report key={JSON.stringify(props.context)} {...props} restored={saved} onDone={setReceipt} />}
     </RepairDraftGate>
   );
 }

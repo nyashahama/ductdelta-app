@@ -1,4 +1,4 @@
-import type { Conclusion, FixRecordDraft, FixRecordInput } from '@/api/schemas';
+import type { Conclusion, FixRecordInput } from '@/api/schemas';
 import { repairText } from '@/messages';
 
 export type PartRow = { key: string; part_number: string; description: string; quantity: string };
@@ -44,12 +44,11 @@ export function emptyFix(unitRefrigerant: string | null = null): FixForm {
   return { symptom: '', root_cause: '', action: '', notes: '', fault_codes: [], parts: [], refrigerant: [], unitRefrigerant };
 }
 
-// Only the cause is accepted. Older servers may still send suggested work.
-export function fixFromAcceptedDraft(proposal: Conclusion, draft: FixRecordDraft | undefined, refrigerant: string | null): FixForm {
+// Accepting a cause supplies no evidence of work, fault codes or parts used.
+export function fixFromAcceptedCause(proposal: Conclusion, refrigerant: string | null): FixForm {
   return {
     ...emptyFix(refrigerant),
     root_cause: proposal.cause,
-    fault_codes: draft?.fault_codes ?? [],
     workReviewed: true,
   };
 }

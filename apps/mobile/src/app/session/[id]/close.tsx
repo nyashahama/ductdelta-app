@@ -1,24 +1,20 @@
-import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { getFixDraft } from '@/api/endpoints';
 import { uuidv7 } from '@/api/ids';
 import type { FixRecordInput, JobDetail } from '@/api/schemas';
-import { useApi } from '@/auth/session';
 import { ReportUnit } from '@/features/fix/ReportUnit';
 import { EarlierRepair } from '@/features/fix/EarlierRepair';
 import { CloseOut } from '@/features/fix/CloseOut';
 import { lastRepairReading } from '@/features/fix/RepairEvidence';
-import { emptyFix, fixFromAcceptedDraft } from '@/features/fix/fixForm';
+import { emptyFix, fixFromAcceptedCause } from '@/features/fix/fixForm';
 import { queuedEvents } from '@/features/session/events';
 import { deriveSession, type SessionView } from '@/features/session/model';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
 import { commonText, repairText, visitText } from '@/messages';
 import { useData } from '@/offline/DataProvider';
-import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Icon, Loading, space, Text } from '@/ui';
+import { Banner, color, Icon, Loading, space, Text } from '@/ui';
 import { equipmentName } from '@/ui/format';
 
 export default function CloseSession() {
@@ -31,43 +27,24 @@ export default function CloseSession() {
   }
   const { events, status } = session.data;
   const view = deriveSession([...events, ...queuedEvents(rows, id, events)], status);
-  const acceptedOnServer = events.some(e => e.kind === 'conclusion_accepted' && e.payload.card_seq === view.conclusion?.cardSeq);
   return <ReviewSession key={JSON.stringify([id, manualParam])} id={id} view={view} job={job.data} manualEntry={manualParam === '1'}
-    acceptedOnServer={acceptedOnServer} setSubmitting={setSubmitting} />;
+    setSubmitting={setSubmitting} />;
 }
 
-function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmitting }: {
+function ReviewSession({ id, view, job, manualEntry, setSubmitting }: {
   id: string; view: SessionView; job: JobDetail; manualEntry: boolean;
-  acceptedOnServer: boolean; setSubmitting: (value: boolean) => void;
+  setSubmitting: (value: boolean) => void;
 }) {
-  const api = useApi();
   const { engine } = useData();
-  const online = useOnline();
-  const [manual, setManual] = useState(manualEntry);
-  const proposal = manual ? null : view.conclusion?.cardSeq ?? null;
-  // Decide once on entry. Sync catching up must not replace an editable report
-  // with a loading screen and a new draft while the technician is typing.
-  const [draftFor] = useState(online && acceptedOnServer ? proposal : null);
-  const requestDraft = view.accepted && draftFor !== null && draftFor === proposal;
-  const draft = useQuery({
-    queryKey: ['fix-draft', id, proposal],
-    enabled: requestDraft,
-    networkMode: 'always',
-    queryFn: () => getFixDraft(api, id),
-    staleTime: Infinity,
-    retry: 0,
-  });
-
+  const proposal = manualEntry ? null : view.conclusion?.cardSeq ?? null;
   const evidence = lastRepairReading(view);
-  const accepted = !manual && view.accepted;
+  const accepted = !manualEntry && view.accepted;
   const unitRefrigerant = job.asset?.refrigerant ?? null;
   const unitName = equipmentName(job.asset);
 
-  const suggestion = requestDraft ? draft.data : undefined;
   const initial = accepted && view.conclusion
-    ? fixFromAcceptedDraft(view.conclusion, suggestion?.draft, unitRefrigerant)
+    ? fixFromAcceptedCause(view.conclusion, unitRefrigerant)
     : emptyFix(unitRefrigerant);
-  const intro = !accepted ? 'blank' : !suggestion ? 'conclusion' : suggestion.fallback ? 'fallback' : 'draft';
 
   async function submit(fix: FixRecordInput) {
     const mutation = uuidv7();
@@ -91,12 +68,6 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
     <CloseOut
       context={{ kind: 'session', id, assetId: job.asset_id ?? null, proposal,
         evidence: evidence && JSON.stringify([evidence.card.seq, evidence.quantity.value, evidence.quantity.unit]) }}
-      loadingInitial={requestDraft && draft.isPending && (
-        <View style={styles.drafting}>
-          <Loading label={repairText.drafting} />
-          <Button label={repairText.writeMyself} variant="quiet" onPress={() => setManual(true)} />
-        </View>
-      )}
       initial={initial}
       suggestedParts={accepted ? view.conclusion?.parts : undefined}
       symptom="hidden"
@@ -118,16 +89,7 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
               <ReportUnit name={job.asset?.site_name ? unitName : null} serial={job.asset?.serial} order={job.external_ref} />
             </View>
           </View>
-          {intro === 'draft' && <View style={styles.unit}>
-            <Icon name="creation" size={19} tint={color.action.primary} />
-            <Text variant="smallStrong" tone="action" style={styles.flex}>{repairText.checkDraft}</Text>
-          </View>}
-          {intro === 'fallback' ? (
-            <Banner tone="unverified" title={repairText.assistantFailed}>
-              {repairText.acceptedFallback}
-            </Banner>
-          ) : null}
-          {intro === 'conclusion' ? (
+          {accepted ? (
             <Banner tone="info" title={repairText.fromConclusion}>
               {repairText.checkWork}
             </Banner>
@@ -139,7 +101,6 @@ function ReviewSession({ id, view, job, manualEntry, acceptedOnServer, setSubmit
 }
 
 const styles = StyleSheet.create({
-  drafting: { flex: 1, backgroundColor: color.bg.canvas, alignItems: 'center', paddingBottom: space.huge },
   intro: { gap: space.md },
   unit: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   flex: { flex: 1 },

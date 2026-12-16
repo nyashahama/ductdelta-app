@@ -135,8 +135,6 @@ export const repairText = {
   readingBefore: (value: string, unit: string) => `${value} ${unit} before repair`,
   readingAfter: (value: string, unit: string) => `${value} ${unit} after repair`,
   gasAmounts: (recovered: number, charged: number) => `${recovered} lb recovered · ${charged} lb charged`,
-  drafting: 'Drafting the fix record from your diagnosis…',
-  writeMyself: 'Write it myself',
   closeSaveReport: 'Close & save report',
   verification: 'Verification',
   verificationHint: 'Enter the test result or why you couldn’t verify the repair.',
@@ -144,9 +142,6 @@ export const repairText = {
   usedPart: (number: string) => `I used ${number}`,
   checkLegacy: 'This older draft may include suggestions. Check all work and part quantities before confirming.',
   confirmWork: 'I confirm the work and quantities',
-  checkDraft: 'Check the cause and codes. Enter only work you completed.',
-  assistantFailed: 'The assistant could not draft this',
-  acceptedFallback: 'We kept the accepted cause. Enter only work you completed.',
   fromConclusion: 'Filled in from the conclusion',
   checkWork: 'Check the cause. Enter only work you completed.',
 } as const;

@@ -1168,11 +1168,10 @@ chosen entry when earlier reports contain repeated codes.
 Wait up to 1.5 seconds after the phone saves a decision for a server
 reply. Keep sending if the screen stops waiting. Use the reply when it
 arrives in time. Keep the busy indicator centred without resizing the action.
-When the acceptance is queued, use the accepted conclusion on this phone
-for the repair report. Request a server draft only after the server records
-acceptance for that same proposal. A blank draft cannot remove the accepted
-cause. Later sync must not replace an open form or the technician's edits.
-Start work and parts empty, including offline and on assistant failure.
+Use the accepted cause on this phone, including while the decision is queued.
+Open the repair form without a model or draft request. Later sync must not
+replace an open form or the technician's edits. Start fault codes, work,
+verification and parts empty. Preserve the symptom and prior readings.
 Choosing a suggested part adds an editable row with no quantity. Keep
 verification text in the local draft. Require a test result, reason or
 follow-up reading before sending. Older guided drafts may include prefilled

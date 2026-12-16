@@ -3640,6 +3640,15 @@ def field_day(page, context):
     def confirm_one_acceptance():
         _, saved = api("GET", f"/v1/sessions/{session_id}", token)
         assert [e["id"] for e in saved["events"] if e["kind"] == "conclusion_accepted"] == [event_id]
+        # Older builds still ask for a draft. A model outage must not
+        # affect this read, or fill any evidence of the actual repair.
+        assert page.request.post(base + "/__e2e/assistant?down=1").ok
+        try:
+            _, legacy = api("GET", f"/v1/sessions/{session_id}/fix-draft", token)
+            assert legacy["root_cause"].startswith("Failed fan run capacitor"), legacy
+            assert not legacy["action"] and legacy["parts_used"] == [] and legacy["fault_codes"] == []
+        finally:
+            assert page.request.post(base + "/__e2e/assistant?down=0").ok
 
     expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")
     assert not drafts, "requested a second draft while editing the report"

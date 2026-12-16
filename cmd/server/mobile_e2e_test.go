@@ -161,6 +161,9 @@ func runMobileFixture(t *testing.T, script string) {
 	if err != nil {
 		t.Fatalf("mobile field flow: %v", err)
 	}
+	if assistant.unexpected.Load() {
+		t.Fatal("unexpected model call outside diagnosis or nameplate identification")
+	}
 }
 
 type fixturePage struct {
@@ -422,10 +425,11 @@ func (m *memoryObjects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // reads the manual through the server's tools before each card, so citations
 // verify, and adapts its conclusion to the capacitor reading.
 type scriptedModel struct {
-	day       fieldDay
-	tools     atomic.Int64
-	down      atomic.Bool
-	wrongPart bool
+	day        fieldDay
+	tools      atomic.Int64
+	down       atomic.Bool
+	wrongPart  bool
+	unexpected atomic.Bool
 }
 
 type modelRequest struct {
@@ -487,14 +491,8 @@ func (m *scriptedModel) structured(w http.ResponseWriter, req modelRequest) {
 			"manufacturer": field("Aurora Comfort", 0.97), "model": field("AR-48TC", 0.94), "serial": field("AC2304418", 0.62),
 			"refrigerant": field("R-454B", 0.95), "voltage": field("208-230/1/60", 0.9),
 		}
-	case strings.HasPrefix(prompt, "Draft a concise service note"):
-		output = map[string]any{
-			"root_cause":  "Failed outdoor fan run capacitor. The fan section read low against its 5 µF rating.",
-			"action":      "Replaced the 45/5 µF dual run capacitor and confirmed the outdoor fan starts and runs.",
-			"fault_codes": []string{},
-			"parts_used":  []map[string]any{{"part_number": "CAP-4505", "description": "Dual run capacitor 45/5 µF 440 VAC", "quantity": 1}},
-		}
 	default:
+		m.unexpected.Store(true)
 		http.Error(w, "unexpected structured request", http.StatusBadRequest)
 		return
 	}

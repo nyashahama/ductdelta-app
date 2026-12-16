@@ -7,7 +7,6 @@ import {
   AssetSchema,
   AuthSessionSchema,
   EquipmentModelSchema,
-  FixRecordDraftSchema,
   FixRecordSchema,
   type FixRecordInput,
   JobDetailSchema,
@@ -23,7 +22,6 @@ import {
   UploadSlotSchema,
   VerifyResponseSchema,
   pageOf,
-  type FixRecordDraft,
 } from './schemas';
 
 /**
@@ -68,7 +66,6 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'POST', path: '/v1/sessions/{id}/conclusion' },
   { method: 'POST', path: '/v1/sessions/{id}/abandon' },
   { method: 'POST', path: '/v1/sessions/{id}/close' },
-  { method: 'GET', path: '/v1/sessions/{id}/fix-draft' },
   { method: 'GET', path: '/v1/fix-records/{id}' },
   { method: 'PATCH', path: '/v1/fix-records/{id}' },
   { method: 'GET', path: '/v1/documents', query: ['limit'] },
@@ -133,11 +130,6 @@ export const startSession = (
   body: { id: string; job_id: string; expected_asset_id: string; symptom: string; source: 'typed' | 'voice'; audio_key?: string; photo_keys?: string[] },
   signal?: AbortSignal,
 ) => api.post('/v1/sessions', body, SessionPositionSchema, { timeoutMs: 30_000, signal, retryBriefRefusal: true });
-
-export async function getFixDraft(api: ApiClient, sessionId: string): Promise<{ draft: FixRecordDraft; fallback: boolean }> {
-  const response = await api.request('GET', `/v1/sessions/${sessionId}/fix-draft`, { schema: FixRecordDraftSchema, timeoutMs: 30_000 });
-  return { draft: response.data, fallback: response.headers.get('X-DuctDelta-Draft') === 'fallback' };
-}
 
 export const getFixRecord = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/fix-records/${id}`, FixRecordSchema, { signal });
 export const updateFixRecord = (api: ApiClient, id: string, version: number, idempotencyKey: string, body: Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>) =>

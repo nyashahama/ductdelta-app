@@ -1,4 +1,4 @@
-import { emptyFix, fixFromAcceptedDraft, fsmPreview, normalizeRefrigerant, remainingFixErrors, toFixInput, validateFix, type FixForm } from './fixForm';
+import { emptyFix, fixFromAcceptedCause, fsmPreview, normalizeRefrigerant, remainingFixErrors, toFixInput, validateFix, type FixForm } from './fixForm';
 
 const filled: FixForm = {
   ...emptyFix(),
@@ -169,19 +169,21 @@ describe('reviewing an accepted conclusion', () => {
     parts: [{ part_number: 'F-22', description: 'Fan' }] };
 
   it('uses the accepted evidence when the server has not received the decision yet', () => {
-    expect(fixFromAcceptedDraft(proposal, undefined, 'R-454B')).toMatchObject({
+    expect(fixFromAcceptedCause(proposal, 'R-454B')).toMatchObject({
       root_cause: proposal.cause, action: '', unitRefrigerant: 'R-454B', parts: [],
     });
   });
 
-  it('cannot replace the accepted cause with a blank fallback or a different model answer', () => {
-    const incomplete = { root_cause: ' ', action: '', fault_codes: ['E9'], parts_used: [] };
-    expect(fixFromAcceptedDraft(proposal, incomplete, null)).toMatchObject({
-      root_cause: proposal.cause, action: '', parts: [], fault_codes: ['E9'],
+  it('ignores suggested work, materials and codes even when an older server includes them', () => {
+    const extra = { ...proposal, root_cause: 'Changed', fault_codes: ['E9'],
+      parts_used: [{ part_number: 'F-22', quantity: 2 }] };
+    const initial = fixFromAcceptedCause(extra, null);
+    expect(initial).toMatchObject({
+      root_cause: proposal.cause, action: '', parts: [], fault_codes: [], notes: '',
     });
-    expect(fixFromAcceptedDraft(proposal, { ...incomplete, root_cause: 'Changed', action: 'Actual work',
-      parts_used: [{ part_number: 'F-22', quantity: 2 }] }, null)).toMatchObject({
-      root_cause: proposal.cause, action: '', parts: [],
+    expect(initial.verification).toBeUndefined();
+    expect(validateFix(initial, { symptomRequired: false })).toMatchObject({
+      action: expect.any(String),
     });
   });
 });
