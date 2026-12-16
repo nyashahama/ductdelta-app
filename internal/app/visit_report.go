@@ -11,6 +11,7 @@ import (
 )
 
 type VisitReport struct {
+	Digest             string
 	Period             domain.VisitRange
 	Now, Until         time.Time
 	Eligible           int

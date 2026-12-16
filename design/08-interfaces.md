@@ -366,6 +366,14 @@ Do not include private review text, questions, transcripts or customer details.
 Treat costs as the recorded subset. Exclude manual preparation, unlinked calls,
 storage and other overhead from that subtotal.
 
+The comparison download contains visit, reopening, unmatched_order,
+unassigned_session and unassigned_report rows. Count only visit rows marked
+in_scope for the cohort. Keep supporting rows for investigation. Include
+file identity, expected and observed counts, time zone, observation cutoff
+and generation time. Show only recorded costs and distinguish unknown
+review minutes from zero. Time from starting a session to accepting a
+conclusion measures app activity. It cannot establish arrival time or savings.
+
 ## External integrations
 
 | Service | We send | We get | Contract notes |
