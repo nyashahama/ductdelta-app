@@ -198,9 +198,17 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
 	var id string
 	var changed bool
 	var oldSerial *string
-	err = tx.QueryRow(ctx, `SELECT id::text,serial,(site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
-		IS DISTINCT FROM ($2::uuid,$3::uuid,$4::text,$5::text,$6::text,$7::text,$8::text::date)
-		FROM assets WHERE external_ref=$1 FOR UPDATE`, row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &oldSerial, &changed)
+	// A lead may have chosen a different matching family in setup. Only
+	// auto-match an unlinked unit or a changed nameplate on a refresh.
+	err = tx.QueryRow(ctx, `SELECT id::text,serial,choice.family::text,
+        (site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
+        IS DISTINCT FROM ($2::uuid,choice.family,$4::text,$5::text,$6::text,$7::text,$8::text::date)
+        FROM assets a CROSS JOIN LATERAL (
+            SELECT CASE WHEN a.manufacturer_text=$4 AND a.model_text=$5 AND a.equipment_model_id IS NOT NULL
+                THEN a.equipment_model_id ELSE $3::uuid END AS family
+        ) choice WHERE a.external_ref=$1 FOR UPDATE OF a`,
+		row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial),
+		optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &oldSerial, &equipment, &changed)
 	isNew := errors.Is(err, pgx.ErrNoRows)
 	if err != nil && !isNew {
 		return "", err

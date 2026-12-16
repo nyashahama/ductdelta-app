@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
@@ -56,21 +57,25 @@ func TestAssetImportMatchesModelsLikeAssetEntry(t *testing.T) {
 		"specific,site,Synthetic,48tcx-123\n" + // lower case as typed on many work orders
 		"suffix-only,site,Synthetic,50TC\n" +
 		"unit,site,Synthetic,Q1-100\n"
-	key := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
-	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by)
+	importUnits := func() {
+		t.Helper()
+		key := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
+		runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by)
 		VALUES($1,$2,'import','text/csv',$3,$4)`, key, tenant, len(csv), user)
-	if err := objects.Put(ctx, key, "text/csv", []byte(csv)); err != nil {
-		t.Fatal(err)
-	}
-	for _, mode := range []string{"dry_run", "apply"} {
-		id, _ := domain.ParseImportID(uuidText(t, ctx, owner))
-		if _, err := repo.CreateImport(ctx, principal, domain.ImportRequest{ID: id, Kind: "assets", Mode: mode, FileKey: domain.UploadKey(key)}, "model-match"); err != nil {
+		if err := objects.Put(ctx, key, "text/csv", []byte(csv)); err != nil {
 			t.Fatal(err)
 		}
-		if err := worker.RunImport(ctx, domain.ImportJob{TenantID: tenantID, ImportID: id}, false); err != nil {
-			t.Fatal(err)
+		for _, mode := range []string{"dry_run", "apply"} {
+			id, _ := domain.ParseImportID(uuidText(t, ctx, owner))
+			if _, err := repo.CreateImport(ctx, principal, domain.ImportRequest{ID: id, Kind: "assets", Mode: mode, FileKey: domain.UploadKey(key)}, "model-match"); err != nil {
+				t.Fatal(err)
+			}
+			if err := worker.RunImport(ctx, domain.ImportJob{TenantID: tenantID, ImportID: id}, false); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
+	importUnits()
 	var matched string
 	if err := owner.QueryRow(ctx, `SELECT string_agg(a.external_ref||':'||coalesce(e.family,'none'),',' ORDER BY a.external_ref)
 		FROM assets a LEFT JOIN equipment_models e ON e.id=a.equipment_model_id WHERE a.tenant_id=$1`, tenant).Scan(&matched); err != nil {
@@ -99,5 +104,27 @@ func TestAssetImportMatchesModelsLikeAssetEntry(t *testing.T) {
 	gaps, err = field.OfficeSetup(ctx, principal, domain.AssetID{}, true)
 	if err != nil || len(gaps.Units) != 3 || gaps.Partial != 1 {
 		t.Fatalf("partial coverage = %+v %v", gaps, err)
+	}
+
+	// A later CSV refresh must preserve a deliberate choice among matches.
+	units, err := field.Assets(ctx, principal, domain.AssetFilter{Query: "48tcx-123", Limit: 1})
+	if err != nil || len(units) != 1 {
+		t.Fatalf("before refresh = %+v %v", units, err)
+	}
+	broad, _ := domain.ParseEquipmentModelID("01999724-7596-7707-8a20-fd53f31d5e01")
+	if _, err := field.UpdateAsset(ctx, principal, domain.AssetUpdate{ID: units[0].ID, Version: units[0].Version, EquipmentModelID: domain.FieldChange[domain.EquipmentModelID]{Present: true, Value: &broad}}); err != nil {
+		t.Fatal(err)
+	}
+	importUnits()
+	unit, err := field.Asset(ctx, principal, units[0].ID)
+	if err != nil || unit.EquipmentModelID == nil || *unit.EquipmentModelID != broad {
+		t.Fatalf("refresh replaced selected model = %+v %v", unit, err)
+	}
+
+	csv = strings.Replace(csv, "48tcx-123", "Q1-200", 1)
+	importUnits()
+	unit, err = field.Asset(ctx, principal, units[0].ID)
+	if err != nil || unit.EquipmentModelID == nil || *unit.EquipmentModelID != privateID || !unit.HasManuals {
+		t.Fatalf("changed nameplate = %+v %v", unit, err)
 	}
 }
