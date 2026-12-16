@@ -6,14 +6,25 @@ import { checkVerification, emptyFix, rowKey, toFixInput, type FixForm } from '.
 export type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
 export type FixPatch = Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant' | 'service_result'>;
 
+function checkedRestoration(fix: Pick<FixRecord, 'service_result' | 'notes'>): boolean {
+  if (fix.service_result !== 'restored') return false;
+  const [first, second] = (fix.notes ?? '').split('\n', 2);
+  const measured = /^Repair check \(step .+\): .+ before, .+ after\.$/.test(first ?? '');
+  const line = measured ? second : first;
+  const verification = line?.startsWith('Verification: ') ? line.slice('Verification: '.length) : '';
+  return !checkVerification({ service_result: 'restored', verification }, measured);
+}
+
+// A cached report can contain the summary returned by an older server.
+// Strip only the generated result line. The technician's notes stay intact.
+export function serviceSummary(fix: Pick<FixRecord, 'fsm_summary' | 'service_result' | 'notes'>): string {
+  if (checkedRestoration(fix)) return fix.fsm_summary;
+  return fix.fsm_summary.split('\n').filter(line => !line.startsWith('Service at visit: Repaired and checked')).join('\n');
+}
+
 export function customerRepair(fix: Pick<FixRecord, 'action' | 'service_result' | 'notes'>): string {
   const work = `Work performed: ${fix.action}`;
-  if (fix.service_result === 'restored') {
-    const [first, second] = (fix.notes ?? '').split('\n', 2);
-    const measured = /^Repair check \(step .+\): .+ before, .+ after\.$/.test(first ?? '');
-    const line = measured ? second : first;
-    const verification = line?.startsWith('Verification: ') ? line.slice('Verification: '.length) : '';
-    if (checkVerification({ service_result: 'restored', verification }, measured)) return work;
+  if (checkedRestoration(fix)) {
     return work + '\nService was working when we checked it during this visit.';
   }
   if (fix.service_result === 'unverified') return work + '\nWe were unable to verify service during this visit.';

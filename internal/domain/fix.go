@@ -47,7 +47,7 @@ func FormatFSMSummary(fix FixRecord, asset Asset, parts []PartUsed, refrigerant 
 		lines = append(lines, "Fault codes: "+singleLine(strings.Join(fix.FaultCodes, ", ")))
 	}
 	lines = append(lines, "Root cause: "+singleLine(fix.RootCause), "Action taken: "+singleLine(fix.Action))
-	if result := fix.ServiceResult.Label(); result != "" {
+	if result := fix.ServiceResult.ForHandoff(&fix.Notes).Label(); result != "" {
 		lines = append(lines, "Service at visit: "+result)
 	}
 

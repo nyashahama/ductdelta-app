@@ -71,13 +71,20 @@ func (s ServiceResult) Validate(notes *string) error {
 	return nil
 }
 
+// ForHandoff keeps an unsupported restoration claim from older records
+// out of customer updates, service summaries and work order downloads.
+// Preserve the recorded notes and original selection for corrections.
+func (s ServiceResult) ForHandoff(notes *string) ServiceResult {
+	if s == ServiceRestored && s.Validate(notes) != nil {
+		return ""
+	}
+	return s
+}
+
 func (f FixInput) CustomerUpdate() string {
 	text := "Work performed: " + f.Action
-	switch f.ServiceResult {
+	switch f.ServiceResult.ForHandoff(f.Notes) {
 	case ServiceRestored:
-		if f.ServiceResult.Validate(f.Notes) != nil {
-			return text
-		}
 		return text + "\nService was working when we checked it during this visit."
 	case ServiceUnverified:
 		return text + "\nWe were unable to verify service during this visit."

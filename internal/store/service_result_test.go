@@ -14,6 +14,12 @@ func TestServiceResultNeedsExplicitEvidenceAndSurvivesReplay(t *testing.T) {
 	if strings.Contains(old.CustomerUpdate(), "working") {
 		t.Fatal("old contradictory report made a customer claim")
 	}
+	summary := domain.FormatFSMSummary(domain.FixRecord{
+		ServiceResult: old.ServiceResult, Notes: legacy, Action: old.Action,
+	}, domain.Asset{}, nil, nil, "")
+	if strings.Contains(summary, "Repaired and checked") || !strings.Contains(summary, legacy) {
+		t.Fatalf("old contradictory handoff: %s", summary)
+	}
 	ctx := t.Context()
 	f := openFieldTest(t)
 	id := createFixJob(t, f)

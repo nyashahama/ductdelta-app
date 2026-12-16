@@ -26,7 +26,7 @@ import { ServiceSummary, useServiceSummary } from './ServiceSummary';
 import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
 import { checkVerification, fixLimits, fsmPreview, toFixInput, validateFix, withVerification, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
-import { customerRepair, refForParts } from './fixRecord';
+import { customerRepair, refForParts, serviceSummary } from './fixRecord';
 import { useCanEditFix } from './useCanEditFix';
 import { FollowUpReading } from './FollowUpReading';
 import { encodeRecheck } from './recheck';
@@ -193,7 +193,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
   });
   const refused = waiting && waiting.status === 'needs_attention' ? waiting.id : null;
   const conflict = waiting && repairConflict(waiting);
-  const summary = fix?.fsm_summary ?? preview;
+  const summary = fix ? serviceSummary(fix) : preview;
   const { root_cause, action, notes } = fix ?? form;
   const parts = fix ? refForParts(fix.parts_used) : '';
   if (!fix && !loaded && !failed) return <Loading label={repairText.checkingSaved} />;

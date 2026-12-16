@@ -57,7 +57,8 @@ func (s *TenantData) WriteWorkOrders(ctx context.Context, p auth.Principal, dst 
 			row.Reference, row.Asset, row.SiteRef, row.Site, row.Make, row.Model, row.Serial,
 			row.JobID, row.Source, row.Status, row.AssignedEmail, csvDate(&row.Opened), csvDate(row.Closed), row.Fault, row.HistoricalNotes,
 			strconv.Itoa(row.Reports), row.FixID, row.Cause, row.Action, row.Parts, row.Notes, row.Outcome, csvDate(row.Confirmed), row.ConfirmedBy,
-			row.VisitResult, row.VisitSummary, row.NextAction, row.FollowUpOwner, row.UpdateBy, row.ServiceResult,
+			row.VisitResult, row.VisitSummary, row.NextAction, row.FollowUpOwner, row.UpdateBy,
+			string(domain.ServiceResult(row.ServiceResult).ForHandoff(&row.Notes)),
 		})
 	})
 	if err != nil {

@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { describeError, isOffline, recordUnavailable } from '@/api/errors';
 import { CustomerUpdate } from '@/features/jobs/CustomerUpdate';
-import { customerRepair } from '@/features/fix/fixRecord';
+import { customerRepair, serviceSummary } from '@/features/fix/fixRecord';
 import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { useSignedIn } from '@/auth/session';
 import { lastRepairReading, RepairEvidence } from '@/features/fix/RepairEvidence';
@@ -140,13 +140,14 @@ export default function FixRecordScreen() {
     );
   }
 
+  const summary = serviceSummary(fix);
   return (
     <>
       <ServiceSummary {...handoff} site={equipment?.site_name} unit={unit} />
       <Stack.Screen options={{ title: header }} />
       <Screen topInset={false} scrollLabel={commonText.repairReport} refreshing={record.isRefetching} onRefresh={() => void record.refetch()} footer={
         <>
-          <Button label={repairText.copyShort} size="large" block onPress={() => void handoff.copy(fix.fsm_summary)} testID="copy-fsm" />
+          <Button label={repairText.copyShort} size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" />
           <Button label={fromUnit === 'summary' ? commonText.backToUnit : fromUnit === 'history' || fromHistory === 'true' ? commonText.backToHistory : commonText.backToJob}
             variant="quiet" block onPress={returnToVisit} />
         </>
@@ -179,7 +180,7 @@ export default function FixRecordScreen() {
         {online && !record.isFetching && !record.isRefetchError && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title={repairText.edit} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
         {!record.isFetching && !record.isRefetchError && !fix._offline ? <CustomerUpdate text={customerRepair(fix)} /> : null}
         <SectionHeader title={repairText.serviceSummary} />
-        <Text variant="callout" selectable>{fix.fsm_summary}</Text>
+        <Text variant="callout" selectable>{summary}</Text>
       </Screen>
     </>
   );

@@ -54,9 +54,11 @@ verified. Switching the selection never transfers text to the other field.
 On an edit, a changed classification needs new evidence even if a user
 also changed the internal notes. Reject explicit no-test statements such
 as “Not tested” or “No test possible” as positive verification, including
-when a reading is present. Suppress the restoration sentence in a customer
-preview if an older report fails that check. This narrow conflict check
-cannot determine whether an arbitrary written claim is true.
+when a reading is present. If an older report fails that check, omit the
+restoration claim from customer updates and service summaries (including
+offline copies) and leave `service_result` blank in the work-order CSV.
+Keep the original notes and selection available for correction. This
+narrow conflict check cannot determine whether a written claim is true.
 
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
 (HTTP 409).

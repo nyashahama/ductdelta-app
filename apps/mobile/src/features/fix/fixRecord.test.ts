@@ -1,6 +1,15 @@
 import type { FixRecord } from '@/api/schemas';
 
-import { canEditFix, customerRepair, editSummary, fixFromRecord, newerReport, toFixPatch } from './fixRecord';
+import { canEditFix, customerRepair, editSummary, fixFromRecord, newerReport, serviceSummary, toFixPatch } from './fixRecord';
+
+it('keeps the work and notes but removes an unsupported claim from a cached service summary', () => {
+  const notes = 'Verification: Site locked. No test possible.';
+  const fsm_summary = 'Action taken: Inspected panel\nService at visit: Repaired and checked\nNotes: ' + notes;
+  const old = { notes, fsm_summary, service_result: 'restored' as const };
+  expect(serviceSummary(old)).toBe('Action taken: Inspected panel\nNotes: ' + notes);
+  const valid = { ...old, notes: 'Verification: Ran normally', fsm_summary: fsm_summary.replace(notes, 'Verification: Ran normally') };
+  expect(serviceSummary(valid)).toBe(valid.fsm_summary);
+});
 
 const record = {
   id: 'record',

@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -364,12 +365,18 @@ func TestTenantDataHTTP(t *testing.T) {
 		if open["next_action"] != "Order test fan" || closed["next_action"] != "" || open["assigned_email"] != "field@example.test" || open["status"] != "open" || open["action"] != "" ||
 			closed["asset_external_ref"] != "asset-1" || closed["site"] != "First Site Updated" ||
 			closed["root_cause"] != "Synthetic cause" || closed["action"] != "Synthetic repair" ||
-			closed["service_result"] != "restored" || open["service_result"] != "" ||
+			closed["service_result"] != "" || open["service_result"] != "" ||
 			!strings.Contains(closed["parts_used"], "CAP-TEST") || closed["notes"] != "' =1+1,\nVerification: ran normally" {
 			t.Fatalf("work orders = %q", summary)
 		}
 		read(download+"?from=2026-06-01&through=2026-06-01", 1)
-		read(download+"?from=2023-06-01&through=2023-06-01", 1)
+		// The old report had no leading check. Only export the positive
+		// claim once there is verification for it.
+		runSQL(t, ctx, owner, "UPDATE fix_records SET notes=$2 WHERE tenant_id=$1", tenant, "Verification: ran normally")
+		corrected := read(download+"?from=2023-06-01&through=2023-06-01", 1)
+		if col := slices.Index(corrected[0], "service_result"); col < 0 || corrected[1][col] != "restored" {
+			t.Fatalf("corrected result missing from work orders = %q", corrected)
+		}
 		read(download+"?through=2023-05-31", 0)
 	})
 	photo := "t/" + tenant + "/uploads/" + uuidText(t, ctx, owner)
