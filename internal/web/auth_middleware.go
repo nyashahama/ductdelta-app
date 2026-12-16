@@ -58,6 +58,11 @@ func Authenticate(service *app.Identity, credentials *auth.Credentials, next htt
 		}
 		stream := isIdentityStream(r)
 		if !limits.allow(session.Principal.UserID, time.Now(), stream) {
+			if !stream && htmlRoute(path) && r.Header.Get("HX-Request") != "true" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+				w.Header().Set("Retry-After", "1")
+				renderIdentityHTML(w, r, http.StatusTooManyRequests, identityPage("Wait a moment", "", retryNavigation(mutates(r.Method))))
+				return
+			}
 			WriteProblem(w, r, &domain.RateLimitError{RetryAfter: time.Second})
 			return
 		}

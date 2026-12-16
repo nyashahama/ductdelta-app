@@ -53,6 +53,10 @@ Every request traverses these layers in strict order:
     - Authenticated API/web requests: in-memory per-instance token bucket keyed by
       `user_id` — **120 req/min, burst 30** (ADR-15; simple, zero DB overhead, acceptable
       at 1–5 server instances). Returns `429 rate_limited` with `Retry-After`.
+      On a full browser navigation show when to retry. For a refused form
+      explain that it was never submitted and ask the user to check the
+      entries and reselect any file. Never replay a submission automatically.
+      Preserve problem responses for APIs, fragments and event streams.
       Each instance counts on its own, so behind N instances one user can reach
       N × 120 req/min and N × 5 streams. This bounds load, not spend: model calls are
       capped by the per-tenant daily budget in PostgreSQL, and sign-in by the limits

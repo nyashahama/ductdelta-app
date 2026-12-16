@@ -32,6 +32,16 @@ templ identityPage(title, csrf string, content templ.Component) {
 	</html>
 }
 
+templ retryNavigation(submitted bool) {
+	if submitted {
+		<p role="alert">Your form was not submitted.</p>
+		<p>Wait a second. Go back, check your entries and submit again. If you attached a file, select it again.</p>
+	} else {
+		<p>Too many requests arrived at once. Reload this page in a second.</p>
+		<a href="">Try again</a>
+	}
+}
+
 templ signInForm(input signInPageInput) {
 	<section id="sign-in-form" aria-label="Email sign-in">
 		if input.Message != "" {
