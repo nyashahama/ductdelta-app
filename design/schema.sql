@@ -1747,3 +1747,69 @@ RETURNS void LANGUAGE sql SET search_path = pg_catalog AS $$
     AND f.asset_id=asset AND f.job_id<>later_job AND evidence_at>f.confirmed_at
     AND (f.confirmed_at AT TIME ZONE t.time_zone)::date >= (evidence_at AT TIME ZONE t.time_zone)::date-90;
 $$;
+
+-- 00099_lead_requests.sql
+CREATE TABLE lead_requests (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  session_id uuid NOT NULL,
+  requested_by uuid NOT NULL,
+  recipient_id uuid NOT NULL,
+  question text NOT NULL CHECK (length(btrim(question)) BETWEEN 1 AND 1000),
+  requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  acknowledged_at timestamptz,
+  answered_at timestamptz,
+  reply text CHECK (length(btrim(reply)) BETWEEN 1 AND 2000),
+  cancelled_at timestamptz,
+  PRIMARY KEY (tenant_id,id),
+  FOREIGN KEY (tenant_id,session_id) REFERENCES sessions (tenant_id,id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id,requested_by) REFERENCES users (tenant_id,id),
+  FOREIGN KEY (tenant_id,recipient_id) REFERENCES users (tenant_id,id),
+  CHECK (requested_by <> recipient_id),
+  CHECK ((answered_at IS NULL) = (reply IS NULL)),
+  CHECK (answered_at IS NULL OR (acknowledged_at IS NOT NULL AND cancelled_at IS NULL))
+);
+CREATE UNIQUE INDEX lead_requests_pending ON lead_requests (tenant_id,session_id)
+  WHERE answered_at IS NULL AND cancelled_at IS NULL;
+CREATE INDEX lead_requests_inbox ON lead_requests (tenant_id,recipient_id,requested_at,id)
+  WHERE answered_at IS NULL AND cancelled_at IS NULL;
+CREATE INDEX lead_requests_history ON lead_requests (tenant_id,session_id,requested_at,id);
+ALTER TABLE lead_requests ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON lead_requests USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
+GRANT SELECT,INSERT,UPDATE (acknowledged_at,answered_at,reply,cancelled_at) ON lead_requests TO ductdelta_app;
+
+
+-- 00100_visit_follow_ups.sql
+CREATE TABLE job_follow_ups (
+ tenant_id uuid NOT NULL,
+ job_id uuid NOT NULL,
+ job_version integer NOT NULL,
+ result text NOT NULL CHECK (result IN ('temporary','awaiting_part','awaiting_approval','needs_lead','unable_to_verify')),
+ summary text NOT NULL CHECK (length(btrim(summary)) BETWEEN 1 AND 1000),
+ next_action text NOT NULL CHECK (length(btrim(next_action)) BETWEEN 1 AND 500),
+ owner_id uuid NOT NULL,
+ update_by date NOT NULL,
+ recorded_by uuid NOT NULL,
+ recorded_at timestamptz NOT NULL DEFAULT now(),
+ retired_at timestamptz,
+ PRIMARY KEY (tenant_id, job_id, job_version),
+ FOREIGN KEY (tenant_id,job_id) REFERENCES jobs (tenant_id,id) ON DELETE CASCADE,
+ FOREIGN KEY (tenant_id,owner_id) REFERENCES users (tenant_id,id),
+ FOREIGN KEY (tenant_id,recorded_by) REFERENCES users (tenant_id,id)
+);
+CREATE UNIQUE INDEX job_follow_ups_current ON job_follow_ups(tenant_id,job_id) WHERE retired_at IS NULL;
+CREATE INDEX job_follow_ups_due ON job_follow_ups(tenant_id,update_by,job_id) WHERE retired_at IS NULL;
+ALTER TABLE job_follow_ups ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON job_follow_ups USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
+GRANT SELECT, INSERT, UPDATE(retired_at) ON job_follow_ups TO ductdelta_app;
+
+-- Retire on every closing path. A reopened job does not revive a prior commitment.
+CREATE FUNCTION retire_job_follow_up() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+ UPDATE public.job_follow_ups SET retired_at=now()
+ WHERE tenant_id=NEW.tenant_id AND job_id=NEW.id AND retired_at IS NULL;
+ RETURN NEW;
+END
+$$;
+CREATE TRIGGER job_follow_up_end AFTER UPDATE OF status ON jobs FOR EACH ROW
+ WHEN (NEW.status IN ('closed','cancelled')) EXECUTE FUNCTION retire_job_follow_up();

@@ -20,6 +20,7 @@ type (
 	PartID           uuid.UUID
 	JobID            uuid.UUID
 	SessionID        uuid.UUID
+	LeadRequestID    uuid.UUID
 	EventID          uuid.UUID
 	FixRecordID      uuid.UUID
 	ImportID         uuid.UUID
@@ -124,6 +125,12 @@ func (id SessionID) String() string                   { return uuid.UUID(id).Str
 func (id SessionID) IsZero() bool                     { return uuid.UUID(id) == uuid.Nil }
 func (id SessionID) MarshalText() ([]byte, error)     { return uuid.UUID(id).MarshalText() }
 func (id *SessionID) UnmarshalText(text []byte) error { return unmarshalID(id, text) }
+
+func ParseLeadRequestID(text string) (LeadRequestID, error) { return parseID[LeadRequestID](text) }
+func (id LeadRequestID) String() string                     { return uuid.UUID(id).String() }
+func (id LeadRequestID) IsZero() bool                       { return uuid.UUID(id) == uuid.Nil }
+func (id LeadRequestID) MarshalText() ([]byte, error)       { return uuid.UUID(id).MarshalText() }
+func (id *LeadRequestID) UnmarshalText(text []byte) error   { return unmarshalID(id, text) }
 
 func ParseEventID(text string) (EventID, error)     { return parseID[EventID](text) }
 func (id EventID) String() string                   { return uuid.UUID(id).String() }

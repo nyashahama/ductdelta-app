@@ -56,6 +56,11 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 	runSQL(t, ctx, owner, "INSERT INTO jobs(id,tenant_id,assigned_to,created_by) VALUES($1,$2,$3,$3)", workOrder, key, user)
 	runSQL(t, ctx, owner, `INSERT INTO job_follow_ups(tenant_id,job_id,job_version,result,summary,next_action,owner_id,update_by,recorded_by)
  VALUES($1,$2,1,'awaiting_part','Still down','Get fan',$3,current_date,$3)`, key, workOrder, user)
+	lead, visit := uuidText(t, ctx, owner), uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO users(id,tenant_id,name,email,role) VALUES($1,$2,'Synthetic lead','lead-purge@example.test','lead')`, lead, key)
+	runSQL(t, ctx, owner, `INSERT INTO sessions(id,tenant_id,job_id,started_by) VALUES($1,$2,$3,$4)`, visit, key, workOrder, user)
+	runSQL(t, ctx, owner, `INSERT INTO lead_requests(id,tenant_id,session_id,requested_by,recipient_id,question)
+    VALUES(uuidv7(),$1,$2,$3,$4,'Confirm reading')`, key, visit, user, lead)
 	upload := "t/" + key + "/uploads/" + uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by) VALUES ($1,$2,'photo','image/png',10,$3)`, upload, key, user)
 	purger.tenant = ""

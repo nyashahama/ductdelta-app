@@ -25,6 +25,7 @@
 | job | One visit to one asset | id; (tenant, external_ref) unique if set | FSM when imported; DuctDelta for app-created jobs |
 | session, session_event | The guided diagnosis and its log | id; event (session, seq) unique | DuctDelta; events are the source, `sessions.state` is a cache |
 | job_follow_ups | Human report for an unfinished visit, next action, owner and customer update date | tenant, job and job version. One current record per job | The assigned technician or lead. A new entry, cancellation or close retires the prior commitment. Offboarding cascades from jobs |
+| lead_requests | A question for one company lead or administrator, acknowledgment, reply and cancellation times | Tenant and request ID. One unresolved question per diagnosis | The session owner and named recipient. A completed visit ends its pending request. Included in the private company archive. Offboarding cascades from sessions |
 | fix_record (+ parts_used, refrigerant_log) | What was found and done | id; at most one per session (reopened jobs may accumulate more than one) | The technician's confirmation; lead edits audited |
 | callback | Link from a fix record to a later related job | id; (fix_record, later_job) unique | DuctDelta labeller or lead |
 | export | Tenant data export archive (UC16) | id | DuctDelta (archive expires after 7 days) |
@@ -61,6 +62,7 @@ erDiagram
   assets ||--o{ jobs : has
   jobs ||--o{ sessions : has
   sessions ||--o{ session_events : "log of"
+  sessions ||--o{ lead_requests : "help for"
   jobs ||--o{ fix_records : "ends in"
   sessions |o--o| fix_records : "produces"
   fix_records ||--o{ parts_used : lists

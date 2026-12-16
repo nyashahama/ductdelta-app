@@ -298,6 +298,10 @@ func TestTenantDataHTTP(t *testing.T) {
 	runSQL(t, ctx, owner, `INSERT INTO job_follow_ups(tenant_id,job_id,job_version,result,summary,next_action,owner_id,update_by,recorded_by)
  SELECT tenant_id,id,version,'awaiting_part','Temporary work','Order test fan',assigned_to,'2099-08-02',assigned_to FROM jobs WHERE tenant_id=$1 AND external_ref='WO-7'`, tenant)
 	runSQL(t, ctx, owner, "UPDATE fix_records SET notes=$2 WHERE tenant_id=$1", tenant, " =1+1,\nVerification: ran normally")
+	helpSession := uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO sessions(id,tenant_id,job_id,started_by) SELECT $2,tenant_id,id,assigned_to FROM jobs WHERE tenant_id=$1 AND external_ref='WO-7'`, tenant, helpSession)
+	runSQL(t, ctx, owner, `INSERT INTO lead_requests(id,tenant_id,session_id,requested_by,recipient_id,question)
+    SELECT uuidv7(),tenant_id,id,started_by,$2,'Ask about the test fan' FROM sessions WHERE id=$1`, helpSession, user)
 	t.Run("work order downloads", func(t *testing.T) {
 		checkStatus := func(w *httptest.ResponseRecorder, want int) {
 			t.Helper()
@@ -409,7 +413,7 @@ func TestTenantDataHTTP(t *testing.T) {
 		t.Fatal("API and download page must report the SHA-256 of the published compressed archive")
 	}
 	members := tenantArchive(t, archiveBytes, exportID)
-	if !bytes.Contains(members["tables/job_follow_ups.ndjson"], []byte("Order test fan")) || !bytes.Contains(members["tables/sites.ndjson"], []byte("First Site")) ||
+	if !bytes.Contains(members["tables/lead_requests.ndjson"], []byte("Ask about the test fan")) || !bytes.Contains(members["tables/job_follow_ups.ndjson"], []byte("Order test fan")) || !bytes.Contains(members["tables/sites.ndjson"], []byte("First Site")) ||
 		bytes.Contains(members["tables/sites.ndjson"], []byte("Foreign site")) ||
 		!bytes.Contains(members["tables/jobs.ndjson"], []byte("Repaired wiring")) ||
 		!bytes.Contains(members["manifest.json"], []byte(`"file_count": 2`)) {

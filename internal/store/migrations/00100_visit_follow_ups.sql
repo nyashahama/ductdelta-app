@@ -34,7 +34,6 @@ $$;
 -- +goose StatementEnd
 CREATE TRIGGER job_follow_up_end AFTER UPDATE OF status ON jobs FOR EACH ROW
  WHEN (NEW.status IN ('closed','cancelled')) EXECUTE FUNCTION retire_job_follow_up();
-
 -- +goose Down
 DROP TRIGGER job_follow_up_end ON jobs;
 DROP FUNCTION retire_job_follow_up();

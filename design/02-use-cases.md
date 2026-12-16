@@ -245,3 +245,20 @@ Example: given an offline tech replaces a belt without starting a session, when 
 | Result | That device's next request returns 401 |
 
 Example: given a tech lost their phone, when they sign it out from the web, then the phone's token stops working at once.
+
+### UC20 Ask a lead during a diagnosis [R1]
+
+A technician chooses an active lead or administrator and sends a question
+from a live visit. Show the recipient and the visit details they can see.
+The request appears in that person's company inbox. Sending leaves the
+diagnostic step unchanged. No email, call or push notification is implied.
+
+- One question can be open at a time. Retry with the same request ID.
+  A technician can cancel before a reply and choose a new recipient.
+- Acknowledging and replying are separate actions. A reply also acknowledges
+  the request. The technician sees the answer and who sent it.
+- If a lead becomes unavailable, show that state. A completed or abandoned
+  diagnosis removes pending questions from the inbox and preserves history.
+- A help request does not record work, advance guidance or change a repair.
+  Offline drafts do not contact anyone. Urgent issues require direct contact
+  under the contractor's procedures.
