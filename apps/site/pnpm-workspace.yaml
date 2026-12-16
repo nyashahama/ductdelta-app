@@ -1,0 +1,5 @@
+# SVGO 4.1 and its selector engine use css-what 7. Use the patched
+# ESM parser on Node 24 until their declared ranges include it.
+overrides:
+  "svgo@4.1.0>css-what": 8.1.0
+  "css-select@6.0.0>css-what": 8.1.0
