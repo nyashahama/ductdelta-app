@@ -987,7 +987,10 @@ On older servers
 fetch missing job details individually. Searching and opening History use
 the same scoped records. During a slow first load, show the signed-in
 technician's saved workday, job details and diagnosis while the requests
-continue. Wait for the live session snapshot before opening the event
+continue. While Day checks the saved list, show the status in the existing
+header. If the assignments are unchanged, finishing the check must not move a
+job or draft out from under a finger. Explain a failed refresh separately.
+Wait for the live session snapshot before opening the event
 stream so that its cursor matches the server response. Show a saved
 report and transcript during a slow read. Show the saved time above the
 report title so a long finding cannot hide it while Copy summary is visible.

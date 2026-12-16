@@ -100,6 +100,8 @@ export default function Jobs() {
   const references = visitReferences(upcoming, clock, { details, day: true });
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
   const hasVisits = upcoming.length > 0 || history.length > 0;
+  const checkingList = jobs.data?._offline && online && jobs.isFetching;
+  const shortStatus = width / fontScale < 310;
   const canBrowse = hasVisits || !!jobs.data || (!!jobs.error && retryableRead(jobs.error));
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
   const list = (
@@ -111,7 +113,12 @@ export default function Jobs() {
       ListHeaderComponent={<View style={[styles.header, compact && { gap: 9 }]}>
         <View style={styles.tools}>
           <View style={styles.flex}>
-            {atTop ? <InlineConfirmation><Wordmark /></InlineConfirmation> : <Wordmark />}
+            {checkingList ? (
+              <View accessibilityLiveRegion="polite">
+                <Text variant="smallStrong" chrome>{shortStatus ? jobText.savedJobs : jobText.savedList}</Text>
+                <Text variant="footnote" chrome tone="secondary">{shortStatus ? jobText.updating : jobText.checkingUpdates}</Text>
+              </View>
+            ) : atTop ? <InlineConfirmation><Wordmark /></InlineConfirmation> : <Wordmark />}
           </View>
           <PressableScale style={styles.status} accessibilityRole="button" accessibilityLabel={syncText.status} onPress={() => router.push('/sync')}>
             <Icon name={online ? 'cloud-outline' : 'wifi-off'} size={21} />
@@ -128,8 +135,8 @@ export default function Jobs() {
           options={[{ value: 'me', label: jobText.mine }, { value: 'anyone', label: jobText.everyone }]} />}
         <SyncBanner />
         {canSeeAll && <InboxLink />}
-        {jobs.data?._offline && online && <Banner title={jobText.savedList} tone="info">
-          {jobs.isFetching ? jobText.checkingUpdates : jobs.error ? describeError(jobs.error) : jobText.pullRefresh}
+        {jobs.data?._offline && online && !checkingList && <Banner title={jobText.savedList} tone="info">
+          {jobs.error ? describeError(jobs.error) : jobText.pullRefresh}
         </Banner>}
         {jobs.error && !jobs.data && <Banner title={jobText.loadFailed} tone="danger"
           action={<Button label={commonText.tryAgain} variant="ghost" onPress={() => void jobs.refetch()} />}>{describeError(jobs.error)}</Banner>}

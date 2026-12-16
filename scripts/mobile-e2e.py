@@ -1806,6 +1806,8 @@ def open_slow_day(page):
     step("open a saved job before the workday and visit requests finish")
     job_id = day["diagnose_job"]
     row = page.get_by_test_id(f"job-{job_id}")
+    expect(row).to_be_visible(timeout=WAIT)
+    ready_y = row.bounding_box()["y"]
     lists = re.compile(r"/v1/jobs\?.*view=day")
     visit = base + "/v1/jobs/" + job_id
     pending = []
@@ -1817,6 +1819,7 @@ def open_slow_day(page):
     saved = page.get_by_text("Showing the saved list", exact=True)
     expect(saved).to_be_visible()
     shot(page, "03a-checking")
+    assert abs(row.bounding_box()["y"] - ready_y) <= 1, "Day moved a job while checking the saved list"
     audit(page, "checking for newer jobs")
     with page.expect_request(visit, timeout=WAIT):
         row.click()

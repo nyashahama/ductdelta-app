@@ -52,6 +52,7 @@ export const jobText = {
   everyone: 'Everyone',
   savedList: 'Showing the saved list',
   checkingUpdates: 'Checking for updates…',
+  updating: 'Updating…',
   pullRefresh: 'Pull down to refresh.',
   loadFailed: 'Could not load jobs',
   checkSpace: 'Check the free space on this phone.',
