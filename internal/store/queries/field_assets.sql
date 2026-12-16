@@ -36,9 +36,6 @@ LIMIT sqlc.arg(page_size)::bigint;
 -- name: FindAssetBySerial :one
 SELECT id FROM assets WHERE lower(manufacturer_text) = lower(sqlc.arg(manufacturer)::text) AND serial = sqlc.arg(serial);
 
--- name: FieldEquipmentExists :one
-SELECT EXISTS (SELECT 1 FROM equipment_models WHERE id = sqlc.arg(id));
-
 -- name: ListAssetHistory :many
 SELECT j.id AS job_id, j.version AS job_version, j.opened_at, j.status, j.reported_fault,
   coalesce(f.root_cause, j.resolution_notes, '')::text AS root_cause, coalesce(f.outcome, '')::text AS outcome,

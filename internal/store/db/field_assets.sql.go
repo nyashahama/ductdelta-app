@@ -11,17 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const fieldEquipmentExists = `-- name: FieldEquipmentExists :one
-SELECT EXISTS (SELECT 1 FROM equipment_models WHERE id = $1)
-`
-
-func (q *Queries) FieldEquipmentExists(ctx context.Context, id pgtype.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, fieldEquipmentExists, id)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const findAssetBySerial = `-- name: FindAssetBySerial :one
 SELECT id FROM assets WHERE lower(manufacturer_text) = lower($1::text) AND serial = $2
 `

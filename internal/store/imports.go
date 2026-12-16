@@ -217,7 +217,7 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
         (site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
         IS DISTINCT FROM ($2::uuid,choice.family,$4::text,$5::text,$6::text,$7::text,$8::text::date)
         FROM assets a CROSS JOIN LATERAL (
-            SELECT CASE WHEN a.manufacturer_text=$4 AND a.model_text=$5 AND a.equipment_model_id IS NOT NULL
+            SELECT CASE WHEN lower(a.manufacturer_text)=lower($4) AND lower(a.model_text)=lower($5) AND a.equipment_model_id IS NOT NULL
                 THEN a.equipment_model_id ELSE $3::uuid END AS family
         ) choice WHERE a.external_ref=$1 FOR UPDATE OF a`,
 		row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial),

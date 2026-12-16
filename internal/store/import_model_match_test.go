@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -121,10 +122,45 @@ func TestAssetImportMatchesModelsLikeAssetEntry(t *testing.T) {
 		t.Fatalf("refresh replaced selected model = %+v %v", unit, err)
 	}
 
-	csv = strings.Replace(csv, "48tcx-123", "Q1-200", 1)
+	csv = strings.Replace(csv, "48tcx-123", "48TCX-123", 1)
+	importUnits()
+	unit, err = field.Asset(ctx, principal, units[0].ID)
+	if err != nil || unit.EquipmentModelID == nil || *unit.EquipmentModelID != broad {
+		t.Fatalf("case-only refresh replaced selected model = %+v %v", unit, err)
+	}
+	csv = strings.Replace(csv, "48TCX-123", "Q1-200", 1)
 	importUnits()
 	unit, err = field.Asset(ctx, principal, units[0].ID)
 	if err != nil || unit.EquipmentModelID == nil || *unit.EquipmentModelID != privateID || !unit.HasManuals {
 		t.Fatalf("changed nameplate = %+v %v", unit, err)
+	}
+
+	// A correction in Assets must not leave the old family's manual on
+	// the job. No matching family is better than an unrelated one.
+	corrected := "Unlisted"
+	edit := domain.AssetUpdate{ID: unit.ID, Version: unit.Version, ModelText: &corrected}
+	if _, err := field.UpdateAsset(ctx, principal, edit); err != nil {
+		t.Fatal(err)
+	}
+	unit, err = field.Asset(ctx, principal, unit.ID)
+	if err != nil || unit.EquipmentModelID != nil || unit.HasManuals {
+		t.Fatalf("old manual survived a model correction: %+v, %v", unit, err)
+	}
+	corrected = "48tcx-234"
+	edit.Version = unit.Version
+	linked, err := field.UpdateAsset(ctx, principal, edit)
+	if err != nil || linked.EquipmentModelID == nil || linked.EquipmentModelID.String() != "01999724-7596-7707-8a20-fd53f31d5e03" {
+		t.Fatalf("corrected model must match the most specific family: %+v, %v", linked, err)
+	}
+	edit = domain.AssetUpdate{ID: unit.ID, Version: linked.Version, EquipmentModelID: domain.FieldChange[domain.EquipmentModelID]{Present: true, Value: &privateID}}
+	if _, err := field.UpdateAsset(ctx, principal, edit); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("accepted an unrelated family on edit: %v", err)
+	}
+	newUnit := domain.AssetInput{
+		ID: mustAssetID(t, uuidText(t, ctx, owner)), SiteID: unit.SiteID,
+		ManufacturerText: "Another make", ModelText: "Q1-200", EquipmentModelID: &privateID,
+	}
+	if _, _, err := field.CreateAsset(ctx, principal, newUnit); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("accepted another manufacturer's family on creation: %v", err)
 	}
 }

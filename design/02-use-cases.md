@@ -60,6 +60,11 @@ Example: given the 48TC manual is ready, when a tech searches "E33" with model 4
 
 Example: given a clear photo of a Trane YSC060 nameplate, then manufacturer = Trane, model = YSC060…, the serial matches the plate, and the asset links to the Trane Voyager equipment model.
 
+When correcting the manufacturer or model in Assets, match the corrected
+nameplate again. Remove the old family when nothing matches. An explicit
+family must match both the manufacturer and the model. Keep a deliberate
+choice among matching families when only letter case or other details change.
+
 ### UC5 Start a diagnostic session [I1]
 | | |
 |---|---|
