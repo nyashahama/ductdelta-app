@@ -4,7 +4,7 @@ import "github.com/nyashahama/ductdelta-app/internal/domain"
 
 templ importsOverview(items []domain.ImportRecord, csrf, newID, kind string) {
 	<p>Use the same reference for each site, unit and work order every time. A dry run checks the file before you apply changes.</p>
-	<div class="comparison">
+	<div class="work-grid">
 		<section>
 			<h2>1. Sites</h2>
 			<p>Give each site a reference and a name. Include an address for the crew.</p>
@@ -60,10 +60,23 @@ templ importsOverview(items []domain.ImportRecord, csrf, newID, kind string) {
 
 templ importDetails(item domain.ImportRecord, csrf, newID string) {
 	<a href="/admin/imports">CSV imports</a>
-	<p>{ importKindLabel(item.Kind) }</p>
-	<p role="status">{ dataStatusLabel(item.Status) }</p>
-	<dl>
-		<dt>Mode</dt><dd>{ importModeLabel(item.Mode) }</dd>
+	<div class="review-status">
+		<h2>{ importKindLabel(item.Kind) } · { importModeLabel(item.Mode) }</h2>
+		<span class="tag" role="status">{ dataStatusLabel(item.Status) }</span>
+	</div>
+	if item.Status == "done" && item.Kind=="assets" && hasImportChanges(item) {
+		if item.WithoutSerial==nil {
+			<p class="import-warning">This import did not check for missing serial numbers. Run a new dry run before relying on these counts.</p>
+		} else if *item.WithoutSerial>0 {
+			<p class="import-warning"><strong>{ serialWarning(item.MissingSerialRows) }</strong>
+				New or changed units have no serial number. A blank value can clear an existing serial.
+				if *item.WithoutSerial>len(item.MissingSerialRows) {
+					Only the first eight rows are listed.
+				}
+			</p>
+		}
+	}
+	<dl class="visit-metrics import-metrics">
 		<dt>Rows</dt><dd>{ dataCount(item.RowsTotal) }</dd>
 		if item.Mode == "dry_run" {
 			<dt>Would create</dt><dd>{ dataCount(item.RowsCreated) }</dd>
@@ -80,24 +93,18 @@ templ importDetails(item domain.ImportRecord, csrf, newID string) {
 			}
 		}
 	</dl>
-	if item.Status == "done" && item.Kind=="assets" && hasImportChanges(item) {
-		if item.WithoutSerial==nil {
-			<p>This import did not check for missing serial numbers. Run a new dry run before relying on these counts.</p>
-		} else if *item.WithoutSerial>0 {
-			<p><strong>{ serialWarning(item.MissingSerialRows) }</strong>
-				New or changed units have no serial number. A blank value can clear an existing serial.
-				if *item.WithoutSerial>len(item.MissingSerialRows) {
-					Only the first eight rows are listed.
-				}
-			</p>
-		}
-	}
 	if item.FailureReason != nil {
 		<p>{ *item.FailureReason }</p>
 	}
 	if item.ErrorReportURL != nil {
 		<a href={ templ.URL(*item.ErrorReportURL) }>Download rejected rows</a>
-		<p>Correct these rows in the original file and <a href="/admin/imports">run a new dry run</a>. Rejected rows will be skipped.</p>
+		<p>Correct these rows in the original file and <a href={ templ.URL("/admin/imports?kind=" + item.Kind) }>run a new dry run</a>.
+			if item.Mode == "dry_run" {
+				Rejected rows will be skipped.
+			} else {
+				Rejected rows were skipped.
+			}
+		</p>
 	}
 	if item.Status == "done" && item.Mode == "dry_run" && csrf != "" {
 		if hasImportChanges(item) {

@@ -197,5 +197,7 @@ models, check existing manuals or go straight to unit coverage without a PDF.
 
 After importing sites, offer equipment import. After importing equipment,
 offer unit coverage and work orders. The next link selects the correct CSV
-kind. Each file still requires its own preview and explicit application.
-Show serial warnings separately from rejected records before applying.
+kind. After an error the correction link keeps the current file type.
+Each file still requires its own preview and explicit application. Show
+the counts together and flag missing serials separately from rejected rows
+before applying. Keep the warning visible on a small phone.

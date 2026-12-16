@@ -105,3 +105,5 @@ form label:has(input:not([type="checkbox"])), form label:has(textarea), form lab
 .visit-metrics dd { font-weight: 650; font-variant-numeric: tabular-nums; margin: 0; text-align: right; }
 .visit-use { max-width: 32rem; }
 .visit-use dd { color: #193ecd; }
+.import-metrics { max-width: 36rem; padding: 1rem; background: white; border: 1px solid #dee3eb; border-radius: 1rem; }
+.import-warning { max-width: 36rem; padding: .875rem; border-radius: .625rem; background: #fff0d8; color: #7c3905; }
