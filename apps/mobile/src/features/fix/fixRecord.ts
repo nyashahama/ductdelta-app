@@ -1,14 +1,21 @@
 import { FixRecordSchema, type FixRecord, type FixRecordInput, type User } from '@/api/schemas';
 import { commonText, repairText } from '@/messages';
 
-import { emptyFix, rowKey, toFixInput, type FixForm } from './fixForm';
+import { checkVerification, emptyFix, rowKey, toFixInput, type FixForm } from './fixForm';
 
 export type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
 export type FixPatch = Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant' | 'service_result'>;
 
-export function customerRepair(fix: Pick<FixRecord, 'action' | 'service_result'>): string {
+export function customerRepair(fix: Pick<FixRecord, 'action' | 'service_result' | 'notes'>): string {
   const work = `Work performed: ${fix.action}`;
-  if (fix.service_result === 'restored') return work + '\nService was working when we checked it during this visit.';
+  if (fix.service_result === 'restored') {
+    const [first, second] = (fix.notes ?? '').split('\n', 2);
+    const measured = /^Repair check \(step .+\): .+ before, .+ after\.$/.test(first ?? '');
+    const line = measured ? second : first;
+    const verification = line?.startsWith('Verification: ') ? line.slice('Verification: '.length) : '';
+    if (checkVerification({ service_result: 'restored', verification }, measured)) return work;
+    return work + '\nService was working when we checked it during this visit.';
+  }
   if (fix.service_result === 'unverified') return work + '\nWe were unable to verify service during this visit.';
   return work;
 }

@@ -61,8 +61,11 @@ test('a conflict can only supply a newer complete copy of the report being edite
 it('shares only confirmed work and service at the visit, with no automatic status for older reports', () => {
   const completed = { action: 'Secured the cover', notes: 'Private details', team_note: 'Coaching' };
   expect(customerRepair(completed)).toBe('Work performed: Secured the cover');
-  expect(customerRepair({ ...completed, service_result: 'restored' }))
+  expect(customerRepair({ ...completed, service_result: 'restored' })).toBe('Work performed: Secured the cover');
+  expect(customerRepair({ ...completed, service_result: 'restored', notes: 'Verification: No vibration on restart' }))
     .toBe('Work performed: Secured the cover\nService was working when we checked it during this visit.');
+  expect(customerRepair({ ...completed, service_result: 'restored', notes: 'Verification: Site locked. No test possible.' }))
+    .toBe('Work performed: Secured the cover');
   expect(customerRepair({ ...completed, service_result: 'unverified' }))
     .toBe('Work performed: Secured the cover\nWe were unable to verify service during this visit.');
   expect(toFixPatch({ ...fixFromRecord(record, null), service_result: 'unverified' }).service_result).toBe('unverified');

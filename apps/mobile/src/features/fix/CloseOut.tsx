@@ -25,7 +25,7 @@ import { ReportUnit } from './ReportUnit';
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
 import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
-import { fixLimits, fsmPreview, toFixInput, validateFix, withVerification, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
+import { checkVerification, fixLimits, fsmPreview, toFixInput, validateFix, withVerification, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
 import { customerRepair, refForParts } from './fixRecord';
 import { useCanEditFix } from './useCanEditFix';
 import { FollowUpReading } from './FollowUpReading';
@@ -83,7 +83,7 @@ function Report({ context, followUpJobId, restored, initial, suggestedParts, sym
   async function submit() {
     if (sending.current) return;
     const { form, after } = read();
-    const verification = form.verification?.trim();
+    const verificationError = checkVerification(form, !!evidence && after !== null);
     const { notes } = withVerification(form);
     const report = { ...form, notes: evidence && after !== null
       ? encodeRecheck(notes, evidence.card, evidence.quantity, after) : notes };
@@ -93,9 +93,7 @@ function Report({ context, followUpJobId, restored, initial, suggestedParts, sym
     }
     const found = validateFix(report, { symptomRequired: symptom === 'required' });
     if (!form.service_result) found.service_result = repairText.chooseResult;
-    if (!verification && (form.service_result === 'unverified' || !(evidence && after !== null))) {
-      found.verification = form.service_result === 'unverified' ? repairText.unverifiedReason : repairText.verificationHint;
-    }
+    if (verificationError) found.verification = verificationError;
     setErrors(found);
     if (Object.keys(found).length > 0) {
       setError(null);

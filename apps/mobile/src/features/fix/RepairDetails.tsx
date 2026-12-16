@@ -20,7 +20,7 @@ import { RepairFields } from './RepairFields';
 import { FollowUpReading } from './FollowUpReading';
 import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
-import { fixLimits, splitVerification, validateFix, withVerification, type FixErrors } from './fixForm';
+import { checkVerification, fixLimits, splitVerification, validateFix, withVerification, type FixErrors } from './fixForm';
 import { canEditFix, editSummary, fixFromRecord, newerReport, toFixPatch } from './fixRecord';
 import { encodeRecheck, splitRecheck } from './recheck';
 import type { Evidence } from './RepairEvidence';
@@ -55,7 +55,8 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
   }));
   const { version } = initial;
   const { draft, read, changeForm, changeAfter } = useRepairEntry(() => ({
-    form: { ...fixFromRecord(fix, unitRefrigerant), ...splitVerification(initial.notes) }, after: initial.after,
+    form: { ...fixFromRecord(fix, unitRefrigerant), ...splitVerification(initial.notes),
+      verificationFor: fix.service_result ?? undefined }, after: initial.after,
   }));
 
   function reportFor({ form: input, after }: RepairDraft) {
@@ -118,10 +119,8 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
     const entry = read();
     const latest = reportFor(entry);
     const errors = validateFix(latest, { symptomRequired: false });
-    if (latest.service_result && !latest.verification?.trim() &&
-        (latest.service_result === 'unverified' || !initial.evidence || entry.after === null)) {
-      errors.verification = latest.service_result === 'unverified' ? repairText.unverifiedReason : repairText.verificationHint;
-    }
+    const verificationError = checkVerification(latest, !!initial.evidence && entry.after !== null);
+    if (latest.service_result && verificationError) errors.verification = verificationError;
     setErrors(errors);
     if (Object.keys(errors).length || latest.notes.length > fixLimits.notes) return;
     const patch = toFixPatch(latest);

@@ -241,6 +241,33 @@ it('sends the last edit and uses the open report version when updating a complet
   }));
 });
 
+it('stops a contradictory older report before queueing it for sync', async () => {
+  const submit = await openRepair({ service_result: 'restored', verification: 'Site locked.\nNo test possible.' });
+  await fireEvent.press(screen.getByTestId('submit-fix'));
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByText('Enter the test result that confirmed service was working.')).toBeVisible();
+});
+
+it('keeps reasons separate from test results across changes of mind', async () => {
+  const submit = await openRepair({ service_result: 'unverified', verification: 'Site locked. No test possible.' });
+  const check = () => screen.getByTestId('fix-verification');
+  const select = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
+  await select('Repaired and checked');
+  expect(check()).toHaveDisplayValue('');
+  await fireEvent.press(screen.getByTestId('submit-fix'));
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByText('Enter the test result that confirmed service was working.')).toBeVisible();
+  await fireEvent.changeText(check(), 'No vibration on restart');
+  await select('Unable to verify');
+  expect(check()).toHaveDisplayValue('Site locked. No test possible.');
+  await select('Repaired and checked');
+  expect(check()).toHaveDisplayValue('No vibration on restart');
+  await fireEvent.press(screen.getByTestId('submit-fix'));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    service_result: 'restored', notes: 'Verification: No vibration on restart',
+  }));
+});
+
 it('does not infer restored service from a free text check, and records the explicit choice', async () => {
   const submit = await openRepair({ service_result: undefined });
   await fireEvent.press(screen.getByTestId('submit-fix'));

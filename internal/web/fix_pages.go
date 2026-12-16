@@ -13,14 +13,14 @@ import (
 )
 
 type fixFormData struct {
-	Target, CSRF, Key string
-	FollowUpJob       domain.JobID
-	Fix               domain.FixInput
-	Version           int
-	Existing          bool
-	Message           string
-	Verification      string
-	Suggestions       []domain.SuggestedPart
+	Target, CSRF, Key  string
+	FollowUpJob        domain.JobID
+	Fix                domain.FixInput
+	Version            int
+	Existing           bool
+	Message            string
+	TestResult, Reason string
+	Suggestions        []domain.SuggestedPart
 }
 
 func (data *fixFormData) allowFollowUp(job domain.JobRecord) {
@@ -67,11 +67,30 @@ func (data fixFormData) confirmedFix() (domain.FixInput, error) {
 	if fix.ServiceResult.Label() == "" {
 		return fix, &domain.ValidationError{Fields: []domain.FieldError{{Field: "service_result", Message: "Choose whether service was restored and checked."}}}
 	}
-	verification := strings.TrimSpace(data.Verification)
-	if verification == "" {
-		return fix, &domain.ValidationError{Fields: []domain.FieldError{{Field: "verification", Message: "Enter the test result or why you could not verify the repair."}}}
+	verification := strings.TrimSpace(data.TestResult)
+	if fix.ServiceResult == domain.ServiceUnverified {
+		verification = strings.TrimSpace(data.Reason)
 	}
-	notes := strings.TrimSpace("Verification: " + verification + "\n" + textValue(fix.Notes))
+	if data.Existing && verification == "" {
+		// An unchanged result may retain the check already in the report.
+		// ResultAfter compares the evidence against the committed version.
+		return fix, nil
+	}
+	if verification == "" {
+		return fix, fix.ServiceResult.Validate(nil)
+	}
+	notes := textValue(fix.Notes)
+	prefix := ""
+	if data.Existing {
+		if line, rest, _ := strings.Cut(notes, "\n"); strings.HasPrefix(line, "Repair check (step ") && strings.HasSuffix(line, " after.") {
+			prefix = line + "\n"
+			notes = rest
+		}
+		if strings.HasPrefix(notes, "Verification: ") {
+			_, notes, _ = strings.Cut(notes, "\n")
+		}
+	}
+	notes = strings.TrimSpace(prefix + "Verification: " + strings.Join(strings.Fields(verification), " ") + "\n" + notes)
 	fix.Notes = &notes
 	return fix, nil
 }
@@ -120,7 +139,8 @@ func (h fieldHandlers) parseFixForm(r *http.Request, existing bool) (fixFormData
 	}
 	fields := r.PostForm
 	data.Key = fields.Get("idempotency_key")
-	data.Verification = fields.Get("verification")
+	data.TestResult = fields.Get("test_result")
+	data.Reason = fields.Get("unverified_reason")
 	rawID := fields.Get("fix_id")
 	if existing {
 		rawID = r.PathValue("id")
@@ -273,6 +293,12 @@ func (h fieldHandlers) editFixPage(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	if form.Fix.ServiceResult != "" {
+		confirmed, confirmErr := form.confirmedFix()
+		if confirmErr != nil {
+			h.renderCloseFailure(w, r, form, "Edit fix", confirmErr)
+			return
+		}
+		input.Patch.Notes.Value = confirmed.Notes
 		input.Patch.ServiceResult = &form.Fix.ServiceResult
 	}
 	if _, err := h.service.EditFix(r.Context(), fieldActor(r), input, requestID(r.Context())); err != nil {

@@ -1190,6 +1190,12 @@ For working service require the test result or a follow-up reading. Always
 ask for the reason when the technician could not verify service. Keep that
 reason in the technical report. When editing a report, separate the recorded
 check from internal notes and ask for a fresh decision if the evidence changes.
+Save the reason and the successful test as separate draft entries, including
+on restart. Restore the matching text when switching the result. Send only
+the selected entry. Keep the check on one line in the report so the next
+edit cannot split it into evidence and private notes. Reject an explicit
+no-test statement before queueing a restored result. A receipt without
+supporting evidence cannot supply a restoration sentence for the customer.
 Older guided drafts may include prefilled
 work. Preserve the text and require separate confirmation of the work and
 quantities before allowing close.

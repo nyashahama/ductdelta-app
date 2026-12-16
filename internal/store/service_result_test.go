@@ -9,6 +9,11 @@ import (
 )
 
 func TestServiceResultNeedsExplicitEvidenceAndSurvivesReplay(t *testing.T) {
+	legacy := "Verification: Site locked. No test possible."
+	old := domain.FixInput{ServiceResult: domain.ServiceRestored, Notes: &legacy, Action: "Inspected panel"}
+	if strings.Contains(old.CustomerUpdate(), "working") {
+		t.Fatal("old contradictory report made a customer claim")
+	}
 	ctx := t.Context()
 	f := openFieldTest(t)
 	id := createFixJob(t, f)
@@ -21,6 +26,9 @@ func TestServiceResultNeedsExplicitEvidenceAndSurvivesReplay(t *testing.T) {
 	}{
 		{"held", "Verification: Ran normally"}, {"restored", ""}, {"restored", "Private fault notes"}, {"unverified", "Verification:    "},
 		{"unverified", "Repair check (step 1, ref 1): 3 A before, 2 A after."},
+		{"restored", "Verification: Site locked. No test possible."},
+		{"restored", "Verification: Not tested"},
+		{"restored", "Repair check (step 1, ref 1): 3 A before, 2 A after.\nVerification: Unable to verify."},
 	} {
 		input.Fix.ServiceResult = test.result
 		input.Fix.Notes = &test.notes
@@ -65,5 +73,19 @@ func TestServiceResultNeedsExplicitEvidenceAndSurvivesReplay(t *testing.T) {
 	amended, err = f.app.EditFix(ctx, f.tech, edit, "correct")
 	if err != nil || amended.ServiceResult != domain.ServiceUnverified || strings.Contains(amended.CustomerUpdate(), "power") || !strings.Contains(amended.CustomerUpdate(), "unable to verify") {
 		t.Fatalf("unverified correction: %+v %v", amended, err)
+	}
+	edit.Version = amended.Version
+	restored := domain.ServiceRestored
+	edit.Patch.ServiceResult = &restored
+	unchanged := "Verification: No power available at the site\nOther office notes"
+	edit.Patch.Notes.Value = &unchanged
+	if _, err := f.app.EditFix(ctx, f.tech, edit, "same-evidence"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("changed result used the same reason: %v", err)
+	}
+	rechecked := "Verification: No vibration on restart"
+	edit.Patch.Notes.Value = &rechecked
+	checked, err := f.app.EditFix(ctx, f.tech, edit, "rechecked")
+	if err != nil || checked.ServiceResult != restored || !strings.Contains(checked.CustomerUpdate(), "working") {
+		t.Fatalf("new check: %+v %v", checked, err)
 	}
 }

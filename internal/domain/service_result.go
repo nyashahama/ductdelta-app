@@ -22,6 +22,36 @@ func (s ServiceResult) Label() string {
 	}
 }
 
+// Read only the evidence lines. Later notes can describe a different visit.
+func serviceEvidence(notes *string) (reading, verification string) {
+	if notes == nil {
+		return "", ""
+	}
+	line, rest, _ := strings.Cut(*notes, "\n")
+	if strings.HasPrefix(line, "Repair check (step ") && strings.Contains(line, "): ") &&
+		strings.Contains(line, " before, ") && strings.HasSuffix(line, " after.") {
+		reading = line
+		line, _, _ = strings.Cut(rest, "\n")
+	}
+	if text, ok := strings.CutPrefix(line, "Verification: "); ok {
+		verification = strings.Join(strings.Fields(text), " ")
+	}
+	return reading, verification
+}
+
+// Catch explicit no-check statements from older drafts. Never infer a
+// positive result from free text, or match words inside a longer statement.
+func noServiceCheck(text string) bool {
+	for statement := range strings.FieldsFuncSeq(text, func(r rune) bool { return strings.ContainsRune(".!?:;", r) }) {
+		switch strings.ToLower(strings.TrimSpace(statement)) {
+		case "not tested", "not verified", "unable to test", "unable to verify", "could not test", "could not verify",
+			"no test possible", "no test performed", "no test done", "service not restored", "still not working":
+			return true
+		}
+	}
+	return false
+}
+
 // A reading can document a check. It cannot decide whether service was
 // restored or explain why a complete check was impossible.
 func (s ServiceResult) Validate(notes *string) error {
@@ -31,20 +61,12 @@ func (s ServiceResult) Validate(notes *string) error {
 	if s.Label() == "" {
 		return invalidField("service_result", "Choose a service result for this visit.")
 	}
-	text := ""
-	if notes != nil {
-		text = *notes
+	reading, verification := serviceEvidence(notes)
+	if s == ServiceRestored && ((verification == "" && reading == "") || noServiceCheck(verification)) {
+		return invalidField("verification", "Enter the test result that confirmed service was working.")
 	}
-	line, rest, _ := strings.Cut(text, "\n")
-	if strings.HasPrefix(line, "Repair check (step ") && strings.Contains(line, "): ") &&
-		strings.Contains(line, " before, ") && strings.HasSuffix(line, " after.") {
-		if s == ServiceRestored {
-			return nil
-		}
-		line, _, _ = strings.Cut(rest, "\n")
-	}
-	if v, ok := strings.CutPrefix(line, "Verification: "); !ok || strings.TrimSpace(v) == "" {
-		return invalidField("verification", "Record the test result or explain why you could not verify service.")
+	if s == ServiceUnverified && verification == "" {
+		return invalidField("verification", "Explain why you could not verify service.")
 	}
 	return nil
 }
@@ -53,6 +75,9 @@ func (f FixInput) CustomerUpdate() string {
 	text := "Work performed: " + f.Action
 	switch f.ServiceResult {
 	case ServiceRestored:
+		if f.ServiceResult.Validate(f.Notes) != nil {
+			return text
+		}
 		return text + "\nService was working when we checked it during this visit."
 	case ServiceUnverified:
 		return text + "\nWe were unable to verify service during this visit."
@@ -76,6 +101,14 @@ func (p FixPatch) ResultAfter(f FixInput) (ServiceResult, error) {
 	notes := f.Notes
 	if p.Notes.Present {
 		notes = p.Notes.Value
+	}
+	if result != f.ServiceResult && f.ServiceResult != "" {
+		previous, oldCheck := serviceEvidence(f.Notes)
+		current, check := serviceEvidence(notes)
+		newReading := result == ServiceRestored && current != "" && current != previous
+		if !newReading && (check == "" || strings.EqualFold(oldCheck, check)) {
+			return "", invalidField("verification", "Record new evidence for the changed service result.")
+		}
 	}
 	return result, result.Validate(notes)
 }

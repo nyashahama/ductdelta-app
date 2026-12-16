@@ -181,6 +181,11 @@ shows the latest assignment. Work already started stays with its technician.
 
 ### Unfinished visits
 
+Close-out offers separate entries for a successful check and a reason that
+service could not be verified. Preserve both on validation errors. Use only
+the selected entry in the saved report. Keep any follow-up measurement and
+private notes when editing the verification.
+
 Both workspaces check job access and the permitted owners on the server.
 Require the current job version, a retry key and a CSRF token on save.
 If the update date is invalid or another user changed the job, recheck

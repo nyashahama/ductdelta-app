@@ -159,6 +159,16 @@ it('keeps the draft tied to one technician and unit during handoff', async () =>
   expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ form: { symptom: '' } });
 });
 
+it('restores the separate reason and test entry after restart', async () => {
+  const { store } = await setup();
+  const form = { ...repair.form, service_result: 'restored' as const, verification: 'Ran quietly',
+    verificationFor: 'restored' as const, otherVerification: 'Could not start' };
+  await writeRepairDraft(store, 'me', visit, { ...repair, form });
+  expect((await readRepairDraft(store, 'me', visit))?.form).toMatchObject({
+    verification: 'Ran quietly', verificationFor: 'restored', otherVerification: 'Could not start',
+  });
+});
+
 it('retains the service result only for the same unit, proposal and check', async () => {
   const { store } = await setup();
   const form = { ...repair.form, service_result: 'restored' as const };

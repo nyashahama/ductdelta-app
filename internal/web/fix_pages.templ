@@ -44,10 +44,10 @@ templ fixForm(data fixFormData) {
 				<p><a href={ templ.SafeURL(fieldPlanPath(data.FollowUpJob)) } target="_blank" rel="noopener">Plan a follow-up</a> in a new tab. This report stays here.</p>
 			}
 		}
-		if !data.Existing {
-			<label for="fix-verification">Verification — test result or why you could not verify the repair</label>
-			<textarea id="fix-verification" name="verification" maxlength="500" required>{ data.Verification }</textarea>
-		}
+		<label class="repair-test" for="fix-test">Test result that confirmed service was working</label>
+		<textarea class="repair-test" id="fix-test" name="test_result" maxlength="500">{ data.TestResult }</textarea>
+		<label class="repair-reason" for="fix-reason">Why service could not be verified</label>
+		<textarea class="repair-reason" id="fix-reason" name="unverified_reason" maxlength="500">{ data.Reason }</textarea>
 		<label for="fix-fault-codes">Fault codes, separated by commas</label>
 		<input id="fix-fault-codes" name="fault_codes" value={ strings.Join(data.Fix.FaultCodes, ", ") } maxlength="819"/>
 		<label for="fix-notes">Notes</label>

@@ -49,6 +49,15 @@ the result and remain unclassified. An edit that changes the evidence without
 reconfirming the service result clears it. Do not infer it from an outcome,
 proposed work, diagnosis or free text.
 
+Keep the test result separate from a reason that service could not be
+verified. Switching the selection never transfers text to the other field.
+On an edit, a changed classification needs new evidence even if a user
+also changed the internal notes. Reject explicit no-test statements such
+as “Not tested” or “No test possible” as positive verification, including
+when a reading is present. Suppress the restoration sentence in a customer
+preview if an older report fails that check. This narrow conflict check
+cannot determine whether an arbitrary written claim is true.
+
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
 (HTTP 409).
 

@@ -145,6 +145,7 @@ export const repairText = {
   serviceResults: { restored: 'Repaired and checked', unverified: 'Unable to verify' },
   chooseResult: 'Choose the service result for this visit.',
   unverifiedReason: 'Explain why you couldn’t verify service.',
+  testResult: 'Enter the test result that confirmed service was working.',
   confirmService: 'Confirm the result again if you change the report. Otherwise the customer update will omit it.',
   verificationHint: 'Enter the test result or why you couldn’t verify the repair.',
   verificationOptional: 'Optional with a follow-up reading.',

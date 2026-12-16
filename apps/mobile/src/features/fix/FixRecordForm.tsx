@@ -8,7 +8,7 @@ import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader,
 import { useNewEntry } from '@/ui/useNewEntry';
 
 import { RepairSection, type useRepairScroll } from './RepairSection';
-import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm, type PartRow, type RefrigerantRow } from './fixForm';
+import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, selectService, type FixErrors, type FixForm, type PartRow, type RefrigerantRow } from './fixForm';
 import type { FormChange } from './useRepairEntry';
 
 type Props = {
@@ -178,7 +178,7 @@ export function FixRecordForm({ form, followUp, suggestedParts, measured, busy =
           return <PressableScale key={result} testID={`service-${result}`} accessibilityRole="radio"
             accessibilityLabel={repairText.serviceResults[result]} aria-checked={checked} disabled={busy}
             style={[styles.result, checked && styles.selectedResult]}
-            onPress={() => set({ service_result: result })}>
+            onPress={() => set(current => selectService(current, result))}>
             <Icon name={checked ? 'radiobox-marked' : 'radiobox-blank'} size={24} tint={checked ? color.action.primary : color.text.muted} />
             <Text variant="bodyStrong" style={{ flex: 1 }}>{repairText.serviceResults[result]}</Text>
           </PressableScale>;
@@ -195,9 +195,10 @@ export function FixRecordForm({ form, followUp, suggestedParts, measured, busy =
         onChangeText={verification => set({ verification })}
         maxLength={500}
         multiline
-        hint={unverified ? repairText.unverifiedReason : readingSuffices ? repairText.verificationOptional : repairText.verificationHint}
-        {...(firstKey === 'verification' && !readingSuffices ? invalid : {})}
-        error={readingSuffices ? undefined : errors.verification}
+        hint={unverified ? repairText.unverifiedReason : readingSuffices ? repairText.verificationOptional
+          : form.service_result === 'restored' ? repairText.testResult : repairText.verificationHint}
+        {...(firstKey === 'verification' ? invalid : {})}
+        error={readingSuffices && !form.verification?.trim() ? undefined : errors.verification}
         testID="fix-verification"
       />}
 

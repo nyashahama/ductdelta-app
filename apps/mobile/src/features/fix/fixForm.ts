@@ -10,6 +10,8 @@ export type FixForm = {
   root_cause: string;
   action: string;
   verification?: string;
+  verificationFor?: FixRecordInput['service_result'];
+  otherVerification?: string;
   workReviewed?: boolean;
   notes: string;
   fault_codes: string[];
@@ -142,7 +144,10 @@ export function remainingFixErrors(form: FixForm, submitted: FixErrors): FixErro
   const errors = validateFix(form, { symptomRequired: !!submitted.symptom });
   if (!submitted.root_cause) delete errors.root_cause;
   if (submitted.service_result && !form.service_result) errors.service_result = submitted.service_result;
-  if (submitted.verification && !form.verification?.trim()) errors.verification = submitted.verification;
+  if (submitted.verification) {
+    const reason = checkVerification(form, false);
+    if (reason) errors.verification = reason;
+  }
   if (!submitted.action) delete errors.action;
   if (!submitted.fault_codes) delete errors.fault_codes;
   if (errors.parts?.key !== submitted.parts?.key) delete errors.parts;
@@ -180,8 +185,32 @@ export function splitVerification(notes: string) {
 }
 
 export function withVerification(form: FixForm): FixForm {
-  const value = form.verification?.trim();
+  const value = singleLine(form.verification);
   return value ? { ...form, notes: [`Verification: ${value}`, form.notes.trim()].filter(Boolean).join('\n') } : form;
+}
+
+// Keep both entries in the draft. Only the selected one reaches the report.
+export function selectService(form: FixForm, result: NonNullable<FixForm['service_result']>): Partial<FixForm> {
+  const previous = form.service_result ?? form.verificationFor;
+  const choice = { service_result: result, verificationFor: result };
+  if (!previous || previous === result) return choice;
+  return { ...choice, verification: form.otherVerification ?? '', otherVerification: form.verification };
+}
+
+// Keep the offline guard in step with domain.noServiceCheck. A positive
+// result still has to be selected by the technician.
+const noCheck = new Set([
+  'not tested', 'not verified', 'unable to test', 'unable to verify', 'could not test', 'could not verify',
+  'no test possible', 'no test performed', 'no test done', 'service not restored', 'still not working',
+]);
+
+export function checkVerification(form: Pick<FixForm, 'service_result' | 'verification'>, measured: boolean) {
+  const text = singleLine(form.verification);
+  if (form.service_result === 'unverified') return text ? undefined : repairText.unverifiedReason;
+  if (form.service_result === 'restored' && text.toLowerCase().split(/[.!?:;]/).some(s => noCheck.has(s.trim()))) {
+    return repairText.testResult;
+  }
+  if (!text && !measured) return form.service_result ? repairText.testResult : repairText.verificationHint;
 }
 
 function singleLine(value?: string | null) {

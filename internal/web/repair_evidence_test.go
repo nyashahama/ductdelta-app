@@ -32,9 +32,13 @@ func TestCloseRequiresVerificationWithoutDuplicatingItOnRetry(t *testing.T) {
 	if _, err := form.confirmedFix(); err == nil {
 		t.Fatal("closed without verification")
 	}
-	form.Verification = "Unable to run with site power off"
+	form.Reason = "Unable to run with site power off"
 	if _, err := form.confirmedFix(); err == nil {
 		t.Fatal("a verification note alone cannot decide whether service was restored")
+	}
+	form.Fix.ServiceResult = domain.ServiceRestored
+	if _, err := form.confirmedFix(); err == nil {
+		t.Fatal("reason for no check cannot also confirm restored service")
 	}
 	form.Fix.ServiceResult = domain.ServiceUnverified
 	for range 2 {
@@ -43,14 +47,27 @@ func TestCloseRequiresVerificationWithoutDuplicatingItOnRetry(t *testing.T) {
 			t.Fatalf("confirmation: %+v %v", fix, err)
 		}
 	}
+	form.TestResult = "Fan ran quietly"
+	form.Fix.ServiceResult = domain.ServiceRestored
+	fix, err := form.confirmedFix()
+	if err != nil || textValue(fix.Notes) != "Verification: Fan ran quietly\nOriginal" {
+		t.Fatalf("restored report used the reason: %+v %v", fix, err)
+	}
+	form.Existing = true
+	checked := "Repair check (step 4, ref 9): 3 A before, 2 A after.\nVerification: Old result\nInternal"
+	form.Fix.Notes = &checked
+	fix, err = form.confirmedFix()
+	if err != nil || textValue(fix.Notes) != "Repair check (step 4, ref 9): 3 A before, 2 A after.\nVerification: Fan ran quietly\nInternal" {
+		t.Fatalf("edited evidence: %+v %v", fix, err)
+	}
 }
 
 func TestMissingQuantityPreservesOtherEntriesForRetry(t *testing.T) {
-	form, err := parseFixLedger(fixFormData{Verification: "No vibration"}, url.Values{
+	form, err := parseFixLedger(fixFormData{TestResult: "No vibration"}, url.Values{
 		"part_number": {"B1", "B2"}, "part_description": {"", ""}, "part_quantity": {"", "2"},
 		"refrigerant": {"R410A"}, "recovered_lb": {"0"}, "charged_lb": {"1"},
 	})
-	if err == nil || len(form.Fix.PartsUsed) != 2 || len(form.Fix.Refrigerant) != 1 || form.Verification != "No vibration" {
+	if err == nil || len(form.Fix.PartsUsed) != 2 || len(form.Fix.Refrigerant) != 1 || form.TestResult != "No vibration" {
 		t.Fatalf("retry lost data: %+v %v", form, err)
 	}
 }

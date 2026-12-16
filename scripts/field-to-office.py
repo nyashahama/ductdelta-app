@@ -349,6 +349,7 @@ def complete_return(tech, dispatcher, job):
     tech.get_by_test_id("submit-fix").click()
     expect(tech.get_by_text("Choose the service result for this visit.", exact=True)).to_be_visible()
     tech.get_by_test_id("service-unverified").click()
+    verification.fill("Site locked. No test possible.")
     plan = tech.get_by_role("button", name="Plan a follow-up", exact=True)
     plan.scroll_into_view_if_needed()
     capture(tech, "leave-open")
@@ -359,7 +360,9 @@ def complete_return(tech, dispatcher, job):
     tech.go_back()
     expect(cause).to_have_value(root)
     expect(work).to_have_value(done)
+    expect(verification).to_have_value("Site locked. No test possible.")
     tech.get_by_test_id("service-restored").click()
+    expect(verification).to_have_value("", timeout=2500)
     expect(plan).to_have_count(0)
     tech.get_by_test_id("submit-fix").click()
     expect(verification).to_be_focused()
@@ -382,6 +385,7 @@ def complete_return(tech, dispatcher, job):
     expect(dispatcher.locator("#customer-summary")).to_have_text(copied)
     assert closed["status"] == "closed" and closed["root_cause"] == root and closed["action"] == done, closed
     assert check in closed["notes"] and closed["confirmed_by"] == "Alex Rivera", closed
+    assert "No test possible" not in str(closed) and "No test possible" not in copied
     assert closed["report_count"] == "1" and not closed["visit_result"] and "WRONG-884" not in str(closed)
     [part] = json.loads(closed["parts_used"])
     assert part["part_number"] == "CLIP-2" and part["quantity"] == 2, part
@@ -657,6 +661,15 @@ def field_web_plan(browser, admin, job):
     expect(tech.get_by_role("link", name="Visit follow-up")).to_have_attribute("href", "/app/jobs/" + job + "/follow-up")
     tech.get_by_role("link", name="Close without diagnosis").click()
     tech.locator("#fix-action").fill("My unsubmitted report")
+    result = tech.locator("#fix-result")
+    result.select_option("unverified")
+    tech.locator("#fix-reason").fill("No test possible.")
+    result.select_option("restored")
+    expect(tech.locator("#fix-reason")).to_be_hidden()
+    expect(tech.locator("#fix-test")).to_be_visible()
+    expect(tech.locator("#fix-test")).to_have_value("")
+    result.select_option("unverified")
+    expect(tech.locator("#fix-reason")).to_have_value("No test possible.")
     with tech.context.expect_page() as opened:
         tech.get_by_role("link", name="Plan a follow-up").click()
     plan = opened.value

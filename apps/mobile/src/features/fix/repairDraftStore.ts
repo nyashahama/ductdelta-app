@@ -35,6 +35,7 @@ export const savedRepair = z.object({
   fixCount: z.number().int().nonnegative().optional(), after: z.number().nullable(),
   form: z.object({
     service_result: ServiceResultSchema.optional(),
+    verificationFor: ServiceResultSchema.optional(), otherVerification: z.string().optional(),
     verification: z.string().optional(), workReviewed: z.boolean().optional(),
     symptom: z.string(), root_cause: z.string(), action: z.string(), notes: z.string(),
     fault_codes: z.array(z.string()), pendingCode: z.string().optional(), unitRefrigerant: z.string().nullable(),
@@ -85,7 +86,9 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
       after: changed || changedReading ? null : draft.after,
       form: {
         ...draft.form,
-        ...(changed || changedReading ? { service_result: undefined } : {}),
+        ...(changed || changedReading ? {
+          service_result: undefined, verificationFor: draft.form.service_result ?? draft.form.verificationFor,
+        } : {}),
         parts: draft.form.parts.map(part => ({ ...part, key: rowKey() })),
         refrigerant: draft.form.refrigerant.map(entry => ({ ...entry, key: rowKey() })),
       },

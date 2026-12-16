@@ -10,6 +10,8 @@ nav a, .site-header > a { display: inline-flex; min-height: 3rem; align-items: c
 nav [aria-current="page"] { background: #e8efff; border-radius: .3rem; font-weight: 750; }
 form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-bottom: 1.25rem; max-width: 36rem; }
 label { font-weight: 650; }
+#fix-result:has(option:checked:not([value="restored"])) ~ .repair-test,
+#fix-result:has(option:checked:not([value="unverified"])) ~ .repair-reason { display: none; }
 button, input, select, textarea { min-height: 3rem; border: 2px solid #68768b; border-radius: .6rem; font: inherit; padding: .5rem .75rem; max-width: 100%; }
 button { border-color: #193ecd; justify-self: start; background: #193ecd; color: white; font-weight: 650; }
 :focus-visible { outline: 3px solid #10151c; outline-offset: 3px; }
