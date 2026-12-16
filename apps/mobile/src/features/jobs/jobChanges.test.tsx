@@ -72,6 +72,7 @@ jest.mock('@/features/sync/SyncBanner', () => ({ SyncBanner: () => null }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => mockToast }));
 jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ user: { id: 'alex' }, tenant: { unit_system: 'imperial' } }) }));
+jest.mock('@/features/library/ManualHelp', () => ({ ManualHelp: () => null }));
 jest.mock('@/features/capture/PhotoViewer', () => ({}));
 jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
 jest.mock('@/ui/Sheet', () => ({

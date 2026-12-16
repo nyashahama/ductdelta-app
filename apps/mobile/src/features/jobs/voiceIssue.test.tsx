@@ -35,7 +35,10 @@ jest.mock('expo-router', () => ({
   router: { dismissTo: (path: unknown) => mockDismiss(path), push: (path: unknown) => mockPush(path), replace: (path: string) => mockReplace(path) },
 }));
 jest.mock('expo-file-system', () => ({ File: class { size = 2345; } }));
-jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn(), removeQueries: jest.fn() }) }));
+jest.mock('@tanstack/react-query', () => ({
+  useQuery: () => ({ isSuccess: false }),
+  useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn(), removeQueries: jest.fn() }),
+}));
 jest.mock('@/auth/session', () => ({ useApi: () => mockApi, useSession: () => ({ api: mockApi }), useSignedIn: () => ({ user: { id: 'tech', role: 'tech' } }) }));
 jest.mock('@/features/fix/repairDraftStore', () => ({ carrySymptom: (...args: unknown[]) => mockCarry(...args) }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => mockUUID() }));
