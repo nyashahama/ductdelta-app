@@ -23,7 +23,7 @@ import { SyncBanner } from '@/features/sync/SyncBanner';
 import { assetText, commonText, draftText, jobText, statusText, syncText } from '@/messages';
 import { ReviewChanged, reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { Banner, Button, color, Divider, IconButton, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
 import { FollowUpLink } from '@/features/jobs/FollowUpLink';
 import { ManualCoverage } from '@/features/jobs/ManualCoverage';
 import { ManualHelp } from '@/features/library/ManualHelp';
@@ -229,7 +229,11 @@ export default function JobDetailScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: visitName }} />
+      <Stack.Screen options={{
+        title: visitName,
+        headerRight: actions.cancel ? () => <IconButton icon="dots-horizontal" label={jobText.manage} disabled={busy}
+          onPress={() => { setCancelError(false); setPanel('manage'); }} /> : undefined,
+      }} />
       <Screen
         topInset={false}
         scrollLabel={jobText.information}
@@ -345,9 +349,6 @@ export default function JobDetailScreen() {
             onPress={() => router.push(earlierRepairRoute(id, activeSession.id))} />
         ) : null}
         {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title={jobText.changeUnit} onPress={busy ? undefined : () => setPicking(true)} /> : null}
-        {actions.cancel ? (
-          <ListRow icon="dots-horizontal" title={jobText.manage} onPress={busy ? undefined : () => { setCancelError(false); setPanel('manage'); }} />
-        ) : null}
       </Screen>
 
       {duplicate && reviewing === duplicate.create.id && (

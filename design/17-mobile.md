@@ -1498,8 +1498,8 @@ until the keyboard closes. Give the site name and electrical details a
 full row when large type or a narrow screen leaves too little space.
 
 For a job without equipment, keep one nameplate action and put the
-existing unit and manual entry options together. On short screens, reduce
-the job heading to keep Manage job in reach. Open its actions in a sheet
+existing unit and manual entry options together. Place Manage job in
+the fixed header on every screen size. Open its actions in a sheet
 with the work order, site or issue and opening time to the second so the
 technician can check which of two calls they selected. Repeat that context
 when confirming cancellation. Show the selected unit's serial next to
