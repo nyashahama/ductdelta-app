@@ -336,6 +336,28 @@ It is an office report with internal notes, not a customer handout or upload
 template. CSVs over 50,000 jobs require a shorter date range. No dispatch
 provider connection is required.
 
+### Service history comparison CSV
+
+Use the company's visit export independently of the active work-order import.
+One row per visit, including work outside DuctDelta. Include ineligible calls
+and later visits as evidence. The order and unit references use the company's
+stable identifiers. The file has at most 5,000 rows and 900 KiB.
+
+```csv
+visit_ref,external_ref,asset_external_ref,opened_at,closed_at,family,difficulty,eligible,return_of,relation
+V1,W1,U1,2026-01-02T08:00:00Z,2026-01-02T09:00:00Z,Fan,routine,yes,,unknown
+V2,W1,U1,2026-01-04T11:00:00Z,,Fan,complex,no,V1,same_fault
+```
+
+Give each visit a unique reference even when the work order stays the same.
+Use timestamps with offsets. Leave the close time blank for an open visit.
+Mark eligibility yes or no using the partner's agreed scope. Use routine,
+complex or unknown difficulty. A planned, unrelated or same_fault return
+must reference an earlier closed visit on the same unit. Use unknown for
+initial or unresolved visits. Paperwork is never eligible. Missing order
+and unit references stay visible. Reject the entire comparison on a row or
+link error so a missing return cannot improve results.
+
 ## External integrations
 
 | Service | We send | We get | Contract notes |
