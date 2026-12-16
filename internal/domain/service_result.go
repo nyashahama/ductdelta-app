@@ -1,6 +1,9 @@
 package domain
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // ServiceResult is what the technician confirmed on this visit. An empty
 // result is valid for previously saved reports and older offline clients.
@@ -39,13 +42,32 @@ func serviceEvidence(notes *string) (reading, verification string) {
 	return reading, verification
 }
 
-// Catch explicit no-check statements from older drafts. Never infer a
-// positive result from free text, or match words inside a longer statement.
+// Match complete negative statements, including a short explanation of why
+// the check was impossible. "Could not test earlier" describes a different time.
+var unableToCheck = regexp.MustCompile(
+	`^(?:(?:i|we) )?(?:unable to|cannot|can not|could not|did not|can['’]t|couldn['’]t|didn['’]t) ` +
+		`(?:test|verify)(?: (?:the )?(?:service|repair|unit|operation|it))?$`,
+)
+
+func placeholderCheck(text string) bool {
+	switch strings.ToLower(strings.Trim(text, ". ")) {
+	case "n/a", "n.a", "-", "–", "—":
+		return true
+	}
+	return false
+}
+
 func noServiceCheck(text string) bool {
-	for statement := range strings.FieldsFuncSeq(text, func(r rune) bool { return strings.ContainsRune(".!?:;", r) }) {
-		switch strings.ToLower(strings.TrimSpace(statement)) {
-		case "not tested", "not verified", "unable to test", "unable to verify", "could not test", "could not verify",
-			"no test possible", "no test performed", "no test done", "service not restored", "still not working":
+	for sentence := range strings.FieldsFuncSeq(text, func(r rune) bool { return strings.ContainsRune(".!?:;,()–—-", r) }) {
+		statement, _, _ := strings.Cut(strings.ToLower(sentence), " because ")
+		statement, _, _ = strings.Cut(statement, " due to ")
+		statement = strings.TrimSpace(statement)
+		switch statement {
+		case "not tested", "not verified", "no test", "no test possible", "no test performed", "no test done",
+			"service not restored", "service was not restored", "unit not working", "still not working":
+			return true
+		}
+		if unableToCheck.MatchString(statement) {
 			return true
 		}
 	}
@@ -62,10 +84,11 @@ func (s ServiceResult) Validate(notes *string) error {
 		return invalidField("service_result", "Choose a service result for this visit.")
 	}
 	reading, verification := serviceEvidence(notes)
-	if s == ServiceRestored && ((verification == "" && reading == "") || noServiceCheck(verification)) {
+	placeholder := placeholderCheck(verification)
+	if s == ServiceRestored && ((verification == "" && reading == "") || placeholder || noServiceCheck(verification)) {
 		return invalidField("verification", "Enter the test result that confirmed service was working.")
 	}
-	if s == ServiceUnverified && verification == "" {
+	if s == ServiceUnverified && (verification == "" || placeholder) {
 		return invalidField("verification", "Explain why you could not verify service.")
 	}
 	return nil

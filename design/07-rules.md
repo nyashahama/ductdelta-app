@@ -53,8 +53,13 @@ Keep the test result separate from a reason that service could not be
 verified. Switching the selection never transfers text to the other field.
 On an edit, a changed classification needs new evidence even if a user
 also changed the internal notes. Reject explicit no-test statements such
-as “Not tested” or “No test possible” as positive verification, including
-when a reading is present. If an older report fails that check, omit the
+as “Not tested, site locked” or “Couldn’t verify operation” as positive
+verification, including when a reading is present. Recognize a separate
+reason after punctuation, “because” or “due to”. A bare dash or “N/A”
+supplies neither a result nor a reason. Check whole statements so a note
+such as “No test failures” remains valid. Apply the
+[same cases](../internal/domain/testdata/service-verification.json) before
+queueing offline. If an older report fails that check, omit the
 restoration claim from customer updates and service summaries (including
 offline copies) and leave `service_result` blank in the work-order CSV.
 Keep the original notes and selection available for correction. This

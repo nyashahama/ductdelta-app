@@ -436,6 +436,12 @@ def complete_return(tech, dispatcher, job):
     expect(plan).to_have_count(0)
     tech.get_by_test_id("submit-fix").click()
     expect(verification).to_be_focused()
+    verification.fill("Not tested, site locked")
+    tech.get_by_test_id("submit-fix").click()
+    expect(verification).to_be_focused()
+    expect(verification).to_have_attribute("aria-invalid", "true")
+    expect(work).to_have_value(done)
+    capture(tech, "inconsistent-check")
     verification.fill(check)
     tech.get_by_role("button", name="Parts", exact=True).click()
     expect(tech.get_by_label("Part number", exact=True)).to_have_count(0)
@@ -455,7 +461,8 @@ def complete_return(tech, dispatcher, job):
     expect(dispatcher.locator("#customer-summary")).to_have_text(copied)
     assert closed["status"] == "closed" and closed["root_cause"] == root and closed["action"] == done, closed
     assert check in closed["notes"] and closed["confirmed_by"] == "Alex Rivera", closed
-    assert "No test possible" not in str(closed) and "No test possible" not in copied
+    for refused in ["No test possible", "Not tested, site locked"]:
+        assert refused not in str(closed) and refused not in copied
     assert closed["report_count"] == "1" and not closed["visit_result"] and "WRONG-884" not in str(closed)
     [part] = json.loads(closed["parts_used"])
     assert part["part_number"] == "CLIP-2" and part["quantity"] == 2, part

@@ -1,0 +1,27 @@
+{
+  "noCheck": [
+    "Not tested",
+    "Not tested, site locked",
+    "NO TEST POSSIBLE — customer left",
+    "Couldn’t verify operation. Awaiting access.",
+    "I didn't test because the site was closed",
+    "Unable to verify service due to no power",
+    "No test performed (access refused)",
+    "Still not working - return tomorrow",
+    "Unit not working.",
+    "We couldn't test the repair",
+    "Could not verify the unit: site closed",
+    "Site locked. Can't test.",
+    "Service was not restored"
+  ],
+  "placeholder": ["N/A", "n/a.", "—", "-"],
+  "checked": [
+    "Restarted twice, pressure held",
+    "No test failures. Compressor ran at 9.5 A.",
+    "No test needed for the indicator. Repeated the cycle successfully.",
+    "Could not test earlier, now running normally",
+    "Fan checked. Noise not present.",
+    "Not tested before arrival. Ran for ten minutes after repair.",
+    "Power normal after replacing a broken switch."
+  ]
+}

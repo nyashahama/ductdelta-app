@@ -200,14 +200,23 @@ export function selectService(form: FixForm, result: NonNullable<FixForm['servic
 // Keep the offline guard in step with domain.noServiceCheck. A positive
 // result still has to be selected by the technician.
 const noCheck = new Set([
-  'not tested', 'not verified', 'unable to test', 'unable to verify', 'could not test', 'could not verify',
-  'no test possible', 'no test performed', 'no test done', 'service not restored', 'still not working',
+  'not tested', 'not verified', 'no test', 'no test possible', 'no test performed', 'no test done',
+  'service not restored', 'service was not restored', 'unit not working', 'still not working',
 ]);
+const unableToCheck = /^(?:(?:i|we) )?(?:unable to|cannot|can not|could not|did not|can['’]t|couldn['’]t|didn['’]t) (?:test|verify)(?: (?:the )?(?:service|repair|unit|operation|it))?$/;
+
+function noServiceCheck(text: string) {
+  return text.split(/[.!?:;,()–—-]/).some(sentence => {
+    const statement = sentence.split(/ because | due to /, 1)[0]!.trim();
+    return noCheck.has(statement) || unableToCheck.test(statement);
+  });
+}
 
 export function checkVerification(form: Pick<FixForm, 'service_result' | 'verification'>, measured: boolean) {
-  const text = singleLine(form.verification);
-  if (form.service_result === 'unverified') return text ? undefined : repairText.unverifiedReason;
-  if (form.service_result === 'restored' && text.toLowerCase().split(/[.!?:;]/).some(s => noCheck.has(s.trim()))) {
+  const text = singleLine(form.verification).toLowerCase();
+  const placeholder = /^[. ]*(?:n[/.]a|[-–—])[. ]*$/.test(text);
+  if (form.service_result === 'unverified') return text && !placeholder ? undefined : repairText.unverifiedReason;
+  if (form.service_result === 'restored' && (placeholder || noServiceCheck(text))) {
     return repairText.testResult;
   }
   if (!text && !measured) return form.service_result ? repairText.testResult : repairText.verificationHint;
