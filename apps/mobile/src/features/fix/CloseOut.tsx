@@ -25,8 +25,8 @@ import { ReportUnit } from './ReportUnit';
 import { ServiceSummary, useServiceSummary } from './ServiceSummary';
 import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
-import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
-import { refForParts } from './fixRecord';
+import { fixLimits, fsmPreview, toFixInput, validateFix, withVerification, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
+import { customerRepair, refForParts } from './fixRecord';
 import { useCanEditFix } from './useCanEditFix';
 import { FollowUpReading } from './FollowUpReading';
 import { encodeRecheck } from './recheck';
@@ -83,7 +83,7 @@ function Report({ context, restored, initial, suggestedParts, symptom, symptomHi
     if (sending.current) return;
     const { form, after } = read();
     const verification = form.verification?.trim();
-    const notes = verification ? [`Verification: ${verification}`, form.notes.trim()].filter(Boolean).join('\n') : form.notes;
+    const { notes } = withVerification(form);
     const report = { ...form, notes: evidence && after !== null
       ? encodeRecheck(notes, evidence.card, evidence.quantity, after) : notes };
     if (report.notes.length > fixLimits.notes) {
@@ -91,7 +91,10 @@ function Report({ context, restored, initial, suggestedParts, symptom, symptomHi
       return;
     }
     const found = validateFix(report, { symptomRequired: symptom === 'required' });
-    if (!verification && !(evidence && after !== null)) found.verification = repairText.verificationHint;
+    if (!form.service_result) found.service_result = repairText.chooseResult;
+    if (!verification && (form.service_result === 'unverified' || !(evidence && after !== null))) {
+      found.verification = form.service_result === 'unverified' ? repairText.unverifiedReason : repairText.verificationHint;
+    }
     setErrors(found);
     if (Object.keys(found).length > 0) {
       setError(null);
@@ -235,7 +238,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
           <Divider />
           <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
-        {fix ? <CustomerUpdate text={`Work performed: ${fix.action}`} /> : null}
+        {fix ? <CustomerUpdate text={customerRepair(fix)} /> : null}
         {fix && online && canEdit ? (
           <ListRow
             icon="pencil-outline"

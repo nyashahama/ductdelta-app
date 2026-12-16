@@ -20,7 +20,7 @@ import { RepairFields } from './RepairFields';
 import { FollowUpReading } from './FollowUpReading';
 import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
-import { fixLimits, validateFix, type FixErrors } from './fixForm';
+import { fixLimits, splitVerification, validateFix, withVerification, type FixErrors } from './fixForm';
 import { canEditFix, editSummary, fixFromRecord, newerReport, toFixPatch } from './fixRecord';
 import { encodeRecheck, splitRecheck } from './recheck';
 import type { Evidence } from './RepairEvidence';
@@ -55,10 +55,11 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
   }));
   const { version } = initial;
   const { draft, read, changeForm, changeAfter } = useRepairEntry(() => ({
-    form: { ...fixFromRecord(fix, unitRefrigerant), notes: initial.notes }, after: initial.after,
+    form: { ...fixFromRecord(fix, unitRefrigerant), ...splitVerification(initial.notes) }, after: initial.after,
   }));
 
-  function reportFor({ form, after }: RepairDraft) {
+  function reportFor({ form: input, after }: RepairDraft) {
+    const form = withVerification(input);
     return initial.evidence && after !== null
       ? { ...form, notes: encodeRecheck(form.notes, initial.evidence.card, initial.evidence.quantity, after, initial.original) }
       : form;
@@ -114,8 +115,13 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
 
   async function save() {
     if (sending.current || changed || retryLabel || !online || !canEditFix(fix, user)) return;
-    const latest = reportFor(read());
+    const entry = read();
+    const latest = reportFor(entry);
     const errors = validateFix(latest, { symptomRequired: false });
+    if (latest.service_result && !latest.verification?.trim() &&
+        (latest.service_result === 'unverified' || !initial.evidence || entry.after === null)) {
+      errors.verification = latest.service_result === 'unverified' ? repairText.unverifiedReason : repairText.verificationHint;
+    }
     setErrors(errors);
     if (Object.keys(errors).length || latest.notes.length > fixLimits.notes) return;
     const patch = toFixPatch(latest);
@@ -187,7 +193,7 @@ export function RepairDetails({ fix, siteName, unit, serial, unitRefrigerant, ev
             onPress={() => void queries.invalidateQueries({ queryKey: ['fix-record', fix.id] })} />
         ) : null}
         {initial.evidence && <FollowUpReading evidence={initial.evidence} after={after} changeAfter={changeAfter} busy={busy} />}
-        <FixRecordForm busy={busy} scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom="hidden" mode="edit" />
+        <FixRecordForm busy={busy} scroll={scroll} form={form} measured={!!initial.evidence && after !== null} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors} symptom="hidden" mode="edit" />
         {tooLong && <Banner tone="danger">{repairText.shortenNotes}</Banner>}
         {user.role === 'tech' && allowed && !changed ? (
           <Banner tone="info">{repairText.editTime}</Banner>

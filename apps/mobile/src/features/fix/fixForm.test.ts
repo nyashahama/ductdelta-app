@@ -1,4 +1,4 @@
-import { emptyFix, fixFromAcceptedCause, fsmPreview, normalizeRefrigerant, remainingFixErrors, toFixInput, validateFix, type FixForm } from './fixForm';
+import { splitVerification, withVerification, emptyFix, fixFromAcceptedCause, fsmPreview, normalizeRefrigerant, remainingFixErrors, toFixInput, validateFix, type FixForm } from './fixForm';
 
 const filled: FixForm = {
   ...emptyFix(),
@@ -193,4 +193,13 @@ it('sends the service check and previews the same result the office will see', (
   expect(toFixInput(form, { id: 'test', accepted: false }).service_result).toBe('restored');
   expect(fsmPreview(form, { unitName: 'Fan', defaultSymptom: 'Stopped' })).toContain('Service at visit: Repaired and checked');
   expect(toFixInput(filled, { id: 'old', accepted: false })).not.toHaveProperty('service_result');
+});
+
+it('keeps a single check when a technician edits a saved verification', () => {
+  const parsed = splitVerification('Verification: First test\nInternal detail');
+  expect(parsed).toEqual({ verification: 'First test', notes: 'Internal detail' });
+  const amended = withVerification({ ...filled, ...parsed, verification: 'Second test' });
+  expect(amended.notes).toBe('Verification: Second test\nInternal detail');
+  expect(splitVerification('Existing note')).toEqual({ notes: 'Existing note' });
+  expect(withVerification({ ...filled, verification: ' ' }).notes).toBe('');
 });

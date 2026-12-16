@@ -46,6 +46,8 @@ export function FixRecordForm({ form, suggestedParts, measured, busy = false, on
   const lastGas = useNewEntry(form.refrigerant.length, reveal);
   const errors = remainingFixErrors(form, submitted);
   const firstKey = Object.keys(errors)[0];
+  const unverified = form.service_result === 'unverified';
+  const readingSuffices = measured && !unverified;
   useEffect(() => {
     // Focus only on a save attempt. Typing must not jump to the next field.
     if (!Object.keys(submitted).length) return;
@@ -167,15 +169,30 @@ export function FixRecordForm({ form, suggestedParts, measured, busy = false, on
         testID="fix-action"
       />
 
-      {mode !== 'edit' && <TextField
+      <View ref={firstKey === 'service_result' ? firstField : undefined} style={styles.results}>
+        <Text variant="smallStrong">{repairText.serviceResult}</Text>
+        {mode === 'edit' && <Text variant="footnote" tone="secondary">{repairText.confirmService}</Text>}
+        {(['restored', 'unverified'] as const).map(result => {
+          const checked = form.service_result === result;
+          return <PressableScale key={result} testID={`service-${result}`} accessibilityRole="radio"
+            accessibilityLabel={repairText.serviceResults[result]} aria-checked={checked} disabled={busy}
+            style={[styles.result, checked && styles.selectedResult]}
+            onPress={() => set({ service_result: result })}>
+            <Icon name={checked ? 'radiobox-marked' : 'radiobox-blank'} size={24} tint={checked ? color.action.primary : color.text.muted} />
+            <Text variant="bodyStrong" style={{ flex: 1 }}>{repairText.serviceResults[result]}</Text>
+          </PressableScale>;
+        })}
+        {errors.service_result ? <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">{errors.service_result}</Text> : null}
+      </View>
+      {(mode !== 'edit' || !!form.service_result || form.verification !== undefined) && <TextField
         label={repairText.verification}
         value={form.verification ?? ''}
         onChangeText={verification => set({ verification })}
         maxLength={500}
         multiline
-        hint={measured ? repairText.verificationOptional : repairText.verificationHint}
-        {...(firstKey === 'verification' && !measured ? invalid : {})}
-        error={measured ? undefined : errors.verification}
+        hint={unverified ? repairText.unverifiedReason : readingSuffices ? repairText.verificationOptional : repairText.verificationHint}
+        {...(firstKey === 'verification' && !readingSuffices ? invalid : {})}
+        error={readingSuffices ? undefined : errors.verification}
         testID="fix-verification"
       />}
 
@@ -379,6 +396,12 @@ const reportInput = {
 };
 
 const styles = StyleSheet.create({
+  results: { gap: space.sm },
+  result: {
+    flexDirection: 'row', gap: space.sm, alignItems: 'center', minHeight: touch.min,
+    paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: color.border.subtle,
+  },
+  selectedResult: { borderColor: color.action.primary, backgroundColor: color.action.secondaryBg },
   root: { gap: space.lg },
   causeInput: { ...reportInput, minHeight: 56 },
   actionInput: { ...reportInput, minHeight: 86 },

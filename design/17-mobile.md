@@ -1177,8 +1177,13 @@ Open the repair form without a model or draft request. Later sync must not
 replace an open form or the technician's edits. Start fault codes, work,
 verification and parts empty. Preserve the symptom and prior readings.
 Choosing a suggested part adds an editable row with no quantity. Keep
-verification text in the local draft. Require a test result, reason or
-follow-up reading before sending. Older guided drafts may include prefilled
+verification text in the local draft. Ask whether the technician verified
+working service or could not verify it, with neither choice preselected.
+For working service require the test result or a follow-up reading. Always
+ask for the reason when the technician could not verify service. Keep that
+reason in the technical report. When editing a report, separate the recorded
+check from internal notes and ask for a fresh decision if the evidence changes.
+Older guided drafts may include prefilled
 work. Preserve the text and require separate confirmation of the work and
 quantities before allowing close.
 Keep a short cause and technician-entered repair readable without scrolling inside

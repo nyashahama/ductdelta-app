@@ -285,6 +285,10 @@ def complete_return(tech, dispatcher, job):
     check = "Screen and fan worked on the return visit"
     cause.fill(root)
     work.fill(done)
+    expect(tech.get_by_test_id("service-restored")).not_to_be_checked()
+    tech.get_by_test_id("submit-fix").click()
+    expect(tech.get_by_text("Choose the service result for this visit.", exact=True)).to_be_visible()
+    tech.get_by_test_id("service-restored").click()
     tech.get_by_test_id("submit-fix").click()
     expect(verification).to_be_focused()
     verification.fill(check)
@@ -296,7 +300,14 @@ def complete_return(tech, dispatcher, job):
     tech.get_by_test_id("submit-fix").click()
     expect(tech.get_by_test_id("fix-done")).to_contain_text("Job closed")
     capture(tech, "completed")
+    tech.get_by_role("button", name="Copy customer update", exact=True).click()
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
+    copied = tech.evaluate("navigator.clipboard.readText()")
+    assert done in copied and "working when we checked it" in copied and check not in copied
     closed = exported(dispatcher, job)
+    assert closed["service_result"] == "restored"
+    dispatcher.goto(base + "/admin/fixes/" + closed["fix_id"])
+    expect(dispatcher.locator("#customer-summary")).to_have_text(copied)
     assert closed["status"] == "closed" and closed["root_cause"] == root and closed["action"] == done, closed
     assert check in closed["notes"] and closed["confirmed_by"] == "Alex Rivera", closed
     assert closed["report_count"] == "1" and not closed["visit_result"] and "WRONG-884" not in str(closed)
@@ -377,7 +388,7 @@ def reopen(dispatcher, job, fix):
     expect(dispatcher.locator("#reopen-reason")).to_have_count(0)
     current = exported(dispatcher, job)
     assert current["status"] == "in_progress" and current["report_count"] == "1", current
-    assert not current["fix_id"] and not current["action"] and not current["visit_result"], current
+    assert not current["fix_id"] and not current["action"] and not current["visit_result"] and not current["service_result"], current
     record = dispatcher.request.get(base + "/v1/fix-records/" + fix)
     assert record.ok and record.json()["outcome"] == "callback", record.status
     print("Same-fault reopening retained the prior report as a callback", flush=True)

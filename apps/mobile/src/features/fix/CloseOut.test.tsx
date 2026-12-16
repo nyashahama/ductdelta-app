@@ -66,6 +66,7 @@ it('preserves legacy suggested work but requires a deliberate review before clos
   expect(screen.queryByTestId('submit-fix')).toBeNull();
   await fireEvent.changeText(screen.getByTestId('fix-action'), 'Secured mount');
   await fireEvent.press(screen.getByTestId('confirm-work'));
+  await fireEvent.press(screen.getByRole('radio', { name: 'Repaired and checked' }));
   await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Ran quietly');
   await fireEvent.press(screen.getByTestId('submit-fix'));
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ action: 'Secured mount' }));
@@ -77,6 +78,7 @@ it('requires a technician verification or reason and an explicit quantity', asyn
   await fireEvent.press(save);
   expect(submit).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Power unavailable');
+  await fireEvent.press(screen.getByRole('radio', { name: 'Unable to verify' }));
   await fireEvent.press(screen.getByText('Parts'));
   expect(screen.queryByLabelText('Part number')).toBeNull();
   await fireEvent.press(screen.getByText('I used CP9'));
@@ -86,12 +88,12 @@ it('requires a technician verification or reason and an explicit quantity', asyn
   await fireEvent.changeText(screen.getByLabelText('Qty'), '3');
   await fireEvent.press(save);
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-    notes: 'Verification: Power unavailable', parts_used: [{ part_number: 'CP9', quantity: 3, description: 'Clip' }],
+    notes: 'Verification: Power unavailable', service_result: 'unverified', parts_used: [{ part_number: 'CP9', quantity: 3, description: 'Clip' }],
   }));
 });
 
 it('submits the last work entered even if Save is in the same batch', async () => {
-  const submit = await openRepair();
+  const submit = await openRepair({ service_result: 'restored' });
   await act(async () => {
     await fireEvent.changeText(screen.getByTestId('fix-action'), 'Secured mount');
     await fireEvent.press(screen.getByTestId('submit-fix'));
@@ -142,7 +144,7 @@ it('identifies each part and refrigerant entry by row and keeps the selected val
 });
 
 it('validates the last two weights together before sending the report', async () => {
-  const submit = await openRepair();
+  const submit = await openRepair({ service_result: 'restored' });
   await fireEvent.press(screen.getByText('Refrigerant'));
   await fireEvent.press(screen.getByText('Add refrigerant'));
   const save = screen.getByTestId('submit-fix');
@@ -217,4 +219,14 @@ it('sends the last edit and uses the open report version when updating a complet
   expect(mockRequest).toHaveBeenCalledWith('PATCH', '/v1/fix-records/record', expect.objectContaining({
     ifMatch: 2, body: expect.objectContaining({ action: 'Secured and retested' }),
   }));
+});
+
+it('does not infer restored service from a free text check, and records the explicit choice', async () => {
+  const submit = await openRepair({ service_result: undefined });
+  await fireEvent.press(screen.getByTestId('submit-fix'));
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByText('Choose the service result for this visit.')).toBeVisible();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Repaired and checked' }));
+  await fireEvent.press(screen.getByTestId('submit-fix'));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ service_result: 'restored', notes: 'Verification: Ran quietly' }));
 });

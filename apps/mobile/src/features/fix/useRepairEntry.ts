@@ -25,7 +25,8 @@ export function useRepairEntry(initial: () => RepairDraft, persist?: (next: Repa
   }
 
   function changeAfter(after: number | null) {
-    change({ form: latest.current.form, after });
+    const current = latest.current;
+    change({ form: after === current.after ? current.form : { ...current.form, service_result: undefined }, after });
   }
 
   return { draft, read: () => latest.current, changeForm, changeAfter };

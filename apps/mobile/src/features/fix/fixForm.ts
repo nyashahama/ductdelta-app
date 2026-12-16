@@ -172,6 +172,18 @@ export type HandoffContext = {
   defaultSymptom: string | null | undefined;
 };
 
+export function splitVerification(notes: string) {
+  const [check, ...rest] = notes.split('\n');
+  return check?.startsWith('Verification: ')
+    ? { verification: check.slice('Verification: '.length), notes: rest.join('\n') }
+    : { notes };
+}
+
+export function withVerification(form: FixForm): FixForm {
+  const value = form.verification?.trim();
+  return value ? { ...form, notes: [`Verification: ${value}`, form.notes.trim()].filter(Boolean).join('\n') } : form;
+}
+
 function singleLine(value?: string | null) {
   return (value ?? '').replace(/[\s\u0085]+/g, ' ').trim();
 }
