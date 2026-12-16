@@ -1125,6 +1125,10 @@ the job already shows a different unit. Only return to the editor when
 the phone could not save the report.
 Show the report in field language. Let the technician copy their work
 without IDs. Copying neither discards the original nor submits a new one.
+Use the same service check for this internal copy as for the customer
+update. If an older queued report claims service worked but its evidence
+fails that check, show **Needs review** in the details and the copy.
+Keep the original test and team notes so the technician can correct it.
 A missing server record for a new, unsent job shows the local entry alone.
 Never reveal a cached server job after access is denied.
 Identify the unit and work order when writing the repair. Give the full

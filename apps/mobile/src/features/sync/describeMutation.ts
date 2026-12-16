@@ -1,6 +1,7 @@
 import { AssetSchema, JobSchema, QuantitySchema, RepairConflictSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
-import { captureText, commonText, errorText, mutationText, syncText } from '@/messages';
+import { checkedRestoration } from '@/features/fix/fixRecord';
+import { captureText, commonText, errorText, mutationText, repairText, syncText } from '@/messages';
 import { localRefPrefix, parseBody, type OutboxRow } from '@/offline/outbox';
 import { abandonReasonLabels, feedbackReasonLabels, jobStatusLook, quantityText, skipReasonLabels } from '@/ui/format';
 
@@ -267,7 +268,14 @@ export function reportFields(fix: unknown, formatTime: (iso: string) => string):
     parts_used: 'part',
     notes: 'service_notes',
   };
-  return readableFields(Object.fromEntries(Object.entries(record(fix)).map(([key, value]) => [labels[key] ?? key, value])), formatTime);
+  const fields = { ...record(fix) };
+  const result = fields.service_result;
+  if (result === 'restored' || result === 'unverified') {
+    const notes = typeof fields.notes === 'string' ? fields.notes : undefined;
+    fields.service_result = result === 'restored' && !checkedRestoration({ service_result: result, notes })
+      ? mutationText.needsReview : repairText.serviceResults[result];
+  }
+  return readableFields(Object.fromEntries(Object.entries(fields).map(([key, value]) => [labels[key] ?? key, value])), formatTime);
 }
 
 const metadata = new Set(['v', 'version', 'site_version', 'expected_fix_count', 'id', 'key', 'assigned_to', 'confirmed_by', 'reviewed_by', 'card_seq', 'for_card_seq', 'corrects_seq']);

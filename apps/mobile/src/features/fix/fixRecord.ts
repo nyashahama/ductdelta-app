@@ -6,7 +6,7 @@ import { checkVerification, emptyFix, rowKey, toFixInput, type FixForm } from '.
 export type EditAccess = Pick<FixRecord, 'confirmed_by' | 'reviewed_at' | 'editable_until'>;
 export type FixPatch = Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant' | 'service_result'>;
 
-function checkedRestoration(fix: Pick<FixRecord, 'service_result' | 'notes'>): boolean {
+export function checkedRestoration(fix: Pick<FixRecord, 'service_result' | 'notes'>): boolean {
   if (fix.service_result !== 'restored') return false;
   const [first, second] = (fix.notes ?? '').split('\n', 2);
   const measured = /^Repair check \(step .+\): .+ before, .+ after\.$/.test(first ?? '');
