@@ -256,3 +256,23 @@ it('preserves the safety stop separately from a request for better evidence', ()
     escalation: true, unverified_claims: false, safety: ['Stop the check'], choices: [],
   });
 });
+
+it('withdraws an accepted proposal as soon as it is reported unsafe and keeps the prior evidence', () => {
+  const events = [
+    event('symptom', { text: 'Noise' }), card(1, 1), event('reading', { for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } }),
+    card(3, 2, { kind: 'conclude', title: 'Disputed cause', conclusion: { cause: 'Unreliable', confidence: 0.8, action: 'Bad advice' } }),
+    event('conclusion_accepted', { card_seq: 4 }),
+  ];
+  expect(deriveSession(events).accepted).toBe(true);
+  const report = event('feedback', { for_card_seq: 4, reason: 'unsafe_suggestion', request_alternative: false });
+  const view = deriveSession([...events, report], 'concluded');
+  expect(view).toMatchObject({ status: 'active', conclusion: null, accepted: false, pending: false });
+  expect(view.steps[0]).toMatchObject({ card: { title: testCard.title }, response: { kind: 'reading' } });
+  expect(visitPreview(view, false)).toMatchObject({ title: 'Safety concern reported', action: 'View visit' });
+  expect(JSON.stringify(view)).not.toMatch(/Disputed cause|Bad advice/);
+});
+
+it('still requests another check for a missing tool', () => {
+  const view = deriveSession([event('symptom', {}), card(1, 1), event('skip', { for_card_seq: 2, reason: 'no_tool' })]);
+  expect(view).toMatchObject({ status: 'active', position: 'pending', awaiting: null });
+});

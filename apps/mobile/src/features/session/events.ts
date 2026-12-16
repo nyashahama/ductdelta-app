@@ -6,15 +6,17 @@
 import type { EventKind, SessionEvent, StoredStepCard } from '@/api/schemas';
 import { parseBody, type OutboxRow } from '@/offline/outbox';
 
+import { reportedStep } from './safety';
+
 /** The step_card event a stream `card` frame stands for. */
 export function cardEvent(card: StoredStepCard, createdAt = new Date().toISOString()): SessionEvent {
-  const { seq, step_number, for_seq, unverified_claims, evidence_reviewed, safety_added_by_server, escalation, ...body } = card;
+  const { seq, step_number, for_seq, unverified_claims, evidence_reviewed, safety_added_by_server, escalation, technician_stopped, ...body } = card;
   return {
     id: `stream-${seq}`,
     seq,
     actor: 'brain',
     kind: 'step_card',
-    payload: { v: 1, card: body, for_seq, step_number, validation: { unverified_claims, evidence_reviewed, safety_added_by_server, escalation: escalation ?? false } },
+    payload: { v: 1, card: body, for_seq, step_number, validation: { unverified_claims, evidence_reviewed, safety_added_by_server, escalation: escalation ?? false, technician_stopped } },
     created_at: createdAt,
   };
 }
@@ -65,7 +67,8 @@ function queued(row: OutboxRow, tail: string): { id: string; kind: EventKind; pa
 
 /**
  * Session writes still in the outbox, as events placed just after the last
- * one the server has. Refused rows are left out: the attention list owns them.
+ * one the server has. Refused changes belong in Needs attention. A safety
+ * concern must still suppress instructions while its save is unresolved.
  */
 export function queuedEvents(rows: OutboxRow[], sessionId: string, known: SessionEvent[]): SessionEvent[] {
   const prefix = `/v1/sessions/${sessionId}/`;
@@ -74,11 +77,11 @@ export function queuedEvents(rows: OutboxRow[], sessionId: string, known: Sessio
   // Keep provisional ordinals strictly between two server events regardless of queue size.
   const out: SessionEvent[] = [];
   for (const row of rows) {
-    if (row.method !== 'POST' || row.status === 'needs_attention' || !row.path.startsWith(prefix)) {
+    if (row.method !== 'POST' || !row.path.startsWith(prefix)) {
       continue;
     }
     const event = queued(row, row.path.slice(prefix.length));
-    if (!event || ids.has(event.id)) {
+    if (!event || ids.has(event.id) || (row.status === 'needs_attention' && !reportedStep(event))) {
       continue;
     }
     out.push({ ...event, seq: last + (out.length + 1) / (rows.length + 1), actor: 'tech', created_at: row.created_at });

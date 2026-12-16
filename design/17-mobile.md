@@ -184,6 +184,11 @@ src/app/
   Show the unsent change count from storage and the
   most recent local save when available. Warn that uninstalling or clearing
   app data deletes unsent work. Never verify stale counts after a read error.
+- A technician who marks a step unsafe or flags a suggestion as unsafe sees
+  an immediate stop, even before upload. Day, history and the visit hide the
+  disputed check and later instructions, including cached proposals. Keep
+  the stop through a refusal awaiting review. Keep notes, earlier evidence,
+  lead help and manual close-out. Never imply a lead received the report.
 - A read that receives HTTP 429 with a one-second `Retry-After` keeps its
   current query and retries up to twice, after one and two seconds.
   Longer limits display the requested wait.

@@ -19,6 +19,8 @@ import {
 
 import { commonText, jobText, syncText, visitText } from '@/messages';
 
+import { safetyStop, stopFrom } from './safety';
+
 export type Response =
   | { kind: 'reading'; seq: number; quantity: Quantity }
   | { kind: 'answer'; seq: number; choice?: string; text?: string }
@@ -79,6 +81,7 @@ export function storedCard(event: SessionEvent): StoredStepCard | null {
   });
   if (!parsed.success) return null;
   const saved = parsed.data;
+  if (validation.technician_stopped === true) return safetyStop(saved);
   const supported = (saved.kind === 'ask' || saved.citations.length > 0) &&
     saved.citations.every(source => source.verified === true);
   if (saved.evidence_reviewed && !saved.escalation && !saved.unverified_claims && supported) return saved;
@@ -113,6 +116,7 @@ function response(event: SessionEvent): Response | null {
 }
 
 export function deriveSession(events: SessionEvent[], serverStatus?: SessionStatus): SessionView {
+  const stoppedAt = stopFrom(events);
   let status: SessionStatus = 'active';
   let symptom: string | null = null;
   let awaiting: StoredStepCard | null = null;
@@ -155,10 +159,11 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         lastTrigger = event.seq;
         break;
       case 'step_card': {
-        const card = storedCard(event);
-        if (!card) {
+        const stored = storedCard(event);
+        if (!stored) {
           break;
         }
+        const card = event.seq >= stoppedAt ? safetyStop(stored) : stored;
         latest = card;
         lastError = null;
         awaiting = card;
@@ -273,6 +278,16 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
     }
   }
 
+  if (Number.isFinite(stoppedAt)) {
+    if (status !== 'abandoned') status = 'active';
+    if (latest && !latest.technician_stopped) latest = safetyStop(latest);
+    awaiting = latest;
+    hypotheses = [];
+    spokenFor = null;
+    conclusion = null;
+    lastError = null;
+    lastTrigger = 0;
+  }
   if (serverStatus === 'closed' || serverStatus === 'abandoned') {
     status = serverStatus;
   }

@@ -148,3 +148,29 @@ it('preserves an unsent correction when a second device changes the sequence', (
   expect(refreshed.lastAnswer?.target).toEqual({ corrects_seq: 4, expected_result_id: 'other' });
   expect(refreshed.awaiting?.seq).toBe(6);
 });
+
+it.each(['pending', 'syncing', 'needs_attention'] as const)('halts locally on an unsafe skip while it is %s', status => {
+  const known = [symptom, cardEvent(card, at)];
+  const report = { id: 'hold', kind: 'skip', payload: { v: 1, reason: 'unsafe', for_card_seq: 2 } };
+  const queued = queuedEvents([row(1, `/v1/sessions/${sessionId}/events`, report, status)], sessionId, known);
+  const view = deriveSession([...known, ...queued]);
+  expect(view).toMatchObject({ position: 'card', pending: false, hypotheses: [], awaiting: {
+    title: 'Safety concern reported', escalation: true, unverified_claims: false, choices: [],
+  } });
+  expect(JSON.stringify(view)).not.toContain(card.instruction);
+});
+
+it('does not let a cached late recommendation override a safety report or a manual ending', () => {
+  const known: SessionEvent[] = [symptom, cardEvent(card, at),
+    { id: 'hold', seq: 3, actor: 'tech', kind: 'feedback', payload: { v: 1, reason: 'unsafe_suggestion', request_alternative: false, for_card_seq: 2 }, created_at: at },
+    cardEvent({ ...card, seq: 4, for_seq: 3, step_number: 2, title: 'Repeat this check' }, at)];
+  const view = deriveSession(known);
+  expect(view).toMatchObject({ pending: false, accepted: false, hypotheses: [], awaiting: { seq: 4, title: 'Safety concern reported' } });
+  expect(JSON.stringify(view)).not.toMatch(/Repeat this check|Measure across R/);
+  expect(deriveSession(known, 'closed')).toMatchObject({ position: 'closed', awaiting: null });
+});
+
+it('preserves the fixed stop in a partial stream with no report in memory', () => {
+  const stop = cardEvent({ ...card, kind: 'ask', escalation: true, technician_stopped: true, evidence_reviewed: false }, at);
+  expect(deriveSession([symptom, stop]).awaiting).toMatchObject({ title: 'Safety concern reported', hypotheses: [], choices: [] });
+});

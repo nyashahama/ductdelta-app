@@ -259,6 +259,7 @@ export const StoredStepCardSchema = StepCardSchema.extend({
   evidence_reviewed: z.boolean().optional(),
   safety_added_by_server: z.boolean(),
   escalation: z.boolean().optional(),
+  technician_stopped: z.boolean().optional(),
 });
 
 export const SessionEventSchema = z.object({
