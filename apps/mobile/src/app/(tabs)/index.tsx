@@ -16,6 +16,7 @@ import { commonText, jobText, statusText, syncText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, Icon, IconButton, ListRow, palette, PressableScale, SegmentedControl, shadow, Tag, Text } from '@/ui';
 import { InlineConfirmation } from '@/ui/ToastProvider';
+import { chromeScale, type } from '@/ui/tokens';
 import { Wordmark } from '@/ui/Wordmark';
 import { useWorkTime } from '@/ui/useWorkTime';
 import { usePullRefresh } from '@/ui/usePullRefresh';
@@ -102,6 +103,8 @@ export default function Jobs() {
   const items = target?.kind === 'session' ? upcoming.filter(j => j.id !== current?.id) : upcoming;
   const hasVisits = upcoming.length > 0 || history.length > 0;
   const checkingList = jobs.data?._offline && online && jobs.isFetching;
+  // Reserve both status lines at large text sizes even when the wordmark is visible.
+  const statusHeight = (type.smallStrong.lineHeight + type.footnote.lineHeight) * Math.min(fontScale, chromeScale) + 10;
   const shortStatus = width / fontScale < 310;
   const canBrowse = hasVisits || !!jobs.data || (!!jobs.error && retryableRead(jobs.error));
   const openHistory = () => router.push({ pathname: '/history', params: { scope } });
@@ -112,7 +115,7 @@ export default function Jobs() {
       contentContainerStyle={[styles.content, { paddingTop: 4, paddingHorizontal: width < 375 ? 16 : 24 }]}
       refreshControl={<RefreshControl {...pull} tintColor={color.action.primary} />}
       ListHeaderComponent={<View style={[styles.header, compact && { gap: 9 }]}>
-        <View style={styles.tools}>
+        <View style={[styles.tools, { minHeight: Math.max(59, statusHeight) }]}>
           <View style={styles.flex}>
             {checkingList ? (
               <View accessibilityLiveRegion="polite">
@@ -173,7 +176,7 @@ export default function Jobs() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.white },
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingBottom: 18 },
-  tools: { minHeight: 59, flexDirection: 'row', gap: 6, alignItems: 'center' },
+  tools: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   flex: { flex: 1 },
   header: { gap: 13 },
   find: { flexDirection: 'row', alignItems: 'center' },

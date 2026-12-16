@@ -990,7 +990,8 @@ technician's saved workday, job details and diagnosis while the requests
 continue. While Day checks the saved list, show the status in the existing
 header. Keep ordinary offline and sending notices in that space too. If
 the assignments are unchanged, finishing the check, losing coverage or
-reconnecting must not move a job or draft out from under a finger. Show
+reconnecting must not move a job or draft out from under a finger. Reserve
+space for both status lines at larger text sizes. Show
 an action to review refused changes and explain a failed refresh separately.
 Wait for the live session snapshot before opening the event
 stream so that its cursor matches the server response. Show a saved
