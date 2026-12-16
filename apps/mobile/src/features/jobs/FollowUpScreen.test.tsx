@@ -73,6 +73,57 @@ it('presents the saved update first, shows copy failure inline and opens editing
   expect(mockPost).not.toHaveBeenCalled();
 });
 
+it('checks an open plan again on Copy and requires review of a changed promise', async () => {
+  await openPlan(5, true);
+  mockCopy.mockReset().mockResolvedValue(true);
+  const pending = { ...draft.input, job_id: 'job', owner_name: 'Alex', owner_active: true, next_action: 'Confirm revised delivery' };
+  mockGet.mockResolvedValue({ job: { ...mockJob, version: 6 }, pending, owners: [{ id: 'me', name: 'Alex' }] });
+  await fireEvent.press(screen.getByText('Copy customer update'));
+  expect(mockCopy).not.toHaveBeenCalled();
+  await screen.findByText(/Confirm revised delivery/);
+  expect(screen.getByText(/Nothing copied/)).toBeVisible();
+  expect(screen.queryByText(/Order motor/)).toBeNull();
+  await fireEvent.press(screen.getByText('Copy customer update'));
+  await screen.findByText('Customer update copied');
+  expect(mockCopy.mock.calls.map(args => args[0])).toEqual([expect.stringContaining('Confirm revised delivery')]);
+  expect(screen.queryByText(/Nothing copied/)).toBeNull();
+});
+
+it.each([{ overdue: true }, { owner_active: false }])('withholds a promise if the same version becomes unavailable %j', async change => {
+  await openPlan(5, true);
+  mockCopy.mockReset().mockResolvedValue(true);
+  const pending = { ...draft.input, job_id: 'job', owner_name: 'Alex', owner_active: true, ...change };
+  mockGet.mockResolvedValue({ job: mockJob, pending, owners: [] });
+  await fireEvent.press(screen.getByText('Copy customer update'));
+  await screen.findByText(/Inactive owner|Update overdue/);
+  expect(mockCopy).not.toHaveBeenCalled();
+  expect(screen.queryByText(/We’ll update you by/)).toBeNull();
+  expect(screen.queryByText('Copy customer update')).toBeNull();
+});
+
+it('does not suggest manual copying when the office can no longer confirm the plan', async () => {
+  await openPlan(5, true);
+  mockCopy.mockReset().mockResolvedValue(true);
+  mockGet.mockRejectedValue(new Error('Network unavailable'));
+  await fireEvent.press(screen.getByText('Copy customer update'));
+  await screen.findByText('Refresh job and plan');
+  expect(mockCopy).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Select the text|We’ll update you by/)).toBeNull();
+});
+
+it('cancels a pending copy if the technician starts an edit', async () => {
+  await openPlan(5, true);
+  mockCopy.mockReset().mockResolvedValue(true);
+  let release!: (value: unknown) => void;
+  const pending = { ...draft.input, job_id: 'job', owner_name: 'Alex', owner_active: true };
+  mockGet.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  await fireEvent.press(screen.getByText('Copy customer update'));
+  await fireEvent.press(screen.getByText('Edit follow-up'));
+  await act(async () => { release({ job: mockJob, pending, owners: [{ id: 'me', name: 'Alex' }] }); });
+  expect(screen.getByDisplayValue('Order motor')).toBeVisible();
+  expect(mockCopy).not.toHaveBeenCalled();
+});
+
 it('retains changed-job drafts for comparison and requires confirmation before discard', async () => {
   await openPlan(6);
   expect(await screen.findByText('Order motor')).toBeTruthy();

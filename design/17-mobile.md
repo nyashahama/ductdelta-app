@@ -2024,8 +2024,12 @@ the office plan, identify the check and keep any previous customer promise
 out of view. Do not offer to copy or replace it until the check succeeds.
 Keep local drafts available. On return to the app, supersede an outstanding
 refresh of a saved plan. The office may have changed it in the meantime.
-Copying never sends an update. Keep the result beside the copy button
-and make the text selectable when copying fails. Require **Edit follow-up**
+Check the saved plan again on **Copy customer update**, even when the app
+has stayed open. If it changed, show the revised plan for review and wait
+for a new tap. If the check fails or the technician leaves the screen,
+leave the clipboard untouched. Copying never sends an update. Keep the
+result beside the copy button and offer manual selection if the verified
+update cannot be copied. Require **Edit follow-up**
 to change a saved plan. If the job changed, show the current plan beside
 the unsent draft before discard.
 Even when the job version matches, show the office plan before a restored

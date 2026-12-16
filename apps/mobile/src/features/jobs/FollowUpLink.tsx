@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
 
+import type { ApiClient } from '@/api/client';
 import { ContractError } from '@/api/errors';
 import { useApi, useSignedIn } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
@@ -10,20 +11,24 @@ import { useWorkTime } from '@/ui/useWorkTime';
 
 import { planOverdue, planState, readPlan, results } from './followUp';
 
+export const followUpKey = (id: string, user: string) => ['follow-up', id, user] as const;
+
+export async function readOfficePlan(api: ApiClient, id: string, signal: AbortSignal) {
+  const path = `/v1/jobs/${id}/follow-up`;
+  const state = await api.get(path, planState, { signal });
+  if (state.job.id !== id || (state.pending && state.pending.job_id !== id)) {
+    throw new ContractError(path, 'Received a plan for a different job');
+  }
+  return state;
+}
+
 export function useFollowUp(id: string, enabled = true) {
   const api = useApi();
   const { user } = useSignedIn();
   const online = useOnline();
   return useQuery({
-    queryKey: ['follow-up', id, user.id], enabled: enabled && online, retry: false, staleTime: 0,
-    queryFn: async ({ signal }) => {
-      const path = `/v1/jobs/${id}/follow-up`;
-      const state = await api.get(path, planState, { signal });
-      if (state.job.id !== id || (state.pending && state.pending.job_id !== id)) {
-        throw new ContractError(path, 'Received a plan for a different job');
-      }
-      return state;
-    },
+    queryKey: followUpKey(id, user.id), enabled: enabled && online, retry: false, staleTime: 0,
+    queryFn: ({ signal }) => readOfficePlan(api, id, signal),
   });
 }
 

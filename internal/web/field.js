@@ -15,14 +15,63 @@ document.addEventListener('click', async (event) => {
   const copyButton = event.target.closest('button[data-copy]')
   if (copyButton) {
     const copyStatus = copyButton.nextElementSibling
+    const summary = document.querySelector(copyButton.dataset.copy)
+    const plan = copyButton.closest('[data-plan-job]')
+    if (plan && !await checkPlan(plan, copyButton, copyStatus, summary)) return
     try {
-      await navigator.clipboard.writeText(document.querySelector(copyButton.dataset.copy).textContent)
+      await navigator.clipboard.writeText(summary.textContent)
       copyStatus.textContent = copyButton.dataset.copy === '#customer-summary' ? 'Customer update copied.' : 'Notes copied.'
     } catch {
       copyStatus.textContent = 'Select the text to copy it.'
     }
   }
 })
+
+// The form can hold a private edit. Check the saved promise separately
+// and leave the form intact if dispatch has revised the visit.
+async function checkPlan(plan, button, status, summary) {
+  const { planJob, planVersion } = plan.dataset
+  const heading = document.getElementById('plan-heading')
+  const review = plan.querySelector('[data-plan-review]')
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  const timer = setTimeout(cancel, 15000)
+  document.addEventListener('visibilitychange', cancel)
+  button.disabled = true
+  status.textContent = 'Checking the saved plan…'
+  try {
+    const response = await fetch('/v1/jobs/' + planJob + '/follow-up', {
+      cache: 'no-store', redirect: 'error', signal: controller.signal
+    })
+    if (!response.ok) throw new Error('Plan unavailable')
+    const { job, pending } = await response.json()
+    if (controller.signal.aborted) throw new Error('Check cancelled')
+    if (job.id === planJob && job.version === Number(planVersion) && pending?.job_id === planJob &&
+        pending.owner_active === true && pending.overdue === false) {
+      if (!summary.hidden) return true
+      heading.textContent = 'Current plan'
+      review.hidden = true
+      summary.hidden = false
+      button.textContent = 'Copy customer update'
+      status.textContent = 'Plan confirmed. Review the update before copying.'
+      return false
+    }
+    summary.hidden = button.hidden = true
+    status.textContent = 'Nothing copied. The plan changed. Your entries are still below.'
+  } catch {
+    summary.hidden = true
+    button.textContent = 'Check saved plan'
+    status.textContent = 'Nothing copied. Couldn’t check the plan. Try again before sharing.'
+  } finally {
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', cancel)
+    button.disabled = false
+  }
+  heading.textContent = 'Plan when opened'
+  review.href = location.pathname
+  review.hidden = false
+  return false
+}
 
 document.addEventListener('htmx:beforeSwap', (event) => {
   const { target, xhr } = event.detail

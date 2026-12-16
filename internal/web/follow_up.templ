@@ -74,7 +74,7 @@ templ followUpForm(state domain.FollowUpState, form planForm) {
 		</a>
 	</p>
 	if state.Pending!=nil {
-		<h2>Current plan</h2>
+		<h2 id="plan-heading">Current plan</h2>
 		if state.Pending.Reference != "" && followUpEquipment(*state.Pending) != "" {
 			<p>{ followUpEquipment(*state.Pending) }</p>
 		}
@@ -89,7 +89,10 @@ templ followUpForm(state domain.FollowUpState, form planForm) {
 			<p>{ state.Pending.Summary }</p>
 			<p>Next · { state.Pending.NextAction }</p>
 		} else {
-			@customerUpdate(followUpLabel(state.Pending.Result) + ". " + state.Pending.Summary + "\nNext step: " + state.Pending.NextAction + "\nWe’ll update you by " + state.Pending.UpdateBy + ".")
+			<div data-plan-job={ state.Job.ID.String() } data-plan-version={ strconv.Itoa(state.Job.Version) }>
+				@customerUpdate(followUpLabel(state.Pending.Result) + ". " + state.Pending.Summary + "\nNext step: " + state.Pending.NextAction + "\nWe’ll update you by " + state.Pending.UpdateBy + ".")
+				<a hidden data-plan-review target="_blank" rel="noopener">Open the saved plan in a new tab</a>
+			</div>
 		}
 	}
 	if form.Problem!="" {

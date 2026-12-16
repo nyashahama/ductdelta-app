@@ -361,6 +361,46 @@ def changed_commitment(tech, dispatcher, job, action):
     expect(dispatcher.locator("#customer-summary")).to_have_text(message)
     capture(tech, "updated-promise")
 
+    # Neither reader changes screens. Dispatch revises the same open plan.
+    second = dispatcher.context.new_page()
+    second.goto(dispatcher.url)
+    second.locator("#summary").fill("Unsent office correction")
+    second.route(path, lambda route: route.fulfill(status=503, body="Temporarily unavailable"), times=1)
+    second.get_by_role("button", name="Copy customer update", exact=True).click()
+    expect(second.locator("[data-copy-status]")).to_contain_text("Nothing copied")
+    expect(second.locator("#customer-summary")).to_be_hidden()
+    expect(second.get_by_role("heading", name="Current plan")).to_have_count(0)
+    second.get_by_role("button", name="Check saved plan", exact=True).click()
+    expect(second.locator("#customer-summary")).to_have_text(message)
+    expect(second.locator("[data-copy-status]")).to_contain_text("Review")
+    revised = "Bring the display on Friday."
+    dispatcher.locator("#next-action").fill(revised)
+    dispatcher.get_by_role("button", name="Save follow-up", exact=True).click()
+    expect(dispatcher.locator("#customer-summary")).to_contain_text(revised)
+    second.get_by_role("button", name="Copy customer update", exact=True).click()
+    expect(second.locator("[data-copy-status]")).to_contain_text("Nothing copied")
+    expect(second.locator("#customer-summary")).to_be_hidden()
+    expect(second.get_by_role("heading", name="Current plan")).to_have_count(0)
+    expect(second.locator("#summary")).to_have_value("Unsent office correction")
+    capture(second, "changed-office")
+    with second.expect_popup() as tab:
+        second.get_by_role("link", name="Open the saved plan in a new tab").click()
+    expect(tab.value.locator("#customer-summary")).to_contain_text(revised)
+    tab.value.close()
+    expect(second.locator("#summary")).to_have_value("Unsent office correction")
+    second.close()
+    tech.evaluate("navigator.clipboard.writeText('unchanged')")
+    copy.click()
+    expect(tech.get_by_text("Nothing copied", exact=False)).to_be_visible()
+    expect(tech.get_by_text(revised, exact=False)).to_be_visible()
+    assert tech.evaluate("navigator.clipboard.readText()") == "unchanged"
+    capture(tech, "changed-promise")
+    copy.click()
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_be_visible()
+    message = tech.evaluate("navigator.clipboard.readText()")
+    assert revised in message and updated not in message, message
+    expect(dispatcher.locator("#customer-summary")).to_have_text(message)
+
 
 def complete_return(tech, dispatcher, job):
     tech.get_by_role("button", name="Close out with what I found", exact=True).click()

@@ -140,9 +140,13 @@ Leads and admins can revise a plan at `/admin/follow-ups/{id}`. On each
 read, `overdue` is true if the date has passed in company time. Keep the
 date and owner visible for the team. Withhold the customer preview and copy
 action until an active owner and a current date are on file. A date due
-today remains valid through the company day. The customer preview uses only the saved visit
-result, summary, next step and date, or the confirmed work action for a
-completed visit. Copy is explicit and never sends a message.
+today remains valid through the company day. The customer preview uses
+only the saved visit result, summary, next step and date, or the confirmed
+work action for a completed visit. Copy is explicit and never sends a
+message. For an open visit, check access, job version, active owner and
+date again on Copy. If the plan changed or cannot be verified, leave the
+clipboard and any form edits intact. Offer a way to review the saved plan
+before a new copy attempt.
 
 When closing a job without diagnosis, a phone sends `expected_asset_id`
 and `expected_fix_count`. Count the confirmed reports on that job, including

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
@@ -8,11 +8,12 @@ import { uuidv7 } from '@/api/ids';
 import { JobSchema } from '@/api/schemas';
 import { useApi, useSignedIn } from '@/auth/session';
 import { CustomerUpdate } from '@/features/jobs/CustomerUpdate';
-import { useFollowUp } from '@/features/jobs/FollowUpLink';
+import { followUpKey, readOfficePlan, useFollowUp } from '@/features/jobs/FollowUpLink';
 import { customerPlan, deletePlan, initialPlan, planOverdue, readPlan, results, savePlan, typedUpdateDate, validUpdateDate, type PlanDraft } from '@/features/jobs/followUp';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { StorageUnavailable } from '@/features/RecordUnavailable';
 import { useData } from '@/offline/DataProvider';
+import { useAppActive } from '@/offline/appState';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, Card, Chip, Loading, Screen, SectionHeader, Text, TextField, useToast } from '@/ui';
 import { useWorkTime } from '@/ui/useWorkTime';
@@ -42,6 +43,8 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const toast = useToast();
   const client = useQueryClient();
   const online = useOnline();
+  const focused = useIsFocused();
+  const active = useAppActive();
   const { nearbyDates } = useWorkTime();
   const { view, actions, blocked, query } = useJobScreen(id);
   const writable = !!(actions?.open && view.job.assigned_to && !view.local && !view.pendingAsset);
@@ -52,6 +55,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const [discarding, setDiscarding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
+  const [copyNotice, setCopyNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   // A warm query can still contain a promise the office has replaced.
@@ -77,6 +81,27 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
   const pastDate = validDate && (input.update_by < today || (overdue && input.update_by <= current.update_by));
   const ready = input.result && input.summary.trim() && input.next_action.trim() && owner && validDate && !pastDate;
 
+  // Dispatch can change the promise without this screen losing focus.
+  async function verifyUpdate(signal: AbortSignal) {
+    if (!state || !current) return false;
+    setCopyNotice('');
+    const key = followUpKey(id, user.id);
+    const fresh = await readOfficePlan(api, id, signal).catch(() => null);
+    const cached = client.getQueryState(key);
+    if (signal.aborted || cached?.data !== state || cached.fetchStatus !== 'idle') return false;
+    if (!fresh) {
+      setCopyNotice('Nothing copied. Couldn’t check the plan. Review it before trying again.');
+      void plan.refetch();
+      return false;
+    }
+    const next = fresh.pending;
+    if (fresh.job.version === state.job.version && next?.owner_active && next.owner_id === current.owner_id &&
+      !planOverdue(next, nearbyDates().today) && customerPlan(next) === customerPlan(current)) return true;
+    client.setQueryData(key, fresh);
+    setCopyNotice('Nothing copied. The plan changed. Review it before copying.');
+    return false;
+  }
+
   function edit(change: Partial<PlanDraft['input']>) {
     if (!form || locked || saving.current) return;
     const original = latest.current?.input ?? (state ? form.input : { ...form.input, owner_id: '' });
@@ -98,6 +123,7 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
     saving.current = true;
     setBusy(true);
     setError('');
+    setCopyNotice('');
     try {
       if (submit) {
         const path = `/v1/jobs/${id}/follow-up`;
@@ -131,11 +157,14 @@ function Editor({ id, restored }: { id: string; restored: PlanDraft | null }) {
         : !online ? <Banner tone="offline">Draft only. Reconnect to check the plan and save to the office.</Banner>
         : checking ? <Text tone="secondary" accessibilityLiveRegion="polite">Checking the office plan and owner…</Text>
         : plan.isError ? <Banner tone="danger">{describeError(plan.error)}</Banner> : null}
+      {copyNotice && !editing ? <Banner tone="unverified">{copyNotice}</Banner> : null}
       {showPlan && current ? <>
         <SectionHeader title="Current plan" />
         <Text variant="headline">{results[current.result]} · {current.owner_name}</Text>
         {compare ? <Text accessibilityLiveRegion="polite">Your draft is below. Check this plan before replacing it.</Text> : null}
-        {current.owner_active && !overdue ? <CustomerUpdate text={customerPlan(current)} /> : <>
+        {current.owner_active && !overdue ? (
+          focused && active && <CustomerUpdate key={job?.version} text={customerPlan(current)} verify={verifyUpdate} />
+        ) : <>
           {!current.owner_active && <Banner tone="unverified">Inactive owner. Choose a new owner.</Banner>}
           {overdue && <Banner tone="unverified">Update overdue. Save a new date before sharing this plan.</Banner>}
           <Text selectable>{current.summary}{'\n'}{current.next_action} · {current.update_by}</Text>
