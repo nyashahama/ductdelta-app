@@ -76,7 +76,7 @@ templ deviceList(devices []auth.Device, csrf string) {
 				if device.UserAgent != nil {
 					<p class="agent">{*device.UserAgent}</p>
 				}
-				<p>Last active <time datetime={device.LastSeenAt.Format(time.RFC3339)}>{device.LastSeenAt.Format("2 Jan 2006 15:04 UTC")}</time></p>
+				<p>Last active <time datetime={device.LastSeenAt.UTC().Format(time.RFC3339)}>{companyStamp(ctx, device.LastSeenAt)}</time></p>
 				if !device.Current {
 					<form method="post" action={templ.SafeURL(fmt.Sprintf("/app/me/sessions/%s/revoke", device.ID.String()))} hx-post={fmt.Sprintf("/app/me/sessions/%s/revoke", device.ID.String())} hx-target="closest li" hx-swap="outerHTML">
 						<input type="hidden" name="_csrf" value={csrf}/>

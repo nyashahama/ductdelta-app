@@ -33,7 +33,7 @@ templ fieldAssetHistory(asset domain.AssetDetail) {
 				<p>
 					{ jobStatusText(visit.Status) }
 					<span aria-hidden="true"> · </span>
-					<time datetime={ visit.OpenedAt.Format(time.RFC3339) }>{ visit.OpenedAt.Format("2 Jan 2006") }</time>
+					<time datetime={ visit.OpenedAt.UTC().Format(time.RFC3339) }>{ companyTime(ctx, visit.OpenedAt).Format("2 Jan 2006") }</time>
 				</p>
 				if visit.RootCause != nil {
 					<p>{ *visit.RootCause }</p>

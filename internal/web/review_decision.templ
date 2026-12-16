@@ -13,7 +13,7 @@ templ reviewDecision(fix domain.ConfirmedFix, csrf string, form reviewForm) {
 		<p role="alert">{ form.Problem }</p>
 	}
 	if fix.ReviewedAt != nil {
-		<p>Reviewed <time datetime={ fix.ReviewedAt.Format(time.RFC3339) } data-local-time>{ fix.ReviewedAt.UTC().Format("2 Jan 2006 15:04 UTC") }</time></p>
+		<p>Reviewed <time datetime={ fix.ReviewedAt.UTC().Format(time.RFC3339) }>{ companyStamp(ctx, *fix.ReviewedAt) }</time></p>
 	}
 	if len(form.History) > 0 {
 		<section aria-labelledby="review-history">
@@ -21,7 +21,7 @@ templ reviewDecision(fix domain.ConfirmedFix, csrf string, form reviewForm) {
 			<ul class="records">
 				for _, entry := range form.History {
 					<li>
-						<strong>{ entry.Reviewer }</strong> · <time datetime={ entry.At.Format(time.RFC3339) } data-local-time>{ entry.At.UTC().Format("2 Jan 2006 15:04 UTC") }</time>
+						<strong>{ entry.Reviewer }</strong> · <time datetime={ entry.At.UTC().Format(time.RFC3339) }>{ companyStamp(ctx, entry.At) }</time>
 						if entry.Minutes != nil {
 							<span> · { strconv.Itoa(*entry.Minutes) } min</span>
 						}

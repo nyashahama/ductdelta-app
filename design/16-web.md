@@ -74,6 +74,13 @@ Served with content-hash query string (`?v=<sha256-8>`) and
 
 ## 3. I1 Field Web routes (`/app/*`, all authenticated roles)
 
+Show work dates and times in the signed-in company's time zone across the
+field and office pages. Label times with the UTC offset so a repeated hour
+can be distinguished. Use UTC if the zone is unavailable. Keep the original
+instant in the HTML time element. Never change a visit's date because the
+browser or server is in another time zone. Leave calendar dates such as the
+next update day unchanged.
+
 Built mobile-first (touch targets ≥ 48 px, body ≥ 16 px, ≥ 7:1 sunlight contrast).
 HTMX requests (`HX-Request: true`) receive targeted HTML fragments; direct browser
 loads receive the full shell layout.

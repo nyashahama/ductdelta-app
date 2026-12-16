@@ -8,7 +8,7 @@ import (
 )
 
 templ helpTime(at time.Time) {
-	<time datetime={ at.Format(time.RFC3339) } data-local-time>{ at.UTC().Format("2 Jan 2006, 15:04 UTC") }</time>
+	<time datetime={ at.UTC().Format(time.RFC3339) }>{ companyStamp(ctx, at) }</time>
 }
 
 templ helpReceipt(q domain.LeadRequest) {

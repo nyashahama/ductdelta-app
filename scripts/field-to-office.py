@@ -35,7 +35,8 @@ def code(context, email):
 
 
 def office(browser, email):
-    context = browser.new_context(viewport={"width": 1320, "height": 820})
+    # The company works in UTC. An office user can be travelling elsewhere.
+    context = browser.new_context(viewport={"width": 1320, "height": 820}, timezone_id="America/Los_Angeles")
     auth = base + "/v1/auth/email/"
     assert context.request.post(auth + "start", data={"email": email}).ok
     assert context.request.post(auth + "verify", data={
@@ -347,6 +348,9 @@ def review_queue(dispatcher, fix, tech):
     submit.click()
     history = dispatcher.get_by_role("region", name="Review history")
     expect(history).to_contain_text(private_note)
+    stamp = history.locator("time").first
+    at = datetime.fromisoformat(stamp.get_attribute("datetime").replace("Z", "+00:00")).astimezone(timezone.utc)
+    expect(stamp).to_have_text(f"{at.day} {at:%b %Y, %H:%M} UTC", timeout=2000)
     expect(history).to_contain_text("8 min")
     other.get_by_label("Private review note").fill("Second review in progress")
     other.get_by_role("button", name="Mark reviewed").click()

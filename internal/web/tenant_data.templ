@@ -158,7 +158,7 @@ templ exportsOverview(list domain.ExportList, csrf, newID string) {
 	} else {
 		<ul class="records">
 			for _, item := range list.Items {
-				<li><a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>{ item.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC") }</a>
+				<li><a href={ templ.SafeURL("/admin/exports/" + item.ID.String()) }>{ companyStamp(ctx, item.CreatedAt) }</a>
 					<span class="tag">{ dataStatusLabel(item.Status) }</span>
 				</li>
 			}
@@ -176,7 +176,7 @@ templ exportDetails(item domain.ExportRecord) {
 		<p>{ *item.FailureReason }</p>
 	}
 	if item.ExpiresAt != nil && item.Status == "ready" {
-		<p>Available until { item.ExpiresAt.UTC().Format("2 Jan 2006, 15:04 UTC") }</p>
+		<p>Available until { companyStamp(ctx, *item.ExpiresAt) }</p>
 	}
 	if item.DownloadURL != nil {
 		<a href={ templ.URL(*item.DownloadURL) }>Download archive</a>

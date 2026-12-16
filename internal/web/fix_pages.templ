@@ -110,7 +110,7 @@ templ refrigerantLedgerRow(entry domain.FixRefrigerant) {
 }
 
 templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, review *reviewForm, transcript *fieldSessionData) {
-	<p>Confirmed <time datetime={ fix.ConfirmedAt.Format(time.RFC3339) }>{ fix.ConfirmedAt.Format("2 Jan 2006 15:04 UTC") }</time></p>
+	<p>Confirmed <time datetime={ fix.ConfirmedAt.UTC().Format(time.RFC3339) }>{ companyStamp(ctx, fix.ConfirmedAt) }</time></p>
 	<p>Outcome { string(fix.Outcome) }</p>
 	if review != nil {
 		<a href={ templ.SafeURL("/admin/jobs/" + fix.JobID.String()) }>View team job</a>
@@ -213,7 +213,7 @@ templ reviewFixList(page fieldItems[domain.ReviewItem], query url.Values) {
 					} else if fix.Source == domain.OutcomeLabeller {
 						<span>Automatic check</span>
 					}
-					<time datetime={ fix.ConfirmedAt.Format(time.RFC3339) }>{ reviewAge(fix.AgeDays) }</time>
+					<time datetime={ fix.ConfirmedAt.UTC().Format(time.RFC3339) }>{ reviewAge(fix.AgeDays) }</time>
 				</div>
 				<a href={ templ.SafeURL("/admin/fixes/" + fix.ID.String()) }>{ fix.Cause }</a>
 				<p>{ fix.Technician } · { fix.Site } · { fix.Unit }

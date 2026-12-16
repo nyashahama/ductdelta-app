@@ -88,7 +88,7 @@ templ fieldJobList(page jobPageData, status, base string) {
 					<p>
 						{ jobStatusText(job.Status) }
 						<span aria-hidden="true"> · </span>
-						<time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time>
+						<time datetime={ job.OpenedAt.UTC().Format(time.RFC3339) }>{ companyTime(ctx, job.OpenedAt).Format("2 Jan 2006") }</time>
 					</p>
 				</li>
 			}
@@ -129,7 +129,7 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 			}
 		</div>
 	}
-	<p>Opened <time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time></p>
+	<p>Opened <time datetime={ job.OpenedAt.UTC().Format(time.RFC3339) }>{ companyTime(ctx, job.OpenedAt).Format("2 Jan 2006") }</time></p>
 	if job.AssetID == nil {
 		<p>No asset linked.</p>
 		if !admin && (job.Status == domain.JobOpen || job.Status == domain.JobInProgress) {
