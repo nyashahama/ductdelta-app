@@ -9,8 +9,11 @@ import (
 
 func TestDiagnosisDraftNeverConfirmsSuggestedWork(t *testing.T) {
 	data := fieldSessionData{
-		State:  domain.State{Status: domain.SessionConcluded, Awaiting: &domain.Awaiting{CardSeq: 4}, Conclusion: &domain.Conclusion{Cause: "Worn belt", Action: "Replace belt and check rotation", Parts: []domain.SuggestedPart{{PartNumber: "B1"}}}},
-		Events: []domain.Event{{Kind: domain.EventConclusionAccepted, Payload: []byte(`{"v":1,"card_seq":4}`)}},
+		State: domain.State{Status: domain.SessionConcluded, Awaiting: &domain.Awaiting{CardSeq: 4}, Conclusion: &domain.Conclusion{Cause: "Worn belt", Action: "Replace belt and check rotation", Parts: []domain.SuggestedPart{{PartNumber: "B1"}}}},
+		Events: []domain.Event{
+			{Seq: 4, Kind: domain.EventStepCard, Payload: []byte(`{"v":1,"card":{"kind":"conclude","conclusion":{"cause":"Worn belt"},"citations":[{"source":"page","id":"manual","verified":true}]},"validation":{"evidence_reviewed":true}}`)},
+			{Seq: 5, Kind: domain.EventConclusionAccepted, Payload: []byte(`{"v":1,"card_seq":4}`)},
+		},
 	}
 	model := diagnosisFixDraft(data, domain.FixDraft{Action: "Verified rotation", PartsUsed: []domain.FixPart{{PartNumber: "B1", Quantity: 1}}, FaultCodes: []string{"E1"}})
 	if model.Action != "" || len(model.PartsUsed) != 0 || len(model.FaultCodes) != 1 {

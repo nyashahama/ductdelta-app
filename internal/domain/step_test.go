@@ -67,7 +67,7 @@ func TestValidateCardSources(t *testing.T) {
 
 	got, err = ValidateCard(card, ValidationContext{})
 	if err != nil || got.Kind != StepAsk || got.Conclusion != nil || !got.Escalation || !got.UnverifiedClaims ||
-		!slices.Equal(got.Choices, []string{"Escalate to lead", "Enter my own conclusion", "Continue troubleshooting"}) ||
+		len(got.Choices) != 0 ||
 		strings.Contains(got.Instruction, card.Instruction) {
 		t.Errorf("uncited conclusion = %+v, %v", got, err)
 	}

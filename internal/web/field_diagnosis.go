@@ -205,7 +205,11 @@ func (h fieldHandlers) diagnosisConclusionPage(w http.ResponseWriter, r *http.Re
 		default:
 			return "", nil, domain.ErrValidation
 		}
-		return kind, domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, Reason: r.PostForm.Get("reason")}, nil
+		card, err := strconv.ParseInt(r.PostForm.Get("for_card_seq"), 10, 64)
+		if err != nil || card < 1 {
+			return "", nil, domain.ErrBadRequest
+		}
+		return kind, domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, CardSeq: card, Reason: r.PostForm.Get("reason")}, nil
 	})
 	if err != nil {
 		WriteProblem(w, r, err)

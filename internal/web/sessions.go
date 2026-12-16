@@ -78,6 +78,7 @@ type storedStep struct {
 func storedStepFrom(event domain.Event) (storedStep, error) {
 	var p domain.StepCardPayload
 	err := json.Unmarshal(event.Payload, &p)
+	p = p.FieldStep()
 	return storedStep{StepCard: p.Card, Seq: event.Seq, StepNumber: p.StepNumber, ForSeq: p.ForSeq, CardValidation: p.Validation}, err
 }
 

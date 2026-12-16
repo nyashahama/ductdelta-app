@@ -246,3 +246,10 @@ it.each([{}, { unverified_claims: true }, { escalation: true }])('hides unreview
   expect(view.hypotheses).toEqual([]);
   expect(JSON.stringify(view)).not.toMatch(/display|0\.98/i);
 });
+
+it('preserves the safety stop separately from a request for better evidence', () => {
+  const step = card(1, 1, { kind: 'ask', safety: ['Stop the check'], choices: ['Escalate to lead', 'Continue'] });
+  expect(storedCard({ ...step, payload: { ...step.payload, validation: { escalation: true } } })).toMatchObject({
+    escalation: true, unverified_claims: false, safety: ['Stop the check'], choices: [],
+  });
+});

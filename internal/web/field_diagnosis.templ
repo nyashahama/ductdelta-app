@@ -45,7 +45,7 @@ templ fieldDiagnosisPage(data fieldSessionData) {
 					<select id="abandon-reason" name="reason" required>
 						<option value="fixed_without_app">Fixed without the assistant</option>
 						<option value="wrong_asset">Wrong asset</option>
-						<option value="escalated">Escalated</option>
+						<option value="escalated">Already contacted a lead</option>
 						<option value="other">Other</option>
 					</select>
 					<label for="abandon-note">Note</label>
@@ -93,11 +93,6 @@ templ fieldDiagnosisStep(data fieldSessionData) {
 }
 
 templ fieldCurrentCard(data fieldSessionData, card storedStep) {
-	<h2>{ card.Title }</h2>
-	<p>{ card.Instruction }</p>
-	if card.UnverifiedClaims && card.Kind != domain.StepConclude {
-		<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Write my own conclusion</a>
-	}
 	if len(card.Safety) > 0 {
 		<h3>Safety</h3>
 		<ul>
@@ -106,17 +101,32 @@ templ fieldCurrentCard(data fieldSessionData, card storedStep) {
 			}
 		</ul>
 	}
+	<h2>{ card.Title }</h2>
+	<p>{ card.Instruction }</p>
 	@fieldCitations(card.Citations)
-	if card.Kind == domain.StepConclude {
-		if card.UnverifiedClaims {
-			<p role="alert">This conclusion is unverified. Consider escalating before replacing parts.</p>
+	if card.Escalation {
+		<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Write my own report</a>
+		if card.StepNumber < domain.MaxSessionSteps && card.UnverifiedClaims {
+			<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") }>
+				@diagnosisEventFields(data, "feedback", card.Seq)
+				<input type="hidden" name="reason" value="other"/>
+				<input type="hidden" name="alternative" value="yes"/>
+				<button type="submit" class="secondary">Request another check</button>
+			</form>
+		}
+	} else if card.Kind == domain.StepConclude {
+		if card.Conclusion != nil {
+			<h3>Suggested cause</h3>
+			<p>{ card.Conclusion.Cause }</p>
+			<p>{ card.Conclusion.Action }</p>
+			<p>Only accept a cause you have checked. Record the work and materials separately.</p>
 		}
 		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/conclusion") }>
-			@diagnosisEventFields(data, "", 0)
+			@diagnosisEventFields(data, "", card.Seq)
 			<button name="decision" value="accept" type="submit">Accept conclusion</button>
 		</form>
 		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/conclusion") } hx-post={ "/app/sessions/" + data.ID.String() + "/conclusion" } hx-target="#diagnosis" hx-swap="outerHTML">
-			@diagnosisEventFields(data, "", 0)
+			@diagnosisEventFields(data, "", card.Seq)
 			<input type="hidden" name="decision" value="reject"/>
 			<label for="reject-reason">Reason for rejecting the conclusion</label>
 			<textarea id="reject-reason" name="reason" maxlength="2000" required></textarea>

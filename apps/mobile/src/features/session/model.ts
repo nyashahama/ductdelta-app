@@ -86,7 +86,7 @@ export function storedCard(event: SessionEvent): StoredStepCard | null {
   const stopped = saved.escalation && !saved.unverified_claims && saved.kind === 'ask';
   return {
     seq: saved.seq, step_number: saved.step_number, for_seq: saved.for_seq,
-    kind: 'ask', escalation: true, unverified_claims: true,
+    kind: 'ask', escalation: true, unverified_claims: !stopped,
     title: stopped ? visitText.pausedCheck : visitText.unsupportedTitle,
     instruction: stopped ? visitText.stoppedAdvice : visitText.unsupportedHint,
     safety: stopped || (saved.escalation && saved.safety_added_by_server) ? saved.safety : [],

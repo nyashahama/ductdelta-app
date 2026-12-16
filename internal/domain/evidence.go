@@ -87,7 +87,6 @@ func InsufficientEvidence() ValidatedCard {
 			Kind:        StepAsk,
 			Title:       "More evidence needed",
 			Instruction: "The available evidence does not support a recommendation. Review the readings with a lead before deciding on a repair.",
-			Choices:     []string{"Escalate to lead", "Enter my own conclusion", "Continue troubleshooting"},
 			Safety:      []string{}, Citations: []Citation{}, Hypotheses: []Hypothesis{},
 		},
 		CardValidation: CardValidation{Escalation: true, UnverifiedClaims: true},

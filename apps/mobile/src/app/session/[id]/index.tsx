@@ -472,7 +472,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                       <>
                         <Button label={visitText.manualReport} icon="clipboard-check-outline" variant="secondary" block
                           onPress={() => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } })} />
-                        {card.step_number < 40 && <Button label={visitText.anotherCheck} variant="ghost" block
+                        {card.unverified_claims && card.step_number < 40 && <Button label={visitText.anotherCheck} variant="ghost" block
                           onPress={() => answer({ id: uuidv7(), kind: 'feedback', payload: { v: 1, for_card_seq: card.seq, reason: 'other', request_alternative: true } })} />}
                       </>
                     ) : card.kind === 'test' ? (

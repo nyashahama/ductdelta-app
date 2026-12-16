@@ -87,10 +87,18 @@ func (d *Diagnosis) recordEvent(ctx context.Context, p auth.Principal, id domain
 	})
 }
 func (d *Diagnosis) Get(ctx context.Context, p auth.Principal, id domain.SessionID) (store.StoredSession, error) {
-	return d.repo.Get(ctx, p, id)
+	session, err := d.repo.Get(ctx, p, id)
+	if err == nil {
+		session.Events, err = domain.FieldEvents(session.Events)
+	}
+	return session, err
 }
 func (d *Diagnosis) Replay(ctx context.Context, p auth.Principal, id domain.SessionID, after int64) ([]domain.Event, error) {
-	return d.repo.Replay(ctx, p, id, after)
+	events, err := d.repo.Replay(ctx, p, id, after)
+	if err != nil {
+		return nil, err
+	}
+	return domain.FieldEvents(events)
 }
 func (d *Diagnosis) Recover(ctx context.Context, tenant domain.TenantID, id domain.SessionID) error {
 	select {

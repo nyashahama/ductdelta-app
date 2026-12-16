@@ -61,6 +61,9 @@ func (s *Sessions) Append(ctx context.Context, p auth.Principal, id domain.Sessi
 		if row.Status == domain.SessionClosed || row.Status == domain.SessionAbandoned {
 			return domain.ErrInvalidTransition
 		}
+		if err := domain.ValidateFieldAction(row.State, row.Events, event); err != nil {
+			return err
+		}
 		takeLease, err := techEventLease(ctx, tx, row, event, p.UserID)
 		if err != nil {
 			return err
