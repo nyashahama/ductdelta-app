@@ -131,8 +131,9 @@ src/app/
   button Offline at every text size. Show the waiting and attention counts.
   The Profile sync button announces the same details it displays, including
   the time of the last sync and the number of saved pages when available.
-  Opening the drafts list from sign-out replaces the confirmation and keeps
-  the technician signed in. Return to the new job, equipment, reading or
+  Reviewing drafts or unsent changes from sign-out replaces the deletion
+  prompt and keeps the technician signed in. Done or Back must not bring
+  the prompt back. Return to the new job, equipment, reading or
   repair report through its regular access checks. Preserve manual entry.
   Opening a draft never accepts a suggestion or sends a measurement.
   Refresh after leaving a form and when replay confirms changes.

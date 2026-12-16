@@ -513,13 +513,13 @@ it('warns on sign-out when the queue cannot be checked', async () => {
   expect(mockLeave).not.toHaveBeenCalled();
 });
 
-it('counts waiting and refused changes with drafts before sign-out, then opens the queue for review', async () => {
+it('counts unsent work and leaves the deletion prompt when reviewing the queue', async () => {
   mockRows.mockReturnValue({ rows: [{ status: 'pending' }, { status: 'needs_attention' }], loaded: true, failed: false });
   mockDraftCount.mockResolvedValueOnce(1);
   await render(<QueryClientProvider client={testClient()}><SignOut /></QueryClientProvider>);
   expect(await screen.findByRole('header', { name: 'Delete 1 draft and 2 unsent changes?' })).toBeVisible();
   await fireEvent.press(screen.getByText('Review unsent work'));
-  expect(mockOpen).toHaveBeenCalledWith('/sync');
+  expect(mockReplace).toHaveBeenCalledWith('/sync');
   expect(mockLeave).not.toHaveBeenCalled();
 });
 
