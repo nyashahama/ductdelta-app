@@ -45,7 +45,7 @@ Examples
 | Inputs | Query text; optional equipment model; optional page kind |
 | Rules | Fault codes and part numbers are matched exactly first; then a hybrid text + semantic ranking (brain.md §2). Only the tenant's documents are searched |
 | Result | Up to 20 hits with document, page number, kind and snippet; tapping opens the page image with its text and the page's safety warnings |
-| Failure | No hits → "Nothing found for 'X' in your manuals" plus a link to upload |
+| Failure | No hits → show the search miss. Help technicians ask the company contact for a missing manual. Offer upload to leads and administrators. |
 
 Example: given the 48TC manual is ready, when a tech searches "E33" with model 48TC, then the first hit is the fault-code row for E33 with its source page.
 

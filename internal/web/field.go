@@ -71,6 +71,7 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 		renderIdentityHTML(w, r, http.StatusOK, fieldPage("Office", csrf, true, officeHome(counts)))
 	})
 	h.registerFollowUps(mux)
+	mux.HandleFunc("GET /v1/library/contact", h.manualContact)
 	mux.HandleFunc("GET /v1/jobs", h.listJobs)
 	mux.HandleFunc("POST /v1/jobs", h.createJob)
 	mux.HandleFunc("GET /v1/jobs/{id}", h.getJob)

@@ -61,12 +61,15 @@ templ officeChecklist(setup domain.OfficeSetup, missing bool, next, csrf, proble
 			<h2>3. Match units to manuals</h2>
 			<p>Units on file · { strconv.Itoa(setup.UnitsTotal) }</p>
 			<p>Load sites before units. Check the serial on each nameplate.</p>
-			if isWorkspaceAdmin(ctx) {
-				<a href="/admin/imports">Download templates and preview CSV files</a>
-			} else {
+			if !isWorkspaceAdmin(ctx) {
 				<p>Your administrator can import sites, units and work orders.</p>
 			}
-			<a href="#coverage">Check unit coverage</a>
+			<nav aria-label="Unit setup">
+				if isWorkspaceAdmin(ctx) {
+					<a href="/admin/imports">Download templates and preview CSV files</a>
+				}
+				<a href="#coverage">Check unit coverage</a>
+			</nav>
 		</li>
 		<li>
 			<h2>4. Assign the first visit</h2>

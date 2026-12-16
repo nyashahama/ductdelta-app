@@ -15,7 +15,8 @@ import (
 
 type jobWebFixture struct {
 	app.FieldRepository
-	job domain.JobRecord
+	job     domain.JobRecord
+	contact domain.ManualContact
 }
 
 func (f jobWebFixture) ListJobs(context.Context, auth.Principal, domain.JobFilter) ([]domain.JobRecord, error) {
@@ -170,6 +171,40 @@ func TestWorkspaceShowsOnlyLinksTheViewerCanOpen(t *testing.T) {
 			if strings.Contains(out.Body.String(), `href="`+path+`"`) != want {
 				t.Errorf("%s workspace link to %s: want %t", role, path, want)
 			}
+		}
+	}
+}
+
+func (f jobWebFixture) ManualContact(context.Context, auth.Principal) (domain.ManualContact, error) {
+	return f.contact, nil
+}
+
+func TestManualContactResponse(t *testing.T) {
+	for _, tc := range []struct {
+		role     auth.Role
+		selected bool
+		status   int
+		body     string
+	}{
+		{"", true, 401, ""},
+		{auth.Tech, false, 200, "{}"},
+		{auth.Tech, true, 200, `{"name":"River Lee","role":"lead"}`},
+	} {
+		mux := http.NewServeMux()
+		f := jobWebFixture{}
+		if tc.selected {
+			f.contact = domain.ManualContact{ID: domain.UserID{7}, Name: "River Lee", Role: "lead", Version: 8}
+		}
+		RegisterField(mux, app.NewField(f), nil)
+		r := httptest.NewRequest(http.MethodGet, "/v1/library/contact", nil)
+		if tc.role != "" {
+			actor := auth.Principal{TenantID: domain.TenantID{1}, UserID: domain.UserID{2}, Role: tc.role}
+			r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{Principal: actor}))
+		}
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, r)
+		if out.Code != tc.status || (tc.body != "" && (strings.TrimSpace(out.Body.String()) != tc.body || out.Header().Get("Cache-Control") != "no-store")) {
+			t.Errorf("unexpected contact %d %s", out.Code, out.Body.String())
 		}
 	}
 }

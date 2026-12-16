@@ -977,7 +977,10 @@ forget the list and all its saved pages for that assignment filter. Keep
 other lists, individually authorized visits and unsent changes separate.
 
 Loading Day must not spend the API request allowance on a separate read
-of every row. On return from the background or reconnection, refresh the
+of every row. Offer a refresh button on an empty online Day. When the
+technician returns to Day from another tab or screen, check for changed
+assignments without interrupting a read in progress. Skip this extra read
+offline and on first mount. On return from the background or reconnection, refresh the
 workday as a list and keep the currently open visit up to date. Do this
 even when there is nothing to send. A network event takes precedence
 over an older connection check that finishes later.
@@ -1625,8 +1628,12 @@ promise the whole manual or offline guided checks.
 Only a successful unfiltered `GET /v1/documents?limit=1` with an empty list
 establishes that a company has no manuals. A failed check or a local miss
 cannot establish that. Cache only the presence flag.
-An empty online Library or an unfiltered search with no results helps a
-technician ask the lead for a missing manual. Leads and admins can open
+An empty online Library, a search miss or an unmatched unit helps the
+technician ask the manual owner for a missing manual. Resolve the name
+using `GET /v1/library/contact`. Keep the lookup separate from search.
+Scope it to the signed-in user. Offline or on failure, refer to the lead
+without naming anyone. Preserve the warning about unverified checks.
+Leads and admins can open
 the PDF upload form at `/admin/documents/new` on the same service. Open
 it in the browser with its own sign-in. Do not include phone credentials,
 search terms or job details in the link. The upload and confirmation

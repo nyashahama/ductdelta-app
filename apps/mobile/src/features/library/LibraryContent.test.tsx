@@ -10,6 +10,7 @@ import { prepare } from '@/offline/database';
 import { nodeDatabase } from '@/offline/nodeDatabase.testutil';
 
 import { LibraryContent } from './LibraryContent';
+import { ManualHelp } from './ManualHelp';
 
 let mockCache: Cache;
 let mockOnline = true;
@@ -24,12 +25,14 @@ beforeEach(() => {
   mockOpen.mockClear();
   mockParams.mockClear();
   mockHasManuals.mockReset().mockResolvedValue(true);
+  mockContact.mockReset().mockResolvedValue({});
   mockSearch.mockReset().mockResolvedValue({ fault_codes: [], hits: [], parts: [] });
 });
 afterEach(() => { jest.useRealTimers(); });
 const mockOpen = jest.fn();
 const mockParams = jest.fn();
 const mockHasManuals = jest.fn<Promise<boolean>, []>();
+const mockContact = jest.fn();
 const mockModels = jest.fn();
 const mockSearch = jest.fn<Promise<LibrarySearch>, []>();
 
@@ -40,6 +43,7 @@ jest.mock('@/auth/session', () => ({ useApi: () => ({}), useSignedIn: () => ({ u
 jest.mock('@/config', () => ({ apiBaseUrl: 'https://mobile.example.test' }));
 jest.mock('@/api/endpoints', () => ({
   hasCompanyManuals: () => mockHasManuals(),
+  getManualContact: () => mockContact(),
   searchLibrary: () => mockSearch(),
   searchModels: (_api: unknown, value: string) => mockModels(value),
 }));
@@ -455,6 +459,7 @@ it.each(['tech', 'lead', 'admin'])('offers appropriate help for an empty library
     expect(screen.getByText(/Ask your lead to add/)).toBeVisible();
     expect(uploader()).toBeNull();
   } else {
+    expect(mockContact).not.toHaveBeenCalled();
     const open = jest.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error('No browser')).mockResolvedValueOnce(undefined);
     try {
       await fireEvent.press(screen.getByRole('button', { name: 'Upload manual on web' }));
@@ -469,6 +474,28 @@ it.each(['tech', 'lead', 'admin'])('offers appropriate help for an empty library
   expect(await screen.findByText('No saved matches')).toBeVisible();
   expect(uploader()).toBeNull();
   expect(screen.queryByText(/Ask your lead to add/)).toBeNull();
+});
+
+it('names the company contact without losing the warning or retaining an offline referral', async () => {
+  mockContact.mockResolvedValue({ name: 'River Lee', role: 'lead' });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, networkMode: 'always' } } });
+  const view = (warning: boolean) => <QueryClientProvider client={client}><ManualHelp warning={warning} /></QueryClientProvider>;
+  const help = await render(view(true));
+  expect(await screen.findByText(/Suggested checks are unverified. Ask River Lee to add the manual/)).toBeVisible();
+  await help.rerender(view(false));
+  expect(screen.getByText(/Ask River Lee to add a missing manual/)).toBeVisible();
+  mockOnline = false;
+  await help.rerender(view(true));
+  expect(screen.queryByText(/River Lee/)).toBeNull();
+  expect(screen.getByText(/Suggested checks are unverified. Ask your lead/)).toBeVisible();
+});
+
+it('keeps manual help available if the contact service is unavailable', async () => {
+  mockContact.mockRejectedValue(new Error('offline'));
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}><ManualHelp /></QueryClientProvider>);
+  await waitFor(() => expect(mockContact).toHaveBeenCalledTimes(1));
+  expect(screen.getByText(/Ask your lead to add/)).toBeVisible();
 });
 
 it('keeps a real search miss separate from a failed company inventory check', async () => {

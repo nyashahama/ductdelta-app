@@ -9,6 +9,20 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
+func (h fieldHandlers) manualContact(w http.ResponseWriter, r *http.Request) {
+	contact, err := h.service.ManualContact(r.Context(), fieldActor(r))
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	// The office selector also knows the user ID, email and setting version.
+	// The field view needs only the name and role.
+	identityJSON(w, http.StatusOK, struct {
+		Name string `json:"name,omitempty"`
+		Role string `json:"role,omitempty"`
+	}{contact.Name, contact.Role})
+}
+
 func (h fieldHandlers) officeSetup(w http.ResponseWriter, r *http.Request) {
 	if err := requireBackOffice(r); err != nil {
 		WriteProblem(w, r, err)

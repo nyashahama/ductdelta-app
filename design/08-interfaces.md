@@ -115,7 +115,7 @@ client's types are generated from or tested against it.
 | Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
 | Lead questions | `/v1/sessions/{id}/help`, `…/help/{request}/cancel`, `/v1/help[/{request}]`, `/v1/help/{request}/respond` |
 | Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
-| Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
+| Library and documents | `/v1/library/contact`, `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
 
 `GET /v1/jobs/{id}/follow-up` returns the assigned open job, current plan
@@ -184,6 +184,11 @@ with a retry interval if both image processing slots are busy. Use
 the same image and cache limits. Require permission to read the unit.
 Resolve the referenced upload in the caller's company. A missing unit or
 label returns 404. Never accept an object key from the viewer.
+
+`GET /v1/library/contact` returns only the name and role of the active
+company contact for missing manuals (see [company setup](16-web.md#company-setup)).
+All signed-in team members can read it. Return an empty object when no one
+is available. Never include email, user ID or setting version.
 
 `GET /v1/library/search` accepts one to 300 characters. Look up the complete
 identifier first. A single code such as E33.2 must never be split into

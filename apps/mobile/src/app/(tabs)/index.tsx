@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useIsFocused } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -57,14 +57,18 @@ function VisitSummary({ compact, reference }: { compact: boolean; reference?: st
 }
 
 function EmptyDay({ compact, saved, team }: { compact: boolean; saved: boolean; team: boolean }) {
+  const { jobs } = useWorkday();
+  const online = useOnline();
   return (
     <View testID="jobs-empty" style={compact ? styles.compactEmpty : styles.first}>
       {!compact && <View style={styles.placeholder}>
         <View style={styles.icon}><Icon name="briefcase-outline" size={38} tint={color.action.primary} /></View>
       </View>}
       <Text variant={compact ? 'title2' : 'title1'}>{saved ? jobText.noSaved : team ? jobText.noTeam : jobText.noVisits}</Text>
-      <Text tone="secondary">{saved ? jobText.reconnectAssignments : jobText.emptyHelp}</Text>
+      {!online && <Text tone="secondary">{jobText.reconnectAssignments}</Text>}
       <Button block label={jobText.createJob} size="large" onPress={() => router.push('/job/new')} />
+      {online && <Button block label={jobText.refreshAssignments} variant="quiet" icon="refresh"
+        loading={jobs.isFetching} onPress={() => void jobs.refetch({ cancelRefetch: false })} />}
     </View>
   );
 }
@@ -78,6 +82,16 @@ export default function Jobs() {
   const { width, height, fontScale } = useWindowDimensions();
   const compact = height < 700 || width < 360;
   const online = useOnline();
+  const focused = useIsFocused();
+  const wasFocused = useRef(focused);
+  const refresh = jobs.refetch;
+  // The shared workday stays mounted behind the other tabs. A dispatcher
+  // may have assigned or removed a visit while this screen was hidden.
+  useEffect(() => {
+    const returning = focused && !wasFocused.current;
+    wasFocused.current = focused;
+    if (returning && online) void refresh({ cancelRefetch: false });
+  }, [focused, online, refresh]);
   if (!overview && target?.kind === 'session' && detail) {
     return <ActiveVisit key={target.id} job={detail} sessionId={target.id} />;
   }

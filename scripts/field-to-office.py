@@ -543,7 +543,7 @@ def first_report(tech, job):
     capture(tech, "first-unit")
     tech.get_by_role("button", name=re.compile("^Service manual")).click()
     expect(tech.get_by_test_id("manual-model")).to_contain_text("Polar Test PT-714")
-    expect(tech.get_by_text("Workshop service · Revision B", exact=True).first).to_be_visible()
+    expect(tech.get_by_role("button", name="Open Workshop service · Revision B", exact=True)).to_be_visible()
     tech.context.set_offline(True)
     tech.get_by_role("button", name="Specifications, page 1", exact=True).click()
     expect(tech.get_by_text("Showing page text offline.")).to_be_visible()
@@ -597,6 +597,22 @@ def first_company(browser, errors):
     token = lead.locator('meta[name="csrf-token"]').get_attribute("content")
     assert lead.request.post(url, form={"_csrf": token}).status == 403
     capture(admin, "first-owner")
+    imports = admin.get_by_role("link", name="Download templates and preview CSV files").bounding_box()
+    coverage = admin.get_by_role("link", name="Check unit coverage").bounding_box()
+    assert coverage["x"] >= imports["x"] + imports["width"] + 8 or coverage["y"] >= imports["y"] + imports["height"]
+    tech = phone(browser, "casey@example.test", errors)
+    empty = tech.get_by_test_id("jobs-empty")
+    with tech.expect_response(re.compile(r"/v1/jobs\?.*view=day")) as refresh:
+        empty.get_by_role("button", name="Refresh assignments").click()
+    assert refresh.value.ok
+    expect(empty.get_by_role("button", name="Create a job")).to_be_in_viewport(ratio=0.98)
+    capture(tech, "first-empty")
+    tech.get_by_role("tab", name="Library").click()
+    expect(tech.get_by_text("Your team hasn’t added any manuals yet")).to_be_visible()
+    expect(tech.get_by_text("Ask River Lee to add a missing manual.")).to_be_visible()
+    if shots:
+        tech.wait_for_function("document.getAnimations().every(a => a.playState !== 'running' || !isFinite(a.effect.getComputedTiming().endTime))")
+        capture(tech, "first-contact")
     first_model(lead)
     first_manual(lead)
     admin.set_viewport_size({"width": 320, "height": 568})
@@ -621,7 +637,9 @@ def first_company(browser, errors):
     first_import(admin, "jobs", "Work orders", ["WO-007", "UNIT-7", "2025-12-16", "", "Rattling panel", "", "casey@example.test"])
     [opened] = export_jobs(admin)
     assert opened["external_ref"] == "WO-007" and opened["asset_external_ref"] == "UNIT-7"
-    tech = phone(browser, "casey@example.test", errors)
+    with tech.expect_response(re.compile(r"/v1/jobs\?.*view=day")) as assigned:
+        tech.get_by_role("tab", name="Day").click()
+    assert assigned.value.ok
     first_report(tech, opened["job_id"])
     [closed] = export_jobs(admin)
     assert closed["job_id"] == opened["job_id"] and closed["assigned_email"] == "casey@example.test"

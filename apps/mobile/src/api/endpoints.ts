@@ -137,6 +137,12 @@ export const updateFixRecord = (api: ApiClient, id: string, version: number, ide
     body, ifMatch: version, idempotencyKey, schema: FixRecordSchema, retryBriefRefusal: true,
   }).then(({ data }) => data);
 
+export const getManualContact = (api: ApiClient, signal: AbortSignal) =>
+  api.get('/v1/library/contact', z.object({
+    name: z.string().trim().min(1),
+    role: z.enum(['lead', 'admin']),
+  }).or(z.strictObject({})), { signal, timeoutMs: 3_500 });
+
 export async function hasCompanyManuals(api: ApiClient, signal: AbortSignal) {
   const page = await api.get('/v1/documents', z.object({ items: z.array(z.object({ id: z.string() })) }), {
     query: { limit: 1 }, signal,
