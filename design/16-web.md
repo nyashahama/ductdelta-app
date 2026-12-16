@@ -82,7 +82,7 @@ loads receive the full shell layout.
 |---|---|---|
 | `GET /app/sign-in` | Email + 6-digit code sign-in screen (UC1) | Public; supports `?email=` (from invite) and `?next=` |
 | `POST /app/sign-in/start` | Request 6-digit code | Swaps `#sign-in-form` with code-entry step |
-| `POST /app/sign-in/verify` | Verify code, set `dd_session` cookie | `HX-Redirect` to safe `?next=` or `/app/jobs` |
+| `POST /app/sign-in/verify` | Verify code, set `dd_session` cookie | `HX-Redirect` to safe `?next=`, otherwise `/admin` for leads and admins or `/app/jobs` for technicians |
 | `POST /app/sign-out` | Revoke current cookie session, clear cookie | Redirect `303` to `/app/sign-in` |
 | `GET /app/jobs` | Today's & open assigned jobs list | Filter tabs (`open`, `closed`, `cancelled`) swap `#jobs-list` |
 | `POST /app/jobs` | Create new job | Redirect `303` to `/app/jobs/{id}` |
@@ -123,7 +123,7 @@ and are omitted from navigation for Leads.
 
 | Method & Path | Role | Purpose |
 |---|---|---|
-| `GET /admin` | Lead+ | Redirect `303` to `/admin/fixes` |
+| `GET /admin` | Lead+ | Office home links to visit support, dispatch, setup and manuals. Only admins see team access, import and export tools |
 | `GET /admin/help` | Lead+ | Personal inbox, oldest open requests first |
 | `GET /admin/help/{request}` | Named recipient | Review question, unit, reported fault and read-only visit history |
 | `POST /admin/help/{request}/respond` | Named recipient | Acknowledge or reply. Keep unsent text visible if the visit ended |
@@ -140,7 +140,7 @@ and are omitted from navigation for Leads.
 | `POST /admin/documents/{id}/delete` | Lead+ | Delete document (with confirmation dialog) |
 | `GET /admin/models` | Lead+ | Equipment catalogue search + add model form |
 | `POST /admin/models` | Lead+ | Create manufacturer + equipment model |
-| `GET /admin/jobs`, `GET /admin/jobs/{id}` | Lead+ | Tenant-wide job list and detail + Reopen closed job form (`POST /admin/jobs/{id}/reopen`) |
+| `GET /admin/jobs`, `GET /admin/jobs/{id}` | Lead+ | Team jobs link to creation, reassignment before work starts, follow-up on assigned open visits and the reopen form for closed jobs (`POST /admin/jobs/{id}/reopen`) |
 | `GET /admin/assets`, `GET /admin/assets/{id}`, `POST /admin/assets/{id}` | Lead+ | Search tenant assets, inspect service history and correct versioned nameplate details. |
 | `GET /admin/sites`, `POST /admin/sites/{id}` | Lead+ | Site list and edit form |
 | `GET /admin/users` | Admin | User directory + invite form (`POST /admin/users`) |

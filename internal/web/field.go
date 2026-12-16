@@ -61,7 +61,8 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 			WriteProblem(w, r, err)
 			return
 		}
-		http.Redirect(w, r, "/admin/fixes", http.StatusSeeOther)
+		csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
+		renderIdentityHTML(w, r, http.StatusOK, fieldPage("Office", csrf, true, officeHome()))
 	})
 	h.registerFollowUps(mux)
 	mux.HandleFunc("GET /v1/jobs", h.listJobs)

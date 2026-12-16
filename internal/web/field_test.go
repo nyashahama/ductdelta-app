@@ -140,3 +140,36 @@ func TestReopenRequiresExplicitSameFaultConfirmation(t *testing.T) {
 		t.Fatalf("missing unchecked return confirmation: %s", body.String())
 	}
 }
+
+func TestWorkspaceShowsOnlyLinksTheViewerCanOpen(t *testing.T) {
+	credentials, err := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterField(mux, app.NewField(jobWebFixture{}), credentials)
+	tenant, _ := domain.ParseTenantID("01999724-7596-7707-8a20-fd53f31d5caf")
+	user, _ := domain.ParseUserID("01999724-7596-7707-8a20-fd53f31d5cae")
+	for _, role := range []auth.Role{auth.Tech, auth.Lead, auth.Admin} {
+		r := httptest.NewRequest(http.MethodGet, "/app/jobs", nil)
+		r = r.WithContext(context.WithValue(r.Context(), authenticatedKey{}, auth.Session{
+			Principal: auth.Principal{TenantID: tenant, UserID: user, Role: role},
+		}))
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, r)
+		if out.Code != http.StatusOK {
+			t.Fatalf("workspace status %d for %s", out.Code, role)
+		}
+		for path, want := range map[string]bool{
+			"/app/library": true, "/app/me": true, "/admin": role != auth.Tech,
+			"/admin/setup": role != auth.Tech, "/admin/help": role != auth.Tech,
+			"/admin/follow-ups": role != auth.Tech, "/admin/fixes": role != auth.Tech,
+			"/admin/users": role == auth.Admin, "/admin/imports": role == auth.Admin,
+			"/admin/exports": role == auth.Admin,
+		} {
+			if strings.Contains(out.Body.String(), `href="`+path+`"`) != want {
+				t.Errorf("%s workspace link to %s: want %t", role, path, want)
+			}
+		}
+	}
+}

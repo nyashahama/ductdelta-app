@@ -146,7 +146,7 @@ func (h fieldHandlers) jobsPage(w http.ResponseWriter, r *http.Request) {
 	actor := fieldActor(r)
 	csrf := h.creds.CSRF(actor.SessionID.String())
 	canManage := auth.Require(actor, auth.ViewTenantJobs, auth.Resource{TenantID: actor.TenantID}) == nil
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Jobs", csrf, canManage, jobWorkspace(page, status, newID.String(), csrf)))
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("My jobs", csrf, canManage, jobWorkspace(page, status, newID.String(), csrf)))
 }
 
 func (h fieldHandlers) createJobPage(w http.ResponseWriter, r *http.Request) {

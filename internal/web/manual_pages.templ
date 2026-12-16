@@ -12,7 +12,9 @@ templ manualLayout(title, csrf string, editor, refresh bool) {
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<link rel="stylesheet" href="/static/field.css"/>
 			<link rel="stylesheet" href="/assets/library.css"/>
+			<script src="/static/field.js" defer></script>
 			<script src="/static/htmx.min.js" defer></script>
 			if refresh {
 				<meta http-equiv="refresh" content="5"/>
@@ -23,7 +25,10 @@ templ manualLayout(title, csrf string, editor, refresh bool) {
 			}
 			<title>{ title }</title>
 		</head>
-		<body><main>{ children... }</main></body>
+		<body>
+			@workspaceNav(isOfficeUser(ctx))
+			<main>{ children... }</main>
+		</body>
 	</html>
 }
 

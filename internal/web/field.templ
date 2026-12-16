@@ -21,28 +21,7 @@ templ fieldPage(title, csrf string, canManage bool, content templ.Component) {
 			<script src="/static/field.js" defer></script>
 		</head>
 		<body>
-			<header class="site-header">
-				<a class="wordmark" href="/app/jobs">DuctDelta</a>
-				<nav aria-label="Workspace">
-					<a href="/app/jobs">Jobs</a>
-					<a href="/app/library">Library</a>
-					<a href="/app/me">My devices</a>
-					if canManage {
-						<a href="/admin/jobs">Tenant jobs</a>
-						<a href="/admin/help">Lead inbox</a>
-						<a href="/admin/fixes">Fix reviews</a>
-						<a href="/admin/sites">Sites</a>
-						<a href="/admin/assets">Assets</a>
-						<a href="/admin/models">Models</a>
-						<a href="/admin/documents">Manuals</a>
-						if isWorkspaceAdmin(ctx) {
-							<a href="/admin/users">Users</a>
-							<a href="/admin/imports">CSV imports</a>
-							<a href="/admin/exports">Data exports</a>
-						}
-					}
-				</nav>
-			</header>
+			@workspaceNav(canManage)
 			<main>
 				<h1>{ title }</h1>
 				@content
@@ -64,6 +43,9 @@ templ jobWorkspace(page jobPageData, status, newID, csrf string) {
 
 templ fieldJobList(page jobPageData, status, base string) {
 	<section id="jobs-list" aria-label="Jobs by status">
+		if base == "/admin/jobs" {
+			<a class="primary-link" href="/admin/jobs/new">Create work order</a>
+		}
 		<nav aria-label="Job status">
 			for _, item := range []string{"open", "closed", "cancelled"} {
 				<a
@@ -102,6 +84,19 @@ templ fieldJobList(page jobPageData, status, base string) {
 templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) {
 	<p class="tag">{ jobStatusText(job.Status) }</p>
 	<h2>{ fieldJobTitle(job.JobRecord) }</h2>
+	if job.ExternalRef != nil {
+		<p>Work order { *job.ExternalRef }</p>
+	}
+	if admin {
+		<div class="job-links">
+			if canChangeAssignment(job) {
+				<a href={ templ.SafeURL("/admin/jobs/" + job.ID.String() + "/assign") }>Change assignment</a>
+			}
+			if job.AssignedTo != nil && (job.Status==domain.JobOpen || job.Status==domain.JobInProgress) {
+				<a href={ templ.SafeURL("/admin/follow-ups/" + job.ID.String()) }>Visit follow-up</a>
+			}
+		</div>
+	}
 	<p>Opened <time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time></p>
 	if job.AssetID == nil {
 		<p>No asset linked.</p>

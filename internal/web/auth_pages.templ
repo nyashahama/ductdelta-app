@@ -17,13 +17,14 @@ templ identityPage(title, csrf string, content templ.Component) {
 				<meta name="csrf-token" content={csrf}/>
 			}
 			<title>{title} | DuctDelta</title>
+			<link rel="stylesheet" href="/static/field.css"/>
 			<link rel="stylesheet" href="/static/auth.css"/>
 			<script src="/static/htmx.min.js" defer></script>
 			<script src="/static/auth.js" defer></script>
 		</head>
 		<body>
 			<main>
-				<header>DuctDelta</header>
+				<header class="wordmark">DuctDelta</header>
 				<h1>{title}</h1>
 				@content
 			</main>
@@ -62,7 +63,7 @@ templ signInForm(input signInPageInput) {
 }
 
 templ deviceList(devices []auth.Device, csrf string) {
-	<ul aria-label="Devices">
+	<ul class="records" aria-label="Devices">
 		for _, device := range devices {
 			<li>
 				if device.Current {

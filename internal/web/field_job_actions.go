@@ -157,7 +157,7 @@ func (h fieldHandlers) adminJobsPage(w http.ResponseWriter, r *http.Request) {
 	content := fieldJobList(page, status, "/admin/jobs")
 	if r.Header.Get("HX-Request") != "true" {
 		csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
-		content = fieldPage("Tenant jobs", csrf, true, content)
+		content = fieldPage("Team jobs", csrf, true, content)
 	}
 	renderIdentityHTML(w, r, http.StatusOK, content)
 }

@@ -1,0 +1,92 @@
+package web
+
+templ workspaceNav(office bool) {
+	<header class="site-header">
+		if office {
+			<a class="wordmark" href="/admin">DuctDelta</a>
+		} else {
+			<a class="wordmark" href="/app/jobs">DuctDelta</a>
+		}
+		<nav aria-label="Workspace">
+			if office {
+				<a href="/admin">Office</a>
+			} else {
+				<a href="/app/jobs">My jobs</a>
+			}
+			<details class="workspace-menu">
+				<summary>Menu</summary>
+				<div class="menu-links">
+					if office {
+						<div>
+							<strong>Office</strong>
+							<a href="/admin/jobs">Team jobs</a>
+							<a href="/admin/help">Lead inbox</a>
+							<a href="/admin/follow-ups">Follow-ups</a>
+							<a href="/admin/fixes">Fix reviews</a>
+						</div>
+						<div>
+							<strong>Equipment</strong>
+							<a href="/admin/sites">Sites</a>
+							<a href="/admin/assets">Assets</a>
+							<a href="/admin/models">Models</a>
+							<a href="/admin/documents">Manuals</a>
+						</div>
+						<div>
+							<strong>Company</strong>
+							<a href="/admin/setup">Company setup</a>
+							if isWorkspaceAdmin(ctx) {
+								<a href="/admin/users">Users</a>
+								<a href="/admin/imports">CSV imports</a>
+								<a href="/admin/exports">Data exports</a>
+							}
+						</div>
+					}
+					<div>
+						<strong>Field</strong>
+						if office {
+							<a href="/app/jobs">My jobs</a>
+						}
+						<a href="/app/library">Library</a>
+						<a href="/app/me">My devices</a>
+					</div>
+				</div>
+			</details>
+		</nav>
+	</header>
+}
+
+templ officeHome() {
+	<div class="work-grid">
+		<section>
+			<h2>Visit support</h2>
+			<a href="/admin/help">Lead inbox</a>
+			<p>Answer questions addressed to you.</p>
+			<a href="/admin/follow-ups">Follow-ups</a>
+			<p>Check who owes the customer an update.</p>
+			<a href="/admin/fixes">Fix reviews</a>
+			<p>Check completed work and record returns.</p>
+		</section>
+		<section>
+			<h2>Dispatch</h2>
+			<a href="/admin/jobs/new">Create work order</a>
+			<p>Choose a unit and assign a technician.</p>
+			<a href="/admin/jobs">Team jobs</a>
+			<p>Find an existing job or change its assignment.</p>
+			if isWorkspaceAdmin(ctx) {
+				<a href="/admin/imports">CSV imports</a>
+				<p>Preview work orders and correct rejected rows.</p>
+				<a href="/admin/exports">Data exports</a>
+				<p>Download service reports by work order.</p>
+			}
+		</section>
+		<section>
+			<h2>Company</h2>
+			<a href="/admin/setup">Company setup</a>
+			<p>Check the team, equipment and manual coverage.</p>
+			<a href="/admin/documents">Manuals</a>
+			<p>Upload a manual or review processed pages.</p>
+			<a href="/app/library">Library</a>
+			<p>Look up a part, fault code or symptom.</p>
+		</section>
+	</div>
+}

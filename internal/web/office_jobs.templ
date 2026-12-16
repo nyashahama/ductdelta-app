@@ -30,7 +30,7 @@ templ officeJobForm(form dispatchForm) {
 	if len(form.Techs)==0 {
 		<p>No active technicians. Ask your administrator to <a href="/admin/setup">check team setup</a>.</p>
 	} else if form.Job!=nil {
-		if form.Job.Status!=domain.JobOpen || form.Job.Session!=nil || len(form.Job.EndedDiagnoses)>0 || form.Job.FixRecordID!=nil {
+		if !canChangeAssignment(*form.Job) {
 			<p>Only open jobs with no recorded work can change hands.</p>
 		} else {
 			<form id="office-assignment" method="post">

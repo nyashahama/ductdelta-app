@@ -248,3 +248,35 @@ func TestSignInIssuesAndHonoursDeviceProofs(t *testing.T) {
 		t.Fatalf("known device per request = %v, want %v", known, want)
 	}
 }
+
+func TestSignInOpensRoleWorkspaceUnlessReturningToARequestedPage(t *testing.T) {
+	credentials, err := auth.NewCredentials([]byte(strings.Repeat("x", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		role       auth.Role
+		next, want string
+	}{
+		{auth.Tech, "", "/app/jobs"},
+		{auth.Lead, "", "/admin"},
+		{auth.Admin, "", "/admin"},
+		{auth.Lead, "%2Fadmin%2Fhelp", "/admin/help"},
+		{auth.Admin, "%2F%2Fexample.org", "/admin"},
+	} {
+		repo := identityHTTPRepository{session: auth.Session{
+			Principal: auth.Principal{Role: tc.role},
+			Profile:   auth.Profile{User: auth.User{Role: tc.role, Active: true}},
+		}}
+		mux := http.NewServeMux()
+		RegisterAuth(mux, app.NewIdentity(repo, credentials), credentials, true)
+		req := httptest.NewRequest(http.MethodPost, "/app/sign-in/verify",
+			strings.NewReader("email=alice%40example.test&code=123456&next="+tc.next))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, req)
+		if out.Code != http.StatusSeeOther || out.Header().Get("Location") != tc.want {
+			t.Errorf("%s with next %q got %d redirect to %q, want %s", tc.role, tc.next, out.Code, out.Header().Get("Location"), tc.want)
+		}
+	}
+}

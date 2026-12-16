@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
+	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 )
 
@@ -80,6 +81,9 @@ func (h identityHandlers) verifyWebEmail(w http.ResponseWriter, r *http.Request)
 	h.setDeviceCookie(w, result.DeviceProof)
 	if input.Next == "" {
 		input.Next = "/app/jobs"
+		if result.Principal.Role == auth.Lead || result.Principal.Role == auth.Admin {
+			input.Next = "/admin"
+		}
 	}
 	webIdentityRedirect(w, r, input.Next)
 }
@@ -144,7 +148,7 @@ func (h identityHandlers) devicesPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	csrf := h.credentials.CSRF(session.Principal.SessionID.String())
-	renderIdentityHTML(w, r, http.StatusOK, identityPage("Signed-in devices", csrf, deviceList(items, csrf)))
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Signed-in devices", csrf, requireBackOffice(r) == nil, deviceList(items, csrf)))
 }
 
 func (h identityHandlers) revokeDevicePage(w http.ResponseWriter, r *http.Request) {

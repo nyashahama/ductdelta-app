@@ -144,7 +144,7 @@ func officeJobForm(form dispatchForm) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else if form.Job != nil {
-			if form.Job.Status != domain.JobOpen || form.Job.Session != nil || len(form.Job.EndedDiagnoses) > 0 || form.Job.FixRecordID != nil {
+			if !canChangeAssignment(*form.Job) {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<p>Only open jobs with no recorded work can change hands.</p>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

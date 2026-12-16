@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+from pathlib import Path
 import shutil
 import sys
 
@@ -11,6 +12,7 @@ base = sys.argv[1]
 accounts = json.load(sys.stdin)
 axe = os.environ["AXE_CORE_JS"]
 routes = (
+    "/admin", "/admin/help", "/admin/follow-ups",
     "/app/jobs", "/app/library", "/app/me", "/admin/jobs", "/admin/assets",
     "/admin/fixes", "/admin/sites", "/admin/models", "/admin/users",
     "/admin/documents", "/admin/imports", "/admin/exports", "/admin/jobs/new", "/admin/setup",
@@ -21,6 +23,10 @@ issues = []
 def audit(page, url):
     response = page.goto(base + url, wait_until="domcontentloaded")
     assert response.status == 200 and page.url == base + url, url
+    if os.environ.get("WORKSPACE_SHOTS") and url in routes:
+        shots = Path(os.environ["WORKSPACE_SHOTS"])
+        shots.mkdir(exist_ok=True, parents=True)
+        page.screenshot(path=shots / f"{page.viewport_size['width']}{url.replace('/', '-')}.png")
     page.add_script_tag(path=axe)
     result = page.evaluate("""async () => {
       const {violations} = await axe.run(document, {
@@ -54,6 +60,8 @@ with sync_playwright() as driver:
         for route in routes:
             audit(page, route)
             check_page_width(page, route)
+            assert page.locator("main").bounding_box()["y"] <= 128, route
+            expect(page.get_by_role("navigation", name="Workspace")).to_be_visible()
         page.goto(base + "/admin/exports")
         page.locator("main .records a").click()
         detail = page.url.removeprefix(base)
@@ -65,6 +73,17 @@ with sync_playwright() as driver:
         if width == 390:
             page.set_viewport_size({"width": 320, "height": height})
             check_page_width(page, detail)
+            for path in ["/admin", "/admin/help", "/admin/follow-ups", "/admin/setup"]:
+                page.goto(base + path)
+                check_page_width(page, path)
+                menu = page.locator(".workspace-menu")
+                summary = menu.locator("summary")
+                summary.click()
+                check_page_width(page, path + " menu")
+                expect(menu.get_by_role("link", name="Company setup")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(summary).to_be_focused()
+                expect(menu.locator(".menu-links")).to_be_hidden()
             page.goto(base + "/admin/imports")
             page.get_by_label("CSV file").set_input_files({
                 "name": "annual-maintenance-records.csv",
@@ -73,13 +92,18 @@ with sync_playwright() as driver:
             })
             check_page_width(page, "/admin/imports")
             page.set_viewport_size({"width": width, "height": height})
-        for label, path in [("Library", "/app/library"), ("CSV imports", "/admin/imports"), ("Data exports", "/admin/exports")]:
-            page.goto(base + "/app/jobs")
-            link = page.get_by_role("navigation", name="Workspace").get_by_role("link", name=label, exact=True)
-            expect(link).to_have_count(1)
+        for label, path in [("Library", "/app/library"), ("CSV imports", "/admin/imports"),
+                            ("Data exports", "/admin/exports"), ("Follow-ups", "/admin/follow-ups"),
+                            ("Lead inbox", "/admin/help"), ("Company setup", "/admin/setup")]:
+            page.goto(base + "/app/me")
+            nav = page.get_by_role("navigation", name="Workspace")
+            link = nav.get_by_role("link", name=label, exact=True)
             for _ in range(32):
                 page.keyboard.press("Tab")
-                if link.evaluate("element => element === document.activeElement"):
+                if nav.locator("summary:focus").count():
+                    page.keyboard.press("Enter")
+                    check_page_width(page, "Workspace menu")
+                if link.is_visible() and link.evaluate("element => element === document.activeElement"):
                     break
             expect(link).to_be_focused()
             page.keyboard.press("Enter")
@@ -118,7 +142,8 @@ with sync_playwright() as driver:
         page.get_by_role("button", name="Link family").click()
         expect(page.get_by_text("Linked family", exact=False)).to_contain_text("Workshop")
         check_page_width(page, "/admin/setup")
-        page.goto(base + "/admin/jobs/new")
+        page.goto(base + "/admin/jobs")
+        page.locator("main").get_by_role("link", name="Create work order").click()
         page.get_by_label("Unit", exact=True).select_option(index=1)
         page.get_by_label("Technician", exact=True).select_option(index=1)
         page.get_by_label("Work order reference").fill("WO-105")
@@ -135,6 +160,9 @@ with sync_playwright() as driver:
             assert result.status == 200
             return [job["external_ref"] for job in result.json()["items"]]
         assert workday() == ["WO-105"]
+        expect(page.locator("main").get_by_role("link", name="Visit follow-up")).to_have_attribute("href", job_path.replace("/jobs/", "/follow-ups/"))
+        page.locator("main").get_by_role("link", name="Change assignment").click()
+        expect(page).to_have_url(base + job_path + "/assign")
         audit(page, job_path + "/assign")
         check_page_width(page, job_path + "/assign")
         page.get_by_label("Technician", exact=True).select_option(index=2)

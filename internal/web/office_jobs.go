@@ -24,6 +24,10 @@ type dispatchForm struct {
 	Assets                                     []domain.AssetRecord
 }
 
+func canChangeAssignment(job domain.JobDetail) bool {
+	return job.Status == domain.JobOpen && job.Session == nil && len(job.EndedDiagnoses) == 0 && job.FixRecordID == nil
+}
+
 func (h fieldHandlers) officeJob(w http.ResponseWriter, r *http.Request) {
 	if err := requireBackOffice(r); err != nil {
 		WriteProblem(w, r, err)

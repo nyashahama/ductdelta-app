@@ -101,3 +101,18 @@ document.addEventListener('input', (event) => {
     if (form) form.elements.equipment_model_id.value = ''
   }
 })
+
+const workspaceMenu = document.querySelector('.workspace-menu')
+if (workspaceMenu) {
+  const dismissOutside = event => {
+    if (!workspaceMenu.contains(event.target)) workspaceMenu.open = false
+  }
+  document.addEventListener('click', dismissOutside)
+  document.addEventListener('focusin', dismissOutside)
+  workspaceMenu.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && workspaceMenu.open) {
+      workspaceMenu.open = false
+      workspaceMenu.querySelector('summary').focus()
+    }
+  })
+}
