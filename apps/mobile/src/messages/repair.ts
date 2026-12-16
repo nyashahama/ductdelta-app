@@ -14,6 +14,8 @@ export const repairText = {
   diagnosisSymptom: 'Leave blank to use the diagnosis symptom.',
   checkingSaved: 'Checking saved report',
   closed: 'Job closed',
+  earlierVisit: 'Earlier visit',
+  checkJob: 'Open the job to check the current work before updating the customer.',
   checkStatus: 'Check report status',
   outcomePending: 'Waiting on outcome',
   teamNote: 'Note for technicians',

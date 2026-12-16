@@ -211,7 +211,8 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
   const { root_cause, action, notes } = fix ?? form;
   const parts = fix ? refForParts(fix.parts_used) : '';
   if (!fix && !loaded && !failed) return <Loading label={repairText.checkingSaved} />;
-  const title = fix ? repairText.closed : refused ? statusText.reportReview : waiting ? syncText.savedOnPhone : repairText.checkStatus;
+  const earlier = fix?.current_for_job === false;
+  const pendingTitle = refused ? statusText.reportReview : waiting ? syncText.savedOnPhone : repairText.checkStatus;
   const detail = fix ? (fix.outcome === 'pending' ? repairText.outcomePending : outcomeLook(fix.outcome, fix.outcome_source).label)
     : conflict ? repairText.conflict(conflict.reason)
     : refused ? repairText.refused
@@ -222,19 +223,24 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
   return (
     <>
       <ServiceSummary {...handoff} site={siteName} unit={unitName} />
-      <Stack.Screen options={{ title: fix ? repairText.complete : commonText.repairReport, headerRight: () => canCopy ? <IconButton icon="content-copy" label={repairText.copySummary} onPress={() => void handoff.copy(summary)} /> : null }} />
+      <Stack.Screen options={{ title: fix && !earlier ? repairText.complete : commonText.repairReport, headerRight: () => canCopy ? <IconButton icon="content-copy" label={repairText.copySummary} onPress={() => void handoff.copy(summary)} /> : null }} />
       <Screen topInset={false} scrollLabel={commonText.repairReport} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
           {handoff.notice ? <Text variant="smallStrong" tone="unverified" accessibilityLiveRegion="polite">{handoff.notice}</Text> : null}
-          {canCopy ? <Button label={repairText.copySummary} iconRight="content-copy" size="large" block disabled={handoff.checking} onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
+          {earlier ? <Button label={commonText.viewJob} size="large" block
+            onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: fix.job_id } })} /> : null}
+          {canCopy ? <Button label={repairText.copySummary} iconRight="content-copy" variant={earlier ? 'quiet' : 'primary'}
+            size="large" block disabled={handoff.checking} onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
             <Button label={refused ? syncText.reviewUnsentReport : syncText.viewStatus} size="large" block onPress={() => router.replace(refused
               ? { pathname: '/sync/attention', params: { change: refused } } : '/sync')} />}
-          <Button label={commonText.backJobs} variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" />
+          {!earlier ? <Button label={commonText.backJobs} variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" /> : null}
         </>
       }>
         <Card tone="canvas" style={styles.receipt} testID="fix-done">
           <View style={styles.row}>
-            <Tag label={title} tone={fix ? 'verified' : canCopy ? 'dark' : 'danger'} icon={fix ? 'check' : canCopy ? 'clock-outline' : 'alert-circle-outline'} />
+            {earlier ? <Tag label={repairText.earlierVisit} icon="history" />
+              : fix ? <Tag label={repairText.closed} tone="verified" icon="check" />
+                : <Tag label={pendingTitle} tone={canCopy ? 'dark' : 'danger'} icon={canCopy ? 'clock-outline' : 'alert-circle-outline'} />}
             {externalRef ? <Text variant="kicker" tone="secondary">{jobText.shortOrder(externalRef)}</Text> : null}
           </View>
           <View>
@@ -255,7 +261,8 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
           <Divider />
           <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
-        {fix && online ? <CustomerUpdate text={customerRepair(fix)} verify={handoff.verify} /> : null}
+        {earlier ? <Banner tone="info">{repairText.checkJob}</Banner> : null}
+        {fix?.current_for_job && online ? <CustomerUpdate text={customerRepair(fix)} verify={handoff.verify} /> : null}
         {fix && online && canEdit ? (
           <ListRow
             icon="pencil-outline"

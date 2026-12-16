@@ -173,6 +173,17 @@ func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
 	if _, _, err := f.app.CloseFix(ctx, f.tech, previous, "second-phone"); err != nil {
 		t.Fatal(err)
 	}
+	checkHandoff := func(id domain.FixRecordID, current bool) {
+		t.Helper()
+		report, err := f.app.Fix(ctx, f.tech, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.CurrentForJob != current {
+			t.Errorf("report %s: expected current_for_job=%t", id, current)
+		}
+	}
+	checkHandoff(first, true)
 	checkConflict := func(status domain.JobStatus) {
 		t.Helper()
 		_, _, err := f.app.CloseFix(ctx, f.tech, offline, "stale-replay")
@@ -202,6 +213,7 @@ func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
 		t.Fatalf("other tenant replay = %v", err)
 	}
 	checkConflict(domain.JobInProgress)
+	checkHandoff(first, false)
 	current, err := f.app.Job(ctx, f.tech, id)
 	if err != nil || current.Status != domain.JobInProgress || current.Version != reopened.Version {
 		t.Fatalf("stale report changed the reopened job: %+v, %v", current, err)
@@ -222,6 +234,8 @@ func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
 		detail.FixRecordIDs[0] != waiting || detail.FixRecordIDs[1] != first {
 		t.Fatalf("repair history = %+v, %v", detail, err)
 	}
+	checkHandoff(first, false)
+	checkHandoff(waiting, true)
 }
 
 func TestManualRepairRequiresTheUnitReviewedOnThePhone(t *testing.T) {

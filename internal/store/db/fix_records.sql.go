@@ -93,6 +93,46 @@ func (q *Queries) FixAssetSummaries(ctx context.Context, ids []pgtype.UUID) ([]F
 	return items, nil
 }
 
+const fixReportContext = `-- name: FixReportContext :many
+SELECT f.id,
+       COALESCE((SELECT r.team_note FROM fix_reviews r
+                 WHERE r.fix_record_id = f.id ORDER BY r.fix_version DESC LIMIT 1), '')::text AS team_note,
+       (j.status = 'closed' AND j.asset_id IS NOT DISTINCT FROM f.asset_id
+        AND f.id = (SELECT other.id FROM fix_records other
+                    WHERE other.tenant_id = f.tenant_id AND other.job_id = f.job_id
+                    ORDER BY other.confirmed_at DESC, other.id DESC LIMIT 1))::boolean AS current_for_job
+FROM fix_records f JOIN jobs j ON j.tenant_id = f.tenant_id AND j.id = f.job_id
+WHERE f.id = ANY($1::uuid[])
+`
+
+type FixReportContextRow struct {
+	ID            pgtype.UUID
+	TeamNote      string
+	CurrentForJob bool
+}
+
+// A reopening need not edit the report. Compare with all reports on the
+// closed job, including those outside this page or review filter.
+func (q *Queries) FixReportContext(ctx context.Context, ids []pgtype.UUID) ([]FixReportContextRow, error) {
+	rows, err := q.db.Query(ctx, fixReportContext, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FixReportContextRow
+	for rows.Next() {
+		var i FixReportContextRow
+		if err := rows.Scan(&i.ID, &i.TeamNote, &i.CurrentForJob); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const fixUnitSystem = `-- name: FixUnitSystem :one
 SELECT unit_system FROM tenants WHERE id = $1
 `
@@ -233,36 +273,6 @@ func (q *Queries) LatestFieldSessionStatus(ctx context.Context, jobID pgtype.UUI
 	var status string
 	err := row.Scan(&status)
 	return status, err
-}
-
-const latestTeamNotes = `-- name: LatestTeamNotes :many
-SELECT DISTINCT ON (fix_record_id) fix_record_id, team_note FROM fix_reviews
-WHERE fix_record_id = ANY($1::uuid[]) ORDER BY fix_record_id, fix_version DESC
-`
-
-type LatestTeamNotesRow struct {
-	FixRecordID pgtype.UUID
-	TeamNote    string
-}
-
-func (q *Queries) LatestTeamNotes(ctx context.Context, ids []pgtype.UUID) ([]LatestTeamNotesRow, error) {
-	rows, err := q.db.Query(ctx, latestTeamNotes, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LatestTeamNotesRow
-	for rows.Next() {
-		var i LatestTeamNotesRow
-		if err := rows.Scan(&i.FixRecordID, &i.TeamNote); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listConfirmedFixes = `-- name: ListConfirmedFixes :many

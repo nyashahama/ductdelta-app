@@ -148,6 +148,15 @@ date again on Copy. If the plan changed or cannot be verified, leave the
 clipboard and any form edits intact. Offer a way to review the saved plan
 before a new copy attempt.
 
+For a completed visit, read the report again on Copy. On each read,
+`current_for_job` is true only for the latest report on a closed job
+with the same unit. A reopening can change this flag without changing
+the report version. A saved receipt reflects the original response.
+Do not use an old receipt to confirm that the job is still closed.
+Show earlier reports as history. Keep their internal notes available
+and withhold the customer update. A changed report or lost access
+must leave the clipboard untouched.
+
 When closing a job without diagnosis, a phone sends `expected_asset_id`
 and `expected_fix_count`. Count the confirmed reports on that job, including
 zero. After recognizing retries, check the count under the job lock. If the

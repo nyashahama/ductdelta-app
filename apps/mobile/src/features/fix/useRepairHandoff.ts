@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { getFixRecord } from '@/api/endpoints';
 import { ContractError } from '@/api/errors';
-import type { FixRecord } from '@/api/schemas';
+import type { FixRecord, JobDetail } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import { useData } from '@/offline/DataProvider';
 import { useAppActive } from '@/offline/appState';
@@ -32,7 +32,18 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), [active, focused, online, fix]);
 
-  async function verify(external?: AbortSignal) {
+  useEffect(() => {
+    if (!active || !focused || !online || fix?.current_for_job !== false || fix._offline) return;
+    // The job can still be mounted behind the receipt, showing the old
+    // close-out until the next refresh. Leave a later report alone.
+    const key = ['job', fix.job_id];
+    const job = client.getQueryData<JobDetail>(key);
+    if (job?.status !== 'closed' || job.fix_record_id !== fix.id) return;
+    void client.invalidateQueries({ queryKey: key, exact: true });
+    void client.invalidateQueries({ queryKey: ['jobs'] });
+  }, [active, client, fix, focused, online]);
+
+  async function check(customer: boolean, external?: AbortSignal) {
     if (!fix || !online || !focused || !active || pending.current || external?.aborted) return false;
     const key = ['fix-record', fix.id] as const;
     const before = client.getQueryState<FixRecord>(key);
@@ -60,8 +71,16 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
         setNotice(unavailable);
         return false;
       }
-      if (fresh.version === fix.version && serviceSummary(fresh) === serviceSummary(fix) &&
-          customerRepair(fresh) === customerRepair(fix)) return true;
+      // Reopening the job can retire this report without changing its version.
+      if (customer && !fresh.current_for_job) {
+        client.setQueryData(key, fresh);
+        setNotice(fresh.current_for_job === false
+          ? 'Nothing copied. This is an earlier visit.'
+          : unavailable);
+        return false;
+      }
+      if (fresh.version === fix.version && fresh.current_for_job === fix.current_for_job &&
+          serviceSummary(fresh) === serviceSummary(fix) && customerRepair(fresh) === customerRepair(fix)) return true;
       client.setQueryData(key, fresh);
       setNotice(changed);
       return false;
@@ -75,11 +94,15 @@ export function useRepairHandoff(fix?: Cached<FixRecord> | null) {
     }
   }
 
+  function verify(signal?: AbortSignal) {
+    return check(true, signal);
+  }
+
   async function copy(summary: string) {
     // An unsent close-out has no server report. Its internal summary is
     // available offline, but it can never authorize a customer message.
     if (!active || !focused || pending.current) return;
-    if (fix && online && !await verify()) return;
+    if (fix && online && !await check(false)) return;
     setNotice('');
     await handoff.copy(summary);
   }

@@ -1482,6 +1482,13 @@ def review_reopened_report(page, context, dispatcher):
     assert "unable to verify service" in update and "Secured bracket on return visit" in update
     assert "Site shut" not in update and "working when we checked" not in update
     shot(page, "20fc-return-visit")
+    page.goto(f"{base}/fix/{first_id}")
+    expect(page.get_by_text("Earlier visit", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_test_id("copy-fsm")).to_be_enabled()
+    expect(page.get_by_text("Secured cover", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Copy customer update", exact=True)).to_have_count(0)
+    assert page.evaluate("navigator.clipboard.readText()") == update
+    shot(page, "20fc-prior-visit")
 
 
 def review_immediate_refusal(page, token, job, replacement):

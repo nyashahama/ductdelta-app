@@ -134,7 +134,11 @@ templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, r
 		<a href={ templ.SafeURL("/app/sessions/" + fix.SessionID.String()) }>View diagnosis transcript</a>
 	}
 	<div data-report={ fix.ID.String() } data-version={ strconv.Itoa(fix.Version) } data-job={ fix.JobID.String() } data-unit={ fix.AssetID.String() }>
-		@customerUpdate(fix.CustomerUpdate())
+		if fix.CurrentForJob {
+			@customerUpdate(fix.CustomerUpdate())
+		} else {
+			<p><strong>Earlier visit.</strong> Open the job to check the current work before updating the customer.</p>
+		}
 		<h2>Service notes</h2>
 		<pre id="fsm-summary">{ fix.FSMSummary }</pre>
 		<button type="button" data-copy="#fsm-summary">Copy notes</button>

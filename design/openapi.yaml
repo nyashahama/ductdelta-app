@@ -2428,11 +2428,14 @@ components:
         parts_used: { type: array, items: { $ref: '#/components/schemas/PartUsed' } }
     FixRecord:
       type: object
-      required: [id, job_id, asset_id, symptom, root_cause, action, fsm_summary, confirmed_by,
+      required: [id, job_id, current_for_job, asset_id, symptom, root_cause, action, fsm_summary, confirmed_by,
                  confirmed_at, editable_until, outcome, version, parts_used, refrigerant]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         job_id: { $ref: '#/components/schemas/Id' }
+        current_for_job:
+          type: boolean
+          description: True for the latest report on a closed job with this unit. Recheck on GET before sharing a customer update.
         session_id: { $ref: '#/components/schemas/NullableId' }
         asset_id: { $ref: '#/components/schemas/Id' }
         symptom: { type: string }

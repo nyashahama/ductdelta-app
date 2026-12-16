@@ -567,6 +567,13 @@ def reopen(dispatcher, job, fix):
     assert not current["fix_id"] and not current["action"] and not current["visit_result"] and not current["service_result"], current
     record = dispatcher.request.get(base + "/v1/fix-records/" + fix)
     assert record.ok and record.json()["outcome"] == "callback", record.status
+    assert record.json()["current_for_job"] is False
+    dispatcher.goto(base + "/admin/fixes/" + fix)
+    expect(dispatcher.get_by_text("Earlier visit.", exact=True)).to_be_visible()
+    expect(dispatcher.locator("#customer-summary")).to_have_count(0)
+    expect(dispatcher.get_by_role("button", name="Copy customer update")).to_have_count(0)
+    expect(dispatcher.locator("#fsm-summary")).to_contain_text("Refitted the display cable")
+    capture(dispatcher, "reopened-history")
     print("Same-fault reopening retained the prior report as a callback", flush=True)
     return record.json()
 

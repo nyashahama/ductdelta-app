@@ -155,6 +155,7 @@ export default function FixRecordScreen() {
         </>
       }>
         {fix._offline ? <Banner tone="info" icon="cloud-off-outline">{commonText.showSaved(relativeTimeInSentence(fix._offline.savedAt))}</Banner> : null}
+        {fix.current_for_job === false ? <Banner tone="info" title={repairText.earlierVisit}>{repairText.checkJob}</Banner> : null}
         <View style={styles.head}>
           <Tag label={outcome.label} tone={fix.outcome === 'callback' ? 'unverified' : outcome.tone} icon={outcome.icon} />
           <Text variant="kicker" tone="action">{calendarDate(fix.confirmed_at)}</Text>
@@ -180,7 +181,9 @@ export default function FixRecordScreen() {
             permitted={equipment?.history.find(item => item.job_id === fix.job_id)?.can_open_job} />
         ) : null}
         {online && !record.isFetching && !record.isRefetchError && !fix._offline && canEdit ? <ListRow icon="pencil-outline" title={repairText.edit} onPress={() => router.push({ pathname: '/fix/[id]', params: { id, view: 'edit' } })} /> : null}
-        {!record.isFetching && !record.isRefetchError && !fix._offline ? <CustomerUpdate text={customerRepair(fix)} verify={handoff.verify} /> : null}
+        {online && fix.current_for_job && !record.isFetching && !record.isRefetchError && !fix._offline ? (
+          <CustomerUpdate text={customerRepair(fix)} verify={handoff.verify} />
+        ) : null}
         <SectionHeader title={repairText.serviceSummary} />
         <Text variant="callout" selectable>{summary}</Text>
       </Screen>

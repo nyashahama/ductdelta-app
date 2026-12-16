@@ -26,6 +26,7 @@ jest.mock('@/ui/TopBar', () => ({}));
 jest.mock('@/ui/AppModal', () => ({}));
 
 const saved: FixRecord = {
+  current_for_job: true,
   id: 'report', job_id: 'job', asset_id: 'unit', symptom: 'Noise', root_cause: 'Loose mount', action: 'Replaced mount',
   parts_used: [], refrigerant: [], confirmed_by: 'me', version: 2, fsm_summary: 'Replaced mount', outcome: 'pending',
   confirmed_at: '2026-11-02T11:00:00Z', editable_until: '2026-11-03T11:00:00Z',
@@ -115,6 +116,46 @@ it('checks the displayed text even if a correction kept the version', async () =
   mockGet.mockResolvedValueOnce({ ...corrected, version: saved.version, fsm_summary: saved.fsm_summary });
   await act(async () => { expect(await result.current.verify()).toBe(false); });
   expect(client.getQueryData(key)).toMatchObject({ service_result: 'unverified' });
+});
+
+it('withdraws a customer update on reopening even when no report fields changed', async () => {
+  const { result, client, rerender } = await openReport();
+  const historical = { ...saved, current_for_job: false };
+  mockGet.mockResolvedValue(historical);
+  await act(async () => { expect(await result.current.verify()).toBe(false); });
+  expect(client.getQueryData(key)).toEqual(historical);
+  expect(await mockCache.getDoc('fix:report')).toMatchObject(historical);
+  expect(result.current.notice).toContain('Nothing copied');
+  await rerender({});
+  await act(async () => { expect(await result.current.verify()).toBe(false); });
+  await act(() => result.current.copy(saved.fsm_summary));
+  expect(mockCopy).toHaveBeenCalledTimes(1);
+  expect(mockCopy).toHaveBeenCalledWith(saved.fsm_summary, { android: { isSensitive: true } });
+});
+
+it('needs positive confirmation from the server before offering customer text', async () => {
+  const { result } = await openReport();
+  mockGet.mockResolvedValue({ ...saved, current_for_job: undefined });
+  await act(async () => { expect(await result.current.verify()).toBe(false); });
+  expect(result.current.notice).toContain('Nothing copied');
+});
+
+it('refreshes the job behind a retired receipt without expiring a later visit', async () => {
+  const { client, rerender } = await openReport();
+  const job = ['job', saved.job_id];
+  const list = ['jobs', 'me'];
+  client.setQueryData(job, { status: 'closed', fix_record_id: saved.id });
+  client.setQueryData(list, { pages: [] });
+  client.setQueryData(key, { ...saved, current_for_job: false });
+  await rerender({});
+  expect(client.getQueryState(job)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+  client.setQueryData(job, { status: 'closed', fix_record_id: 'second' });
+  client.setQueryData(list, { pages: [] });
+  client.setQueryData(key, { ...saved, current_for_job: false, version: 3 });
+  await rerender({});
+  expect(client.getQueryState(job)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(list)?.isInvalidated).toBe(false);
 });
 
 it('keeps a newer receipt if the check returns late', async () => {

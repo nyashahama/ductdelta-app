@@ -58,10 +58,16 @@ async function checkReport(panel, status) {
     if (!response.ok) throw new Error('Report unavailable')
     const fix = await response.json()
     if (controller.signal.aborted || !panel.isConnected) throw new Error('Check cancelled')
-    if (fix.id === report && fix.job_id === job && fix.asset_id === unit &&
+    const showingUpdate = !!panel.querySelector('#customer-summary')
+    if (fix.id === report && fix.job_id === job && fix.asset_id === unit && fix.current_for_job === showingUpdate &&
         fix.version === Number(version) && fix.fsm_summary === panel.querySelector('#fsm-summary').textContent) return true
     for (const item of panel.querySelectorAll('h2, pre, [data-copy], p:not([data-copy-status])')) item.hidden = true
-    status.textContent = 'Nothing copied. The report changed. Review it in a new tab before sharing.'
+    if (showingUpdate && fix.current_for_job === false) {
+      status.textContent = 'Nothing copied. This report is from an earlier visit. Open the job to check the current work.'
+      review.textContent = 'Read earlier report'
+    } else {
+      status.textContent = 'Nothing copied. The report changed. Review it in a new tab before sharing.'
+    }
     review.hidden = false
   } catch {
     status.textContent = 'Nothing copied. Couldn’t check the report. Try again before sharing.'

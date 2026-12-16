@@ -53,6 +53,7 @@ type RepairConflict struct {
 type ConfirmedFix struct {
 	FixInput
 	JobID          JobID          `json:"job_id"`
+	CurrentForJob  bool           `json:"current_for_job"`
 	SessionID      *SessionID     `json:"session_id"`
 	AssetID        AssetID        `json:"asset_id"`
 	FSMSummary     string         `json:"fsm_summary"`

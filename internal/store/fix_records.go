@@ -95,13 +95,13 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 	for _, asset := range assetRows {
 		assets[asset.ID.Bytes] = asset
 	}
-	latest, err := q.LatestTeamNotes(ctx, ids)
+	contexts, err := q.FixReportContext(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	teamNotes := make(map[[16]byte]string, len(latest))
-	for _, note := range latest {
-		teamNotes[note.FixRecordID.Bytes] = note.TeamNote
+	byID := make(map[[16]byte]db.FixReportContextRow, len(contexts))
+	for _, item := range contexts {
+		byID[item.ID.Bytes] = item
 	}
 	units, err := q.FixUnitSystem(ctx, rows[0].TenantID)
 	if err != nil {
@@ -132,8 +132,10 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 			ReviewedBy: fieldID[domain.UserID](row.ReviewedBy), ReviewedAt: nullableFieldTime(row.ReviewedAt),
 			Outcome: domain.Outcome(row.Outcome), Version: int(row.Version), Callbacks: []domain.FixCallback{},
 		}
+		report := byID[row.ID.Bytes]
+		fix.CurrentForJob = report.CurrentForJob
 		if fix.ReviewedAt != nil {
-			fix.TeamNote = teamNotes[row.ID.Bytes]
+			fix.TeamNote = report.TeamNote
 		}
 		if err := json.Unmarshal(row.BrainTopCauses, &fix.BrainTopCauses); err != nil {
 			return nil, err

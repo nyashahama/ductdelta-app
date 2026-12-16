@@ -93,6 +93,15 @@ FROM callbacks WHERE fix_record_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY fix_rec
 -- name: FixAssetSummaries :many
 SELECT id, manufacturer_text, model_text, serial FROM assets WHERE id = ANY(sqlc.arg(ids)::uuid[]);
 
--- name: LatestTeamNotes :many
-SELECT DISTINCT ON (fix_record_id) fix_record_id, team_note FROM fix_reviews
-WHERE fix_record_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY fix_record_id, fix_version DESC;
+-- name: FixReportContext :many
+-- A reopening need not edit the report. Compare with all reports on the
+-- closed job, including those outside this page or review filter.
+SELECT f.id,
+       COALESCE((SELECT r.team_note FROM fix_reviews r
+                 WHERE r.fix_record_id = f.id ORDER BY r.fix_version DESC LIMIT 1), '')::text AS team_note,
+       (j.status = 'closed' AND j.asset_id IS NOT DISTINCT FROM f.asset_id
+        AND f.id = (SELECT other.id FROM fix_records other
+                    WHERE other.tenant_id = f.tenant_id AND other.job_id = f.job_id
+                    ORDER BY other.confirmed_at DESC, other.id DESC LIMIT 1))::boolean AS current_for_job
+FROM fix_records f JOIN jobs j ON j.tenant_id = f.tenant_id AND j.id = f.job_id
+WHERE f.id = ANY(sqlc.arg(ids)::uuid[]);

@@ -336,6 +336,7 @@ export const RepairConflictSchema = z.object({
 
 export const ServiceResultSchema = z.enum(['restored', 'unverified']);
 export const FixRecordSchema = z.object({
+  current_for_job: z.boolean().optional(),
   service_result: ServiceResultSchema.optional(),
   id,
   job_id: id,
