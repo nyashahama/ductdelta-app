@@ -10,20 +10,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/nyashahama/ductdelta-app/internal/app"
+	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/jobs"
 	"github.com/nyashahama/ductdelta-app/internal/library"
 	"github.com/nyashahama/ductdelta-app/internal/llm"
 	"github.com/nyashahama/ductdelta-app/internal/providers/blob"
 	"github.com/nyashahama/ductdelta-app/internal/providers/embed"
 	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/store/browserseed"
 	"github.com/riverqueue/river"
 )
 
 // Run only the data and library queues. Login codes stay in the disposable cluster.
 // File uploads and rejected-row reports use the same local object store.
-func startOfficeFixture(t *testing.T, dsn, origin, tenant, asset string) {
+func startOfficeFixture(t *testing.T, dsn, origin string, tenant domain.TenantID, asset string) {
 	t.Helper()
 	ctx := t.Context()
 	workers := river.NewWorkers()
@@ -32,13 +33,7 @@ func startOfficeFixture(t *testing.T, dsn, origin, tenant, asset string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := store.WithTenantTx(ctx, pool, tenant, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO users(tenant_id,name,email,role) VALUES(current_tenant(), 'Morgan Jacobs','morgan@example.test','lead')`); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `UPDATE assets SET external_ref='AR-48-FIELD' WHERE id=$1`, asset)
-		return err
-	}); err != nil {
+	if err := browserseed.Office(ctx, pool, tenant, asset); err != nil {
 		t.Fatal(err)
 	}
 	files, err := blob.NewS3(blob.S3Config{Endpoint: origin, Bucket: "fixture", AccessKey: "fixture", SecretKey: "fixture"})

@@ -15,6 +15,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
 	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/store/browserseed"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
 )
 
@@ -49,22 +50,20 @@ func TestWorkspaceAccessibility(t *testing.T) {
 	// speed with production rate limits enabled for each account.
 	var accounts []map[string]string
 	for _, email := range []string{"mobile@example.test", "desktop@example.test"} {
-		if _, err := store.ProvisionTenant(ctx, pg.OwnerDSN, store.TenantSetup{Name: "Browser fixture", AdminName: "Synthetic operator", AdminEmail: email, TimeZone: "UTC", Units: "metric", Budget: "10"}); err != nil {
+		tenant, err := store.ProvisionTenant(ctx, pg.OwnerDSN, store.TenantSetup{Name: "Browser fixture", AdminName: "Synthetic operator", AdminEmail: email, TimeZone: "UTC", Units: "metric", Budget: "10"})
+		if err != nil {
 			t.Fatal(err)
 		}
 		techEmail := "tech-" + email
-		if _, err := owner.Exec(ctx, `INSERT INTO users(id,tenant_id,email,name,role)
-			SELECT uuidv7(),tenant_id,'tech-'||email,'Avery','tech' FROM users WHERE email=$1
-			UNION ALL SELECT uuidv7(),tenant_id,'other-'||email,'Jordan','tech' FROM users WHERE email=$1
-			UNION ALL SELECT uuidv7(),tenant_id,'lead-'||email,'Lead','lead' FROM users WHERE email=$1`, email); err != nil {
+		if err := browserseed.Workspace(ctx, pool, tenant, email); err != nil {
 			t.Fatal(err)
 		}
 		getCode := func(email string) string {
 			if err := identity.RequestCode(ctx, email, app.RequestMeta{}); err != nil {
 				t.Fatal(err)
 			}
-			var sealed string
-			if err := owner.QueryRow(ctx, "SELECT args->'vars'->>'SealedCode' FROM river.river_job WHERE kind='send_email' AND args->>'template'='sign_in_code' AND args->>'to'=$1", email).Scan(&sealed); err != nil {
+			sealed, err := browserseed.SealedCode(ctx, owner, email)
+			if err != nil {
 				t.Fatal(err)
 			}
 			code, err := auth.OpenCode(secret, sealed)
@@ -78,19 +77,6 @@ func TestWorkspaceAccessibility(t *testing.T) {
 			"tech": techEmail, "techCode": getCode(techEmail),
 			"lead": "lead-" + email, "leadCode": getCode("lead-" + email),
 		})
-	}
-	if _, err := owner.Exec(ctx, `WITH fixture_site AS (
-		INSERT INTO sites (id,tenant_id,name) SELECT uuidv7(),id,'Synthetic shop' FROM tenants RETURNING id,tenant_id
-	) INSERT INTO assets (id,tenant_id,site_id,manufacturer_text,model_text)
-	  SELECT uuidv7(),tenant_id,id,'Fixture','Bench' FROM fixture_site`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.Exec(ctx, `WITH sample AS (
-		SELECT uuidv7() AS id, tenant_id, id AS user_id FROM users WHERE role='admin'
-	) INSERT INTO exports(id,tenant_id,requested_by,status,archive_key,archive_sha256,expires_at)
-	  SELECT id,tenant_id,user_id,'ready','t/'||tenant_id||'/exports/'||id||'.tar.gz',
-	    sha256('Synthetic browser archive'::bytea),now()+interval '7 days' FROM sample`); err != nil {
-		t.Fatal(err)
 	}
 	credentials, err := json.Marshal(accounts)
 	if err != nil {

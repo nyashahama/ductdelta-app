@@ -34,6 +34,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/providers/embed"
 	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/store/browserseed"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
 )
 
@@ -133,10 +134,7 @@ func runMobileFixture(t *testing.T, script string) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /__e2e/code", func(w http.ResponseWriter, r *http.Request) {
-		var sealed string
-		err := owner.QueryRow(r.Context(), `SELECT args->'vars'->>'SealedCode' FROM river.river_job
-			WHERE kind='send_email' AND args->>'template'='sign_in_code' AND args->>'to'=$1 ORDER BY id DESC LIMIT 1`,
-			r.URL.Query().Get("email")).Scan(&sealed)
+		sealed, err := browserseed.SealedCode(r.Context(), owner, r.URL.Query().Get("email"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
@@ -156,7 +154,7 @@ func runMobileFixture(t *testing.T, script string) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		startOfficeFixture(t, pg.AppDSN, front.URL, tenant.String(), day.Asset)
+		startOfficeFixture(t, pg.AppDSN, front.URL, tenant, day.Asset)
 	}
 
 	input, err := json.Marshal(day)
