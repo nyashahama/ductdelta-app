@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
 import { JobSchema } from '@/api/schemas';
-import { ownsData, type LocalStore } from '@/offline/database';
-import { draftPrefix } from '@/offline/workOwner';
+import { ownedDraft } from '@/offline/ownedDraft';
 
 export const results = {
   awaiting_part: 'Waiting for a part', awaiting_approval: 'Waiting for approval',
@@ -39,26 +38,4 @@ export function initialPlan(job: PlanState['job'], current?: PlanState['pending'
   };
 }
 
-const planKey = (user: string, id: string) => `${draftPrefix(user)}follow-up:${id}`;
-
-export function readPlan(store: LocalStore, user: string, id: string) {
-  return store.write(async db => {
-    if (!await ownsData(db, user)) return null;
-    const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [planKey(user, id)]);
-    return row ? savedPlan.parse(JSON.parse(row.value)) : null;
-  });
-}
-
-export function savePlan(store: LocalStore, user: string, id: string, draft: PlanDraft) {
-  return store.write(async db => {
-    if (!await ownsData(db, user)) throw new Error('Account changed');
-    await db.runAsync('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [planKey(user, id), JSON.stringify(draft)]);
-  });
-}
-
-export function deletePlan(store: LocalStore, user: string, id: string, draft: PlanDraft) {
-  return store.write(async db => {
-    if (!await ownsData(db, user)) throw new Error('Account changed');
-    await db.runAsync('DELETE FROM sync_meta WHERE key = ? AND value = ?', [planKey(user, id), JSON.stringify(draft)]);
-  });
-}
+export const { read: readPlan, save: savePlan, remove: deletePlan } = ownedDraft(savedPlan, 'follow-up');
