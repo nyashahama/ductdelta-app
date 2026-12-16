@@ -134,7 +134,9 @@ ductdelta-export-<export_id>/
 │   ├── job_follow_ups.ndjson
 │   ├── sessions.ndjson
 │   ├── session_events.ndjson
+│   ├── lead_requests.ndjson
 │   ├── fix_records.ndjson
+│   ├── fix_reviews.ndjson      private evidence, team notes and reported minutes
 │   ├── parts_used.ndjson
 │   ├── refrigerant_log.ndjson
 │   ├── callbacks.ndjson

@@ -111,6 +111,17 @@ func (f *Field) ReviewFix(ctx context.Context, actor auth.Principal, input domai
 			if err != nil {
 				return domain.ConfirmedFix{}, err
 			}
+			teamNote := before.TeamNote
+			if input.TeamNote != nil {
+				teamNote = *input.TeamNote
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO fix_reviews
+				(tenant_id,fix_record_id,fix_version,reviewed_by,decision,note,team_note,minutes)
+				VALUES($1,$2,$3,$4,nullif($5,''),$6,$7,$8)`,
+				row.TenantID, row.ID, updated.Version, params.Reviewer, input.OutcomeOverride, input.Note, teamNote, input.Minutes); err != nil {
+				return domain.ConfirmedFix{}, err
+			}
+			detail["fix_version"] = updated.Version
 			if err := recordIdentityAudit(ctx, tx, actor.TenantID, actor.UserID, "fix_reviewed", "fix_record", row.ID, requestID, detail); err != nil {
 				return domain.ConfirmedFix{}, err
 			}
@@ -166,4 +177,26 @@ func authorizeFixMutation(actor auth.Principal, row db.FixRecord, leadOnly bool)
 	return auth.Require(actor, auth.EditOwnFix, auth.Resource{
 		TenantID: domain.TenantID(row.TenantID.Bytes), OwnerID: domain.UserID(row.ConfirmedBy.Bytes),
 	})
+}
+
+func (f *Field) ReviewHistory(ctx context.Context, actor auth.Principal, id domain.FixRecordID) ([]domain.ReviewEntry, error) {
+	if !canReviewFix(actor) {
+		return nil, domain.ErrForbidden
+	}
+	var history []domain.ReviewEntry
+	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT r.fix_version,u.name,r.reviewed_at,coalesce(r.decision,''),r.note,r.team_note,r.minutes
+			FROM fix_reviews r JOIN users u ON u.id=r.reviewed_by
+			WHERE r.fix_record_id=$1 ORDER BY r.fix_version DESC LIMIT 50`, pgUUID(id))
+		if err != nil {
+			return err
+		}
+		history, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.ReviewEntry, error) {
+			var item domain.ReviewEntry
+			err := row.Scan(&item.Version, &item.Reviewer, &item.At, &item.Decision, &item.Note, &item.TeamNote, &item.Minutes)
+			return item, err
+		})
+		return err
+	})
+	return history, err
 }

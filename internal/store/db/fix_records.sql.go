@@ -231,6 +231,36 @@ func (q *Queries) LatestFieldSessionStatus(ctx context.Context, jobID pgtype.UUI
 	return status, err
 }
 
+const latestTeamNotes = `-- name: LatestTeamNotes :many
+SELECT DISTINCT ON (fix_record_id) fix_record_id, team_note FROM fix_reviews
+WHERE fix_record_id = ANY($1::uuid[]) ORDER BY fix_record_id, fix_version DESC
+`
+
+type LatestTeamNotesRow struct {
+	FixRecordID pgtype.UUID
+	TeamNote    string
+}
+
+func (q *Queries) LatestTeamNotes(ctx context.Context, ids []pgtype.UUID) ([]LatestTeamNotesRow, error) {
+	rows, err := q.db.Query(ctx, latestTeamNotes, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LatestTeamNotesRow
+	for rows.Next() {
+		var i LatestTeamNotesRow
+		if err := rows.Scan(&i.FixRecordID, &i.TeamNote); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConfirmedFixes = `-- name: ListConfirmedFixes :many
 SELECT id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action, notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, reviewed_by, reviewed_at, outcome, outcome_source, outcome_checked_at, created_at, updated_at, version, create_fingerprint, outcome_recheck_at FROM fix_records
 WHERE ($1::uuid IS NULL OR id < $1)

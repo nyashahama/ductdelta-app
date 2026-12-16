@@ -86,3 +86,7 @@ FROM callbacks WHERE fix_record_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY fix_rec
 
 -- name: FixAssetSummaries :many
 SELECT id, manufacturer_text, model_text, serial FROM assets WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: LatestTeamNotes :many
+SELECT DISTINCT ON (fix_record_id) fix_record_id, team_note FROM fix_reviews
+WHERE fix_record_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY fix_record_id, fix_version DESC;

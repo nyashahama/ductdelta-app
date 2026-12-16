@@ -196,6 +196,18 @@ type FixRecord struct {
 	OutcomeRecheckAt        pgtype.Timestamptz
 }
 
+type FixReview struct {
+	TenantID    pgtype.UUID
+	FixRecordID pgtype.UUID
+	FixVersion  int32
+	ReviewedBy  pgtype.UUID
+	ReviewedAt  pgtype.Timestamptz
+	Decision    pgtype.Text
+	Note        string
+	TeamNote    string
+	Minutes     pgtype.Int4
+}
+
 type IdempotencyKey struct {
 	TenantID    pgtype.UUID
 	Key         pgtype.UUID

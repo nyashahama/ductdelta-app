@@ -58,6 +58,7 @@ type ConfirmedFix struct {
 	EditableUntil  time.Time      `json:"editable_until"`
 	ReviewedBy     *UserID        `json:"reviewed_by"`
 	ReviewedAt     *time.Time     `json:"reviewed_at"`
+	TeamNote       string         `json:"team_note,omitempty"`
 	Outcome        Outcome        `json:"outcome"`
 	OutcomeSource  *OutcomeSource `json:"outcome_source"`
 	Callbacks      []FixCallback  `json:"callbacks"`
@@ -101,4 +102,18 @@ type FixReview struct {
 	Key             IdempotencyKey
 	OutcomeOverride Outcome
 	Note            string
+	TeamNote        *string `json:",omitempty"`
+	Minutes         *int    `json:",omitempty"`
+}
+
+// ReviewEntry includes the private basis for the decision. It is never
+// embedded in a service report or returned to technicians.
+type ReviewEntry struct {
+	Version  int
+	Reviewer string
+	At       time.Time
+	Decision Outcome
+	Note     string
+	TeamNote string
+	Minutes  *int
 }

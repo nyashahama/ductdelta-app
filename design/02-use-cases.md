@@ -122,7 +122,7 @@ Example: given a tech is offline on a roof, when they record 3 readings and a ph
 |---|---|
 | Actor | Lead |
 | Inputs | Fix record; edits to cause, action, parts; review decision; outcome override (R1) |
-| Rules | Edits are versioned (conflicting edit → 412, both versions shown); every change is audited; an outcome override is never replaced by the automatic labeller |
+| Rules | Edits are versioned (conflicting edit → 412, both versions shown). Every change is audited. An outcome override requires evidence in a private note. The automatic labeller never replaces a lead decision. Record each review once with optional whole minutes. Keep the latest team note visible on the repair to authorized staff. Neither note belongs in service or customer copy. |
 | Result | Record marked *reviewed*; the session transcript with cards and citations is viewable alongside |
 
 Examples

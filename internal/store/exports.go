@@ -30,6 +30,7 @@ var exportTableQueries = []struct{ name, query string }{
 	{"session_events", `SELECT to_jsonb(t) FROM session_events t ORDER BY session_id,seq`},
 	{"lead_requests", `SELECT to_jsonb(t) FROM lead_requests t ORDER BY session_id,requested_at,id`},
 	{"fix_records", `SELECT to_jsonb(t)-'create_fingerprint' FROM fix_records t ORDER BY id`},
+	{"fix_reviews", `SELECT to_jsonb(t) FROM fix_reviews t ORDER BY fix_record_id,fix_version`},
 	{"parts_used", `SELECT to_jsonb(t) FROM parts_used t ORDER BY id`},
 	{"refrigerant_log", `SELECT to_jsonb(t) FROM refrigerant_log t ORDER BY id`},
 	{"callbacks", `SELECT to_jsonb(t) FROM callbacks t ORDER BY id`},

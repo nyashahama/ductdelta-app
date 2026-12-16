@@ -95,6 +95,14 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 	for _, asset := range assetRows {
 		assets[asset.ID.Bytes] = asset
 	}
+	latest, err := q.LatestTeamNotes(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	teamNotes := make(map[[16]byte]string, len(latest))
+	for _, note := range latest {
+		teamNotes[note.FixRecordID.Bytes] = note.TeamNote
+	}
 	units, err := q.FixUnitSystem(ctx, rows[0].TenantID)
 	if err != nil {
 		return nil, err
@@ -121,7 +129,8 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 			JobID: domain.JobID(row.JobID.Bytes), SessionID: fieldID[domain.SessionID](row.SessionID), AssetID: domain.AssetID(row.AssetID.Bytes),
 			ConfirmedBy: domain.UserID(row.ConfirmedBy.Bytes), ConfirmedAt: row.ConfirmedAt.Time.UTC(), EditableUntil: row.EditableUntil.Time.UTC(),
 			ReviewedBy: fieldID[domain.UserID](row.ReviewedBy), ReviewedAt: nullableFieldTime(row.ReviewedAt),
-			Outcome: domain.Outcome(row.Outcome), Version: int(row.Version), Callbacks: []domain.FixCallback{},
+			TeamNote: teamNotes[row.ID.Bytes],
+			Outcome:  domain.Outcome(row.Outcome), Version: int(row.Version), Callbacks: []domain.FixCallback{},
 		}
 		if err := json.Unmarshal(row.BrainTopCauses, &fix.BrainTopCauses); err != nil {
 			return nil, err

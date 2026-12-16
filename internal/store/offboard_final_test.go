@@ -61,6 +61,16 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 	runSQL(t, ctx, owner, `INSERT INTO sessions(id,tenant_id,job_id,started_by) VALUES($1,$2,$3,$4)`, visit, key, workOrder, user)
 	runSQL(t, ctx, owner, `INSERT INTO lead_requests(id,tenant_id,session_id,requested_by,recipient_id,question)
     VALUES(uuidv7(),$1,$2,$3,$4,'Confirm reading')`, key, visit, user, lead)
+	runSQL(t, ctx, owner, `WITH s AS (
+	 INSERT INTO sites(id,tenant_id,name) VALUES (uuidv7(),$1,'Synthetic') RETURNING id
+	), a AS (
+	 INSERT INTO assets(id,tenant_id,site_id,manufacturer_text,model_text) SELECT uuidv7(),$1,id,'Synthetic','Bench' FROM s RETURNING id
+	), f AS (
+	 INSERT INTO fix_records(id,tenant_id,job_id,asset_id,symptom,root_cause,action,confirmed_by,editable_until)
+	 SELECT uuidv7(),$1,$2,id,'Noise','Mount','Secured',$3,now() FROM a RETURNING id
+	)
+	INSERT INTO fix_reviews(tenant_id,fix_record_id,fix_version,reviewed_by,note,team_note,minutes)
+	 SELECT $1,id,1,$4,'Private evidence','Thanks',7 FROM f`, key, workOrder, user, lead)
 	upload := "t/" + key + "/uploads/" + uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by) VALUES ($1,$2,'photo','image/png',10,$3)`, upload, key, user)
 	purger.tenant = ""

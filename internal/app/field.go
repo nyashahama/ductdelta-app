@@ -25,6 +25,7 @@ type FieldRepository interface {
 	ReviewQueue(context.Context, auth.Principal, domain.ReviewFilter) ([]domain.ReviewItem, error)
 	EditFix(context.Context, auth.Principal, domain.FixEdit, string) (domain.ConfirmedFix, error)
 	ReviewFix(context.Context, auth.Principal, domain.FixReview, string) (domain.ConfirmedFix, error)
+	ReviewHistory(context.Context, auth.Principal, domain.FixRecordID) ([]domain.ReviewEntry, error)
 	CreateSite(context.Context, auth.Principal, domain.SiteInput) (domain.SiteRecord, bool, error)
 	GetSite(context.Context, auth.Principal, domain.SiteID) (domain.SiteRecord, error)
 	ListSites(context.Context, auth.Principal, domain.SiteFilter) ([]domain.SiteRecord, error)

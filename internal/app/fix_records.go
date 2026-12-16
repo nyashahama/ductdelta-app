@@ -79,10 +79,20 @@ func (f *Field) ReviewFix(ctx context.Context, actor auth.Principal, input domai
 	}
 	fields := validateField(nil, "outcome_override", "Must be held, callback, or unknown.", input.OutcomeOverride == "" || validOutcome(input.OutcomeOverride, false))
 	fields = validateField(fields, "note", "Use at most 2,000 characters.", optionalFieldText(&input.Note, 2000))
+	fields = validateField(fields, "note", "Explain the evidence for this decision.", input.OutcomeOverride == "" || strings.TrimSpace(input.Note) != "")
+	fields = validateField(fields, "minutes", "Enter 0 to 1,440 whole minutes.", input.Minutes == nil || *input.Minutes >= 0 && *input.Minutes <= 1440)
+	fields = validateField(fields, "team_note", "Use at most 1,000 characters.", optionalFieldText(input.TeamNote, 1000))
 	if err := validate(fields); err != nil {
 		return domain.ConfirmedFix{}, err
 	}
 	return f.repo.ReviewFix(ctx, actor, input, requestID)
+}
+
+func (f *Field) ReviewHistory(ctx context.Context, actor auth.Principal, id domain.FixRecordID) ([]domain.ReviewEntry, error) {
+	if err := requireFieldLead(actor); err != nil {
+		return nil, err
+	}
+	return f.repo.ReviewHistory(ctx, actor, id)
 }
 
 func fixValues[T any](values *[]T) []T {
