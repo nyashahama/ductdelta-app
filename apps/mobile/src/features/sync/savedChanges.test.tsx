@@ -733,7 +733,7 @@ it.each([['visit', undefined], ['step', 7]] as const)('opens the %s photo from i
   await fireEvent.press(open);
   const preview = await screen.findByTestId('review-preview');
   expect(preview).toHaveProp('source', { uri: 'file:///pending/held.jpg' });
-  expect(mockVisitPhoto).toHaveBeenCalledWith('visit', 'shot', 'expired');
+  expect(mockVisitPhoto).toHaveBeenCalledWith('visit', 'shot', 'refused');
   await fireEvent.press(screen.getByRole('button', { name: 'Close photo' }));
   expect(screen.queryByTestId('review-preview')).toBeNull();
   mockVisitPhoto.mockResolvedValue(null);
@@ -1018,4 +1018,28 @@ it('warns and keeps sign-out available if the phone cannot clear its data', asyn
   await fireEvent.press(screen.getByTestId('confirm-sign-out'));
   expect(mockToast).toHaveBeenCalledWith(expect.any(String), 'warning');
   expect(screen.getByTestId('confirm-sign-out')).toBeEnabled();
+});
+
+it.each([undefined, 7])('shows evidence refused by the visit, with a retry only for an untargeted photo (step %s)', async step => {
+  mockVisitPhoto.mockResolvedValue('file:///pending/held.jpg');
+  mockOutbox.retry.mockResolvedValue(true);
+  const shot = {
+    ...visitShot, last_status_code: 409, last_error: 'invalid_transition: The diagnosis has moved on.',
+    body_json: JSON.stringify({ id: 'shot', kind: 'photo', payload: { v: 1, key: 't/a/uploads/old', for_card_seq: step } }),
+  };
+  mockRows.mockReturnValue({ rows: [shot], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  expect(screen.queryByText(/changed on the server/)).toBeNull();
+  expect(screen.getByText(/photo is still on this phone/i)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: step ? 'View step photo' : 'View visit photo' }));
+  expect(await screen.findByTestId('review-preview')).toHaveProp('source', { uri: 'file:///pending/held.jpg' });
+  expect(mockVisitPhoto).toHaveBeenCalledWith('visit', 'shot', 'refused');
+  expect(mockPhotoApi.readPhoto).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close photo' }));
+  if (step) {
+    expect(screen.queryByTestId('attention-retry')).toBeNull();
+  } else {
+    await fireEvent.press(screen.getByTestId('attention-retry'));
+    expect(mockOutbox.retry).toHaveBeenCalledWith('shot', undefined);
+  }
 });

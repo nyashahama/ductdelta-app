@@ -4,11 +4,11 @@ import { useSavedVisits } from '@/features/jobs/useSavedVisits';
 import { commonText } from '@/messages';
 import { refusedNameplate } from '@/offline/duplicateUnit';
 import { reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
-import { localRefPrefix, parseBody, type OutboxRow } from '@/offline/outbox';
+import { parseBody, type OutboxRow } from '@/offline/outbox';
 import { useWorkTime } from '@/ui/useWorkTime';
 import { distinctVisitTimes } from '@/ui/workTime';
 
-import { describeMutation, type MutationLabel } from './describeMutation';
+import { describeMutation, refusedPhoto, type MutationLabel } from './describeMutation';
 
 export type DisplayChange = {
   row: OutboxRow;
@@ -46,15 +46,6 @@ function useVisitNames(rows: OutboxRow[]) {
     names.set(session.id, names.has(session.id) ? undefined : label);
   }
   return names;
-}
-
-function expiredPhoto(row: OutboxRow): DisplayChange['photo'] {
-  if (row.status !== 'needs_attention' || row.last_status_code !== 404 ||
-      !row.last_error?.startsWith('upload_not_found:') || !visitEvent(row)) return;
-  const { kind, payload } = parseBody(row);
-  if (kind !== 'photo' || !payload || typeof payload !== 'object' ||
-      !('key' in payload) || typeof payload.key !== 'string' || !payload.key.startsWith(localRefPrefix)) return;
-  return 'for_card_seq' in payload && payload.for_card_seq ? 'step' : 'visit';
 }
 
 export function isNewJob(row: OutboxRow) {
@@ -99,5 +90,5 @@ export function useDisplayChanges(rows: OutboxRow[]): DisplayChange[] {
   const times = distinctVisitTimes(changes.flatMap(({ row, group }) =>
     counts.get(group) === 1 ? [] : [{ id: row.id, at: row.created_at, sequence: row.seq, group }]
   ), dateTime);
-  return changes.map(({ row, label, site, unit, heldSerial, nameplate }) => ({ row, label, site, unit, heldSerial, nameplate, photo: expiredPhoto(row), savedAt: times.get(row.id) }));
+  return changes.map(({ row, label, site, unit, heldSerial, nameplate }) => ({ row, label, site, unit, heldSerial, nameplate, photo: refusedPhoto(row), savedAt: times.get(row.id) }));
 }

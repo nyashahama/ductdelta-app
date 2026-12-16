@@ -169,7 +169,7 @@ it('reads a refused photo only for its own expired upload until retry', async ()
   const box = new Outbox(store, 'a');
   const key = 't/a/uploads/123';
   const localUri = 'pending/' + photo;
-  const read = () => box.visitPhoto('visit', 'shot', 'expired');
+  const read = () => box.visitPhoto('visit', 'shot', 'refused');
   await box.enqueue({
     id: 'shot', resourceId: 'visit', method: 'POST', path: '/v1/sessions/visit/events',
     body: { id: 'shot', kind: 'photo', payload: { v: 1, key } },
@@ -184,9 +184,9 @@ it('reads a refused photo only for its own expired upload until retry', async ()
   await box.needsAttention('shot', 404, { code: 'upload_not_found' }, 'Expired');
   expect(await box.visitPhoto('visit', 'shot')).toBeNull();
   expect(await read()).toBe(localUri);
-  expect(await box.visitPhoto('another', 'shot', 'expired')).toBeNull();
-  expect(await box.visitPhoto('visit', 'another', 'expired')).toBeNull();
-  expect(await new Outbox(store, 'b').visitPhoto('visit', 'shot', 'expired')).toBeNull();
+  expect(await box.visitPhoto('another', 'shot', 'refused')).toBeNull();
+  expect(await box.visitPhoto('visit', 'another', 'refused')).toBeNull();
+  expect(await new Outbox(store, 'b').visitPhoto('visit', 'shot', 'refused')).toBeNull();
   await cache.putMeta('owner_user_id', 'b');
   expect(await read()).toBeNull();
   await cache.putMeta('owner_user_id', 'a');
@@ -218,4 +218,34 @@ it('keeps the unsent visit photo readable only for its technician, event and vis
   await cache.putMeta('owner_user_id', 'a');
   await box.complete('shot');
   expect(await box.visitPhoto('visit', 'shot')).toBeNull();
+});
+
+it('keeps the exact uploaded photo through an invalid transition and retries under its original identity', async () => {
+  const store = await prepare(nodeDatabase());
+  const cache = new Cache(store, 'a');
+  await cache.putMeta('owner_user_id', 'a');
+  const box = new Outbox(store, 'a');
+  const key = 't/a/uploads/123';
+  const localUri = 'pending/' + photo;
+  await box.enqueue({
+    id: 'shot', resourceId: 'visit', method: 'POST', path: '/v1/sessions/visit/events',
+    body: { id: 'shot', kind: 'photo', payload: { v: 1, key } },
+    attachments: [{ localRef: 'local://' + photo, localUri, kind: 'photo', contentType: 'image/jpeg', bytes: 21, uploadedKey: key }],
+  });
+  await box.markSyncing(['shot']);
+  await box.needsAttention('shot', 409, { code: 'invalid_transition' }, 'Changed');
+  expect(await box.visitPhoto('visit', 'shot', 'refused')).toBe(localUri);
+  expect(await box.visitPhoto('visit', 'shot')).toBeNull();
+  expect(await box.visitPhoto('other', 'shot', 'refused')).toBeNull();
+  expect(await new Outbox(store, 'b').visitPhoto('visit', 'shot', 'refused')).toBeNull();
+  await cache.putMeta('owner_user_id', 'b');
+  expect(await box.visitPhoto('visit', 'shot', 'refused')).toBeNull();
+  await cache.putMeta('owner_user_id', 'a');
+  expect(await box.retry('shot')).toBe(true);
+  expect(await box.visitPhoto('visit', 'shot')).toBe(localUri);
+  expect(await box.visitPhoto('visit', 'shot', 'refused')).toBeNull();
+  expect(await box.attachments(['shot'])).toEqual([expect.objectContaining({ uploaded_key: key })]);
+  await box.markSyncing(['shot']);
+  await box.needsAttention('shot', 409, { code: 'idempotency_mismatch' }, 'Another upload');
+  expect(await box.visitPhoto('visit', 'shot', 'refused')).toBeNull();
 });

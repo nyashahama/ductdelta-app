@@ -555,6 +555,11 @@ stateDiagram-v2
      restored reference. Do not request a server preview for that event.
      Closing the photo returns to the same change. Keep **Try again**
      above the full details and wait for a connection to enable it.
+     If the server refused an uploaded photo with `409 invalid_transition`,
+     offer the same local review against the exact uploaded key. A standalone
+     visit photo can retry under its original ID and key while the visit is
+     open. Never retarget a step photo or retry a stale answer. Keep missing
+     visits, revoked access and identity mismatches out of this recovery.
      Show a retained nameplate beside the corrected unit details. Let
      the technician zoom it offline and return to the same change.
      Keep the retry next to the photo, above the full list of fields.

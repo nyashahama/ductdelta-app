@@ -160,7 +160,7 @@ export class Outbox {
 
   // Keep a photo readable through upload, until the visit acknowledges it.
   // Never trust a file path or storage key from the rendered event.
-  visitPhoto(sessionId: string, eventId: string, source: 'queued' | 'expired' = 'queued'): Promise<string | null> {
+  visitPhoto(sessionId: string, eventId: string, source: 'queued' | 'refused' = 'queued'): Promise<string | null> {
     return this.store.write(async db => {
       if (!await ownsData(db, this.userId)) return null;
       const row = await db.getFirstAsync<{ local_uri: string }>(
@@ -168,8 +168,9 @@ export class Outbox {
          WHERE m.user_id = ? AND m.resource_id = ? AND m.id = ? AND m.method = 'POST' AND m.path = ?
            AND a.kind = 'photo'
            AND ((? = 'queued' AND m.status IN ('pending', 'syncing'))
-             OR (? = 'expired' AND m.status = 'needs_attention' AND m.last_status_code = 404
-                 AND m.last_error GLOB 'upload_not_found:*' AND a.uploaded_key IS NULL))
+             OR (? = 'refused' AND m.status = 'needs_attention' AND (
+               (m.last_status_code = 404 AND m.last_error GLOB 'upload_not_found:*' AND a.uploaded_key IS NULL)
+               OR (m.last_status_code = 409 AND m.last_error GLOB 'invalid_transition:*' AND a.uploaded_key IS NOT NULL))))
            AND json_extract(m.body_json, '$.id') = m.id AND json_extract(m.body_json, '$.kind') = 'photo'
            AND json_extract(m.body_json, '$.payload.key') = coalesce(a.uploaded_key, a.local_ref)`,
         [this.owner, sessionId, eventId, `/v1/sessions/${sessionId}/events`, source, source],

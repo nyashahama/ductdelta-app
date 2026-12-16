@@ -75,7 +75,7 @@ function ReviewPhoto({ row, kind }: { row: OutboxRow; kind: 'step' | 'visit' }) 
     <Button label={captureText.viewPhoto(kind, 1)} variant="secondary" icon="image-outline" block onPress={() => setOpen(true)} />
     {open && <PhotoModal close={close}>
       <PhotoViewer title={kind === 'step' ? captureText.stepPhoto : captureText.visitPhoto} close={close}
-        entries={[{ sessionId: row.resource_id, eventId: row.id, expired: true }]} />
+        entries={[{ sessionId: row.resource_id, eventId: row.id, refused: true }]} />
     </PhotoModal>}
   </>;
 }

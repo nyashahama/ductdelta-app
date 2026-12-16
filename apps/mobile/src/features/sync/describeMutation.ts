@@ -1,7 +1,7 @@
 import { AssetSchema, JobSchema, QuantitySchema, RepairConflictSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
 import { captureText, commonText, errorText, mutationText, syncText } from '@/messages';
-import { parseBody, type OutboxRow } from '@/offline/outbox';
+import { localRefPrefix, parseBody, type OutboxRow } from '@/offline/outbox';
 import { abandonReasonLabels, feedbackReasonLabels, jobStatusLook, quantityText, skipReasonLabels } from '@/ui/format';
 
 export type MutationLabel = { title: string; detail: string | null };
@@ -186,12 +186,28 @@ export function describeMutation(row: OutboxRow): MutationLabel {
   return { title: mutationText.change, detail: null };
 }
 
+/** File access still requires an exact match with the attachment in the signed-in outbox. */
+export function refusedPhoto(row: OutboxRow): 'visit' | 'step' | undefined {
+  if (row.status !== 'needs_attention' || row.method !== 'POST' || !row.resource_id ||
+      row.path !== `/v1/sessions/${row.resource_id}/events`) return;
+  const body = parseBody(row);
+  const payload = record(body.payload);
+  const key = text(payload.key);
+  if (body.id !== row.id || body.kind !== 'photo' || !key) return;
+  const local = key.startsWith(localRefPrefix);
+  const expired = row.last_status_code === 404 && row.last_error?.startsWith('upload_not_found:') && local;
+  const refused = row.last_status_code === 409 && row.last_error?.startsWith('invalid_transition:') && !local;
+  if (expired || refused) return payload.for_card_seq ? 'step' : 'visit';
+}
+
 /** Why the server refused it, and what that means for the technician. */
 export function describeProblem(row: OutboxRow): string {
   if (row.last_status_code === 404 && row.last_error?.startsWith('upload_not_found:')) return errorText.uploadMissing;
   if (row.last_error?.startsWith('file_missing:')) {
     return mutationText.missingEvidence;
   }
+  const photo = refusedPhoto(row);
+  if (photo) return photo === 'visit' ? mutationText.visitPhotoHeld : mutationText.stepPhotoHeld;
   switch (row.last_status_code) {
     case 409:
     case 412:
@@ -236,8 +252,10 @@ export function serverMessage(lastError: string | null): string | null {
   return message.charAt(0).toUpperCase() + message.slice(1);
 }
 
-/** A conflict comes back the same way until someone settles it, so only other refusals retry. */
+/** An older server refused standalone evidence on a proposed cause. Reuse
+ * the same upload and ID. Never rebind a targeted answer to another check. */
 export function canRetry(row: OutboxRow, attention: OutboxRow[] = []): boolean {
+  if (row.last_status_code === 409 && refusedPhoto(row) === 'visit') return true;
   if ([409, 410, 412, 413].includes(row.last_status_code ?? 0)) return false;
   return row.last_status_code !== 424 || !attention.some(other => other.resource_id === row.resource_id && other.seq < row.seq);
 }
