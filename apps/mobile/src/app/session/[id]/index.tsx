@@ -38,7 +38,7 @@ import { useSessionLive } from '@/features/session/useSessionLive';
 import { useSessionTools } from '@/features/session/useSessionTools';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
 import { VisitConnection } from '@/features/sync/SyncBanner';
-import { commonText, draftText, mutationText, readingText, statusText, visitText } from '@/messages';
+import { commonText, draftText, mutationText, readingText, repairText, statusText, visitText } from '@/messages';
 import { deleteUnusedCaptures } from '@/offline/captures';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
@@ -356,6 +356,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   const manualDraft = repairs?.session[id] === 'manual';
   const asset = ended ? undefined : job.data?.asset;
   const jobId = live.jobId;
+  const planFollowUp = active && jobId && job.data?.assigned_to
+    ? () => router.push({ pathname: '/job/[id]/follow-up', params: { id: jobId } }) : null;
   const openManual = asset?.has_manuals && asset.equipment_model_id && jobId
     ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId } })
     : null;
@@ -374,8 +376,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       onPress: () => router.push(earlierRepairRoute(jobId, id)),
     }] : []),
     ...(active && !manualDraft ? [{ icon: 'clipboard-check-outline' as IconName, label: visitText.manualReport, detail: visitText.selfReport, onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
-    ...(active && jobId ? [{ icon: 'clock-outline' as IconName, label: 'Visit follow-up', detail: 'Record the next action and keep the job open',
-      onPress: () => router.push({ pathname: '/job/[id]/follow-up', params: { id: jobId } }), testID: 'menu-follow-up' }] : []),
+    ...(planFollowUp ? [{ icon: 'clock-outline' as IconName, label: 'Visit follow-up', detail: 'Record the next action and keep the job open',
+      onPress: planFollowUp, testID: 'menu-follow-up' }] : []),
     ...(openManual ? [{
       icon: 'book-open-variant' as IconName, label: commonText.serviceManual, testID: 'menu-manual',
       onPress: openManual,
@@ -483,6 +485,9 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                       <>
                         <PreviousAnswer previous={originalAnswer} onCorrect={openCorrection} />
                         {leadAction}
+                        {card.technician_stopped && planFollowUp && (
+                          <Button label={repairText.planFollowUp} icon="clock-outline" variant="secondary" block onPress={planFollowUp} />
+                        )}
                         <Button label={visitText.manualReport} icon="clipboard-check-outline" variant="secondary" block
                           onPress={() => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } })} />
                         {allowAlternative && <Button label={visitText.anotherCheck} variant="ghost" block

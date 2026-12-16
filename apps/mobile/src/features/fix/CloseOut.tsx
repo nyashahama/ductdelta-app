@@ -79,6 +79,9 @@ function Report({ context, followUpJobId, restored, initial, suggestedParts, sym
   const scroll = useRepairScroll();
   const { width, fontScale } = useWindowDimensions();
   const compact = useKeyboardOpen() && width / fontScale < 300;
+  const followUp = followUpJobId ? <Button label={repairText.planFollowUp} variant="secondary"
+    disabled={busy || status === 'saving' || status === 'failed'}
+    onPress={() => router.push({ pathname: '/job/[id]/follow-up', params: { id: followUpJobId } })} /> : null;
 
   async function submit() {
     if (sending.current) return;
@@ -158,6 +161,10 @@ function Report({ context, followUpJobId, restored, initial, suggestedParts, sym
           </View>
         )}
         {intro}
+        {context.technicianStopped && <>
+          <Banner tone="danger" title={repairText.guidanceStopped}>{repairText.stoppedReport}</Banner>
+          {followUp}
+        </>}
         {guided && defaultSymptom && defaultSymptom.trim() !== restored?.form.symptom.trim() ? (
           <VisitIssue text={defaultSymptom} />
         ) : null}
@@ -168,9 +175,7 @@ function Report({ context, followUpJobId, restored, initial, suggestedParts, sym
         {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
         {!online ? <Banner tone="offline">{repairText.sendLater}</Banner> : null}
         <FixRecordForm suggestedParts={suggestedParts} measured={!!evidence && after !== null} scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
-          followUp={followUpJobId ? <Button label={repairText.planFollowUp} variant="secondary"
-            disabled={status === 'saving' || status === 'failed'}
-            onPress={() => router.push({ pathname: '/job/[id]/follow-up', params: { id: followUpJobId } })} /> : null}
+          followUp={context.technicianStopped ? null : followUp}
           symptom={carriedSymptom ? 'optional' : symptom}
           symptomHint={carriedSymptom ? repairText.diagnosisSymptom : symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>

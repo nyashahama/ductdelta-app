@@ -68,6 +68,7 @@ function ReviewSession({ id, view, job, manualEntry, setSubmitting }: {
     <CloseOut
       followUpJobId={job.assigned_to ? job.id : undefined}
       context={{ kind: 'session', id, assetId: job.asset_id ?? null, proposal,
+        technicianStopped: view.card?.technician_stopped,
         evidence: evidence && JSON.stringify([evidence.card.seq, evidence.quantity.value, evidence.quantity.unit]) }}
       initial={initial}
       suggestedParts={accepted ? view.conclusion?.parts : undefined}

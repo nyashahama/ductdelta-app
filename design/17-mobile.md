@@ -2011,7 +2011,12 @@ in the visit menu. Keep the previous observation and its correction button
 visible below safety information. A stop cannot accept a new diagnostic answer. A safety stop
 can accept feedback but cannot solicit an alternative step. A technician
 can still open the manual, record their own report or leave a follow-up.
-Identify the unit by its recorded details throughout the report.
+For an assigned job, offer **Plan a follow-up** directly on the safety
+stop and in the manual report. Repeat the stop before the repair fields.
+Use neutral prompts. If an older draft used the disputed suggestion, hide
+its cause and any unreviewed work and parts. Show the technician’s notes,
+keep the original on the phone until explicit discard, and never submit
+the old draft. Identify the unit by its recorded details throughout the report.
 
 Only a deliberate send to another active lead or administrator creates a
 request. Explain that this is an in-app inbox. For urgent help, use the

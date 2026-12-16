@@ -116,7 +116,11 @@ export function RepairDraftGate({ context, children }: {
         </Banner>
         <Button label={commonText.resumeRepair} disabled={discarding}
           onPress={() => router.replace({ pathname: '/session/[id]/close', params: { id: context.id, manual: '1' } })} />
-      </> : saved.data.status === 'reopened' ? (
+      </> : saved.data.status === 'safety-stop' ? (
+        <Banner title={repairText.guidanceStopped} tone="danger">
+          {form.workReviewed ? repairText.hiddenCause : repairText.hiddenSuggestions}
+        </Banner>
+      ) : saved.data.status === 'reopened' ? (
         <Banner title={repairText.reopened} tone="unverified">
           {repairText.earlierNotes}
         </Banner>

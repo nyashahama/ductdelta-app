@@ -65,7 +65,7 @@ export const visitText = {
   noteSaved: 'Note saved on this phone',
   rejectTitle: 'Why isn’t that it?',
   rejectHint: 'DuctDelta will keep diagnosing with this in mind.',
-  rejectExample: 'e.g. Already replaced the capacitor last week',
+  rejectExample: 'What did you find instead?',
   keepDiagnosing: 'Keep diagnosing',
   endTitle: 'End this diagnosis?',
   endDetail: 'The job stays open. You can close it out from the job screen.',

@@ -277,3 +277,43 @@ it('does not infer restored service from a free text check, and records the expl
   await fireEvent.press(screen.getByTestId('submit-fix'));
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ service_result: 'restored', notes: 'Verification: Ran quietly' }));
 });
+
+it.each([true, false])('keeps technician notes but hides stopped suggestions in an old draft (work reviewed %s)', async reviewed => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  const context = { ...job, kind: 'session' as const, proposal: 4 };
+  const form = {
+    ...emptyFix(), root_cause: 'Disputed cause', action: 'Work in old draft', notes: 'My site note',
+    parts: [{ key: '1', part_number: 'MT-44', description: 'Mount', quantity: '1' }],
+    ...(reviewed ? { workReviewed: true } : {}),
+  };
+  await writeRepairDraft(mockStore, 'me', context, { form, after: null });
+  const submit = jest.fn();
+  await render(<QueryClientProvider client={new QueryClient()}>
+    <CloseOut context={{ ...context, proposal: null, technicianStopped: true }} initial={emptyFix()} symptom="hidden"
+      unitName="Fan" defaultSymptom="Noise" accepted={false} submitLabel="Close" onSubmit={submit} />
+  </QueryClientProvider>);
+  expect(await screen.findByText('My site note')).toBeVisible();
+  expect(screen.queryByText('Disputed cause')).toBeNull();
+  expect(!!screen.queryByText('Work in old draft')).toBe(reviewed);
+  expect(!!screen.queryByText(/MT-44/)).toBe(reviewed);
+  expect(screen.queryByTestId('submit-fix')).toBeNull();
+  expect((await readRepairDraft(mockStore, 'me', context))?.form.root_cause).toBe('Disputed cause');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('lets a technician plan a follow-up immediately after a safety stop without closing the job', async () => {
+  mockStore = await prepare(nodeDatabase());
+  await new Cache(mockStore, 'me').putMeta(cacheOwnerKey, 'me');
+  const context = { ...job, id: 'session-8', kind: 'session' as const, technicianStopped: true };
+  const submit = jest.fn();
+  await render(<QueryClientProvider client={new QueryClient()}>
+    <CloseOut context={context} followUpJobId="job-7" initial={emptyFix()} symptom="hidden" unitName="Unit" defaultSymptom="Noise"
+      accepted={false} submitLabel="Close" onSubmit={submit} />
+  </QueryClientProvider>);
+  await screen.findByTestId('fix-action');
+  expect(screen.queryAllByPlaceholderText(/capacitor/i)).toHaveLength(0);
+  await fireEvent.press(screen.getByRole('button', { name: 'Plan a follow-up', disabled: false }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/job/[id]/follow-up', params: { id: 'job-7' } });
+  expect(submit).not.toHaveBeenCalled();
+});

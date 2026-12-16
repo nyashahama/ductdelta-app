@@ -821,6 +821,7 @@ def unsafe_skip(tech):
         expect(tech.get_by_text(disputed, exact=True)).to_have_count(0)
         expect(tech.get_by_test_id("enter-reading")).to_have_count(0)
         expect(tech.get_by_test_id("ask-lead")).to_be_visible()
+        expect(tech.get_by_role("button", name="Plan a follow-up", exact=True)).to_be_visible()
         expect(tech.get_by_text("Close out with what I found", exact=True)).to_be_visible()
         expect(tech.get_by_test_id("hypothesis-pill")).to_have_count(0)
 
@@ -839,6 +840,14 @@ def unsafe_skip(tech):
     assert events[-1]["payload"]["validation"]["technician_stopped"]
     assert disputed not in log.text()
     capture(tech, "safety-synced")
+    tech.get_by_text("Close out with what I found", exact=True).click()
+    expect(tech.get_by_text("Guided checks stopped", exact=True)).to_be_visible()
+    expect(tech.get_by_test_id("fix-action")).to_have_value("")
+    expect(tech.get_by_placeholder(re.compile("capacitor", re.I))).to_have_count(0)
+    capture(tech, "safety-close")
+    tech.get_by_role("button", name="Plan a follow-up", exact=True).click()
+    expect(tech.get_by_role("button", name="Save follow-up", exact=True)).to_be_visible()
+    assert "/job/" + day["diagnose_job"] + "/follow-up" in tech.url
     print("Technician safety stop held offline and after reload", flush=True)
 
 
