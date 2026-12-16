@@ -77,6 +77,12 @@ export function jobLabel(job: JobListItem, detail?: JobDetail, online = false) {
   return { title, subtitle, state: changeLabel(job, online), site };
 }
 
+export function visitShortcutTitle(job: JobListItem, detail?: JobDetail) {
+  const order = job.external_ref?.trim();
+  const { title } = jobLabel(job, detail);
+  return order && order !== title ? `${order} · ${title}` : title;
+}
+
 type VisitClock = Pick<ReturnType<typeof workTime>, 'dateTime' | 'shortDate'>;
 
 function visitGroups(jobs: JobListItem[], keyFor: (job: JobListItem) => string) {

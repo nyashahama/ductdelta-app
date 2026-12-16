@@ -2,7 +2,7 @@ import { router, Tabs } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { issuePreview } from '@/features/jobs/day';
+import { visitShortcutTitle } from '@/features/jobs/day';
 import { useWorkday, WorkdayProvider } from '@/features/jobs/Workday';
 import { commonText, navigationText, syncText } from '@/messages';
 import { useSyncState } from '@/offline/DataProvider';
@@ -19,7 +19,7 @@ function VisitShortcut() {
   const { current, target, repair, resume, detail, review } = useWorkday();
   if (!target || !current) return null;
   const report = target.kind === 'report';
-  const title = detail?.asset?.site_name || issuePreview(current.reported_fault) || commonText.visit;
+  const title = visitShortcutTitle(current, detail);
   const action = report ? commonText.viewReport : repair ? commonText.resumeRepair : review ?? commonText.resumeDiagnosis;
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={navigationText.shortcut(action, title)}

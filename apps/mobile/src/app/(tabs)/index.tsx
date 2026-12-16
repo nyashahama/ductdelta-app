@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { describeError, retryableRead } from '@/api/errors';
 import { InboxLink } from '@/features/help/InboxLink';
 import { ActiveVisit } from '@/features/jobs/ActiveVisit';
-import { issuePreview, visitReferences } from '@/features/jobs/day';
+import { issuePreview, visitReferences, visitShortcutTitle } from '@/features/jobs/day';
 import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { JobRow, JobRowSkeleton } from '@/features/jobs/JobRow';
 import { useNewJobDraft } from '@/features/jobs/useNewJobDraft';
@@ -32,7 +32,7 @@ function VisitSummary({ compact, reference }: { compact: boolean; reference?: st
       <PressableScale accessibilityRole="button" testID="latest-report" onPress={resume} style={styles.saved}>
         <View style={styles.check}><Icon name="check" tint={palette.white} size={21} /></View>
         <View style={styles.copy}>
-          <Text variant="headline" tone="verified">{jobText.closedVisit(name)}</Text>
+          <Text variant="headline" tone="verified">{jobText.closedVisit(visitShortcutTitle(current, detail))}</Text>
           <Text variant="subhead" tone="verified">{commonText.viewServiceReport}</Text>
         </View>
         <Icon name="arrow-top-right" tint={color.verified.text} size={19} />

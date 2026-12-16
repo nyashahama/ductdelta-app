@@ -1039,6 +1039,8 @@ even when there is nothing to send. A network event takes precedence
 over an older connection check that finishes later.
 The other tabs keep a shortcut to the active visit or today’s latest report.
 Show the site and the next action, including a conclusion still to review.
+Start the shortcut title with the work order when available. Use that same
+title for Day’s closed report so an open return to the same site is distinct.
 Allow the site two lines and make room by hiding the thumbnail at large text.
 Day and the shortcuts share the same visit read, including saved decisions.
 Hide shortcuts to a visit that has ended or is no longer accessible.

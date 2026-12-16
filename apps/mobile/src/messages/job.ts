@@ -79,7 +79,7 @@ export const jobText = {
   loadMore: 'Load more jobs',
   savedPagesCodes: 'Saved pages & codes',
   selectedUnit: 'Selected unit',
-  closedVisit: (name: string) => `${name} closed`,
+  closedVisit: (name: string) => `Closed · ${name}`,
   openVisitAt: (name: string) => `Open visit at ${name}`,
   searchTeam: 'Search team jobs',
   searchHint: 'Site, work order or fault',

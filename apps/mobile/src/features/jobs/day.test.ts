@@ -2,7 +2,7 @@ import type { JobDetail } from '@/api/schemas';
 
 import { workTime } from '@/ui/workTime';
 
-import { assignmentLabel, jobLabel, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates } from './day';
+import { assignmentLabel, jobLabel, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates, visitShortcutTitle } from './day';
 
 const visit: JobDetail = {
   id: 'visit', assigned_to: 'me', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
@@ -98,6 +98,15 @@ describe('visits with the same name', () => {
   };
   const first = { ...visit, reported_fault: 'No cold air', asset_id: asset.id, asset };
   const other = { ...first, id: 'second', asset_id: 'b', asset: { ...asset, id: 'b', serial: 'WT-202' } };
+
+  it('identifies the exact order on shortcuts for separate visits to one unit', () => {
+    const earlier = { ...first, ...closed, external_ref: 'WO-007' };
+    const next = { ...first, external_ref: 'WO-008' };
+    expect(visitShortcutTitle(earlier, earlier)).toBe('WO-007 · Orchard Centre');
+    expect(visitShortcutTitle(next, earlier)).toBe('WO-008 · Orchard Centre');
+    expect(visitShortcutTitle(first, first)).toBe('Orchard Centre');
+    expect(visitShortcutTitle({ ...closed, external_ref: 'WO-009' })).toBe('WO-009');
+  });
 
   it('identifies even a single Day visit by its real work order, address and unit', () => {
     const references = visitReferences([{ ...first, external_ref: 'C-12' }], clock, { day: true });
