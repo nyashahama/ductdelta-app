@@ -86,6 +86,18 @@ export async function bindLegacyWork(store: LocalStore, origin: string): Promise
   });
 }
 
+/** Keep the sign-in reminder after credentials are cleared, without reading
+ * the contents, account names or addresses of the saved work. */
+export async function hasWorkOnAnotherServer(store: LocalStore, origin: string): Promise<boolean> {
+  if (!origin) return false;
+  const prefix = workOwner('', origin);
+  const row = await store.first<{ found: number }>(`
+    SELECT EXISTS(SELECT 1 FROM outbox_mutations WHERE user_id GLOB '#*#?*' AND user_id NOT GLOB ?)
+        OR EXISTS(SELECT 1 FROM sync_meta WHERE key GLOB 'draft:#*#?*' AND key NOT GLOB ?) AS found
+  `, [`${prefix}*`, `draft:${prefix}*`]);
+  return row?.found === 1;
+}
+
 export async function ownsData(db: SqlDatabase, userId: string | null): Promise<boolean> {
   if (!userId) return false;
   const owner = await db.getFirstAsync<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [cacheOwnerKey]);

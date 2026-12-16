@@ -16,7 +16,7 @@ import { LaunchScreen } from '@/ui/LaunchScreen';
 import { browserRemovals } from './browserRemovals';
 import { Cache, cacheOwnerKey } from './cache';
 import { deleteUnusedCaptures } from './captures';
-import { bindLegacyWork, LocalStore, migrate, wipeTenantData } from './database';
+import { bindLegacyWork, hasWorkOnAnotherServer, LocalStore, migrate, wipeTenantData } from './database';
 import { captureFiles, deleteFiles, uploadFile } from './files';
 import { onlineNow, refreshNetwork, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
@@ -134,13 +134,14 @@ function Accounts({ children, onFailure, onOpen, refusals }: LayerProps & { onOp
   const store = useMemo(() => new LocalStore(db), [db]);
   const queryClient = useQueryClient();
   const bindWork = useCallback((origin: string) => bindLegacyWork(store, origin), [store]);
+  const otherServerWork = useCallback((origin: string) => hasWorkOnAnotherServer(store, origin), [store]);
   const clear = useCallback(async (discardFor: WorkAccount | null) => {
     queryClient.clear();
     await clearPhone(store, discardFor);
   }, [queryClient, store]);
 
   return (
-    <SessionProvider clearPhone={clear} bindWork={bindWork}>
+    <SessionProvider clearPhone={clear} bindWork={bindWork} otherServerWork={otherServerWork}>
       <DataLayer store={store} onFailure={onFailure} refusals={refusals}>{children}</DataLayer>
     </SessionProvider>
   );

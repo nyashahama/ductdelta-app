@@ -82,6 +82,8 @@ src/app/
   verified sign-in for the same user ID. Never claim an unowned row.
   If a known server changes, tell the technician to keep the installation
   and ask the lead to restore the original connection for earlier work.
+  Repeat the guidance on signed-out restarts while another server still
+  owns a queued change or a draft. Check only whether such work exists.
   Preserve the issuing origin across interrupted cleanup and retry.
   Never show the prior account or server address on the sign-in screen.
   Changing back to the original server restores access to its work after
