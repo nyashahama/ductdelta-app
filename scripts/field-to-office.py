@@ -428,8 +428,22 @@ def copy_office_after_customer(tech, customer, private_check, screen):
     assert private_check not in customer
     office_button = tech.get_by_role("button", name="Copy office notes", exact=True)
     expect(office_button).to_have_count(1)
+    # An interrupted office check must supersede the customer success
+    # without putting office details on the clipboard.
+    path = "**/v1/fix-records/*"
+
+    def unavailable(route):
+        route.fulfill(status=503, json={"code": "unavailable"})
+
+    tech.route(path, unavailable)
+    office_button.click()
+    expect(tech.get_by_text("Nothing copied. Couldn’t check", exact=False)).to_be_visible()
+    expect(tech.get_by_text("Customer update copied", exact=True)).to_have_count(0)
+    assert tech.evaluate("navigator.clipboard.readText()") == customer
+    tech.unroute(path, unavailable)
     office_button.click()
     expect(tech.get_by_text("Office notes copied", exact=True)).to_be_visible()
+    expect(tech.get_by_text("Nothing copied.", exact=False)).to_have_count(0)
     notes = tech.evaluate("navigator.clipboard.readText()")
     assert private_check in notes
     expect(tech.get_by_test_id("copied-summary")).to_have_text(notes)

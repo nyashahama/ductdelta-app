@@ -1970,10 +1970,10 @@ confirmed repair. Keep technical notes separate. Copy never sends a message.
 
 Label the full internal summary **Copy office notes** on both repair
 screens. Use one labelled action for it. Keep the two copy buttons
-locked through the clipboard write. Dismissing the office preview,
-changing reports or leaving the screen clears the previous customer
-copy confirmation. The next copy must identify the intended audience
-again.
+locked through the clipboard write. A pending or failed office check
+must replace any earlier customer confirmation. Dismissing the office
+preview, changing reports or leaving the screen also clears that
+confirmation.
 
 From the close-out receipt and the saved report, check the confirmed repair
 again before copying either message online. A newer version or different

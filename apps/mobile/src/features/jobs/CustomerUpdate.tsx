@@ -6,13 +6,14 @@ import { Button, SectionHeader, Text } from '@/ui';
 type Props = {
   text: string;
   verify: (signal: AbortSignal) => Promise<boolean>;
-  guard?: { checking: boolean; runCopy: (action: () => Promise<void>) => Promise<void> };
+  guard?: { checking: boolean; notice: string; runCopy: (action: () => Promise<void>) => Promise<void> };
 };
 
 export function CustomerUpdate({ text, verify, guard }: Props) {
   const [receipt, setReceipt] = useState<{ text: string; copied: boolean }>();
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
+  const feedback = receipt?.text === text && !guard?.checking && !guard?.notice ? receipt : undefined;
   useEffect(() => () => pending.current?.abort(), [text]);
   async function copy() {
     if (pending.current) return;
@@ -33,12 +34,12 @@ export function CustomerUpdate({ text, verify, guard }: Props) {
   return (
     <>
       <SectionHeader title="Customer update" />
-      <Text variant="callout" selectable={receipt?.text === text && !receipt.copied}>{text}</Text>
+      <Text variant="callout" selectable={!!feedback && !feedback.copied}>{text}</Text>
       <Text variant="footnote" tone="secondary">Review before sharing. Copying sends nothing.</Text>
       <Button label="Copy customer update" iconRight="content-copy" variant="secondary" loading={busy}
         disabled={guard?.checking} onPress={guard ? () => guard.runCopy(copy) : copy} />
-      {receipt?.text === text && <Text variant="smallStrong" tone={receipt.copied ? 'verified' : 'unverified'} accessibilityLiveRegion="polite">
-        {receipt.copied ? 'Customer update copied' : 'Select the text to copy it.'}
+      {feedback && <Text variant="smallStrong" tone={feedback.copied ? 'verified' : 'unverified'} accessibilityLiveRegion="polite">
+        {feedback.copied ? 'Customer update copied' : 'Select the text to copy it.'}
       </Text>}
     </>
   );
